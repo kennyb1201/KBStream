@@ -12438,11 +12438,12 @@ private fun DetailTabPill(
     var pillHadFocus by remember(tab) { mutableStateOf(false) }
     // A pill recomposes on every focus move along the strip - that IS the strip
     // - so its chrome is remembered rather than rebuilt per step (perf spec
-    // 2026-11-22, item 4). Two borders depend on a value: this rest border on
-    // the selection AND on whether the strip has the focus (spec 2026-11-28, F2
-    // - the accent belongs to the live focus, so a selected pill in a strip the
-    // viewer has left wears the unselected line instead); `shape` and `colors`
-    // are @Composable defaults calls and stay inline.
+    // 2026-11-22, item 4). The rest border is still the only one that depends
+    // on a value, and it now depends on two: the selection AND whether the
+    // strip has the focus (spec 2026-11-28, F2 - the accent belongs to the live
+    // focus, so a selected pill in a strip the viewer has left wears the
+    // unselected line instead); `shape` and `colors` are @Composable defaults
+    // calls and stay inline.
     val pillScale = remember {
         ClickableSurfaceDefaults.scale(
             focusedScale = KBFocusChip,
