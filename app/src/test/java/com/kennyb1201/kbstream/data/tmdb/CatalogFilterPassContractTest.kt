@@ -19,7 +19,7 @@ import org.junit.Test
  *  - **The answers were not surviving.** A verdict row is tens of bytes and is
  *    written once, while a rail payload is 27-81 KB and is re-written by every
  *    cold start. The trim's retention is oldest-first, so on a table at its
- *    budget every `homeavail:` row was evicted ahead of the payloads it makes
+ *    budget every verdict row was evicted ahead of the payloads it makes
  *    unnecessary — the pass then re-derived the whole catalog on the next
  *    start, wrote those payloads back over the budget, and evicted its own
  *    answers again. That is why [PINNED_JSON_CACHE_PREFIXES] has to carry the
@@ -48,7 +48,11 @@ class CatalogFilterPassContractTest {
         // so the case fails for the RIGHT reason before the pin - an old row the
         // budget can reach is evicted, however small it is.
         val verdicts = (1..40).map { i ->
-            entry("homeavail:tmdb:$i", kbSize = 1, updatedAt = 100L + i)
+            entry(
+                HomeAvailabilityVerdict.KEY_PREFIX + "tmdb:$i",
+                kbSize = 1,
+                updatedAt = 100L + i
+            )
         }
         val payloads = (1..8).map { i ->
             entry("detail_en:movie:tt$i", kbSize = 60, updatedAt = 900L + i)

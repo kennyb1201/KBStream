@@ -28,6 +28,8 @@ class MpvInfoLinesTest {
         gamma: String? = null,
         sigPeak: Double? = null,
         videoBitrate: Int = 0,
+        vo: String? = null,
+        colorMatrix: String? = null,
         audioCodec: String? = "eac3",
         audioChannels: Int? = 6,
         audioSampleRate: Int? = 48_000,
@@ -43,6 +45,8 @@ class MpvInfoLinesTest {
         gamma = gamma,
         sigPeak = sigPeak,
         videoBitrate = videoBitrate,
+        vo = vo,
+        colorMatrix = colorMatrix,
         audioCodec = audioCodec,
         audioChannels = audioChannels,
         audioSampleRate = audioSampleRate,
@@ -138,6 +142,7 @@ class MpvInfoLinesTest {
                 "Codec: H.264\n" +
                 "Bitrate: 8163 kbps\n" +
                 "Decode: mediacodec\n" +
+                "Output: —\n" +
                 "Pixel format: yuv420p10\n" +
                 "HDR: pq • bt.2020 • peak 1000 nits",
             block
@@ -162,9 +167,43 @@ class MpvInfoLinesTest {
         assertEquals(
             "Resolution: —\n" +
                 "Codec: —\n" +
-                "Decode: software",
+                "Decode: software\n" +
+                "Output: —",
             block
         )
+    }
+
+    // ── output and colour matrix (spec 2026-11-28, F1) ────────────────────
+
+    @Test
+    fun `the output row names the vo mpv resolved, dash included`() {
+        // The branch this diagnostic exists to separate: `gpu-next` means the
+        // Dolby Vision reshape had a GPU output to run on; anything else means
+        // it never ran. The row is always present, because "not resolved yet"
+        // is also an answer a paste has to be able to read.
+        assertEquals("Output: gpu-next", MpvInfoLines.outputLine("gpu-next"))
+        assertEquals("Output: mediacodec_embed", MpvInfoLines.outputLine(" mediacodec_embed "))
+        assertEquals("Output: —", MpvInfoLines.outputLine(null))
+        assertEquals("Output: —", MpvInfoLines.outputLine("  "))
+    }
+
+    @Test
+    fun `the colour matrix row appears only when mpv reports one`() {
+        assertEquals("Matrix: bt.2020nc", MpvInfoLines.colorMatrixLine("bt.2020nc"))
+        assertNull(MpvInfoLines.colorMatrixLine(null))
+        assertNull(MpvInfoLines.colorMatrixLine("  "))
+    }
+
+    @Test
+    fun `a file on gpu-next still reports the matrix it is being fed`() {
+        // The pair is what names the branch: a P5 file on `gpu-next` whose
+        // params still read bt.2020nc is the reshape failing, not the RPU
+        // missing - so both rows have to survive into the block together.
+        val block = MpvInfoLines.videoBlock(
+            report(vo = "gpu-next", colorMatrix = "bt.2020nc", gamma = "pq", primaries = "bt.2020")
+        )
+        assertTrue("output row missing: $block", block.contains("Output: gpu-next"))
+        assertTrue("matrix row missing: $block", block.contains("Matrix: bt.2020nc"))
     }
 
     // ── AUDIO ─────────────────────────────────────────────────────────────

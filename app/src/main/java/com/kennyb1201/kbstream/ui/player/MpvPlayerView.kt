@@ -945,11 +945,27 @@ class MpvPlayerView @JvmOverloads constructor(
     /** Subtitle tracks mpv found in the file (embedded ASS/SSA included). */
     fun subtitleTracks(): List<Track> = tracksOfType("sub")
 
-    /** mpv's own name for what it is decoding, for the diagnostics log. */
+    /**
+     * mpv's own name for what it is decoding, for the diagnostics log.
+     *
+     * Carries the resolved `vo` and the stream's colour matrix as well
+     * (spec 2026-11-28, F1): the reconfigure line is the one the field paste
+     * quotes to show WHICH output rendered the frame, and "the DV reshape never
+     * ran because this session is not on `gpu-next`" is a branch the log has to
+     * be able to prove or rule out. `vo` is read back as a property here - the
+     * app only ever set it as an option, so nothing else confirms what mpv
+     * resolved.
+     */
     fun loadedFileDiagnostics(): String {
         val video = getPropertyStringOrNull("video-format") ?: "audio-only"
         val hwdec = getPropertyStringOrNull("hwdec-current") ?: "none"
-        return "video=$video hwdec=$hwdec"
+        val vo = getPropertyStringOrNull("vo") ?: "none"
+        val colorMatrix = getPropertyStringOrNull("video-params/colormatrix")
+            ?.takeIf { it.isNotBlank() }
+        return buildString {
+            append("video=$video hwdec=$hwdec vo=$vo")
+            if (colorMatrix != null) append(" cm=$colorMatrix")
+        }
     }
 
     // --- Settings the panel drives ------------------------------------------
@@ -1276,6 +1292,14 @@ class MpvPlayerView @JvmOverloads constructor(
         val height = getPropertyIntOrNull("video-params/h") ?: 0
         val video = getPropertyStringOrNull("video-format")?.uppercase() ?: "AUDIO ONLY"
         val hwdec = getPropertyStringOrNull("hwdec-current") ?: "none"
+        // The RESOLVED output and the stream's colour matrix (spec 2026-11-28,
+        // F1). `vo` is set as an option, never read back anywhere else, so a
+        // paste could not tell `gpu-next` from a fallback output - which is the
+        // branch this diagnostic exists to name. The colour matrix is the other
+        // half: it says whether the frame mpv handed over is still the profile-5
+        // ICtCp one.
+        val vo = getPropertyStringOrNull("vo")
+        val colorMatrix = getPropertyStringOrNull("video-params/colormatrix")
         val audio = getPropertyStringOrNull("audio-codec")?.uppercase() ?: "—"
         // mpv's own video-bitrate, in bits per second (mpv's manual). It
         // updates per keyframe and can read as 0 until the first one arrives,
@@ -1289,6 +1313,8 @@ class MpvPlayerView @JvmOverloads constructor(
             append(video)
             if (bitrate > 0) append("  •  ${bitrate / 1_000} kbps")
             append("  •  decode: $hwdec")
+            if (!vo.isNullOrBlank()) append("  •  output: $vo")
+            if (!colorMatrix.isNullOrBlank()) append("  •  matrix: $colorMatrix")
             append("  •  audio: $audio")
         }
     }
@@ -1314,6 +1340,23 @@ class MpvPlayerView @JvmOverloads constructor(
         val height: Int,
         /** `hwdec-current`: the decoder actually in use ("mediacodec"). */
         val hwdec: String?,
+        /**
+         * `vo`: the video output mpv RESOLVED ("gpu-next", "mediacodec_embed"),
+         * not the one the app asked for. Null before there is a frame.
+         *
+         * Read back rather than assumed: `applyOptions` sets it as an option,
+         * so a build where the resolved output is a fallback looks identical in
+         * every other field of this report (spec 2026-11-28, F1).
+         */
+        val vo: String? = null,
+        /**
+         * `video-params/colormatrix` ("bt.2020nc", "bt.709"). The Dolby Vision
+         * half of the same question: a profile-5 frame mpv is passing through
+         * still carries ICtCp in its parameters, and a green picture with a
+         * correct matrix and a `gpu-next` output is a different branch from the
+         * same picture with the right output missing entirely.
+         */
+        val colorMatrix: String? = null,
         /** `video-params/pixelformat` ("yuv420p10"). */
         val pixelFormat: String?,
         /** `video-params/primaries`: the colour space, HDR's `bt.2020`. */
@@ -1354,6 +1397,8 @@ class MpvPlayerView @JvmOverloads constructor(
             width = getPropertyIntOrNull("video-params/w") ?: 0,
             height = getPropertyIntOrNull("video-params/h") ?: 0,
             hwdec = getPropertyStringOrNull("hwdec-current"),
+            vo = getPropertyStringOrNull("vo"),
+            colorMatrix = getPropertyStringOrNull("video-params/colormatrix"),
             pixelFormat = getPropertyStringOrNull("video-params/pixelformat"),
             primaries = getPropertyStringOrNull("video-params/primaries"),
             gamma = getPropertyStringOrNull("video-params/gamma"),

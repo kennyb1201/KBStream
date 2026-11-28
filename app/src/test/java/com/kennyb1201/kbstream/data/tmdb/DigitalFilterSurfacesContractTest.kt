@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.tmdb
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,6 +49,31 @@ class DigitalFilterSurfacesContractTest {
         val file = File(sourceRoot, path)
         assertTrue("source missing: $file", file.isFile)
         return file.readText()
+    }
+
+    /**
+     * The rules themselves are not duplicated per surface (spec 2026-11-28,
+     * F4). `isAvailableAtHome()` is where the US-first scoping and the
+     * type-6 exclusion now live, so a surface that re-derived availability
+     * from the payload would keep the old foreign-TV answer while Home showed
+     * the fixed one - on KB folders, add-on search and the guest rails, with
+     * nothing failing.
+     */
+    @Test
+    fun `every surface decides through the one availability rule`() {
+        val repository = source(TMDB_REPOSITORY)
+        val shared = repository
+            .substringAfter("suspend fun <T> filterByHomeAvailabilityById(")
+            .substringBefore("private suspend fun knownHomeAvailabilityVerdict(")
+        assertTrue(
+            "the shared filter must ASK the title, not read its payload",
+            shared.contains("isAvailableAtHome(today)")
+        )
+        assertFalse(
+            "a second copy of the date rules here would keep the old " +
+                "every-country, type-4/6 answer on the non-Home surfaces",
+            shared.contains("releaseDates") || shared.contains("type == 6")
+        )
     }
 
     @Test

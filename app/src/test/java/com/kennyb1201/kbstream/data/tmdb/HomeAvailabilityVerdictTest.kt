@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.tmdb
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,10 +78,74 @@ class HomeAvailabilityVerdictTest {
     @Test
     fun `verdict rows live in their own namespace`() {
         val key = HomeAvailabilityVerdict.key("tt123")
-        assertEquals("homeavail:tt123", key)
+        assertEquals("homeavail2:tt123", key)
         assertTrue(HomeAvailabilityVerdict.isVerdictKey(key))
         // The payload keys this cache also holds must not be mistaken for one.
         assertFalse(HomeAvailabilityVerdict.isVerdictKey("detail_en:tt123"))
         assertFalse(HomeAvailabilityVerdict.isVerdictKey("rail_en:tt123"))
+    }
+
+    /**
+     * Case 11 (spec 2026-11-28, F3): the rows written before the release dates
+     * were scoped US-first and before type 6 stopped counting are RETIRED, not
+     * migrated.
+     *
+     * An "available" answer lives 30 days, so a row derived from a foreign TV
+     * airing would keep that title on the rails the fix exists to clear for a
+     * month. The namespace carries the rule's version: the reader asks for the
+     * current key only, so the old row is unreachable by construction.
+     */
+    @Test
+    fun `a row from the pre-fix namespace is never read`() {
+        val id = "tmdb:1"
+        assertEquals("homeavail2:$id", HomeAvailabilityVerdict.key(id))
+        assertFalse(
+            "the old key is not a verdict key any more, so nothing routes to it",
+            HomeAvailabilityVerdict.isVerdictKey("homeavail:$id")
+        )
+        assertEquals(
+            "the stale row itself still decodes - which is exactly why it must " +
+                "not be read",
+            true,
+            HomeAvailabilityVerdict.decode("$today:1", today)
+        )
+
+        // Both halves of the cache go through key(), so a hardcoded old prefix
+        // cannot slip back in and resurrect the rows.
+        val repository = source("com/kennyb1201/kbstream/data/tmdb/TmdbRepository.kt")
+        val reader = repository
+            .substringAfter("private suspend fun knownHomeAvailabilityVerdict(")
+            .substringBefore("private suspend fun rememberHomeAvailabilityVerdict(")
+        val writer = repository
+            .substringAfter("private suspend fun rememberHomeAvailabilityVerdict(")
+            .substringBefore("private fun rememberVerdictInMemory(")
+        assertTrue(
+            "the reader resolves the current namespace",
+            reader.contains("getByKey(HomeAvailabilityVerdict.key(key))")
+        )
+        assertTrue(
+            "and so does the writer",
+            writer.contains("key = HomeAvailabilityVerdict.key(key)")
+        )
+        assertFalse(
+            "no caller may spell the prefix itself",
+            repository.contains("\"homeavail:")
+        )
+    }
+
+    private fun source(path: String): String {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) {
+                    val file = File(candidate, path)
+                    if (file.isFile) return file.readText()
+                }
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("main source root not found walking up from ${System.getProperty("user.dir")}")
     }
 }

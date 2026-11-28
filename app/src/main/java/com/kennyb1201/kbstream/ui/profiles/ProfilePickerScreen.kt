@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -272,14 +273,29 @@ fun ProfilePickerScreen(
         // Side by side, not stacked (2026-11-26): the mark reads as the app's
         // icon leading its name, the way a lockup is drawn, instead of as a
         // logo sitting on top of a caption.
+        //
+        // THE WORDMARK IS WHAT IS CENTRED (2026-11-28). The column centres this
+        // Row as a box, so the mark's box plus the gap pulled the wordmark's
+        // centre half of that to the right - about 40dp - and the wordmark read
+        // as shifted against the centred "Who's watching?" below it. The
+        // Spacer after the Text gives the mark's side of the Row the same width,
+        // so the Row's centre IS the wordmark's centre. It is invisible, hence
+        // the explicit width rather than another mark.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(bottom = 16.dp)
         ) {
             Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
+                // The TIGHT mark (2026-11-28): the icon layer carries ~23dp of
+                // transparent adaptive-icon inset per side, so at 72dp its
+                // painted ring was only 41dp and the drawn gap to the wordmark
+                // was inset + padding (~23dp), not the 8dp the padding says.
+                // This drawable is cropped to the artwork, so a 41dp box paints
+                // a 41dp ring - the same visible size - and the padding IS the
+                // gap.
+                painter = painterResource(R.drawable.ic_brand_mark),
                 contentDescription = null,
-                modifier = Modifier.size(72.dp)
+                modifier = Modifier.size(41.dp)
             )
             Text(
                 text = "KBSTREAM",
@@ -290,6 +306,8 @@ fun ProfilePickerScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(start = 8.dp)
             )
+            // 41dp mark + its 8dp padding: the balancing half of the Row.
+            Spacer(modifier = Modifier.width(49.dp))
         }
 
         // The screen's name, through the shared page title (Batch F item 38):

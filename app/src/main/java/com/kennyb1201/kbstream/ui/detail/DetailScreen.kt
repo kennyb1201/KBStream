@@ -198,7 +198,6 @@ import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
-import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
@@ -217,7 +216,6 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
-import com.kennyb1201.kbstream.ui.theme.kbAccentIndexState
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.ui.components.StudioChip
 import com.kennyb1201.kbstream.ui.mobile.DetailScreenMobile
@@ -856,20 +854,31 @@ private val BUTTON_PROGRESS_WIDTH = 26.dp
  * would match each other (see ic_player_next); its play mark and Material's
  * PlayArrow happen to be the same triangle, but the shuffle and film-strip
  * glyphs are a different hand, and this row was the last place mixing them in.
- * They are still tinted by the card's content color, as the Material ones
- * were, so focus/idle coloring is unchanged.
+ *
+ * THE TINT IS THE FOCUS (spec 2026-11-28). Kenny: "can we take the accent away
+ * unless its focused" - so an unfocused row carries NO accent anywhere: every
+ * glyph is the card's content colour (KBTextHi, white) and the one focused
+ * glyph is the theme accent. This is the opposite of [KBCard]'s general rule
+ * (focus is spoken by the ring, the lift and the glow, never by the label),
+ * and it is safe here for the reason that rule exists elsewhere: this row's
+ * state marks - bookmark filled/outline, thumbs filled/outline - are SHAPE,
+ * not colour, so an accent tint can never make a selected state unreadable.
+ * The ring, scale and glow stay exactly as they are; the tint is additive.
+ *
+ * PLAY is not a special case any more. It used to keep the brand mark's brass
+ * at the default accent (`Color.Unspecified`) and tint with the chosen accent
+ * otherwise, which is why Kenny's Emerald Play mark was accent-coloured even
+ * with nothing focused. The ring-and-triangle silhouette still reads as the
+ * logo under a flat tint, so it follows the one rule like every other glyph.
  */
 @Composable
 private fun IconButtonBody(
     @DrawableRes iconRes: Int,
     contentDescription: String,
     progress: Float? = null,
-    // The brand mark (the detail PLAY control) carries its own brass gradients:
-    // at the default accent it renders UNTINTED so it reads as the logo, and
-    // under a chosen global accent it tints with that accent instead, so the
-    // PLAY control follows the theme. The plain control-bar glyphs still tint
-    // with focus/idle like every other icon button.
-    brandMark: Boolean = false
+    // True while this button holds focus - including while its own menu is
+    // open (`hasFocus`): see the row's `onFocusChanged` hooks.
+    focused: Boolean = false
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -880,17 +889,14 @@ private fun IconButtonBody(
     ) {
         Icon(
             // painterResource + Icon tints with LocalContentColor, exactly as
-            // the ImageVector form did — except the brand mark, which keeps its
-            // own brass at the default accent and takes the theme accent once
-            // one is chosen (the ring-and-triangle silhouette survives the flat
-            // tint, so it still reads as the logo).
+            // the ImageVector form did - except while focused, when the glyph
+            // takes the theme accent (see the note above). Read INSIDE the
+            // composable: KBAccent is live state that an accent or profile
+            // switch changes, and capturing it once is how the watch markers
+            // froze on the first-loaded theme.
             painter = painterResource(iconRes),
             contentDescription = contentDescription,
-            tint = when {
-                !brandMark -> androidx.tv.material3.LocalContentColor.current
-                kbAccentIndexState.value == DEFAULT_ACCENT_INDEX -> Color.Unspecified
-                else -> KBAccent
-            },
+            tint = if (focused) KBAccent else androidx.tv.material3.LocalContentColor.current,
             modifier = Modifier.size(BUTTON_ICON_SIZE)
         )
 
@@ -905,22 +911,19 @@ private fun IconButtonBody(
             contentAlignment = Alignment.CenterStart
         ) {
             if (progress != null) {
-                // The bar follows the THEME, not the button's content color.
-                // It used to paint with LocalContentColor, on the theory that
-                // the card's content color is KBAccent while focused - but
-                // KBCard keeps its content bright in BOTH states on purpose
-                // (KBTextHi idle and focused, see its colors block), so this
-                // bar sat there as plain white: the one progress bar in the
-                // app that did not move with the viewer's accent, beside
-                // poster tiles and Up Next cards that do (see KBProgressBar,
-                // whose fill is this same token).
+                // The bar is part of the PLAY button's accent presence, so it
+                // follows the same focus rule the glyph does: leaving it
+                // accent-coloured while the icon went neutral would leave the
+                // button half-accented whenever nothing is focused. The fill
+                // length is untouched - the bar still reads as progress, it
+                // just stops announcing itself in the theme accent.
                 //
                 // Read HERE, inside the composable, rather than through a
                 // top-level val: [KBAccent] is live state that an accent or
                 // profile switch changes, and capturing it once is exactly how
                 // the watch markers froze on the first-loaded theme (see
                 // WatchMarkerAccentContractTest).
-                val barColor = KBAccent
+                val barColor = if (focused) KBAccent else KBTextHi
                 val barShape = KBShapePill
 
                 Box(
@@ -5510,6 +5513,25 @@ fun DetailScreen(
                 mutableStateOf(false)
             }
 
+            // Which action-row button holds focus, for the row's accent (spec
+            // 2026-11-28, F1). The accent used to sit on PLAY permanently - a
+            // chosen theme accent tinted its brand mark and its resume bar at
+            // all times - so an unfocused row still carried the theme colour.
+            // Now each button reports its own focus and its glyph (or, for
+            // RATE, its text) takes the accent only while it is the one
+            // focused; nothing focused means no accent in the row at all.
+            //
+            // `hasFocus` is the Trailer button's existing test: it keeps the
+            // accent while a menu this button raised is open and holding focus
+            // (Play and Library both have one), which is what stops the mark
+            // going white the instant the long-press menu appears.
+            var playFocused by remember { mutableStateOf(false) }
+            var randomFocused by remember { mutableStateOf(false) }
+            var libraryFocused by remember { mutableStateOf(false) }
+            var likeFocused by remember { mutableStateOf(false) }
+            var dislikeFocused by remember { mutableStateOf(false) }
+            var rateFocused by remember { mutableStateOf(false) }
+
             // Closing this menu used to clear the flag and nothing else: the
             // menu is drawn over the page in its own focus group (see
             // PosterContextMenu), so it took focus with it and the D-pad
@@ -6678,6 +6700,9 @@ fun DetailScreen(
                             focusedScale = KBFocusButton,
                             modifier = Modifier
                                 .padding(end = 8.dp)
+                                .onFocusChanged {
+                                    playFocused = it.isFocused || it.hasFocus
+                                }
                                 .focusRequester(
                                     playButtonFocusRequester
                                 )
@@ -6701,7 +6726,7 @@ fun DetailScreen(
                                 // TalkBack and to anyone reading the screen.
                                 contentDescription = playLabel,
                                 progress = resumeProgress,
-                                brandMark = true
+                                focused = playFocused
                             )
                         }
 
@@ -6779,6 +6804,9 @@ fun DetailScreen(
                                 focusedScale = KBFocusButton,
                                 modifier = Modifier
                                     .padding(end = 8.dp)
+                                    .onFocusChanged {
+                                        randomFocused = it.isFocused || it.hasFocus
+                                    }
                                     .onPreviewKeyEvent(
                                         headerActionVerticalFocus(
                                             randomColumn,
@@ -6788,7 +6816,8 @@ fun DetailScreen(
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_shuffle,
-                                    contentDescription = "Random episode"
+                                    contentDescription = "Random episode",
+                                    focused = randomFocused
                                 )
                             }
                         }
@@ -6813,7 +6842,10 @@ fun DetailScreen(
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_trailer,
-                                    contentDescription = "Trailer"
+                                    contentDescription = "Trailer",
+                                    // The same flag that warms the trailer
+                                    // pipeline once this button is focused.
+                                    focused = trailerActionFocused
                                 )
                             }
                         }
@@ -6853,6 +6885,9 @@ fun DetailScreen(
                             focusedScale = KBFocusButton,
                             modifier = Modifier
                                 .padding(start = 8.dp)
+                                .onFocusChanged {
+                                    libraryFocused = it.isFocused || it.hasFocus
+                                }
                                 .focusRequester(libraryButtonFocusRequester)
                                 .onPreviewKeyEvent(
                                     headerActionVerticalFocus(
@@ -6873,7 +6908,10 @@ fun DetailScreen(
                                     "Remove from My List"
                                 } else {
                                     "Add to My List"
-                                }
+                                },
+                                // A filled mark is a STATE mark, not a tint:
+                                // only the colour follows focus (spec F5).
+                                focused = libraryFocused
                             )
                         }
 
@@ -6892,6 +6930,9 @@ fun DetailScreen(
                             focusedScale = KBFocusButton,
                             modifier = Modifier
                                 .padding(start = 8.dp)
+                                .onFocusChanged {
+                                    likeFocused = it.isFocused || it.hasFocus
+                                }
                                 .onPreviewKeyEvent(
                                     headerActionVerticalFocus(
                                         likeColumn,
@@ -6912,7 +6953,8 @@ fun DetailScreen(
                                     "Liked — tap to remove your like"
                                 } else {
                                     "Like this title"
-                                }
+                                },
+                                focused = likeFocused
                             )
                         }
 
@@ -6922,6 +6964,9 @@ fun DetailScreen(
                             focusedScale = KBFocusButton,
                             modifier = Modifier
                                 .padding(start = 8.dp)
+                                .onFocusChanged {
+                                    dislikeFocused = it.isFocused || it.hasFocus
+                                }
                                 .onPreviewKeyEvent(
                                     headerActionVerticalFocus(
                                         dislikeColumn,
@@ -6940,7 +6985,8 @@ fun DetailScreen(
                                         "Disliked — tap to remove your dislike"
                                     } else {
                                         "Dislike this title"
-                                    }
+                                    },
+                                focused = dislikeFocused
                             )
                         }
 
@@ -6953,6 +6999,9 @@ fun DetailScreen(
                             focusedScale = KBFocusButton,
                             modifier = Modifier
                                 .padding(start = 8.dp)
+                                .onFocusChanged {
+                                    rateFocused = it.isFocused || it.hasFocus
+                                }
                                 .onPreviewKeyEvent(
                                     headerActionVerticalFocus(
                                         rateColumn,
@@ -6972,7 +7021,11 @@ fun DetailScreen(
                             ) {
                                 Text(
                                     text = tasteRating?.let { "$it/10" } ?: "RATE",
-                                    color = KBTextHi,
+                                    // The row's only text, and it reads as one
+                                    // set with the glyphs beside it: accent
+                                    // while focused, KBTextHi otherwise (spec
+                                    // 2026-11-28, F3).
+                                    color = if (rateFocused) KBAccent else KBTextHi,
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }

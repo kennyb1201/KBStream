@@ -1500,7 +1500,16 @@ class LibraryViewModel @Inject constructor(
 
             // Enrichment pass: kids filter + ratings + watched badges.
             // canonicalAll is the superset (local + watchlist + local lists).
-            enrich(canonicalAll, version)
+            //
+            // The BingeCat watched set comes from the snapshot this refresh has
+            // ALREADY read (spec 2026-11-28, F2): no new call, no new cache. It
+            // is empty when BingeCat is not ready or the read failed, which
+            // leaves every badge exactly as it was.
+            enrich(
+                canonicalAll,
+                version,
+                bingeCatWatched = bingecatSnapshot?.watched.orEmpty()
+            )
         }
     }
 
@@ -1738,7 +1747,15 @@ class LibraryViewModel @Inject constructor(
             // list opened is a LOCAL one, whose rows it also carries
             // (spec 2026-11-18, Library F2).
             pushDisplay(sectionsTouching(items))
-            enrich(items, version)
+            // A BingeCat list opened on its own badges the same way the ALL and
+            // WATCHLIST batches do, from the snapshot already on disk or in
+            // memory - `cachedSnapshot()` never reaches the network (spec
+            // 2026-11-28, F2).
+            enrich(
+                items,
+                version,
+                bingeCatWatched = bingecatRepository.cachedSnapshot()?.watched.orEmpty()
+            )
         }
     }
 
@@ -1956,8 +1973,18 @@ class LibraryViewModel @Inject constructor(
      * the TMDB detail cache, backfills a missing poster and release year
      * from the same cached record, applies the Kids Mode ceiling to remote
      * rows, and collects watched badges.
+     *
+     * @param bingeCatWatched the titles BingeCat's own remote history says have
+     *   been watched, in the `"series::tt…"` / `"movie::tmdb:<n>"` spellings
+     *   its rows carry. Title-level presence only - see `resolve`'s merge for
+     *   why that never produces the eye. Empty when BingeCat is not ready or its
+     *   read failed, which leaves the local badges untouched.
      */
-    private fun enrich(items: List<LibraryItem>, version: Int) {
+    private fun enrich(
+        items: List<LibraryItem>,
+        version: Int,
+        bingeCatWatched: Set<String> = emptySet()
+    ) {
         if (items.isEmpty()) return
         viewModelScope.launch {
             val appContext = getApplication<Application>()
@@ -2059,6 +2086,28 @@ class LibraryViewModel @Inject constructor(
                     watchedRepository.isWatchedCached(tmdbWatchedId, normalizedType)
                 ) {
                     watched = "$normalizedType::$tmdbWatchedId"
+                }
+
+                // Remote history (spec 2026-11-28, F1): a title BingeCat says
+                // has been watched - on any device - badges here too. The row's
+                // OWN candidate spellings are tested in the same order the
+                // local checks use, and the matching key is filed as `watched`
+                // rather than into a second variable, so the existing publish
+                // loop files it into `watchedKeys` and the existing per-row
+                // replace drops it again when BingeCat stops carrying the
+                // title. Filing it here, BEFORE the ownership gate, is what
+                // makes a remote key take the same rule as a local one.
+                //
+                // Checkmark only: the remote set is title-level presence, so
+                // it can never claim the eye. A series with ANY remote history
+                // entry therefore reads as watched - the marker's own
+                // semantics (`readWatched`'s "the marker only ever shows on
+                // rows this same snapshot carries"), not a partial-progress
+                // claim this pass would have to prove per episode.
+                if (watched == null) {
+                    item.watchedKeyCandidates()
+                        .firstOrNull { key -> key in bingeCatWatched }
+                        ?.let { key -> watched = key }
                 }
 
                 // The eye: started but not finished. Skipped when the title is

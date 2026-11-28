@@ -239,14 +239,17 @@ class TasteRatingSubmissionContractTest {
         val src = source(SUBMISSION)
 
         assertEquals(
-            // Five legs since AniList joined Trakt, Simkl, MDBList and Kitsu.
+            // Seven legs: Trakt, Simkl, MDBList, Kitsu and AniList for ratings,
+            // plus the Kitsu and AniList PROGRESS legs (spec 2026-11-28, F3),
+            // which inherit this rule verbatim - a park is the server asking us
+            // to wait, not the write failing.
             "every leg answers PAUSED by sending nothing at all",
-            5,
+            7,
             count(src, "PAUSED -> Unit")
         )
         assertEquals(
             "and an attempt is recorded only where there was no usable answer",
-            5,
+            7,
             count(src, "TasteRatingQueue.markAttempt(")
         )
         assertTrue(

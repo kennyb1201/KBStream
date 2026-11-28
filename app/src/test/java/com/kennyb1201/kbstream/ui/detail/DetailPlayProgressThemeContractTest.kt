@@ -57,19 +57,30 @@ class DetailPlayProgressThemeContractTest {
     }
 
     @Test
-    fun `the bar paints with the theme accent`() {
+    fun `the bar follows focus, and is neutral when nothing is focused`() {
+        // Spec 2026-11-28, F2: the bar is part of PLAY's accent presence, so it
+        // takes the accent only while PLAY is the focused button and KBTextHi
+        // otherwise. Leaving it accent-coloured at all times would leave the
+        // button half-accented whenever nothing is focused.
         assertTrue(
-            "the bar's colour must be the theme accent, read in the composable",
-            buttonBody.contains("val barColor = KBAccent")
+            "the bar branches on the focused flag",
+            buttonBody.contains("val barColor = if (focused) KBAccent else KBTextHi")
         )
         assertTrue(
-            "the fill is the accent",
+            "the fill is that colour",
             buttonBody.contains(".background(barColor)")
         )
+        assertTrue(
+            "the track is that colour too, at 0.3 alpha",
+            buttonBody.contains(".background(barColor.copy(alpha = 0.3f))")
+        )
         assertFalse(
-            "the button's content color is KBTextHi in both focus states, so " +
-                "painting the bar with it leaves the one white progress bar in " +
-                "the app",
+            "an unconditional accent bar is exactly what Kenny asked to lose",
+            buttonBody.contains("val barColor = KBAccent\n")
+        )
+        assertFalse(
+            "the neutral is KBTextHi, not the card content colour (whose own " +
+                "value is the same today, but is not this test's contract)",
             buttonBody.contains("val barColor = androidx.tv.material3.LocalContentColor.current")
         )
     }
@@ -86,16 +97,78 @@ class DetailPlayProgressThemeContractTest {
     }
 
     @Test
-    fun `the icon tint still follows the card it sits in`() {
-        // The bar was the only thing that had to change: the glyphs keep
-        // tinting with the card's content colour (and the brand mark keeps its
-        // own rule), or focus would stop moving the icons at all.
+    fun `the glyph tint follows focus, not the accent index`() {
+        // Spec 2026-11-28, F1: one rule for every glyph on the row, PLAY
+        // included - white unfocused, theme accent focused. The old brand-mark
+        // rule (untinted brass at the default accent, accent once one is
+        // chosen) is GONE, not preserved: it is what painted Kenny's Emerald
+        // Play mark with nothing focused.
         assertTrue(
-            buttonBody.contains("androidx.tv.material3.LocalContentColor.current")
+            "the glyph branches on the focused flag",
+            buttonBody.contains(
+                "tint = if (focused) KBAccent else androidx.tv.material3.LocalContentColor.current"
+            )
+        )
+        listOf("kbAccentIndexState", "DEFAULT_ACCENT_INDEX", "brandMark", "Color.Unspecified")
+            .forEach { gone ->
+                assertFalse(
+                    "$gone must not decide this row's tint any more",
+                    buttonBody.contains(gone)
+                )
+            }
+    }
+
+    @Test
+    fun `every button on the row hoists its own focus and passes it in`() {
+        // The tint is only as good as the flag behind it: each button has to
+        // report ITS OWN focus, which is why the row is wired one button at a
+        // time rather than from a single group-level flag. `hasFocus` is the
+        // Trailer button's established test - it keeps the accent while the
+        // button's own menu is open (the Play and Library long presses).
+        val flags = listOf(
+            "playFocused",
+            "randomFocused",
+            "libraryFocused",
+            "likeFocused",
+            "dislikeFocused",
+            "rateFocused"
+        )
+        flags.forEach { flag ->
+            assertTrue(
+                "$flag is not hoisted on the row",
+                detail.contains("var $flag by remember { mutableStateOf(false) }")
+            )
+            assertTrue(
+                "$flag is never set from onFocusChanged",
+                detail.contains("$flag = it.isFocused || it.hasFocus")
+            )
+        }
+        // Six glyph buttons, six flags passed through - and no brand-mark
+        // special case left at the Play call site.
+        listOf(
+            "playFocused",
+            "randomFocused",
+            "libraryFocused",
+            "likeFocused",
+            "dislikeFocused"
+        ).forEach { flag ->
+            assertTrue(
+                "the button behind $flag does not pass it into the shared body",
+                detail.contains("focused = $flag")
+            )
+        }
+        assertFalse(
+            "the Play call site must not still ask for the brand mark",
+            detail.contains("brandMark = true")
         )
         assertTrue(
-            "the brand mark's own accent rule is untouched",
-            buttonBody.contains("kbAccentIndexState.value == DEFAULT_ACCENT_INDEX")
+            "the Trailer button reuses the flag that already warms the pipeline",
+            detail.contains("focused = trailerActionFocused")
+        )
+        // Rate is text, and it reads as one set with the glyphs beside it.
+        assertTrue(
+            "the Rate text must go accent on focus",
+            detail.contains("color = if (rateFocused) KBAccent else KBTextHi")
         )
     }
 

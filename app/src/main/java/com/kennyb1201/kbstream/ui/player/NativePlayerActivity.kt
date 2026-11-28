@@ -16794,6 +16794,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             historyParentIdOverride?.let {
                 putExtra(MpvPlayerActivity.EXTRA_HISTORY_PARENT_ID, it)
             }
+            // The logo THIS session already resolved, so the successor paints it
+            // from its first frame instead of racing its own TMDB lookup
+            // (spec 2026-11-28, F1). The launch path forwards it the same way
+            // (see MainActivity's hand-off); this was the one path that did
+            // not, so a switch threw away a URL the viewer was already looking
+            // at and the MPV session re-resolved from scratch - and lost the
+            // race often enough to show plaintext.
+            //
+            // The FIELD, never `resolvedHeaderLogoUrl()`: that falls back to
+            // the poster when there is no logo, and a poster in the logo slot
+            // is not a clearlogo. Blank means "nothing resolved yet", and the
+            // successor resolves exactly as it does today.
+            clearLogoUrl?.takeIf { it.isNotBlank() }?.let {
+                putExtra("clear_logo_url", it)
+            }
         }
 
         Log.w(
@@ -17125,7 +17140,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /**
      * The Kitsu leg of a completion (spec 2026-11-13 phase 2, F4).
      *
-     * Fire-and-forget beside Simkl/Trakt/MDBList, gated on the connection inside
+     * Enqueues beside Simkl/Trakt/MDBList, gated on the connection inside
      * [KitsuWrites] rather than here, and only for a series episode: Kitsu's
      * progress is "episodes watched", which a film has nothing to send for. Its
      * own scope, so a stop scrobble outlives this activity exactly as the other
@@ -17154,7 +17169,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /**
      * The AniList leg of a completion (spec 2026-11-13 phase 2, F3).
      *
-     * Fire-and-forget beside Simkl/Trakt/MDBList/Kitsu, gated on the connection
+     * Enqueues beside Simkl/Trakt/MDBList/Kitsu, gated on the connection
      * inside [AniListWrites] rather than here, and only for a series episode:
      * AniList's progress is "episodes watched", which a film has nothing to send
      * for. Its own scope, so a stop scrobble outlives this activity exactly as the

@@ -57,6 +57,13 @@ enum class TasteRatingTracker(val label: String) {
  * [signal] is the signal as written (LIKE / DISLIKE / NONE), [enqueuedAt] the
  * wall-clock of the newest signal, [attempts] / [lastAttemptAt] / [lastError]
  * the retry bookkeeping ([TasteRatingQueueRules] owns its arithmetic).
+ *
+ * [kind] makes the entry able to carry a second sort of write: an episode
+ * PROGRESS count for the two trackers whose progress is an authoritative total
+ * (spec 2026-11-28). It defaults to [KIND_RATING], so every stored row - which
+ * predates the field - decodes as the rating it already was. The rating-shaped
+ * members ([rating], [removal], [signal]) are never read on a progress entry,
+ * and [progress] / [totalEpisodes] are null on a rating entry.
  */
 @Serializable
 data class TasteRatingQueueEntry(
@@ -70,14 +77,40 @@ data class TasteRatingQueueEntry(
     val enqueuedAt: Long = 0L,
     val attempts: Int = 0,
     val lastAttemptAt: Long = 0L,
-    val lastError: String? = null
+    val lastError: String? = null,
+    /** [KIND_RATING] or [KIND_PROGRESS]; see the class note. */
+    val kind: String = KIND_RATING,
+    /** The episode count to write on a [KIND_PROGRESS] entry (null on a rating). */
+    val progress: Int? = null,
+    /** The season's episode total, when the player knew one. */
+    val totalEpisodes: Int? = null
 ) {
     /** The tracker this entry names, or null when the blob outlived a rename. */
     val trackerOrNull: TasteRatingTracker? get() = TasteRatingTracker.from(tracker)
 
-    /** True when this entry names the same title as [other] on the same tracker. */
+    /** True when this entry is an episode-progress write rather than a signal. */
+    val isProgress: Boolean get() = kind == KIND_PROGRESS
+
+    /**
+     * True when this entry names the same title as [other] on the same tracker
+     * AS THE SAME KIND OF WRITE.
+     *
+     * The kind is part of the identity on purpose: a progress entry for a title
+     * must never supersede, or be superseded by, the viewer's rating of that
+     * same title - they are two different writes to the same row of the
+     * tracker's library, and coalescing across them would silently drop one.
+     */
     fun sameTargetAs(other: TasteRatingQueueEntry): Boolean =
-        tracker == other.tracker && TasteRatingQueueRules.sharesAKey(keys, other.keys)
+        tracker == other.tracker && kind == other.kind &&
+            TasteRatingQueueRules.sharesAKey(keys, other.keys)
+
+    companion object {
+        /** A taste signal: the queue's original, and default, kind. */
+        const val KIND_RATING = "RATING"
+
+        /** An episode progress write, for Kitsu and AniList (spec 2026-11-28). */
+        const val KIND_PROGRESS = "PROGRESS"
+    }
 }
 
 /**
@@ -291,6 +324,55 @@ object TasteRatingQueue {
             TAG,
             "${tracker.label}: queued ${if (entry.removal) "removal" else "rating ${entry.rating}"} " +
                 "for ${entry.title.ifBlank { "a title" }} (${current.pending.size} pending before)"
+        )
+        return true
+    }
+
+    /**
+     * Queues one PROGRESS write for [tracker], coalescing with any still-pending
+     * progress entry for the same title (spec 2026-11-28, F1/F2).
+     *
+     * Progress is an authoritative count, not an increment: a newer episode
+     * REPLACES a queued older one (E6 supersedes a still-queued E5), and the two
+     * completion paths that report the same episode coalesce into one send. The
+     * attempt count carries forward exactly as it does for a newer signal (see
+     * [TasteRatingQueueRules.coalesce]) - what changed is which episode to send,
+     * not whether the tracker is answering this title.
+     *
+     * Returns false when the write was refused: no usable key, no count, or a
+     * stored blob this build cannot parse.
+     */
+    @Synchronized
+    fun enqueueProgress(
+        context: Context,
+        tracker: TasteRatingTracker,
+        keys: List<String>,
+        mediaType: String,
+        title: String,
+        progress: Int,
+        totalEpisodes: Int?,
+        atMs: Long
+    ): Boolean {
+        val app = context.applicationContext
+        if (keys.isEmpty() || progress <= 0) return false
+        val current = readOrNull(app) ?: return false
+
+        val entry = TasteRatingQueueEntry(
+            tracker = tracker.name,
+            keys = keys,
+            mediaType = mediaType,
+            title = title,
+            kind = TasteRatingQueueEntry.KIND_PROGRESS,
+            progress = progress,
+            totalEpisodes = totalEpisodes,
+            enqueuedAt = atMs
+        )
+        write(app, current.copy(pending = TasteRatingQueueRules.coalesce(current.pending, entry)))
+        Log.i(
+            TAG,
+            "${tracker.label}: queued progress $progress " +
+                "for ${entry.title.ifBlank { "a title" }} " +
+                "(${current.pending.size} pending before)"
         )
         return true
     }

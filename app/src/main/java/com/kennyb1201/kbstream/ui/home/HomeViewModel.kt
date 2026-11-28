@@ -6217,7 +6217,15 @@ Log.d(
          * Watching at once while a stale verdict cannot hide the new episode
          * (see trackerCardLocallyFinished).
          */
-        caughtUpShows: MutableMap<String, LocallyFinishedShow>
+        caughtUpShows: MutableMap<String, LocallyFinishedShow>,
+        /**
+         * Diagnostic only (spec 2026-11-28, F5): how many shows the walk
+         * queued - the regular candidates plus the returning ones. Reported
+         * with the walk's duration so the paste can tell a slow walk from a
+         * wide one. Defaulted, so a caller that only wants the answer is
+         * unchanged.
+         */
+        onCandidates: (Int) -> Unit = {}
     ): List<UpNextItem>? {
 
         val completedRows =
@@ -6283,6 +6291,7 @@ Log.d(
         // selectReturningShowCandidates).
         val allCandidates =
             candidates + returningCandidates
+        onCandidates(allCandidates.size)
 
         val semaphore =
             Semaphore(LOCAL_NEXT_UP_CONCURRENCY)
@@ -8649,6 +8658,19 @@ Log.d(
                     // landedAtDeadline=0`). Ordered this way the row timeout
                     // fires first, the row lands as its seed card, and the
                     // deadline only stops a row whose tail never returns.
+                    //
+                    // F5 (spec 2026-11-28): the local half of the rail had no
+                    // clock of its own, so a cold start's tail could not be
+                    // split between the row enrichment and the next-up walk
+                    // that follows it - the Stick paste showed 8 cards at
+                    // +4.2s and the full 33 only at +42s, with every named
+                    // segment far shorter than the gap. The span opens HERE,
+                    // at the enrichment call (after the history read and the
+                    // seed, so neither is in it), and closes at the
+                    // `nextupSlot` note below, which carries both legs in one
+                    // `cwload:` line. Diagnostic only: nothing here awaits,
+                    // reorders or caps anything.
+                    val localEnrichStartedMs = cwClockMs()
                     val localItems =
                         cwLocalItemsIncrementally(
                             rows = history,
@@ -9297,6 +9319,11 @@ Log.d(
             }
             enriched ?: instantContinueWatchingItem(entry)
                         }
+                        // F5: the first leg, closed the moment the last row's
+                        // enrichment is in. The walk's leg is timed below, so
+                        // the pair adds up to the span without either one
+                        // swallowing the other.
+                        val localEnrichMs = cwClockMs() - localEnrichStartedMs
 
                         // F5b (spec 2026-11-26): ONE line per build, after the
                         // pass ends - the per-row timeline the first publish's
@@ -9331,11 +9358,21 @@ Log.d(
                         // answer) must leave the rail's carried `nextup:` slot
                         // alone, while an empty list is a real "none left" that
                         // clears it.
+                        //
+                        // F5 (spec 2026-11-28): the second leg, on the same
+                        // clock. The walk's candidate count comes back through
+                        // the callback because it is what its season walks
+                        // cost - a walk with 3 candidates and one with 25 take
+                        // the same shape of time in the paste otherwise.
+                        var localCandidateCount = 0
+                        val walkStartedMs = cwClockMs()
                         val freshNextUp =
                             loadLocalNextUpItems(
                                 localItems,
-                                locallyFinishedShows
+                                locallyFinishedShows,
+                                onCandidates = { localCandidateCount = it }
                             )
+                        val walkMs = cwClockMs() - walkStartedMs
 
                         val localCards =
                             localProgress.cards() + (freshNextUp ?: emptyList())
@@ -9371,6 +9408,20 @@ Log.d(
                         // and a `seeded` that is large while every first
                         // `publish cards=` line is seed-only is the bug this
                         // slot exists to close.
+                        //
+                        // F5 (spec 2026-11-28): the line the tail is read from.
+                        // One line, both legs - `enrich` is the row pass that
+                        // publishes incrementally, `walk` is the completed-series
+                        // walk that supplies the advance cards; whichever holds
+                        // the gap is the segment the fix spec targets. It is a
+                        // `cwload:` record like its neighbours, so it carries the
+                        // same build id and the same clock.
+                        CwLoadTrace.note(
+                            cwBuildId,
+                            cwClockMs(),
+                            "localNextUp enrich=+${localEnrichMs}ms " +
+                                "walk=+${walkMs}ms candidates=$localCandidateCount"
+                        )
                         CwLoadTrace.note(
                             cwBuildId,
                             cwClockMs(),
@@ -13530,10 +13581,13 @@ private suspend fun calculateEpisodesRemaining(
     /**
      * Stage 2 of the digital-release filter: titles that survived the cheap
      * catalog-date pass get verified against TMDB's release_dates payload
-     * (digital type 4/6, physical type 5, theatrical type 2/3). A movie
-     * still inside its theatrical window with no home release — or one
-     * that hasn't released at all — is dropped. Series always pass (they
-     * are episodically available), and unknown results keep the title.
+     * (digital type 4, physical type 5, theatrical type 2/3), scoped to the
+     * US block when the payload carries one. Television airings (type 6) are
+     * not a home release and never make a title available (spec 2026-11-28,
+     * F1/F2; see `TmdbDetail.isAvailableAtHome`). A movie still inside its
+     * theatrical window with no home release — or one that hasn't released
+     * at all — is dropped. Series always pass (they are episodically
+     * available), and unknown results keep the title.
      * Lookups go through the repository's 12h/30d cache and are throttled
      * so a cold first load doesn't stampede TMDB.
      */

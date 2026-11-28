@@ -258,6 +258,11 @@ class MpvInfoPanelContractTest {
             "video-params/w",
             "video-params/h",
             "hwdec-current",
+            // Read back rather than assumed (spec 2026-11-28, F1): the output
+            // mpv RESOLVED and the stream's colour matrix are what separate
+            // "the DV reshape failed" from "it never had a GPU output".
+            "vo",
+            "video-params/colormatrix",
             "video-params/pixelformat",
             "video-params/primaries",
             "video-params/gamma",
@@ -275,6 +280,49 @@ class MpvInfoPanelContractTest {
                     view.contains("getPropertyDoubleOrNull(\"$property\")")
             )
         }
+    }
+
+    /**
+     * The reconfigure log is what a field paste quotes for "which output drew
+     * this frame" (spec 2026-11-28, F1). `vo` is only ever SET as an option by
+     * this engine, so without reading it back the log cannot rule out the
+     * branch where the session is not on `gpu-next` at all.
+     */
+    @Test
+    fun `the reconfigure log proves which output rendered the frame`() {
+        val reconfigure = view.substringAfter("MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> {")
+            .substringBefore("publishVideoFrameRate")
+        assertTrue(
+            "the reconfigure line still has to report the loaded file",
+            reconfigure.contains("MPV video reconfigured: \${loadedFileDiagnostics()}")
+        )
+
+        val loaded = view.substringAfter("fun loadedFileDiagnostics(): String {")
+            .substringBefore("\n    }")
+        assertTrue(
+            "and that report has to carry the resolved vo",
+            loaded.contains("getPropertyStringOrNull(\"vo\")") &&
+                loaded.contains("vo=\$vo")
+        )
+        assertTrue(
+            "plus the colour matrix, the other half of the branch question",
+            loaded.contains("getPropertyStringOrNull(\"video-params/colormatrix\")") &&
+                loaded.contains("cm=\$colorMatrix")
+        )
+    }
+
+    @Test
+    fun `the info readout names the output and the matrix too`() {
+        val diagnostics = view.substringAfter("fun diagnostics(): String {")
+            .substringBefore("\n    }")
+        assertTrue(
+            "the info button's readout has to say which output is rendering",
+            diagnostics.contains("output: \$vo")
+        )
+        assertTrue(
+            "and which matrix it is being fed",
+            diagnostics.contains("matrix: \$colorMatrix")
+        )
     }
 
     @Test

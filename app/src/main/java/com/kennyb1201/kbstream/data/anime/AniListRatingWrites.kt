@@ -79,3 +79,42 @@ internal suspend fun submitAniListRating(
         is AniListWriteOutcome.Failed -> AniListRatingOutcome.NO_ANSWER
     }
 }
+
+/**
+ * One PROGRESS attempt for the queue (spec 2026-11-28, F3).
+ *
+ * The same resolution and the same vocabulary as [submitAniListRating]: the
+ * entry carries only the title, so AniList's own media id comes from the
+ * phase-1 ID hub (cached per title per process), and each outcome means what the
+ * rating leg's means - LANDED clears the entry, NO_IDS/NOT_FOUND drop it with a
+ * cause, AUTH closes the leg, PAUSED leaves it queued without spending an
+ * attempt, and NO_ANSWER spends one on the backoff schedule.
+ */
+internal suspend fun submitAniListProgress(
+    context: Context,
+    title: String?,
+    progress: Int,
+    totalEpisodes: Int?
+): AniListRatingOutcome {
+    if (!AniListWrites.connected(context)) return AniListRatingOutcome.NO_IDS
+
+    val mediaId = runCatching { AnimeIdHub.resolve(title).anilistId }
+        .getOrNull()
+        ?.takeIf { it > 0 }
+        ?: return AniListRatingOutcome.NO_IDS
+
+    return when (
+        val outcome = AniListLibrary.pushProgress(
+            context = context,
+            mediaId = mediaId,
+            progress = progress,
+            totalEpisodes = totalEpisodes
+        )
+    ) {
+        is AniListWriteOutcome.Success -> AniListRatingOutcome.LANDED
+        is AniListWriteOutcome.NeedsReconnect -> AniListRatingOutcome.AUTH
+        is AniListWriteOutcome.EntryGone -> AniListRatingOutcome.NOT_FOUND
+        is AniListWriteOutcome.RateLimited -> AniListRatingOutcome.PAUSED
+        is AniListWriteOutcome.Failed -> AniListRatingOutcome.NO_ANSWER
+    }
+}

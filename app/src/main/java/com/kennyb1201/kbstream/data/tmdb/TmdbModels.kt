@@ -691,6 +691,59 @@ fun TmdbDetail.certification(isMovie: Boolean): String? {
     }
 }
 
+/**
+ * The release dates the two at-home decisions are allowed to see.
+ *
+ * US-FIRST, and television entries removed (spec 2026-11-28, F1/F2). Both
+ * [movieStatusTag] and [isAvailableAtHome] used to flatten EVERY country in the
+ * payload, which let a foreign date decide a US question in either direction: a
+ * scheduled JP television airing (TMDB type 6) made a title read "On Digital"
+ * and kept it on rails the filter exists to hide, while a foreign theatrical or
+ * future date could veto a title that was already out on US VOD. The two
+ * siblings beside this helper - [bestReleaseDate] and [certification] - have
+ * always scoped US-first; this is that rule, and the only copy of it.
+ *
+ * Type 6 is dropped HERE rather than at each check, so no check can count it
+ * again. TMDB defines 6 as a television broadcast premiere ("only enter the
+ * first airing per country"), which is not a VOD or disc release and says
+ * nothing about whether the title is watchable at home - a future airing in
+ * another country is the shape that used to read as "On Digital Today".
+ * The catalog builder already models Digital as type 4 only for the same
+ * reason (see CatalogBuilderModels).
+ *
+ * Fallback rule, pinned: a payload that carries a US block is decided from the
+ * US block ALONE, even when that block lists no digital or physical entry and
+ * another country does - the US block is TMDB saying "this is where it opened",
+ * and answering from Berlin when the payload has the US answer is the bug.
+ * A payload with NO US block at all falls back to every country: that is the
+ * data-gap tail, where the previous behaviour is kept rather than inventing a
+ * "not available" out of missing data.
+ */
+private fun TmdbDetail.scopedReleaseDates(): List<MovieReleaseDateRef> {
+    val countries = releaseDates?.results.orEmpty()
+    // The same test [bestReleaseDate] uses for its US block.
+    val scoped = countries.filter { it.iso31661 == "US" }.ifEmpty { countries }
+    return scoped.flatMap { country ->
+        country.releaseDates.mapNotNull { entry ->
+            if (entry.type == RELEASE_TYPE_TV) return@mapNotNull null
+            parseReleaseDate(entry.releaseDate)?.let { date ->
+                MovieReleaseDateRef(type = entry.type, date = date)
+            }
+        }
+    }
+}
+
+/**
+ * TMDB release type 6: a television broadcast premiere. Not a home release.
+ *
+ * TMDB's own guide for it is "only enter the first airing per country", which
+ * is a schedule, not availability - a title can be scheduled on TV in one
+ * country and be nowhere on demand at home. It is deliberately absent from both
+ * decision functions (spec 2026-11-28, F2); [scopedReleaseDates] removes it
+ * before either of them looks at a date.
+ */
+private const val RELEASE_TYPE_TV = 6
+
 // How long a wide run still counts as "In Theaters" after the theatrical
 // release date (wide runs typically span 4-8 weeks before PVOD/VOOD).
 private const val MOVIE_THEATRICAL_WINDOW_DAYS =
@@ -709,9 +762,9 @@ private const val MOVIE_DIGITAL_FRESH_WINDOW_DAYS =
  * released, the tag is derived from the appended release_dates payload
  * instead:
  *
- *  - digital/home release (type 4/6) today -> On Digital Today
- *  - digital/home release within the last ~3 weeks -> On Digital
- *  - an older digital/home release -> Streaming
+ *  - digital release (type 4) today -> On Digital Today
+ *  - digital release within the last ~3 weeks -> On Digital
+ *  - an older digital release -> Streaming
  *  - a physical release (type 5) that has already happened, with no
  *    digital release at all -> On Physical
  *  - theatrical release (type 2/3) within the last ~45 days -> In Theaters
@@ -726,6 +779,11 @@ private const val MOVIE_DIGITAL_FRESH_WINDOW_DAYS =
  * date still sits inside the window. That covers PVOD titles (Moana live-
  * action style: digital date lands mid-theatrical-run) and titles that
  * went theatrical-straight-to-disc with no digital date listed at all.
+ *
+ * SCOPED US-FIRST (spec 2026-11-28, F1/F2): every date below comes from
+ * [scopedReleaseDates], so a foreign theatrical, digital or television
+ * premiere cannot decide the tag when the payload has a US block. Television
+ * (type 6) is not in the home set at all - see [RELEASE_TYPE_TV].
  */
 fun TmdbDetail.movieStatusTag(): String? {
 
@@ -740,20 +798,7 @@ fun TmdbDetail.movieStatusTag(): String? {
         "rumored" -> return "Rumored"
     }
 
-    val countries = releaseDates?.results.orEmpty()
-
-    val parsedDates =
-        countries.flatMap { country ->
-            country.releaseDates.mapNotNull { entry ->
-                parseReleaseDate(entry.releaseDate)
-                    ?.let { date ->
-                        MovieReleaseDateRef(
-                            type = entry.type,
-                            date = date
-                        )
-                    }
-            }
-        }
+    val parsedDates = scopedReleaseDates()
 
     val theatricalDates =
         parsedDates
@@ -762,7 +807,7 @@ fun TmdbDetail.movieStatusTag(): String? {
 
     val homeReleaseDates =
         parsedDates
-            .filter { it.type == 4 || it.type == 6 }
+            .filter { it.type == 4 }
             .map { it.date }
 
     val physicalDates =
@@ -793,7 +838,7 @@ fun TmdbDetail.movieStatusTag(): String? {
         return "Streaming"
     }
 
-    // Titles TMDB lists no digital (type 4/6) date for may still be on
+    // Titles TMDB lists no digital (type 4) date for may still be on
     // disc (type 5 = Physical) -- including ones that went theatrical-
     // straight-to-disc while the theatrical window was nominally open.
     // Only reached when no digital release exists at all.
@@ -839,7 +884,7 @@ fun TmdbDetail.movieStatusTag(): String? {
 
 /**
  * Tri-state at-home availability for the Home digital-release filter:
- *  - true  -> a digital (type 4/6) or physical (type 5) release has
+ *  - true  -> a digital (type 4) or physical (type 5) release has
  *             already happened — watchable somewhere at home
  *  - false -> positively NOT available at home yet: sitting inside the
  *             theatrical window with no home date, has only future
@@ -848,21 +893,21 @@ fun TmdbDetail.movieStatusTag(): String? {
  *  - null  -> unknown (no release-dates payload and no status); callers
  *             keep the title when unknown — the filter only hides what
  *             it can positively tell.
+ *
+ * SCOPED US-FIRST (spec 2026-11-28, F1/F2): a payload with a US block is
+ * decided from that block alone, so a foreign date can neither mark a title
+ * available (a JP television airing used to) nor hide one (a foreign theatrical
+ * or future date used to). Television (type 6) is never availability — see
+ * [RELEASE_TYPE_TV]. A payload with no US block falls back to every country,
+ * the data-gap tail, and type 6 is excluded there too.
  */
 fun TmdbDetail.isAvailableAtHome(today: LocalDate = LocalDate.now()): Boolean? {
 
-    val parsedDates =
-        releaseDates?.results.orEmpty().flatMap { country ->
-            country.releaseDates.mapNotNull { entry ->
-                parseReleaseDate(entry.releaseDate)?.let { date ->
-                    MovieReleaseDateRef(type = entry.type, date = date)
-                }
-            }
-        }
+    val parsedDates = scopedReleaseDates()
 
     val digitalPast =
         parsedDates.any {
-            (it.type == 4 || it.type == 6) && !it.date.isAfter(today)
+            it.type == 4 && !it.date.isAfter(today)
         }
 
     val physicalPast =

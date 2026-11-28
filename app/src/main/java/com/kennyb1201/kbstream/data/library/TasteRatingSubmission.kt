@@ -6,11 +6,13 @@ import com.kennyb1201.kbstream.data.BackgroundWork
 import com.kennyb1201.kbstream.data.anime.ANILIST_RATINGS_ENABLED
 import com.kennyb1201.kbstream.data.anime.AniListAuth
 import com.kennyb1201.kbstream.data.anime.AniListRatingOutcome
+import com.kennyb1201.kbstream.data.anime.submitAniListProgress
 import com.kennyb1201.kbstream.data.anime.submitAniListRating
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.kitsu.KITSU_RATINGS_ENABLED
 import com.kennyb1201.kbstream.data.kitsu.KitsuAuth
 import com.kennyb1201.kbstream.data.kitsu.KitsuRatingOutcome
+import com.kennyb1201.kbstream.data.kitsu.submitKitsuProgress
 import com.kennyb1201.kbstream.data.kitsu.submitKitsuRating
 import com.kennyb1201.kbstream.data.mdblist.MDBLIST_RATINGS_ENABLED
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
@@ -36,12 +38,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * What carries a taste signal the last few feet: the queue's drain.
  *
- * ONE place enqueues ([onSignalWritten], called from the taste store's own
- * set/clear path) and nothing else in the app talks to a tracker about taste: no
+ * TWO places enqueue, and nothing else in the app talks to a tracker about
+ * either: [onSignalWritten], called from the taste store's own set/clear path,
+ * and [submitProgress], called from the anime writes' `markEpisodeWatched`. No
  * thumbs row, menu, dialog or ViewModel knows this exists, so a surface added
  * later gets submission for free by writing through the store, and the viewer's
  * "Liked: <title>" feedback keeps firing from the local write alone - a tracker
- * outage must never read as a failed thumb press.
+ * outage must never read as a failed thumb press, and the same holds for an
+ * episode that finished: the local write succeeded, the tracker is just behind.
  *
  * The drain triggers are the ones the specs pin and no others: a signal change
  * (immediately, plus a re-drain that retries whatever is pending), a tracker
@@ -61,11 +65,19 @@ import java.util.concurrent.atomic.AtomicBoolean
  * entries, separate attempt counts, separate guards, separate closed states, and
  * one leg's failure never blocks, delays or drops another's.
  *
- * Three legs today (Simkl, Trakt, MDBList), sharing the mapping, the queue and
- * this drain. MDBList differs in one way worth knowing here: it has no connect
- * or disconnect hook, because there is no OAuth flow - its grant IS the pasted
- * per-profile API key, so a changed key re-opens a closed leg by itself and a
- * removed key is a pause (nothing can be sent), never a refusal.
+ * Five RATING legs (Simkl, Trakt, MDBList, Kitsu, AniList) share the mapping,
+ * the queue and this drain. MDBList differs in one way worth knowing here: it has
+ * no connect or disconnect hook, because there is no OAuth flow - its grant IS
+ * the pasted per-profile API key, so a changed key re-opens a closed leg by
+ * itself and a removed key is a pause (nothing can be sent), never a refusal.
+ *
+ * Two PROGRESS legs ride the same queue (spec 2026-11-28): Kitsu and AniList,
+ * whose progress is an authoritative episode count. They are entries of their
+ * own ([TasteRatingQueueEntry.isProgress]) with their own counts and attempt
+ * history, drained in the same pass and mapped to the same outcomes - landed
+ * removes, unmatched drops with a cause, a refused grant drops and closes, a 429
+ * park spends nothing, silence spends an attempt. A progress entry and a rating
+ * entry for one title never coalesce: they are two writes to one tracker row.
  */
 object TasteRatingSubmission {
 
@@ -209,8 +221,49 @@ object TasteRatingSubmission {
         closedGrants.remove(tracker)
         val dropped = TasteRatingQueue.clearTracker(app, tracker)
         if (dropped > 0) {
-            Log.i(TAG, "${tracker.label}: dropped $dropped pending rating(s) on disconnect")
+            // Ratings AND progress: both are writes against the grant that just
+            // ended, and a queued progress write must not fire into a later
+            // re-link any more than a queued rating may (spec 2026-11-28, F4).
+            Log.i(TAG, "${tracker.label}: dropped $dropped pending write(s) on disconnect")
         }
+    }
+
+    /**
+     * Queues one episode-progress write and starts a drain (spec 2026-11-28,
+     * F2). The player-facing write functions call this instead of sending.
+     *
+     * The enqueue IS the send's first attempt: [drainSoon] schedules the pass on
+     * the background scope, so the caller - an episode completion - is never
+     * held for the network, and nothing is sent twice. A leg that is off queues
+     * nothing, which is the same rule the rating leg keeps: no setting, no
+     * session, no entry.
+     *
+     * Returns false when nothing was queued (no key, no count, the leg is off, or
+     * the stored queue is unreadable).
+     */
+    internal fun submitProgress(
+        context: Context,
+        tracker: TasteRatingTracker,
+        keys: List<String>,
+        title: String,
+        progress: Int,
+        totalEpisodes: Int?,
+        mediaType: String = "series"
+    ): Boolean {
+        val app = context.applicationContext
+        if (!enabled(tracker)) return false
+        val queued = TasteRatingQueue.enqueueProgress(
+            context = app,
+            tracker = tracker,
+            keys = keys,
+            mediaType = mediaType,
+            title = title,
+            progress = progress,
+            totalEpisodes = totalEpisodes,
+            atMs = System.currentTimeMillis()
+        )
+        if (queued) drainSoon(app)
+        return queued
     }
 
     /**
@@ -296,12 +349,21 @@ object TasteRatingSubmission {
                     continue
                 }
 
-                val paused = when (tracker) {
-                    TasteRatingTracker.TRAKT -> drainTrakt(app, entry, now)
-                    TasteRatingTracker.SIMKL -> drainSimkl(app, entry, now)
-                    TasteRatingTracker.MDBLIST -> drainMdbList(app, entry, now)
-                    TasteRatingTracker.KITSU -> drainKitsu(app, entry, now)
-                    TasteRatingTracker.ANILIST -> drainAniList(app, entry, now)
+                // One pass, both kinds (spec 2026-11-28, F3): a progress entry
+                // and a rating entry for the same title are separate queue rows
+                // and drain here in the same order, under the same leg guards.
+                // FIFO within the leg, so a failing progress write never blocks,
+                // delays or drops a rating (or the other service's).
+                val paused = if (entry.isProgress) {
+                    drainProgress(app, tracker, entry, now)
+                } else {
+                    when (tracker) {
+                        TasteRatingTracker.TRAKT -> drainTrakt(app, entry, now)
+                        TasteRatingTracker.SIMKL -> drainSimkl(app, entry, now)
+                        TasteRatingTracker.MDBLIST -> drainMdbList(app, entry, now)
+                        TasteRatingTracker.KITSU -> drainKitsu(app, entry, now)
+                        TasteRatingTracker.ANILIST -> drainAniList(app, entry, now)
+                    }
                 }
                 if (paused) {
                     val waitMs = remainingPauseMs(app, tracker)
@@ -626,6 +688,140 @@ object TasteRatingSubmission {
             title = entry.title,
             rating = entry.rating,
             removal = entry.removal
+        )
+        when (outcome) {
+            AniListRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            AniListRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
+                app,
+                entry,
+                now,
+                "no AniList id or session for the title"
+            )
+            AniListRatingOutcome.NOT_FOUND -> {
+                Log.w(TAG, "AniList could not match ${entry.title.ifBlank { "a title" }}")
+                TasteRatingQueue.dropEntry(
+                    app,
+                    entry,
+                    now,
+                    "anilist.co could not match the title"
+                )
+            }
+            AniListRatingOutcome.AUTH -> {
+                TasteRatingQueue.dropEntry(app, entry, now, "the AniList session was refused")
+                closeLeg(app, TasteRatingTracker.ANILIST)
+            }
+            AniListRatingOutcome.PAUSED -> Unit
+            AniListRatingOutcome.NO_ANSWER -> TasteRatingQueue.markAttempt(
+                app,
+                entry,
+                now,
+                "anilist.co did not answer"
+            )
+        }
+        return outcome == AniListRatingOutcome.PAUSED
+    }
+
+    /**
+     * One attempt at a queued PROGRESS write (spec 2026-11-28, F3). True when the
+     * leg asked to be tried again shortly.
+     *
+     * Only the two anime trackers have a progress leg: an entry naming any other
+     * tracker is not a shape this build writes, so it is dropped with the cause
+     * rather than retried forever against a leg that cannot send it.
+     */
+    private suspend fun drainProgress(
+        app: Context,
+        tracker: TasteRatingTracker,
+        entry: TasteRatingQueueEntry,
+        now: Long
+    ): Boolean = when (tracker) {
+        TasteRatingTracker.KITSU -> drainProgressKitsu(app, entry, now)
+        TasteRatingTracker.ANILIST -> drainProgressAniList(app, entry, now)
+        else -> {
+            TasteRatingQueue.dropEntry(
+                app,
+                entry,
+                now,
+                "${tracker.label} has no progress leg"
+            )
+            false
+        }
+    }
+
+    /**
+     * One Kitsu PROGRESS attempt. True when the leg asked for a short retry.
+     *
+     * The outcome map is the rating leg's, verbatim: landed removes the entry,
+     * an unmatched title drops it with a cause, a refused session drops it AND
+     * closes the leg (the leg re-opens only on a different grant), a park leaves
+     * it queued without spending an attempt, and a silent service spends one on
+     * the 1/5/30/120/720-minute backoff. The 429 is not a failed attempt - a
+     * park is the server asking us to wait, not the write failing.
+     */
+    private suspend fun drainProgressKitsu(
+        app: Context,
+        entry: TasteRatingQueueEntry,
+        now: Long
+    ): Boolean {
+        val progress = entry.progress?.takeIf { it > 0 }
+        if (progress == null) {
+            TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
+            return false
+        }
+        val outcome = submitKitsuProgress(
+            context = app,
+            title = entry.title,
+            progress = progress,
+            totalEpisodes = entry.totalEpisodes
+        )
+        when (outcome) {
+            KitsuRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            KitsuRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
+                app,
+                entry,
+                now,
+                "no Kitsu id or session for the title"
+            )
+            KitsuRatingOutcome.NOT_FOUND -> {
+                Log.w(TAG, "Kitsu could not match ${entry.title.ifBlank { "a title" }}")
+                TasteRatingQueue.dropEntry(
+                    app,
+                    entry,
+                    now,
+                    "kitsu.app could not match the title"
+                )
+            }
+            KitsuRatingOutcome.AUTH -> {
+                TasteRatingQueue.dropEntry(app, entry, now, "the Kitsu session was refused")
+                closeLeg(app, TasteRatingTracker.KITSU)
+            }
+            KitsuRatingOutcome.PAUSED -> Unit
+            KitsuRatingOutcome.NO_ANSWER -> TasteRatingQueue.markAttempt(
+                app,
+                entry,
+                now,
+                "kitsu.app did not answer"
+            )
+        }
+        return outcome == KitsuRatingOutcome.PAUSED
+    }
+
+    /** One AniList PROGRESS attempt, mapped exactly like [drainProgressKitsu]. */
+    private suspend fun drainProgressAniList(
+        app: Context,
+        entry: TasteRatingQueueEntry,
+        now: Long
+    ): Boolean {
+        val progress = entry.progress?.takeIf { it > 0 }
+        if (progress == null) {
+            TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
+            return false
+        }
+        val outcome = submitAniListProgress(
+            context = app,
+            title = entry.title,
+            progress = progress,
+            totalEpisodes = entry.totalEpisodes
         )
         when (outcome) {
             AniListRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)

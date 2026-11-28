@@ -208,4 +208,47 @@ class CwLoadBoundsContractTest {
             )
         )
     }
+
+    // ── F5 (diagnostic, spec 2026-11-28): the local half's two legs ────────
+
+    @Test
+    fun `the local half's enrichment and walk are timed apart, and reported once`() {
+        val enrichStart = pass.indexOf("val localEnrichStartedMs = cwClockMs()")
+        val enrichCall = pass.indexOf("cwLocalItemsIncrementally(")
+        val enrichEnd = pass.indexOf(
+            "val localEnrichMs = cwClockMs() - localEnrichStartedMs"
+        )
+        assertTrue(
+            "the enrichment leg has to open before the call and close after it",
+            enrichStart in 0 until enrichCall && enrichEnd > enrichCall
+        )
+
+        val walkStart = pass.indexOf("val walkStartedMs = cwClockMs()")
+        val walkCall = pass.indexOf("loadLocalNextUpItems(")
+        val walkEnd = pass.indexOf("val walkMs = cwClockMs() - walkStartedMs")
+        assertTrue(
+            "the walk's leg has to open before its call and close after it",
+            walkStart in 0 until walkCall && walkEnd > walkCall
+        )
+
+        assertTrue(
+            "one line carries both legs, so the tail is attributed by subtraction",
+            squash(pass).contains(
+                "\"localNextUp enrich=+\${localEnrichMs}ms \" + " +
+                    "\"walk=+\${walkMs}ms candidates=\$localCandidateCount\""
+            )
+        )
+        assertTrue(
+            "and the walk's width comes from the walk, not from the rows it was given",
+            squash(viewModel).contains("onCandidates(allCandidates.size)") &&
+                squash(viewModel).contains("onCandidates: (Int) -> Unit = {}")
+        )
+
+        val line = pass.indexOf("\"localNextUp enrich")
+        val slot = pass.indexOf("\"nextupSlot seeded=")
+        assertTrue(
+            "the leg closes at the slot note it is read beside, never after it",
+            line in 0 until slot
+        )
+    }
 }

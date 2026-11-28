@@ -1824,7 +1824,7 @@ class ExternalPlayerActivity : ComponentActivity() {
     /**
      * The Kitsu leg of a completion (spec 2026-11-13 phase 2, F4).
      *
-     * Fire-and-forget beside Simkl/Trakt/MDBList, gated on the connection inside
+     * Enqueues beside Simkl/Trakt/MDBList, gated on the connection inside
      * [KitsuWrites] rather than here, and only for a series episode: Kitsu's
      * progress is "episodes watched", which a film has nothing to send for. Its
      * own scope, so a stop scrobble outlives this activity exactly as the other
@@ -1856,7 +1856,8 @@ class ExternalPlayerActivity : ComponentActivity() {
      * The external player returns only a position, so "finished" is the same
      * evidence the other legs use; the write itself is gated on the connection
      * inside [AniListWrites], so nothing here decides whether AniList is
-     * configured.
+     * configured. It ENQUEUES (spec 2026-11-28, F2): the queue's drain sends it,
+     * so a blip here is retried instead of lost.
      */
     private fun scrobbleAniList() {
         if (isLiveChannel || parentId.isBlank()) return

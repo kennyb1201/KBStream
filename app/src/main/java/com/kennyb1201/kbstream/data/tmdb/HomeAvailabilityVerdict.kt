@@ -50,8 +50,23 @@ internal object HomeAvailabilityVerdict {
      * first thing a full cache spends, and the whole pass then re-derives on the
      * next start. Pinning does not extend either clock above: the 30-day age
      * prune still ends the row's life.
+     *
+     * VERSIONED NAMESPACE (spec 2026-11-28, F3). The suffix is not decoration:
+     * a verdict is only as good as the rule that derived it, and the rule
+     * changed when television airings (TMDB type 6) stopped counting as home
+     * availability and the release dates became US-first. A row written under
+     * the old rule can say `available` for a title whose only home event was a
+     * foreign TV airing, and an "available" answer is honoured for 30 days - so
+     * that title would stay on the rails the fix exists to clear for a month.
+     * Bumping the namespace retires those rows by never reading them again: no
+     * migration, no sweep, and the old keys fall out of the cache under its own
+     * byte budget (they are no longer pinned - see `PINNED_JSON_CACHE_PREFIXES`)
+     * while the new ones take the reserved space.
+     *
+     * The next rule change bumps it again. The in-memory memo needs nothing:
+     * it dies with the process.
      */
-    const val KEY_PREFIX = "homeavail:"
+    const val KEY_PREFIX = "homeavail2:"
 
     /**
      * How long an "available" answer is honoured after the day it was derived.

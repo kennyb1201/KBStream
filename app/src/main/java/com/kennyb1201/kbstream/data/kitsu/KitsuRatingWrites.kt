@@ -83,3 +83,43 @@ internal suspend fun submitKitsuRating(
         is KitsuWriteOutcome.Failed -> KitsuRatingOutcome.NO_ANSWER
     }
 }
+
+/**
+ * One PROGRESS attempt for the queue (spec 2026-11-28, F3).
+ *
+ * The same resolution and the same vocabulary as [submitKitsuRating], because a
+ * queued progress write is the same kind of work as a queued rating: the entry
+ * carries only the title, so Kitsu's own anime id comes from the phase-1 ID hub
+ * (cached per title per process), and each outcome means what the rating leg's
+ * means - LANDED clears the entry, NO_IDS/NOT_FOUND drop it with a cause, AUTH
+ * closes the leg, PAUSED leaves it queued without spending an attempt, and
+ * NO_ANSWER spends one on the backoff schedule.
+ */
+internal suspend fun submitKitsuProgress(
+    context: Context,
+    title: String?,
+    progress: Int,
+    totalEpisodes: Int?
+): KitsuRatingOutcome {
+    if (!KitsuWrites.connected(context)) return KitsuRatingOutcome.NO_IDS
+
+    val kitsuId = runCatching { AnimeIdHub.resolve(title).kitsuId }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?: return KitsuRatingOutcome.NO_IDS
+
+    return when (
+        val outcome = KitsuLibrary.pushProgress(
+            context = context,
+            kitsuAnimeId = kitsuId,
+            progress = progress,
+            totalEpisodes = totalEpisodes
+        )
+    ) {
+        is KitsuWriteOutcome.Success -> KitsuRatingOutcome.LANDED
+        is KitsuWriteOutcome.NeedsReconnect -> KitsuRatingOutcome.AUTH
+        is KitsuWriteOutcome.EntryGone -> KitsuRatingOutcome.NOT_FOUND
+        is KitsuWriteOutcome.RateLimited -> KitsuRatingOutcome.PAUSED
+        is KitsuWriteOutcome.Failed -> KitsuRatingOutcome.NO_ANSWER
+    }
+}

@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -165,14 +167,21 @@ fun ProfilePickerScreenMobile(
             // Side by side, not stacked (2026-11-26), the same lockup the
             // television picker draws: icon first, wordmark centred against
             // it, an 8dp gap.
+            //
+            // The tight mark and the balancing Spacer are the same two fixes
+            // the television header got (2026-11-28): a cropped drawable, so
+            // the 32dp box paints a 32dp ring and the 8dp padding is the real
+            // gap, and a Spacer that gives the mark's side of the Row its own
+            // width so the WORDMARK - not the lockup - is what ends up on the
+            // screen's centre line, where "Who's watching?" is.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(bottom = 12.dp)
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    painter = painterResource(R.drawable.ic_brand_mark),
                     contentDescription = null,
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier.size(32.dp)
                 )
                 Text(
                     text = "KBSTREAM",
@@ -181,6 +190,8 @@ fun ProfilePickerScreenMobile(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(start = 8.dp)
                 )
+                // 32dp mark + its 8dp padding: the balancing half of the Row.
+                Spacer(modifier = Modifier.width(40.dp))
             }
 
             Text(

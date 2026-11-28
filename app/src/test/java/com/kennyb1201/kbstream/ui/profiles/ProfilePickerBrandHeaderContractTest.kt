@@ -12,9 +12,10 @@ import org.junit.Test
  * Field report: the profile picker is the launch screen on both a television
  * and a phone, and it was the one screen that opened with a bare "Who's
  * watching?" and no mark at all - so the first thing a new install showed was a
- * question with no brand behind it. The header is the splash's pair (same
- * `ic_launcher_foreground` mark, same accented "KBSTREAM" wordmark, same 6sp
- * tracking) drawn smaller, because this is a header and not a splash.
+ * question with no brand behind it. The header is the splash's pair (the same
+ * brass mark the app uses everywhere, now the CROPPED `ic_brand_mark` that hugs
+ * its artwork, same accented "KBSTREAM" wordmark, same 6sp tracking) drawn
+ * smaller, because this is a header and not a splash.
  *
  * Two surfaces, two widget trees: the television composes `androidx.tv.material3`
  * and the phone `androidx.compose.material3`, so the header is written once per
@@ -27,6 +28,22 @@ import org.junit.Test
  * wordmark, centred against it, and not stacked above it as the first version
  * drew it - the icon read as a logo sitting on a caption rather than as the
  * app's icon leading its name.
+ *
+ * Two things the lockup got wrong, fixed 2026-11-28:
+ *
+ *  - the WORDMARK is what has to sit on the screen's centre line, because the
+ *    heading under it ("Who's watching?") is a centred Text and its centre IS
+ *    that line. Centring the Row as a box put the wordmark's centre half of
+ *    (mark + gap) right of it - 40dp on TV - so each header now ends the Row
+ *    with a Spacer exactly that wide, which makes the Row's centre the
+ *    wordmark's centre.
+ *  - the gap has to be VISIBLE 8dp. `ic_launcher_foreground` is an
+ *    adaptive-icon layer: 62 units of artwork inside a 108 unit box, so at a
+ *    72dp size the ring painted 41dp wide with ~15dp of transparent inset on
+ *    each side, and the drawn gap was inset + padding (~23dp). The headers now
+ *    draw `ic_brand_mark`, the same paths cropped to the artwork, at the ring's
+ *    own 41dp (32dp on phone), so the padding beside it is the gap the viewer
+ *    sees.
  */
 class ProfilePickerBrandHeaderContractTest {
 
@@ -51,7 +68,7 @@ class ProfilePickerBrandHeaderContractTest {
         assertTrue("the title must follow the header", end > start)
         assertTrue(
             "the header must draw the app's own mark",
-            source.indexOf("R.drawable.ic_launcher_foreground", start) in start until end
+            source.indexOf("R.drawable.ic_brand_mark", start) in start until end
         )
         return source.substring(start, end)
     }
@@ -60,8 +77,9 @@ class ProfilePickerBrandHeaderContractTest {
     fun `the mark and the wordmark sit above the title on the television picker`() {
         val region = header(tv, "KBPageTitle(text = \"Who's watching?\")")
         assertTrue(
-            "the mark comes first: $region",
-            region.contains("Image(") && region.contains("Modifier.size(72.dp)")
+            "the mark comes first, at the RING's size: the tight drawable hugs " +
+                "the artwork, so 41dp is the 41dp ring the icon layer painted: $region",
+            region.contains("Image(") && region.contains("Modifier.size(41.dp)")
         )
         assertTrue(
             "then the app's name, in the splash's accent: $region",
@@ -77,8 +95,8 @@ class ProfilePickerBrandHeaderContractTest {
     fun `the same header sits above the title on the phone picker`() {
         val region = header(phone, "text = \"Who's watching?\"")
         assertTrue(
-            "the mark, the phone's size: $region",
-            region.contains("Image(") && region.contains("Modifier.size(56.dp)")
+            "the mark, the phone's ring size: $region",
+            region.contains("Image(") && region.contains("Modifier.size(32.dp)")
         )
         assertTrue(
             "and the app's name in the splash's accent: $region",
@@ -129,10 +147,10 @@ class ProfilePickerBrandHeaderContractTest {
     @Test
     fun `both pickers draw the splash's pair, not a second brand`() {
         assertEquals(
-            "one mark for the app: the splash's launcher mark",
+            "one mark for the app: the same tight mark on both surfaces",
             2,
-            (tv.split("R.drawable.ic_launcher_foreground").size - 1) +
-                (phone.split("R.drawable.ic_launcher_foreground").size - 1)
+            (tv.split("R.drawable.ic_brand_mark").size - 1) +
+                (phone.split("R.drawable.ic_brand_mark").size - 1)
         )
         listOf("tv" to tv, "phone" to phone).forEach { (surface, source) ->
             assertTrue(
@@ -140,16 +158,56 @@ class ProfilePickerBrandHeaderContractTest {
                 source.contains("text = \"KBSTREAM\"") &&
                     source.contains("letterSpacing = 6.sp")
             )
+            assertFalse(
+                "$surface: the header must NOT go back to the adaptive-icon " +
+                    "layer - its transparent insets are what made the drawn gap " +
+                    "~23dp while the padding said 8dp",
+                source.contains("R.drawable.ic_launcher_foreground")
+            )
         }
         assertTrue(
-            "a header, not a splash: the television mark is smaller than the " +
-                "160dp splash mark and larger than a tile avatar",
-            tv.contains("Modifier.size(72.dp)")
+            "a header, not a splash: the television ring is smaller than the " +
+                "160dp splash mark and larger than the phone's",
+            tv.contains("Modifier.size(41.dp)")
         )
         assertTrue(
             "and the phone's is smaller still",
-            phone.contains("Modifier.size(56.dp)")
+            phone.contains("Modifier.size(32.dp)")
         )
+    }
+
+    @Test
+    fun `the spacer balances the mark so the WORDMARK is what is centred`() {
+        // The column centres the Row as a box. Without the balancing Spacer the
+        // wordmark's centre sits half of (mark + gap) right of the screen's
+        // centre line - 40dp on TV - which is exactly what the field photo
+        // showed against the centred heading. The Spacer's width is that half
+        // doubled: mark + gap.
+        val cases = listOf(
+            // mark 41dp + gap 8dp, and mark 32dp + gap 8dp.
+            Triple(
+                "tv",
+                header(tv, "KBPageTitle(text = \"Who's watching?\")"),
+                "Modifier.width(49.dp)"
+            ),
+            Triple(
+                "phone",
+                header(phone, "text = \"Who's watching?\""),
+                "Modifier.width(40.dp)"
+            )
+        )
+        cases.forEach { (surface, region, spacer) ->
+            assertTrue(
+                "$surface: the Row has no balancing Spacer ($spacer expected), so " +
+                    "the wordmark is still off the centre line: $region",
+                region.contains(spacer)
+            )
+            assertTrue(
+                "$surface: the Spacer must sit AFTER the wordmark, or it balances " +
+                    "the wrong side and doubles the offset",
+                region.indexOf("text = \"KBSTREAM\"") in 0 until region.indexOf(spacer)
+            )
+        }
     }
 
     @Test

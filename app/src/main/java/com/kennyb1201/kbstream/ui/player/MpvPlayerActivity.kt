@@ -1395,7 +1395,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
                 // The pulse dies with the splash: it must never keep running
                 // over the picture (see [startSplashLogoPulse]).
                 loadingLogoView?.clearAnimation()
-                updateNowPlayingText()
+                // FIRST_FRAME, not the default SETUP paint (spec 2026-11-28,
+                // F3): this is the moment a silent logo request is allowed to be
+                // re-issued, which is what the ExoPlayer session's repaint here
+                // already does. A SETUP paint would paint the name and never
+                // retry.
+                updateNowPlayingText(LogoRepaint.FIRST_FRAME)
                 updateControlsInfo()
             }
         }
@@ -2670,10 +2675,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
      * Fills the top block: clear logo or name, episode row, synopsis, and the
      * next-episode button when this session knows which episode it is on.
      */
-    private fun updateNowPlayingText() {
+    private fun updateNowPlayingText(repaint: LogoRepaint = LogoRepaint.SETUP) {
         // The title block (logo / name / episode row / overview / NEXT) is drawn
         // by the shared chrome from chromeTitleInfo().
-        chrome?.refreshTitle()
+        //
+        // [repaint] is which moment this is, and the first frame names itself
+        // (spec 2026-11-28, F3): the shared chrome only re-issues a request that
+        // was issued but never answered when the repaint is not SETUP, so a
+        // SETUP paint at the first frame could never retry a silent load - the
+        // exact hole the ExoPlayer session closed by passing FIRST_FRAME there.
+        chrome?.refreshTitle(repaint)
     }
 
     /**
@@ -6976,7 +6987,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
     /**
      * The Kitsu leg of a completion (spec 2026-11-13 phase 2, F4).
      *
-     * Fire-and-forget beside Simkl/Trakt/MDBList, gated on the connection inside
+     * Enqueues beside Simkl/Trakt/MDBList, gated on the connection inside
      * [KitsuWrites] rather than here, and only for a series episode: Kitsu's
      * progress is "episodes watched", which a film has nothing to send for. Its
      * own scope, so a stop scrobble outlives this activity exactly as the other
@@ -7008,7 +7019,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
     /**
      * The AniList leg of a completion (spec 2026-11-13 phase 2, F3).
      *
-     * Fire-and-forget beside Simkl/Trakt/MDBList/Kitsu, gated on the connection
+     * Enqueues beside Simkl/Trakt/MDBList/Kitsu, gated on the connection
      * inside [AniListWrites], and only for a series episode - AniList's progress
      * is "episodes watched". Its own scope, so a stop scrobble outlives this
      * activity.
@@ -7366,12 +7377,27 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
     }
 
     /**
-     * Puts a clearlogo on the splash in place of the name-text fallback.
+     * Puts a clearlogo on the splash AND in the chrome's wordmark slot, in place
+     * of the name-text fallback.
      *
      * The image loader delivers asynchronously, which is why the pulse waits
      * for the drawable rather than assuming it (see [startSplashLogoPulse]).
+     *
+     * THE CHROME SLOT TOO (spec 2026-11-28, F2). This used to paint the splash
+     * only, and nothing repainted the chrome title after the first frame - so on
+     * the manual Exo -> MPV switch the viewer could land in a player whose
+     * overlay said plaintext for the rest of the session. The resolve races the
+     * first frame: when the first frame won, [updateNowPlayingText] painted the
+     * name and the URL landed into a splash that was already gone. Exo has
+     * always pushed its resolve into both slots, which is why the same title
+     * showed a logo there and not here. The chrome dedups by URL (it knows what
+     * it painted or is already fetching), so pushing it twice costs nothing.
      */
     private fun applyClearLogo(url: String) {
+        // The chrome first: it is the surface the viewer keeps looking at once
+        // the splash is down. Its own failure fallback restores the name text.
+        chrome?.showTitleLogo(url) { restoreChromeTitleText() }
+
         // Coil's builder-block overload, not a pre-built request (spec
         // 2026-11-24, F2): this load is issued from setup, into a view that is
         // inflated but not yet attached, which is exactly the shape that went
@@ -7382,6 +7408,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         loadingLogoView?.visibility = View.VISIBLE
         loadingTitle?.visibility = View.GONE
         startSplashLogoPulse()
+    }
+
+    /**
+     * A failed chrome logo load restores the name text, the fallback the shared
+     * chrome's own [refreshTitle] paints (spec 2026-11-28, F2).
+     *
+     * This engine draws the title block entirely through the chrome, so the
+     * activity has no wordmark views of its own to clear - the reset is the
+     * chrome's no-logo paint, which is exactly "drawable cleared, hidden, name
+     * shown" (see [PlayerChrome.showTitleLogo]). Leaving the slot on a failed
+     * load would hide the title behind an empty box until the next repaint.
+     */
+    private fun restoreChromeTitleText() {
+        chrome?.showTitleLogo(null)
     }
 
     /**

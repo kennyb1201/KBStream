@@ -2,7 +2,8 @@ package com.kennyb1201.kbstream.data.anime
 
 import android.content.Context
 import android.util.Log
-import java.util.concurrent.ConcurrentHashMap
+import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
+import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 
 /**
  * The player-facing AniList write: one call per completed episode, and one per
@@ -28,34 +29,44 @@ import java.util.concurrent.ConcurrentHashMap
  *    profile's;
  *  - once per episode per process - a completion can be reported by two paths,
  *    and AniList's progress is an authoritative count, so a duplicate is
- *    harmless but pointless;
+ *    harmless but pointless. Since the write is QUEUED (below), that is the
+ *    queue's coalescing rule rather than a set held here: two reports of the
+ *    same episode supersede each other into one entry, and a newer episode
+ *    supersedes a still-pending older one;
  *  - only for a series episode: AniList's progress is episodes watched, and a
  *    film has no count to send.
  *
- * Every failure is a log line and an outcome nothing acts on. There is no toast,
- * no banner and no retry loop here: the write mirrors what the viewer did
- * locally, and the local write already succeeded. Retrying is the rating queue's
- * business, and a 429 park is the client's.
+ * THE WRITE IS QUEUED, NOT SENT (spec 2026-11-28, F2). It still mirrors what the
+ * viewer did locally, and the local write has still already succeeded - there is
+ * still no toast, no banner and no snackbar, and a failure here is still
+ * invisible to the viewer. What changed is only WHOSE job the retry is: a failed
+ * send is retried by [TasteRatingSubmission] under the rating leg's rules
+ * (five attempts, 1/5/30/120/720-minute backoff, a 429 park that spends no
+ * attempt, a revoked grant that closes the leg) instead of being dropped after
+ * one attempt. A network blip at the moment an episode ends therefore no longer
+ * loses the write: the entry waits in TasteRatingQueue until the next drain.
  */
 internal object AniListWrites {
 
     private const val TAG = "AniListWrites"
 
-    /** `mediaId:episode` pairs already written this process. */
-    private val written = ConcurrentHashMap.newKeySet<String>()
-
-    /** Test hook: forgets what has been written. */
+    /** Test hook: forgets the library's cached session state. */
     internal fun resetForTest() {
-        written.clear()
         AniListLibrary.resetForTest()
     }
 
     /**
-     * An episode finished: send the authoritative count.
+     * An episode finished: ENQUEUE the authoritative count (spec 2026-11-28,
+     * F2). The queue's drain sends it, and its first attempt is the first send -
+     * so this call costs the player one SharedPreferences write and a scheduling
+     * hop, never a network round trip.
      *
      * [episode] is the count, not an increment (AniList's `progress` is "episodes
      * watched"), and [totalEpisodes] decides whether this completion finishes the
-     * title. Both null-safe: no episode number means nothing to send.
+     * title. Both null-safe: no episode number means nothing to queue.
+     *
+     * Every gate above stays where it is, including the id: a title the ID hub
+     * cannot place queues nothing, exactly as it wrote nothing before.
      */
     suspend fun markEpisodeWatched(
         context: Context,
@@ -69,20 +80,24 @@ internal object AniListWrites {
         if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return null
 
         val mediaId = mediaIdFor(showTitle) ?: return null
-        val key = "$mediaId:$episodeNumber"
-        if (!written.add(key)) return null
-
         return try {
-            AniListLibrary.pushProgress(
+            TasteRatingSubmission.submitProgress(
                 context = context,
-                mediaId = mediaId,
+                tracker = TasteRatingTracker.ANILIST,
+                // The show's own id, in this leg's namespace: coalescing is per
+                // title, and this is the one identity the hub has already proved.
+                keys = listOf("anilist:$mediaId"),
+                // Non-blank by construction: `mediaIdFor` refused a blank one.
+                title = showTitle?.trim().orEmpty(),
                 progress = episodeNumber,
                 totalEpisodes = totalEpisodes
-            ).also { outcome -> note(mediaId, "progress $episodeNumber", outcome) }
+            )
+            // Nothing has been SENT yet, so there is no outcome to report - the
+            // drain records what happens to the entry.
+            null
         } catch (error: Exception) {
-            // A failed write must never fail the player's completion path.
-            written.remove(key)
-            Log.w(TAG, "AniList progress write failed: ${error.javaClass.simpleName}")
+            // A failed enqueue must never fail the player's completion path.
+            Log.w(TAG, "AniList progress enqueue failed: ${error.javaClass.simpleName}")
             null
         }
     }

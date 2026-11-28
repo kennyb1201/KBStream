@@ -33,8 +33,9 @@ class PlayerChromeTitleRepaintContractTest {
         // MPV: setupControls(), the first-frame handler, and the file-loaded
         // handler. The Exo player must have the same three.
         assertTrue(
-            "MPV is the reference and must keep its three repaints",
-            count(mpv, "updateNowPlayingText()") >= 4
+            "MPV is the reference and must keep its three repaints (the needle " +
+                "has no parens now: the first-frame one names its repaint)",
+            count(mpv, "updateNowPlayingText(") >= 4
         )
         assertTrue(
             "the chrome-setup paint goes through the shared chrome",
@@ -168,6 +169,56 @@ class PlayerChromeTitleRepaintContractTest {
         assertTrue(
             "the splash keeps its existing fallback rather than a second one",
             native.contains("private fun showSplashTitleFallback()")
+        )
+    }
+
+    @Test
+    fun `the MPV chrome gets the logo the Exo session already resolved`() {
+        // Spec 2026-11-28. Reported: switching to MPV sometimes showed the title
+        // in plaintext for the whole session. Two independent reasons, pinned
+        // separately here.
+        val apply = mpv.substringAfter("private fun applyClearLogo(url: String)")
+            .substringBefore("\n    /**")
+        assertTrue(
+            "F2: the MPV resolve must push the URL into the CHROME, not just the " +
+                "splash - nothing repainted the chrome title after the first \n" +
+                "frame, so a resolve that lost the race stayed invisible: $apply",
+            apply.contains("chrome?.showTitleLogo(url) { restoreChromeTitleText() }")
+        )
+        assertTrue(
+            "and the splash keeps its own traced load",
+            apply.contains("loadingLogoView?.loadLogo(url, surface = \"mpv-splash\")")
+        )
+        assertTrue(
+            "a failed chrome load restores the name text through the chrome's own " +
+                "no-logo paint - the activity has no wordmark views to clear",
+            mpv.contains("private fun restoreChromeTitleText()") &&
+                mpv.substringAfter("private fun restoreChromeTitleText()")
+                    .substringBefore("\n    /**")
+                    .contains("chrome?.showTitleLogo(null)")
+        )
+
+        val handoff = native.substringAfter("private fun handOffToMpv(")
+            .substringBefore("\n    private fun ")
+        assertTrue(
+            "F1: the switch must carry the logo this session already resolved, " +
+                "or the successor re-resolves and can lose the race: $handoff",
+            handoff.contains("clearLogoUrl?.takeIf { it.isNotBlank() }?.let {") &&
+                handoff.contains("putExtra(\"clear_logo_url\", it)")
+        )
+        // The FIELD, not the resolver: resolvedHeaderLogoUrl() falls back to the
+        // poster, and poster art in the logo slot is not a clearlogo. Comments
+        // are excluded, so the rule can explain itself in place.
+        val handoffCode = handoff.lines().filterNot { it.trimStart().startsWith("//") }
+        assertTrue(
+            "the handoff must not read the poster-falling-back resolver",
+            handoffCode.none { it.contains("resolvedHeaderLogoUrl") }
+        )
+        assertTrue(
+            "F3: the first-frame repaint names itself, so the chrome may re-issue " +
+                "a silent load - a SETUP paint never retries",
+            mpv.contains("updateNowPlayingText(LogoRepaint.FIRST_FRAME)") &&
+                mpv.contains("chrome?.refreshTitle(repaint)")
         )
     }
 

@@ -100,6 +100,27 @@ internal object MpvInfoLines {
         pixelFormat?.trim()?.takeIf { it.isNotBlank() }?.let { "Pixel format: $it" }
 
     /**
+     * `Output: gpu-next` — the video output mpv RESOLVED, not the one the app
+     * asked for (spec 2026-11-28, F1).
+     *
+     * Always a row, dash included: this is the field that decides whether the
+     * Dolby Vision reshape had a GPU output to run on at all, so "mpv has not
+     * resolved one yet" is an answer the paste needs, not a row to omit.
+     */
+    fun outputLine(vo: String?): String =
+        "Output: " + (vo?.trim()?.takeIf { it.isNotBlank() } ?: NONE)
+
+    /**
+     * `Matrix: bt.2020nc`, or null when mpv reports none.
+     *
+     * `video-params/colormatrix` is where a profile-5 frame gives itself away:
+     * a green picture on a `gpu-next` output with the profile-5 matrix still in
+     * its params is the reshape failing, not the RPU missing.
+     */
+    fun colorMatrixLine(colorMatrix: String?): String? =
+        colorMatrix?.trim()?.takeIf { it.isNotBlank() }?.let { "Matrix: $it" }
+
+    /**
      * `HDR: pq • bt.2020 • peak 1000 nits`, or null for an SDR file.
      *
      * HDR is decided by the transfer function and the colour primaries, not by
@@ -127,7 +148,9 @@ internal object MpvInfoLines {
         // own contract, and the main player's wording with it.
         bitrateLabel(report.videoBitrate, 0L),
         decodeLine(report.hwdec),
+        outputLine(report.vo),
         pixelFormatLine(report.pixelFormat),
+        colorMatrixLine(report.colorMatrix),
         hdrLine(report.gamma, report.primaries, report.sigPeak)
     ).joinToString("\n")
 
