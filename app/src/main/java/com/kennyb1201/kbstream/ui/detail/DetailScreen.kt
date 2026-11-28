@@ -10602,6 +10602,20 @@ private fun SeasonPosterRow(
     // item per season, its own poster and a caption under it, and the whole row
     // is what focus lands on - there is no heading above it to be cut off, which
     // is the clip bug fixed by deletion rather than by another scroll fix.
+    //
+    // ONE STRONG RING (spec 2026-11-28, F1): whether the focus is anywhere in
+    // this row. `hasFocus`, not `isFocused`, because the row's own node is never
+    // the focused one - an item's Box is (the same read the strip's container
+    // uses). While it is true the selected poster keeps its full 2dp accent
+    // ring; once the focus leaves for a card below or a pill above, that ring
+    // drops to the faint 1dp mark and the live focus is the only strong ring on
+    // the page. Hoisted here rather than per item because it is a ROW fact: a
+    // move between two posters keeps it true and so never recomposes the row.
+    var rowFocused by
+        remember {
+            mutableStateOf(false)
+        }
+
     LazyRow(
         state = state,
         contentPadding = PaddingValues(
@@ -10612,6 +10626,9 @@ private fun SeasonPosterRow(
         ),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = rowModifier
+            .onFocusChanged { focusState ->
+                rowFocused = focusState.hasFocus
+            }
             .padding(bottom = 10.dp)
             .focusGroup()
     ) {
@@ -10715,7 +10732,11 @@ private fun SeasonPosterRow(
                     selected = selected,
                     available = !seasonUnavailable,
                     focused = posterFocused,
-                    surface = "tv"
+                    surface = "tv",
+                    // F1: the full selected ring only while this row holds the
+                    // focus - demoted to the faint 1dp mark the moment it does
+                    // not, which is what leaves one strong ring on screen.
+                    focusOnRow = rowFocused
                 )
             }
         }
@@ -12320,6 +12341,14 @@ private fun MediaThumbCard(
  * Selected is drawn with the accent, not only with the focused ring: a viewer
  * coming BACK from the content (focus on the strip, but on a different pill's
  * neighbour) must still be able to see which tab is open.
+ *
+ * ONE STRONG RING (spec 2026-11-28, F2). That accent border is the pill's to wear
+ * while the strip holds the focus. With the focus down in the tab's content the
+ * selected pill steps back to the unselected border (1dp KBTextLo at 0.25) and
+ * reads as selected from its raised surface and its accent label instead - the
+ * two marks that were always there and never needed the line. Otherwise the
+ * open tab's border and the focused episode card's ring were the same accent on
+ * the same screen, and the viewer could not tell the live focus from the mark.
  */
 @Composable
 private fun DetailTabStrip(
@@ -12332,6 +12361,16 @@ private fun DetailTabStrip(
     onDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // F2: whether any pill holds the focus - the strip's half of the same row
+    // fact the season posters hoist (`hasFocus` on the container, since the
+    // focused node is always one of the pills, never the strip). It stays true
+    // across a LEFT/RIGHT move, so stepping the strip never recomposes it for a
+    // border that did not change.
+    var stripFocused by
+        remember {
+            mutableStateOf(false)
+        }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -12339,7 +12378,10 @@ private fun DetailTabStrip(
             // THE strip is one focus group: LEFT/RIGHT are answered by the pills
             // themselves (see below), so the group only keeps the focus
             // traversal from leaving the strip sideways.
-            .focusGroup(),
+            .focusGroup()
+            .onFocusChanged { focusState ->
+                stripFocused = focusState.hasFocus
+            },
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         tabs.forEach { tab ->
@@ -12353,6 +12395,9 @@ private fun DetailTabStrip(
                 DetailTabPill(
                     tab = tab,
                     selected = tab == selected,
+                    // F2: the selected border is the strip's to wear only while
+                    // the strip has the focus.
+                    stripFocused = stripFocused,
                     requester = requesters.getValue(tab),
                     onSelect = onSelect,
                     onStep = onStep,
@@ -12378,6 +12423,7 @@ private fun DetailTabStrip(
 private fun DetailTabPill(
     tab: DetailTab,
     selected: Boolean,
+    stripFocused: Boolean,
     requester: FocusRequester,
     onSelect: (DetailTab) -> Unit,
     onStep: (Int) -> Unit,
@@ -12392,19 +12438,22 @@ private fun DetailTabPill(
     var pillHadFocus by remember(tab) { mutableStateOf(false) }
     // A pill recomposes on every focus move along the strip - that IS the strip
     // - so its chrome is remembered rather than rebuilt per step (perf spec
-    // 2026-11-22, item 4). The rest border is the only one that depends on a
-    // value; `shape` and `colors` are @Composable defaults calls and stay inline.
+    // 2026-11-22, item 4). Two borders depend on a value: this rest border on
+    // the selection AND on whether the strip has the focus (spec 2026-11-28, F2
+    // - the accent belongs to the live focus, so a selected pill in a strip the
+    // viewer has left wears the unselected line instead); `shape` and `colors`
+    // are @Composable defaults calls and stay inline.
     val pillScale = remember {
         ClickableSurfaceDefaults.scale(
             focusedScale = KBFocusChip,
             pressedScale = KBFocusPressed
         )
     }
-    val pillBorder = remember(selected) {
+    val pillBorder = remember(selected, stripFocused) {
         Border(
             border = BorderStroke(
                 1.dp,
-                if (selected) KBAccent.copy(alpha = 0.7f)
+                if (selected && stripFocused) KBAccent.copy(alpha = 0.7f)
                 else KBTextLo.copy(alpha = 0.25f)
             ),
             shape = KBShapeChip

@@ -71,6 +71,15 @@ internal const val SEASON_POSTER_FOCUS_SCALE = 1.06f
 internal const val SEASON_POSTER_ASPECT = 2f / 3f
 
 /**
+ * How faint the selected poster's ring is once the focus has left its row.
+ *
+ * A third of the accent, on a 1dp stroke: legible at TV distance as "this is the
+ * season you are looking at", nowhere near strong enough to be mistaken for the
+ * one live focus on the page.
+ */
+internal const val SEASON_POSTER_SELECTED_RING_DIM_ALPHA = 0.35f
+
+/**
  * The ring around a season poster.
  *
  * SELECTED is the accent - the mark the chip's selected state used to carry -
@@ -78,12 +87,48 @@ internal const val SEASON_POSTER_ASPECT = 2f / 3f
  * are never confused for one another while the row is walked. Neither is a
  * decoration the other states pay for: an unselected, unfocused poster has no
  * ring at all.
+ *
+ * ONE STRONG RING (spec 2026-11-28, option A). On the TV Episodes tab three
+ * emerald rings used to be on screen at once - the selected poster, the focused
+ * episode card, and the open tab pill - and two of them were the same 2dp in the
+ * same colour, so none of them said "this is where you are". The focus language
+ * does not change here (a focused element still wears the full 2dp accent ring +
+ * glow); what demotes is the SELECTED mark once the focus has left this row:
+ * [focusOnRow] false draws it at [SEASON_POSTER_SELECTED_RING_DIM_ALPHA] and, via
+ * [seasonPosterRingWidth], 1dp. The caption keeps its accent colour and semibold
+ * weight unconditionally, which is the persistent "these are the episodes you are
+ * looking at" mark - it was already there and does not need the ring.
+ *
+ * [focusOnRow] defaults to true because a surface with no focus at all has
+ * nothing to demote against: the phone's touch strip passes no signal and keeps
+ * the full ring it has always drawn (the same treatment the poster-less
+ * caption's focus-only ring already reaches by construction).
  */
-internal fun seasonPosterRingColor(selected: Boolean, focused: Boolean): Color = when {
+internal fun seasonPosterRingColor(
+    selected: Boolean,
+    focused: Boolean,
+    focusOnRow: Boolean = true
+): Color = when {
+    // The ordering is still selected-first - a selected poster never falls
+    // through to the bright focus colour - and the only new case sits inside
+    // the selected branch: selected, but the row no longer holds the focus.
+    selected && !focusOnRow -> KBAccent.copy(alpha = SEASON_POSTER_SELECTED_RING_DIM_ALPHA)
     selected -> KBAccent
     focused -> KBTextHi
     else -> Color.Transparent
 }
+
+/**
+ * The weight of [seasonPosterRingColor]'s ring: 2dp for a live focus and for a
+ * selected mark that is the page's one strong ring, 1dp for the demoted
+ * selected mark.
+ *
+ * A border draws inside its own bounds, so the difference is a lighter line in
+ * the same place - never a poster that resizes, and never a row that moves on
+ * focus (Detail L2).
+ */
+internal fun seasonPosterRingWidth(selected: Boolean, focusOnRow: Boolean): Dp =
+    if (selected && !focusOnRow) 1.dp else 2.dp
 
 /**
  * One season's poster lookup, or null when this page cannot run one (a movie, or
@@ -211,6 +256,12 @@ internal fun rememberSeasonPoster(
  *
  * [surface] only labels the trace ("tv" / "phone"), so a paste can say which page
  * drew the image.
+ *
+ * [focusOnRow] is the row's own "focus is in here" signal (spec 2026-11-28, F1):
+ * false demotes the selected ring to [SEASON_POSTER_SELECTED_RING_DIM_ALPHA] at
+ * 1dp so a selected-but-unfocused poster cannot compete with the one element
+ * that carries the live focus. It defaults to true, which is the phone's answer:
+ * a touch strip has no focus to demote against, so nothing changes there.
  */
 @Composable
 internal fun SeasonPosterArt(
@@ -221,6 +272,7 @@ internal fun SeasonPosterArt(
     available: Boolean,
     focused: Boolean,
     surface: String,
+    focusOnRow: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     // One retry for the image, and the trace that names which half failed - the
@@ -279,8 +331,15 @@ internal fun SeasonPosterArt(
                         .aspectRatio(SEASON_POSTER_ASPECT)
                         .clip(KBShapeSmall)
                         .border(
-                            2.dp,
-                            seasonPosterRingColor(selected = selected, focused = focused),
+                            seasonPosterRingWidth(
+                                selected = selected,
+                                focusOnRow = focusOnRow
+                            ),
+                            seasonPosterRingColor(
+                                selected = selected,
+                                focused = focused,
+                                focusOnRow = focusOnRow
+                            ),
                             KBShapeSmall
                         )
                 )

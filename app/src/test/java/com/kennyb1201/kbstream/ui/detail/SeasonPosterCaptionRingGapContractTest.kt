@@ -100,8 +100,11 @@ class SeasonPosterCaptionRingGapContractTest {
                 art.contains("start = 4.dp")
         )
         assertTrue(
-            "the poster's ring is still the shared season cue",
-            art.contains("seasonPosterRingColor(selected = selected, focused = focused)")
+            "the poster's ring is still the shared season cue, now gated on the " +
+                "row's focus (spec 2026-11-28, F1)",
+            art.contains("seasonPosterRingColor(") &&
+                art.contains("focused = focused,") &&
+                art.contains("focusOnRow = focusOnRow")
         )
         assertTrue(
             "and the caption-only branch is the only place the text gets a ring",

@@ -66,8 +66,12 @@ class DetailSeasonPosterSizeContractTest {
         val art = read("ui/detail/SeasonPosterRow.kt")
         assertTrue("nothing is announced", art.contains("contentDescription = null"))
         assertTrue(
-            "the selected poster wears the accent ring",
-            art.contains("seasonPosterRingColor(selected = selected, focused = focused)")
+            "the selected poster wears the accent ring - demoted to the faint " +
+                "mark only when the row has lost the focus (spec 2026-11-28, F1)",
+            art.contains("seasonPosterRingColor(") &&
+                art.contains("focused = focused,") &&
+                art.contains("focusOnRow = focusOnRow") &&
+                art.contains("seasonPosterRingWidth(")
         )
         assertFalse(
             "the draw never acts on a press - the row's container does",
