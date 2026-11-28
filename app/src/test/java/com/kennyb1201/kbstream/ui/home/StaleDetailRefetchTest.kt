@@ -430,10 +430,15 @@ class StaleDetailRefetchTest {
             // failed walk) can leave the rail's carried `nextup:` slot alone,
             // while an empty answer clears it.
             "handed to the local pass...",
+            // F5 (2026-11-28): the walk also reports how many candidates it
+            // walked, so the call carries the callback the load line's counts
+            // come from. The two arguments that matter to this pin are
+            // unchanged: the local rows, and the finished-shows map.
             squash.contains(
                 "val freshNextUp = loadLocalNextUpItems( localItems, " +
-                    "locallyFinishedShows )"
+                    "locallyFinishedShows,"
             ) &&
+                squash.contains("onCandidates = { localCandidateCount = it }") &&
                 squash.contains(
                     "val localCards = localProgress.cards() + " +
                         "(freshNextUp ?: emptyList())"

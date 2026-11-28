@@ -112,19 +112,32 @@ class PlayPauseThemeContractTest {
     }
 
     @Test
-    fun `the detail brand mark follows a chosen accent but stays brass by default`() {
-        val detail = source(DETAIL_SCREEN)
-        assertTrue(
-            "the detail PLAY control must read the accent index so it can react",
-            detail.contains("kbAccentIndexState.value == DEFAULT_ACCENT_INDEX")
+    fun `the detail brand mark follows FOCUS, not the accent index`() {
+        // Spec 2026-11-28, F1 (Kenny: "can we take the accent away unless its
+        // focused"). This used to pin the opposite: the detail PLAY control read
+        // the accent index, kept its brass at the default accent and tinted with
+        // the chosen accent otherwise - which is why a chosen accent painted the
+        // mark with nothing focused. It now follows the row's one rule: white
+        // (the card's content colour) unfocused, theme accent focused, with the
+        // accent index deciding nothing and the untinted-brass case gone.
+        // Code only: the KDocs beside the tint explain what was removed (and
+        // name it), which is the point of them.
+        val code = source(DETAIL_SCREEN).lines()
+            .filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+            .joinToString("\n")
+        assertFalse(
+            "the accent index must not decide this row's tint any more",
+            code.contains("kbAccentIndexState")
+        )
+        assertFalse(
+            "and the untinted-brass branch is gone, not preserved",
+            code.contains("Color.Unspecified")
         )
         assertTrue(
-            "under a chosen accent the brand mark must tint with KBAccent",
-            detail.contains("else -> KBAccent")
-        )
-        assertTrue(
-            "at the default accent the brand mark must stay untinted (the logo)",
-            detail.contains("Color.Unspecified")
+            "accent on focus, the card's content colour otherwise",
+            code.contains(
+                "tint = if (focused) KBAccent else androidx.tv.material3.LocalContentColor.current"
+            )
         )
     }
 }
