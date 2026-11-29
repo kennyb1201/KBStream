@@ -306,8 +306,14 @@ fun ProfilePickerScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(start = 8.dp)
             )
-            // 41dp mark + its 8dp padding: the balancing half of the Row.
-            Spacer(modifier = Modifier.width(49.dp))
+            // 41dp mark + its 8dp padding, LESS the tracking compensation
+            // (2026-11-28, field photo on 6451): `letterSpacing = 6.sp` is
+            // added after the final M too, so the visible glyphs centre 3sp
+            // left of the Text box - and the Spacer centres the box. Narrowing
+            // this side by the whole trailing 6sp moves the Row, wordmark
+            // included, 3sp right, which is what puts the glyphs on the
+            // "Who's watching?" line. 6sp is 6dp at the default font scale.
+            Spacer(modifier = Modifier.width(43.dp))
         }
 
         // The screen's name, through the shared page title (Batch F item 38):

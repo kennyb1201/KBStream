@@ -190,8 +190,13 @@ fun ProfilePickerScreenMobile(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(start = 8.dp)
                 )
-                // 32dp mark + its 8dp padding: the balancing half of the Row.
-                Spacer(modifier = Modifier.width(40.dp))
+                // 32dp mark + its 8dp padding, LESS the tracking compensation
+                // (2026-11-28, the same field photo the television header took):
+                // 6sp is added after the final M too, so the visible glyphs
+                // sit 3sp left of the Text box the Spacer centres; narrowing
+                // this side by the whole 6sp moves the Row 3sp right. 6sp is
+                // 6dp at the default font scale.
+                Spacer(modifier = Modifier.width(34.dp))
             }
 
             Text(

@@ -44,6 +44,13 @@ import org.junit.Test
  *    draw `ic_brand_mark`, the same paths cropped to the artwork, at the ring's
  *    own 41dp (32dp on phone), so the padding beside it is the gap the viewer
  *    sees.
+ *
+ * And one thing the balance got slightly wrong (2026-11-28 field photo on
+ * 6451): `letterSpacing = 6.sp` is added after every glyph, the last M
+ * included, so the visible glyphs centre 3sp left of the Text box the Spacer
+ * centres. Narrowing the Spacer by the whole trailing 6sp (49 -> 43dp on TV,
+ * 40 -> 34dp on phone) moves the Row 3sp right, onto the line the centred
+ * heading uses.
  */
 class ProfilePickerBrandHeaderContractTest {
 
@@ -182,18 +189,21 @@ class ProfilePickerBrandHeaderContractTest {
         // wordmark's centre sits half of (mark + gap) right of the screen's
         // centre line - 40dp on TV - which is exactly what the field photo
         // showed against the centred heading. The Spacer's width is that half
-        // doubled: mark + gap.
+        // doubled: mark + gap, less the 6sp tracking compensation (the trailing
+        // spacing after the final M is inside the Text box, so the glyphs' centre
+        // is 3sp left of the box's; narrowing one side by the whole 6sp moves the
+        // Row - and the mark with it - 3sp right, onto the visible centre).
         val cases = listOf(
-            // mark 41dp + gap 8dp, and mark 32dp + gap 8dp.
+            // mark 41dp + gap 8dp - 6sp = 43dp, and 32 + 8 - 6 = 34dp.
             Triple(
                 "tv",
                 header(tv, "KBPageTitle(text = \"Who's watching?\")"),
-                "Modifier.width(49.dp)"
+                "Modifier.width(43.dp)"
             ),
             Triple(
                 "phone",
                 header(phone, "text = \"Who's watching?\""),
-                "Modifier.width(40.dp)"
+                "Modifier.width(34.dp)"
             )
         )
         cases.forEach { (surface, region, spacer) ->
