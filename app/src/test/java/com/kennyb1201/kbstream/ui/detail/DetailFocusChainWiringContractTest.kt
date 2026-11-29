@@ -30,16 +30,19 @@ class DetailFocusChainWiringContractTest {
     @Test
     fun `every rail answers its vertical presses through the one handler`() {
         assertEquals(
-            "nine rails carry a vertical handler directly on themselves - the " +
+            "ten rails carry a vertical handler directly on themselves - the " +
                 "genre chips, the tag rail, the episode row, the people cards, " +
                 "the network chips, the production chips, the review cards, the " +
-                "collection posters and the More Like This posters - and all nine " +
-                "go through the same one, so no row can disagree with another " +
-                "about what is above or below it. The Media row's cards compose " +
-                "that same handler inside a wrapper of their own (mediaCardFocus, " +
-                "which answers UP itself because UP there means the row's tab " +
-                "strip); the wrapper is pinned by DetailMediaRowWiringContractTest.",
-            9,
+                "reviews' composer tile (the rail's last item, which was added " +
+                "with the write-a-review entry and must move like the cards " +
+                "beside it), the collection posters and the More Like This " +
+                "posters - and all ten go through the same one, so no row can " +
+                "disagree with another about what is above or below it. The " +
+                "Media row's cards compose that same handler inside a wrapper of " +
+                "their own (mediaCardFocus, which answers UP itself because UP " +
+                "there means the row's tab strip); the wrapper is pinned by " +
+                "DetailMediaRowWiringContractTest.",
+            10,
             Regex("onPreviewKeyEvent\\( detailRowVerticalFocus\\(").findAll(detail).count()
         )
     }
