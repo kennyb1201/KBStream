@@ -339,6 +339,77 @@ class IntroDbSourcesContractTest {
         )
     }
 
+    // ── The panel's marker filter (spec 2026-11-29) ──────────────────────
+
+    /**
+     * The end panel and the skip button need different things from a credits
+     * row - a START versus a sane LENGTH - so they must never share a guard
+     * again. They did until this spec: the panel filtered with
+     * `isSkippableSegment`, whose 10-minute ceiling refuses a normal movie's
+     * credits roll, and the panel silently fell back to the 98% point.
+     */
+    @Test
+    fun `the end panel reads a credits start, the skip button reads a length`() {
+        val nativePanel = source(NATIVE)
+            .substringAfter("private fun maybeTriggerEndPanels(")
+            .substringBefore("private fun endPanelPercentTriggerMs(")
+        val mpvPanel = source(MPV)
+            .substringAfter("private fun endPanelTriggerMs(")
+            .substringBefore("private fun showEndPanels(")
+
+        assertTrue(
+            "the main player's panel filter uses the panel's own eligibility, with its own duration",
+            nativePanel.contains("AutoSkipRules.isPanelCreditsMarker(it, dur)")
+        )
+        assertTrue(
+            "and MPV uses the same function, so the two engines cannot disagree",
+            mpvPanel.contains("AutoSkipRules.isPanelCreditsMarker(it, durationMs)")
+        )
+        assertFalse(
+            "the main player's panel must not reuse the skip button's length guard",
+            nativePanel.contains("isSkippableSegment")
+        )
+        assertFalse(
+            "nor may MPV's",
+            mpvPanel.contains("isSkippableSegment")
+        )
+        listOf(NATIVE, MPV).forEach { path ->
+            val activity = source(path)
+            val panel = if (path == NATIVE) nativePanel else mpvPanel
+            assertTrue(
+                "$path's skip button still applies the length guard",
+                activity.replace(panel, "").contains("AutoSkipRules.isSkippableSegment(")
+            )
+        }
+    }
+
+    @Test
+    fun `the panel's eligibility consults neither the length ceiling nor an end`() {
+        val rule = autoSkip.substringAfter("fun isPanelCreditsMarker(")
+            .substringBefore("\n    }\n")
+
+        assertFalse(
+            "the 10-minute ceiling is the skip guard's alone",
+            rule.contains("MAX_SEGMENT_MS")
+        )
+        assertFalse(
+            "and the end is never resolved for the panel: only the start is read",
+            rule.contains("segmentEndMs(")
+        )
+        assertTrue(
+            "credits and outros only",
+            rule.contains("IntroDbMarkerType.Credits") && rule.contains("IntroDbMarkerType.Outro")
+        )
+        assertTrue(
+            "while the skip guard keeps its ceiling, byte for byte",
+            autoSkip.contains(
+                "fun isSkippableSegment(stamp: IntroDbStamp, durationMs: Long): Boolean {" +
+                    "\n        val end = segmentEndMs(stamp, durationMs) ?: return false" +
+                    "\n        return end > stamp.startMs && end - stamp.startMs <= MAX_SEGMENT_MS"
+            )
+        )
+    }
+
     // ── Anime Skip: the fifth leg (spec 2026-11-13) ──────────────────────
 
     @Test

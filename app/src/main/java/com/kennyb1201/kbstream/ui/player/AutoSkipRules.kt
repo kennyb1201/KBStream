@@ -123,6 +123,38 @@ internal object AutoSkipRules {
     }
 
     /**
+     * Whether [stamp] may time the end-of-episode panel.
+     *
+     * The panel only needs a start - the first frame of the credits - so a
+     * Credits / Outro row is eligible whatever its length: a 12-minute roll is a
+     * normal movie, not a bad crowd-sourced row, and an open-ended row (no end
+     * stated) is measured against the file duration by [segmentEndMs], which is
+     * what the 10-minute cap in [isSkippableSegment] was refusing. The end is
+     * never consulted, stated or resolved: a row whose stated end sits before its
+     * start is garbage for skipping, but its start may still be right.
+     *
+     * This is deliberately NOT [isSkippableSegment]: skipping needs a sane
+     * *length*, the panel needs a sane *start*. The two must never be re-merged -
+     * a change here must not move the skip button, and a change to the skip guard
+     * must not move the panel.
+     *
+     * No source or confidence check, on purpose: the panel filter never made one
+     * (only [shouldAutoSkip] does), a low-confidence credits start still beats a
+     * percentage that lands mid-roll, and [IntroDbMarkerType.PostCredits] marks
+     * the scene *after* the credits - a type check, not a source check. A marker
+     * sitting at 0 is refused: the engines' own `triggerAt <= 0` guard would
+     * otherwise read it as "the panel is due" the moment playback starts.
+     */
+    fun isPanelCreditsMarker(stamp: IntroDbStamp, durationMs: Long): Boolean {
+        if (stamp.type != IntroDbMarkerType.Credits &&
+            stamp.type != IntroDbMarkerType.Outro
+        ) return false
+        if (stamp.startMs <= 0L) return false
+        if (durationMs > 0L && stamp.startMs >= durationMs) return false
+        return true
+    }
+
+    /**
      * How far ahead of the resume point a segment may begin and still be skipped
      * up front by [handoffSkipTarget]. A recap opens the episode at 0:00 and an
      * intro is a few seconds in, so this covers both without reaching across a

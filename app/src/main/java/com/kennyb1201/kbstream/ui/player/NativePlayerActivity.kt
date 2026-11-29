@@ -15451,11 +15451,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!AppPreferences.getNextEpisodePopup(this) &&
             !AppPreferences.getBecauseYouWatched(this)
         ) return
+        // The panel's own eligibility, NOT the skip button's: a movie's credits
+        // roll runs well past the 10-minute length cap the button needs, and
+        // gating the panel on it was what pushed long-credits titles to the 98%
+        // fallback (spec 2026-11-29). The panel only needs a start.
         val creditsStart = introDbStamps
             .filter {
                 (it.type == IntroDbMarkerType.Credits ||
                     it.type == IntroDbMarkerType.Outro) &&
-                    AutoSkipRules.isSkippableSegment(it, dur)
+                    AutoSkipRules.isPanelCreditsMarker(it, dur)
             }
             .minByOrNull { it.startMs }
             ?.startMs

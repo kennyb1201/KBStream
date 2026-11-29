@@ -6361,9 +6361,9 @@ fun HomeScreen(
     // fell to a rail card, the framework scrolled the hero item off the top,
     // LazyColumn disposed it - and the claim effect inside it could never run.
     // So the list is held at item 0 until the billboard has an answer
-    // ([HomeViewModel.billboardReady]: a settled page, or a deal that came up
-    // empty), the viewer takes the D-pad, the billboard is off, or the cap is
-    // reached.
+    // ([HomeViewModel.billboardReady]: a dealt pool - it draws its posters until
+    // the art lands - or a deal that came up empty), the viewer takes the D-pad,
+    // the billboard is off, or the cap is reached.
     // The cap's clock is the ENTRY's, not the effect's: `mergedEntries` is a key
     // (the hold restarts as rails arrive), and restarting a per-effect clock
     // would let a slow rail build extend the cap indefinitely - an unbounded hold

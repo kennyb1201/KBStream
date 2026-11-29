@@ -362,8 +362,12 @@ object Diagnostics {
         val homeLegs = PerfTrace.pinnedHome().takeIf { it.isNotEmpty() }
             ?: PerfTrace.latestByPrefix("home.")
         if (homeLegs.isNotEmpty()) {
+            // Tagged with the build the pin describes, so a line can never read
+            // as one build's figures when a leg it does not name is the previous
+            // build's (spec 2026-11-29, F5).
+            val homeBuild = PerfTrace.homeBuildTag()?.let { tag -> "[$tag]" }.orEmpty()
             report.appendLine(
-                "homeload: " + homeLegs.joinToString(" ") { (label, ms) ->
+                "homeload$homeBuild: " + homeLegs.joinToString(" ") { (label, ms) ->
                     "${label.removePrefix("home.")}=${ms}ms"
                 }
             )

@@ -93,6 +93,17 @@ internal object PerfTrace {
     private val homePinned = LinkedHashMap<String, Long>()
 
     /**
+     * Which Home build [homePinned] describes, as `epoch=… profile=…`.
+     *
+     * The pin is a newest-value-per-label map with no notion of a build, so a
+     * label a build did NOT record kept the PREVIOUS build's figure: the
+     * 2026-11-29 paste showed `pinnedVerdicts=5571ms` on a kids build whose leg
+     * owed nothing, and it was the last profile's behind pass sitting beside this
+     * build's numbers (spec 2026-11-29, F5). Cleared and re-stamped by every
+     * build, so the homeload line always names the build it belongs to. */
+    private var homeBuildTag: String? = null
+
+    /**
      * Label to the most recent host seen under it, for labels whose name does
      * not say where the call went.
      *
@@ -215,6 +226,26 @@ internal object PerfTrace {
     fun pinnedHome(): List<Pair<String, Long>> = synchronized(lock) {
         homePinned.entries.map { it.key to it.value }
     }
+
+    /**
+     * Starts a Home build's pinned section: drops every `home.*` leg recorded for
+     * a previous build and stamps the line with this one's epoch and profile.
+     *
+     * Called once per rail build, before any of its legs are recorded. The ring
+     * is untouched - the `perf·` block keeps its history across builds - so this
+     * only fixes the single-line `homeload:` view, which is the one that used to
+     * mix two builds' numbers (spec 2026-11-29, F5).
+     */
+    fun startHomeBuild(buildEpoch: Long, profileId: String?) {
+        synchronized(lock) {
+            homePinned.clear()
+            homeBuildTag = "epoch=$buildEpoch profile=" +
+                (profileId?.takeIf { it.isNotBlank() } ?: "none")
+        }
+    }
+
+    /** The build [pinnedHome] describes, or null before the first build. */
+    fun homeBuildTag(): String? = synchronized(lock) { homeBuildTag }
 
     /** Times [block] under [label], recording even when it throws. */
     fun <T> timed(label: String, block: () -> T): T {

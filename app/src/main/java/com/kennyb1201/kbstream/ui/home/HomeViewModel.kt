@@ -109,6 +109,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.FlowPreview
@@ -220,6 +221,25 @@ class HomeViewModel @Inject constructor(
      */
     @Volatile
     private var railBuildInFlight = false
+
+    /**
+     * The coroutine running the current rail build, so a profile switch can
+     * cancel it where it stands (spec 2026-11-29, F1).
+     *
+     * Bumping [railBuildEpoch] already stopped a stale build from PUBLISHING,
+     * but it kept holding [railsRefreshMutex] and kept burning the shared TMDB
+     * detail permits while it ran its deepen loops to the end - so the incoming
+     * profile's build waited ~16s for a build whose answer could no longer be
+     * shown (`firstRail=15785ms` with `mutexWait=15780ms`, 2026-11-29 paste).
+     * Cancelling it releases the lock at its next suspension and hands
+     * [railBuildInFlight] back through the build's own `finally`; every publish
+     * it had left is already epoch-guarded.
+     *
+     * Null when no build is running. Set at the build's entry, cleared by the
+     * build that still owns it.
+     */
+    @Volatile
+    private var railBuildJob: Job? = null
 
     /** Set when a background caller wants a rebuild while one is already running. */
     @Volatile
@@ -2367,8 +2387,8 @@ Log.d(
         _billboardPages.asStateFlow()
 
     /**
-     * Whether the CURRENT deal has reached its answer: at least one page settled,
-     * or the pool dealt nothing (the empty-feed path).
+     * Whether the CURRENT deal has an answer: a pool with titles in it, or a
+     * pool that came up empty (the empty-feed path).
      *
      * It exists for the entry hold (spec 2026-11-13, F1). The hold used to be a
      * frame count - 90 frames, about 1.5 s - while the billboard settles on DATA
@@ -2378,8 +2398,11 @@ Log.d(
      * one signal that says "the hero has something to show" without the Home
      * having to collect the page list and recompose on every art resolve.
      *
-     * False before a deal and while it resolves; true once it settles or comes up
-     * empty, so a hold can never outlive a billboard that is not coming.
+     * A DEALT pool answers it (spec 2026-11-29, F4), not the first settled page:
+     * a page before its art draws the item's poster, so waiting for art held the
+     * rails out of reach for work that had nothing to do with them. The 15 s cap
+     * and the screen's own D-pad release still bound the hold, and an empty deal
+     * still answers, so a hold can never outlive a billboard that is not coming.
      */
     private val _billboardReady = MutableStateFlow(false)
 
@@ -2658,8 +2681,6 @@ Log.d(
 
         billboardResolveJob?.cancel()
         billboardResolveJob = null
-        // A new deal has no answer yet: the hold (F1) waits for this one.
-        _billboardReady.value = false
         _billboardPages.value = dealt.map { item ->
             BillboardPage(
                 key = billboardPageKey(item),
@@ -2672,6 +2693,18 @@ Log.d(
             )
         }
         billboardPoolFor = forProfile
+        // A dealt pool IS an answer for the entry hold (spec 2026-11-29, F4).
+        //
+        // The hold exists so focus cannot fall to a rail card while the hero has
+        // nothing to show, and it waited for the FIRST SETTLED PAGE - which put
+        // every rail behind the walk, the ceiling pass and the art resolve, none
+        // of which the viewer needs to reach their rows. A dealt page always has
+        // something to draw: the item's own poster, until its backdrop and
+        // clearlogo land (see [resolveBillboard]'s doc). The empty branch below
+        // keeps its own `true`, and the 15 s cap and the D-pad release in the
+        // screen are untouched, so a billboard that never comes cannot hold
+        // focus forever.
+        _billboardReady.value = dealt.isNotEmpty()
         val dealEpoch = billboardResolveEpoch
         SpotlightDiagTrace.billboardDealt(dealt.size, feed.size, dealEpoch)
         if (dealt.isEmpty()) {
@@ -2829,6 +2862,25 @@ Log.d(
                 // holds ACROSS pages (page 1's movies still outrank page 2's)
                 // and the existing de-dupe and cap apply to the whole pool.
                 pages = billboardInterleaveFeeds(movies, shows)
+                // PUBLISH THE RUNNING POOL (spec 2026-11-29, F3). The walk used
+                // to publish once, at the end, so nothing downstream could deal
+                // until all five pages had been asked for - on a strict PG
+                // ceiling that is 200 trending titles walked to end at 17
+                // (2026-11-29 paste). Publishing per page lets the screen's feed
+                // effect re-resolve against a pool that exists after page 1, and
+                // the kids-rails rung of the fallback ladder - already kids-safe
+                // and already on screen - can win as the longest pool instead of
+                // waiting for a walk that may never fill.
+                //
+                // A page that adds nothing leaves the value equal, and a
+                // StateFlow does not re-emit an equal list; the pool guard in
+                // [publishBillboardPool] is the second no-op behind it. The
+                // final publish below still owns the one case this must not do:
+                // blanking a published feed for a profile whose walk came back
+                // empty.
+                if (pages.isNotEmpty()) {
+                    _billboardTrendingDay.value = pages
+                }
                 // -1 is "this page did not answer", so a failed fetch cannot read
                 // as an empty one.
                 SpotlightDiagTrace.billboardWalkPage(
@@ -4056,6 +4108,11 @@ Log.d(
                     // streaming from the profile we just left is now stale
                     // and must not republish its rows (loadRailsInternal).
                     railBuildEpoch += 1
+                    // ...then cancel it, rather than letting it run its deepen
+                    // loops to the end while holding the mutex and the shared
+                    // TMDB permits (spec 2026-11-29, F1). Its publishes are
+                    // already epoch-guarded, so it has nothing left to say.
+                    cancelStaleRailBuild()
                     // Same for the Upcoming publisher, which is a flow of its
                     // own rather than a derived one (see upcomingBuildEpoch):
                     // clearing it is only half the job, because the build that
@@ -13895,6 +13952,12 @@ private suspend fun calculateEpisodesRemaining(
         stats: AvailabilityPassStats,
         buildEpoch: Long
     ) {
+        // A pass that belongs to the profile the viewer has left must not land
+        // in this profile's line at all (spec 2026-11-29, F5): the managed pass
+        // runs behind its build, so a switch mid-pass used to file the old
+        // profile's numbers - and the 2026-11-29 paste read a kids build's
+        // `pinnedVerdicts` as 5,571ms it had never spent.
+        if (buildEpoch != railBuildEpoch) return
         val totals = synchronized(verdictPassTotals) {
             if (verdictPassTotalsEpoch != buildEpoch) {
                 verdictPassTotals.clear()
@@ -14072,6 +14135,23 @@ private suspend fun calculateEpisodesRemaining(
 
     private var railLoadRetriesLeft = RAIL_LOAD_RETRY_MAX_ATTEMPTS
 
+    /**
+     * Cancels the rail build still running for the profile the viewer just left
+     * (spec 2026-11-29, F1).
+     *
+     * Only the build's own job is cancelled - never a lock, never a permit -
+     * because the job IS the thing holding them: kotlinx's `withLock` releases
+     * on cancellation and the build's `finally` hands [railBuildInFlight] back,
+     * so the incoming profile's build starts at once instead of queueing behind
+     * work whose answer the epoch guard will refuse anyway.
+     */
+    private fun cancelStaleRailBuild() {
+        val stale = railBuildJob ?: return
+        railBuildJob = null
+        Log.d("HOME_VM", "cancelling the previous profile's rail build")
+        stale.cancel()
+    }
+
     private suspend fun loadRailsInternal(
         forceRefresh: Boolean,
         clearCatalogCache: Boolean = forceRefresh,
@@ -14124,6 +14204,10 @@ private suspend fun calculateEpisodesRemaining(
         // main dispatcher this runs as the coroutine starts, so a resume later in
         // the same frame already sees it (see railBuildInFlight).
         railBuildInFlight = true
+        // The build's own coroutine, registered so a profile switch can cancel
+        // it instead of waiting it out (spec 2026-11-29, F1).
+        val buildJob = currentCoroutineContext()[Job]
+        railBuildJob = buildJob
         val buildStartedAtMs =
             android.os.SystemClock.elapsedRealtime()
 
@@ -14156,6 +14240,121 @@ private suspend fun calculateEpisodesRemaining(
 
         try {
 
+            // PAINT FIRST, AND BEFORE THE MUTEX (spec 2026-11-29, F1). This
+            // paint used to sit INSIDE [railsRefreshMutex], so a build that had
+            // to wait for a predecessor - a profile switch, a manual refresh, a
+            // retry: every caller that has to know its rebuild happened, so
+            // every caller that passes `coalesce = false` - painted nothing
+            // until it got the lock. The 2026-11-29 paste is exactly that:
+            // `firstRail=15785ms`, `mutexWait=15780ms`, `snapshotLoad=383ms`.
+            // The snapshot is one preferences read and the publish refuses a
+            // stale epoch on its own ([publishPinnedInPlace]), so nothing about
+            // it needs the lock - only the fan-out and the live publish do.
+            //
+            // The homeload line's pinned section starts over here too, so the
+            // report cannot mix this build's legs with the last one's (F5).
+            PerfTrace.startHomeBuild(buildEpochAtStart, profileIdAtStart)
+
+            // What is on screen before this build starts replacing it. Its
+            // artwork is what the replacements inherit (previousLandscapeArt),
+            // and its rows are the best stale answer for a rail whose refresh
+            // fails (see snapshotOnlyRails). Captured before the pinned
+            // snapshot paints, so "was the screen empty" stays meaningful.
+            val railsOnScreenAtStart = _rails.value
+            // The art is filed beside the rails now (item 3b), so the
+            // inherited snapshot is the union of both: what the flow holds
+            // for the rails on screen, over the art those rails carry.
+            val artOnScreen = _railArt.value
+            previousLandscapeArt =
+                railsOnScreenAtStart.associate { rail ->
+                    val key = railKeyOf(rail)
+                    key to (rail.landscapeArt + artOnScreen[key].orEmpty())
+                }
+
+            // Keep the HITS, drop the MISSES (spec 2026-11-24, F4a).
+            //
+            // The memo used to be cleared whole, so every build asked TMDB
+            // again for every card on Home - `home.artLookup n=108
+            // total=56991ms` on the field paste, re-paid on each entry and on
+            // every rebuild, on a box that had already evicted its image
+            // cache under trim pressure. The clear existed for one reason, and
+            // it is still honoured: the repository deliberately does not cache
+            // a miss, and a lookup that came back empty while Wi-Fi was still
+            // coming up has to be retried. A MISS is an empty answer, and empty
+            // answers are exactly what this drops; a hit is an answer the
+            // device already holds, and re-asking for it is a round trip that
+            // can only come back the same. The 30-day disk row is what makes
+            // that safe across a restart - the memo only spares the re-ask
+            // within one session.
+            landscapeLookupMemo.entries.removeAll { entry ->
+                entry.value.first == null && entry.value.second == null
+            }
+
+            // PAINT FIRST (spec 2026-11-15, Home cold start F1): the pinned
+            // rails as the previous session left them, on screen before a
+            // single request goes out. This is the Detail pattern applied to
+            // Home - what is already known is painted, the network refines it
+            // in place below (`pinnedDeferred`).
+            //
+            // It is the whole cold-start fix: in 0.9.329 a cold Home spent
+            // 35.5s resolving this batch over the network and painted nothing
+            // until it landed (`homeload: pinned=35490ms`,
+            // `railsReady=37764ms`). The snapshot is one synchronous
+            // preferences read - no request, no wait - so what it paints
+            // costs the first frame nothing.
+            //
+            // Nothing here gates on the warm either (see
+            // `startup.pinnedWarm`): the snapshot is used as it stands, and a
+            // launch with nothing cached paints skeletons instead of waiting
+            // 35 seconds for a better answer.
+            val pinnedSnapshotScope =
+                HomePinnedSnapshot.scopeOf(
+                    profileId = profileIdAtStart.orEmpty(),
+                    kidsCeiling = tmdbRepository.kidsMaxAge() != null
+                )
+            val cachedPinnedRails =
+                HomePinnedSnapshot.load(
+                    getApplication<Application>(),
+                    pinnedSnapshotScope
+                )
+            // The keys the snapshot owns, so the refine can replace exactly
+            // those rails (a rail that no longer exists disappears with
+            // them) and never touch a catalog rail.
+            val cachedPinnedKeys =
+                cachedPinnedRails.map { rail -> railKeyOf(rail) }.toSet()
+
+            // The first rail on screen, whichever publish gets there first
+            // (spec 2026-11-21 F2): the pinned snapshot, the catalog
+            // snapshot, or - with no snapshot at all - the first live catalog
+            // row. One-shot, and atomic because the live fan-out resolves
+            // several rails on different threads.
+            val firstRailRecorded =
+                java.util.concurrent.atomic.AtomicBoolean(false)
+            if (cachedPinnedRails.isNotEmpty()) {
+                publishPinnedInPlace(
+                    pinnedRails = cachedPinnedRails,
+                    buildEpochAtStart = buildEpochAtStart
+                )
+                // The first catalog row cannot arrive before this, so the
+                // pinned paint is the earliest thing this build can show.
+                if (firstRailRecorded.compareAndSet(false, true)) {
+                    PerfTrace.record(
+                        "home.firstRail",
+                        android.os.SystemClock.elapsedRealtime() - buildStartedAtMs
+                    )
+                }
+                // home.pinned is the CACHED publish now - the moment rails
+                // are on screen without the network. home.pinnedRefined (see
+                // pinnedDeferred below) is the deepened batch landing.
+                PerfTrace.record(
+                    "home.pinned",
+                    android.os.SystemClock.elapsedRealtime() - buildStartedAtMs
+                )
+                // The rows are on screen; make their first cards' hero URLs
+                // known before the viewer can focus one (F3).
+                warmHeroArtUrls(cachedPinnedRails)
+            }
+
             railsRefreshMutex.withLock {
 
                 // How long this build waited for the one before it (spec
@@ -14178,106 +14377,6 @@ private suspend fun calculateEpisodesRemaining(
                 exhaustedRails.clear()
                 railSourceOffset.clear()
                 closeCatalogGrid()
-
-                // What is on screen before this build starts replacing it. Its
-                // artwork is what the replacements inherit (previousLandscapeArt),
-                // and its rows are the best stale answer for a rail whose refresh
-                // fails (see snapshotOnlyRails). Captured before the pinned
-                // snapshot paints, so "was the screen empty" stays meaningful.
-                val railsOnScreenAtStart = _rails.value
-                // The art is filed beside the rails now (item 3b), so the
-                // inherited snapshot is the union of both: what the flow holds
-                // for the rails on screen, over the art those rails carry.
-                val artOnScreen = _railArt.value
-                previousLandscapeArt =
-                    railsOnScreenAtStart.associate { rail ->
-                        val key = railKeyOf(rail)
-                        key to (rail.landscapeArt + artOnScreen[key].orEmpty())
-                    }
-
-                // Keep the HITS, drop the MISSES (spec 2026-11-24, F4a).
-                //
-                // The memo used to be cleared whole, so every build asked TMDB
-                // again for every card on Home - `home.artLookup n=108
-                // total=56991ms` on the field paste, re-paid on each entry and on
-                // every rebuild, on a box that had already evicted its image
-                // cache under trim pressure. The clear existed for one reason, and
-                // it is still honoured: the repository deliberately does not cache
-                // a miss, and a lookup that came back empty while Wi-Fi was still
-                // coming up has to be retried. A MISS is an empty answer, and empty
-                // answers are exactly what this drops; a hit is an answer the
-                // device already holds, and re-asking for it is a round trip that
-                // can only come back the same. The 30-day disk row is what makes
-                // that safe across a restart - the memo only spares the re-ask
-                // within one session.
-                landscapeLookupMemo.entries.removeAll { entry ->
-                    entry.value.first == null && entry.value.second == null
-                }
-
-                // PAINT FIRST (spec 2026-11-15, Home cold start F1): the pinned
-                // rails as the previous session left them, on screen before a
-                // single request goes out. This is the Detail pattern applied to
-                // Home - what is already known is painted, the network refines it
-                // in place below (`pinnedDeferred`).
-                //
-                // It is the whole cold-start fix: in 0.9.329 a cold Home spent
-                // 35.5s resolving this batch over the network and painted nothing
-                // until it landed (`homeload: pinned=35490ms`,
-                // `railsReady=37764ms`). The snapshot is one synchronous
-                // preferences read - no request, no wait - so what it paints
-                // costs the first frame nothing.
-                //
-                // Nothing here gates on the warm either (see
-                // `startup.pinnedWarm`): the snapshot is used as it stands, and a
-                // launch with nothing cached paints skeletons instead of waiting
-                // 35 seconds for a better answer.
-                val pinnedSnapshotScope =
-                    HomePinnedSnapshot.scopeOf(
-                        profileId = profileIdAtStart.orEmpty(),
-                        kidsCeiling = tmdbRepository.kidsMaxAge() != null
-                    )
-                val cachedPinnedRails =
-                    HomePinnedSnapshot.load(
-                        getApplication<Application>(),
-                        pinnedSnapshotScope
-                    )
-                // The keys the snapshot owns, so the refine can replace exactly
-                // those rails (a rail that no longer exists disappears with
-                // them) and never touch a catalog rail.
-                val cachedPinnedKeys =
-                    cachedPinnedRails.map { rail -> railKeyOf(rail) }.toSet()
-
-                // The first rail on screen, whichever publish gets there first
-                // (spec 2026-11-21 F2): the pinned snapshot, the catalog
-                // snapshot, or - with no snapshot at all - the first live catalog
-                // row. One-shot, and atomic because the live fan-out resolves
-                // several rails on different threads.
-                val firstRailRecorded =
-                    java.util.concurrent.atomic.AtomicBoolean(false)
-                if (cachedPinnedRails.isNotEmpty()) {
-                    publishPinnedInPlace(
-                        pinnedRails = cachedPinnedRails,
-                        buildEpochAtStart = buildEpochAtStart
-                    )
-                    // The first catalog row cannot arrive before this, so the
-                    // pinned paint is the earliest thing this build can show.
-                    if (firstRailRecorded.compareAndSet(false, true)) {
-                        PerfTrace.record(
-                            "home.firstRail",
-                            android.os.SystemClock.elapsedRealtime() - buildStartedAtMs
-                        )
-                    }
-                    // home.pinned is the CACHED publish now - the moment rails
-                    // are on screen without the network. home.pinnedRefined (see
-                    // pinnedDeferred below) is the deepened batch landing.
-                    PerfTrace.record(
-                        "home.pinned",
-                        android.os.SystemClock.elapsedRealtime() - buildStartedAtMs
-                    )
-                    // The rows are on screen; make their first cards' hero URLs
-                    // known before the viewer can focus one (F3).
-                    warmHeroArtUrls(cachedPinnedRails)
-                }
 
                 // The pinned "Top ... Today" rails are loaded inside the
                 // fan-out's own scope, BESIDE the catalog requests rather than
@@ -14531,12 +14630,45 @@ private suspend fun calculateEpisodesRemaining(
                                 // near-empty (today's top titles are mostly
                                 // adult fare). Hardcoded kids rails replace
                                 // them.
+                                //
+                                // The rows this leg has already published, in
+                                // the order they landed (F2a): each arrival is
+                                // re-merged as the head block, so the six rails
+                                // paint one at a time instead of all at the
+                                // speed of the slowest deepen loop.
+                                val streamedKidsRails =
+                                    java.util.Collections.synchronizedList(
+                                        mutableListOf<Rail>()
+                                    )
                                 loadPinnedKidsRails(
                                     rails,
                                     hideUpcoming,
                                     landscapeCards,
                                     hidden = hidden,
-                                    skipped = skippedPinnedKeys
+                                    skipped = skippedPinnedKeys,
+                                    verdictsBehind = verdictsBehind,
+                                    onRailReady = { rail ->
+                                        val ordered =
+                                            synchronized(streamedKidsRails) {
+                                                streamedKidsRails += rail
+                                                streamedKidsRails.toList()
+                                            }
+                                        publishPinnedInPlace(
+                                            pinnedRails = ordered,
+                                            buildEpochAtStart = buildEpochAtStart
+                                        )
+                                        // A kids profile with no snapshot has
+                                        // nothing on screen until this: the
+                                        // first rail here IS home.firstRail.
+                                        if (firstRailRecorded.compareAndSet(false, true)) {
+                                            PerfTrace.record(
+                                                "home.firstRail",
+                                                android.os.SystemClock.elapsedRealtime() -
+                                                    buildStartedAtMs
+                                            )
+                                        }
+                                        warmHeroArtUrls(listOf(rail))
+                                    }
                                 )
                             } else if (
                                 com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -15121,6 +15253,9 @@ private suspend fun calculateEpisodesRemaining(
             // back. Leaving it claimed would retire the empty-Home rebuild (see
             // railBuildInFlight) for the rest of the session.
             railBuildInFlight = false
+            // Only the job the slot still points at is this build's to clear -
+            // a newer build may have registered its own by now (F1).
+            if (railBuildJob === buildJob) railBuildJob = null
 
             // Only the build that still owns the active profile may lower the
             // spinner; a build that lost the profile must leave the flag to
@@ -15713,7 +15848,27 @@ private suspend fun calculateEpisodesRemaining(
         /** The built-in keys the viewer hid (read once per batch, see the caller). */
         hidden: Set<String>,
         /** Diagnostic only: this leg's skipped keys, for the batch's log line. */
-        skipped: MutableList<String>
+        skipped: MutableList<String>,
+        /**
+         * The rows this leg publishes BEFORE their digital-release verdicts
+         * (spec 2026-11-29, F2b).
+         *
+         * Until this spec the kids leg paid the verdicts inline, inside the
+         * batch the screen awaits - so a rail was six deepen loops deep before
+         * any of it could be drawn, and the whole batch landed at once
+         * (`home.catalogAwaitPinned=5058ms`, `home.railsReady=21408ms`). The
+         * Top Today leg has published this way since 0.9.397 (its rows land on
+         * the local filters and owe their verdicts to [deferPinnedVerdicts]);
+         * the kids leg was the one batch left. The ceiling does NOT move: it is
+         * inline in the fetch (discoverKB's kidsFilterItems), because a kids
+         * profile must never show an above-ceiling title even for a frame.
+         */
+        verdictsBehind: MutableList<PinnedVerdictsBehind>,
+        /**
+         * Called with each rail as its own deepen loop finishes (F2a), so the
+         * screen paints rails one by one instead of waiting for all six.
+         */
+        onRailReady: suspend (Rail) -> Unit
     ) {
         // The six queries this profile draws where the Top Today rows would
         // be: the two standing popularity rows, then the two recency rows
@@ -15824,23 +15979,29 @@ private suspend fun calculateEpisodesRemaining(
                                     tmdbRating = item.voteAverage?.takeIf { it > 0.0 }
                                 )
                             },
-                            // The app-wide digital-release filter applies to the
-                            // kids rails too. It did not: these rails were the one
-                            // path that opted out, so a not-yet-at-home title - an
-                            // upcoming family movie whose only copies are
-                            // theatrical rips - showed here while every add-on rail
-                            // hid it. Then the belt-and-braces ceiling re-check
-                            // (discoverKB already filters when kids mode is on).
+                            // Upcoming only (spec 2026-11-29, F2b/F2c).
+                            //
+                            // The ceiling re-check that used to be here was
+                            // belt-and-braces over what [discoverKB] already
+                            // did: it runs `kidsFilterItems` over every page it
+                            // returns when kids mode is on, so every meta in
+                            // this list has passed the ceiling - and that is
+                            // still the inline gate, not a deferred one.
+                            // Re-running it resolved a US certification per
+                            // title under the shared six permits, twenty titles
+                            // a page, six rails deep: the paste's
+                            // `catalogFilter=2558ms` average was mostly this.
+                            //
+                            // The digital-release verdict is the one pass that
+                            // moves behind: it goes into [verdictsBehind] below
+                            // and is paid after the rows are on screen, through
+                            // the same ById/year-gated/memoised path every other
+                            // behind pass uses. Upcoming stays here because it
+                            // is a date compare on the item itself - a page
+                            // whose not-yet-released rows still counted would
+                            // just fetch pages for titles it then drops.
                             filter = { metas ->
-                                if (hideUpcoming) {
-                                    tmdbRepository.kidsFilterMetas(
-                                        applyDigitalAvailabilityFilter(
-                                            filterUpcoming(metas)
-                                        )
-                                    )
-                                } else {
-                                    tmdbRepository.kidsFilterMetas(metas)
-                                }
+                                if (hideUpcoming) filterUpcoming(metas) else metas
                             }
                         )
 
@@ -15879,7 +16040,32 @@ private suspend fun calculateEpisodesRemaining(
                         // The source is one fixed TMDB page — no pagination.
                         exhaustedRails.add(railKeyOf(rail))
 
+                        // The verdicts this row owes (F2b): its own items, after
+                        // the ceiling (inline in the fetch) and the upcoming
+                        // compare, before the digital-release pass. Owed only
+                        // when that filter is on at all, so the leg records
+                        // nothing - and the paste records nothing for it - when
+                        // there is no pass to run.
+                        if (hideUpcoming) {
+                            verdictsBehind += PinnedVerdictsBehind(
+                                railKeyOf(rail),
+                                filtered
+                            )
+                        }
+
+                        // Stream it (F2a): this rail is finished, so it goes on
+                        // screen now rather than when the slowest of the six
+                        // lands. The batch still awaits it below for
+                        // `railsReady`, and the refined publish still replaces
+                        // the whole head block from the same list.
+                        onRailReady(rail)
+
                         rail
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        // A profile switch cancels this build (spec 2026-11-29,
+                        // F1): a leg that swallowed that would finish a deepen
+                        // loop the switch exists to stop.
+                        throw e
                     } catch (e: Exception) {
                         Log.e(
                             "HOME_RAILS",

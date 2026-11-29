@@ -5268,11 +5268,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         }
         val percentTrigger =
             (durationMs - durationMs * (1_000 - point) / 1_000L).coerceAtLeast(0L)
+        // The panel's own eligibility, the same one the main player uses: a
+        // movie's credits roll runs past the 10-minute length cap the skip
+        // button needs, and that cap is what pushed long-credits titles to the
+        // BYW point (spec 2026-11-29). The panel only needs a start.
         val creditsStart = introDbStamps
             .filter {
                 (it.type == IntroDbMarkerType.Credits ||
                     it.type == IntroDbMarkerType.Outro) &&
-                    AutoSkipRules.isSkippableSegment(it, durationMs)
+                    AutoSkipRules.isPanelCreditsMarker(it, durationMs)
             }
             .minByOrNull { it.startMs }
             ?.startMs

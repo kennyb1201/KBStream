@@ -212,13 +212,30 @@ class KidsRailsEnglishOnlyContractTest {
         )
         // The ceiling and digital-release passes stay the gate: an empty rail
         // is omitted rather than backfilled with rejected titles.
+        //
+        // Where they run moved in spec 2026-11-29 (F2b/F2c): the ceiling is
+        // inline in the FETCH that already applies it (discoverKB's
+        // kidsFilterItems), so the leg no longer re-checks it, and the
+        // digital-release verdict is owed to the behind pass instead of being
+        // paid inside the awaited batch. The leg must still record that debt and
+        // must still never backfill.
         val kids = between(
             home,
             "private suspend fun loadPinnedKidsRails(",
             "private suspend fun loadPinnedGuestRails("
         )
-        assertTrue(kids.contains("tmdbRepository.kidsFilterMetas("))
-        assertTrue(kids.contains("applyDigitalAvailabilityFilter("))
+        assertTrue(
+            "the row owes its digital verdict to the behind pass",
+            kids.contains("verdictsBehind += PinnedVerdictsBehind(")
+        )
+        assertTrue(
+            "the ceiling is still applied to every kids page, in the fetch",
+            squash(source(TMDB_REPO)).contains("kidsFilterItems(")
+        )
+        assertFalse(
+            "and the redundant re-check over already-filtered metas is gone",
+            kids.contains("tmdbRepository.kidsFilterMetas(")
+        )
         assertTrue(
             "a rail that could not fill still shows what survived - never a backfill",
             kids.contains("if (filtered.isEmpty()) return@async null")

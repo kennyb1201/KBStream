@@ -80,8 +80,15 @@ class HomeLoadSplitTest {
         assertTrue(
             "an explicit line, because the perf summary ranks by total and would " +
                 "crowd the legs out",
-            diagnostics.contains("\"homeload: \"") &&
+            // Tagged with the build the pin describes (spec 2026-11-29, F5): the
+            // pin holds the newest value per label, so an untagged line could
+            // set one build's leg beside another's.
+            diagnostics.contains("\"homeload\$homeBuild: \"") &&
                 diagnostics.contains("label.removePrefix(\"home.\")")
+        )
+        assertTrue(
+            "and the tag comes from PerfTrace's own build stamp, not from a label",
+            diagnostics.contains("PerfTrace.homeBuildTag()")
         )
         assertTrue(
             "read from the pin first, ring second",
@@ -93,6 +100,32 @@ class HomeLoadSplitTest {
                 "second pin, it does not move the first",
             diagnostics.contains("PerfTrace.pinnedStartup()")
         )
+    }
+
+    // ── F5 (2026-11-29): the pin belongs to ONE build ─────────────────────
+
+    @Test
+    fun `a new build's pinned section starts clean, and says which build it is`() {
+        PerfTrace.reset()
+        PerfTrace.startHomeBuild(7L, "3")
+        PerfTrace.record("home.pinnedVerdicts", 5_571L)
+
+        // A kids build owes nothing, so the leg is never recorded - and it must
+        // not be readable as this build's either. That was the 2026-11-29 paste:
+        // a kids build showed a verdict pass it never ran.
+        PerfTrace.startHomeBuild(8L, "3")
+
+        assertTrue(
+            "the previous build's verdict pass cannot be read as this build's",
+            PerfTrace.pinnedHome().none { (label, _) -> label == "home.pinnedVerdicts" }
+        )
+        assertEquals("epoch=8 profile=3", PerfTrace.homeBuildTag())
+    }
+
+    @Test
+    fun `a build with no active profile still names one`() {
+        PerfTrace.startHomeBuild(9L, null)
+        assertEquals("epoch=9 profile=none", PerfTrace.homeBuildTag())
     }
 
     private fun read(relative: String): String {

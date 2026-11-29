@@ -105,10 +105,13 @@ class SpotlightEntryPanelContractTest {
 
         val model = source(VIEW_MODEL)
         assertTrue(
-            "the model answers 'settled or empty', so the hold can end either way",
+            "the model answers 'dealt or empty', so the hold can end either way",
             model.contains("val billboardReady: StateFlow<Boolean>") &&
                 model.contains("_billboardReady.value = true") &&
-                model.contains("_billboardReady.value = false")
+                // A dealt pool answers it (spec 2026-11-29, F4): the page draws
+                // the item's poster until its art lands, so the hold no longer
+                // waits for a settle the rails have nothing to do with.
+                model.contains("_billboardReady.value = dealt.isNotEmpty()")
         )
         assertTrue(
             "a cleared billboard is an answer, not a settle that never comes",

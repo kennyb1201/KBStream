@@ -384,4 +384,119 @@ class AutoSkipRulesTest {
             assertNull("$source must not hand off past an intro", AutoSkipRules.handoffSkipTarget(listOf(op), 0L, bothOn, runtime))
         }
     }
+
+    // ── The end panel's own eligibility (2026-11-29): a start, not a length ─
+
+    /**
+     * A two-hour film whose credits start at 1:48:00 and run twelve minutes.
+     *
+     * This is the shape that made the report: the row is open-ended, so its
+     * "length" against the runtime is the whole 12-minute roll - over the skip
+     * button's 10-minute ceiling - and gating the panel on that ceiling dropped
+     * the marker, sending the panel to the 98% fallback (117:36), 9m36s into the
+     * credits.
+     */
+    private val filmDuration = 120 * 60 * 1000L
+    private val longCreditsStart = 108 * 60 * 1000L
+
+    @Test
+    fun `a long open-ended credits roll times the panel but offers no skip`() {
+        val credits = stamp(IntroDbMarkerType.Credits, longCreditsStart, null)
+
+        assertTrue(AutoSkipRules.isPanelCreditsMarker(credits, filmDuration))
+        // The skip button keeps its length guard: 12 minutes is still refused.
+        assertFalse(AutoSkipRules.isSkippableSegment(credits, filmDuration))
+        assertFalse(AutoSkipRules.shouldAutoSkip(credits, creditsOn, filmDuration))
+    }
+
+    @Test
+    fun `a long stated credits roll times the panel`() {
+        val credits = stamp(
+            IntroDbMarkerType.Credits,
+            longCreditsStart,
+            longCreditsStart + 15 * 60 * 1000L
+        )
+
+        assertTrue(AutoSkipRules.isPanelCreditsMarker(credits, filmDuration))
+        assertFalse(AutoSkipRules.isSkippableSegment(credits, filmDuration))
+    }
+
+    @Test
+    fun `an outro row times the panel too`() {
+        val outro = stamp(IntroDbMarkerType.Outro, longCreditsStart, null)
+
+        assertTrue(AutoSkipRules.isPanelCreditsMarker(outro, filmDuration))
+    }
+
+    @Test
+    fun `a backwards credits row still times the panel, though it is never skipped`() {
+        // The panel reads the START; only skipping has an opinion about the end.
+        val backwards = stamp(IntroDbMarkerType.Credits, longCreditsStart, longCreditsStart - 60_000)
+
+        assertTrue(AutoSkipRules.isPanelCreditsMarker(backwards, filmDuration))
+        assertFalse(AutoSkipRules.isSkippableSegment(backwards, filmDuration))
+    }
+
+    @Test
+    fun `nothing but credits or an outro may time the panel`() {
+        // PostCredits is the scene after the credits, Preview is next episode's
+        // teaser: neither one's start is where this file's credits begin.
+        listOf(
+            IntroDbMarkerType.Intro,
+            IntroDbMarkerType.Recap,
+            IntroDbMarkerType.Preview,
+            IntroDbMarkerType.PostCredits
+        ).forEach { type ->
+            val row = stamp(type, longCreditsStart, null)
+            assertFalse("$type must not time the panel", AutoSkipRules.isPanelCreditsMarker(row, filmDuration))
+        }
+    }
+
+    @Test
+    fun `a credits row at zero or past the runtime is refused`() {
+        // A marker at 0 would make `triggerAt <= 0` true the instant playback
+        // starts; one past the runtime names no frame in this file.
+        assertFalse(AutoSkipRules.isPanelCreditsMarker(stamp(IntroDbMarkerType.Credits, 0, null), filmDuration))
+        assertFalse(AutoSkipRules.isPanelCreditsMarker(stamp(IntroDbMarkerType.Credits, filmDuration, null), filmDuration))
+        assertFalse(AutoSkipRules.isPanelCreditsMarker(stamp(IntroDbMarkerType.Credits, filmDuration + 1, null), filmDuration))
+        // A start inside the file, just before the end, is fine.
+        assertTrue(AutoSkipRules.isPanelCreditsMarker(stamp(IntroDbMarkerType.Credits, filmDuration - 1, null), filmDuration))
+    }
+
+    @Test
+    fun `an unknown runtime does not refuse a credits start`() {
+        // The panel poll only runs once the duration is known, but the rule must
+        // not turn a 0 into a refusal of every marker.
+        assertTrue(AutoSkipRules.isPanelCreditsMarker(stamp(IntroDbMarkerType.Credits, longCreditsStart, null), 0L))
+    }
+
+    @Test
+    fun `the panel's eligibility reads no confidence and no source`() {
+        // The panel filter never checked either, and this fix does not start: a
+        // low-confidence credits start still beats a percentage mid-roll, and a
+        // button-only anime row may still time a panel (it is never skipped).
+        val guesses = listOf(
+            IntroDbStamp(longCreditsStart, null, IntroDbMarkerType.Credits, confidence = 0.1),
+            IntroDbStamp(longCreditsStart, null, IntroDbMarkerType.Credits, source = IntroDbSource.AniSkip),
+            IntroDbStamp(longCreditsStart, null, IntroDbMarkerType.Credits, source = IntroDbSource.AnimeSkip)
+        )
+
+        guesses.forEach { row ->
+            assertTrue("a panel marker is a start, not a vote", AutoSkipRules.isPanelCreditsMarker(row, filmDuration))
+            assertFalse(AutoSkipRules.shouldAutoSkip(row, creditsOn, filmDuration))
+        }
+    }
+
+    @Test
+    fun `the length ceiling still governs every skip decision`() {
+        // Nothing above may have loosened the skip guard: a 12-minute segment is
+        // refused by the predicate, the auto-skip, and the hand-off alike.
+        val longCredits = stamp(IntroDbMarkerType.Credits, longCreditsStart, null)
+
+        assertFalse(AutoSkipRules.isSkippableSegment(longCredits, filmDuration))
+        assertFalse(AutoSkipRules.shouldAutoSkip(longCredits, creditsOn, filmDuration))
+        assertNull(AutoSkipRules.handoffSkipTarget(listOf(longCredits), longCreditsStart + 10_000, creditsOn, filmDuration))
+        // ...and a normal segment is still accepted.
+        assertTrue(AutoSkipRules.isSkippableSegment(stamp(IntroDbMarkerType.Credits, longCreditsStart, longCreditsStart + 90_000), filmDuration))
+    }
 }
