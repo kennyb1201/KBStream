@@ -54,9 +54,12 @@ class BrowseAllHiddenContractTest {
             assertTrue(
                 "$path: the branch must ALSO require the filtered page to be empty - " +
                     "the raw half is true on every populated page, so without this " +
-                    "half the rails never drew and a normal category read as hidden",
+                    "half the rails never drew and a normal category read as hidden. " +
+                    "It tests the copy the HIDDEN-titles pass produced: the unwatched " +
+                    "chip's own pass sits on top of it, and a page it emptied is a " +
+                    "different state (spec 2026-11-29, F5)",
                 screen.contains(
-                    "sections.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } ->"
+                    "sectionsUnwatched.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } ->"
                 )
             )
             assertTrue(
@@ -83,10 +86,11 @@ class BrowseAllHiddenContractTest {
         assertTrue(
             "and with the same guard the section pages needed: the raw collection " +
                 "holds parts on every loaded franchise, so the branch has to require " +
-                "the filtered list to be empty or it takes the ordinary case too",
-            tv.contains(
-                "detail.parts.isEmpty() && collectionRaw?.parts?.isNotEmpty() == true ->"
-            )
+                "the filtered list to be empty or it takes the ordinary case too. It " +
+                "tests the copy the HIDDEN-films pass produced - the unwatched chip's " +
+                "own pass sits on top of it (spec 2026-11-29, F5)",
+            tv.contains("collectionUnwatched?.parts.orEmpty().isEmpty() &&") &&
+                tv.contains("collectionRaw?.parts?.isNotEmpty() == true ->")
         )
         assertTrue(
             "and the listless-collection card kept for the collection that really has none",
@@ -106,10 +110,10 @@ class BrowseAllHiddenContractTest {
                 phone.contains("onAction = { HiddenTitles.unhideAll(context) }")
         )
         assertTrue(
-            "and the phone's grid carries the guard as well",
-            phone.contains(
-                "parts.isEmpty() && collectionRaw?.parts?.isNotEmpty() == true ->"
-            )
+            "and the phone's grid carries the guard as well, against the " +
+                "HIDDEN-films copy",
+            phone.contains("collectionUnwatched?.parts.orEmpty().isEmpty() &&") &&
+                phone.contains("collectionRaw?.parts?.isNotEmpty() == true ->")
         )
     }
 
@@ -132,9 +136,10 @@ class BrowseAllHiddenContractTest {
                 sections.contains("onAction = { HiddenTitles.unhideAll(context) }")
         )
         assertTrue(
-            "and the filter-empty guard the raw half needs on every page",
+            "and the filter-empty guard the raw half needs on every page - against the " +
+                "HIDDEN-titles copy, since the unwatched chip's pass sits on top of it",
             sections.contains(
-                "sections.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } ->"
+                "sectionsUnwatched.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } ->"
             )
         )
         assertTrue(

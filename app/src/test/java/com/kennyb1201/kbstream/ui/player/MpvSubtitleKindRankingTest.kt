@@ -23,6 +23,13 @@ import org.junit.Test
  * behavior is pinned directly rather than by reading the source (this engine
  * has no unit harness); the wiring into [MpvPlayerView.selectSubtitleLanguage]
  * is pinned by source, as the repo's other MPV contracts do.
+ *
+ * Spec 2026-11-29 added the codec split: kind alone let a PGS bitmap win its
+ * bucket (an SDH-titled PGS read as SDH, an untitled one as regular), so a fresh
+ * title armed the bitmap over the text track beside it. The rank is now the same
+ * four scans ExoPlayer's step 1 runs - text SDH, text regular, bitmap SDH,
+ * bitmap regular - with `Track.codec` as the classifier and the old first-wins
+ * fallback untouched.
  */
 class MpvSubtitleKindRankingTest {
 
@@ -164,14 +171,120 @@ class MpvSubtitleKindRankingTest {
     }
 
     @Test
-    fun `the ranked order is SDH, then regular, then first`() {
+    fun `the ranked order is text SDH, text regular, bitmap SDH, bitmap regular, then first`() {
         val companion = functionBody(source(), "fun rankedSubtitleMatch(matches: List<Track>): Track? =")
-        val sdh = companion.indexOf("firstOrNull { isSdhTitle(it) }")
-        val regular = companion.indexOf("firstOrNull { isRegularTitle(it) }")
+        val textSdh = companion.indexOf("firstOrNull { isSdhTitle(it) && !isBitmapCodec(it) }")
+        val textRegular = companion.indexOf("firstOrNull { isRegularTitle(it) && !isBitmapCodec(it) }")
+        val bitmapSdh = companion.indexOf("firstOrNull { isSdhTitle(it) && isBitmapCodec(it) }")
+        val bitmapRegular = companion.indexOf("firstOrNull { isRegularTitle(it) && isBitmapCodec(it) }")
         val first = companion.indexOf("?: matches.firstOrNull()")
-        assertTrue("SDH arm missing", sdh >= 0)
-        assertTrue("regular arm must follow SDH", regular > sdh)
-        assertTrue("the first-match fallback must be last", first > regular)
+        assertTrue("text SDH arm missing", textSdh >= 0)
+        assertTrue("text regular must follow text SDH", textRegular > textSdh)
+        assertTrue("bitmap SDH must follow every TEXT arm", bitmapSdh > textRegular)
+        assertTrue("bitmap regular must follow bitmap SDH", bitmapRegular > bitmapSdh)
+        assertTrue("the first-match fallback must be last", first > bitmapRegular)
+    }
+
+    @Test
+    fun `the auto-pick log carries the codec, so the field can check the set`() {
+        val body = functionBody(source(), "fun selectSubtitleLanguage(language: String): Boolean {")
+        assertTrue(
+            "a picked bitmap is only debuggable from the paste if the line says " +
+                "which codec it was",
+            body.contains("\"codec=\${match.codec ?: \"unknown\"} \"")
+        )
+    }
+
+    // ── the codec split (spec 2026-11-29) ─────────────────────────────────
+
+    @Test
+    fun `a PGS track does not outrank the text track beside it`() {
+        // The reported bug, fresh title: one EN PGS early in the list and the EN
+        // text tracks later. Kind-only rank picked the bitmap.
+        val matches = listOf(
+            track(title = "English", codec = "hdmv_pgs_subtitle"),
+            track(title = "English", codec = "subrip")
+        )
+        assertEquals(
+            "the text track must win even though the bitmap came first",
+            matches[1],
+            MpvPlayerView.rankedSubtitleMatch(matches)
+        )
+    }
+
+    @Test
+    fun `an SDH bitmap loses to a regular text track`() {
+        // Kind alone reads the PGS as SDH and gives it the first scan; the codec
+        // split must beat that.
+        val matches = listOf(
+            track(title = "English SDH", codec = "hdmv_pgs_subtitle"),
+            track(title = "English", codec = "subrip")
+        )
+        assertEquals(matches[1], MpvPlayerView.rankedSubtitleMatch(matches))
+    }
+
+    @Test
+    fun `a bitmap-only language still plays the bitmap`() {
+        // Fail-soft: demotion never drops the file's only subtitle, and the SDH
+        // bitmap still outranks the regular one in its own half.
+        val only = listOf(track(title = "English", codec = "hdmv_pgs_subtitle"))
+        assertEquals(only[0], MpvPlayerView.rankedSubtitleMatch(only))
+
+        val both = listOf(
+            track(title = "English", codec = "hdmv_pgs_subtitle"),
+            track(title = "English SDH", codec = "hdmv_pgs_subtitle")
+        )
+        assertEquals(
+            "with no text track in the bucket the SDH bitmap still wins it",
+            both[1],
+            MpvPlayerView.rankedSubtitleMatch(both)
+        )
+    }
+
+    @Test
+    fun `VobSub and DVB are bitmaps the same way`() {
+        listOf("dvd_subtitle", "dvb_subtitle").forEach { codec ->
+            val matches = listOf(
+                track(title = "English", codec = codec),
+                track(title = "English", codec = "subrip")
+            )
+            assertEquals(
+                "$codec is an image, so the text track beside it wins",
+                matches[1],
+                MpvPlayerView.rankedSubtitleMatch(matches)
+            )
+        }
+    }
+
+    @Test
+    fun `an unnamed codec reads as text, never as a bitmap`() {
+        val matches = listOf(
+            track(title = "English", codec = null),
+            track(title = "English", codec = "hdmv_pgs_subtitle")
+        )
+        assertEquals(
+            "a track mpv does not name is indistinguishable from text - demoting " +
+                "it could hide the file's only subtitle",
+            matches[0],
+            MpvPlayerView.rankedSubtitleMatch(matches)
+        )
+    }
+
+    @Test
+    fun `the classifier names the three bitmap codecs and nothing else`() {
+        listOf("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "HDMV_PGS_SUBTITLE")
+            .forEach { codec ->
+                assertTrue(
+                    "$codec is a bitmap subtitle codec",
+                    MpvPlayerView.isBitmapCodec(track(codec = codec))
+                )
+            }
+        listOf("subrip", "ass", "ssa", "mov_text", "webvtt", null, "").forEach { codec ->
+            assertFalse(
+                "${codec ?: "null"} is not a bitmap codec, so it competes as text",
+                MpvPlayerView.isBitmapCodec(track(codec = codec))
+            )
+        }
     }
 
     @Test
@@ -198,13 +311,14 @@ class MpvSubtitleKindRankingTest {
     private fun track(
         language: String? = "en",
         title: String? = null,
-        id: Int = 0
+        id: Int = 0,
+        codec: String? = "subrip"
     ) = MpvPlayerView.Track(
         id = id,
         type = "sub",
         language = language,
         title = title,
-        codec = "subrip",
+        codec = codec,
         channels = null,
         selected = false
     )

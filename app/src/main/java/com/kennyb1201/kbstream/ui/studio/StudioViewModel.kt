@@ -55,6 +55,17 @@ class StudioViewModel @Inject constructor(
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
 
+    // The UNWATCHED chip (spec 2026-11-29, F1). Session-scoped and NOT
+    // persisted - the Library toggle's semantics verbatim, not the Home
+    // `hideWatchedOnRails` synced pref (see TagViewModel for the full note).
+    private val _hideWatched = MutableStateFlow(false)
+    val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
+
+    /** Toggles the UNWATCHED chip: hides tiles already marked watched. */
+    fun toggleHideWatched() {
+        _hideWatched.value = !_hideWatched.value
+    }
+
     private val _resolvedIds = MutableStateFlow<Map<String, String>>(emptyMap())
     val resolvedIds: StateFlow<Map<String, String>> = _resolvedIds.asStateFlow()
 

@@ -236,7 +236,14 @@ internal fun SearchBrowseBrowser(
      * outside this browser and has to reach the chip that takes a hidden one's
      * place - a node this grid never names outside its own composition.
      */
-    chipFocusRequesters: MutableMap<String, FocusRequester> = mutableMapOf()
+    chipFocusRequesters: MutableMap<String, FocusRequester> = mutableMapOf(),
+    /**
+     * The filter field's editing session (spec 2026-11-29, F2). It is reported
+     * upward because the IME owns the D-pad while a filter is being typed, so
+     * the screen's own key handler never sees the presses that would otherwise
+     * prove the viewer is still busy.
+     */
+    onFilterEditingChanged: ((Boolean) -> Unit)? = null
 ) {
     // Selected category lives in the activity-scoped ViewModel, so backing
     // out of a discover screen re-opens the same submenu instead of the
@@ -426,6 +433,7 @@ internal fun SearchBrowseBrowser(
                     // editing and Done ends it, which is the same contract the
                     // long TV forms (the profile editor) rely on.
                     openKeyboardOnFocus = false,
+                    onEditingChanged = onFilterEditingChanged,
                     leading = {
                         Icon(
                             imageVector = Icons.Default.Search,

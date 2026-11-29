@@ -402,10 +402,16 @@ class DetailFocusChainWiringContractTest {
             detail.contains("hasGenreRow = tmdbGenres.isNotEmpty()") &&
                 detail.contains("if (tmdbGenres.isNotEmpty()) {")
         )
+        // The reviews section is the one row whose presence is no longer a
+        // count: the "Write a review" tile lives in it (spec 2026-11-29, E2/F5),
+        // so it is on every title's page, and the chain names it accordingly.
+        // The rail inside is still painted by `reviews.isEmpty()`, so a title
+        // with none shows the empty state and the tile, not an empty row.
         assertTrue(
-            "and the review rail by the expression that renders it",
-            detail.contains("hasReviewsRow = reviews.isNotEmpty()") &&
-                detail.contains("if (activeTab == DetailTab.REVIEWS && reviews.isNotEmpty()) {")
+            "the reviews row is on every page, by the expression that renders it",
+            detail.contains("hasReviewsRow = true") &&
+                detail.contains("if (activeTab == DetailTab.REVIEWS) {") &&
+                detail.contains("if (reviews.isEmpty()) {")
         )
     }
 

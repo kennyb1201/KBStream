@@ -46,7 +46,9 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbGenre
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
+import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
+import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
@@ -58,6 +60,7 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.touch.GenreChipRow
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterSize
@@ -198,6 +201,11 @@ internal fun SectionsBrowseMobile(
     partialWatchedKeys: Set<String>,
     lookupKey: (Int, String) -> String,
     watchedKey: (String, String) -> String,
+    // The UNWATCHED chip (spec 2026-11-29, F2/F3): the page's toggle state and
+    // the press. Null means the page has no chip, so the three guided pages
+    // that opt in are the only ones that draw one.
+    hideWatched: Boolean = false,
+    onToggleHideWatched: (() -> Unit)? = null,
     genres: List<TmdbGenre> = emptyList(),
     selectedGenreId: Int? = null,
     onSelectGenre: (Int?) -> Unit = {},
@@ -213,7 +221,12 @@ internal fun SectionsBrowseMobile(
     // Read for the all-hidden branch below, whose only way out of the state it
     // describes is unhiding every title.
     val context = LocalContext.current
-    val sections = remember(sectionsRaw, resolvedIds, hiddenTitleKeys) {
+    //
+    // The UNWATCHED chip is a SECOND pass over that result, not a second
+    // condition inside it, because F5 has to know WHICH filter emptied the
+    // page: a page whose every title is watched is not a page whose every title
+    // is hidden, and only one of the two has UNHIDE ALL as its way out.
+    val sectionsUnwatched = remember(sectionsRaw, resolvedIds, hiddenTitleKeys) {
         sectionsRaw.mapNotNull { section ->
             val visible = section.items.filterNot { railItem ->
                 val mediaType = sectionsMediaType(railItem.mediaType)
@@ -228,6 +241,21 @@ internal fun SectionsBrowseMobile(
                 )
             }
             section.takeIf { visible.isNotEmpty() }?.copy(items = visible)
+        }
+    }
+    // The chip's pass: the badge's own two-flavor watched test, over the copy
+    // above, so a tile with no resolved IMDb id is still judged under its
+    // `tmdb:<n>` key and the filter never waits on the resolution cap (see
+    // [withoutWatched]).
+    val sections = remember(sectionsUnwatched, resolvedIds, watchedKeys, hideWatched) {
+        sectionsUnwatched.withoutWatched(hideWatched) { railItem ->
+            val mediaType = sectionsMediaType(railItem.mediaType)
+            browseTitleIsWatched(
+                tmdbId = railItem.item.id,
+                mediaType = mediaType,
+                imdbId = resolvedIds[lookupKey(railItem.item.id, mediaType)],
+                watchedKeys = watchedKeys
+            )
         }
     }
 
@@ -346,6 +374,22 @@ internal fun SectionsBrowseMobile(
                     // arrow would sit on the art.
                     MobileBackButton(onBack = onBack)
                     BrowseHeaderPanel(header = header, fanUrls = fanUrls)
+                    if (onToggleHideWatched != null) {
+                        // The UNWATCHED chip, under the header panel: the
+                        // Library phone page's own chip, labels and styling to
+                        // the letter (spec 2026-11-29, F3).
+                        Row(modifier = Modifier.padding(top = 10.dp)) {
+                            TouchChoiceChip(
+                                label = if (hideWatched) {
+                                    "WATCHED HIDDEN"
+                                } else {
+                                    "UNWATCHED"
+                                },
+                                selected = hideWatched,
+                                onClick = onToggleHideWatched
+                            )
+                        }
+                    }
                 }
             }
 
@@ -396,13 +440,29 @@ internal fun SectionsBrowseMobile(
                 // too - every phone genre / studio / decade page with titles on
                 // it read as "Every title here is hidden", no rail was ever
                 // drawn, and UNHIDE ALL did nothing because nothing was hidden.
-                sections.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } -> {
+                                sectionsUnwatched.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } -> {
+
                     item(key = "all_hidden", contentType = "status") {
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             BrowseStatus(
                                 message = "Every title here is hidden.",
                                 action = "UNHIDE ALL",
                                 onAction = { HiddenTitles.unhideAll(context) }
+                            )
+                        }
+                    }
+                }
+
+                // Every title on the page is watched, so the chip hid all of
+                // them. Blank here reads as a failed load, and the chip - up in
+                // the header, still drawn - is the way out.
+                hideWatched && sections.isEmpty() && sectionsUnwatched.isNotEmpty() -> {
+                    item(key = "all_watched", contentType = "status") {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            BrowseStatus(
+                                message = "All watched. Tap UNWATCHED to show watched titles.",
+                                action = "UNWATCHED",
+                                onAction = { onToggleHideWatched?.invoke() }
                             )
                         }
                     }

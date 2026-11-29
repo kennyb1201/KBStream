@@ -279,6 +279,66 @@ class UpcomingCaughtUpGateTest {
         )
     }
 
+    // ── the MDBList leg counts shows, and the rail still draws one card ─────
+
+    private fun upNextCard(parentId: String, tmdbId: Int? = null): UpNextItem =
+        UpNextItem(
+            id = "history:$parentId:1:1",
+            title = "The Show",
+            poster = null,
+            badge = UpNextBadge.CONTINUE_WATCHING,
+            parentId = parentId,
+            parentType = "series",
+            season = 1,
+            episode = 1,
+            startPositionMs = 0L,
+            progressPercent = null,
+            recencyTimestamp = 1_000L,
+            tmdbId = tmdbId
+        )
+
+    private fun upcomingRow(parentId: String, tmdbId: Int? = null): UpcomingEpisode =
+        UpcomingEpisode(
+            id = "upcoming:$parentId",
+            parentId = parentId,
+            parentType = "series",
+            title = "The Show",
+            poster = null,
+            backdrop = null,
+            season = 2,
+            episode = 1,
+            airDateEpochMs = 9_000L,
+            airDateLabel = "Today"
+        )
+
+    @Test
+    fun `a dual-form show is one candidate and one card`() {
+        val mdbList = mdbListCaughtUpCandidates(
+            startedShowKeys = setOf("tt1234567", "tmdb:456"),
+            episodeKeys = setOf("tt1234567:1:1", "tmdb:456:1:1"),
+            max = 25,
+            aliases = mapOf("tmdb:456" to "tt1234567")
+        )
+        val local = candidate("tt1234567", setOf(1 to 1), "local", title = "The Show")
+
+        val merged = mergeCaughtUpCandidates(local = listOf(local), trackers = mdbList)
+
+        assertEquals("the leg hands the merge one candidate per show", 1, mdbList.size)
+        assertEquals("so the merge has no second form to drop", 1, merged.size)
+        assertEquals("and the local card still wins", "local", merged.single().source)
+
+        // The backstop is untouched: even if a second form did reach the
+        // schedule, the resolved TMDB id collapses it.
+        val rows = selectUpcomingPerShow(
+            listOf(
+                upNextCard("tt1234567", tmdbId = 456) to upcomingRow("tt1234567"),
+                upNextCard("tmdb:456", tmdbId = 456) to upcomingRow("tmdb:456")
+            )
+        )
+
+        assertEquals("no duplicate cards for one show", 1, rows.size)
+    }
+
     // ── T3/T5/T6: the union is the rail ────────────────────────────────────
 
     @Test

@@ -9,8 +9,8 @@ import java.time.LocalDate
  * December and January only: the review is a look back, and the two months
  * either side of New Year are when one is wanted - December on the year that is
  * ending, January on the one just gone. Outside that window the card would be a
- * permanent fixture among the rails, so it is not drawn at all; the Library
- * header's row and the Settings row are the year-round doors.
+ * permanent fixture among the rails, so it is not drawn at all; the Settings row
+ * is the year-round door (the Library header had one too until 2026-11-29).
  *
  * Pure so the window is pinned by a test rather than by waiting until December.
  */

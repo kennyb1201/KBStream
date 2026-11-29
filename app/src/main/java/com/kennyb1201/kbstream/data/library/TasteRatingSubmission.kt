@@ -14,6 +14,11 @@ import com.kennyb1201.kbstream.data.kitsu.KitsuAuth
 import com.kennyb1201.kbstream.data.kitsu.KitsuRatingOutcome
 import com.kennyb1201.kbstream.data.kitsu.submitKitsuProgress
 import com.kennyb1201.kbstream.data.kitsu.submitKitsuRating
+import com.kennyb1201.kbstream.data.mal.MAL_RATINGS_ENABLED
+import com.kennyb1201.kbstream.data.mal.MalAuth
+import com.kennyb1201.kbstream.data.mal.MalRatingOutcome
+import com.kennyb1201.kbstream.data.mal.submitMalProgress
+import com.kennyb1201.kbstream.data.mal.submitMalRating
 import com.kennyb1201.kbstream.data.mdblist.MDBLIST_RATINGS_ENABLED
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatingOutcome
@@ -65,14 +70,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * entries, separate attempt counts, separate guards, separate closed states, and
  * one leg's failure never blocks, delays or drops another's.
  *
- * Five RATING legs (Simkl, Trakt, MDBList, Kitsu, AniList) share the mapping,
+ * Six RATING legs (Simkl, Trakt, MDBList, Kitsu, AniList, MAL) share the mapping,
  * the queue and this drain. MDBList differs in one way worth knowing here: it has
  * no connect or disconnect hook, because there is no OAuth flow - its grant IS
  * the pasted per-profile API key, so a changed key re-opens a closed leg by
  * itself and a removed key is a pause (nothing can be sent), never a refusal.
  *
- * Two PROGRESS legs ride the same queue (spec 2026-11-28): Kitsu and AniList,
- * whose progress is an authoritative episode count. They are entries of their
+ * Three PROGRESS legs ride the same queue (spec 2026-11-28, extended to MAL by
+ * spec 2026-11-29): Kitsu, AniList and MAL, whose progress is an authoritative
+ * episode count. They are entries of their
  * own ([TasteRatingQueueEntry.isProgress]) with their own counts and attempt
  * history, drained in the same pass and mapped to the same outcomes - landed
  * removes, unmatched drops with a cause, a refused grant drops and closes, a 429
@@ -132,6 +138,7 @@ object TasteRatingSubmission {
         TasteRatingTracker.MDBLIST -> MDBLIST_RATINGS_ENABLED
         TasteRatingTracker.KITSU -> KITSU_RATINGS_ENABLED
         TasteRatingTracker.ANILIST -> ANILIST_RATINGS_ENABLED
+        TasteRatingTracker.MAL -> MAL_RATINGS_ENABLED
     }
 
     /** True when at least one leg is open, i.e. when queuing can lead anywhere. */
@@ -363,6 +370,7 @@ object TasteRatingSubmission {
                         TasteRatingTracker.MDBLIST -> drainMdbList(app, entry, now)
                         TasteRatingTracker.KITSU -> drainKitsu(app, entry, now)
                         TasteRatingTracker.ANILIST -> drainAniList(app, entry, now)
+                        TasteRatingTracker.MAL -> drainMal(app, entry, now)
                     }
                 }
                 if (paused) {
@@ -737,6 +745,7 @@ object TasteRatingSubmission {
     ): Boolean = when (tracker) {
         TasteRatingTracker.KITSU -> drainProgressKitsu(app, entry, now)
         TasteRatingTracker.ANILIST -> drainProgressAniList(app, entry, now)
+        TasteRatingTracker.MAL -> drainProgressMal(app, entry, now)
         else -> {
             TasteRatingQueue.dropEntry(
                 app,
@@ -856,6 +865,112 @@ object TasteRatingSubmission {
     }
 
     /**
+     * One MAL attempt (spec 2026-11-29, F3). True when the leg asked to be tried
+     * again shortly.
+     *
+     * The title is the only identity the queue carries that MAL can be asked
+     * about (MAL is addressed by its own anime id), so the resolution goes
+     * through the phase-1 ID hub - which asks MAL first - and is cached there.
+     */
+    private suspend fun drainMal(
+        app: Context,
+        entry: TasteRatingQueueEntry,
+        now: Long
+    ): Boolean {
+        val outcome = submitMalRating(
+            context = app,
+            title = entry.title,
+            rating = entry.rating,
+            removal = entry.removal
+        )
+        when (outcome) {
+            MalRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            MalRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
+                app,
+                entry,
+                now,
+                "no MAL id or session for the title"
+            )
+            MalRatingOutcome.NOT_FOUND -> {
+                Log.w(TAG, "MAL could not match ${entry.title.ifBlank { "a title" }}")
+                TasteRatingQueue.dropEntry(
+                    app,
+                    entry,
+                    now,
+                    "myanimelist.net could not match the title"
+                )
+            }
+            MalRatingOutcome.AUTH -> {
+                TasteRatingQueue.dropEntry(app, entry, now, "the MAL session was refused")
+                closeLeg(app, TasteRatingTracker.MAL)
+            }
+            MalRatingOutcome.PAUSED -> Unit
+            MalRatingOutcome.NO_ANSWER -> TasteRatingQueue.markAttempt(
+                app,
+                entry,
+                now,
+                "myanimelist.net did not answer"
+            )
+        }
+        return outcome == MalRatingOutcome.PAUSED
+    }
+
+    /**
+     * One attempt at a queued MAL PROGRESS write (spec 2026-11-29, F3). True when
+     * the leg asked to be tried again shortly.
+     *
+     * The same shape as [drainProgressAniList]: the count is authoritative, not
+     * an increment, and reaching the total is what completes the title.
+     */
+    private suspend fun drainProgressMal(
+        app: Context,
+        entry: TasteRatingQueueEntry,
+        now: Long
+    ): Boolean {
+        val progress = entry.progress?.takeIf { it > 0 }
+        if (progress == null) {
+            TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
+            return false
+        }
+        val outcome = submitMalProgress(
+            context = app,
+            title = entry.title,
+            progress = progress,
+            totalEpisodes = entry.totalEpisodes
+        )
+        when (outcome) {
+            MalRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            MalRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
+                app,
+                entry,
+                now,
+                "no MAL id or session for the title"
+            )
+            MalRatingOutcome.NOT_FOUND -> {
+                Log.w(TAG, "MAL could not match ${entry.title.ifBlank { "a title" }}")
+                TasteRatingQueue.dropEntry(
+                    app,
+                    entry,
+                    now,
+                    "myanimelist.net could not match the title"
+                )
+            }
+            MalRatingOutcome.AUTH -> {
+                TasteRatingQueue.dropEntry(app, entry, now, "the MAL session was refused")
+                closeLeg(app, TasteRatingTracker.MAL)
+            }
+            MalRatingOutcome.PAUSED -> Unit
+            MalRatingOutcome.NO_ANSWER -> TasteRatingQueue.markAttempt(
+                app,
+                entry,
+                now,
+                "myanimelist.net did not answer"
+            )
+        }
+        return outcome == MalRatingOutcome.PAUSED
+    }
+
+    /**
      * The tracker ids an entry carries, read back out of the store's own key
      * spellings (see [TasteRatingMapping.imdbIdOf] / [tmdbIdOf]).
      *
@@ -931,6 +1046,10 @@ object TasteRatingSubmission {
             // the leg answers PAUSED with its own deadline, so there is nothing for
             // this drain to wait out up front either.
             TasteRatingTracker.ANILIST -> 0L
+            // MAL's 429 parks the shared client (see MalRateGuard): the leg
+            // answers PAUSED with its own deadline, so there is nothing for this
+            // drain to wait out up front either.
+            TasteRatingTracker.MAL -> 0L
         }
 
     /**
@@ -958,6 +1077,11 @@ object TasteRatingSubmission {
             // reconnect is a different grant, which re-opens the leg - and there
             // is no refresh to produce one on its own.
             TasteRatingTracker.ANILIST -> AniListAuth.accessTokenSnapshot(app)
+            // MAL's grant is its access token, and it rotates hourly: a refreshed
+            // token is a different grant, which re-opens a leg the 401 closed
+            // without asking the viewer to reconnect. A token adopted from the
+            // account is read the same way.
+            TasteRatingTracker.MAL -> MalAuth.accessTokenSnapshot(app)
         }
 
     /**

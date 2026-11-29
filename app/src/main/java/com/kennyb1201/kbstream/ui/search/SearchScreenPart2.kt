@@ -236,8 +236,27 @@ internal fun SearchHero(
     collectionCount: Int,
     keywordCount: Int,
     addonCount: Int,
-    isLoading: Boolean
+    isLoading: Boolean,
+    /**
+     * Whether the leanback IME owns this field right now (spec 2026-11-29, F2).
+     * While it does, the D-pad goes to the IME, so the screen's key handler sees
+     * no press at all while a search is being typed - the screen holds its
+     * screensaver on this flag.
+     */
+    onEditingChanged: ((Boolean) -> Unit)? = null
 ) {
+    // FOCUSED *and* editable, because that pair is what puts the keyboard up -
+    // and only one of them alone would be wrong in both directions. A field that
+    // opens the keyboard on focus starts its session TRUE, so `editing` on its
+    // own reports a session the moment this composable appears, before anyone
+    // has touched it, and the overlay would never arm on Search at all; `focused`
+    // on its own stays true after Done has closed the keyboard, when the D-pad
+    // is working normally again.
+    var fieldFocused by remember { mutableStateOf(false) }
+    var fieldEditing by remember { mutableStateOf(false) }
+    LaunchedEffect(fieldFocused, fieldEditing) {
+        onEditingChanged?.invoke(fieldFocused && fieldEditing)
+    }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     // Whether this device can run an in-app voice search at all - false on Fire
@@ -273,6 +292,8 @@ internal fun SearchHero(
             // field that did not (see KBTextField.closeKeyboardOnBlur).
             closeKeyboardOnBlur = true,
             onDone = { onSubmit() },
+            onFocusChanged = { fieldFocused = it },
+            onEditingChanged = { fieldEditing = it },
             leading = {
                 Icon(
                     imageVector = Icons.Default.Search,

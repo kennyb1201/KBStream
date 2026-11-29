@@ -43,6 +43,8 @@ fun TagScreenMobile(
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    // The UNWATCHED chip's state (spec 2026-11-29, F2).
+    val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
 
     LaunchedEffect(id, isKeyword, type) {
@@ -69,6 +71,8 @@ fun TagScreenMobile(
             partialWatchedKeys = partialWatchedKeys,
             lookupKey = viewModel::lookupKey,
             watchedKey = viewModel::watchedKey,
+            hideWatched = hideWatched,
+            onToggleHideWatched = { viewModel.toggleHideWatched() },
             paging = { title ->
                 val state = pagingStates[title]
                 RailPaging(

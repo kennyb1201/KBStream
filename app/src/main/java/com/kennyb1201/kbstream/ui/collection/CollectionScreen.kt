@@ -26,7 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +48,13 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
+import com.kennyb1201.kbstream.data.tmdb.toMetaPreview
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.home.HomeScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.browseScreensaverPool
+import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
+import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
 import com.kennyb1201.kbstream.ui.components.ART_TYPE_COLLECTION
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
@@ -64,6 +76,7 @@ import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
+import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.collectionBrowseScreenKey
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
@@ -76,6 +89,7 @@ import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.mobile.CollectionScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import kotlinx.coroutines.delay
@@ -117,12 +131,18 @@ fun CollectionScreen(
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    // The UNWATCHED chip's state (spec 2026-11-29, F2).
+    val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     // A hidden film drops out of its franchise rail too.
     val hiddenTitleKeys = rememberHiddenTitleKeys()
     // Read for the all-hidden branch below, whose only way out of the state it
     // describes is unhiding every title.
     val context = LocalContext.current
-    val collection =
+    // Two passes, in this order: hidden films first, then the UNWATCHED chip.
+    // Kept apart because F5 has to know WHICH filter emptied the list - a
+    // collection whose every film is watched is not one whose every film is
+    // hidden, and only one of the two has UNHIDE ALL as its way out.
+    val collectionUnwatched =
         remember(collectionRaw, resolvedIds, hiddenTitleKeys) {
             collectionRaw?.let { detail ->
                 detail.copy(
@@ -141,6 +161,31 @@ fun CollectionScreen(
                 )
             }
         }
+    // The chip's pass, over the parts above: the badge's own two-flavor watched
+    // test, so a film with no resolved IMDb id is still judged under its
+    // `tmdb:<n>` key and never waits on the resolution pass. The canonical
+    // parts are never touched, so switching the chip back off restores the list
+    // with no re-fetch (see [withoutWatched]'s rule).
+    val collection = remember(collectionUnwatched, resolvedIds, watchedKeys, hideWatched) {
+        if (!hideWatched) {
+            collectionUnwatched
+        } else {
+            collectionUnwatched?.let { detail ->
+                detail.copy(
+                    parts = detail.parts.filterNot { part ->
+                        browseTitleIsWatched(
+                            tmdbId = part.id,
+                            mediaType = "movie",
+                            imdbId = resolvedIds[
+                                viewModel.lookupKey(part.id, "movie")
+                            ],
+                            watchedKeys = watchedKeys
+                        )
+                    }
+                )
+            }
+        }
+    }
 
     // Long-press context menu for collection part posters.
     var menuPart by remember {
@@ -148,6 +193,38 @@ fun CollectionScreen(
             null
         )
     }
+
+    // ── The screensaver on this page ──────────────────────────────
+    //
+    // The same overlay, host, toggle and wait as Home, Detail and Settings
+    // (spec 2026-11-29, F3). The pool is the collection's PARTS, not the
+    // collection: the show tours the films in it, and each resolves as the
+    // movie it is (see TmdbCollectionPart.toMetaPreview). The list is the
+    // hidden-filtered copy the page draws, so the show says what the page says.
+    val screensaverPool = remember(collection) {
+        browseScreensaverPool(
+            collection?.parts.orEmpty()
+                .map { part -> part.toMetaPreview() }
+                .filter { meta -> meta.name.isNotBlank() }
+        )
+    }
+    val screensaverGenres = remember(screensaverPool, context) {
+        AppPreferences.getScreensaverGenres(context)
+    }
+    val screensaver = rememberScreensaver(
+        pool = screensaverPool,
+        // The only overlay this page has.
+        blocked = menuPart != null,
+        // No on-screen trailer here: the menu's trailer row opens the fullscreen
+        // player, which pauses this page.
+        trailerPlaying = false,
+        warmPool = { items -> screensaverWarmBrowseTitles(context, items) },
+        resolveSlides = { items -> screensaverBrowseSlides(items) },
+        // The rails stay composed under the overlay, so the restorer on the
+        // page's root is what hands the D-pad back.
+        captureFocus = { null },
+        restoreFocus = {}
+    )
 
     var lastPartFocusRequester by remember {
         mutableStateOf<FocusRequester?>(
@@ -214,6 +291,11 @@ fun CollectionScreen(
      */
     val firstPartFocusRequester = remember { FocusRequester() }
 
+    // Whether this visit has spent its opening landing on the films (see the
+    // effect below the return record's). Kept here because the return path sets
+    // it too: a page reopened from Detail hands the landing to that card.
+    var focusPlaced by remember(collectionId) { mutableStateOf(false) }
+
     // The card is named by the key its own rail keys it with, so a collection
     // that has re-ordered under the viewer comes back on the film that is still
     // there rather than on whatever took its position; the recorded position is
@@ -231,6 +313,9 @@ fun CollectionScreen(
         // composes, and a record read and then dropped because they are not
         // there yet would lose the place it was raised for.
         if (returnTarget == null) returnTarget = recorded
+        // The opening landing is this record's, either way: the first-card
+        // effect below must not race it (and must not fire again afterwards).
+        focusPlaced = true
         if (parts.isEmpty()) return@LaunchedEffect
         val index = parts.indexOfFirst { "collection_part:${it.id}" == recorded.itemId }
             .takeIf { it >= 0 }
@@ -269,12 +354,46 @@ fun CollectionScreen(
         }
     }
 
+    // The UNWATCHED chip sits in the header, which makes it this page's first
+    // focusable node - the header thumbnail is deliberately out of the focus
+    // order so the page opens on the first film (see CollectionHeader). This is
+    // the browse pages' take-the-first-card move, and it is also what puts the
+    // D-pad back when the chip is switched off after having emptied the rail:
+    // the status card that stood in owns the focus, and it unmounts.
+    LaunchedEffect(parts, hideWatched) {
+        if (hideWatched && parts.isEmpty()) {
+            focusPlaced = false
+            return@LaunchedEffect
+        }
+        if (focusPlaced || parts.isEmpty()) return@LaunchedEffect
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
+            delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            landed = runCatching { firstPartFocusRequester.requestFocus() }
+                .getOrDefault(false)
+            attempts++
+        }
+        focusPlaced = landed
+    }
+
     // Screen root Box so the long-press context menu's full-screen scrim
     // overlays everything (the menu fills whatever parent it's placed in).
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(KBVoid)
+            // Any press keeps the screensaver's idle clock pushed out. Never
+            // consumed: the press still has to reach the focus system.
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    screensaver.onActivity()
+                }
+                false
+            }
+            // The rails never leave composition while the show is up, so this
+            // is what restores focus to the card that held it.
+            .focusRestorer()
     ) {
         // Full-bleed screen (matches SearchScreen): horizontal edge spacing
         // lives in the header/panel padding and the rail's contentPadding,
@@ -326,7 +445,9 @@ fun CollectionScreen(
                                 ?: detail?.backdropPath?.takeIf { it.isNotBlank() }
                         )
                     ),
-                    partCount = detail?.parts?.size
+                    partCount = detail?.parts?.size,
+                    hideWatched = hideWatched,
+                    onToggleHideWatched = { viewModel.toggleHideWatched() }
                 )
             }
 
@@ -362,12 +483,31 @@ fun CollectionScreen(
                 // ordinary case too - every collection with films in it read as
                 // "Every film in this collection is hidden", no poster was ever
                 // drawn, and UNHIDE ALL did nothing because nothing was hidden.
-                detail.parts.isEmpty() && collectionRaw?.parts?.isNotEmpty() == true -> {
+                collectionUnwatched?.parts.orEmpty().isEmpty() &&
+                    collectionRaw?.parts?.isNotEmpty() == true -> {
                     KBStatusMessage(
                         icon = KB_STATUS_ICON_EMPTY,
                         message = "Every film in this collection is hidden.",
                         onRetry = { HiddenTitles.unhideAll(context) },
                         actionLabel = "UNHIDE ALL",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 4.dp)
+                    )
+                }
+
+                // Every film in the collection is watched, so the chip hid all
+                // of them. Blank here reads as a failed load, and the chip - up
+                // in the header, still drawn - is the way out.
+                hideWatched &&
+                    detail.parts.isEmpty() &&
+                    collectionUnwatched?.parts.orEmpty().isNotEmpty() -> {
+                    KBStatusMessage(
+                        icon = KB_STATUS_ICON_EMPTY,
+                        title = "All watched.",
+                        message = "Tap UNWATCHED to show watched titles.",
+                        onRetry = { viewModel.toggleHideWatched() },
+                        actionLabel = "UNWATCHED",
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 4.dp)
@@ -644,6 +784,19 @@ fun CollectionScreen(
                 }
             )
         }
+
+        // The screensaver is drawn LAST, over the header, the rails and the
+        // menu.
+        BackHandler(enabled = screensaver.visible) {
+            screensaver.dismiss()
+        }
+        if (screensaver.visible && screensaver.slides.isNotEmpty()) {
+            HomeScreensaver(
+                slides = screensaver.slides,
+                genreOf = { meta -> screensaverGenres["${meta.id}:${meta.type}"] },
+                onExit = { screensaver.dismiss() }
+            )
+        }
     }
 }
 
@@ -666,7 +819,9 @@ private fun CollectionHeader(
     overview: String?,
     posterUrl: String?,
     backdropUrl: String?,
-    partCount: Int?
+    partCount: Int?,
+    hideWatched: Boolean,
+    onToggleHideWatched: () -> Unit
 ) {
     val context = LocalContext.current
     // ONE resolution per collection open, shared by the two draws below.
@@ -810,6 +965,18 @@ private fun CollectionHeader(
                             modifier = Modifier.padding(top = 8.dp)
                         )
                     }
+
+                // The UNWATCHED chip (spec 2026-11-29, F3): the Library one to
+                // the letter, in both its states. It is the toggle's only
+                // trigger, which is why a toggle can never strand the D-pad on
+                // the card it just deleted - the focus is here, on the chip,
+                // when it happens.
+                LibraryFilterChip(
+                    label = if (hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
+                    selected = hideWatched,
+                    onClick = onToggleHideWatched,
+                    modifier = Modifier.padding(top = 14.dp)
+                )
             }
         }
 

@@ -90,6 +90,7 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownSeason
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
@@ -146,7 +147,12 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchLinkChip
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.detail.DetailMediaRow
+import com.kennyb1201.kbstream.ui.detail.DetailRatingEnrichment
+import com.kennyb1201.kbstream.ui.detail.DetailTabChain
+import com.kennyb1201.kbstream.ui.detail.DetailTab
 import com.kennyb1201.kbstream.ui.detail.EpisodeOrderSection
+import com.kennyb1201.kbstream.ui.detail.TraktReviewCompose
+import com.kennyb1201.kbstream.ui.detail.TraktReviewTile
 import com.kennyb1201.kbstream.ui.detail.SeasonPosterArt
 import com.kennyb1201.kbstream.ui.detail.rememberSeasonPoster
 import com.kennyb1201.kbstream.ui.detail.rememberSeasonPosterResolver
@@ -286,6 +292,9 @@ fun DetailScreenMobile(
     initialOverview: String? = null,
     onClearLogoResolved: (String) -> Unit = {},
     onBackdropResolved: (String) -> Unit = {},
+    // The Trakt connect page (spec 2026-11-29, E2/F5): the reviews section's
+    // entry point opens it instead of a composer that cannot post.
+    onOpenTrakt: () -> Unit = {},
     viewModel: DetailViewModel
 ) {
     MobileTheme {
@@ -1551,6 +1560,12 @@ fun DetailScreenMobile(
         var mediaImageMenu by remember { mutableStateOf<MediaCardItem?>(null) }
         var selectedBackdrop by remember { mutableStateOf<String?>(null) }
         var selectedReview by remember { mutableStateOf<TmdbReview?>(null) }
+        // The review composer, exactly as the TV page keeps it: the dialog owns
+        // its text, this body owns open/in-flight/outcome, so a failed post
+        // leaves the text where the viewer left it (E2/F4).
+        var composeReview by remember { mutableStateOf(false) }
+        var composePending by remember { mutableStateOf(false) }
+        var composeError by remember { mutableStateOf<TraktCommentOutcome?>(null) }
         // Same keying rule as `season`: the media row's selected tab belongs to
         // a title, and an unkeyed remember carried title A's tab onto title B.
         var mediaTab by remember(type, id) { mutableStateOf<MediaTab?>(null) }
@@ -1559,6 +1574,15 @@ fun DetailScreenMobile(
         // in the background, in the same order.
         val reviews = remember(allReviews, tmdbDetail?.reviews) {
             allReviews.ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
+        }
+        // Whether this profile can post a review (E2/F5). Read once per page
+        // composition; returning from the connect page rebuilds the page, which
+        // is what re-reads the token it just wrote.
+        val composeConnected = remember {
+            runCatching {
+                viewModel.traktRepository.isConfigured() &&
+                    viewModel.traktRepository.hasToken()
+            }.getOrDefault(false)
         }
         // The title's other collection entries, minus itself (a part list that
         // includes the title being read draws it twice).
@@ -2810,10 +2834,36 @@ fun DetailScreenMobile(
                 // order the television paints them (see DetailRow): the reviews
                 // are an addendum to a title the viewer has already decided
                 // about, while those two rails are how they find the next one.
-                if (reviews.isNotEmpty()) {
-                    item(key = "reviews") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MobileSectionTitle("Reviews")
+                // The section is always on the page now: the "Write a review"
+                // row is the phone's entry point to the composer (spec
+                // 2026-11-29, E2/F5), and a title nobody has reviewed is
+                // exactly when it is needed. The rail itself is unchanged.
+                item(key = "reviews") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MobileSectionTitle("Reviews")
+                        TraktReviewTile(
+                            phone = true,
+                            connected = composeConnected,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            onClick = {
+                                composeError = null
+                                if (composeConnected) {
+                                    composeReview = true
+                                } else {
+                                    onOpenTrakt()
+                                }
+                            }
+                        )
+                        if (reviews.isEmpty()) {
+                            Text(
+                                text = DetailTabChain
+                                    .placeholder(DetailTab.REVIEWS, false)
+                                    .orEmpty(),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        } else {
                             LazyRow(
                                 state = rememberIdleLazyListState(),
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -2965,6 +3015,44 @@ fun DetailScreenMobile(
                 ReviewDialog(
                     review = review,
                     onDismiss = { selectedReview = null }
+                )
+            }
+
+            // The composer (spec 2026-11-29, E2/F4). Composed while it is open,
+            // so a failed post keeps the dialog and its text; success closes it
+            // and the new review at the head of the rail is the confirmation.
+            if (composeReview) {
+                TraktReviewCompose(
+                    phone = true,
+                    pending = composePending,
+                    error = composeError,
+                    onDismiss = {
+                        composeReview = false
+                        composeError = null
+                    },
+                    onPost = { text, spoiler ->
+                        composePending = true
+                        composeError = null
+                        scope.launch {
+                            val outcome = DetailRatingEnrichment.postTraktReview(
+                                vm = viewModel,
+                                normalizedType = normalizedType,
+                                text = text,
+                                spoiler = spoiler
+                            )
+                            composePending = false
+                            if (outcome is TraktCommentOutcome.Landed) {
+                                composeReview = false
+                            } else {
+                                composeError = outcome
+                            }
+                        }
+                    },
+                    onReconnect = {
+                        composeReview = false
+                        composeError = null
+                        onOpenTrakt()
+                    }
                 )
             }
 

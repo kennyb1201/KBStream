@@ -386,6 +386,21 @@ interface TraktApiService {
         @Query("limit") limit: Int = 20,
         @Query("page") page: Int = 1
     ): Response<List<TraktComment>>
+
+    /**
+     * `POST /comments` - the write beside [comments] (spec 2026-11-29, E2).
+     *
+     * OAuth only (the user token, never the app's client id alone), and unlike
+     * the comments PATH this one takes the media as a body object: Trakt
+     * resolves the IMDb/TMDB ids itself, so no `searchById` round trip is
+     * needed before posting. `201` answers with the created comment, which is
+     * what lets the rail show it before the re-read lands.
+     */
+    @POST("comments")
+    suspend fun postComment(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktPostCommentRequest
+    ): Response<TraktComment>
 }
 
 /**

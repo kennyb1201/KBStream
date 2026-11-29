@@ -77,6 +77,8 @@ import com.kennyb1201.kbstream.data.anime.AniListAuth
 import com.kennyb1201.kbstream.data.anime.AniListLinks
 import com.kennyb1201.kbstream.data.reporting.CrashReporter
 import com.kennyb1201.kbstream.data.reporting.OAuthTrace
+import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
+import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.mal.MalAuth
 import com.kennyb1201.kbstream.data.mal.MalLinks
 import com.kennyb1201.kbstream.data.addon.Stream
@@ -2361,6 +2363,14 @@ fun AppRoot(
                 // this once per attempt; success shows nothing.
                 if (result is MalAuth.ConnectResult.Failed) {
                     showMalFailure(result.reason)
+                } else {
+                    // A connect re-opens the rating leg, so anything queued while
+                    // the session was dead is due now (spec 2026-11-29, F4) -
+                    // the same call the AniList and Kitsu dialogs make.
+                    TasteRatingSubmission.onTrackerConnected(
+                        context,
+                        TasteRatingTracker.MAL
+                    )
                 }
             }
             return
@@ -3715,9 +3725,6 @@ fun AppRoot(
 
         is Screen.Library -> {
             LibraryScreen(
-                onOpenYearReview = {
-                    screen = Screen.YearReview(returnTo = Screen.Library)
-                },
                 onItemClick = { mediaType, id ->
                     screen = Screen.Detail(
                         mediaType,
@@ -3924,6 +3931,14 @@ fun AppRoot(
 
                 onBackdropResolved = { backdrop ->
                     resolvedDetailBackdrops["${current.type}:${current.id}"] = backdrop
+                },
+
+                // The review tile's disconnected press (spec 2026-11-29,
+                // E2/F5): the connect page, carrying this Detail as the return
+                // destination - so Back from it lands on the title the reviewer
+                // was reading, and the tile repaints connected.
+                onOpenTrakt = {
+                    screen = Screen.Trakt(returnTo = current)
                 },
 
                 onNavigateDetail = {

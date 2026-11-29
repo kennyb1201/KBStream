@@ -31,13 +31,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.home.HomeScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
+import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
+import com.kennyb1201.kbstream.ui.screensaver.studioScreensaverPool
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -82,7 +93,10 @@ import com.kennyb1201.kbstream.ui.browse.browseReturnDecision
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.browse.tagBrowseScreenKey
+import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
+import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.components.KBRailAppendIndicator
+import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
@@ -128,6 +142,8 @@ fun TagScreen(
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    // The UNWATCHED chip's state (spec 2026-11-29, F2).
+    val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val hiddenTitleKeys = rememberHiddenTitleKeys()
     // Read for the all-hidden branch below, whose only way out of the state it
     // describes is unhiding every title.
@@ -138,7 +154,12 @@ fun TagScreen(
     // Hidden titles are filtered out of the rails as they are read, so a
     // long-press Hide empties the rail it was pressed on (and the whole
     // screen, when that was the only rail left).
-    val sections = remember(sectionsRaw, resolvedIds, hiddenTitleKeys) {
+    //
+    // The UNWATCHED chip is a SECOND pass over that result, not a second
+    // condition inside it, because F5 has to know WHICH filter emptied the
+    // page: a page whose every title is watched is not a page whose every title
+    // is hidden, and only one of the two has UNHIDE ALL as its way out.
+    val sectionsUnwatched = remember(sectionsRaw, resolvedIds, hiddenTitleKeys) {
         sectionsRaw.mapNotNull { section ->
             val visible = section.items.filterNot { railItem ->
                 val mediaType = when (railItem.mediaType.lowercase()) {
@@ -158,6 +179,26 @@ fun TagScreen(
                 )
             }
             section.takeIf { visible.isNotEmpty() }?.copy(items = visible)
+        }
+    }
+    // The chip's pass: the badge's own two-flavor watched test, over the copy
+    // above. The canonical sections are never touched, so switching the chip
+    // back off restores every title where it was, with no re-fetch (see
+    // [withoutWatched]).
+    val sections = remember(sectionsUnwatched, resolvedIds, watchedKeys, hideWatched) {
+        sectionsUnwatched.withoutWatched(hideWatched) { railItem ->
+            val mediaType = when (railItem.mediaType.lowercase()) {
+                "tv", "series" -> "series"
+                else -> "movie"
+            }
+            browseTitleIsWatched(
+                tmdbId = railItem.item.id,
+                mediaType = mediaType,
+                imdbId = resolvedIds[
+                    viewModel.lookupKey(railItem.item.id, mediaType)
+                ],
+                watchedKeys = watchedKeys
+            )
         }
     }
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
@@ -197,6 +238,35 @@ fun TagScreen(
             null
         )
     }
+
+    // ── The screensaver on this page ──────────────────────────────
+    //
+    // The same overlay, host, toggle and wait as Home, Detail and Settings
+    // (spec 2026-11-29, F3): a genre page left open is as static a picture as a
+    // Home page. The pool is the page's own rails, in section order - already
+    // this profile's titles, since the screen filtered hidden titles and the
+    // kids ceiling when it loaded them - and its art is resolved like Detail's,
+    // TMDB or nothing, because a discover item's backdrop is catalog promo art.
+    val screensaverPool = remember(sections) { studioScreensaverPool(sections) }
+    val screensaverGenres = remember(screensaverPool, context) {
+        AppPreferences.getScreensaverGenres(context)
+    }
+    val screensaver = rememberScreensaver(
+        pool = screensaverPool,
+        // The only overlay this page has. A poster menu means the viewer is
+        // mid-task, not idle.
+        blocked = menuItem != null,
+        // The only trailer surface here is a menu row that opens the fullscreen
+        // player: leaving pauses this page, which the host's resumed gate
+        // answers.
+        trailerPlaying = false,
+        warmPool = { items -> screensaverWarmBrowseTitles(context, items) },
+        resolveSlides = { items -> screensaverBrowseSlides(items) },
+        // The rails stay composed under the overlay, so the restorer on the
+        // page's root is what hands the D-pad back.
+        captureFocus = { null },
+        restoreFocus = {}
+    )
 
     var lastRailFocusRequester by remember {
         mutableStateOf<FocusRequester?>(
@@ -295,6 +365,15 @@ fun TagScreen(
     // honoured: the rail that holds the card can land after the first one does,
     // and a record read and then dropped would lose the place it was raised for.
     var focusPlaced by remember(id, isKeyword, type) { mutableStateOf(false) }
+    // The chip can empty the page, and the status card that stands in then owns
+    // the D-pad. Switching the chip back off rebuilds every rail as a fresh
+    // node, so the page takes its first card again exactly as it does on a load
+    // - otherwise the focus is left on a node that just unmounted and the
+    // D-pad is dead. Only in that empty case: a toggle that left rails on
+    // screen keeps the focus where the viewer put it, on the chip.
+    LaunchedEffect(hideWatched) {
+        if (hideWatched && sections.isEmpty()) focusPlaced = false
+    }
     LaunchedEffect(sections, isLoading) {
         if (isLoading) {
             focusPlaced = false
@@ -380,6 +459,17 @@ fun TagScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KBVoid)
+            // Any press keeps the screensaver's idle clock pushed out. Never
+            // consumed: the press still has to reach the focus system.
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    screensaver.onActivity()
+                }
+                false
+            }
+            // The rails never leave composition while the show is up, so this
+            // is what restores focus to the card that held it.
+            .focusRestorer()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Top titles in this genre/keyword, for the header's poster fan.
@@ -406,7 +496,9 @@ fun TagScreen(
             TagHeader(
                 name = name,
                 isKeyword = isKeyword,
-                posterUrls = headerPosters
+                posterUrls = headerPosters,
+                hideWatched = hideWatched,
+                onToggleHideWatched = { viewModel.toggleHideWatched() }
             )
 
             LazyColumn(
@@ -470,13 +562,29 @@ fun TagScreen(
                 // case too - every genre screen with titles on it read as
                 // "Every title here is hidden", no rail was ever drawn, and
                 // UNHIDE ALL did nothing because nothing was hidden.
-                sections.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } -> {
+                sectionsUnwatched.isEmpty() && sectionsRaw.any { it.items.isNotEmpty() } -> {
                     item(key = "all_hidden") {
                         KBStatusMessage(
                             icon = KB_STATUS_ICON_EMPTY,
                             message = "Every title here is hidden.",
                             onRetry = { HiddenTitles.unhideAll(context) },
                             actionLabel = "UNHIDE ALL",
+                            modifier = Modifier.fillParentMaxSize()
+                        )
+                    }
+                }
+
+                // Every title on the page is watched, so the chip hid all of
+                // them. Blank here reads as a failed load, and the chip - up in
+                // the header, still drawn - is the way out.
+                hideWatched && sections.isEmpty() && sectionsUnwatched.isNotEmpty() -> {
+                    item(key = "all_watched") {
+                        KBStatusMessage(
+                            icon = KB_STATUS_ICON_EMPTY,
+                            title = "All watched.",
+                            message = "Tap UNWATCHED to show watched titles.",
+                            onRetry = { viewModel.toggleHideWatched() },
+                            actionLabel = "UNWATCHED",
                             modifier = Modifier.fillParentMaxSize()
                         )
                     }
@@ -694,6 +802,24 @@ fun TagScreen(
                 }
             )
         }
+
+        // The screensaver is drawn LAST, over the rails and the menu: it is the
+        // whole screen for as long as it is up, and a composable of this page
+        // rather than a route, so the back stack and the rails' scroll are
+        // untouched by the show.
+        BackHandler(enabled = screensaver.visible) {
+            screensaver.dismiss()
+        }
+        if (screensaver.visible && screensaver.slides.isNotEmpty()) {
+            HomeScreensaver(
+                slides = screensaver.slides,
+                // The corner label is the persisted map the idle waits write
+                // through; a slide nothing has resolved shows its wordmark
+                // alone rather than waiting for a label.
+                genreOf = { meta -> screensaverGenres["${meta.id}:${meta.type}"] },
+                onExit = { screensaver.dismiss() }
+            )
+        }
     }
 }
 
@@ -707,7 +833,9 @@ fun TagScreen(
 private fun TagHeader(
     name: String,
     isKeyword: Boolean,
-    posterUrls: List<String>
+    posterUrls: List<String>,
+    hideWatched: Boolean,
+    onToggleHideWatched: () -> Unit
 ) {
     val accent = KBAccent
 
@@ -738,6 +866,17 @@ private fun TagHeader(
                         )
                     )
                 )
+            )
+            // The UNWATCHED chip (spec 2026-11-29, F3): the Library one to the
+            // letter, in both its states, so a viewer who knows that chip knows
+            // this one. It is the toggle's only trigger, which is why a toggle
+            // can never strand the D-pad on the card it deleted - the focus is
+            // here, on the chip, when the press happens.
+            LibraryFilterChip(
+                label = if (hideWatched) "WATCHED HIDDEN" else "UNWATCHED",
+                selected = hideWatched,
+                onClick = onToggleHideWatched,
+                modifier = Modifier.padding(top = 14.dp)
             )
         }
 

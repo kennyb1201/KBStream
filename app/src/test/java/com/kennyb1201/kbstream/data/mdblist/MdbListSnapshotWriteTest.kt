@@ -71,6 +71,62 @@ class MdbListSnapshotWriteTest {
         assertTrue(after.startedShowKeys.containsAll(setOf("tt400", "tmdb:40")))
     }
 
+    // ── spec 2026-11-29: the id pair survives a delta ──────────────────
+
+    @Test
+    fun `a show mark keeps the imdb to tmdb pair with its keys`() {
+        // The delta edit stands in for the download until the next full walk.
+        // Without the pair, the Upcoming leg could not collapse this show's two
+        // forms before its cap - exactly the bug the download's own map fixes.
+        val after = MdbListSnapshotWrite(
+            addShows = mdbListIdKeys("tt400", 40),
+            addShowAliases = mdbListShowAliases("tt400", 40)
+        ).applyTo(base)
+
+        assertEquals(mapOf("tmdb:40" to "tt400"), after.showIdAliases)
+        assertEquals(
+            "the existing pairs are carried through, not rebuilt",
+            mapOf("tmdb:8" to "tt200"),
+            MdbListSnapshotWrite(addMovies = setOf("tt101")).applyTo(
+                base.copy(showIdAliases = mapOf("tmdb:8" to "tt200"))
+            ).showIdAliases
+        )
+    }
+
+    @Test
+    fun `a show unmark drops its pair whichever form it names`() {
+        val paired = base.copy(showIdAliases = mapOf("tmdb:8" to "tt200"))
+
+        assertTrue(
+            "removed by its imdb id",
+            MdbListSnapshotWrite(removeShows = setOf("tt200"))
+                .applyTo(paired).showIdAliases.isEmpty()
+        )
+        assertTrue(
+            "removed by its tmdb form",
+            MdbListSnapshotWrite(removeShows = setOf("tmdb:8"))
+                .applyTo(paired).showIdAliases.isEmpty()
+        )
+        assertEquals(
+            "and a show the write did not name keeps its pair",
+            mapOf("tmdb:8" to "tt200"),
+            MdbListSnapshotWrite(removeShows = setOf("tt999"))
+                .applyTo(paired).showIdAliases
+        )
+    }
+
+    @Test
+    fun `only a write naming both ids has a pair to record`() {
+        assertEquals(emptyMap<String, String>(), mdbListShowAliases(null, 40))
+        assertEquals(emptyMap<String, String>(), mdbListShowAliases("tt400", null))
+        assertEquals(
+            "a non-tt imdb id is not an id form the snapshot keys",
+            emptyMap<String, String>(),
+            mdbListShowAliases("abc123", 40)
+        )
+        assertEquals(mapOf("tmdb:40" to "tt400"), mdbListShowAliases("tt400", 40))
+    }
+
     // ── spec T2: an unmark removes exactly its keys ────────────────────
 
     @Test
@@ -186,8 +242,12 @@ class MdbListSnapshotWriteTest {
     fun `every watched write applies its own delta`() {
         assertTrue(body("suspend fun pushWatched(", "POST /sync/watched — record a WHOLE show")
             .contains("if (ok) applySnapshotWrite(apiKey, write)"))
-        assertTrue(body("suspend fun pushWatchedShow(", "Episode watch pushes/removes")
-            .contains("MdbListSnapshotWrite(addShows = mdbListIdKeys(imdbId, tmdbId))"))
+        val showPush = body("suspend fun pushWatchedShow(", "Episode watch pushes/removes")
+        assertTrue(
+            "a whole-show push adds its two key forms and their pair",
+            showPush.contains("addShows = mdbListIdKeys(imdbId, tmdbId)") &&
+                showPush.contains("addShowAliases = mdbListShowAliases(imdbId, tmdbId)")
+        )
         assertTrue(body("suspend fun pushWatchedEpisodes(", "POST /sync/watched/remove — clear several")
             .contains("addEpisodes = mdbListEpisodeKeys(imdbId, tmdbId, season, episodes)"))
         assertTrue(body("suspend fun removeWatchedEpisodes(", "POST /sync/watched/remove — clear watched history")

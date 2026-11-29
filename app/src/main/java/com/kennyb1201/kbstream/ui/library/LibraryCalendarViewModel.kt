@@ -38,6 +38,7 @@ import com.kennyb1201.kbstream.ui.home.localCaughtUpCandidates
 import com.kennyb1201.kbstream.ui.home.mdbListCaughtUpCandidates
 import com.kennyb1201.kbstream.ui.home.mdbListEpisodePairsByShow
 import com.kennyb1201.kbstream.ui.home.traktCaughtUpCandidates
+import com.kennyb1201.kbstream.ui.home.upNextIdentities
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.Job
@@ -699,20 +700,28 @@ class LibraryCalendarViewModel @Inject constructor(
         // calendar must carry every one of them however long the tracked tail
         // is. Every read fails soft: a source that is down contributes no
         // priority at all, never an empty calendar.
+        // Built before the MDBList leg so its shows can be passed to it as
+        // `known` - Upcoming builds the same two legs in this order, and the
+        // calendar must carry the same shows the rail advertises (spec
+        // 2026-11-29: the leg now counts shows, not snapshot key forms).
+        val localCaughtUp = localCaughtUpCandidates(
+            rows = completedRows,
+            max = MAX_LOCAL_CAUGHT_UP_UPCOMING_ITEMS
+        )
+
         val caughtUp = caughtUpPriorityShows(
             // The anime legs join the same priority set (spec 2026-11-13, F2): a
             // COMPLETED anime on AniList/Kitsu is a caught-up show whose next
             // episode the calendar must carry. Dormant with no username, and a
             // failed read contributes nothing rather than emptying the months.
             animeCaughtUpCandidates() +
-            localCaughtUpCandidates(
-                rows = completedRows,
-                max = MAX_LOCAL_CAUGHT_UP_UPCOMING_ITEMS
-            ) +
+            localCaughtUp +
                 mdbListCaughtUpCandidates(
                     startedShowKeys = mdbListSnapshot?.startedShowKeys.orEmpty(),
                     episodeKeys = mdbListSnapshot?.episodeKeys.orEmpty(),
-                    max = MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS
+                    max = MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS,
+                    aliases = mdbListSnapshot?.showIdAliases.orEmpty(),
+                    known = upNextIdentities(localCaughtUp)
                 ) +
                 traktCaughtUpCandidates(
                     snapshot = traktSnapshot ?: TraktWatchedSnapshot(),

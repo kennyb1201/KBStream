@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
+import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
@@ -988,6 +989,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             scrobble("stop", progressOverride = 100.0)
             scrobbleKitsu()
             scrobbleAniList()
+            scrobbleMal()
             showEndPanels()
         } else {
             // A mid-title return: record the position and hand the viewer back
@@ -1869,6 +1871,34 @@ class ExternalPlayerActivity : ComponentActivity() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 com.kennyb1201.kbstream.data.anime.AniListWrites.markEpisodeWatched(
+                    context = applicationContext,
+                    showTitle = title,
+                    episode = episodeNumber,
+                    totalEpisodes = total,
+                    sessionProfileId = sessionProfileId
+                )
+            }
+        }
+    }
+
+    /**
+     * The MAL leg of a completion (spec 2026-11-29, F2).
+     *
+     * The external player returns only a position, so "finished" is the same
+     * evidence the other legs use; the write itself is gated on the connection
+     * inside [MalWrites]. It ENQUEUES (as the other anime legs do): the queue's
+     * drain sends it, so a blip here is retried instead of lost.
+     */
+    private fun scrobbleMal() {
+        if (isLiveChannel || parentId.isBlank()) return
+        if (!parentType.equals("series", ignoreCase = true)) return
+        val episodeNumber = episode?.takeIf { it > 0 } ?: return
+        val title = itemName.takeIf { it.isNotBlank() } ?: return
+        if (!PlaybackHistoryWriter.sessionStillActive(this, sessionProfileId)) return
+        val total = totalEpisodesInSeason
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                MalWrites.markEpisodeWatched(
                     context = applicationContext,
                     showTitle = title,
                     episode = episodeNumber,

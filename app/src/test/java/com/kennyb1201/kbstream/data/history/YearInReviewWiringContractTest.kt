@@ -11,8 +11,14 @@ import org.junit.Test
  * [YearInReviewTest] pins the arithmetic; this pins the properties that only
  * exist across files, and the ones the spec names as constraints: the reads stay
  * local and profile-scoped, marked-watched rows are excluded in SQL as well as
- * in Kotlin, the hours figure is never presented as exact, all three entry
- * points exist, and the share card carries no profile name.
+ * in Kotlin, the hours figure is never presented as exact, the two entry points
+ * are Home's seasonal card and the Settings row, and the share card carries no
+ * profile name.
+ *
+ * The Library's year-round door was removed on 2026-11-29 (Kenny: "can we take
+ * the year in review out of library"); the screen, the route and both other
+ * doors stay, so the pins here are about which doors exist, not about the
+ * feature going away.
  */
 class YearInReviewWiringContractTest {
 
@@ -109,9 +115,21 @@ class YearInReviewWiringContractTest {
     }
 
     @Test
-    fun `the Library and Settings rows are the year-round doors`() {
-        assertTrue("the TV library header", library.contains("YEAR IN REVIEW"))
-        assertTrue("the phone library header", phoneLibrary.contains("YEAR IN REVIEW"))
+    fun `the seasonal card and the Settings rows are the only doors`() {
+        // Spec 2026-11-29: Library's chip was the third door and is gone. Home's
+        // card is still seasonal (pinned above) and Settings is still year-round.
+        assertFalse(
+            "the TV library header must not offer it any more",
+            library.contains("YEAR IN REVIEW")
+        )
+        assertFalse(
+            "nor the phone's - removing it must not leave a dead callback behind",
+            phoneLibrary.contains("YEAR IN REVIEW")
+        )
+        assertFalse(
+            "and neither library screen takes the callback it used to open it",
+            library.contains("onOpenYearReview") || phoneLibrary.contains("onOpenYearReview")
+        )
         assertTrue("the TV settings row", settings.contains("label = \"Year in review\""))
         assertTrue("the phone settings row", phoneSettings.contains("label = \"Year in review\""))
     }

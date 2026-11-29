@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The MPV chapter strip: PREV / current chapter / NEXT, shown only when the
-     open file actually has chapters. MPV-only (ExoPlayer cannot read a
-     container's chapters), so it is NOT in the shared player_chrome.xml: the
-     activity inflates it into that layout's `chrome_extra_seek` slot, exactly
-     where it sat - between the chapter-capable bar and the seek times. -->
+<!-- The chapter strip: PREV / current chapter / NEXT, shown only when the open
+     file actually has chapters (spec 2026-11-29).
+
+     Shared by both engines now: MPV reads a file's chapters from libmpv's own
+     `chapter-list`, and the ExoPlayer activity reads them from the container
+     itself (see ui/player/ContainerChapters.kt), so the strip is no longer a
+     MPV-only view and its label no longer names an engine. It is still inflated
+     by each activity into the shared player_chrome.xml's `chrome_extra_seek`
+     slot, exactly where it has always sat - between the chapter-capable bar and
+     the seek times - so neither engine's chrome moves a pixel. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/mpv_chapter_row"
+    android:id="@+id/chapter_row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="6dp"
@@ -14,7 +19,7 @@
     android:visibility="gone">
 
     <TextView
-        android:id="@+id/mpv_chapter_prev"
+        android:id="@+id/chapter_prev"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/pill_chip_bg"
@@ -29,7 +34,7 @@
         android:textSize="11sp" />
 
     <TextView
-        android:id="@+id/mpv_chapter_now"
+        android:id="@+id/chapter_now"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
@@ -45,12 +50,12 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:fontFamily="@font/inter_medium"
-        android:text="CHAPTERS &#183; MPV"
+        android:text="CHAPTERS"
         android:textColor="@color/kb_text_lo"
         android:textSize="10sp" />
 
     <TextView
-        android:id="@+id/mpv_chapter_next"
+        android:id="@+id/chapter_next"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"

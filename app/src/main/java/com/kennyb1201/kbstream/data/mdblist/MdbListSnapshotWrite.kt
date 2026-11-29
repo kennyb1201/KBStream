@@ -20,6 +20,13 @@ package com.kennyb1201.kbstream.data.mdblist
  * with ids-only clears every episode of the show server-side, so the local
  * snapshot must lose them or the show would keep painting eye badges from
  * episodes that are no longer on record.
+ *
+ * A show ADD keeps its imdb ↔ tmdb pairing too
+ * ([MdbListWatchedSnapshot.showIdAliases]): the delta edit is what stands in
+ * for the download until the next full walk, and without the pairing the
+ * Upcoming leg could not collapse a newly watched show's two forms before its
+ * cap (spec 2026-11-29). [addShowAliases] is the pair, keyed the way the
+ * snapshot keys it.
  */
 internal class MdbListSnapshotWrite(
     val addMovies: Set<String> = emptySet(),
@@ -27,13 +34,16 @@ internal class MdbListSnapshotWrite(
     val addEpisodes: Set<String> = emptySet(),
     val removeMovies: Set<String> = emptySet(),
     val removeShows: Set<String> = emptySet(),
-    val removeEpisodes: Set<String> = emptySet()
+    val removeEpisodes: Set<String> = emptySet(),
+    /** imdb ↔ tmdb pairing of an added show: `"tmdb:456"` to `"tt123"`. */
+    val addShowAliases: Map<String, String> = emptyMap()
 ) {
 
     /** True when no set moved, i.e. there is nothing to write anywhere. */
     val isEmpty: Boolean
         get() = addMovies.isEmpty() && addShows.isEmpty() && addEpisodes.isEmpty() &&
-            removeMovies.isEmpty() && removeShows.isEmpty() && removeEpisodes.isEmpty()
+            removeMovies.isEmpty() && removeShows.isEmpty() && removeEpisodes.isEmpty() &&
+            addShowAliases.isEmpty()
 
     /**
      * The snapshot this write produces. The input is not mutated: the client
@@ -45,12 +55,15 @@ internal class MdbListSnapshotWrite(
         val shows = snapshot.startedShowKeys.toMutableSet()
         val episodes = snapshot.episodeKeys.toMutableSet()
 
+        val aliases = snapshot.showIdAliases.toMutableMap()
+
         movies += addMovies
         movies -= removeMovies
         shows += addShows
         shows -= removeShows
         episodes += addEpisodes
         episodes -= removeEpisodes
+        aliases += addShowAliases
 
         // Both id forms of a removed show, so an episode recorded under the
         // other one is cleared too.
@@ -59,10 +72,19 @@ internal class MdbListSnapshotWrite(
             episodes.removeAll { key -> removedShowPrefixes.any { key.startsWith(it) } }
         }
 
+        // And its pairing, whichever form the removal named: a stale alias
+        // would let the leg skip a DIFFERENT show that now holds a recycled id.
+        if (removeShows.isNotEmpty()) {
+            aliases.entries.removeAll { (tmdbKey, imdb) ->
+                tmdbKey in removeShows || imdb in removeShows
+            }
+        }
+
         return MdbListWatchedSnapshot(
             movieKeys = movies,
             startedShowKeys = shows,
-            episodeKeys = episodes
+            episodeKeys = episodes,
+            showIdAliases = aliases
         )
     }
 }
@@ -84,6 +106,22 @@ internal fun mdbListIdKeys(
     imdbId?.trim()?.takeIf { it.startsWith("tt") }?.let { keys += it + suffix }
     tmdbId?.takeIf { it > 0 }?.let { keys += "tmdb:$it" + suffix }
     return keys
+}
+
+/**
+ * The imdb ↔ tmdb pairing a write's ids carry, in the snapshot's own shape
+ * (`"tmdb:456"` to `"tt123"`), for [MdbListSnapshotWrite.addShowAliases].
+ *
+ * The filters are [mdbListIdKeys]': a `tt` imdb id and a positive tmdb id. A
+ * write that carries only one of them has no pair to record.
+ */
+internal fun mdbListShowAliases(
+    imdbId: String?,
+    tmdbId: Int?
+): Map<String, String> {
+    val imdb = imdbId?.trim()?.takeIf { it.startsWith("tt") } ?: return emptyMap()
+    val tmdb = tmdbId?.takeIf { it > 0 } ?: return emptyMap()
+    return mapOf("tmdb:$tmdb" to imdb)
 }
 
 /** The episode keys one season/episode list of a show moves. */

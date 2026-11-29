@@ -125,6 +125,7 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
@@ -391,6 +392,9 @@ private const val PEOPLE_ROW_KEY = "peoplerow"
 private const val NETWORK_ROW_KEY = "networkrow"
 private const val PRODUCTION_ROW_KEY = "productionrow"
 private const val REVIEWS_ROW_KEY = "reviewsrow"
+
+/** The rail's entry-point tile, and its focus registry key (E2). */
+private const val REVIEW_COMPOSE_KEY = "review:compose"
 private const val COLLECTION_ROW_KEY = "collectionrow"
 private const val MEDIA_STRIP_KEY = "mediastrip"
 private const val MEDIA_ROW_KEY = "mediarow"
@@ -1016,6 +1020,14 @@ fun DetailScreen(
     // real backdrop is reported - never [backdropUrl]'s poster fallback, which
     // is a portrait and would read as a zoomed, wrong still across the splash.
     onBackdropResolved: (String) -> Unit = {},
+    // The Trakt connect page (spec 2026-11-29, E2/F5).
+    //
+    // The review tile is the page's first entry point that can need an account
+    // it does not have, and the honest answer to a disconnected post is the
+    // connect page, not a composer that cannot send. The shell owns navigation,
+    // so the press travels out exactly as a rail's does; returning repaints the
+    // tile from the token the connect page just wrote.
+    onOpenTrakt: () -> Unit = {},
     // Keyed per (type, id): DetailScreen is the only consumer of a shared
     // DetailViewModel, and an unscoped (Activity-wide) instance carries the
     // previous title's meta/episodes/resume state into the next one — the
@@ -1051,6 +1063,9 @@ fun DetailScreen(
             initialOverview = initialOverview,
             onClearLogoResolved = onClearLogoResolved,
             onBackdropResolved = onBackdropResolved,
+            // The phone's status-bar row above the reviews is the same entry
+            // point, so it needs the same two answers.
+            onOpenTrakt = onOpenTrakt,
             viewModel = viewModel
         )
         return
@@ -1478,6 +1493,34 @@ fun DetailScreen(
         selectedReview = null
         handFocusBack("review overlay", lastReviewTileFocusRequester) {
             reviewId?.let { railFocusRequesters["review:$it"] }
+        }
+    }
+
+    // ── The review composer (spec 2026-11-29, E2/F4) ──────────────────────
+    //
+    // Three pieces of state, split by who owns them: the dialog owns its text
+    // (so a failed post keeps it), and the page owns whether it is open, the
+    // post in flight, and the outcome being explained inline. A successful post
+    // closes the dialog - the review appearing at the head of the rail is the
+    // success message.
+    var composeReview by remember { mutableStateOf(false) }
+    var composePending by remember { mutableStateOf(false) }
+    var composeError by remember { mutableStateOf<TraktCommentOutcome?>(null) }
+
+    // The "Write a review" tile that raised the composer. Same hand-back rule
+    // as the review overlay above: a dialog is a focus group drawn OVER the
+    // page, so dismissing it has to hand the D-pad somewhere real.
+    var lastComposeTileFocusRequester by remember {
+        mutableStateOf<FocusRequester?>(
+            null
+        )
+    }
+
+    fun dismissReviewCompose() {
+        composeReview = false
+        composeError = null
+        handFocusBack("review compose", lastComposeTileFocusRequester) {
+            railFocusRequesters[REVIEW_COMPOSE_KEY]
         }
     }
 
@@ -5314,6 +5357,16 @@ fun DetailScreen(
                     .distinctBy { it.id }
                     .take(60)
             }
+            // Whether this profile can post a review (spec 2026-11-29, E2/F5).
+            // Read once per page composition: the tile is honest either way, and
+            // returning from the connect page rebuilds the page, which is what
+            // re-reads the token it just wrote.
+            val composeConnected = remember {
+                runCatching {
+                    viewModel.traktRepository.isConfigured() &&
+                        viewModel.traktRepository.hasToken()
+                }.getOrDefault(false)
+            }
             val hasProductionRow = companies.isNotEmpty()
             val hasNetworkRow = normalizedType == "series" && networks.isNotEmpty()
             val hasCollectionRow = collectionParts.isNotEmpty()
@@ -5333,7 +5386,11 @@ fun DetailScreen(
                 hasPeopleRow = hasPeopleRow,
                 hasNetworkRow = hasNetworkRow,
                 hasProductionRow = hasProductionRow,
-                hasReviewsRow = reviews.isNotEmpty(),
+                // The reviews section no longer disappears when the rail is
+                // empty: the "Write a review" tile lives there (spec
+                // 2026-11-29, E2/F5), so the row exists for every title - which
+                // is what lets DOWN from More Like This reach it.
+                hasReviewsRow = true,
                 hasCollectionRow = hasCollectionRow,
                 hasMoreLikeThisRow = hasMoreLikeThisRow,
                 hasMediaRow = hasMediaRow
@@ -9361,7 +9418,31 @@ fun DetailScreen(
                         // title the viewer has already decided about, while the
                         // collection and the recommendations are how they find
                         // the next one (see DetailRow's painted order).
-                        if (activeTab == DetailTab.REVIEWS && reviews.isNotEmpty()) {
+                        if (activeTab == DetailTab.REVIEWS) {
+                            // The section exists for every title, even one
+                            // nobody has reviewed: the "Write a review" tile
+                            // below is the reason (E2/F5). An empty rail says so
+                            // in the tab's own words, once - this tab's trailing
+                            // placeholder is now null, so the section is the only
+                            // place it is said.
+                            if (reviews.isEmpty()) {
+                                item(key = "reviews-empty", contentType = "status") {
+                                    Text(
+                                        text = DetailTabChain
+                                            .placeholder(
+                                                DetailTab.REVIEWS,
+                                                rowsStillArriving()
+                                            )
+                                            .orEmpty(),
+                                        color = KBTextLo,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(
+                                            start = 24.dp,
+                                            top = 10.dp
+                                        )
+                                    )
+                                }
+                            }
                             item(key = REVIEWS_ROW_KEY, contentType = "section-row") {
                                 LazyRow(
                                     // The rail's own scroll state, so the
@@ -9438,6 +9519,57 @@ fun DetailScreen(
                                                     detailRowVerticalFocus(
                                                         DetailRow.REVIEWS,
                                                         reviewIndex,
+                                                        detailRowPresence
+                                                    )
+                                                )
+                                        )
+                                    }
+
+                                    // The rail's last item, always: the entry
+                                    // point to the composer (or the connect
+                                    // page, disconnected - F5). It is filed by
+                                    // column at the END of the rail so a press
+                                    // from above aims at the reviews it can
+                                    // see, and it has its own registry key so
+                                    // the composer's hand-back can find it.
+                                    item(
+                                        key = REVIEW_COMPOSE_KEY,
+                                        contentType = "review-compose"
+                                    ) {
+                                        val composeTileFocusRequester =
+                                            remember { FocusRequester() }
+                                        RegisterRailRequester(
+                                            railFocusRequesters,
+                                            REVIEW_COMPOSE_KEY,
+                                            composeTileFocusRequester
+                                        )
+                                        registerChipColumn(
+                                            REVIEWS_ROW_KEY,
+                                            reviews.size,
+                                            composeTileFocusRequester
+                                        )
+
+                                        TraktReviewTile(
+                                            phone = false,
+                                            connected = composeConnected,
+                                            onClick = {
+                                                composeError = null
+                                                if (composeConnected) {
+                                                    lastComposeTileFocusRequester =
+                                                        composeTileFocusRequester
+                                                    composeReview = true
+                                                } else {
+                                                    onOpenTrakt()
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .focusRequester(
+                                                    composeTileFocusRequester
+                                                )
+                                                .onPreviewKeyEvent(
+                                                    detailRowVerticalFocus(
+                                                        DetailRow.REVIEWS,
+                                                        reviews.size,
                                                         detailRowPresence
                                                     )
                                                 )
@@ -9745,15 +9877,11 @@ fun DetailScreen(
                                 } else {
                                     null
                                 }
-                            DetailTab.REVIEWS ->
-                                if (reviews.isEmpty()) {
-                                    DetailTabChain.placeholder(
-                                        activeTab,
-                                        rowsStillArriving()
-                                    )
-                                } else {
-                                    null
-                                }
+                            // The reviews section is always on the page now
+                            // (the write tile lives in it, E2/F5), and it prints
+                            // its own empty line - so this tab has no separate
+                            // placeholder to add at the end.
+                            DetailTab.REVIEWS -> null
                             DetailTab.MEDIA ->
                                 if (!pageRowPresence.hasMediaRow) {
                                     DetailTabChain.placeholder(
@@ -9875,6 +10003,45 @@ fun DetailScreen(
                         review = review,
                         onDismiss = {
                             dismissReviewOverlay()
+                        }
+                    )
+                }
+
+                // The review composer (spec 2026-11-29, E2/F4). Composed while
+                // it is open, so a failed post keeps the dialog - and with it
+                // the viewer's text - on screen; success closes it, and the
+                // new review at the head of the rail is the confirmation.
+                if (composeReview) {
+                    TraktReviewCompose(
+                        phone = false,
+                        pending = composePending,
+                        error = composeError,
+                        onDismiss = { dismissReviewCompose() },
+                        onPost = { text, spoiler ->
+                            composePending = true
+                            composeError = null
+                            scope.launch {
+                                val outcome = DetailRatingEnrichment.postTraktReview(
+                                    vm = viewModel,
+                                    normalizedType = normalizedType,
+                                    text = text,
+                                    spoiler = spoiler
+                                )
+                                composePending = false
+                                if (outcome is TraktCommentOutcome.Landed) {
+                                    dismissReviewCompose()
+                                } else {
+                                    composeError = outcome
+                                }
+                            }
+                        },
+                        onReconnect = {
+                            // The connect page owns the grant; leaving the
+                            // composer is honest, because there is nothing
+                            // this dialog can send until it lands.
+                            composeReview = false
+                            composeError = null
+                            onOpenTrakt()
                         }
                     )
                 }

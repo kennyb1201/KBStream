@@ -1,16 +1,53 @@
 package com.kennyb1201.kbstream.data.sync
 
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 /**
  * What the display-prefs blob covers. A key missing from
  * [PrefsPayloadBuilder.SYNCED_PREF_KEYS] never reaches the builder, so the
  * setter's push is a silent no-op — which is exactly how the subtitle and
  * language settings ended up never syncing while the setters looked wired up.
+ *
+ * The anime usernames joined the blob on 2026-11-29 (spec E2 of the improvement
+ * sweep): the token beside each one already synced, so a second device came up
+ * "connected" with its anime legs dormant. Their tests run under Robolectric
+ * because the round-trip needs a real prefs store; a no-op [Application] is
+ * enough for the same reason the other prefs tests use one — the real one
+ * starts background work from onCreate.
  */
+@RunWith(AndroidJUnit4::class)
+@Config(application = SyncScopeTest.NoopApplication::class)
 class SyncScopeTest {
+
+    class NoopApplication : Application()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val store
+        get() = Prefs.file(context, ProfileStorage.prefsName(context, DISPLAY_STORE))
+
+    @Before
+    fun clearStore() {
+        store.edit().clear().commit()
+    }
 
     @Test
     fun `subtitle appearance and language prefs sync`() {
@@ -199,5 +236,185 @@ class SyncScopeTest {
         // is deliberately absent from that set (a Boolean has no StringSet to
         // normalise). Not asserted here because that set is private - the payload
         // test in this file covers what actually leaves the device.
+    }
+
+    @Test
+    fun `the anime usernames follow the profile, unlike the screen geometry beside them`() {
+        // Spec 2026-11-29: the username is the profile's anime identity, not a
+        // device capability. The token next to it already synced, so leaving the
+        // username local is what made the other device look connected while its
+        // legs stayed dormant. Both directions are pinned because either mistake
+        // is silent - a key off the allow-list never leaves the device (the
+        // no-op push this class exists to catch), and a key on the exclusion
+        // list would make the intent read as "device-local" while the allow-list
+        // kept publishing it.
+        val synced = PrefsPayloadBuilder.SYNCED_PREF_KEYS
+        val excluded = PrefsPayloadBuilder.EXCLUDED_PREF_KEYS
+        listOf("anilist_username", "kitsu_username").forEach { key ->
+            assertTrue(
+                "$key carries the anime identity to every device and must sync",
+                key in synced
+            )
+            assertFalse(
+                "$key is identity, not a device capability, and must not be excluded",
+                key in excluded
+            )
+        }
+    }
+
+    @Test
+    fun `the username setters publish the display blob`() {
+        // The allow-list alone is not enough: the setters wrote with plain
+        // putString and never pushed, so listing the keys without the call is
+        // the silent no-op this class was written for. Pinned at source level
+        // because the enqueue is a no-op unless the device is signed in and the
+        // outbox is a singleton - the same reason the DeviceLocal tests pin
+        // their setters this way.
+        val source = readAppPreferences()
+        listOf(
+            "fun setAniListUsername(" to "KEY_ANILIST_USERNAME",
+            "fun setKitsuUsername(" to "KEY_KITSU_USERNAME"
+        ).forEach { (signature, key) ->
+            val body = functionBody(source, signature)
+            assertTrue("$signature must write $key: $body", body.contains(key))
+            assertTrue(
+                "$signature must push the display blob, or the key never leaves: $body",
+                body.contains("syncDisplayPrefsBlob(context)")
+            )
+        }
+    }
+
+    @Test
+    fun `a cleared username is stored as an empty string, never as a removal`() {
+        // A removed key is absent from the payload (the builder only ships keys
+        // present in `current`), so a plain clear would leave the sibling's stale
+        // name in place forever. The empty string IS the tombstone: it ships like
+        // any other string and the getters already read it as absent.
+        AppPreferences.setAniListUsername(context, "  kennyb12  ")
+        assertEquals(
+            "the username is trimmed on the way in",
+            "kennyb12",
+            AppPreferences.getAniListUsername(context)
+        )
+
+        AppPreferences.setAniListUsername(context, "   ")
+        assertNull(
+            "a blank username reads as forgotten",
+            AppPreferences.getAniListUsername(context)
+        )
+        assertTrue(
+            "the key must still be PRESENT after a clear, or the clear never travels",
+            store.contains("anilist_username")
+        )
+        assertEquals(
+            "and it carries the empty string",
+            "",
+            store.getString("anilist_username", null)
+        )
+
+        // The Kitsu twin, same rule.
+        AppPreferences.setKitsuUsername(context, "kennyb12")
+        AppPreferences.setKitsuUsername(context, null)
+        assertNull(AppPreferences.getKitsuUsername(context))
+        assertTrue(store.contains("kitsu_username"))
+        assertEquals("", store.getString("kitsu_username", null))
+    }
+
+    @Test
+    fun `a username and its clear round-trip through the display blob`() {
+        // A device that has synced before: the first build is what establishes
+        // the change snapshot, and only a build AFTER it can stamp an edit (an
+        // upgrade has no edit history to claim - DisplayPrefsRules.stampChanged).
+        PrefsPayloadBuilder.buildDisplayPrefs(context)
+
+        AppPreferences.setAniListUsername(context, "kennyb12")
+        val typed = PrefsPayloadBuilder.buildDisplayPrefs(context)
+        assertEquals(
+            "the username must leave the device, or the sibling's legs stay dormant",
+            "kennyb12",
+            typed.text("anilist_username")
+        )
+        val typedStamp = typed.stamp("anilist_username")
+        assertTrue(
+            "an edit with no per-key stamp is ignored by the receiving device",
+            typedStamp > 0L
+        )
+
+        // Cleared a moment later, so the clear is a strictly newer edit.
+        Thread.sleep(5)
+        AppPreferences.setAniListUsername(context, "")
+        val cleared = PrefsPayloadBuilder.buildDisplayPrefs(context)
+        assertEquals(
+            "a clear ships as the empty string - an absent key never reaches the payload",
+            "",
+            cleared.text("anilist_username")
+        )
+        assertTrue(
+            "the clear must be stamped newer than the value it replaces",
+            cleared.stamp("anilist_username") > typedStamp
+        )
+
+        // The sibling: a store that still holds the old name, and no edit of its
+        // own (no snapshot, no timestamps), exactly a device that adopted the
+        // username before this clear was made.
+        store.edit().clear().putString("anilist_username", "kennyb12").commit()
+        assertEquals("kennyb12", AppPreferences.getAniListUsername(context))
+        runBlocking {
+            PrefsPayloadApplier.apply(
+                context,
+                PrefsPayloadBuilder.KEY_DISPLAY_PREFS,
+                cleared
+            )
+        }
+        assertNull(
+            "cleared on one device must mean cleared on both",
+            AppPreferences.getAniListUsername(context)
+        )
+    }
+
+    /** The blob's string for [key], or null when it carries nothing for it. */
+    private fun JsonObject.text(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** The blob's per-key edit stamp for [key], or 0 when it has none. */
+    private fun JsonObject.stamp(key: String): Long =
+        ((this[DisplayPrefsRules.TIMESTAMPS_FIELD] as? JsonObject)?.get(key) as? JsonPrimitive)
+            ?.content?.toLongOrNull() ?: 0L
+
+    /** A top-level member's body: [signature] up to its 4-space-indented brace. */
+    private fun functionBody(source: String, signature: String): String {
+        val start = source.indexOf(signature)
+        assertTrue("source missing: $signature", start >= 0)
+        val brace = source.indexOf('{', start)
+        assertTrue("no body for: $signature", brace >= 0)
+        val rest = source.substring(brace + 1)
+        val end = Regex("\\n {4}\\}").find(rest)?.range?.first ?: rest.length
+        return rest.substring(0, end)
+    }
+
+    private fun readAppPreferences(): String {
+        val source = findSourceRoot()
+        val file = File(source, "com/kennyb1201/kbstream/data/settings/AppPreferences.kt")
+        assertTrue("source missing: $file", file.isFile)
+        return file.readText()
+    }
+
+    private fun findSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
+
+    private companion object {
+        const val DISPLAY_STORE = "kbstream_player_prefs"
     }
 }

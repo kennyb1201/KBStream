@@ -55,6 +55,130 @@ class HomeColdStartPaintFirstContractTest {
         const val SPEC = "com/kennyb1201/kbstream/data/home/PinnedRailsSpec.kt"
         const val APPLICATION = "com/kennyb1201/kbstream/MainApplication.kt"
         const val TMDB = "com/kennyb1201/kbstream/data/tmdb/TmdbRepository.kt"
+        const val KB_HOME_SLOTS = "com/kennyb1201/kbstream/ui/kb/KBHomeSlots.kt"
+    }
+
+    // ── hidden pinned rows are skipped at load (spec 2026-11-29) ──────────
+    //
+    // The render filter in KBHomeSlots drops a hidden key before anything draws,
+    // but by then the row has been fetched: its catalog request, its TMDB pages
+    // and its place in the batch's await are already paid, and its availability
+    // verdict can veto the snapshot rewrite for rows the viewer does see. The
+    // three pinned legs now filter their own lists against the hidden set BEFORE
+    // any request, the way loadCustomCatalogRails already did.
+
+    /** The declaration whose signature contains [signature], to the next member. */
+    private fun memberBody(src: String, signature: String): String {
+        val start = src.indexOf(signature)
+        assertTrue("source missing: $signature", start >= 0)
+        val indent = start - (src.lastIndexOf('\n', start) + 1)
+        // Start the scan at the body's opening brace: the parameter list's own
+        // closing paren sits at the function's indent and would end the slice
+        // before a single line of the body.
+        val blockOpen = src.indexOf(") {", start)
+        assertTrue("no body for $signature", blockOpen > start)
+        val rest = src.substring(blockOpen)
+        val end = Regex("\n {0,$indent}\\S").find(rest)?.range?.first ?: rest.length
+        return src.substring(start, blockOpen + end)
+    }
+
+    private fun squash(text: String): String = text.replace(Regex("\\s+"), " ")
+
+    @Test
+    fun `every pinned leg filters its list against the hidden set before fetching`() {
+        val vm = source(VIEW_MODEL)
+        listOf(
+            "private suspend fun loadPinnedKidsRails(" to "visibleQueries",
+            "private suspend fun loadPinnedGuestRails(" to "visibleSpecs",
+            "private suspend fun loadPinnedTopTodayRails(" to "visibleCatalogs"
+        ).forEach { (decl, visible) ->
+            val body = memberBody(vm, decl)
+            val flat = squash(body)
+            assertTrue(
+                "$decl must take the batch's hidden set",
+                body.contains("hidden: Set<String>")
+            )
+            assertTrue(
+                "$decl must map its catalog ids to built-in keys, the same " +
+                    "mapping the render filter uses",
+                body.contains("KBHomeOrderPrefs") &&
+                    body.contains("builtinKeyForCatalogId(")
+            )
+            assertTrue(
+                "$decl must drop a hidden row before any request",
+                body.contains("key != null && key in hidden")
+            )
+            assertTrue(
+                "$decl must fan out over the FILTERED list, not the raw one",
+                flat.contains("$visible .map {") || flat.contains("$visible.map {")
+            )
+        }
+    }
+
+    @Test
+    fun `a hidden Top Today row is skipped before it owes a verdict`() {
+        val vm = source(VIEW_MODEL)
+        val body = memberBody(vm, "private suspend fun loadPinnedTopTodayRails(")
+        val filter = body.indexOf("builtinKeyForCatalogId(")
+        val verdict = body.indexOf("verdictsBehind += ")
+        assertTrue("the hidden filter is missing", filter >= 0)
+        assertTrue("the verdict registration is missing", verdict > 0)
+        assertTrue(
+            "the row must be dropped before it registers PinnedVerdictsBehind, " +
+                "or a row nobody sees can veto the snapshot rewrite",
+            filter < verdict
+        )
+        assertTrue(
+            "and the parallel map must run over the visible rows only",
+            body.contains("visibleCatalogs")
+        )
+    }
+
+    @Test
+    fun `the hidden set is read once per batch, not inside the legs`() {
+        val vm = source(VIEW_MODEL)
+        assertEquals(
+            "one read in the batch and one in the custom-catalog loader - a read " +
+                "inside a pinned leg would let a mid-build toggle split the legs",
+            2,
+            Regex("hiddenSet").findAll(vm).count()
+        )
+        listOf(
+            "private suspend fun loadPinnedKidsRails(",
+            "private suspend fun loadPinnedGuestRails(",
+            "private suspend fun loadPinnedTopTodayRails("
+        ).forEach { decl ->
+            assertFalse(
+                "$decl must use the set it was handed, never re-read it",
+                memberBody(vm, decl).contains("hiddenSet")
+            )
+        }
+        val batch = vm.substringAfter("val pinnedDeferred =").substringBefore("loadCustomCatalogRails(")
+        assertTrue(
+            "the batch reads the live set",
+            batch.contains("KBHomeOrderPrefs") && batch.contains(".hiddenSet")
+        )
+        assertTrue(
+            "and logs the skipped keys, so a ~0ms leg reads as skipped rather " +
+                "than fast",
+            batch.contains("\"pinned skip hidden: \"") &&
+                batch.contains("skippedPinnedKeys.sorted().joinToString")
+        )
+    }
+
+    @Test
+    fun `the render filter is still the backstop, and the custom-catalog skip still holds`() {
+        assertTrue(
+            "a row hidden mid-build must still never paint",
+            source(KB_HOME_SLOTS).contains("if (key in hidden) return@flatMap emptyList()")
+        )
+        val vm = source(VIEW_MODEL)
+        assertTrue(
+            "the pattern this change copies must still be there: a hidden " +
+                "custom catalog costs no request",
+            vm.contains("customCatalogKey(catalog.id) in hidden") &&
+                vm.contains("if (catalogs.isEmpty()) return")
+        )
     }
 
     // ── F1: paint from cache, refine in place ─────────────────────────────

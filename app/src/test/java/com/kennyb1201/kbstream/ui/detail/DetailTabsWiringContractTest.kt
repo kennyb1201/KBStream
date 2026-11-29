@@ -57,7 +57,12 @@ class DetailTabsWiringContractTest {
                 screen.contains(
                     "if (activeTab == DetailTab.MORE_LIKE_THIS && hasCollectionRow) {"
                 ) &&
-                screen.contains("if (activeTab == DetailTab.REVIEWS && reviews.isNotEmpty()) {") &&
+                // The reviews section is no longer gated on having rows: the
+                // "Write a review" tile lives in it (spec 2026-11-29, E2/F5), so
+                // the tab always paints it - and 
+                // `hasReviewsRow = true` is the same answer the chain reads.
+                screen.contains("if (activeTab == DetailTab.REVIEWS) {") &&
+                screen.contains("hasReviewsRow = true") &&
                 screen.contains("if (activeTab == DetailTab.MEDIA && hasMediaRow) {")
         )
         assertTrue(

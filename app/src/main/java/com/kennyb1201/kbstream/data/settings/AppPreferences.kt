@@ -1164,11 +1164,21 @@ object AppPreferences {
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
 
-    /** Saves - or, with a blank value, forgets - the AniList username. */
+    /**
+     * Saves - or, with a blank value, forgets - the AniList username.
+     *
+     * The username is the profile's anime identity, not this device's: the
+     * legs read it on every device that shares the account, so it rides the
+     * display blob (spec 2026-11-29). A clear is written as the EMPTY STRING,
+     * never as a removal - a removed key is absent from the payload, so the
+     * sibling would keep its stale name forever; "" is the tombstone, and
+     * [getAniListUsername] already reads it as absent.
+     */
     fun setAniListUsername(context: Context, username: String?) {
         prefs(context).edit()
-            .putString(KEY_ANILIST_USERNAME, username?.trim()?.takeIf { it.isNotEmpty() })
+            .putString(KEY_ANILIST_USERNAME, username?.trim().orEmpty())
             .apply()
+        syncDisplayPrefsBlob(context)
     }
 
     /** The Kitsu username whose public anime library is read, or null. */
@@ -1177,11 +1187,17 @@ object AppPreferences {
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
 
-    /** Saves - or, with a blank value, forgets - the Kitsu username. */
+    /**
+     * Saves - or, with a blank value, forgets - the Kitsu username.
+     *
+     * The AniList twin's rules, for its reasons: it syncs, and a clear is an
+     * empty string rather than a missing key (see [setAniListUsername]).
+     */
     fun setKitsuUsername(context: Context, username: String?) {
         prefs(context).edit()
-            .putString(KEY_KITSU_USERNAME, username?.trim()?.takeIf { it.isNotEmpty() })
+            .putString(KEY_KITSU_USERNAME, username?.trim().orEmpty())
             .apply()
+        syncDisplayPrefsBlob(context)
     }
 
     /** The remembered app's display name, or null when none is chosen. */

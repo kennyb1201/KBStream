@@ -44,6 +44,17 @@ class CollectionViewModel @Inject constructor(
     private val _collection = MutableStateFlow<TmdbCollectionDetail?>(null)
     val collection: StateFlow<TmdbCollectionDetail?> = _collection.asStateFlow()
 
+    // The UNWATCHED chip (spec 2026-11-29, F1). Session-scoped and NOT
+    // persisted - the Library toggle's semantics verbatim, not the Home
+    // `hideWatchedOnRails` synced pref (see TagViewModel for the full note).
+    private val _hideWatched = MutableStateFlow(false)
+    val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
+
+    /** Toggles the UNWATCHED chip: hides parts already marked watched. */
+    fun toggleHideWatched() {
+        _hideWatched.value = !_hideWatched.value
+    }
+
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 

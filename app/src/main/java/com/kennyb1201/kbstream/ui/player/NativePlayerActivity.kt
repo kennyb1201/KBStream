@@ -86,6 +86,7 @@ import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
+import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace
@@ -1621,6 +1622,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // Playback state
     private var currentUrl = ""
+
+    // The open file's chapters (spec 2026-11-29). Read from the container by
+    // [ContainerChapters] once the source reaches READY, and paint-only from
+    // there on: empty means today's chrome - no ticks, no strip.
+    private var chapterMarks: List<ChapterMark> = emptyList()
+
+    // The URL those marks belong to. One read per source: a repeat READY for the
+    // same URL is a cache hit, not a second fetch.
+    private var chaptersReadFor: String? = null
+    private var chapterRow: View? = null
+    private var chapterNow: TextView? = null
+
     private var currentAudioUrl: String? = null
     private var currentSourceLabel = "Source 1"
     private var currentBadges: List<StreamBadge> = emptyList()
@@ -5332,6 +5345,34 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Its views are the neutral chrome_* ids of player_chrome.xml; the bar
         // and its auto-hide timing are the shared six seconds.
         chrome = PlayerChrome(findViewById(R.id.chrome_layer), this)
+        // The chapter strip, in the shared chrome's own slot - the same row MPV
+        // inflates into the same place (spec 2026-11-29, F4). GONE until the
+        // container read hands over marks, so a chapterless file's chrome is
+        // pixel-identical to what it was before chapters existed.
+        val chapterSlot = findViewById<LinearLayout>(R.id.chrome_extra_seek)
+        val chapterStrip = layoutInflater.inflate(
+            R.layout.player_chapter_row,
+            chapterSlot,
+            false
+        )
+        chapterSlot.addView(chapterStrip)
+        chapterSlot.visibility = View.VISIBLE
+        chapterRow = chapterStrip
+        chapterNow = chapterStrip.findViewById(R.id.chapter_now)
+        chapterStrip.findViewById<TextView>(R.id.chapter_prev)?.let { prev ->
+            prev.setOnClickListener { stepToChapter(-1) }
+            prev.setOnFocusChangeListener { view, focused ->
+                applyPillBackground(view as TextView, selected = false, focused = focused)
+            }
+            applyPillBackground(prev, selected = false, focused = false)
+        }
+        chapterStrip.findViewById<TextView>(R.id.chapter_next)?.let { next ->
+            next.setOnClickListener { stepToChapter(1) }
+            next.setOnFocusChangeListener { view, focused ->
+                applyPillBackground(view as TextView, selected = false, focused = focused)
+            }
+            applyPillBackground(next, selected = false, focused = false)
+        }
         btnSkipIntro = findViewById(R.id.chrome_skip_intro)
         controlsOverlay = findViewById(R.id.chrome_root)
         playerClock = findViewById(R.id.chrome_clock)
@@ -5742,20 +5783,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // own key handling, which a bare SeekBar cannot give: LEFT/RIGHT are a
         // hold-to-scrub, OK is play/pause, and UP lands on the first cast tile.
         //
-        // CHAPTER TICKS: this bar draws none, and that is a platform limit, not
-        // an omission (audit U-F4). The tick painter is shared
-        // (ChapterSeekBar / PlayerChrome.setChapters) and the MPV engine feeds
-        // it from mpv's own `chapter-list`; media3 at this build's pinned
-        // version (1.9.0, held there for the FFmpeg video decoder fallback)
-        // exposes no chapter list at all - it has no `Chapter` metadata entry
-        // and `Player` no longer even carries `currentStaticMetadata`. Its only
+        // CHAPTER TICKS: this bar draws them, from the FILE (spec 2026-11-29).
+        // The tick painter is shared (ChapterSeekBar / PlayerChrome.setChapters)
+        // and each engine feeds it from its own source: MPV from libmpv's
+        // `chapter-list`, Exo from the container itself
+        // ([ContainerChapters] + [ChapterReader], once per source at READY -
+        // see [startChapterRead]). media3 still exposes no chapter list
+        // at this build's version (`Player`/`Timeline` carry none, and its only
         // chapter artefact is the ID3 `ChapterFrame`, which no MP4 or MKV in a
-        // debrid stream ever contains. So an ExoPlayer session cannot know where
-        // a file's chapters are; showing a made-up row would be worse than
-        // showing none. When media3's chapter API is available at the pinned
-        // version, the wiring is one call from onTracksChanged to
-        // `chrome?.setChapters(...)` with the file's duration - the bar already
-        // paints whatever it is given.
+        // debrid stream contains), which is why the reader exists rather than a
+        // Media3 bump being waited on. A file with no chapters paints and shows
+        // exactly as it did before: no ticks, no strip.
 
         // Quick-press = 10s jump; holding (past 400ms) = accelerated scrubbing.
         seekbar.setOnKeyListener { _, keyCode, event ->
@@ -8100,6 +8138,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     updateUIBuffering()
                 }
                 Player.STATE_READY -> {
+                    // The file's chapters, from the container itself (spec
+                    // 2026-11-29, F1): launched here, on this activity's own
+                    // scope, so the first frame is never waiting on it. Once per
+                    // source - a repeat READY for the same URL is a cache hit.
+                    startChapterRead()
                     // A channel change reaches its first READY here: the zap is
                     // over for the viewer. Recorded before the source-ready
                     // block below, which the light path re-anchors per zap (see
@@ -11162,6 +11205,96 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // alone, since this position is the one the scrub OWNS - ahead of the
         // player, not the playhead the clock should report.
         chrome?.setScrubPosition(posMs, durationMs)
+        // The strip's label follows the scrub target, not the playhead behind
+        // it: the viewer wants the chapter they are about to land in.
+        refreshChapterTitle(posMs)
+    }
+
+    // --- Chapters (container reader) ------------------------------------------
+    //
+    // The bar has painted chapter ticks since the chapters spec, but only MPV
+    // ever fed it, from libmpv's own chapter list. media3 exposes no chapter
+    // list at all, so this engine reads the file's chapters from the file: one
+    // bounded ranged read of the container's head (and, for a non-faststart MP4,
+    // its tail), parsed by [ChapterReader] and handed to the same
+    // `chrome.setChapters` MPV calls (spec 2026-11-29).
+
+    /**
+     * Launches this source's chapter read, once.
+     *
+     * Guarded like the AFR probe beside it: the URL is captured at launch and a
+     * result that lands after the source changed is discarded. Live channels and
+     * playlist URLs are refused by [ContainerChapters.isReadable] - a live
+     * playlist never ends and a manifest keeps its chapters elsewhere.
+     */
+    private fun startChapterRead() {
+        val url = currentUrl
+        if (url.isEmpty() || chaptersReadFor == url) return
+        // A different source: the previous file's marks are not this one's.
+        chaptersReadFor = url
+        chapterMarks = emptyList()
+        applyChapterStrip()
+        if (isLiveChannel || !ContainerChapters.isReadable(url)) {
+            Log.i(
+                "PLAYER_CHAPTERS",
+                "read not launched: live=$isLiveChannel " +
+                    "readable=${ContainerChapters.isReadable(url)}"
+            )
+            return
+        }
+        val readUrl = url
+        val readHeaders = streamHeaders
+        val duration = chromeDurationMs()
+        lifecycleScope.launch {
+            val marks = ContainerChapters.read(readUrl, readHeaders, cacheDir, duration)
+            // A source switch while this read was in flight owns the strips now.
+            if (readUrl != currentUrl) return@launch
+            chapterMarks = marks.orEmpty()
+            applyChapterStrip()
+            refreshChapterTitle(exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L)
+        }
+    }
+
+    /**
+     * Hands the marks to the bar and shows or hides the strip.
+     *
+     * [ChapterSeekBar] drops every tick while the duration is not known, which
+     * is why the progress tick re-offers the marks once it is (see the position
+     * runnable): a read that lands before the duration is still a read that must
+     * paint once the duration arrives.
+     */
+    private fun applyChapterStrip() {
+        chapterRow?.visibility = if (chapterMarks.isEmpty()) View.GONE else View.VISIBLE
+        chrome?.setChapters(chapterMarks, chromeDurationMs())
+    }
+
+    /** Updates the strip's readout to the chapter the playhead is inside. */
+    private fun refreshChapterTitle(positionMs: Long) {
+        val label = chapterNow ?: return
+        label.text = currentChapter(positionMs, chapterMarks)?.title.orEmpty()
+    }
+
+    /**
+     * PREV / NEXT on the strip: seek to the neighbouring mark.
+     *
+     * MPV steps its own chapter (`addChapter(±1)`); Exo has no chapter to step,
+     * so the press becomes the seek the viewer asked for - and with no mark in
+     * that direction the button does nothing at all (no wrap, no jump to the
+     * start or the end).
+     */
+    private fun stepToChapter(direction: Int) {
+        val player = exoPlayer ?: return
+        if (chapterMarks.isEmpty()) return
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val target = if (direction < 0) {
+            prevChapterMark(position, chapterMarks)
+        } else {
+            nextChapterMark(position, chapterMarks)
+        } ?: return
+        if (scrubInFlight) scrubLandingTargetMs = target.timeMs
+        player.seekTo(target.timeMs)
+        updateSeekBarPosition(target.timeMs, chromeDurationMs())
+        refreshChapterTitle(target.timeMs)
     }
 
     private fun stepSeekBy(deltaMs: Long) {
@@ -15014,6 +15147,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         scrobbleSimkl("stop", progressOverride = 100.0)
         scrobbleKitsu()
         scrobbleAniList()
+        scrobbleMal()
         // Saved SYNCHRONOUSLY rather than from `scope`. saveProgress reads the
         // position while the player is still alive and then does its own
         // NonCancellable database write, whereas a scope-bound call was a
@@ -16265,12 +16399,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
         }
         scrobbleSimkl("stop", progressOverride = if (completed) 100.0 else null)
-        // The advance write files the same completion, so the Kitsu and AniList
-        // legs ride it too - each de-duplicates the pair, and a Next that did not
-        // complete the episode writes nothing.
+        // The advance write files the same completion, so the Kitsu, AniList and
+        // MAL legs ride it too - each de-duplicates the pair, and a Next that did
+        // not complete the episode writes nothing.
         if (completed) {
             scrobbleKitsu()
             scrobbleAniList()
+            scrobbleMal()
         }
     }
 
@@ -16391,6 +16526,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         // and the position belong to the scrub's own target.
                         totalTime.text = formatDurationMillis(durMs)
                     }
+                }
+
+                // Chapters (spec 2026-11-29, F1): the strip's label follows the
+                // playhead, and the marks are re-offered once the duration is
+                // usable - the bar drops every tick while it is not, which is
+                // the same corner MPV closes on its own progress tick. The
+                // marks are never re-fetched for this, only re-handed.
+                if (chapterMarks.isNotEmpty()) {
+                    val chapterDuration = if (dur > 0L && dur != C.TIME_UNSET) dur else 0L
+                    if (chapterDuration > 0L) chrome?.setChapters(chapterMarks, chapterDuration)
+                    val scrubbingNow = scrubDirection != 0 || chrome?.isScrubbing == true
+                    refreshChapterTitle(if (scrubbingNow) scrubTargetPosMs else pos)
                 }
 
                 // The file the viewer is watching may hold two TMDB episodes,
@@ -17185,6 +17332,35 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 com.kennyb1201.kbstream.data.anime.AniListWrites.markEpisodeWatched(
+                    context = applicationContext,
+                    showTitle = title,
+                    episode = episodeNumber,
+                    totalEpisodes = total,
+                    sessionProfileId = sessionProfileId
+                )
+            }
+        }
+    }
+
+    /**
+     * The MAL leg of a completion (spec 2026-11-29, F2).
+     *
+     * Enqueues beside Simkl/Trakt/MDBList/Kitsu/AniList, gated on the connection
+     * inside [MalWrites] rather than here, and only for a series episode: MAL's
+     * progress is "episodes watched", which a film has nothing to send for. Its
+     * own scope, so a stop scrobble outlives this activity exactly as the other
+     * legs' do - and a failure here cannot affect them.
+     */
+    private fun scrobbleMal() {
+        if (isLiveChannel || parentId.isBlank()) return
+        if (!parentType.equals("series", ignoreCase = true)) return
+        val episodeNumber = episode?.takeIf { it > 0 } ?: return
+        val title = itemName.takeIf { it.isNotBlank() } ?: return
+        if (!PlaybackHistoryWriter.sessionStillActive(this, sessionProfileId)) return
+        val total = totalEpisodesInSeason
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                MalWrites.markEpisodeWatched(
                     context = applicationContext,
                     showTitle = title,
                     episode = episodeNumber,
@@ -18576,6 +18752,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * landing (see [onChromeSeekTo]).
      */
     override fun onChromeScrubProgress(positionMs: Long) {
+        // The strip's label follows the scrub target from the very first move -
+        // before the throttle below decides whether this frame seeks, because
+        // the title is the scrub's own readout and costs nothing.
+        refreshChapterTitle(positionMs)
         val player = exoPlayer ?: return
         if (player.duration <= 0L) return
         val now = android.os.SystemClock.uptimeMillis()

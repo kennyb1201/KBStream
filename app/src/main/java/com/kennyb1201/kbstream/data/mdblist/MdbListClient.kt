@@ -244,7 +244,23 @@ data class MdbListPlaybackItem(
 data class MdbListWatchedSnapshot(
     val movieKeys: Set<String> = emptySet(),
     val startedShowKeys: Set<String> = emptySet(),
-    val episodeKeys: Set<String> = emptySet()
+    val episodeKeys: Set<String> = emptySet(),
+    /**
+     * imdb ↔ tmdb pairing per show, keyed by the "tmdb:<n>" form.
+     *
+     * The two id sets above keep both forms of a show on purpose, and by
+     * themselves they cannot say which `tt…` goes with which `tmdb:…` - the
+     * pairing exists only in the `ids` object the download parsed, and
+     * [addKey] split it into two unrelated entries. Recorded here because the
+     * Upcoming rail has to collapse a show's two forms BEFORE its cap counts
+     * them (spec 2026-11-29); a snapshot with an empty map is the old
+     * per-key behaviour, never an error (old disk rows parse this way).
+     *
+     * Keyed by the `tmdb:` form and pointing at the `tt` form, because the
+     * `tt` id is the identity the rest of the app already speaks (local
+     * parents, Trakt's preference, the merge's).
+     */
+    val showIdAliases: Map<String, String> = emptyMap()
 ) {
     val isEmpty: Boolean
         get() = movieKeys.isEmpty() && startedShowKeys.isEmpty() &&
@@ -1398,7 +1414,8 @@ object MdbListClient {
                 } else {
                     MdbListSnapshotWrite(
                         addShows = mdbListIdKeys(imdbId, tmdbId),
-                        addEpisodes = mdbListEpisodeKeys(imdbId, tmdbId, season, episode)
+                        addEpisodes = mdbListEpisodeKeys(imdbId, tmdbId, season, episode),
+                        addShowAliases = mdbListShowAliases(imdbId, tmdbId)
                     )
                 }
             } else null
@@ -1482,7 +1499,8 @@ object MdbListClient {
         } else {
             MdbListSnapshotWrite(
                 addShows = mdbListIdKeys(imdbId, tmdbId),
-                addEpisodes = mdbListEpisodeKeys(imdbId, tmdbId, season, episode)
+                addEpisodes = mdbListEpisodeKeys(imdbId, tmdbId, season, episode),
+                addShowAliases = mdbListShowAliases(imdbId, tmdbId)
             )
         }
 
@@ -1536,7 +1554,13 @@ object MdbListClient {
         return postSync(apiKey, "$BASE/sync/watched?apikey=$apiKey", payload) {
             // One show key: the server expands the show into its episodes, and
             // the local snapshot cannot enumerate them from an ids-only body.
-            applySnapshotWrite(apiKey, MdbListSnapshotWrite(addShows = mdbListIdKeys(imdbId, tmdbId)))
+            applySnapshotWrite(
+                apiKey,
+                MdbListSnapshotWrite(
+                    addShows = mdbListIdKeys(imdbId, tmdbId),
+                    addShowAliases = mdbListShowAliases(imdbId, tmdbId)
+                )
+            )
         }
     }
 
@@ -1668,7 +1692,8 @@ object MdbListClient {
                     // The episodes prove the show is started, exactly as the
                     // download walk reads a `shows` entry.
                     addShows = mdbListIdKeys(imdbId, tmdbId),
-                    addEpisodes = mdbListEpisodeKeys(imdbId, tmdbId, season, episodes)
+                    addEpisodes = mdbListEpisodeKeys(imdbId, tmdbId, season, episodes),
+                    addShowAliases = mdbListShowAliases(imdbId, tmdbId)
                 )
             )
         }
@@ -2023,6 +2048,9 @@ object MdbListClient {
             val movieKeys = mutableSetOf<String>()
             val startedShowKeys = mutableSetOf<String>()
             val episodeKeys = mutableSetOf<String>()
+            // The show-level pairing the two id sets throw away (see
+            // MdbListWatchedSnapshot.showIdAliases).
+            val showIdAliases = linkedMapOf<String, String>()
 
             // Set when the loop is turned away by the local budget
             // interceptor. Answered after the download unwinds rather than
@@ -2099,6 +2127,7 @@ object MdbListClient {
                             // Show entries only prove progress; completed
                             // state comes from the episode entries.
                             addKey(ids, startedShowKeys)
+                            addShowAlias(ids, showIdAliases)
                         }
                     }
 
@@ -2113,6 +2142,10 @@ object MdbListClient {
                             if (season >= 0 && number >= 0) {
                                 addKey(ids, episodeKeys, suffix = ":$season:$number")
                             }
+                            // An episode entry's ids are the SHOW's ids, so a
+                            // show that only ever appears through its episodes
+                            // still yields its pairing.
+                            addShowAlias(ids, showIdAliases)
                         }
                     }
 
@@ -2143,7 +2176,8 @@ object MdbListClient {
                 MdbListWatchedSnapshot(
                     movieKeys = movieKeys,
                     startedShowKeys = startedShowKeys,
-                    episodeKeys = episodeKeys
+                    episodeKeys = episodeKeys,
+                    showIdAliases = showIdAliases
                 )
             }.getOrNull()
             }
@@ -2977,6 +3011,23 @@ object MdbListClient {
             }
         }
         return movies to shows
+    }
+
+    /**
+     * Records the imdb ↔ tmdb pairing [ids] carries, keyed by the `tmdb:` form.
+     *
+     * Only an entry that names BOTH ids has a pairing to record; one that names
+     * one of them says nothing about the other. First pair wins on a conflict:
+     * two entries naming one `tmdb:` id with different `tt` ids cannot both be
+     * right, and the leg's sorted iteration makes the winner stable.
+     */
+    private fun addShowAlias(
+        ids: JSONObject,
+        into: MutableMap<String, String>
+    ) {
+        val imdb = ids.optString("imdb").takeIf { it.startsWith("tt") } ?: return
+        val tmdb = ids.optInt("tmdb", -1).takeIf { it > 0 } ?: return
+        into.putIfAbsent("tmdb:$tmdb", imdb)
     }
 
     /** Adds "tt123" and "tmdb:456" forms for [ids], optionally suffixed. */

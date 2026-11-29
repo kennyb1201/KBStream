@@ -1139,6 +1139,12 @@ class MpvPlayerView @JvmOverloads constructor(
             TAG,
             "Auto-selected subtitle: '$language' track=${match.id} " +
                 "kind=${SubtitleKindRules.tagText(match.title) ?: "regular"} " +
+                // The codec is the field check for the bitmap split (spec
+                // 2026-11-29, F2): a picked track reading `codec=hdmv_pgs_subtitle`
+                // on a file that also carries text means the split did not take
+                // effect, and a codec not in [isBitmapCodec]'s set means the set
+                // needs that variant.
+                "codec=${match.codec ?: "unknown"} " +
                 "title=${match.title ?: "untagged"} lang=${match.language ?: "untagged"}" +
                 " match=${if (matches.isEmpty()) "untagged-bucket" else "language"}"
         )
@@ -2806,14 +2812,57 @@ class MpvPlayerView @JvmOverloads constructor(
         }
 
         /**
+         * Whether this subtitle track is an authored IMAGE, not text.
+         *
+         * mpv reports each track's FFmpeg codec name (`track-list/N/codec`),
+         * which is the direct equivalent of the mime ExoPlayer answers with - a
+         * first-play signal with no cue to wait for and nothing to record. The
+         * three names below are the bitmap subtitle codecs: PGS, VobSub and DVB.
+         *
+         * Two rules, both load-bearing and both mirroring the ExoPlayer ranking:
+         *
+         *  - an unknown or null codec reads as TEXT. A track mpv does not name is
+         *    indistinguishable from text - the same fail-open Exo applies where a
+         *    mime proves nothing and a name names nothing. Demoting an unknown
+         *    codec into the bitmap half could hide the file's only subtitle;
+         *    demoting a known bitmap is the only direction this moves a track.
+         *  - it only ever DEMOTES: a bitmap track loses to a text track of the
+         *    same kind, and still wins the bucket when no text track is in it (see
+         *    [rankedSubtitleMatch]).
+         *
+         * The title is deliberately not consulted for a second bitmap signal: the
+         * codec answers the question directly here, so Exo's name-read fallback
+         * has no equivalent to build. A PGS track titled bare `English` is caught
+         * by its codec, not its label.
+         */
+        fun isBitmapCodec(track: Track): Boolean =
+            when (track.codec?.trim()?.lowercase()) {
+                "hdmv_pgs_subtitle", // PGS
+                "dvd_subtitle", // VobSub
+                "dvb_subtitle" -> true
+                else -> false
+            }
+
+        /**
          * The most complete of [matches] (the tracks already known to match
-         * the language): SDH first, then a regular translation, then whatever
-         * came first - the same order ExoPlayer picks with, so the two engines
-         * agree on a file that carries several tracks in one language.
+         * the language): TEXT SDH, text regular, bitmap SDH, bitmap regular, then
+         * whatever came first - the same four scans ExoPlayer's step 1 runs, so
+         * the two engines agree on a file that carries several tracks in one
+         * language.
+         *
+         * The codec split is what stops a bitmap taking the pick on kind alone: an
+         * SDH-titled PGS track is "SDH" and an untitled PGS track is "regular",
+         * so without it either one outranked every text track beside it
+         * (spec 2026-11-29). The bitmap still wins a bucket with no text track in
+         * it, and the final fallback is the old behaviour verbatim - a forced, a
+         * commentary or an MT track wins when nothing honest matches, and a file
+         * with no kind evidence at all still keeps first-wins.
          */
         fun rankedSubtitleMatch(matches: List<Track>): Track? =
-            matches.firstOrNull { isSdhTitle(it) }
-                ?: matches.firstOrNull { isRegularTitle(it) }
+            matches.firstOrNull { isSdhTitle(it) && !isBitmapCodec(it) }
+                ?: matches.firstOrNull { isRegularTitle(it) && !isBitmapCodec(it) }
+                ?: matches.firstOrNull { isSdhTitle(it) && isBitmapCodec(it) }
+                ?: matches.firstOrNull { isRegularTitle(it) && isBitmapCodec(it) }
                 ?: matches.firstOrNull()
 
         /**

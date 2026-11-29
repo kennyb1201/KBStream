@@ -28,9 +28,19 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.ui.home.HomeScreensaver
+import com.kennyb1201.kbstream.ui.home.HomeViewModel
+import com.kennyb1201.kbstream.ui.home.screensaverCleanSlides
+import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchCollectionResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchKeywordResult
@@ -278,6 +288,57 @@ fun SearchScreen(
         )
     }
 
+    // The two text fields' editing sessions, reported by `onEditingChanged`.
+    // While the leanback IME is up the D-pad goes to the IME, not to this
+    // screen's key handler, so typing produces no press the idle clock can see -
+    // an editing field has to hold the screensaver's gate itself (spec
+    // 2026-11-29, F2). Same rule SettingsModalGate enforces for Settings' text
+    // fields, applied through the field's own callback because search has two
+    // fields on two composables and no shared gate to announce through.
+    var heroSearchEditing by remember { mutableStateOf(false) }
+    var browseFilterEditing by remember { mutableStateOf(false) }
+
+    // ── The screensaver on this page ──────────────────────────────
+    //
+    // The browser draws chips, never titles, so it has no pool of its own:
+    // exactly as Settings does, the pool is Home's, borrowed from the
+    // activity-scoped view model Home itself uses. A wall of category names
+    // would be the alternative, and it is not a picture of anything.
+    val screensaverHomeViewModel: HomeViewModel = hiltViewModel()
+    val screensaverRails by screensaverHomeViewModel.rails.collectAsStateWithLifecycle()
+    val screensaverProfileId by ProfileManager.activeProfile.collectAsStateWithLifecycle()
+    var screensaverPool by remember { mutableStateOf(emptyList<MetaPreview>()) }
+    LaunchedEffect(screensaverRails, screensaverProfileId?.id) {
+        screensaverPool = screensaverHomeViewModel.screensaverPoolForSettings()
+    }
+    val screensaver = rememberScreensaver(
+        pool = screensaverPool,
+        // Every menu on the page, plus either field mid-edit. The return
+        // records beside the menus (browseChipMenuReturn, categoryTabMenuReturn)
+        // are not open menus - they are where a CLOSED menu wants focus back -
+        // so they are deliberately absent.
+        blocked = recentMenu != null ||
+            menuResult != null ||
+            hiddenChipMenu != null ||
+            categoryChipMenu != null ||
+            heroSearchEditing ||
+            browseFilterEditing,
+        // Search plays no on-screen trailer: a trailer opened from a result
+        // leaves for the fullscreen player, which pauses the screen and the
+        // host's resumed gate already answers.
+        trailerPlaying = false,
+        warmPool = { items -> screensaverHomeViewModel.warmScreensaverPool(items) },
+        resolveSlides = { items ->
+            screensaverCleanSlides(items) { meta ->
+                screensaverHomeViewModel.screensaverCleanBackdrop(meta.id, meta.type)
+            }
+        },
+        // The page's own rows stay composed under the overlay, so the restorer
+        // on the root is what hands the D-pad back.
+        captureFocus = { null },
+        restoreFocus = {}
+    )
+
     // The chip a long-press menu was opened on, as that chip's focus requester:
     // what lets the menu hand focus STRAIGHT back to the chip in the same
     // callback that closes it (see the chip menu's actions below). The browser's
@@ -394,6 +455,17 @@ fun SearchScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KBVoid)
+            // Any press keeps the screensaver's idle clock pushed out. Never
+            // consumed: the press still has to reach the focus system.
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    screensaver.onActivity()
+                }
+                false
+            }
+            // The page's rails never leave composition while the show is up, so
+            // this is what restores focus to the control that held it.
+            .focusRestorer()
     ) {
         LazyColumn(
             state = listState,
@@ -423,7 +495,11 @@ fun SearchScreen(
                     collectionCount = collectionResults.size,
                     keywordCount = keywordResults.size,
                     addonCount = addonResultGroups.sumOf { it.results.size },
-                    isLoading = isLoading
+                    isLoading = isLoading,
+                    // The field reports when the leanback IME owns it, which
+                    // holds the screensaver's gate: while the keyboard is up
+                    // the D-pad never reaches this screen's key handler.
+                    onEditingChanged = { heroSearchEditing = it }
                 )
             }
 
@@ -524,6 +600,9 @@ fun SearchScreen(
                         onReturnChipNameConsumed = { browseChipMenuReturn = null },
                         returnCategoryKey = categoryTabMenuReturn,
                         onReturnCategoryKeyConsumed = { categoryTabMenuReturn = null },
+                        // The browser's own filter field reports its editing
+                        // session for the same gate reason as the hero field.
+                        onFilterEditingChanged = { browseFilterEditing = it },
                         onChipLongPress = { categoryKey, entry, chipRequester ->
                             // Kept, not just used to open the menu: it is what
                             // the menu hands focus back with.
@@ -1594,6 +1673,29 @@ fun SearchScreen(
                     categoryTabMenuReturn = category.key
                     categoryChipMenu = null
                 }
+            )
+        }
+
+        // The screensaver is drawn LAST, over the rails and every menu: it is
+        // the whole screen for as long as it is up, and a composable of this
+        // screen rather than a route, so the back stack and the list's scroll
+        // are untouched by the show.
+        BackHandler(enabled = screensaver.visible) {
+            screensaver.dismiss()
+        }
+        if (screensaver.visible && screensaver.slides.isNotEmpty()) {
+            HomeScreensaver(
+                slides = screensaver.slides,
+                // Home's own resolved genres: the pool is Home's, so its idle
+                // wait is what filled them, and a slide it has not resolved asks
+                // for its line as it is drawn.
+                genreOf = { meta ->
+                    screensaverHomeViewModel.resolvedHeroGenre(meta.id, meta.type)
+                },
+                onMissingGenre = { meta ->
+                    screensaverHomeViewModel.requestScreensaverGenre(meta)
+                },
+                onExit = { screensaver.dismiss() }
             )
         }
 

@@ -1,0 +1,139 @@
+package com.kennyb1201.kbstream.data.mal
+
+import android.content.Context
+import com.kennyb1201.kbstream.data.anime.AnimeIdHub
+
+/**
+ * The MAL leg of the taste-rating fan-out (spec 2026-11-29, F3).
+ *
+ * Ratings reach the trackers through ONE durable queue (`TasteRatingSubmission`),
+ * and this is what its MAL leg calls - the same shape as `AniListRatingWrites`
+ * and `KitsuRatingWrites`, for the same reason: the drain is the queue's
+ * business, and what a MAL write looks like is MAL's.
+ *
+ * Differences from the other legs, all forced by MAL's shape:
+ *
+ *  - MAL is addressed by ITS OWN anime id, not by IMDb/TMDB, so the title is
+ *    resolved through the phase-1 ID hub (which asks MAL first) once per title
+ *    per process;
+ *  - taking a rating back is `score=0`, MAL's own "no score" - a DELETE would take
+ *    the whole entry off the list, which is not what clearing a rating means;
+ *  - `NOT_FOUND` has no producer here: MAL's PATCH creates the entry, so a title
+ *    the write reaches always matches. The value stays in the vocabulary so the
+ *    drain's `when` is exhaustive alongside the other legs.
+ */
+internal const val MAL_RATINGS_ENABLED = true
+
+/** What one MAL rating attempt produced - the queue's own vocabulary. */
+internal enum class MalRatingOutcome {
+    LANDED,
+
+    /** MAL has no id for this title, or this profile has no session. */
+    NO_IDS,
+
+    /** The title exists on MAL but the write could not be matched to it. */
+    NOT_FOUND,
+
+    /** The grant is dead: drop the entry and close the leg until reconnect. */
+    AUTH,
+
+    /** A 429 window: leave the entry queued, it is due after the park. */
+    PAUSED,
+
+    /** A transport error, a 5xx or an unreadable body. */
+    NO_ANSWER
+}
+
+/**
+ * One rating attempt for the queue.
+ *
+ * [title] is the only identity the queue has that MAL can be asked about;
+ * [rating] is KBStream's 1-10 (null with [removal] means "take it back").
+ */
+internal suspend fun submitMalRating(
+    context: Context,
+    title: String?,
+    rating: Int?,
+    removal: Boolean
+): MalRatingOutcome {
+    if (!MalWrites.connected(context)) return MalRatingOutcome.NO_IDS
+
+    val malId = runCatching { AnimeIdHub.resolve(title).malId }
+        .getOrNull()
+        ?.takeIf { it > 0 }
+        ?: return MalRatingOutcome.NO_IDS
+
+    // A cleared signal sends MAL's own "no score"; a set one goes 1-10 as-is.
+    val params =
+        if (removal) {
+            mapOf("score" to "0")
+        } else {
+            val score = rating ?: return MalRatingOutcome.NO_IDS
+            mapOf("score" to score.toString())
+        }
+
+    return MalApiClient.updateListStatus(
+        context = context,
+        malId = malId,
+        params = params
+    ).toOutcome()
+}
+
+/**
+ * One PROGRESS attempt for the queue.
+ *
+ * The same resolution and the same vocabulary as [submitMalRating]: the entry
+ * carries only the title, so MAL's own id comes from the phase-1 ID hub (cached
+ * per title per process), and each outcome means what the rating leg's means -
+ * LANDED clears the entry, NO_IDS/NOT_FOUND drop it with a cause, AUTH closes the
+ * leg, PAUSED leaves it queued without spending an attempt, and NO_ANSWER spends
+ * one on the backoff schedule.
+ *
+ * The count is authoritative, not an increment, and the status rides the same
+ * PATCH: reaching the total completes the title, anything short keeps it
+ * `watching` (see [MalWriteRules.progressStatus]).
+ */
+internal suspend fun submitMalProgress(
+    context: Context,
+    title: String?,
+    progress: Int,
+    totalEpisodes: Int?
+): MalRatingOutcome {
+    if (!MalWrites.connected(context)) return MalRatingOutcome.NO_IDS
+
+    val malId = runCatching { AnimeIdHub.resolve(title).malId }
+        .getOrNull()
+        ?.takeIf { it > 0 }
+        ?: return MalRatingOutcome.NO_IDS
+
+    return MalApiClient.updateListStatus(
+        context = context,
+        malId = malId,
+        params = mapOf(
+            "num_watched_episodes" to progress.toString(),
+            "status" to MalWriteRules.progressStatus(progress, totalEpisodes)
+        )
+    ).toOutcome()
+}
+
+/**
+ * What the client's answer means to the queue.
+ *
+ * `Failed(401)` is AUTH because the client already refreshed once inside
+ * `sendStatusWrite` before returning it: an AUTH here means the refresh failed,
+ * so this leg closes instead of spending a second refresh. `Failed(429)` is
+ * PAUSED because the client has already parked the shared rate guard - the drain
+ * leaves the entry queued and spends no attempt.
+ */
+private fun MalWriteResult.toOutcome(): MalRatingOutcome = when (this) {
+    is MalWriteResult.Written -> MalRatingOutcome.LANDED
+    is MalWriteResult.Failed -> when (statusCode) {
+        401 -> MalRatingOutcome.AUTH
+        429 -> MalRatingOutcome.PAUSED
+        else -> MalRatingOutcome.NO_ANSWER
+    }
+    // "no MAL id" is the hub losing the id between enqueue and drain; anything
+    // else the client skips after the connected() gate is defensive and drops
+    // the same way.
+    is MalWriteResult.Skipped -> MalRatingOutcome.NO_IDS
+}

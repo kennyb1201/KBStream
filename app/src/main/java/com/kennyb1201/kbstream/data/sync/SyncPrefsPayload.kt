@@ -370,7 +370,19 @@ object PrefsPayloadBuilder {
         // touched it publishes nothing for it (no default is pushed on upgrade),
         // and the receiving box picks the value up at its next reminder round
         // rather than by rearming WorkManager from a sync apply.
-        "sports_game_reminders"
+        "sports_game_reminders",
+        // The anime trackers' PUBLIC usernames (spec 2026-11-29). Identity, not
+        // a credential and not a device capability: the token beside each one
+        // already syncs, so without these a second device came up "connected"
+        // (Settings showed the account, the session was live) while its anime
+        // legs were dormant - the legs read the username, never the token's
+        // viewerName. A username typed with no account at all has no other
+        // source on the sibling, which is why the AnimeLists fallback could not
+        // cover it. A clear travels as the empty string (see the setters): a
+        // removed key would be absent from the payload, and the sibling's stale
+        // name would survive the clear forever.
+        "anilist_username",
+        "kitsu_username"
     )
 
     /**
@@ -2119,13 +2131,16 @@ object PrefsPayloadApplier {
      * This is the sync applier's question only: a session arriving from the
      * account is a grant the ratings drain has never seen, and each leg's queue
      * must be told - the auth key names the tracker exactly, so no blanket drain
-     * is needed. BingeCat and MAL are not ratings legs and are absent on purpose.
+     * is needed. BingeCat is not a ratings leg and is absent on purpose; MAL is
+     * one since 2026-11-29 (the spec that wired its write leg), so an adopted MAL
+     * session drains the pending MAL queue exactly as the others do.
      */
     private fun adoptedRatingsTracker(prefKey: String): TasteRatingTracker? = when (prefKey) {
         PrefsPayloadBuilder.KEY_SIMKL_AUTH -> TasteRatingTracker.SIMKL
         PrefsPayloadBuilder.KEY_TRAKT_AUTH -> TasteRatingTracker.TRAKT
         PrefsPayloadBuilder.KEY_KITSU_AUTH -> TasteRatingTracker.KITSU
         PrefsPayloadBuilder.KEY_ANILIST_AUTH -> TasteRatingTracker.ANILIST
+        PrefsPayloadBuilder.KEY_MAL_AUTH -> TasteRatingTracker.MAL
         else -> null
     }
 

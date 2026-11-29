@@ -205,6 +205,141 @@ class TasteRatingProgressQueueTest {
         }
     }
 
+    // ── MAL: the third anime leg (spec 2026-11-29, F1-F4) ──────────────────
+
+    @Test
+    fun `MAL is the last tracker, so every stored row still names its own`() {
+        val queue = source(QUEUE)
+        val anilist = queue.indexOf("ANILIST(\"AniList\")")
+        val mal = queue.indexOf("MAL(\"MAL\")")
+        assertTrue("the MAL value is missing", mal > 0)
+        assertTrue(
+            "a stored queue names its tracker by name, so the new value goes last",
+            anilist in 0 until mal
+        )
+    }
+
+    @Test
+    fun `the queue dispatches MAL as a rating leg and as a progress leg`() {
+        val submission = source(SUBMISSION)
+        assertTrue(
+            "the rating when must route MAL, or its ratings are never sent",
+            submission.contains("TasteRatingTracker.MAL -> drainMal(app, entry, now)")
+        )
+        assertTrue(
+            "and the progress walk must route it too, or every queued episode is " +
+                "dropped as a tracker with no progress leg",
+            submission.contains("TasteRatingTracker.MAL -> drainProgressMal(app, entry, now)")
+        )
+        assertTrue(
+            "the leg is enabled like the others, not gated shut",
+            submission.contains("TasteRatingTracker.MAL -> MAL_RATINGS_ENABLED")
+        )
+        assertTrue(
+            "and it answers PAUSED for the client's own park, like Kitsu and AniList",
+            submission.contains("TasteRatingTracker.MAL -> 0L")
+        )
+        assertTrue(
+            "its grant is the stored token, so a refresh re-opens a closed leg",
+            submission.contains("TasteRatingTracker.MAL -> MalAuth.accessTokenSnapshot(app)")
+        )
+    }
+
+    @Test
+    fun `the three players fan MAL out beside Kitsu and AniList`() {
+        for (player in listOf("NativePlayerActivity", "MpvPlayerActivity", "ExternalPlayerActivity")) {
+            val text = source("$PLAYER/$player.kt")
+            assertTrue(
+                "$player must call scrobbleMal",
+                text.contains("scrobbleMal()")
+            )
+            assertTrue(
+                "$player's scrobbleMal must reach the one MAL write path",
+                text.contains("MalWrites.markEpisodeWatched(")
+            )
+            assertTrue(
+                "$player must keep the other two anime legs beside it",
+                text.contains("KitsuWrites.markEpisodeWatched(") &&
+                    text.contains("AniListWrites.markEpisodeWatched(")
+            )
+        }
+    }
+
+    @Test
+    fun `MalWrites enqueues progress and never sends it`() {
+        val writes = source(MAL_WRITES)
+        assertTrue(
+            "the progress write must go through the queue",
+            writes.contains("submitProgress(") &&
+                writes.contains("tracker = TasteRatingTracker.MAL")
+        )
+        // Scoped to the progress entry point: `setStatus`/`removeFromList` are
+        // deliberate client wrappers (spec F1), and they are the only callers of
+        // the client in this file.
+        val progress = writes.substringAfter("suspend fun markEpisodeWatched(")
+            .substringBefore("\n    /**")
+        assertFalse(
+            "a completed episode must not cost a network round trip",
+            progress.contains("updateListStatus(") || progress.contains("pushProgress(")
+        )
+        assertTrue(
+            "no session and no id are both silent: the id comes from the hub",
+            writes.contains("AnimeIdHub.resolve(title).malId") &&
+                writes.contains("if (!connected(context)) return")
+        )
+        assertTrue(
+            "the profile guard is the one the other legs use",
+            writes.contains("sessionStillActive")
+        )
+        assertFalse(
+            "ratings reach MAL through the queue only - no dead rate() wrapper",
+            writes.contains("suspend fun rate(")
+        )
+    }
+
+    @Test
+    fun `the MAL leg maps the client's answer to the queue's vocabulary`() {
+        val rating = source(MAL_RATING_WRITES)
+        assertTrue("a written row landed", rating.contains("is MalWriteResult.Written -> MalRatingOutcome.LANDED"))
+        assertTrue("a refused grant closes the leg", rating.contains("401 -> MalRatingOutcome.AUTH"))
+        assertTrue("a park spends no attempt", rating.contains("429 -> MalRatingOutcome.PAUSED"))
+        assertTrue(
+            "a lost id drops the entry with a cause",
+            rating.contains("is MalWriteResult.Skipped -> MalRatingOutcome.NO_IDS")
+        )
+        assertTrue(
+            "clearing a rating is MAL's own score=0, not a DELETE of the entry",
+            rating.contains("mapOf(\"score\" to \"0\")")
+        )
+        assertTrue(
+            "progress sends the authoritative count and the status it implies",
+            rating.contains("\"num_watched_episodes\" to progress.toString()") &&
+                rating.contains("MalWriteRules.progressStatus(progress, totalEpisodes)")
+        )
+        assertTrue(
+            "and reaching the total is what completes the title",
+            source(MAL_WRITE_RULES).contains("if (progress >= total) \"completed\" else \"watching\"")
+        )
+    }
+
+    @Test
+    fun `a MAL session adopted from the account drains the pending queue`() {
+        assertTrue(
+            "an adopted auth row names its tracker, or the TV never drains it",
+            source(SYNC_PREFS).contains("PrefsPayloadBuilder.KEY_MAL_AUTH -> TasteRatingTracker.MAL")
+        )
+        assertTrue(
+            "the connect hook re-opens the leg",
+            source(MAIN_ACTIVITY).contains("TasteRatingTracker.MAL")
+        )
+        val dialog = source(MAL_CONNECT_DIALOG)
+        assertTrue(
+            "and a disconnect drops MAL's pending writes, not the other legs'",
+            dialog.contains("TasteRatingSubmission.onTrackerDisconnected(") &&
+                dialog.contains("TasteRatingTracker.MAL")
+        )
+    }
+
     private fun source(path: String): String {
         val prefixes = listOf("", "app/")
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
@@ -225,8 +360,15 @@ class TasteRatingProgressQueueTest {
 
     private companion object {
         const val SUBMISSION = "com/kennyb1201/kbstream/data/library/TasteRatingSubmission.kt"
+        const val QUEUE = "com/kennyb1201/kbstream/data/library/TasteRatingQueue.kt"
         const val ANILIST_WRITES = "com/kennyb1201/kbstream/data/anime/AniListWrites.kt"
         const val KITSU_WRITES = "com/kennyb1201/kbstream/data/kitsu/KitsuWrites.kt"
+        const val MAL_WRITES = "com/kennyb1201/kbstream/data/mal/MalWrites.kt"
+        const val MAL_WRITE_RULES = "com/kennyb1201/kbstream/data/mal/MalWriteRules.kt"
+        const val MAL_RATING_WRITES = "com/kennyb1201/kbstream/data/mal/MalRatingWrites.kt"
+        const val MAL_CONNECT_DIALOG = "com/kennyb1201/kbstream/ui/settings/MalConnectDialog.kt"
+        const val SYNC_PREFS = "com/kennyb1201/kbstream/data/sync/SyncPrefsPayload.kt"
+        const val MAIN_ACTIVITY = "com/kennyb1201/kbstream/MainActivity.kt"
         const val PLAYER = "com/kennyb1201/kbstream/ui/player"
     }
 }

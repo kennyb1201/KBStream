@@ -47,7 +47,15 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalContext
+import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.ui.home.HomeScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.browseScreensaverPool
+import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
+import com.kennyb1201.kbstream.ui.screensaver.screensaverTitleType
+import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -544,6 +552,47 @@ fun ActorScreen(
                 if (crewCredits.isNotEmpty()) add(ACTOR_CREW_RAIL)
             }.toSet()
 
+            // ── The screensaver on this page ─────────────────────────────
+            //
+            // The same overlay, host, toggle and wait as Home, Detail and
+            // Settings (spec 2026-11-29, F3): a filmography left open is as
+            // static a picture as a Home page. The pool is the three credit
+            // rails, in page order - already hidden-filtered above - deduped,
+            // because a person repeats a title across actor and crew rows. The
+            // person's own portrait and bio are the header, not a slide.
+            val screensaverPool = remember(movies, tvShows, crewCredits) {
+                browseScreensaverPool(
+                    (movies + tvShows + crewCredits).mapNotNull { credit ->
+                        val title = credit.title ?: credit.name
+                        if (title.isNullOrBlank()) return@mapNotNull null
+                        MetaPreview(
+                            id = "tmdb:${credit.id}",
+                            type = screensaverTitleType(credit.mediaType),
+                            name = title
+                        )
+                    }
+                )
+            }
+            val screensaverGenres = remember(screensaverPool, context) {
+                AppPreferences.getScreensaverGenres(context)
+            }
+            val screensaver = rememberScreensaver(
+                pool = screensaverPool,
+                // The only overlay this page has. A credit menu means the
+                // viewer is mid-task, not idle.
+                blocked = menuCredit != null,
+                // The only trailer surface here is a menu row that opens the
+                // fullscreen player: leaving pauses this page.
+                trailerPlaying = false,
+                warmPool = { items -> screensaverWarmBrowseTitles(context, items) },
+                resolveSlides = { items -> screensaverBrowseSlides(items) },
+                // The page's rails never leave composition while the show is
+                // up, and each carries its own focusRestorer, so nothing is
+                // captured and no second restorer is added here.
+                captureFocus = { null },
+                restoreFocus = {}
+            )
+
             /**
              * Puts the page back where the viewer left it: the rail on screen,
              * its row scrolled to the card, and the focus on that card. Answers
@@ -759,6 +808,16 @@ fun ActorScreen(
                             .fillMaxSize()
                             .focusGroup()
                             .focusRestorer()
+                            // Any press keeps the screensaver's idle clock
+                            // pushed out. Never consumed: the press still has
+                            // to reach the focus system, and the overlay takes
+                            // its own press before this handler ever sees it.
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown) {
+                                    screensaver.onActivity()
+                                }
+                                false
+                            }
                     ) {
                         Spacer(modifier = Modifier.height(36.dp))
 
@@ -1387,6 +1446,22 @@ fun ActorScreen(
                             onDismiss = {
                                 dismissCreditMenu()
                             }
+                        )
+                    }
+
+                    // The screensaver is drawn LAST, over the page and its
+                    // menu: it is the whole screen for as long as it is up,
+                    // and a composable of this page rather than a route.
+                    BackHandler(enabled = screensaver.visible) {
+                        screensaver.dismiss()
+                    }
+                    if (screensaver.visible && screensaver.slides.isNotEmpty()) {
+                        HomeScreensaver(
+                            slides = screensaver.slides,
+                            genreOf = { meta ->
+                                screensaverGenres["${meta.id}:${meta.type}"]
+                            },
+                            onExit = { screensaver.dismiss() }
                         )
                     }
                 }

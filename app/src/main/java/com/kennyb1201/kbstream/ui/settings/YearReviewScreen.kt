@@ -74,9 +74,9 @@ import java.time.format.DateTimeFormatter
  * shared, and each interactive element branches to its touch twin, the same way
  * the header's arrow does.
  *
- * The year comes from the route when one was picked (Library / Settings), and
- * the screen's own picker then owns it. Both entry points exist by design: the
- * Home card is seasonal, and a review must stay reachable in June.
+ * The year comes from the route when one was picked (the Home card / Settings),
+ * and the screen's own picker then owns it. Both entry points exist by design:
+ * the Home card is seasonal, and a review must stay reachable in June.
  */
 @Composable
 fun YearReviewScreen(

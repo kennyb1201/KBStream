@@ -44,6 +44,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
+import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.collectionBrowseScreenKey
 import com.kennyb1201.kbstream.ui.collection.CollectionViewModel
 import com.kennyb1201.kbstream.ui.components.ART_TYPE_COLLECTION
@@ -62,6 +63,7 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.touch.MobileLoading
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
+import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
@@ -109,13 +111,19 @@ fun CollectionScreenMobile(
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    // The UNWATCHED chip's state (spec 2026-11-29, F2).
+    val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val hiddenTitleKeys = rememberHiddenTitleKeys()
     // Read for the all-hidden branch below, whose only way out of the state it
     // describes is unhiding every title.
     val context = LocalContext.current
     val overridePaths = rememberImageOverridePaths()
 
-    val collection = remember(collectionRaw, resolvedIds, hiddenTitleKeys) {
+    // Two passes, in this order: hidden films first, then the UNWATCHED chip.
+    // Kept apart because F5 has to know WHICH filter emptied the list - a
+    // collection whose every film is watched is not one whose every film is
+    // hidden, and only one of the two has UNHIDE ALL as its way out.
+    val collectionUnwatched = remember(collectionRaw, resolvedIds, hiddenTitleKeys) {
         collectionRaw?.let { detail ->
             detail.copy(
                 parts = detail.parts.filterNot { part ->
@@ -129,6 +137,30 @@ fun CollectionScreenMobile(
                     )
                 }
             )
+        }
+    }
+    // The chip's pass, over the parts above: the badge's own two-flavor watched
+    // test, so a film with no resolved IMDb id is still judged under its
+    // `tmdb:<n>` key and the filter never waits on the resolution pass. The
+    // canonical parts are never touched (see [withoutWatched]'s rule).
+    val collection = remember(collectionUnwatched, resolvedIds, watchedKeys, hideWatched) {
+        if (!hideWatched) {
+            collectionUnwatched
+        } else {
+            collectionUnwatched?.let { detail ->
+                detail.copy(
+                    parts = detail.parts.filterNot { part ->
+                        browseTitleIsWatched(
+                            tmdbId = part.id,
+                            mediaType = "movie",
+                            imdbId = resolvedIds[
+                                viewModel.lookupKey(part.id, "movie")
+                            ],
+                            watchedKeys = watchedKeys
+                        )
+                    }
+                )
+            }
         }
     }
 
@@ -248,6 +280,22 @@ fun CollectionScreenMobile(
                             ),
                             partCount = collection?.parts?.size
                         )
+                        // The UNWATCHED chip, under the header: the Library
+                        // phone page's own chip, labels and styling to the
+                        // letter (spec 2026-11-29, F3).
+                        Row(
+                            modifier = Modifier.padding(top = 12.dp)
+                        ) {
+                            TouchChoiceChip(
+                                label = if (hideWatched) {
+                                    "WATCHED HIDDEN"
+                                } else {
+                                    "UNWATCHED"
+                                },
+                                selected = hideWatched,
+                                onClick = { viewModel.toggleHideWatched() }
+                            )
+                        }
                     }
                 }
 
@@ -282,7 +330,8 @@ fun CollectionScreenMobile(
                     // in it read as "Every film in this collection is hidden",
                     // no cell was ever drawn, and UNHIDE ALL did nothing because
                     // nothing was hidden.
-                    parts.isEmpty() && collectionRaw?.parts?.isNotEmpty() == true -> item(
+                    collectionUnwatched?.parts.orEmpty().isEmpty() &&
+                        collectionRaw?.parts?.isNotEmpty() == true -> item(
                         key = "all_hidden",
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
@@ -290,6 +339,22 @@ fun CollectionScreenMobile(
                             message = "Every film in this collection is hidden.",
                             actionLabel = "UNHIDE ALL",
                             onAction = { HiddenTitles.unhideAll(context) }
+                        )
+                    }
+
+                    // Every film in the collection is watched, so the chip hid
+                    // all of them. Blank here reads as a failed load, and the
+                    // chip - up in the header, still drawn - is the way out.
+                    hideWatched &&
+                        parts.isEmpty() &&
+                        collectionUnwatched?.parts.orEmpty().isNotEmpty() -> item(
+                        key = "all_watched",
+                        span = { GridItemSpan(maxLineSpan) }
+                    ) {
+                        MobileStatus(
+                            message = "All watched. Tap UNWATCHED to show watched titles.",
+                            actionLabel = "UNWATCHED",
+                            onAction = { viewModel.toggleHideWatched() }
                         )
                     }
 

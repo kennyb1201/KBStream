@@ -3837,11 +3837,11 @@ fun SettingsScreen(
 
                 ToggleRow(
                     label = "TV Screensaver",
-                    // All three surfaces the host arms on: Home's rails, the
-                    // TV Detail page and this page. The one-sentence rewrite
-                    // (5bff3dc95) dropped the title's page from it, which is
-                    // the surface a viewer is most likely to leave idle.
-                    description = "Show title artwork when Home, a title's page or Settings is left idle.",
+                    // Every surface the host arms on: Home's rails, the
+                    // Library and the Browse pages (spec 2026-11-29), the TV
+                    // Detail page and this page.
+                    description = "Show title artwork when Home, Library, Browse, a title's " +
+                        "page or Settings is left idle.",
                     checked = screensaverEnabled,
                     onToggle = { enabled ->
                         screensaverEnabled = enabled

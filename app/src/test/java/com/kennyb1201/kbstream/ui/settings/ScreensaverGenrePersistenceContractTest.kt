@@ -40,6 +40,10 @@ class ScreensaverGenrePersistenceContractTest {
 
     private fun squash(text: String): String = text.replace(Regex("\\s+"), " ")
 
+    /** Kotlin string concatenation collapsed into the sentence it renders. */
+    private fun copy(text: String): String =
+        squash(text.replace(Regex("\"\\s*\\+\\s*\""), ""))
+
     private val prefs = source("com/kennyb1201/kbstream/data/settings/AppPreferences.kt")
     private val cache =
         source("com/kennyb1201/kbstream/data/settings/ScreensaverGenreCache.kt")
@@ -275,17 +279,23 @@ class ScreensaverGenrePersistenceContractTest {
     }
 
     @Test
-    fun `the copy names all three surfaces`() {
+    fun `the copy names every surface the overlay arms on`() {
+        // Spec 2026-11-29 (F4): Library and Browse joined Home, a title's page
+        // and Settings, so the two sentences that list the surfaces say so. The
+        // phone is still promised nothing - it draws no overlay at all.
         assertTrue(
-            "the toggle's description names Home, a title's page and Settings",
-            squash(settings).contains(
-                "Show title artwork when Home, a title's page or Settings is left idle."
+            "the toggle's description names Home, Library, Browse, a title's page and " +
+                "Settings",
+            copy(settings).contains(
+                "Show title artwork when Home, Library, Browse, a title's page or Settings " +
+                    "is left idle."
             )
         )
         assertTrue(
             "and the wait row agrees",
-            squash(timeoutRow).contains(
-                "How long Home, a title's page or Settings must sit untouched before"
+            copy(timeoutRow).contains(
+                "How long Home, Library, Browse, a title's page or Settings must sit " +
+                    "untouched before"
             )
         )
     }

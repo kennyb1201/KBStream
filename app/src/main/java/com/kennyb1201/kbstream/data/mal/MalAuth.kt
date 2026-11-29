@@ -221,6 +221,18 @@ internal object MalAuth {
         }
     }
 
+    /**
+     * The stored access token, with no refresh attempt.
+     *
+     * The taste queue's per-leg "grant" marker (spec 2026-11-29, F3), mirroring
+     * `KitsuAuth.accessTokenSnapshot`: a rotated token is a different grant, which
+     * is what re-opens a leg a 401 closed without asking the viewer to reconnect
+     * (see TasteRatingSubmission.currentGrant). Reading it must never spend the
+     * single-use refresh token, so this is the store's value and nothing else.
+     */
+    fun accessTokenSnapshot(context: Context): String? =
+        MalTokenStore(context).accessToken()?.takeIf { it.isNotBlank() }
+
     fun connectionState(context: Context): MalConnectionState {
         val store = MalTokenStore(context)
         return malConnectionState(

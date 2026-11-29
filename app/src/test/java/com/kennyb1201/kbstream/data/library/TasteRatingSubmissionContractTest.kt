@@ -239,17 +239,18 @@ class TasteRatingSubmissionContractTest {
         val src = source(SUBMISSION)
 
         assertEquals(
-            // Seven legs: Trakt, Simkl, MDBList, Kitsu and AniList for ratings,
-            // plus the Kitsu and AniList PROGRESS legs (spec 2026-11-28, F3),
-            // which inherit this rule verbatim - a park is the server asking us
-            // to wait, not the write failing.
+            // Nine legs: Trakt, Simkl, MDBList, Kitsu, AniList and MAL for
+            // ratings, plus the Kitsu, AniList and MAL PROGRESS legs (spec
+            // 2026-11-28, F3; MAL added by spec 2026-11-29, F3), which inherit
+            // this rule verbatim - a park is the server asking us to wait, not
+            // the write failing.
             "every leg answers PAUSED by sending nothing at all",
-            7,
+            9,
             count(src, "PAUSED -> Unit")
         )
         assertEquals(
             "and an attempt is recorded only where there was no usable answer",
-            7,
+            9,
             count(src, "TasteRatingQueue.markAttempt(")
         )
         assertTrue(
@@ -258,7 +259,8 @@ class TasteRatingSubmissionContractTest {
                 src.contains("closeLeg(app, TasteRatingTracker.SIMKL)") &&
                 src.contains("closeLeg(app, TasteRatingTracker.MDBLIST)") &&
                 src.contains("closeLeg(app, TasteRatingTracker.KITSU)") &&
-                src.contains("closeLeg(app, TasteRatingTracker.ANILIST)")
+                src.contains("closeLeg(app, TasteRatingTracker.ANILIST)") &&
+                src.contains("closeLeg(app, TasteRatingTracker.MAL)")
         )
         assertTrue(
             // Spec audit 2026-11-18, Data L2: the park used to be private to the

@@ -230,7 +230,7 @@
 
     <!-- The shared overlay: gradient chrome, clock, title block, badges, cast
          band, seek bar and the 11 control buttons, hidden by default and driven
-         by PlayerChrome. The MPV-only chapter strip is inflated into its
+         by PlayerChrome. The shared chapter strip is inflated into its
          chrome_extra_seek slot at runtime (see MpvPlayerActivity.bindViews), so
          it keeps the exact place it had here. Declared before the end-of-episode
          cards and side panels so those still paint above it. -->

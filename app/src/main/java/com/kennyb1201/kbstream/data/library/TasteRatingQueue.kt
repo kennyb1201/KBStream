@@ -37,7 +37,14 @@ enum class TasteRatingTracker(val label: String) {
      * was: a stored queue names its tracker by [name], so a new value goes at the
      * end and every existing row stays readable.
      */
-    ANILIST("AniList");
+    ANILIST("AniList"),
+
+    /**
+     * MAL (spec 2026-11-29, F3). Appended for the same reason Kitsu and AniList
+     * were: a stored queue names its tracker by [name], so a new value goes at the
+     * end and every existing row stays readable.
+     */
+    MAL("MAL");
 
     companion object {
         /** The tracker a stored entry names, or null for a value this build does not know. */

@@ -5583,7 +5583,14 @@ Log.d(
                         mdbListCaughtUpCandidates(
                             startedShowKeys = snapshot.startedShowKeys,
                             episodeKeys = snapshot.episodeKeys,
-                            max = MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS
+                            max = MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS,
+                            // The snapshot's own pairing, so a show's two id
+                            // forms cost this cap one slot (spec 2026-11-29).
+                            aliases = snapshot.showIdAliases,
+                            // The local leg is computed above, so a show it
+                            // already proved costs the cap no slot - the slot
+                            // goes to a show only the tracker knows.
+                            known = upNextIdentities(local)
                         )
                     }
                     .orEmpty()
@@ -14470,6 +14477,28 @@ private suspend fun calculateEpisodesRemaining(
                     val pinnedDeferred =
                         async {
 
+                            // Hidden built-in rows are skipped HERE, not after the
+                            // fetch (spec 2026-11-29). The render filter in
+                            // KBHomeSlots still drops a hidden key, but by then the
+                            // row has already cost its catalog request, its TMDB
+                            // pages, and its place in this batch's await. One read
+                            // per batch, so a toggle mid-build cannot make the
+                            // three legs disagree: a toggle takes effect on the
+                            // next build (the render filter covers the current
+                            // paint), and the set is read live every batch, so
+                            // unhiding needs no state cleared.
+                            val hidden =
+                                com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                                    .get(getApplication<Application>())
+                                    .hiddenSet
+
+                            // Diagnostic only (F5): the built-in keys the legs
+                            // skipped, so a ~0ms `home.pinnedTopToday` reads as
+                            // "every row in this leg is hidden" instead of like a
+                            // fast fetch. Filled by the loaders, logged once.
+                            val skippedPinnedKeys =
+                                mutableListOf<String>()
+
                             val rails =
                                 mutableListOf<Rail>()
 
@@ -14505,7 +14534,9 @@ private suspend fun calculateEpisodesRemaining(
                                 loadPinnedKidsRails(
                                     rails,
                                     hideUpcoming,
-                                    landscapeCards
+                                    landscapeCards,
+                                    hidden = hidden,
+                                    skipped = skippedPinnedKeys
                                 )
                             } else if (
                                 com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -14524,19 +14555,32 @@ private suspend fun calculateEpisodesRemaining(
                                     rails,
                                     hideUpcoming,
                                     landscapeCards,
-                                    verdictsBehind
+                                    verdictsBehind,
+                                    hidden = hidden,
+                                    skipped = skippedPinnedKeys
                                 )
                                 loadPinnedGuestRails(
                                     rails,
                                     hideUpcoming,
-                                    landscapeCards
+                                    landscapeCards,
+                                    hidden = hidden,
+                                    skipped = skippedPinnedKeys
                                 )
                             } else {
                                 loadPinnedTopTodayRails(
                                     rails,
                                     hideUpcoming,
                                     landscapeCards,
-                                    verdictsBehind
+                                    verdictsBehind,
+                                    hidden = hidden,
+                                    skipped = skippedPinnedKeys
+                                )
+                            }
+                            if (skippedPinnedKeys.isNotEmpty()) {
+                                Log.d(
+                                    "HOME_RAILS",
+                                    "pinned skip hidden: " +
+                                        skippedPinnedKeys.sorted().joinToString(", ")
                                 )
                             }
                             PerfTrace.record(
@@ -15665,7 +15709,11 @@ private suspend fun calculateEpisodesRemaining(
     private suspend fun loadPinnedKidsRails(
         result: MutableList<Rail>,
         hideUpcoming: Boolean,
-        landscapeCards: Boolean
+        landscapeCards: Boolean,
+        /** The built-in keys the viewer hid (read once per batch, see the caller). */
+        hidden: Set<String>,
+        /** Diagnostic only: this leg's skipped keys, for the batch's log line. */
+        skipped: MutableList<String>
     ) {
         // The six queries this profile draws where the Top Today rows would
         // be: the two standing popularity rows, then the two recency rows
@@ -15714,8 +15762,24 @@ private suspend fun calculateEpisodesRemaining(
         ) + KidsNewRailRules.queries(LocalDate.now()) +
             KidsTrendingRailRules.queries(LocalDate.now())
 
+        // A hidden row is skipped before any request, so all six hidden means the
+        // leg makes no TMDB discover call at all (spec 2026-11-29). A visible row
+        // fetches, deepens and filters exactly as it did.
+        val visibleQueries =
+            queries.filter { query ->
+                val key = com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                    .builtinKeyForCatalogId(query.catalogId)
+                if (key != null && key in hidden) {
+                    skipped.add(key)
+                    false
+                } else {
+                    true
+                }
+            }
+        if (visibleQueries.isEmpty()) return
+
         coroutineScope {
-            queries.map { query ->
+            visibleQueries.map { query ->
                 async {
                     try {
                         // Read pages until enough rows have SURVIVED the
@@ -15864,7 +15928,11 @@ private suspend fun calculateEpisodesRemaining(
     private suspend fun loadPinnedGuestRails(
         result: MutableList<Rail>,
         hideUpcoming: Boolean,
-        landscapeCards: Boolean
+        landscapeCards: Boolean,
+        /** The built-in keys the viewer hid (read once per batch, see the caller). */
+        hidden: Set<String>,
+        /** Diagnostic only: this leg's skipped keys, for the batch's log line. */
+        skipped: MutableList<String>
     ) {
         val todayIso = java.time.LocalDate.now().toString()
 
@@ -15970,8 +16038,25 @@ private suspend fun calculateEpisodesRemaining(
             )
         )
 
+        // A hidden row is skipped before any request, so all seven hidden means
+        // the leg makes no discover / on-the-air / trending call at all (spec
+        // 2026-11-29). The English-only filter and the per-row deepening below
+        // are untouched for a visible row.
+        val visibleSpecs =
+            specs.filter { spec ->
+                val key = com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                    .builtinKeyForCatalogId(spec.catalogId)
+                if (key != null && key in hidden) {
+                    skipped.add(key)
+                    false
+                } else {
+                    true
+                }
+            }
+        if (visibleSpecs.isEmpty()) return
+
         coroutineScope {
-            specs.map { spec ->
+            visibleSpecs.map { spec ->
                 async {
                     try {
                         // Same page-deepening the kids rails get: one page is
@@ -16262,17 +16347,37 @@ private suspend fun calculateEpisodesRemaining(
         // (0.9.397). Handed back to the batch, which runs them behind the
         // publish and writes the snapshot from their answer
         // ([deferPinnedVerdicts]).
-        verdictsBehind: MutableList<PinnedVerdictsBehind>
+        verdictsBehind: MutableList<PinnedVerdictsBehind>,
+        /** The built-in keys the viewer hid (read once per batch, see the caller). */
+        hidden: Set<String>,
+        /** Diagnostic only: this leg's skipped keys, for the batch's log line. */
+        skipped: MutableList<String>
     ) {
 
         val baseUrl = PinnedRailsSpec.baseUrl
+
+        // A hidden row is skipped before the catalog fetch (spec 2026-11-29), so
+        // it costs no request AND registers no [PinnedVerdictsBehind]: nothing is
+        // owed for it, which is also what lets the snapshot rewrite (see
+        // [deferPinnedVerdicts]) instead of being vetoed by a row nobody sees.
+        val visibleCatalogs =
+            PinnedRailsSpec.catalogs.filter { (catalogId, _, _) ->
+                val key = com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                    .builtinKeyForCatalogId(catalogId)
+                if (key != null && key in hidden) {
+                    skipped.add(key)
+                    false
+                } else {
+                    true
+                }
+            }
 
         // Pinned rails load in parallel (previously sequential — with the
         // request semaphore tightened this serialized the whole home load),
         // preserving PinnedRailsSpec.catalogs order in the result list.
         coroutineScope {
 
-            PinnedRailsSpec.catalogs
+            visibleCatalogs
                 .map {
                     (
                         catalogId,

@@ -80,7 +80,19 @@ import com.kennyb1201.kbstream.data.library.removeConfirmBody
 import com.kennyb1201.kbstream.data.library.removeConfirmTitle
 import com.kennyb1201.kbstream.data.library.renameUnavailableNote
 import com.kennyb1201.kbstream.data.library.sameListAs
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.home.HomeScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.browseScreensaverPool
+import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
+import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
+import com.kennyb1201.kbstream.ui.screensaver.screensaverTitleType
+import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
 import com.kennyb1201.kbstream.data.simkl.simklItemUrl
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
@@ -147,8 +159,6 @@ internal const val LIBRARY_BROWSE_SCREEN_KEY = "library"
 @Composable
 fun LibraryScreen(
     onItemClick: (mediaType: String, id: String) -> Unit,
-    /** Opens the year in review: the Library's year-round door beside the shelves. */
-    onOpenYearReview: () -> Unit = {},
     viewModel: LibraryViewModel =
         hiltViewModel()
 ) {
@@ -158,7 +168,6 @@ fun LibraryScreen(
     if (!com.kennyb1201.kbstream.FormFactor.isTv) {
         LibraryScreenMobile(
             onItemClick = onItemClick,
-            onOpenYearReview = onOpenYearReview,
             viewModel = viewModel
         )
         return
@@ -319,6 +328,10 @@ fun LibraryScreen(
     // own source (or from this device, for a local list).
     var listPendingRename by remember { mutableStateOf<LibraryList?>(null) }
     var listPendingDelete by remember { mutableStateOf<LibraryList?>(null) }
+    // The LISTS rail's create field. Hoisted out of [ListsPane] because the
+    // screensaver's gate has to see it (spec 2026-11-29, F1): a viewer typing a
+    // list name is mid-task exactly as one with a dialog open is.
+    var showCreateField by remember { mutableStateOf(false) }
 
     // A list write that failed, said out loud. A rename/delete is a remote
     // request behind a dialog that has already closed, so without this the
@@ -358,7 +371,72 @@ fun LibraryScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    // ── The screensaver on this page ─────────────────────────────────────
+    //
+    // The same overlay, host, toggle and wait as Home, Detail and Settings
+    // (spec 2026-11-29, F1): a Library left open is as static a picture as a
+    // Home page. The pool is the rows the GRID is showing, in grid order -
+    // already the profile's own, hidden titles included in the screen's own
+    // filter and nothing added here. A row with neither a TMDB nor an IMDb id
+    // cannot be resolved, so it is not a candidate (the same rule its poster's
+    // art follows), and CALENDAR has no rows to be a pool from by construction
+    // (see libraryGridRows), which is how the host is told not to arm there.
+    val screensaverPool = remember(state) {
+        browseScreensaverPool(
+            libraryGridRows(state).mapNotNull { item ->
+                val tmdbId = item.tmdbId
+                val imdbId = item.imdbId
+                if (tmdbId == null && imdbId.isNullOrBlank()) return@mapNotNull null
+                MetaPreview(
+                    id = if (tmdbId != null) "tmdb:$tmdbId" else imdbId.orEmpty(),
+                    type = screensaverTitleType(item.mediaType),
+                    name = item.title
+                )
+            }
+        )
+    }
+    val screensaverGenres = remember(screensaverPool, context) {
+        AppPreferences.getScreensaverGenres(context)
+    }
+    val screensaver = rememberScreensaver(
+        pool = screensaverPool,
+        // Every overlay on the page holds the gate: the card long-press menu,
+        // the list menu, the rename and delete dialogs, and the create-list
+        // field. The field matters as much as the dialogs - the leanback IME
+        // takes the D-pad while it is up, so a search produces no key press
+        // this page can see.
+        blocked = menuItem != null ||
+            listMenu != null ||
+            listPendingRename != null ||
+            listPendingDelete != null ||
+            showCreateField,
+        // Library plays no trailers; opening one elsewhere pauses the screen,
+        // which the host's resumed gate already answers.
+        trailerPlaying = false,
+        warmPool = { items -> screensaverWarmBrowseTitles(context, items) },
+        resolveSlides = { items -> screensaverBrowseSlides(items) },
+        // Nothing is captured: the grid stays composed under the overlay, so
+        // the restorer on the page's root is what lands the dismissing press
+        // back on the card that held focus.
+        captureFocus = { null },
+        restoreFocus = {}
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            // Any press keeps the screensaver's idle clock pushed out. Never
+            // consumed: the press still has to reach the focus system.
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    screensaver.onActivity()
+                }
+                false
+            }
+            // The grid's rows never leave composition while the show is up, so
+            // this is what restores focus to the card that held it.
+            .focusRestorer()
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -382,23 +460,6 @@ fun LibraryScreen(
             KBPageTitle(text = "LIBRARY", color = KBAccent)
             Spacer(modifier = Modifier.weight(1f))
 
-            // The permanent way into the year in review (spec 2026-11-13).
-            // Home's card only exists in December and January, and a review is
-            // the kind of thing someone opens in June; the header of the shelf
-            // it summarises is where they will look for it.
-            Surface(
-                onClick = onOpenYearReview,
-                shape = ClickableSurfaceDefaults.shape(shape = KBShapeCard),
-                colors = ClickableSurfaceDefaults.colors(containerColor = KBSurface)
-            ) {
-                Text(
-                    text = "YEAR IN REVIEW",
-                    color = KBAccent,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
             Text(
                 // Reading order: what the shelf always holds first, then the
                 // trackers, then the read-only feeds. This names the sources;
@@ -642,6 +703,8 @@ fun LibraryScreen(
                         listMenu = list
                     },
                     homeRailPins = homeRailPins,
+                    showCreateField = showCreateField,
+                    onShowCreateFieldChange = { showCreateField = it },
                     onCreateList = { source, name -> viewModel.createList(source, name) },
                     createSources = listOfNotNull(
                         LibrarySource.LOCAL_LIST,
@@ -796,6 +859,26 @@ fun LibraryScreen(
             }
         )
     }
+
+        // The screensaver is drawn LAST, over the grid and every menu on the
+        // page: it is the whole screen for as long as it is up, and a
+        // composable of this screen rather than a route, so the back stack and
+        // the grid's scroll are untouched by the show.
+        BackHandler(enabled = screensaver.visible) {
+            screensaver.dismiss()
+        }
+        if (screensaver.visible && screensaver.slides.isNotEmpty()) {
+            HomeScreensaver(
+                slides = screensaver.slides,
+                // The corner label is the persisted map the idle waits write
+                // through - the same map Home and Detail read. Library titles
+                // have no genre of their own here, and a slide nothing has
+                // resolved yet shows its wordmark alone rather than waiting
+                // for a label.
+                genreOf = { meta -> screensaverGenres["${meta.id}:${meta.type}"] },
+                onExit = { screensaver.dismiss() }
+            )
+        }
     }
 }
 
@@ -1655,6 +1738,13 @@ private fun ListsPane(
      * `pinsNamingList` so every spelling of a list's pin counts.
      */
     homeRailPins: List<LibraryHomeRailPin>,
+    /**
+     * Whether the create-list field is open. Owned by the SCREEN rather than by
+     * this pane so the screensaver's gate can see it (spec 2026-11-29, F1): a
+     * viewer typing a list name is mid-task like one with a dialog open.
+     */
+    showCreateField: Boolean,
+    onShowCreateFieldChange: (Boolean) -> Unit,
     onCreateList: (LibrarySource, String) -> Unit,
     /**
      * The sources a list can be created on, in the order the chips show them.
@@ -1676,7 +1766,6 @@ private fun ListsPane(
     returnFocusRequester: FocusRequester,
     onReturnHandled: (Boolean) -> Unit
 ) {
-    var showCreateField by remember { mutableStateOf(false) }
     var newListName by remember { mutableStateOf("") }
     // Where the field's CREATE goes. Local is the default because it is the one
     // source that always exists, so a viewer with no account connected sees
@@ -1879,7 +1968,7 @@ private fun ListsPane(
                                     onCreateList(createSource, newListName)
                                 }
                                 newListName = ""
-                                showCreateField = false
+                                onShowCreateFieldChange(false)
                             }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1894,7 +1983,7 @@ private fun ListsPane(
                                     onCreateList(createSource, newListName)
                                 }
                                 newListName = ""
-                                showCreateField = false
+                                onShowCreateFieldChange(false)
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1903,7 +1992,7 @@ private fun ListsPane(
                     LibraryFilterChip(
                         label = "+ NEW LIST",
                         selected = false,
-                        onClick = { showCreateField = true },
+                        onClick = { onShowCreateFieldChange(true) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

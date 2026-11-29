@@ -38,8 +38,12 @@ internal const val MAX_LOCAL_CAUGHT_UP_UPCOMING_ITEMS =
 /**
  * Ceiling on the MDBList half. The tracker's watched snapshot carries no
  * ordering of its own - it is a set of ids - so this only bounds the work one
- * refresh can cost; the cards it produces are still de-duplicated per show by
- * the schedule builder.
+ * refresh can cost.
+ *
+ * It counts SHOWS, not the snapshot's key forms: the two id forms of one show
+ * are collapsed before the cap (spec 2026-11-29), so a dual-form show can no
+ * longer spend two of these slots and push a show nobody else covers past the
+ * cut.
  */
 internal const val MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS =
     25
@@ -308,36 +312,125 @@ internal fun completedEpisodePairs(
  * The snapshot carries two id forms per show - `"tt1234567"` and `"tmdb:456"`
  * (see MdbListClient.addKey) - and the same doubling on every episode key
  * (`"tt1234567:2:5"`). Both forms are kept: dropping either would lose shows
- * the tracker knows by only one id, and the schedule builder already collapses
- * two rows for one show, because both resolve to the same TMDB id (see
- * selectUpcomingPerShow). A show with no episode keys is skipped rather than
+ * the tracker knows by only one id. What the leg must NOT do is count them
+ * twice: [max] is a ceiling on SHOWS looked up, and a show's two forms are one
+ * show (spec 2026-11-29).
+ *
+ * Pairing comes from [aliases], the snapshot's own `tmdb:`-to-`tt` map, filled
+ * where the download still had both ids in one `ids` object. The two key sets
+ * alone cannot pair them ([upNextIdentifier] turns `"tmdb:456"` into `"456"`
+ * and leaves `"tt1234567"` alone), and the downstream collapse in
+ * `selectUpcomingPerShow` runs after this cap - so a show counted twice here
+ * spends a slot a different show needed. A show with no pairing (never seen with
+ * both ids) still yields both forms: one card either way, through the
+ * downstream collapse. A show with no episode keys is skipped rather than
  * guessed at: "started" is not "watched the aired run".
+ *
+ * [known] is the set of identities earlier legs already admitted
+ * ([upNextIdentities]), so a show local history proved is skipped before it can
+ * spend one of [max]'s slots - it would be merged away later anyway, having
+ * already cost the rail a different show's place.
  */
 internal fun mdbListCaughtUpCandidates(
     startedShowKeys: Set<String>,
     episodeKeys: Set<String>,
-    max: Int
+    max: Int,
+    aliases: Map<String, String> = emptyMap(),
+    known: Set<String> = emptySet()
 ): List<CaughtUpShowCandidate> {
     if (max <= 0) return emptyList()
 
+    val covered = mdbListCoveredIdentities(known, aliases)
+
+    // Canonical show identity: the "tt…" form when the key is one or maps to
+    // one, else the same normaliser mergeCaughtUpCandidates uses. Sorted, so
+    // the slice the cap takes is deterministic (the snapshot has no order).
+    val byShow = LinkedHashMap<String, MutableList<String>>()
+    for (key in startedShowKeys.map { it.trim() }.filter { it.isNotBlank() }.sorted()) {
+        val canonical = mdbListCanonicalShowKey(key, aliases)
+        if (canonical in covered) continue
+        byShow.getOrPut(canonical) { mutableListOf() } += key
+    }
+
     val out = ArrayList<CaughtUpShowCandidate>()
 
-    for (key in startedShowKeys.map { it.trim() }.filter { it.isNotBlank() }.sorted()) {
-        val watched = mdbListEpisodePairs(key, episodeKeys)
+    for (forms in byShow.values) {
+        // The UNION of the episode pairs under every form of the show: strictly
+        // more evidence than either form alone, and equal to either one in the
+        // normal case where both forms list the same episodes.
+        val watched = forms
+            .flatMapTo(mutableSetOf()) { form -> mdbListEpisodePairs(form, episodeKeys) }
         if (watched.isEmpty()) continue
 
         out += CaughtUpShowCandidate(
-            parentId = key,
+            // The "tt…" form is the identity the rest of the app speaks (local
+            // parents, Trakt's preference), so the merge can dedupe the string.
+            parentId = forms.firstOrNull { it.startsWith("tt") } ?: forms.first(),
             watchedEpisodes = watched,
             source = "mdblist",
             fromTracker = true
         )
 
+        // Counts distinct SHOWS now, which is what [max] was always meant to
+        // bound.
         if (out.size >= max) break
     }
 
     return out
 }
+
+/**
+ * The canonical identity of one snapshot show key: its `tt` twin through
+ * [aliases] when it has one, else [upNextIdentifier]'s normal form.
+ */
+internal fun mdbListCanonicalShowKey(
+    key: String,
+    aliases: Map<String, String>
+): String {
+    val paired = aliases[key] ?: key
+    return upNextIdentifier(paired) ?: paired
+}
+
+/**
+ * [known] with every identity the alias map ties to it, in BOTH directions.
+ *
+ * A local row keyed `"tt1234567"` must cover the leg's `"tmdb:456"` form of the
+ * same show, and a local `"tmdb:456"` row must cover the leg's `"tt1234567"`.
+ * Without this the skip would only ever fire on the exact spelling a source
+ * happened to use, which is the same one-form-only assumption that made the cap
+ * count keys instead of shows.
+ */
+internal fun mdbListCoveredIdentities(
+    known: Set<String>,
+    aliases: Map<String, String>
+): Set<String> {
+    if (known.isEmpty()) return emptySet()
+
+    val normalised = known.mapTo(mutableSetOf()) { id -> upNextIdentifier(id) ?: id }
+    val covered = normalised.toMutableSet()
+
+    for ((tmdbKey, imdb) in aliases) {
+        val tmdbIdentity = upNextIdentifier(tmdbKey) ?: tmdbKey
+        val imdbIdentity = upNextIdentifier(imdb) ?: imdb
+        if (tmdbIdentity in normalised || imdbIdentity in normalised) {
+            covered += tmdbIdentity
+            covered += imdbIdentity
+        }
+    }
+
+    return covered
+}
+
+/**
+ * The normalised identities of [candidates], for a leg's `known` set.
+ *
+ * The same normalisation [mergeCaughtUpCandidates] dedupes by, so a candidate
+ * skipped as "already known" is exactly one the merge would have dropped.
+ */
+internal fun upNextIdentities(candidates: List<CaughtUpShowCandidate>): Set<String> =
+    candidates.mapTo(mutableSetOf()) { candidate ->
+        upNextIdentifier(candidate.parentId) ?: candidate.parentId
+    }
 
 /**
  * Trakt's caught-up candidates: the shows its watched snapshot holds a play

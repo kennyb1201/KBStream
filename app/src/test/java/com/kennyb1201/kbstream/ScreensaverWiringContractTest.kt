@@ -42,6 +42,14 @@ class ScreensaverWiringContractTest {
 
     private fun squash(text: String): String = text.replace(Regex("\\s+"), " ")
 
+    /**
+     * Kotlin string concatenation collapsed into the sentence it renders, so a
+     * copy assertion can quote what a viewer reads rather than the source's
+     * line breaks: `"a " + "b"` becomes `a b`.
+     */
+    private fun copy(text: String): String =
+        squash(text.replace(Regex("\"\\s*\\+\\s*\""), ""))
+
     private val prefs =
         source("com/kennyb1201/kbstream/data/settings/AppPreferences.kt")
     private val payload = source("com/kennyb1201/kbstream/data/sync/SyncPrefsPayload.kt")
@@ -662,30 +670,262 @@ class ScreensaverWiringContractTest {
     }
 
     @Test
-    fun `the settings copy names all three screens, without promising the phone one`() {
+    fun `the settings copy names every screen, without promising the phone one`() {
         assertTrue(
-            "the timeout row's first sentence is Home, a title's page AND Settings",
-            timeoutRow.contains(
-                "\"How long Home, a title's page or Settings must sit untouched before \" +"
-            ) &&
-                timeoutRow.contains("\"the screensaver takes the screen. Any press on the remote ")
-        )
-        assertTrue(
-            "and the second promises the SCREEN back, not Home",
-            timeoutRow.contains("\"straight back, exactly where it was. Trailers stop while ")
+            "the timeout row's first sentence names every surface the host arms on: " +
+                "Home, Library, Browse (the Search browser and its drill-downs), a " +
+                "title's page and Settings",
+            copy(timeoutRow).contains(
+                "How long Home, Library, Browse, a title's page or Settings must sit " +
+                    "untouched before the screensaver takes the screen. Any press on the " +
+                    "remote brings the screen straight back, exactly where it was. " +
+                    "Trailers stop while it is up, and a title without both a backdrop and " +
+                    "a logo is skipped rather than shown as a poster."
+            )
         )
         assertFalse(
             "no Home-only phrasing is left in the copy",
             timeoutRow.contains("brings Home straight back")
         )
         assertTrue(
-            "the toggle's description agrees",
-            // The row speaks in one sentence since 5bff3dc95; what it must name
-            // is unchanged - all three surfaces the host arms on.
-            squash(settings).contains(
-                "Show title artwork when Home, a title's page or Settings is left idle."
+            "the toggle's description agrees - Library and Browse joined the list on " +
+                "2026-11-29, and a description that stops at Settings would read as if " +
+                "those pages were exempt",
+            copy(settings).contains(
+                "Show title artwork when Home, Library, Browse, a title's page or Settings " +
+                    "is left idle."
             )
         )
+        assertTrue(
+            "and the search keywords can find the row by those names, or a viewer who " +
+                "saw the overlay on Library searches for a word that is not indexed",
+            squash(search).contains("logo timeout home library browse detail title settings tv")
+        )
+    }
+
+    @Test
+    fun `the TV Library, the Search browser and the five drill-downs host the overlay`() {
+        // Spec 2026-11-29, F1-F3: one host call per screen, following the three
+        // that already existed. No copy of the wait is built here - what each
+        // screen supplies is its own pool, its own gate and its own hand-back.
+        val screens = listOf(
+            "com/kennyb1201/kbstream/ui/library/LibraryScreen.kt",
+            "com/kennyb1201/kbstream/ui/search/SearchScreen.kt",
+            "com/kennyb1201/kbstream/ui/tag/TagScreen.kt",
+            "com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
+            "com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt",
+            "com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt",
+            "com/kennyb1201/kbstream/ui/actor/ActorScreen.kt"
+        )
+        screens.forEach { path ->
+            val src = squash(source(path))
+            assertTrue("$path must arm the shared host", src.contains("val screensaver = rememberScreensaver("))
+            assertTrue(
+                "$path plays no on-screen trailer, so the flag is false",
+                src.contains("trailerPlaying = false,")
+            )
+            assertTrue(
+                "$path must draw the overlay last, from the shared composable",
+                src.contains("if (screensaver.visible && screensaver.slides.isNotEmpty()) { HomeScreensaver(")
+            )
+            assertTrue(
+                "a press must feed the idle clock",
+                src.contains("screensaver.onActivity()")
+            )
+            assertTrue(
+                "and only a KeyDown counts, without consuming the press",
+                src.contains("if (event.type == KeyEventType.KeyDown) { screensaver.onActivity() } false")
+            )
+            assertTrue(
+                "Back exits the overlay instead of leaving the page",
+                src.contains("BackHandler(enabled = screensaver.visible)") &&
+                    src.contains("screensaver.dismiss()")
+            )
+            assertTrue(
+                "nothing is captured (the page stays composed) and the restorer on the root " +
+                    "hands the D-pad back",
+                src.contains("captureFocus = { null },") &&
+                    src.contains("restoreFocus = {}") &&
+                    src.contains("focusRestorer()")
+            )
+            assertFalse(
+                "no screen may keep its own copy of the wait: the host owns it",
+                src.contains("LaunchedEffect(screensaverArmed") ||
+                    src.contains("val screensaverArmed =")
+            )
+        }
+    }
+
+    @Test
+    fun `each new screen gates the overlay on its own menus`() {
+        // The gate is the screen's own answer to "is the viewer mid-task", not a
+        // shared guess: a poster menu on a genre page is as much a reason not to
+        // cover the screen as Home's top bar is.
+        fun gate(path: String): String {
+            val src = squash(source(path))
+            val start = src.indexOf("blocked = ")
+            assertTrue("$path has no blocked gate", start >= 0)
+            return src.substring(start).substringBefore("trailerPlaying = false")
+        }
+        val library = gate("com/kennyb1201/kbstream/ui/library/LibraryScreen.kt")
+        listOf("menuItem != null", "listMenu != null", "listPendingRename != null", "listPendingDelete != null", "showCreateField")
+            .forEach { term ->
+                assertTrue("the Library's gate must name every overlay on the page: $term", library.contains(term))
+            }
+        // The create field lives in the LISTS pane, so its state is hoisted to
+        // the screen for this reason alone.
+        assertTrue(
+            "and the field's own text has no key handler to prove the viewer is busy",
+            source("com/kennyb1201/kbstream/ui/library/LibraryScreen.kt")
+                .contains("var showCreateField by remember { mutableStateOf(false) }")
+        )
+
+        val search = gate("com/kennyb1201/kbstream/ui/search/SearchScreen.kt")
+        listOf("recentMenu != null", "menuResult != null", "hiddenChipMenu != null", "categoryChipMenu != null")
+            .forEach { term ->
+                assertTrue("the Search gate must name every menu on the page: $term", search.contains(term))
+            }
+        listOf("heroSearchEditing", "browseFilterEditing").forEach { term ->
+            assertTrue(
+                "and both text fields: while the leanback IME is up the D-pad goes to " +
+                    "the IME, so typing produces no key press the screen's handler sees: $term",
+                search.contains(term)
+            )
+        }
+        // The return records are where a CLOSED menu wants focus back, not open
+        // menus - gating on them would hold the overlay after the menu is gone.
+        listOf("browseChipMenuReturn", "categoryTabMenuReturn").forEach { term ->
+            assertFalse("$term is not an open menu and must not gate", search.contains(term))
+        }
+
+        /** The `blocked =` expression alone: its one line, without the comment above it. */
+        fun expression(path: String): String = gate(path).substringBefore("//").trim()
+
+        listOf(
+            "com/kennyb1201/kbstream/ui/tag/TagScreen.kt",
+            "com/kennyb1201/kbstream/ui/studio/StudioScreen.kt",
+            "com/kennyb1201/kbstream/ui/decade/DecadeScreen.kt"
+        ).forEach { path ->
+            assertEquals("$path gates on its poster menu alone", "blocked = menuItem != null,", expression(path))
+        }
+        assertEquals(
+            "a collection gates on its part menu",
+            "blocked = menuPart != null,",
+            expression("com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt")
+        )
+        assertEquals(
+            "an actor page gates on its credit menu",
+            "blocked = menuCredit != null,",
+            expression("com/kennyb1201/kbstream/ui/actor/ActorScreen.kt")
+        )
+    }
+
+    @Test
+    fun `each new screen's pool is its own page's titles`() {
+        // The pool is the page's own content, in the page's own order - not a
+        // second feed and not a filtered-down approximation of what it draws.
+        assertTrue(
+            "the Library's pool is the rows the GRID is showing: the calendar pane " +
+                "returns no rows by construction, which is how the host is told not to " +
+                "arm there",
+            squash(source("com/kennyb1201/kbstream/ui/library/LibraryScreen.kt"))
+                .contains("val screensaverPool = remember(state) { browseScreensaverPool( " +
+                    "libraryGridRows(state).mapNotNull")
+        )
+        listOf("tag/TagScreen.kt", "studio/StudioScreen.kt", "decade/DecadeScreen.kt").forEach { path ->
+            assertTrue(
+                "$path's pool is its own sections, through the shared builder",
+                squash(source("com/kennyb1201/kbstream/ui/$path"))
+                    .contains("val screensaverPool = remember(sections) { studioScreensaverPool(sections) }")
+            )
+        }
+        val collectionScreen = squash(
+            source("com/kennyb1201/kbstream/ui/collection/CollectionScreen.kt")
+        )
+        assertTrue(
+            "a collection's pool is its PARTS, not the collection - the show tours the " +
+                "films in it",
+            collectionScreen.contains("collection?.parts.orEmpty()")
+        )
+        assertTrue(
+            "and each part converts through the existing identity converter, which is " +
+                "already the movie the kids ceiling is checked under",
+            collectionScreen.contains(".map { part -> part.toMetaPreview() }")
+        )
+        assertTrue(
+            "an actor's pool is the three credit rails the page draws",
+            squash(source("com/kennyb1201/kbstream/ui/actor/ActorScreen.kt"))
+                .contains("(movies + tvShows + crewCredits).mapNotNull { credit ->")
+        )
+        // The art gate: resolved like Detail (TMDB or nothing), warmed like Home
+        // (a sampled prefix of a shuffled pool), so arming never waits on the
+        // network and a page of hundreds costs the same wait a rail does.
+        val art = squash(source("com/kennyb1201/kbstream/ui/screensaver/BrowseScreensaver.kt"))
+        assertTrue(
+            "the gate requires a clean backdrop AND a clearlogo, or the title is dropped: $art",
+            art.contains("val cleanBackdrop = art.first?.takeIf { it.isNotBlank() } ?: return@mapNotNull null") &&
+                art.contains("val clearlogo = art.second?.takeIf { it.isNotBlank() } ?: return@mapNotNull null")
+        )
+        assertTrue(
+            "the wait warms a sampled prefix of a SHUFFLED pool, so successive waits " +
+                "warm different titles and the resolved set grows across an evening",
+            art.contains("screensaverPreresolveItems(items.shuffled())")
+        )
+        assertTrue(
+            "and arming reads only the memo - a title that never warmed is dropped " +
+                "rather than holding the overlay",
+            art.contains("GlobalLandscapeArtCache.peek(request.key)")
+        )
+        assertTrue(
+            "TMDB or nothing: a page's own art is a poster, and a poster is not a backdrop",
+            art.split("tmdbOnly = true").size - 1 == 2
+        )
+    }
+
+    @Test
+    fun `the Search browser borrows Home's pool rather than its own chips`() {
+        val searchScreen = squash(source("com/kennyb1201/kbstream/ui/search/SearchScreen.kt"))
+        assertTrue(
+            "the browser shows chips, never titles, so the pool is Home's - the same " +
+                "borrow Settings makes",
+            searchScreen.contains("val screensaverHomeViewModel: HomeViewModel = hiltViewModel()") &&
+                searchScreen.contains("screensaverPool = screensaverHomeViewModel.screensaverPoolForSettings()")
+        )
+        assertTrue(
+            "its warm and resolve are Home's own, so the art and the genre labels are the " +
+                "ones this device already resolved",
+            searchScreen.contains("warmPool = { items -> screensaverHomeViewModel.warmScreensaverPool(items) }") &&
+                searchScreen.contains("screensaverHomeViewModel.screensaverCleanBackdrop(meta.id, meta.type)")
+        )
+        assertTrue(
+            "and the overlay asks Home's memo for the corner label, with the on-slide " +
+                "request behind it",
+            searchScreen.contains("genreOf = { meta -> screensaverHomeViewModel.resolvedHeroGenre(meta.id, meta.type) }") &&
+                searchScreen.contains("onMissingGenre = { meta -> screensaverHomeViewModel.requestScreensaverGenre(meta) }")
+        )
+    }
+
+    @Test
+    fun `no phone surface and no sports hub learned about the overlay`() {
+        // The phone's own screen timeout owns those surfaces (the fence the
+        // Detail spec drew), and the Sports Hub is explicitly out (Kenny,
+        // 2026-11-29) - pinned here so a later sweep cannot quietly add it.
+        listOf(
+            "com/kennyb1201/kbstream/ui/mobile/LibraryScreenMobile.kt",
+            "com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt",
+            "com/kennyb1201/kbstream/ui/mobile/TagScreenMobile.kt",
+            "com/kennyb1201/kbstream/ui/mobile/StudioScreenMobile.kt",
+            "com/kennyb1201/kbstream/ui/mobile/DecadeScreenMobile.kt",
+            "com/kennyb1201/kbstream/ui/mobile/CollectionScreenMobile.kt",
+            "com/kennyb1201/kbstream/ui/mobile/ActorScreenMobile.kt",
+            "com/kennyb1201/kbstream/ui/sports/SportsHubScreen.kt",
+            "com/kennyb1201/kbstream/ui/mobile/SportsHubScreenMobile.kt"
+        ).forEach { path ->
+            assertFalse(
+                "$path must not learn about the TV screensaver",
+                source(path).contains("creensaver")
+            )
+        }
     }
 
     @Test

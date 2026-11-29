@@ -69,6 +69,7 @@ import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.iptv.EpgWriteGate
+import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -312,8 +313,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
     }
     // The shared bar, kept only so this engine's own KEY handling can seek it;
     // the chrome owns its value and its tap/scrub listener. The chapter strip is
-    // MPV-only: mpv reports the file's chapters natively, while ExoPlayer cannot
-    // read them at all.
+    // shared now (spec 2026-11-29): this engine feeds it from libmpv's own
+    // chapter list, and the Exo activity feeds the same row from the container
+    // reader, so one strip serves both.
     private var seekBar: SeekBar? = null
     private var chapterRow: View? = null
     private var chapterNow: TextView? = null
@@ -2100,18 +2102,21 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         loadingBackdropView = findViewById(R.id.mpv_loading_backdrop)
         loadingLogoView = findViewById(R.id.mpv_loading_logo)
         // Engine-only views inflated into the shared chrome's slots, so they keep
-        // the exact place they had in this layout before it was unified.
+        // the exact place they had in this layout before it was unified. The
+        // chapter strip is shared now (spec 2026-11-29): the Exo activity
+        // inflates the same row into the same slot, so a viewer sees one strip
+        // whichever engine plays the file.
         val chapterSlot = findViewById<LinearLayout>(R.id.chrome_extra_seek)
         val chapterStrip = layoutInflater.inflate(
-            R.layout.player_mpv_chapter_row,
+            R.layout.player_chapter_row,
             chapterSlot,
             false
         )
         chapterSlot.addView(chapterStrip)
         chapterSlot.visibility = View.VISIBLE
         chapterRow = chapterStrip
-        chapterNow = chapterStrip.findViewById(R.id.mpv_chapter_now)
-        chapterStrip.findViewById<TextView>(R.id.mpv_chapter_prev)?.let { prev ->
+        chapterNow = chapterStrip.findViewById(R.id.chapter_now)
+        chapterStrip.findViewById<TextView>(R.id.chapter_prev)?.let { prev ->
             prev.setOnClickListener {
                 surface?.addChapter(-1)
                 refreshChapterTitle(positionMs)
@@ -2121,7 +2126,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
             }
             applyPillBackground(prev, selected = false, focused = false)
         }
-        chapterStrip.findViewById<TextView>(R.id.mpv_chapter_next)?.let { next ->
+        chapterStrip.findViewById<TextView>(R.id.chapter_next)?.let { next ->
             next.setOnClickListener {
                 surface?.addChapter(1)
                 refreshChapterTitle(positionMs)
@@ -6979,6 +6984,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
                     .onFailure { Log.w(TAG, "Kitsu scrobble/$action failed", it) }
                 runCatchingCancellable { scrobbleAniList() }
                     .onFailure { Log.w(TAG, "AniList scrobble/$action failed", it) }
+                runCatchingCancellable { scrobbleMal() }
+                    .onFailure { Log.w(TAG, "MAL scrobble/$action failed", it) }
             }
         }
     }
@@ -7034,6 +7041,34 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 com.kennyb1201.kbstream.data.anime.AniListWrites.markEpisodeWatched(
+                    context = applicationContext,
+                    showTitle = title,
+                    episode = episodeNumber,
+                    totalEpisodes = total,
+                    sessionProfileId = sessionProfileId
+                )
+            }
+        }
+    }
+
+    /**
+     * The MAL leg of a completion (spec 2026-11-29, F2).
+     *
+     * Enqueues beside Simkl/Trakt/MDBList/Kitsu/AniList, gated on the connection
+     * inside [MalWrites], and only for a series episode - MAL's progress is
+     * "episodes watched". Its own scope, so a stop scrobble outlives this
+     * activity.
+     */
+    private fun scrobbleMal() {
+        if (parentType == "channel" || parentId.isBlank()) return
+        if (!parentType.equals("series", ignoreCase = true)) return
+        val episodeNumber = episode?.takeIf { it > 0 } ?: return
+        val title = itemName.takeIf { it.isNotBlank() } ?: return
+        if (!PlaybackHistoryWriter.sessionStillActive(this, sessionProfileId)) return
+        val total = totalEpisodesInSeason
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                MalWrites.markEpisodeWatched(
                     context = applicationContext,
                     showTitle = title,
                     episode = episodeNumber,
@@ -8582,13 +8617,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) abandonAudioFocus()
     }
 
-    // --- Chapters (MPV only) -------------------------------------------------
+    // --- Chapters -------------------------------------------------------------
     //
-    // mpv reports the file's chapters natively (see MpvPlayerView.readChapters);
-    // the ExoPlayer engine has no chapter API, so this strip is MPV-only for
-    // now and says so on screen. The marks are paint-only - they never change
-    // what the bar seeks to - so a file without chapters looks exactly as it
-    // did before.
+    // mpv reports the file's chapters natively (see MpvPlayerView.readChapters),
+    // and that stays this engine's source: libmpv is the reference for what a
+    // file's chapters are. The strip itself is shared (spec 2026-11-29) - the
+    // Exo activity feeds the same row from the container reader
+    // (ContainerChapters), so the row no longer says "MPV". The marks are
+    // paint-only - they never change what the bar seeks to - so a file without
+    // chapters looks exactly as it did before.
 
     /** Reads the open file's chapters and shows or hides the strip. */
     private fun syncChapters() {

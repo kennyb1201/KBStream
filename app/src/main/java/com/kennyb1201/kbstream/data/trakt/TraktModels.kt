@@ -448,3 +448,28 @@ data class TraktCommentUser(
     @Json(name = "username") val username: String? = null,
     @Json(name = "name") val name: String? = null
 )
+
+/**
+ * `POST /comments` (spec 2026-11-29, E2).
+ *
+ * The body carries the text, the two flags and the media object - the same
+ * [TraktMediaEntry]/[TraktIds] shape the ratings body uses, so Trakt resolves
+ * the id forms itself and no Trakt id has to be looked up first. Exactly one of
+ * [movie] and [show] is set, by the title's media type.
+ *
+ * [review] is TRUE from this app: the entry point is the Reviews rail, and the
+ * read side renders reviews and shouts alike, so the flag is what files a post
+ * where the viewer wrote it. [spoiler] mirrors the composer's toggle.
+ *
+ * There is deliberately no `sharing` object: this app never posts to the
+ * viewer's social networks, and omitting the field leaves the account's own
+ * Trakt-side defaults alone.
+ */
+@JsonClass(generateAdapter = true)
+data class TraktPostCommentRequest(
+    @Json(name = "comment") val comment: String,
+    @Json(name = "spoiler") val spoiler: Boolean = false,
+    @Json(name = "review") val review: Boolean = true,
+    @Json(name = "movie") val movie: TraktMediaEntry? = null,
+    @Json(name = "show") val show: TraktMediaEntry? = null
+)

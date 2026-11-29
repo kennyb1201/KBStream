@@ -97,6 +97,11 @@ internal fun AnimeDialogButton(
  * the same shape here - [keyboardType] and [visualTransformation] included, so a
  * password stays masked and an email field still asks for an email keyboard -
  * and [onDone] fires from the IME's Done on both.
+ *
+ * [multiline] and [focusRequester] were added for the Detail review composer
+ * (spec 2026-11-29, E2): a review is prose, so its field takes newlines on both
+ * plates, and a dialog that opens onto a field has to be able to put the caret
+ * there. Both are pass-throughs - the defaults are every existing caller.
  */
 @Composable
 internal fun AnimeDialogField(
@@ -107,27 +112,36 @@ internal fun AnimeDialogField(
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    onDone: (() -> Unit)? = null
+    onDone: (() -> Unit)? = null,
+    multiline: Boolean = false,
+    focusRequester: FocusRequester? = null
 ) {
+    val fieldModifier = if (focusRequester != null) {
+        modifier.focusRequester(focusRequester)
+    } else {
+        modifier
+    }
     if (phone) {
         TouchKBTextField(
             value = value,
             onValueChange = onValueChange,
             placeholder = placeholder,
-            modifier = modifier,
+            modifier = fieldModifier,
             keyboardType = keyboardType,
             visualTransformation = visualTransformation,
-            onDone = onDone
+            onDone = onDone,
+            multiline = multiline
         )
     } else {
         KBTextField(
             value = value,
             onValueChange = onValueChange,
             placeholder = placeholder,
-            modifier = modifier,
+            modifier = fieldModifier,
             keyboardType = keyboardType,
             visualTransformation = visualTransformation,
-            onDone = onDone
+            onDone = onDone,
+            multiline = multiline
         )
     }
 }

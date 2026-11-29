@@ -42,6 +42,8 @@ fun StudioScreenMobile(
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    // The UNWATCHED chip's state (spec 2026-11-29, F2).
+    val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
     val logoUrls by viewModel.logoUrls.collectAsStateWithLifecycle()
     val companyInfo by viewModel.companyInfo.collectAsStateWithLifecycle()
@@ -107,6 +109,8 @@ fun StudioScreenMobile(
             partialWatchedKeys = partialWatchedKeys,
             lookupKey = viewModel::lookupKey,
             watchedKey = viewModel::watchedKey,
+            hideWatched = hideWatched,
+            onToggleHideWatched = { viewModel.toggleHideWatched() },
             genres = genres,
             selectedGenreId = selectedGenreId,
             onSelectGenre = viewModel::onGenreSelected,

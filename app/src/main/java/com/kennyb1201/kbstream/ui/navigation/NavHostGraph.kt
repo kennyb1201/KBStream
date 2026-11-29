@@ -425,7 +425,7 @@ internal fun NavHostGraph(
         // "this year", resolved at render, so a destination restored in June
         // does not pin December's year. Its Back is the arm's - the raw
         // returnTo, not the sanitizer's, because this page is only ever opened
-        // from Library or Settings and never carries a one-shot autoplay.
+        // from the Home card or Settings and never carries a one-shot autoplay.
         composable<YearReviewRoute> { entry ->
             val route = entry.toRoute<YearReviewRoute>()
             YearReviewScreen(

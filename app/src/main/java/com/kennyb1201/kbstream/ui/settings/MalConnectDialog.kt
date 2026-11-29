@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
+import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.mal.MalAuth
 import com.kennyb1201.kbstream.data.mal.MalConnectionState
 import com.kennyb1201.kbstream.data.mal.MalLinks
@@ -159,6 +161,13 @@ internal fun MalConnectDialog(
                         phone = phone,
                         onClick = {
                             MalAuth.disconnect(context)
+                            // A queued MAL write must not fire into whatever
+                            // grant a later re-link produces (spec 2026-11-29,
+                            // F4); the other legs' entries are untouched.
+                            TasteRatingSubmission.onTrackerDisconnected(
+                                context,
+                                TasteRatingTracker.MAL
+                            )
                             onDisconnect()
                             onDismiss()
                         }

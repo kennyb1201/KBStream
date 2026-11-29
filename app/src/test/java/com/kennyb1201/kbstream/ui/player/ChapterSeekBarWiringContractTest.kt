@@ -9,13 +9,17 @@ import org.junit.Test
  * The chapter marker wiring, which the screen itself cannot assert without a
  * device.
  *
- * Phase 1 is MPV-only: libmpv reports a file's chapters through its property
- * interface, while ExoPlayer has no chapter API at all, so the Exo bar is
- * swapped to the same view but never given marks. Everything here is something
- * that fails SILENTLY on a TV - a stack that reads no chapters, a strip that
- * shows itself on a file with none, a button that seeks nothing - which is why
- * it is pinned by reading the source, the same approach the repo's other player
- * contracts take.
+ * Both engines feed the shared bar now (spec 2026-11-29): libmpv reports a
+ * file's chapters through its property interface, and the Exo engine reads them
+ * from the container itself (`ContainerChapters` + `ChapterReader`), because
+ * media3 still exposes no chapter list. Everything here is something that fails
+ * SILENTLY on a TV - a stack that reads no chapters, a strip that shows itself
+ * on a file with none, a button that seeks nothing, marks that land before the
+ * duration and never paint - which is why it is pinned by reading the source,
+ * the same approach the repo's other player contracts take.
+ *
+ * The parsers themselves are tested against hand-built containers
+ * (`ChapterReaderTest`); this file pins the wiring around them.
  */
 class ChapterSeekBarWiringContractTest {
 
@@ -96,12 +100,154 @@ class ChapterSeekBarWiringContractTest {
     }
 
     @Test
-    fun `no chapter parsing was attempted on the ExoPlayer side`() {
-        // Phase 1 is MPV-only, and the spec is explicit that this must not grow
-        // an Exo chapter reader: nothing in the native player parses chapters.
+    fun `the Exo engine reads the file's chapters from the container, once per source`() {
+        val activity = read(NATIVE_ACTIVITY)
+        assertTrue(
+            "the read has to be launched when the source becomes playable, not before",
+            activity.contains("startChapterRead()")
+        )
+        assertTrue(
+            "and go through the container reader with the stream's own headers",
+            activity.contains("ContainerChapters.read(readUrl, readHeaders, cacheDir, duration)")
+        )
+        assertTrue(
+            "one read per source: a repeat READY for the same URL must not re-fetch",
+            activity.contains("if (url.isEmpty() || chaptersReadFor == url) return")
+        )
+        assertTrue(
+            "live channels and playlist URLs are refused before any bytes are asked for",
+            activity.contains("isLiveChannel || !ContainerChapters.isReadable(url)")
+        )
+        assertTrue(
+            "a result that lands after a source switch is discarded",
+            activity.contains("if (readUrl != currentUrl) return@launch")
+        )
         assertFalse(
-            "the Exo engine must not read chapters",
-            read(NATIVE_ACTIVITY).contains("readChapters")
+            "mpv's own chapter list stays mpv's: the Exo engine never calls it",
+            activity.contains("readChapters(")
+        )
+    }
+
+    @Test
+    fun `the marks are handed to the shared bar, and cleared when the source changes`() {
+        val activity = read(NATIVE_ACTIVITY)
+        assertTrue(
+            "the strip shows only when the file has chapters",
+            activity.contains(
+                "chapterRow?.visibility = if (chapterMarks.isEmpty()) View.GONE else View.VISIBLE"
+            )
+        )
+        assertTrue(
+            "and the marks go to the same bar MPV paints on",
+            activity.contains("chrome?.setChapters(chapterMarks, chromeDurationMs())")
+        )
+        assertTrue(
+            "a new source starts with no marks, before its own read lands",
+            activity.contains("chapterMarks = emptyList()\n        applyChapterStrip()")
+        )
+    }
+
+    @Test
+    fun `the marks are re-offered once the duration is known`() {
+        // ChapterSeekBar draws nothing while durationMs <= 0, so a read that
+        // beats the duration has to be handed over again - the same corner MPV
+        // closes on its own progress tick.
+        val activity = read(NATIVE_ACTIVITY)
+        assertTrue(
+            "the progress tick re-offers the marks whenever the duration is real",
+            activity.contains("if (chapterDuration > 0L) chrome?.setChapters(chapterMarks, chapterDuration)")
+        )
+        assertTrue(
+            "and does nothing at all for a chapterless file",
+            activity.contains("if (chapterMarks.isNotEmpty()) {")
+        )
+        assertTrue(
+            "the marks themselves are never re-fetched for this",
+            !activity.substringAfter("if (chapterMarks.isNotEmpty()) {")
+                .substringBefore("maybeDetectScheme()")
+                .contains("ContainerChapters.read")
+        )
+    }
+
+    @Test
+    fun `PREV and NEXT seek to the neighbouring mark, and stop at the ends`() {
+        val activity = read(NATIVE_ACTIVITY)
+        assertTrue(
+            "PREV resolves through the shared rule, with its one-second grace",
+            activity.contains("prevChapterMark(position, chapterMarks)")
+        )
+        assertTrue(
+            "NEXT is the first mark still ahead",
+            activity.contains("nextChapterMark(position, chapterMarks)")
+        )
+        assertTrue(
+            "and the step is the seek the viewer asked for",
+            activity.contains("player.seekTo(target.timeMs)")
+        )
+        assertTrue(
+            "with no mark in that direction the button does nothing (no wrap, no jump to an end)",
+            activity.contains("} ?: return\n        if (scrubInFlight) scrubLandingTargetMs = target.timeMs")
+        )
+    }
+
+    @Test
+    fun `the strip's label follows the playhead, and the scrub target while scrubbing`() {
+        val activity = read(NATIVE_ACTIVITY)
+        assertTrue(
+            "the reading is the shared current-chapter rule",
+            activity.contains("currentChapter(positionMs, chapterMarks)?.title.orEmpty()")
+        )
+        assertTrue(
+            "the progress tick prefers the scrub target while a scrub is in flight",
+            activity.contains("refreshChapterTitle(if (scrubbingNow) scrubTargetPosMs else pos)")
+        )
+        assertTrue(
+            "and the drag reports its own target, before its throttle decides whether to seek",
+            activity.indexOf("refreshChapterTitle(positionMs)") in
+                0 until activity.indexOf("if (now - lastFollowSeekMs < TOUCH_FOLLOW_SEEK_MS) return")
+        )
+    }
+
+    @Test
+    fun `both engines share one strip, and its label names no engine`() {
+        val row = layout("layout/player_chapter_row.xml")
+        assertTrue("the strip is one row, shared", row.contains("@+id/chapter_now"))
+        assertTrue("its label is the plain word", row.contains("android:text=\"CHAPTERS\""))
+        assertFalse(
+            "and no engine's name is on screen (the header comment may still say which engine reads what)",
+            Regex("android:text=\"[^\"]*MPV").containsMatchIn(row)
+        )
+        assertTrue(
+            "MPV inflates it",
+            read(MPV_ACTIVITY).contains("R.layout.player_chapter_row")
+        )
+        assertTrue(
+            "and so does the Exo engine",
+            read(NATIVE_ACTIVITY).contains("R.layout.player_chapter_row")
+        )
+    }
+
+    @Test
+    fun `the container reader keeps the probe's own limits`() {
+        val reader = read(CONTAINER_CHAPTERS)
+        assertTrue(
+            "manifests are refused by reusing the AFR probe's rule, not by restating it",
+            reader.contains("fun isReadable(url: String): Boolean = FrameRateProbe.isProbeable(url)")
+        )
+        assertTrue("a slice first, then one extension", reader.contains("FIRST_STAGE_BYTES"))
+        assertTrue("bounded by a ceiling", reader.contains("HEAD_BYTES"))
+        assertTrue("and a whole-call budget", reader.contains("budgetMs: Long = 6_000L"))
+        assertTrue(
+            "an origin that ignores Range is parsed as it arrives and not downloaded whole",
+            reader.contains("MAX_BODY_BYTES")
+        )
+        assertTrue(
+            "a failing read is not cached, and is recorded as NETWORK or UNUSABLE",
+            reader.contains("ChapterFailure.NETWORK") && reader.contains("ChapterFailure.UNUSABLE")
+        )
+        assertFalse(
+            "nothing is written to disk: Phase 1 is the in-memory tier only",
+            reader.contains("cacheDir.writeText") || reader.contains(".writeBytes(")
         )
     }
 
@@ -128,5 +274,7 @@ class ChapterSeekBarWiringContractTest {
         const val MPV_VIEW = "com/kennyb1201/kbstream/ui/player/MpvPlayerView.kt"
         const val MPV_ACTIVITY = "com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
         const val NATIVE_ACTIVITY = "com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+        const val CONTAINER_CHAPTERS =
+            "com/kennyb1201/kbstream/ui/player/ContainerChapters.kt"
     }
 }

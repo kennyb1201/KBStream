@@ -265,8 +265,11 @@ class DetailViewModel @Inject constructor(
     private val addonManager: AddonManager,
     internal val tmdbRepository: TmdbRepository,
     internal val simklRepository: SimklRepository,
-    // Trakt is read-only on this screen (comments and the watched union); the
-    // "not connected" case is a no-op, never an error.
+    // Trakt is read-only on this screen for the watched union; comments are
+    // POSTED now (spec 2026-11-29, E2) through
+    // DetailRatingEnrichment.postTraktReview. The READ leg still treats "not
+    // connected" as a no-op, never an error - a post the viewer asked for is
+    // the opposite case and reports what happened.
     internal val traktRepository: TraktRepository,
     // Second-source air dates (see [AirDateCorrection]). Display-only: it
     // never writes back to history, watch state or the metadata caches.
@@ -2857,6 +2860,26 @@ for ((metaAddon, response, error) in probeResults) {
         traktReviewsSource = extra
         publishReviews()
         ReviewsTrace.noteTrakt(extra.size)
+    }
+
+    /**
+     * The viewer's own review, posted and shown before the server answers again
+     * (spec 2026-11-29, E2 step 1).
+     *
+     * PREPENDS rather than replaces: the row has to join the Trakt source the
+     * read leg already filled, or pressing Post would wipe every other Trakt
+     * comment until the re-read lands ([addAllReviews] is the wrong door - it
+     * assigns the slot). It still publishes through [publishReviews], the rail's
+     * only writer, so TMDB's reviews stay ahead of it.
+     *
+     * The id is the server's own (`"trakt:<id>"`), so the re-read that follows
+     * de-dupes this row against its server copy instead of doubling it. It is
+     * de-duped here too, so a second prepend of the same comment cannot stack.
+     */
+    internal fun prependTraktReview(review: TmdbReview) {
+        traktReviewsSource = (listOf(review) + traktReviewsSource).distinctBy { it.id }
+        publishReviews()
+        ReviewsTrace.noteTrakt(traktReviewsSource.size)
     }
 
     /**

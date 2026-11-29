@@ -7,6 +7,8 @@ import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.trakt.TraktComment
+import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
+import com.kennyb1201.kbstream.data.trakt.submitCommentImpl
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -130,9 +132,9 @@ internal object DetailRatingEnrichment {
     /**
      * Trakt comments, appended to the same review rail as TMDB's.
      *
-     * Read-only (posting is a separate decision), sorted by likes, and silent
-     * on every failure: a tracker outage must not cost the page its reviews.
-     * The IMDb id is preferred because Trakt's comments path accepts it
+     * The READ half only - posting is [postTraktReview]. Sorted by likes, and
+     * silent on every failure: a tracker outage must not cost the page its
+     * reviews. The IMDb id is preferred because Trakt's comments path accepts it
      * directly; a TMDB-only title is resolved by the repository.
      */
     fun traktComments(vm: DetailViewModel, normalizedType: String) {
@@ -188,15 +190,84 @@ internal object DetailRatingEnrichment {
         }
     }
 
-    private fun TraktComment.toTmdbReview(): TmdbReview = TmdbReview(
-        id = "trakt:$id",
-        author = user?.name?.takeIf { it.isNotBlank() }
-            ?: user?.username?.takeIf { it.isNotBlank() }
-            ?: "Trakt user",
-        content = comment.orEmpty(),
-        createdAt = createdAt,
-        spoiler = spoiler
-    )
+    /**
+     * The comment as a rail row: id `"trakt:<id>"`, so a re-read de-dupes the
+     * same comment instead of doubling it.
+     *
+     * [fallbackAuthor] is the write leg's addition: a fresh 201 carries no
+     * `user` object, and the viewer reading their own review would rather see
+     * their account than "Trakt user" until the re-read returns the server's
+     * copy. The read leg passes nothing, so its rows are untouched.
+     */
+    private fun TraktComment.toTmdbReview(fallbackAuthor: String? = null): TmdbReview =
+        TmdbReview(
+            id = "trakt:$id",
+            author = user?.name?.takeIf { it.isNotBlank() }
+                ?: user?.username?.takeIf { it.isNotBlank() }
+                ?: fallbackAuthor?.takeIf { it.isNotBlank() }
+                ?: "Trakt user",
+            content = comment.orEmpty(),
+            createdAt = createdAt,
+            spoiler = spoiler
+        )
+
+    /**
+     * The viewer's review, posted to Trakt (spec 2026-11-29, E2).
+     *
+     * The write twin of [traktComments], on the same screen, with the same
+     * title identity read the same way: this object already owns the Trakt
+     * comment operations for Detail, so the post lives beside the read instead
+     * of becoming a ViewModel method.
+     *
+     * On a landed post, two steps in order:
+     *
+     *  1. the optimistic row, through [DetailViewModel.prependTraktReview] -
+     *     the rail shows the review on the press, not after a round trip;
+     *  2. [traktComments] again - the same leg that loaded the rail, so the
+     *     source ends up holding the SERVER's copy and order. Its own retarget
+     *     guard drops the answer if the viewer has moved to another title
+     *     meanwhile.
+     *
+     * Every failure is RETURNED, never swallowed: this is a post the viewer
+     * asked for, and the composer has to say what happened.
+     */
+    suspend fun postTraktReview(
+        vm: DetailViewModel,
+        normalizedType: String,
+        text: String,
+        spoiler: Boolean
+    ): TraktCommentOutcome {
+        val rawId = vm.meta.value?.id ?: vm.imdbId
+        val tmdbId = vm.tmdbDetail.value?.id?.takeIf { it > 0 }
+        // No IMDb resolution: POST takes the media object, and `idsFor` reads
+        // every spelling the app holds (`tt…`, `tmdb:<n>`, a bare TMDB id).
+        val parentId = rawId.trim().takeIf { it.isNotBlank() }
+            ?: tmdbId?.let { id -> "tmdb:$id" }
+            ?: ""
+
+        val outcome = vm.traktRepository.submitCommentImpl(
+            parentId = parentId,
+            tmdbId = tmdbId,
+            mediaType = normalizedType,
+            text = text,
+            spoiler = spoiler
+        )
+
+        if (outcome !is TraktCommentOutcome.Landed) {
+            Log.w("KBStream", "Trakt review not posted: ${outcome::class.simpleName}")
+            return outcome
+        }
+
+        outcome.comment?.let { posted ->
+            vm.prependTraktReview(
+                posted.toTmdbReview(fallbackAuthor = vm.traktRepository.accountSlug())
+            )
+        }
+
+        // Refresh the leg so the rail settles on the server's list and order.
+        traktComments(vm, normalizedType)
+        return outcome
+    }
 
     /**
      * Reviews beyond the first page. TMDB's detail payload bundles only page
