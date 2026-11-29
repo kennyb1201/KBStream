@@ -591,6 +591,56 @@ class ContinueWatchingArrivalsTest {
             )
         }
 
+    // ── Profile-switch seed (spec 2026-11-29, F2) ─────────────────────────
+
+    /**
+     * A pass resolved for a DIFFERENT profile is handed `emptyList()` (the
+     * ViewModel's job - see CwProfileSwitchSeedContractTest), and what that buys
+     * is this end state: the rail carries the local cards alone, and a feed that
+     * never calls [ContinueWatchingArrivals.arrive] leaves nothing behind,
+     * because there was nothing to preserve.
+     *
+     * The same-profile carryover this must not disturb - a seeded card surviving
+     * until its own feed answers - is the neighbouring case above; the seed
+     * itself is unchanged, only its input is gated.
+     */
+    @Test
+    fun `an empty seed is local-only, and an unanswered feed leaves nothing behind`() =
+        runBlocking {
+
+            val published = mutableListOf<List<UpNextItem>>()
+
+            val arrivals =
+                arrivals(
+                    published = published,
+                    localCards = listOf(local),
+                    previousTrackerCards = emptyList()
+                )
+
+            assertEquals(
+                "nothing was carried into the advance slot either",
+                0,
+                arrivals.localAdvanceSeededCount
+            )
+
+            arrivals.publishLocal()
+
+            assertEquals(
+                "the local cards stand alone",
+                listOf("Paused Show"),
+                titles(published.single())
+            )
+
+            // Another local slice lands while no tracker has answered.
+            arrivals.publishLocalCards(listOf(local))
+
+            assertEquals(
+                "and no outgoing profile's card can surface from a feed that never answered",
+                listOf("Paused Show"),
+                titles(published.last())
+            )
+        }
+
     // ── helpers ────────────────────────────────────────────────────────────
 
     private fun arrivals(

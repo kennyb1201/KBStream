@@ -61,7 +61,7 @@ class UpcomingDiagSummaryStoreContractTest {
             UpcomingDiagTrace.lines()
         )
         assertEquals(
-            "and all eight are kept, because nothing evicts the store",
+            "and all nine are kept, because nothing evicts the store",
             SUMMARIES,
             UpcomingDiagTrace.summaries()
         )
@@ -127,8 +127,8 @@ class UpcomingDiagSummaryStoreContractTest {
         assertEquals(
             "bounded by construction: the key set is the prefix list, so the " +
                 "store cannot grow with the session - a paste taken hours in is " +
-                "the same eight lines it was after the first refresh",
-            8,
+                "the same nine lines it was after the first refresh",
+            9,
             UpcomingDiagTrace.summaries().size
         )
         assertTrue(
@@ -147,8 +147,8 @@ class UpcomingDiagSummaryStoreContractTest {
 
         assertEquals(
             "blob, Simkl candidates, enriched, Simkl cards, local candidates, " +
-                "local cards, kept-off, failed - a fixed order, so two pastes of " +
-                "the same state can be compared line by line",
+                "local cards, kept-off, failed, build timing - a fixed order, so " +
+                "two pastes of the same state can be compared line by line",
             SUMMARIES,
             UpcomingDiagTrace.summaries()
         )
@@ -167,7 +167,9 @@ class UpcomingDiagSummaryStoreContractTest {
                 "caught-up candidates (local" to "caught-up candidates (local+mdb+trakt+bingecat)=",
                 "caught-up cards (local" to "caught-up cards (local+mdb)=",
                 "kept off Upcoming (not caught up): " to "kept off Upcoming (not caught up): ",
-                "upcoming schedule build failed" to "upcoming schedule build failed"
+                "upcoming schedule build failed" to "upcoming schedule build failed",
+                // The build's timing line (spec 2026-11-29, F0).
+                "upcoming build " to "upcoming build total=\${totalMs}ms "
             )
 
         emitters.forEach { (prefix, emitted) ->
@@ -183,13 +185,16 @@ class UpcomingDiagSummaryStoreContractTest {
             )
         }
         assertEquals(
-            "eight prefixes, four per source: the six leg summaries, the kept-off " +
-                "line and the build-failure line",
-            8,
+            "nine prefixes: the six leg summaries, the kept-off line, the " +
+                "build-failure line and the build's timing line",
+            9,
             trace.split("\n").count { line -> line.trimStart().startsWith("\"caught-up") } +
                 trace.split("\n").count { line -> line.trim().startsWith("\"kept off") } +
                 trace.split("\n").count { line ->
                     line.trim().removeSuffix(",") == "\"upcoming schedule build failed\""
+                } +
+                trace.split("\n").count { line ->
+                    line.trim().removeSuffix(",") == "\"upcoming build \""
                 }
         )
     }
@@ -197,7 +202,7 @@ class UpcomingDiagSummaryStoreContractTest {
     @Test
     fun `a line that only looks like a summary stays in the ring`() {
         // The leg (c) failure line shares the Simkl leg's words but not its
-        // shape: it is not one of the eight summaries, so it keeps travelling
+        // shape: it is not one of the nine summaries, so it keeps travelling
         // in the ring exactly as it did before this spec.
         UpcomingDiagTrace.note("caught-up candidates failed: timeout")
         UpcomingDiagTrace.note("cw skip title='The Bear' watched=12 aired=13 reason=caught-up")
@@ -226,9 +231,10 @@ class UpcomingDiagSummaryStoreContractTest {
             !trace.contains("import android.util.Log")
         )
         assertEquals(
-            "and the emitter sites are unchanged in number: ten UPCOMING_DIAG " +
-                "sites in Home, one in the Simkl repository",
-            10,
+            "and the emitter sites are unchanged in number: eleven UPCOMING_DIAG " +
+                "sites in Home (the build's timing line is the newest), one in " +
+                "the Simkl repository",
+            11,
             home.count("UPCOMING_DIAG\"")
         )
     }
@@ -311,7 +317,7 @@ class UpcomingDiagSummaryStoreContractTest {
         const val HOME_VIEW_MODEL = "com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"
         const val SIMKL_READS = "com/kennyb1201/kbstream/data/simkl/SimklReads.kt"
 
-        /** The eight summaries, exactly as a real refresh emits them. */
+        /** The nine summaries, exactly as a real refresh emits them. */
         val SUMMARIES: List<String> =
             listOf(
                 "caught-up blob source=simkl ageMs=4200 lastWriteAgeMs=90000 refreshed=true " +
@@ -322,7 +328,10 @@ class UpcomingDiagSummaryStoreContractTest {
                 "caught-up candidates (local+mdb+trakt+bingecat)=5 'trakt:11280740'@trakt",
                 "caught-up cards (local+mdb)=4 'Severance'",
                 "kept off Upcoming (not caught up): 'The Bear'",
-                "upcoming schedule build failed"
+                "upcoming schedule build failed",
+                "upcoming build total=812ms repair=640ms(n=4 fast=3 derived=1 " +
+                    "seasonFetches=2 maxShow=410ms 'The Bear') simkl=40ms local=90ms " +
+                    "build=42ms(sourceDates=30ms titles=12ms) cards=4"
             )
     }
 }

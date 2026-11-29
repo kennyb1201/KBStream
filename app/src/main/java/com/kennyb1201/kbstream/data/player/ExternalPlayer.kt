@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Parcelable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.net.URLEncoder
 
@@ -501,13 +502,26 @@ object ExternalPlayer {
      *  - `headers` — the request headers the addon asked for, as "Key: Value"
      *    lines. Not universally understood; players that ignore it simply make
      *    their own request.
+     *  - `subtitles_location` / `subs` / `subs.name` / `subs.filename` /
+     *    `subs.enable` — a fetched subtitle, when one resolved (spec
+     *    2026-11-29). VLC reads one string, MX Player reads parallel arrays of
+     *    a URI, its display name and its file name, and `subs.enable` is what
+     *    makes MX show it rather than merely list it. Both sets are always
+     *    written: a player ignores the extras it does not read, which is the
+     *    same best-effort trade as `headers`. [subtitleUri] must already be a
+     *    `content://` URI a FileProvider can serve - a `file://` one is
+     *    unreadable by the recipient and throws `FileUriExposedException` on
+     *    API 24+.
      */
     fun launchIntent(
         url: String,
         title: String?,
         positionMs: Long,
         target: Installed?,
-        headers: Map<String, String> = emptyMap()
+        headers: Map<String, String> = emptyMap(),
+        subtitleUri: Uri? = null,
+        subtitleLabel: String? = null,
+        subtitleFileName: String? = null
     ): Intent {
         if (target?.scheme == VIDHUB_SCHEME) {
             return schemeLaunchIntent(url, title, positionMs, target)
@@ -525,6 +539,25 @@ object ExternalPlayer {
                     "headers",
                     headers.entries.map { "${it.key}: ${it.value}" }.toTypedArray()
                 )
+            }
+            subtitleUri?.let { uri ->
+                // VLC reads one string; MX reads parallel arrays. Both are set,
+                // and `subs.enable` lists the track as initially VISIBLE -
+                // without it MX files it under its subtitle menu and the viewer
+                // still watches without subtitles.
+                putExtra("subtitles_location", uri.toString())
+                // Explicitly Parcelable arrays: MX reads them as `Uri[]`, and
+                // the type keeps the overload from being read as Serializable.
+                putExtra("subs", arrayOf<Parcelable>(uri))
+                subtitleLabel?.let { putExtra("subs.name", arrayOf(it)) }
+                subtitleFileName?.let { putExtra("subs.filename", arrayOf(it)) }
+                putExtra("subs.enable", arrayOf<Parcelable>(uri))
+                // The read grant the file needs: the flag covers the intent's
+                // own data URI and its ClipData, which is how the chooser case
+                // reaches whichever app answers; a concrete target is also
+                // granted explicitly by the caller, because MX reads its URIs
+                // out of an extra the flag does not cover.
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
         target?.packageName?.takeIf { it.isNotBlank() }?.let { intent.setPackage(it) }

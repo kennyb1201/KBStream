@@ -217,7 +217,10 @@ class StoredEpisodeStreamIdRerootTest {
                 // Suspend since it calls the same history rules the instant
                 // read does, and both of its callers are already in a coroutine.
                 "private suspend fun seedUpNextFromHistory(",
-                "private fun previousSimklUpNextItems()"
+                // The seed's trace line follows it since the profile-switch
+                // seed spec (2026-11-29, F3); it is the anchor that ends the
+                // seed.
+                "private fun noteCwSeed("
             )
         assertTrue(
             "the seed hands its rows to the one card builder",

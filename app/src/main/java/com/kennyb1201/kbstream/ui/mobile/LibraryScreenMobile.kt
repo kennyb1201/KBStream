@@ -92,7 +92,10 @@ import com.kennyb1201.kbstream.ui.library.LibraryCalendarPane
 import com.kennyb1201.kbstream.ui.library.LibraryFilter
 import com.kennyb1201.kbstream.ui.library.LibrarySort
 import com.kennyb1201.kbstream.ui.library.LibraryViewModel
+import com.kennyb1201.kbstream.ui.library.libraryTypeEmptyText
+import com.kennyb1201.kbstream.ui.library.libraryTypeFilterLabel
 import com.kennyb1201.kbstream.ui.library.libraryWatchlistEmptyText
+import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -297,9 +300,21 @@ fun LibraryScreenMobile(
             onItemClick(item.mediaType, navigationId)
         }
 
+        // The type-empty sentence (spec 2026-11-29, F4): only when the type
+        // chips are what emptied the view - a view that HAS rows, all hidden -
+        // and never over a load still arriving or a read that failed.
+        val typeEmptyText =
+            if (state.filter in state.typeFilterEmptied) {
+                libraryTypeEmptyText(state.typeFilter)
+            } else {
+                null
+            }
+
         val emptyText = when (state.filter) {
             LibraryFilter.ALL -> if (state.loading) {
                 "Loading…"
+            } else if (typeEmptyText != null) {
+                typeEmptyText
             } else {
                 "Nothing here yet. Long-press any poster and choose " +
                     "\"Add to list…\" — My List, watchlists and personal lists " +
@@ -308,6 +323,8 @@ fun LibraryScreenMobile(
 
             LibraryFilter.MY_LIST -> if (state.loading) {
                 "Loading…"
+            } else if (typeEmptyText != null) {
+                typeEmptyText
             } else {
                 "Your list is empty. Long-press any poster on a detail page " +
                     "and choose \"Add to Library\"."
@@ -324,7 +341,8 @@ fun LibraryScreenMobile(
                 simklConnected = state.simklConnected,
                 mdbListConfigured = state.mdbListConfigured,
                 traktConnected = state.traktConnected,
-                failed = state.failedRemotes
+                failed = state.failedRemotes,
+                typeEmptyText = typeEmptyText
             )
 
             LibraryFilter.LISTS -> when {
@@ -343,6 +361,8 @@ fun LibraryScreenMobile(
                 state.listReadFailed -> "This list couldn't be loaded — it did " +
                     "not answer, or it is too large to read in one pass. " +
                     "Reopen it to try again."
+                // F4: the list has rows, the type chips hid them all.
+                typeEmptyText != null -> typeEmptyText
                 else -> "This list is empty. Long-press any poster app-wide " +
                     "and choose \"Add to list…\" to fill it."
             }
@@ -498,6 +518,23 @@ fun LibraryScreenMobile(
                                 selected = state.hideWatched,
                                 onClick = { viewModel.toggleHideWatched() }
                             )
+                        }
+                        // Type chips (spec 2026-11-29, F3): the TV strip's twin,
+                        // in the same place - after UNWATCHED. Hidden on
+                        // CALENDAR, which is a pane rather than a title grid; the
+                        // selection survives the detour. Same ViewModel filter,
+                        // so the two surfaces can never disagree about it.
+                        if (state.filter != LibraryFilter.CALENDAR) {
+                            items(
+                                TitleTypeFilter.entries,
+                                key = { "type_${it.name.lowercase()}" }
+                            ) { type ->
+                                TouchChoiceChip(
+                                    label = libraryTypeFilterLabel(type),
+                                    selected = state.typeFilter == type,
+                                    onClick = { viewModel.setTypeFilter(type) }
+                                )
+                            }
                         }
                     }
                 }

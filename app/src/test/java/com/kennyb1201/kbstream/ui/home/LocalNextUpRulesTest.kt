@@ -93,6 +93,41 @@ class LocalNextUpRulesTest {
     }
 
     @Test
+    fun `an unbounded max keeps every show, newest first`() {
+        // Spec 2026-11-29: the walk passes Int.MAX_VALUE, so the rail's local
+        // half is the whole history. The field case: Lethal Weapon S1E6 finished
+        // a couple of days ago, no resume row, and it aged out of the 25 newest
+        // completions - a show that did nothing wrong.
+        val rows =
+            (1..120).map { index ->
+                row("e$index", "tt$index", completedAt = index.toLong())
+            }
+        val result =
+            selectLocalNextUpCandidates(
+                completedRows = rows,
+                representedIdentifiers = emptySet(),
+                max = Int.MAX_VALUE
+            )
+
+        assertEquals(
+            "every show is a candidate, not the newest 25",
+            120,
+            result.size
+        )
+        assertEquals(
+            "and the order is unchanged: newest completion first, all the way " +
+                "down to the oldest",
+            "tt120",
+            result.first().first
+        )
+        assertEquals("tt1", result.last().first)
+        assertTrue(
+            "the show that commissioned it - finished days ago, still there",
+            result.map { it.first }.contains("tt117")
+        )
+    }
+
+    @Test
     fun `the cap keeps the newest shows`() {
         val result = selectLocalNextUpCandidates(
             completedRows = listOf(

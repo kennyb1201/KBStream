@@ -87,31 +87,67 @@ internal object AnimeTrackerRail {
     }
 
     /**
-     * The Upcoming candidates an anime leg's entries prove.
+     * The Upcoming candidates an anime leg's COMPLETED entries prove.
      *
      * A COMPLETED entry is a caught-up show: nothing left to resume, and its next
      * aired-or-upcoming episode is what the rail should advertise - the same rule
-     * the Simkl caught-up leg applies. An IN_PROGRESS entry is Continue
-     * Watching's, not Upcoming's, so it contributes nothing here.
+     * the Simkl caught-up leg applies.
+     *
+     * An IN_PROGRESS entry is NOT this list's: these candidates are let past the
+     * caught-up gate by virtue of the status they were filtered on, so an entry
+     * with a backlog would be advertised as caught up. Since spec 2026-11-29 it
+     * reaches Upcoming too, but through [inProgressCandidates], which carries the
+     * flag that gate reads.
+     *
+     * [max] bounds ADMITTED shows, not entries read (spec 2026-11-29). Taking the
+     * first `max` entries before resolving spent the cap - and a TMDB search each
+     * - on entries that then failed the title join or the season walk, so
+     * resolvable anime behind them never got a candidate. So the resolve runs
+     * first and the cap counts what came out of it. The per-service cap is
+     * unchanged; only the work that can consume it is.
+     *
+     * The scan is bounded because the cap is a work bound first: at most `2 * max`
+     * entries reach the join, so an all-unresolvable list of 300 costs 50 searches
+     * instead of walking it, and the common case (everything resolves) still costs
+     * exactly `max` - what it cost before.
+     *
+     * [known] is the set of identities earlier legs already admitted
+     * ([upNextIdentities]), and it grows with this call's own admissions so one
+     * show cannot be admitted twice. The skip necessarily comes AFTER the title
+     * join: an anime entry carries no TMDB id until then, so a known show still
+     * pays the (usually cached) search - what it does not pay is a slot or the
+     * [watchedPairs] detail walk.
      */
     suspend fun caughtUpCandidates(
         tmdb: TmdbRepository,
         entries: List<AnimeTrackerEntry>,
         source: String,
-        max: Int
+        max: Int,
+        known: Set<String> = emptySet()
     ): List<CaughtUpShowCandidate> {
-        val finished =
-            entries
-                .filter { entry ->
-                    entry.status == AnimeTrackerStatus.COMPLETED && entry.progress > 0
-                }
-                .take(max)
+        if (max <= 0) return emptyList()
 
-        val out = ArrayList<CaughtUpShowCandidate>(finished.size)
+        // The cheap gate, unchanged and still before any I/O: these entries
+        // cannot prove anything, so they cost no search and no slot.
+        val finished =
+            entries.filter { entry ->
+                entry.status == AnimeTrackerStatus.COMPLETED && entry.progress > 0
+            }
+
+        val out = ArrayList<CaughtUpShowCandidate>(max)
+        val admitted = HashSet<String>()
+        var attempts = 0
+        val attemptBudget = max * 2
 
         for (entry in finished) {
+            if (out.size >= max || attempts >= attemptBudget) break
+
+            attempts += 1
             val parentId =
                 parentIdFor(tmdb, entry.titles) ?: continue
+
+            val identity = upNextIdentifier(parentId) ?: parentId
+            if (identity in known || identity in admitted) continue
 
             val watched = watchedPairs(tmdb, parentId, entry.progress)
             if (watched.isEmpty()) {
@@ -122,6 +158,7 @@ internal object AnimeTrackerRail {
                 continue
             }
 
+            admitted += identity
             out +=
                 CaughtUpShowCandidate(
                     parentId = parentId,
@@ -129,6 +166,65 @@ internal object AnimeTrackerRail {
                     title = entry.titles.firstOrNull(),
                     source = source,
                     fromTracker = true
+                )
+        }
+
+        return out
+    }
+
+    /**
+     * The Upcoming candidates an anime leg's IN-PROGRESS entries prove (spec
+     * 2026-11-29, F1).
+     *
+     * A CURRENT AniList / Kitsu entry means "actively following a show that is
+     * still airing", and the 2026-11-13 spec promised such a show's next unaired
+     * episode to Upcoming and the calendar. The Continue Watching card keeps
+     * offering the next unwatched AIRED episode; this is the complementary
+     * unaired one - a different episode, not a duplicate card, and
+     * `selectUpcomingPerShow` collapses a show that arrives through both legs.
+     *
+     * Same shape and the same per-candidate cost as [caughtUpCandidates] - one
+     * cached title search via [parentIdFor], one cached detail via [watchedPairs]
+     * - and only the status filter differs. Every candidate carries
+     * `inProgress = true`, the one thing `buildCaughtUpUpcomingCard` reads to skip
+     * the caught-up gate: the viewer has a backlog here by definition.
+     */
+    suspend fun inProgressCandidates(
+        tmdb: TmdbRepository,
+        entries: List<AnimeTrackerEntry>,
+        source: String,
+        max: Int
+    ): List<CaughtUpShowCandidate> {
+        val watching =
+            entries
+                .filter { entry ->
+                    entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0
+                }
+                .take(max)
+
+        val out = ArrayList<CaughtUpShowCandidate>(watching.size)
+
+        for (entry in watching) {
+            val parentId =
+                parentIdFor(tmdb, entry.titles) ?: continue
+
+            val watched = watchedPairs(tmdb, parentId, entry.progress)
+            if (watched.isEmpty()) {
+                Log.d(
+                    "HOME_UPNEXT",
+                    "$source in-progress: no watched pair for '${entry.titles.firstOrNull()}'"
+                )
+                continue
+            }
+
+            out +=
+                CaughtUpShowCandidate(
+                    parentId = parentId,
+                    watchedEpisodes = watched,
+                    title = entry.titles.firstOrNull(),
+                    source = source,
+                    fromTracker = true,
+                    inProgress = true
                 )
         }
 

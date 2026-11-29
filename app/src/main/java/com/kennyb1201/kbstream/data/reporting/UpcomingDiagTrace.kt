@@ -17,9 +17,10 @@ package com.kennyb1201.kbstream.data.reporting
  *
  *  - the one-line LEG SUMMARIES (`caught-up blob …`, `caught-up candidates=`,
  *    `caught-up enriched=`, `caught-up cards=`, the two local-leg lines, the
- *    kept-off line and the build-failure line) say what each leg SAW - the
- *    candidate set, the buckets, the blob's ages. They are the diagnostic
- *    signal, there is exactly one of each per refresh, and they live in
+ *    kept-off line, the build-failure line and the build's timing line) say
+ *    what each leg SAW - the candidate set, the buckets, the blob's ages, and
+ *    how long each leg took. They are the diagnostic signal, there is exactly
+ *    one of each per refresh, and they live in
  *    [summaries]: one entry per kind, replaced when the same leg speaks again,
  *    never evicted, printed in a fixed order.
  *  - everything else (`cw skip …`, `cw kept …`, `dropped: …`, `fallback air
@@ -67,7 +68,8 @@ internal object UpcomingDiagTrace {
     /**
      * The one-line leg summary prefixes, exactly as the emitters start them,
      * in the order [summaries] prints them: blob, Simkl candidates, enriched,
-     * Simkl cards, local candidates, local cards, kept-off, failed.
+     * Simkl cards, local candidates, local cards, kept-off, failed, build
+     * timing.
      *
      * A line matching one of these is a summary and goes to [summaries] only;
      * every other line is per-show detail and goes to the ring. Matching is by
@@ -77,6 +79,11 @@ internal object UpcomingDiagTrace {
      * The two `caught-up candidates` / `caught-up cards` pairs differ by leg:
      * the Simkl leg's end in `=`, the local leg's in ` (local…`, so neither
      * prefix can swallow the other.
+     *
+     * The build's timing line is a summary for the same reason the leg lines
+     * are (spec 2026-11-29, F0): two builds a refresh, each emitting a line that
+     * must be comparable with the last, and the ring would evict it behind the
+     * next build's per-show detail.
      */
     private val SUMMARY_PREFIXES = listOf(
         "caught-up blob ",
@@ -86,7 +93,8 @@ internal object UpcomingDiagTrace {
         "caught-up candidates (local",
         "caught-up cards (local",
         "kept off Upcoming (not caught up): ",
-        "upcoming schedule build failed"
+        "upcoming schedule build failed",
+        "upcoming build "
     )
 
     private val lock = Any()
@@ -97,7 +105,7 @@ internal object UpcomingDiagTrace {
     /**
      * One summary line per kind, keyed by its prefix from [SUMMARY_PREFIXES].
      * Bounded by construction: the key set is the prefix list, so this can
-     * never hold more than eight lines however long the app runs, and a second
+     * never hold more than nine lines however long the app runs, and a second
      * note of the same kind REPLACES the first rather than stacking.
      */
     @Volatile

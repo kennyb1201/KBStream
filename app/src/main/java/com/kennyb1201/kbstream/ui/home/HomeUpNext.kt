@@ -51,21 +51,20 @@ internal const val CAUGHT_UP_UPCOMING_TTL_MS =
 internal const val DISMISSALS_SYNCED_AT = "dismissals_synced_at"
 
 /**
- * Ceiling on how many locally-watched shows one Continue Watching refresh
- * resolves into "next up" cards. Each candidate is one cached TMDB detail +
- * season walk (see HomeViewModel's local next-up builder); the list is ordered
- * newest completion first, so the cap only trims the tail of a long history.
+ * How many candidates one Continue Watching walk may re-ask TMDB about before
+ * believing a "finished" verdict (spec 2026-11-29, F3).
+ *
+ * The cached series detail can be up to thirty days old, so a show that was
+ * caught up when it was fetched reads as finished for that whole month. The
+ * returning pass used to carry this re-ask for the shows its own 10-cap
+ * selected; with the local cap gone (F2/F3) every candidate can be affected, so
+ * the build asks - and this is the same ten attempts per walk, kept as a
+ * literal bound rather than derived from a selection that no longer exists.
+ *
+ * It bounds NETWORK work, not cards: a walk over ~100 shows still asks about at
+ * most ten of them, and only the ones whose cached verdict says finished.
  */
-internal const val MAX_LOCAL_NEXT_UP_ITEMS = 25
-
-/**
- * Ceiling on the RETURNING-show pass that runs after the 25-cap above: shows
- * whose whole watched run is old enough to have been trimmed off the tail, but
- * which TMDB says now have aired episodes beyond what was watched (a new season
- * dropped). Kept small and separate so the [MAX_LOCAL_NEXT_UP_ITEMS] ordering
- * for active shows is never disturbed - these cards are appended after those.
- */
-internal const val MAX_RETURNING_SHOW_ITEMS =
+internal const val RETURNING_FRESH_REFETCH_ATTEMPTS =
     10
 
 /** Parallel TMDB resolutions while building the local next-up cards. */

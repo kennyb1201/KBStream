@@ -234,12 +234,14 @@ class AnimeHubContractTest {
         )
         assertTrue(
             "and the calendar carries the same shows",
-            source(LIBRARY + "LibraryCalendarViewModel.kt").contains("animeCaughtUpCandidates() +")
+            source(LIBRARY + "LibraryCalendarViewModel.kt").contains("animeCaughtUp +")
         )
         assertTrue(
-            "a finished anime is the caught-up rule; an in-progress one is Continue Watching's",
+            "a finished anime is the caught-up rule; a current one is Continue Watching's " +
+                "AND, since spec 2026-11-29, Upcoming's for its next unaired episode",
             rail.contains("entry.status == AnimeTrackerStatus.COMPLETED && entry.progress > 0") &&
-                home.contains("entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0")
+                home.contains("entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0") &&
+                rail.contains("entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0")
         )
     }
 
@@ -347,6 +349,232 @@ class AnimeHubContractTest {
         assertTrue(
             "and the settings row promises nothing is written",
             source(SETTINGS + "AnimeUsernameDialog.kt").contains("nothing is written to")
+        )
+    }
+
+    // ── A current anime reaches Upcoming and the calendar (2026-11-29) ───
+
+    /**
+     * The 2026-11-13 spec's S2/S3 promised a CURRENT anime's next unaired episode
+     * in Upcoming and the calendar, and it never arrived: the rail's only
+     * candidate function filtered COMPLETED, the card builder re-checked
+     * caught-up-ness (an in-progress show fails that by definition), and the
+     * calendar's priority set carried COMPLETED anime only.
+     *
+     * This pins the exception end to end: a second candidate function that flags
+     * its entries, the ONE gate that reads the flag, the dual-list read from one
+     * HTTP answer, and the calendar's priority membership. Every other source,
+     * and COMPLETED anime, keeps the caught-up rule.
+     */
+    @Test
+    fun `an in-progress anime reaches Upcoming and the calendar`() {
+        val home = source(HOME + "HomeViewModel.kt")
+        val calendar = source(LIBRARY + "LibraryCalendarViewModel.kt")
+        val caughtUpRules = source(HOME + "UpcomingCaughtUp.kt")
+
+        assertTrue(
+            "the rail has an in-progress candidate function, filtered exactly as the CW leg is",
+            rail.contains("suspend fun inProgressCandidates(") &&
+                rail.contains(
+                    "entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0"
+                )
+        )
+
+        val caughtUpBody =
+            rail.substring(
+                rail.indexOf("suspend fun caughtUpCandidates("),
+                // The next function's doc, so the slice is this function's own text.
+                rail.indexOf("The Upcoming candidates an anime leg's IN-PROGRESS entries prove")
+            )
+        assertFalse(
+            "and the caught-up list never flags a candidate - it skips the gate by status alone",
+            caughtUpBody
+                .substring(caughtUpBody.lastIndexOf("CaughtUpShowCandidate("))
+                .contains("inProgress")
+        )
+
+        assertTrue(
+            "the candidate carries the flag, defaulted so every other source is unchanged",
+            caughtUpRules.contains("val inProgress: Boolean = false") &&
+                caughtUpRules.indexOf("val fromTracker: Boolean = false") <
+                caughtUpRules.indexOf("val inProgress: Boolean = false")
+        )
+        assertTrue(
+            "with its own cap, so a long completed list cannot starve the in-progress one",
+            caughtUpRules.contains("internal const val MAX_ANIME_IN_PROGRESS_CANDIDATES =")
+        )
+
+        val legStart = home.indexOf("private suspend fun loadAnimeCaughtUpCandidates(")
+        assertTrue("Home's anime leg is missing", legStart >= 0)
+        val leg =
+            home.substring(
+                legStart,
+                home.indexOf("\n    private suspend fun loadBingeCatUpNextItems(", legStart)
+            )
+        val guardAt = leg.indexOf("if (source != \"mal\") {")
+        val inProgressAt = leg.indexOf("AnimeTrackerRail.inProgressCandidates(")
+        assertTrue(
+            "Home derives both lists from one read, not a second HTTP call per service",
+            inProgressAt > guardAt && guardAt >= 0
+        )
+        assertFalse(
+            "and MAL stays COMPLETED-only: its watching entries read as IN_PROGRESS",
+            leg
+                .substring(leg.indexOf("\"mal\" to suspend {"), guardAt)
+                .contains("inProgressCandidates")
+        )
+
+        val cardStart = home.indexOf("private suspend fun buildCaughtUpUpcomingCard(")
+        assertTrue("the card builder is missing", cardStart >= 0)
+        val card = home.substring(cardStart, home.indexOf("val title =", cardStart))
+        assertTrue(
+            "the builder lets a flagged candidate past the caught-up gate, and only it",
+            card.contains("candidate.inProgress ||")
+        )
+        assertTrue(
+            "every other candidate still goes through the gate",
+            card.contains("LocalSeriesProgress.isCaughtUpOnLastAired(")
+        )
+        assertTrue(
+            "and the air check still refuses an episode that aired or was already watched",
+            card.contains("nextAirStillUpcoming(")
+        )
+
+        assertTrue(
+            "the calendar has its own in-progress read",
+            calendar.contains("private suspend fun animeInProgressCandidates()")
+        )
+        val calendarReadStart = calendar.indexOf("private suspend fun animeInProgressCandidates()")
+        val calendarReadEnd =
+            calendar.indexOf("private val _uiState =", calendarReadStart)
+        val calendarRead = calendar.substring(calendarReadStart, calendarReadEnd)
+        assertTrue(
+            "reading the two read-only legs",
+            calendarRead.contains("\"anilist\" to suspend {") &&
+                calendarRead.contains("\"kitsu\" to suspend {")
+        )
+        assertFalse(
+            "and never MAL, which is out of this spec's scope",
+            calendarRead.contains("\"mal\" to suspend {")
+        )
+
+        val priorityStart = calendar.indexOf("val caughtUp = caughtUpPriorityShows(")
+        val priority =
+            calendar.substring(priorityStart, calendar.indexOf("val simklPriority =", priorityStart))
+        assertTrue(
+            "the priority set carries in-progress anime beside the caught-up half",
+            priority.contains("animeInProgressCandidates() +") &&
+                priority.contains("animeCaughtUp +")
+        )
+    }
+
+    // ── F3/F4: the legs dedupe before their caps (spec 2026-11-29) ────────
+
+    @Test
+    fun `the anime leg caps admitted shows, after the resolve`() {
+        val leg = rail
+            .substringAfter("suspend fun caughtUpCandidates(")
+            .substringBefore("suspend fun inProgressCandidates(")
+
+        assertFalse(
+            "the cap must not be spent on entries BEFORE the TMDB join: an " +
+                "unresolvable anime in the first 25 no longer blocks the rest",
+            leg.contains(".take(max)")
+        )
+        assertTrue(
+            "the resolve runs first, and the admission count is what the cap bounds",
+            leg.contains("if (out.size >= max || attempts >= attemptBudget) break") &&
+                leg.contains("val attemptBudget = max * 2")
+        )
+        assertTrue(
+            "the scan is bounded at twice the cap, so a long unresolvable list is " +
+                "not walked",
+            leg.contains("var attempts = 0") && leg.contains("attempts += 1")
+        )
+        assertTrue(
+            "a known show is skipped after the title join but before the detail walk",
+            leg.indexOf("parentIdFor(tmdb, entry.titles)") in 0 until
+                leg.indexOf("identity in known") &&
+                leg.indexOf("identity in known") in 0 until
+                leg.indexOf("watchedPairs(tmdb, parentId, entry.progress)")
+        )
+        assertTrue(
+            "and this call's own admissions join the set, so one show is admitted once",
+            leg.contains("admitted += identity") &&
+                leg.contains("identity in known || identity in admitted")
+        )
+        assertTrue(
+            "a zero cap does no work at all",
+            leg.contains("if (max <= 0) return emptyList()")
+        )
+    }
+
+    @Test
+    fun `every leg skips what the legs before it already admitted`() {
+        val home = source(HOME + "HomeViewModel.kt")
+        val legs = home
+            .substringAfter("private suspend fun loadLocalCaughtUpCandidates()")
+            .substringBefore("return mergeCaughtUpCandidates(")
+
+        assertTrue(
+            "Trakt skips local + MDBList",
+            legs.contains("known = upNextIdentities(local + mdbList)")
+        )
+        assertTrue(
+            "BingeCat skips local + MDBList + Trakt",
+            legs.contains("known = upNextIdentities(local + mdbList + trakt)")
+        )
+        assertTrue(
+            "and the anime legs skip all four",
+            legs.contains("known = upNextIdentities(local + mdbList + trakt + bingecat)")
+        )
+        assertTrue(
+            "the leg order is unchanged: local, MDBList, Trakt, BingeCat, anime",
+            legs.indexOf("mdbListCaughtUpCandidates(") in 0 until
+                legs.indexOf("traktCaughtUpCandidates(") &&
+                legs.indexOf("traktCaughtUpCandidates(") in 0 until
+                legs.indexOf("bingeCatCaughtUpCandidates(") &&
+                legs.indexOf("bingeCatCaughtUpCandidates(") in 0 until
+                legs.indexOf("loadAnimeCaughtUpCandidates(")
+        )
+        assertTrue(
+            "the three anime reads accumulate into each other, AniList to Kitsu to MAL",
+            home.contains("val admitted = known.toMutableSet()") &&
+                home.contains("known = admitted") &&
+                home.contains("admitted += upNextIdentities(caughtUp)")
+        )
+
+        val calendar = source(LIBRARY + "LibraryCalendarViewModel.kt")
+        // Whitespace-flattened: the calendar wraps its arguments.
+        val flatCalendar = calendar.replace(Regex("\\s+"), " ")
+        assertTrue(
+            "the calendar's Trakt leg skips local + MDBList",
+            flatCalendar.contains("known = upNextIdentities(localCaughtUp + mdbListCaughtUp) )")
+        )
+        assertTrue(
+            "its BingeCat leg skips those and Trakt",
+            flatCalendar.contains(
+                "known = upNextIdentities( localCaughtUp + mdbListCaughtUp + traktCaughtUp )"
+            )
+        )
+        assertTrue(
+            "and its anime legs skip all four, in the same order",
+            flatCalendar.contains(
+                "localCaughtUp + mdbListCaughtUp + traktCaughtUp + bingeCatCaughtUp"
+            )
+        )
+        val calendarPriority = calendar
+            .substringAfter("val caughtUp = caughtUpPriorityShows(")
+            .substringBefore("val simklPriority =")
+        assertTrue(
+            "the anime leg is computed after every tracker leg, so it can see them all",
+            calendar.indexOf("val animeCaughtUp = animeCaughtUpCandidates(") in 0 until
+                calendar.indexOf("val caughtUp = caughtUpPriorityShows(")
+        )
+        assertTrue(
+            "and still placed first, so priority order does not move",
+            calendarPriority.indexOf("animeInProgressCandidates() +") in 0 until
+                calendarPriority.indexOf("localCaughtUp +")
         )
     }
 

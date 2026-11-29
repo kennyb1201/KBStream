@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +54,15 @@ class CwLoadBoundsContractTest {
     private val viewModel = source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
     private val home = source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt")
     private val upNext = source("com/kennyb1201/kbstream/ui/home/HomeUpNext.kt")
+    private val upcomingCaughtUp =
+        source("com/kennyb1201/kbstream/ui/home/UpcomingCaughtUp.kt")
+    private val ranking = source("com/kennyb1201/kbstream/ui/home/UpNextRanking.kt")
+    private val watchHistoryDao =
+        source("com/kennyb1201/kbstream/data/history/WatchHistoryDao.kt")
+
+    /** One leg's body, from its declaration to the next documented member. */
+    private fun loader(head: String): String =
+        squash(viewModel.substringAfter(head).substringBefore("\n    /**"))
     private val diagnostics = source("com/kennyb1201/kbstream/data/reporting/Diagnostics.kt")
     private val trace = source("com/kennyb1201/kbstream/data/reporting/CwLoadTrace.kt")
 
@@ -240,7 +250,7 @@ class CwLoadBoundsContractTest {
         )
         assertTrue(
             "and the walk's width comes from the walk, not from the rows it was given",
-            squash(viewModel).contains("onCandidates(allCandidates.size)") &&
+            squash(viewModel).contains("onCandidates(candidates.size)") &&
                 squash(viewModel).contains("onCandidates: (Int) -> Unit = {}")
         )
 
@@ -283,7 +293,7 @@ class CwLoadBoundsContractTest {
 
         assertTrue(
             "S2: the flavor loop is bracketed, and its width is measured too - " +
-                "the loop runs over the whole completed history, not the 25-cap",
+                "the loop runs over the whole completed history, not a capped selection",
             body.contains(
                 "val flavorStartedMs = clockMs() flavorIds.forEach { rawId -> " +
                     "flavorDetails[rawId] = seriesDetailFor(rawId) }"
@@ -297,44 +307,96 @@ class CwLoadBoundsContractTest {
                 0 until body.indexOf("selectLocalNextUpCandidates(")
         )
         assertTrue(
-            "S4 is taken OUT of S3, so the two spans cannot swallow each other",
-            body.contains(
-                "val selectMs = (clockMs() - selectStartedMs - freshRefetchMs)" +
-                    ".coerceAtLeast(0)"
-            )
+            "S3 is pure: selection makes no network call, so there is no S4 to " +
+                "take out of it any more (spec 2026-11-29 moved the re-asks " +
+                "into the build)",
+            body.contains("val selectMs = clockMs() - selectStartedMs")
         )
 
         assertTrue(
             "S5: the build phase is bracketed around the whole await",
-            body.contains("val buildStartedMs = clockMs() val built = coroutineScope {") &&
+            body.contains("val buildStartedMs = clockMs()") &&
+                body.contains("val built = coroutineScope {") &&
+                body.indexOf("val buildStartedMs = clockMs()") <
+                body.indexOf("val built = coroutineScope {") &&
                 body.contains("buildMs = clockMs() - buildStartedMs")
         )
     }
 
     @Test
-    fun `the returning gate's fresh re-asks are counted and timed`() {
+    fun `the stale-verdict re-asks are counted, timed and bounded`() {
         val body = squash(walk)
         assertTrue(
-            "the gate is handed a clock and reports each re-ask as it completes",
+            "the walk opens ONE budget for the whole pass, at the old returning bound",
             body.contains(
-                "max = MAX_RETURNING_SHOW_ITEMS, clockMs = clockMs, " +
-                    "onFreshRefetch = { ms -> freshRefetchCount += 1 " +
-                    "freshRefetchMs += ms }"
-            )
-        )
-        val gate = squash(
-            viewModel.substring(
-                viewModel.indexOf("private suspend fun selectReturningShowCandidates("),
-                viewModel.indexOf("private suspend fun recordLocallyFinishedShow(")
+                "val freshRefetches = FinishedVerdictRefetches(" +
+                    "RETURNING_FRESH_REFETCH_ATTEMPTS)"
             )
         )
         assertTrue(
-            "and brackets the one call that goes to the network",
-            gate.contains(
-                "val freshStartedMs = clockMs() val refreshed = " +
-                    "seriesDetailFor(group.parentId, forceRefresh = true) " +
-                    "onFreshRefetch(clockMs() - freshStartedMs)"
+            "hands it to every build, so the bound is per walk and not per candidate",
+            body.contains("freshRefetches = freshRefetches")
+        )
+        assertTrue(
+            "and reports the attempts and what they cost on the breakdown",
+            body.contains("returningFreshCount = freshRefetches.attemptsMade") &&
+                body.contains("returningFreshMs = freshRefetches.totalMsSpent")
+        )
+
+        val budget = squash(
+            viewModel.substring(
+                viewModel.indexOf("private class FinishedVerdictRefetches("),
+                viewModel.indexOf("private class LocalNextUpBuildSpans {")
             )
+        )
+        assertTrue(
+            "an attempt is counted BEFORE the ask, so a dead network cannot spin the walk",
+            budget.contains("if (attempts >= limit) {") &&
+                budget.contains("attempts += 1") &&
+                budget.indexOf("attempts += 1") < budget.indexOf("true")
+        )
+        assertTrue(
+            "and the counter is shared safely across the concurrent builds",
+            budget.contains("synchronized(lock)")
+        )
+
+        val reask = squash(
+            viewModel.substring(
+                viewModel.indexOf("private suspend fun finishedVerdictIsStale("),
+                viewModel.indexOf("private suspend fun buildLocalNextUpItem(")
+            )
+        )
+        assertTrue(
+            "the one call that goes to the network is bracketed on the walk's clock",
+            reask.contains("val startedMs = clockMs()") &&
+                reask.contains("freshRefetches.record(clockMs() - startedMs)") &&
+                reask.indexOf("val startedMs = clockMs()") <
+                reask.indexOf("freshRefetches.record(clockMs() - startedMs)")
+        )
+        assertTrue(
+            "only a detail that HAD a verdict is re-asked: a miss is not a finished verdict",
+            reask.contains("val cachedLastAired = cachedDetail.lastEpisodeToAir ?: return false")
+        )
+        assertTrue(
+            "a failed re-fetch keeps the cached verdict",
+            reask.contains("val freshLastAired = fresh?.lastEpisodeToAir ?: return false")
+        )
+        assertTrue(
+            "and one attempt per candidate, never a loop",
+            reask.contains("if (reaskedAlready) return false")
+        )
+
+        val builder = squash(
+            viewModel.substring(
+                viewModel.indexOf("private suspend fun buildLocalNextUpItem("),
+                viewModel.indexOf("private suspend fun resolveEpisodeAfterCompletedRow(")
+            )
+        )
+        assertEquals(
+            "both finished verdicts ask - the resolver's null and the " +
+                "latest-aired-watched drop",
+            2,
+            builder.split("finishedVerdictIsStale(").size - 1
         )
     }
 
@@ -418,6 +480,140 @@ class CwLoadBoundsContractTest {
                 "\"\${build.parentId}:\${build.totalMs}ms(\" + " +
                     "\"\${build.lookupMs}/\${build.preloadMs}/\${build.resolveMs})\""
             )
+        )
+    }
+
+    // ── spec 2026-11-29: the Continue Watching caps are gone ──────────────
+    //
+    // Commissioned from the field: "there shouldn't be a cap i was wondering
+    // why some of my stuff was missing". Lethal Weapon S1E6 was finished a
+    // couple of days ago and had no resume row, so it was purely a next-up
+    // card - and it aged out of the 25 newest completions. Every cap on this
+    // surface is per leg and every one could drop a title, so each is pinned
+    // gone here.
+
+    @Test
+    fun `the local selection is unbounded`() {
+        assertTrue(
+            "the call site passes an unbounded max, so every show the history " +
+                "resolves to is a candidate",
+            squash(walk).contains("max = Int.MAX_VALUE")
+        )
+        assertFalse(
+            "and the 25 constant is gone from main source, not just unused",
+            viewModel.contains("MAX_LOCAL_NEXT_UP_ITEMS") ||
+                upNext.contains("MAX_LOCAL_NEXT_UP_ITEMS")
+        )
+        assertTrue(
+            "the cap parameter stays on the pure rule, whose trimming is still " +
+                "tested - it just never binds here",
+            squash(source("com/kennyb1201/kbstream/ui/home/LocalNextUpRules.kt"))
+                .contains("max: Int,")
+        )
+    }
+
+    @Test
+    fun `no tracker leg trims its feed with a count cap`() {
+        val legs =
+            listOf(
+                "MDBList's paused sessions" to
+                    "private suspend fun loadMdbListUpNextItems(",
+                "MDBList's next-episode leg" to
+                    "private suspend fun loadMdbListNextEpisodeUpNextItems(",
+                "Trakt's paused sessions" to
+                    "private suspend fun loadTraktUpNextItems(",
+                "Trakt's next-episode leg" to
+                    "private suspend fun loadTraktNextEpisodeUpNextItems(",
+                "BingeCat's leg" to
+                    "private suspend fun loadBingeCatUpNextItems("
+            )
+
+        legs.forEach { (name, head) ->
+            val body = loader(head)
+            assertFalse(
+                "$name must not take a cap: a show two legs both know spends no " +
+                    "slot and pushes nobody else past a cut",
+                body.contains(".take(")
+            )
+            assertTrue(
+                "$name still bounds PARALLELISM, which is not a count",
+                body.contains("Semaphore(")
+            )
+        }
+
+        assertFalse(
+            "and the anime leg has no cap either",
+            viewModel.contains("MAX_ANIME_UP_NEXT_ITEMS") ||
+                upcomingCaughtUp.contains("MAX_ANIME_UP_NEXT_ITEMS")
+        )
+    }
+
+    @Test
+    fun `the dead Simkl cap is gone`() {
+        assertFalse(
+            "MAX_SIMKL_UP_NEXT_ITEMS described a cap loadSimklUpNextItems never " +
+                "applied - it has no definition and no reference now",
+            viewModel.contains("MAX_SIMKL_UP_NEXT_ITEMS")
+        )
+        assertTrue(
+            "and the Simkl leg still maps the whole feed through its bounds",
+            loader("private suspend fun loadSimklUpNextItems(").contains(".map {") ||
+                loader("private suspend fun loadSimklUpNextItems(").contains(".mapNotNull {")
+        )
+    }
+
+    @Test
+    fun `the returning pass is out of the walk`() {
+        assertFalse(
+            "nothing appends a separate returning set any more: with no cap, " +
+                "those shows are already in the main selection, in recency order",
+            squash(walk).contains("selectReturningShowCandidates(")
+        )
+        assertFalse(
+            "and its 10-constant is gone",
+            viewModel.contains("MAX_RETURNING_SHOW_ITEMS") ||
+                upNext.contains("MAX_RETURNING_SHOW_ITEMS")
+        )
+        assertTrue(
+            "the S4 re-ask it owned is NOT gone: it runs in the build, and its " +
+                "bound is the old returning bound as a literal",
+            viewModel.contains("finishedVerdictIsStale(") &&
+                upNext.contains("RETURNING_FRESH_REFETCH_ATTEMPTS") &&
+                upNext.contains("internal const val RETURNING_FRESH_REFETCH_ATTEMPTS =") &&
+                upNext.contains("10")
+        )
+    }
+
+    @Test
+    fun `no leg of the rail ends in a count`() {
+        assertFalse(
+            "the publish takes whatever the merge produced",
+            loader("private fun publishUpNext(").contains(".take(")
+        )
+        assertFalse(
+            "and the merge collapses duplicates without a count limit",
+            squash(ranking).contains(".take(")
+        )
+        assertFalse(
+            "the seed has no take either, so it paints every resume row",
+            loader("private suspend fun seedUpNextFromHistory(").contains(".take(")
+        )
+
+        val beforeSnapshot =
+            watchHistoryDao.substring(
+                0,
+                watchHistoryDao.indexOf("suspend fun getContinueWatchingParentsSnapshot()")
+            )
+        val snapshotQuery = beforeSnapshot.substring(beforeSnapshot.lastIndexOf("@Query"))
+        assertFalse(
+            "and the resume rows are still uncapped at the source: no LIMIT on " +
+                "the snapshot query",
+            snapshotQuery.contains("LIMIT")
+        )
+        assertTrue(
+            "one row per show, newest first - the shape the rail reads",
+            snapshotQuery.contains("GROUP BY parentId") &&
+                snapshotQuery.contains("ORDER BY updatedAt DESC")
         )
     }
 }

@@ -204,10 +204,20 @@ internal fun sleepFadeGain(remainingMs: Long, fadeMs: Long = SLEEP_FADE_MS): Flo
  * resurrected after a reboot days later would stop playback for no reason the
  * viewer can see.
  *
- * It is also enforced by whichever player is on screen, so the countdown keeps
- * running across an engine handoff (the MPV fallback, an installed external
- * player, a switch from the bar) without either engine having to carry it
- * across the handoff itself.
+ * The armed state is shared and survives an engine handoff (the MPV fallback, a
+ * switch from the bar) WITHOUT being carried across it - no intent extra, no
+ * second timer. Enforcement happens at each player's own decision points, which
+ * is all the two in-app engines need and the most the external one can do:
+ *
+ *  - the in-app engines enforce mid-playback from their once-a-second tick
+ *    (fade over [SLEEP_FADE_MS], then exit) and refuse an automatic handoff when
+ *    [sleepTimerBlocksAutoAdvance] says so;
+ *  - the external engine enforces only where KBStream owns a moment - the
+ *    return that concludes the session (`ExternalPlayerActivity
+ *    .concludeFromMeasurement`), the end panels it would raise, and its NextUp
+ *    countdown. It never pauses, fades or stops the external app: an
+ *    ACTION_VIEW hand-off is fire-and-forget and has no control API, so what the
+ *    timer stops is KBStream's own chaining.
  */
 internal object SleepTimer {
 

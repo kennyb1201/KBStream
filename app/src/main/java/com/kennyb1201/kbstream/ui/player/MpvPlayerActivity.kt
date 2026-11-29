@@ -2117,20 +2117,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         chapterRow = chapterStrip
         chapterNow = chapterStrip.findViewById(R.id.chapter_now)
         chapterStrip.findViewById<TextView>(R.id.chapter_prev)?.let { prev ->
-            prev.setOnClickListener {
-                surface?.addChapter(-1)
-                refreshChapterTitle(positionMs)
-            }
+            prev.setOnClickListener { stepToChapter(-1) }
             prev.setOnFocusChangeListener { view, focused ->
                 applyPillBackground(view as TextView, selected = false, focused = focused)
             }
             applyPillBackground(prev, selected = false, focused = false)
         }
         chapterStrip.findViewById<TextView>(R.id.chapter_next)?.let { next ->
-            next.setOnClickListener {
-                surface?.addChapter(1)
-                refreshChapterTitle(positionMs)
-            }
+            next.setOnClickListener { stepToChapter(1) }
             next.setOnFocusChangeListener { view, focused ->
                 applyPillBackground(view as TextView, selected = false, focused = focused)
             }
@@ -8637,6 +8631,43 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         chapterRow?.visibility = if (chapterMarks.isEmpty()) View.GONE else View.VISIBLE
         chrome?.setChapters(chapterMarks, durationMs)
         refreshChapterTitle(positionMs)
+    }
+
+    /**
+     * A press on the strip's PREV / NEXT.
+     *
+     * Both engines resolve the press through the same mark rule (spec
+     * 2026-11-29, F1): PREV is the last mark starting more than a second before
+     * the playhead (`prevChapterMark`), so a press well inside a chapter
+     * restarts that chapter and a press inside its first second goes to the
+     * chapter before it. libmpv's own `add chapter -1` had no restart at all -
+     * it jumped to the previous chapter's start however deep the playhead was -
+     * which is why the strip no longer steps the player's chapter and seeks to
+     * the mark instead. NEXT lands in the same place either way
+     * (`nextChapterMark` is the first mark ahead), but it takes the same path so
+     * both buttons share one rule and one label fix.
+     *
+     * With no mark in that direction the press does nothing - no wrap, no jump
+     * to the file's start or end - exactly as Exo's `?: return`.
+     */
+    private fun stepToChapter(direction: Int) {
+        if (chapterMarks.isEmpty()) return
+        // The view's own last observed time-pos, with the 1 Hz field as the
+        // fallback: this is the closest MPV equivalent of Exo's live
+        // player.currentPosition, and a read a second stale is what would put a
+        // PREV press on the wrong side of the grace.
+        val position = (surface?.positionMs() ?: positionMs).coerceAtLeast(0L)
+        val target = if (direction < 0) {
+            prevChapterMark(position, chapterMarks)
+        } else {
+            nextChapterMark(position, chapterMarks)
+        } ?: return
+        // The one seek entry point, so the step gets the same seek stamping as
+        // every other MPV seek (see rebufferFollowsSeek).
+        seekTo(target.timeMs)
+        // Paint the landing rather than where the press came from (F2): the
+        // label would otherwise name the chapter just left until the next tick.
+        refreshChapterTitle(target.timeMs)
     }
 
     /** Updates the strip's readout to the chapter the playhead is inside. */

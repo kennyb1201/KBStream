@@ -46,6 +46,8 @@ import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
+import com.kennyb1201.kbstream.ui.search.titleMatchesFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -202,6 +204,30 @@ data class LibraryUiState(
 
     // When true, rows whose watchedKey is in watchedKeys are hidden.
     val hideWatched: Boolean = false,
+
+    /**
+     * Which half of every grid is showing: films, series, or both (spec
+     * 2026-11-29).
+     *
+     * The SAME enum Search's Titles rail uses ([TitleTypeFilter]), not a second
+     * copy of it: one rule for "is this a movie" across the app. A VIEW of the
+     * rows already in memory - switching it re-runs [LibraryViewModel.pushDisplay]
+     * and never re-fetches. Screen state like [hideWatched] and [sort], not a
+     * pref: it survives filter switches, refreshes and re-entry within the
+     * session.
+     */
+    val typeFilter: TitleTypeFilter = TitleTypeFilter.ALL,
+
+    /**
+     * The views that HAVE rows but whose rows are all hidden by [typeFilter].
+     *
+     * One fact the filtered lists cannot carry: the empty sentence has to tell
+     * "this view has no movies" (type sentence) from "this view is empty" (the
+     * usual sentence), and the grids only ever see the FILTERED list. Keyed by
+     * [LibraryFilter] rather than a single boolean so a publish that rebuilds one
+     * section cannot answer for another; the open list is [LibraryFilter.LISTS].
+     */
+    val typeFilterEmptied: Set<LibraryFilter> = emptySet(),
 
     // WATCHLIST: Simkl plan-to-watch + MDBList watchlist merged.
     val watchlistItems: List<LibraryItem> = emptyList(),
@@ -362,7 +388,10 @@ class LibraryViewModel @Inject constructor(
     fun setFilter(filter: LibraryFilter) {
         val current = _uiState.value
         if (current.filter == filter) return
-        _uiState.value = current.copy(filter = filter)
+        // The type-empty answer is per VIEW, so it is dropped on a switch: the
+        // pushes below (or the refresh's own publish) answer it for the view
+        // that is now on screen.
+        _uiState.value = current.copy(filter = filter, typeFilterEmptied = emptySet())
         when (filter) {
             LibraryFilter.ALL -> {
                 // Rebuild from cached rows; remote refresh only if empty.
@@ -422,6 +451,21 @@ class LibraryViewModel @Inject constructor(
     fun toggleHideWatched() {
         val state = _uiState.value
         _uiState.value = state.copy(hideWatched = !state.hideWatched)
+        pushDisplay()
+    }
+
+    /**
+     * A type chip was tapped: films, series, or both (spec 2026-11-29).
+     *
+     * Search's shape, including the no-op on the value already selected
+     * (`SearchViewModel.setTitleTypeFilter`): a press there republishes nothing.
+     * Nothing else is touched - [sort], [sortAscending] and [hideWatched] are
+     * separate inputs to the same [pushDisplay], and the three filters compose.
+     */
+    fun setTypeFilter(filter: TitleTypeFilter) {
+        val state = _uiState.value
+        if (state.typeFilter == filter) return
+        _uiState.value = state.copy(typeFilter = filter)
         pushDisplay()
     }
 
@@ -2414,18 +2458,26 @@ class LibraryViewModel @Inject constructor(
         val taste = TasteSignals.snapshot(getApplication())
         // Years are applied BEFORE the sort: the DATE chip orders on the row's
         // own year, so a backfilled one has to be on the row the sort reads.
-        fun rebuild(rows: List<LibraryItem>): List<LibraryItem> = applyUnwatched(
-            applyPosters(
-                sortItems(applyYears(rows, years), sort, ratings, ascending, taste),
-                posters
+        // The TYPE filter is the last pass (spec 2026-11-29): it narrows, it
+        // never reorders, so it can sit outside the sort without changing the
+        // order the viewer chose. All the filters are conjunctive, so this
+        // position is free - and the library text search, when it lands, wraps
+        // this whole expression as the outermost pass.
+        fun rebuild(rows: List<LibraryItem>): List<LibraryItem> = applyTypeFilter(
+            applyUnwatched(
+                applyPosters(
+                    sortItems(applyYears(rows, years), sort, ratings, ascending, taste),
+                    posters
+                ),
+                watched,
+                hide
             ),
-            watched,
-            hide
+            state.typeFilter
         )
         // The untouched lists keep the value they already had, so they keep
         // their IDENTITY too - that is what lets the grid skip the rows whose
         // data did not move (F2, and the maps above are passed through as-is).
-        _uiState.value = state.copy(
+        val displayed = state.copy(
             allItems = if (DisplaySection.ALL in sections) rebuild(canonicalAll) else state.allItems,
             localItems =
                 if (DisplaySection.LOCAL in sections) rebuild(canonicalLocal) else state.localItems,
@@ -2442,6 +2494,34 @@ class LibraryViewModel @Inject constructor(
                     state.selectedListItems
                 }
         )
+        // ...and the one fact the filtered lists cannot carry (see
+        // [LibraryUiState.typeFilterEmptied]), answered against the canonical
+        // rows so a view that never had any keeps its usual empty sentence.
+        _uiState.value = displayed.copy(typeFilterEmptied = typeEmptiedViews(displayed))
+    }
+
+    /**
+     * The views that have rows but whose rows are all hidden by the type filter.
+     *
+     * Reads the CANONICAL rows beside the displayed ones, which is the whole
+     * point: the grid only ever sees the filtered list, so "No movies here" (a
+     * narrowed view) and "This list is empty" (an empty one) are the same list to
+     * it otherwise.
+     */
+    private fun typeEmptiedViews(state: LibraryUiState): Set<LibraryFilter> {
+        if (state.typeFilter == TitleTypeFilter.ALL) return emptySet()
+        return buildSet {
+            if (canonicalAll.isNotEmpty() && state.allItems.isEmpty()) add(LibraryFilter.ALL)
+            if (canonicalLocal.isNotEmpty() && state.localItems.isEmpty()) {
+                add(LibraryFilter.MY_LIST)
+            }
+            if (canonicalWatchlist.isNotEmpty() && state.watchlistItems.isEmpty()) {
+                add(LibraryFilter.WATCHLIST)
+            }
+            if (canonicalListItems.isNotEmpty() && state.selectedListItems.isEmpty()) {
+                add(LibraryFilter.LISTS)
+            }
+        }
     }
 
     /**
@@ -2735,6 +2815,56 @@ internal fun applyUnwatched(
 }
 
 /**
+ * Pure TYPE filter: [filter] is the Movies / Series chip (spec 2026-11-29).
+ *
+ * Search's rule ([titleMatchesFilter]), fed the row's NORMALIZED type rather
+ * than the raw string. The two disagree on one row: `normalizedType` files a
+ * blank or unknown `mediaType` as "movie" (a missing value parses as a film),
+ * while the raw predicate reads `""` as "not a movie" and would put such a row
+ * under SERIES. Normalizing first means the chip and the rest of the app's
+ * comparisons can never disagree about the same row.
+ *
+ * ALL returns [items] ITSELF, the same identity rule as [applyUnwatched] and
+ * `filterTitlesByType`: an unrebuilt section keeps its value and its identity,
+ * and switching back to ALL restores the full list without a copy.
+ */
+internal fun applyTypeFilter(
+    items: List<LibraryItem>,
+    filter: TitleTypeFilter
+): List<LibraryItem> {
+    if (filter == TitleTypeFilter.ALL) return items
+    return items.filter {
+        titleMatchesFilter(LocalLibraryStore.normalizedType(it.mediaType), filter)
+    }
+}
+
+/**
+ * A type chip's label, shared by the TV strip and the phone's filter row.
+ *
+ * `MOVIES` / `SERIES` are Search's words exactly. The reset chip is `ALL TYPES`,
+ * not `ALL`: the strip already carries a `LibraryFilter.ALL` chip, and a second
+ * bare `ALL` beside it would read as the same control.
+ */
+internal fun libraryTypeFilterLabel(filter: TitleTypeFilter): String = when (filter) {
+    TitleTypeFilter.ALL -> "ALL TYPES"
+    TitleTypeFilter.MOVIES -> "MOVIES"
+    TitleTypeFilter.SERIES -> "SERIES"
+}
+
+/**
+ * The empty sentence a type chip earns, or null when it cannot be the reason
+ * (the chips are all off).
+ *
+ * "Here", not Search's "match": nothing was searched - the viewer is looking at
+ * a narrowed view of a list they own.
+ */
+internal fun libraryTypeEmptyText(filter: TitleTypeFilter): String? = when (filter) {
+    TitleTypeFilter.ALL -> null
+    TitleTypeFilter.MOVIES -> "No movies here."
+    TitleTypeFilter.SERIES -> "No series here."
+}
+
+/**
  * The WATCHLIST view's empty line, for both screens.
  *
  * Three things used to be reported as one. A still-arriving remote fetch drew
@@ -2762,9 +2892,20 @@ internal fun libraryWatchlistEmptyText(
     simklConnected: Boolean,
     mdbListConfigured: Boolean,
     traktConnected: Boolean,
-    failed: Set<LibraryRemote>
+    failed: Set<LibraryRemote>,
+    /**
+     * The type-empty sentence (see [libraryTypeEmptyText]), or null when the type
+     * chips are not the reason the grid is empty. Used only for the finished,
+     * unfailed answer: a list still arriving and a read that failed both outrank
+     * it, and neither is what a narrowed view means.
+     */
+    typeEmptyText: String? = null
 ): String {
     if (loading || remoteLoading) return "Loading watchlists…"
+
+    // The viewer narrowed a watchlist that HAS rows, and every source answered:
+    // the type chip is the narrower reason, so it names it.
+    if (failed.isEmpty() && typeEmptyText != null) return typeEmptyText
 
     val reasons = buildList {
         // Unreachable first: it is the one reason the viewer can act on by

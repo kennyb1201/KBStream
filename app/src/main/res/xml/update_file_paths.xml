@@ -11,4 +11,11 @@
     <cache-path
         name="share"
         path="share/" />
+    <!-- The fetched-subtitle cache (spec 2026-11-29): one file, granted one URI
+         at a time to the external player a title was handed off to. Never the
+         whole cache directory's siblings - the updater and share entries are
+         untouched. -->
+    <cache-path
+        name="subs"
+        path="kbstream_subs/" />
 </paths>

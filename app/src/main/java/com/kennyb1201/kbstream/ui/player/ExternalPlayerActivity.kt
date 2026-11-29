@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.ClipData
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,10 +15,14 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import coil3.load
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.addon.AddonManager
+import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.addon.SubtitleEntry
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.ui.components.clipToPosterEdge
 import com.kennyb1201.kbstream.ui.home.looksLikeRawMediaId
@@ -29,8 +35,11 @@ import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
+import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
+import com.kennyb1201.kbstream.data.player.PlayerTitlePrefs
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -39,9 +48,11 @@ import com.kennyb1201.kbstream.data.tmdb.displayRuntimeMinutes
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -104,6 +115,12 @@ class ExternalPlayerActivity : ComponentActivity() {
     @Inject lateinit var traktRepository: TraktRepository
     @Inject lateinit var simklRepository: SimklRepository
     @Inject lateinit var bingecatRepository: BingeCatRepository
+
+    // The subtitle graph (spec 2026-11-29): the same singletons the in-app
+    // engines read addon offers from, so this engine resolves the track the
+    // viewer would have been watching in-app - not a second copy of the rules.
+    @Inject lateinit var addonManager: AddonManager
+    @Inject lateinit var addonRepository: AddonRepository
 
     // ── Session: the same fields every engine carries ────────────────────────
 
@@ -219,6 +236,15 @@ class ExternalPlayerActivity : ComponentActivity() {
     private var handoffAtMs = 0L
 
     /**
+     * The subtitle URI this hand-off granted another app, and to which package
+     * (spec 2026-11-29). Revoked when the viewer comes back, and on destroy as
+     * a backstop: a grant left behind is a standing read on the subtitle cache
+     * for an app the viewer may have opened once.
+     */
+    private var grantedSubtitleUri: Uri? = null
+    private var grantedSubtitlePackage: String? = null
+
+    /**
      * True once the external app has actually taken the foreground from us,
      * which is what tells a RETURN apart from the resume that happens a moment
      * after the launch - see [onResume].
@@ -295,6 +321,34 @@ class ExternalPlayerActivity : ComponentActivity() {
     private val nextUpCountdownHandler = Handler(Looper.getMainLooper())
     private val nextUpCountdownRunnable = object : Runnable {
         override fun run() {
+            // The sleep timer is honored HERE too (spec 2026-11-29, F1): this
+            // countdown is the external engine's one automatic handoff, so it is
+            // where an "end of episode" timer has to stop the chain. Re-read on
+            // every tick, so a timer armed after the card appeared is honored
+            // right up to the last second - the same block, in the same words,
+            // as the two in-app engines. Both returns come BEFORE the
+            // still-there count below: a held or fired countdown is not an
+            // unattended advance, and counting it as one would drift the binge
+            // watchdog up overnight.
+            if (sleepTimerBlocksAutoAdvance(SleepTimer.state.value)) {
+                nextUpCountdownHeld = false
+                nextUpCountdownRemaining = 0
+                nextUpCountdown?.text = "Stopping here - sleep timer"
+                return
+            }
+            // A MINUTES deadline (or an end-of-program one) deliberately does not
+            // block a handoff - it is enforced by its own wall clock instead, and
+            // this tick is the only place inside the five-second window that can
+            // see it fire.
+            val sleepState = SleepTimer.state.value
+            if (sleepState.isArmed && !sleepState.stopsAtEndOfItem) {
+                val remaining = (sleepState.deadlineMs ?: Long.MAX_VALUE) -
+                    System.currentTimeMillis()
+                if (remaining <= 0L) {
+                    exitForSleepTimer()
+                    return
+                }
+            }
             nextUpCountdownRemaining--
             if (nextUpCountdownRemaining <= 0) {
                 // Unattended advance: count it for the "Are you still there?"
@@ -522,6 +576,9 @@ class ExternalPlayerActivity : ComponentActivity() {
         // Released before the superclass tears the window down, while the
         // activity can still take the request.
         com.kennyb1201.kbstream.FormFactor.releasePlaybackOrientation(this)
+        // Backstop: a hand-off that never returned (the viewer went elsewhere
+        // from the external app) must not leave its read grant behind.
+        revokeSubtitleGrant()
         super.onDestroy()
         // A destroyed activity is a finished session, so the marker goes with it
         // (token-guarded: a successor that already armed is left alone).
@@ -697,13 +754,36 @@ class ExternalPlayerActivity : ComponentActivity() {
             }
             if (isFinishing || isDestroyed) return@launch
 
+            // The subtitle the in-app engine would have armed, resolved for the
+            // hand-off (spec 2026-11-29, F1/F2/F5). Concurrent with the segment
+            // lookup, so with auto-skip on it adds no serial latency; bounded, so
+            // a slow subtitle can never hold the hand-off - timeout, a failed
+            // discovery, a failed download and no match all hand over as they do
+            // today, without a subtitle.
+            val subtitle = async {
+                withTimeoutOrNull(SUBTITLE_RESOLVE_TIMEOUT_MS) {
+                    runCatchingCancellable { resolveHandoffSubtitle() }.getOrElse {
+                        HandoffSubtitle.None("error")
+                    }
+                } ?: HandoffSubtitle.None("timeout")
+            }
+
             // With both prefs off there is nothing a segment lookup could be used
             // for, so the stream is handed over at once and a box that never turned
-            // auto-skip on never waits for it.
+            // auto-skip on never waits for it. The subtitle resolve still gets to
+            // finish first - bounded by the same timeout - because the hand-off
+            // card is already up and the wait reads as part of opening.
             if (isLiveChannel || parentId.isBlank() ||
                 (!skipSettings.skipIntros && !skipSettings.skipCredits)
             ) {
-                handOff(prompt, target, playerName, startPositionMs, skipped = null)
+                handOff(
+                    prompt,
+                    target,
+                    playerName,
+                    startPositionMs,
+                    skipped = null,
+                    subtitle = subtitle.await()
+                )
                 return@launch
             }
 
@@ -748,7 +828,14 @@ class ExternalPlayerActivity : ComponentActivity() {
                 startPositionMs = seekTo
                 positionMs = seekTo
             }
-            handOff(prompt, target, playerName, startPositionMs, skipped?.type)
+            handOff(
+                prompt,
+                target,
+                playerName,
+                startPositionMs,
+                skipped?.type,
+                subtitle.await()
+            )
         }
     }
 
@@ -772,25 +859,60 @@ class ExternalPlayerActivity : ComponentActivity() {
         handoffCard?.visibility = View.VISIBLE
     }
 
-    /** Hands [seekMs] of the stream to [target] and starts the session. */
+    /**
+     * Hands [seekMs] of the stream to [target] and starts the session.
+     *
+     * [subtitle] is what [resolveHandoffSubtitle] decided for this title (spec
+     * 2026-11-29): the track the in-app engine would have armed, or the reason
+     * there is none. A resolved track crosses as a FileProvider `content://`
+     * URI with a read grant - never as the `file://` cache path, which the
+     * recipient cannot read and which throws on the sender from API 24.
+     */
     private fun handOff(
         prompt: Boolean,
         target: ExternalPlayer.Installed?,
         playerName: String,
         seekMs: Long,
-        skipped: IntroDbMarkerType?
+        skipped: IntroDbMarkerType?,
+        subtitle: HandoffSubtitle
     ) {
         showHandoffCard(prompt, playerName, skipped)
         // A fresh hand-off: nothing has left yet, and no card is up.
         leftForHandoff = false
         refused = false
 
+        // Revoke whatever the previous hand-off granted before granting again.
+        revokeSubtitleGrant()
+        // A scheme-only hand-off (VidHub) has no subtitle field, so nothing is
+        // shared and no read grant is handed out for a URI it will never get.
+        val forwardsSubtitle = target?.scheme == null
+        val forwarded =
+            if (forwardsSubtitle) {
+                (subtitle as? HandoffSubtitle.Resolved)?.let { resolved ->
+                    shareSubtitle(resolved, target)
+                }
+            } else {
+                null
+            }
+        val outcome =
+            when {
+                !forwardsSubtitle -> HandoffSubtitle.None("scheme-player")
+                // The file resolved but could not be published: report the honest
+                // reason rather than claiming a track the player never got.
+                subtitle is HandoffSubtitle.Resolved && forwarded == null ->
+                    HandoffSubtitle.None("download-failed")
+                else -> subtitle
+            }
+
         val launch = ExternalPlayer.launchIntent(
             url = currentUrl,
             title = itemTitle(),
             positionMs = seekMs,
             target = target,
-            headers = streamHeaders
+            headers = streamHeaders,
+            subtitleUri = forwarded?.uri,
+            subtitleLabel = forwarded?.label,
+            subtitleFileName = forwarded?.fileName
         ).apply {
             // CATEGORY_DEFAULT is what startActivity resolves an implicit intent
             // against, and the EXTERNAL engine writes it explicitly so a player
@@ -800,6 +922,12 @@ class ExternalPlayerActivity : ComponentActivity() {
             // category here could turn a resolvable request into an
             // ActivityNotFoundException.
             if (target?.scheme == null) addCategory(Intent.CATEGORY_DEFAULT)
+            // "Ask every time": there is no package to grant to yet, so the
+            // subtitle rides the intent's ClipData and the grant follows
+            // whichever app the system's chooser resolves to.
+            if (forwarded != null && target == null) {
+                clipData = ClipData.newRawUri("subtitle", forwarded.uri)
+            }
         }
 
         // The hand-off used to be silent, which left the refused-stream card as
@@ -809,13 +937,18 @@ class ExternalPlayerActivity : ComponentActivity() {
         // addon's tokens); the key names are, because "was a Referer attached"
         // is the fact that decides whether an external player could ever have
         // loaded this source.
+        // The subtitle outcome is on this line for one reason: a report of "no
+        // subtitles in VLC" cannot otherwise tell "nothing was resolved" from
+        // "resolved but the extras/grant did not take" (spec 2026-11-29, F6).
         Log.i(
             TAG,
             "handoff -> ${target?.label ?: "chooser"} " +
                 "pkg=${target?.packageName ?: "-"} scheme=${target?.scheme ?: "-"} " +
                 "mime=${launch.type ?: "-"} " +
-                "headers=[${streamHeaders.keys.joinToString(",")}] seek=${seekMs}ms"
+                "headers=[${streamHeaders.keys.joinToString(",")}] seek=${seekMs}ms " +
+                outcome.describe()
         )
+        PlaybackSessionTrace.note("handoff subs: ${outcome.describe()}")
 
         handoffAtMs = SystemClock.elapsedRealtime()
         var launched = ErrorLog.runCatching {
@@ -857,6 +990,260 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
     }
 
+    // ── The fetched subtitle (spec 2026-11-29) ──────────────────────────────
+
+    /**
+     * One subtitle resolve's answer for the hand-off.
+     *
+     * [Resolved.uri] is the FILE the engines' own downloaders wrote (a
+     * `file://` cache path); [handOff] turns it into the FileProvider URI it is
+     * actually shared as. [None.reason] is what the `handoff ->` line reports, so
+     * a field paste can tell "nothing was resolved" from "resolved but not
+     * visible".
+     */
+    private sealed interface HandoffSubtitle {
+        data class Resolved(
+            val uri: Uri,
+            val language: String,
+            val label: String?,
+            val fileName: String,
+            val leg: String
+        ) : HandoffSubtitle
+
+        data class None(val reason: String) : HandoffSubtitle
+    }
+
+    private fun HandoffSubtitle.describe(): String = when (this) {
+        is HandoffSubtitle.Resolved -> "subtitle=$language $fileName via $leg"
+        is HandoffSubtitle.None -> "subtitle=none: $reason"
+    }
+
+    /**
+     * The subtitle the in-app engine would have armed for this title, resolved
+     * for the hand-off.
+     *
+     * In-app, two rules decide what the viewer sees, and both are reused here
+     * rather than restated: the preferred language arms one addon offer
+     * ([addonSubtitleMatchesLanguage], the same expression `attachTracks`
+     * uses), and OpenSubtitles is only a fallback for a title with no usable
+     * track ([AutoSubtitleRules.pick] under the same gates as
+     * `maybeAutoFetchSubtitle`). Which language is "preferred" is the in-app
+     * bridge's own read: the title's remembered choice, else the global setting.
+     *
+     * Deliberately gated OFF for Forced mode: an addon offer is a full
+     * translation, not a forced track, and forwarding one would draw full
+     * subtitles over a viewer who asked for forced-only. Off asked for nothing,
+     * and a blank preference auto-arms nothing in-app either.
+     */
+    private suspend fun resolveHandoffSubtitle(): HandoffSubtitle {
+        if (isLiveChannel) return HandoffSubtitle.None("live")
+        if (parentId.isBlank()) return HandoffSubtitle.None("no-title")
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this)) !=
+            SubtitleModeRules.ON
+        ) {
+            return HandoffSubtitle.None("mode-off")
+        }
+        val preferred = preferredSubtitleLanguage()
+        if (preferred.isBlank()) return HandoffSubtitle.None("no-preference")
+
+        // F1: the addon offer the in-app controller pre-downloads and arms -
+        // the FIRST offer whose language matches, never the most-downloaded
+        // other language, because a stated preference is a requirement.
+        var reason = "no-offer"
+        val offers = addonHandoffOffers()
+        if (offers.isNotEmpty()) {
+            val offer = offers.firstOrNull { addonSubtitleMatchesLanguage(it.lang, preferred) }
+            if (offer == null) {
+                reason = "no-language-match"
+            } else {
+                val file = downloadAddonSubtitle(offer.url)
+                if (file != null) {
+                    return HandoffSubtitle.Resolved(
+                        uri = file,
+                        language = offer.lang?.trim()?.takeIf { it.isNotBlank() } ?: preferred,
+                        label = addonSubtitleRowLabel(offer),
+                        fileName = file.lastPathSegment ?: "subtitle",
+                        leg = "addon"
+                    )
+                }
+                reason = "download-failed"
+            }
+        }
+
+        // F2: OpenSubtitles only when the addon leg left no track, and only
+        // under the auto-fetch gates. Never in parallel with F1: a slow search
+        // must not beat a good offer.
+        return resolveOpenSubtitlesHandoffSubtitle(preferred, fallbackReason = reason)
+    }
+
+    /**
+     * The preferred subtitle language, read exactly as the in-app bridge reads
+     * it: this title's remembered choice canonicalized ("eng" -> "en"), else
+     * the global Language setting as stored.
+     */
+    private fun preferredSubtitleLanguage(): String =
+        LanguageMatch.canonical(
+            PlayerTitlePrefs.get(this, PlayerTitlePrefs.titleKeyFor(parentId, historyId))
+                ?.subtitleLang
+        ).orEmpty()
+            .ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
+
+    /** This session's addon subtitle offers, or none when nothing answers. */
+    private suspend fun addonHandoffOffers(): List<SubtitleEntry> {
+        if (parentType == "channel") return emptyList()
+        val contentType = if (parentType == "series") "series" else "movie"
+        val videoId =
+            addonSubtitleVideoId(
+                context = this,
+                parentId = parentId,
+                parentType = parentType,
+                sessionStreamId = episodeStreamId,
+                season = season,
+                episode = episode
+            ) ?: return emptyList()
+        return runCatchingCancellable {
+            withContext(Dispatchers.IO) {
+                AddonSubtitleSource.discover(
+                    videoId = videoId,
+                    contentType = contentType,
+                    addonManager = addonManager,
+                    repository = addonRepository
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    /**
+     * Downloads one offer into the shared subtitle cache, or null.
+     *
+     * Batch is null: a one-off, like a picker's tap. The download is
+     * cache-aware, so a title the in-app engine already fetched re-resolves with
+     * no network.
+     */
+    private suspend fun downloadAddonSubtitle(url: String): Uri? =
+        withContext(Dispatchers.IO) {
+            runCatchingCancellable {
+                AddonSubtitleSource.download(this@ExternalPlayerActivity, url)
+            }.getOrNull()
+        }
+
+    /**
+     * The OpenSubtitles fallback - the same sequence `maybeAutoFetchSubtitle`
+     * runs, under the same gates: mode ON (checked by the caller), auto-fetch
+     * on, a key, and a title to search. A prefetch the in-app engine already
+     * made answers first, so a next-episode binge costs no second search.
+     */
+    private suspend fun resolveOpenSubtitlesHandoffSubtitle(
+        preferred: String,
+        fallbackReason: String
+    ): HandoffSubtitle {
+        if (!AppPreferences.getAutoFetchSubtitles(this)) {
+            return HandoffSubtitle.None(fallbackReason)
+        }
+        if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
+            return HandoffSubtitle.None(fallbackReason)
+        }
+        val queryTitle = itemName
+        if (queryTitle.isBlank()) return HandoffSubtitle.None(fallbackReason)
+
+        SubtitlePrefetch.get(this, queryTitle, season, episode, preferred)?.let { hit ->
+            return HandoffSubtitle.Resolved(
+                uri = hit.uri,
+                language = preferred,
+                label = hit.fileName,
+                fileName = hit.fileName,
+                leg = "opensubtitles"
+            )
+        }
+
+        val results =
+            runCatchingCancellable {
+                SubtitleSearchHelper.search(
+                    this@ExternalPlayerActivity,
+                    title = queryTitle,
+                    season = season,
+                    episode = episode,
+                    languageHint = preferred
+                )
+            }.getOrElse { emptyList() }
+        val pick =
+            AutoSubtitleRules.pick(results, preferred)
+                ?: return HandoffSubtitle.None(
+                    if (results.isEmpty()) fallbackReason else "no-language-match"
+                )
+
+        val download = SubtitleSearchHelper.download(this, pick)
+        if (download !is SubtitleDownload.Ready) return HandoffSubtitle.None("download-failed")
+        // The same usability rule the in-app path applies before attaching: a
+        // 200 with an empty or unparsable body must not be handed over.
+        if (!SubtitleSearchHelper.isUsableSubtitleBody(
+                download.body,
+                AssSubtitleRenderer.available
+            )
+        ) {
+            return HandoffSubtitle.None("download-failed")
+        }
+        val uri =
+            runCatchingCancellable {
+                SubtitleSearchHelper.toCacheUri(this@ExternalPlayerActivity, pick, download.body)
+            }.getOrNull() ?: return HandoffSubtitle.None("download-failed")
+        return HandoffSubtitle.Resolved(
+            uri = uri,
+            language = preferred,
+            label = pick.fileName,
+            fileName = pick.fileName,
+            leg = "opensubtitles"
+        )
+    }
+
+    /**
+     * Publishes [resolved]'s cache file as the URI the hand-off passes on, and
+     * grants [target] read access to it.
+     *
+     * The file becomes a FileProvider `content://` URI here: a `file://` path
+     * into this app's cache is unreadable by the recipient, and handing one out
+     * throws `FileUriExposedException` from API 24. Null when the file cannot be
+     * published (the provider's paths do not cover it, or the file is gone).
+     */
+    private fun shareSubtitle(
+        resolved: HandoffSubtitle.Resolved,
+        target: ExternalPlayer.Installed?
+    ): HandoffSubtitle.Resolved? {
+        val file = resolved.uri.path?.let(::File) ?: return null
+        val shared =
+            runCatching {
+                FileProvider.getUriForFile(this, "$packageName.updateprovider", file)
+            }.getOrElse { error ->
+                Log.w(TAG, "Fetched subtitle could not be shared: ${error.message}")
+                return null
+            }
+
+        // The intent flag covers the intent's own data URI and its ClipData,
+        // not a URI sitting in an extra like MX's `subs` - so a concrete target
+        // is granted explicitly.
+        target?.packageName?.takeIf { it.isNotBlank() }?.let { pkg ->
+            runCatching {
+                grantUriPermission(pkg, shared, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.onSuccess {
+                grantedSubtitleUri = shared
+                grantedSubtitlePackage = pkg
+            }.onFailure { error ->
+                Log.w(TAG, "Subtitle read grant to $pkg failed: ${error.message}")
+            }
+        }
+
+        return resolved.copy(uri = shared)
+    }
+
+    /** Drops the read grant this hand-off handed out, if any. */
+    private fun revokeSubtitleGrant() {
+        val uri = grantedSubtitleUri ?: return
+        val pkg = grantedSubtitlePackage ?: return
+        grantedSubtitleUri = null
+        grantedSubtitlePackage = null
+        runCatching { revokeUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
     /** "the intro", "the credits" - the segment as the card names it. */
     private fun IntroDbMarkerType.skippedLabel(): String = when (this) {
         IntroDbMarkerType.Intro -> "the intro"
@@ -872,6 +1259,9 @@ class ExternalPlayerActivity : ComponentActivity() {
      */
     private fun onHandoffReturned(resultCode: Int, data: Intent?) {
         if (concluded) return
+        // The session is over as far as the subtitle is concerned: the grant was
+        // for the app that played this title, not a standing read on the cache.
+        revokeSubtitleGrant()
         val reportedPosition = ExternalPlayer.reportedPositionMs(data)
         val reportedDuration = ExternalPlayer.reportedDurationMs(data)
 
@@ -933,6 +1323,12 @@ class ExternalPlayerActivity : ComponentActivity() {
      * Turns the measured position into a result: completed sessions raise the
      * panels, anything else is saved and exits.
      *
+     * The sleep timer is answered here as well (spec 2026-11-29): a deadline that
+     * passed while the external app was in front, or an armed "stop when this
+     * episode ends", ends the session through [exitForSleepTimer] instead of
+     * raising the panels - and a fired deadline is cancelled on every branch, so
+     * it cannot fire again on the next session.
+     *
      * Suspends once, on [ensureDurationMs]: a session neither the launch extras
      * nor the external player gave a runtime still gets one from TMDB, because
      * "finished" - which decides the end panels AND the history row - is a
@@ -958,8 +1354,26 @@ class ExternalPlayerActivity : ComponentActivity() {
             else -> startPositionMs + measuredElapsedMs()
         }.coerceAtLeast(0L)
 
+        // A sleep timer that FIRED while the external app was in front (spec
+        // 2026-11-29, F2): no KBStream code runs against the deadline while
+        // another app owns the screen, so the return is the first moment this
+        // app can notice it. Read once here - the branches below all answer it -
+        // and a deadline mode only (END_OF_EPISODE is the blocks-auto-advance
+        // case, judged below and by showEndPanels). END_OF_PROGRAM needs no
+        // separate case: it is a deadline like MINUTES.
+        val sleepState = SleepTimer.state.value
+        val sleepDeadlineFired =
+            sleepState.isArmed &&
+                !sleepState.stopsAtEndOfItem &&
+                (sleepState.deadlineMs ?: Long.MAX_VALUE) <= System.currentTimeMillis()
+
         if (isLiveChannel) {
-            finish()
+            // A live return raises no panels, so there is nothing to gate - but a
+            // fired deadline must not survive it either: left in the singleton
+            // it would stop the next session the moment that one started
+            // (the same trap the mid-title branch below names). The exit saves
+            // nothing, so this is the plain return plus the toast.
+            if (sleepDeadlineFired) exitForSleepTimer() else finish()
             return
         }
 
@@ -990,14 +1404,27 @@ class ExternalPlayerActivity : ComponentActivity() {
             scrobbleKitsu()
             scrobbleAniList()
             scrobbleMal()
-            showEndPanels()
+            // The completion is filed FIRST, then the timer decides whether this
+            // session gets an end panel at all: no Up Next card, no
+            // recommendations row, no chain - see exitForSleepTimer.
+            if (
+                sleepDeadlineFired ||
+                sleepTimerBlocksAutoAdvance(SleepTimer.state.value)
+            ) {
+                exitForSleepTimer()
+            } else {
+                showEndPanels()
+            }
         } else {
             // A mid-title return: record the position and hand the viewer back
             // to wherever they came from. The resume point is what Continue
             // Watching and the Detail screen read next time.
             saveProgress(forceCompleted = false)
             scrobble("stop")
-            finish()
+            // A fired timer is CANCELLED even though this session was already
+            // ending: a dead deadline left in the singleton would fire the next
+            // in-app session's tick the moment it started.
+            if (sleepDeadlineFired) exitForSleepTimer() else finish()
         }
     }
 
@@ -1111,6 +1538,32 @@ class ExternalPlayerActivity : ComponentActivity() {
         finish()
     }
 
+    /**
+     * Leaves the session because the sleep timer said so (spec 2026-11-29).
+     *
+     * The in-app engines' exit minus every engine part: this activity has no
+     * player to pause, no surface to hold, no volume to fade and no media
+     * session - the external app owns its own playback, and an ACTION_VIEW
+     * hand-off has no control API, so the timer stops KBStream's chaining rather
+     * than VLC. What it does stop is everything this app would have done next:
+     * the NextUp countdown, the end panels and the next episode.
+     *
+     * Deliberately takes no save flag (Native's `savePartialProgress`): both call
+     * sites run after [concludeFromMeasurement] has already saved, so a save here
+     * could only overwrite a just-filed completion with a resume point.
+     */
+    private fun exitForSleepTimer() {
+        SleepTimer.cancel()
+        nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
+        // The same sentence the in-app engines show, and the only visible timer
+        // signal here: this activity builds no PlayerChrome, so there is no
+        // clock line for the countdown to ride on.
+        android.widget.Toast
+            .makeText(this, "Sleep timer - playback stopped", android.widget.Toast.LENGTH_SHORT)
+            .show()
+        finish()
+    }
+
     // ── End of episode ──────────────────────────────────────────────────────
 
     /**
@@ -1120,6 +1573,16 @@ class ExternalPlayerActivity : ComponentActivity() {
      */
     private fun showEndPanels() {
         if (endPanelsShown) return
+        // Re-read here rather than trusting the caller (spec 2026-11-29, F2):
+        // concludeFromMeasurement is the only caller today, and the duplicate is
+        // the point - the in-app engines gate at the trigger site, the route
+        // site and the tick for the same reason. This is also what suppresses
+        // the Because-You-Watched row: it has no auto-advance, but offering
+        // recommendations after the viewer said stop is the same broken promise.
+        if (sleepTimerBlocksAutoAdvance(SleepTimer.state.value)) {
+            exitForSleepTimer()
+            return
+        }
         endPanelsShown = true
         lifecycleScope.launch {
             loadBingeScheme()
@@ -2270,6 +2733,15 @@ class ExternalPlayerActivity : ComponentActivity() {
          * intro they have to sit through.
          */
         private const val SEGMENT_LOOKUP_TIMEOUT_MS = 1_500L
+
+        /**
+         * How long the hand-off waits for a subtitle before opening without one
+         * (spec 2026-11-29, F5). It runs concurrently with the segment lookup, so
+         * with auto-skip on this is not serial time; with auto-skip off it is the
+         * bound on the only wait before the other app opens. A missing subtitle
+         * is today's behavior - the title must always play.
+         */
+        private const val SUBTITLE_RESOLVE_TIMEOUT_MS = 3_000L
 
         /**
          * Next Up's unattended-advance countdown. It is the package-level

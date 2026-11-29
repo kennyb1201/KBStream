@@ -11277,8 +11277,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /**
      * PREV / NEXT on the strip: seek to the neighbouring mark.
      *
-     * MPV steps its own chapter (`addChapter(±1)`); Exo has no chapter to step,
-     * so the press becomes the seek the viewer asked for - and with no mark in
+     * Both engines resolve the press this way now (MPV moved onto the shared rule
+     * on 2026-11-29: `MpvPlayerActivity.stepToChapter`) - Exo has no chapter to
+     * step, so the press IS the seek the viewer asked for - and with no mark in
      * that direction the button does nothing at all (no wrap, no jump to the
      * start or the end).
      */

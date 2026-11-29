@@ -9,7 +9,11 @@ package com.kennyb1201.kbstream.data.anime
  * shapes into these.
  */
 internal enum class AnimeTrackerStatus {
-    /** Being watched now: a Continue Watching candidate. */
+    /**
+     * Being watched now: a Continue Watching candidate, and - since spec
+     * 2026-11-29 - an Upcoming candidate for its next UNAIRED episode (the CW
+     * card keeps offering the next unwatched aired one).
+     */
     IN_PROGRESS,
 
     /** All aired episodes watched: an Upcoming candidate, never a CW card. */

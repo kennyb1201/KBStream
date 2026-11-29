@@ -88,19 +88,22 @@ class MdbListNextUpLegContractTest {
     }
 
     @Test
-    fun `the leg enumerates series only, sorted, capped and bounded`() {
+    fun `the leg enumerates series only, sorted, uncapped and bounded`() {
         val leg = loader()
         assertFalse(
             "a film has no next episode; movies stay with the paused leg",
             leg.contains("movieKeys")
         )
         assertTrue("deterministic order", leg.contains(".sorted()"))
-        assertTrue(
-            "the paused leg's own cap, from the ViewModel's companion",
-            leg.contains(".take(MAX_MDBLIST_UP_NEXT_ITEMS)")
+        assertFalse(
+            "and NO count cap (spec 2026-11-29): every show with watched " +
+                "episodes is enumerated - a show the viewer finished months ago " +
+                "must not be trimmed off the rail by a slot",
+            leg.contains(".take(")
         )
         assertTrue(
-            "and the paused leg's concurrency bound",
+            "the paused leg's concurrency bound is still there: it bounds " +
+                "parallelism, not count",
             leg.contains("Semaphore(MDBLIST_UP_NEXT_CONCURRENCY)")
         )
     }

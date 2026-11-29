@@ -68,15 +68,81 @@ class ChapterSeekBarWiringContractTest {
     }
 
     @Test
-    fun `prev and next step mpv's own chapter`() {
+    fun `prev and next resolve through the shared mark rule, on both engines`() {
+        // spec 2026-11-29 (MPV PREV parity): `add chapter -1` jumps to the
+        // previous chapter's start however deep the playhead is, so a press 20
+        // minutes into a chapter skipped the rest of it. The strip now resolves
+        // the press through the same rule Exo uses instead of stepping mpv's
+        // chapter - the view's own chapter-step API is left in place, uncalled
+        // from here.
         val view = read(MPV_VIEW)
         assertTrue(
-            "the step must go through mpv's `add chapter` command",
+            "the view's chapter step is mpv's own `add chapter` command, and it stays",
             view.contains("MpvBackend.command(\"add\", \"chapter\", delta.toString())")
         )
         val activity = read(MPV_ACTIVITY)
-        assertTrue("PREV steps back one chapter", activity.contains("surface?.addChapter(-1)"))
-        assertTrue("NEXT steps forward one", activity.contains("surface?.addChapter(1)"))
+        assertTrue(
+            "PREV takes the shared path",
+            activity.contains("prev.setOnClickListener { stepToChapter(-1) }")
+        )
+        assertTrue(
+            "and so does NEXT",
+            activity.contains("next.setOnClickListener { stepToChapter(1) }")
+        )
+        assertFalse(
+            "the strip must not step mpv's chapter any more: that press could not restart one",
+            activity.contains("surface?.addChapter(")
+        )
+
+        val step = activity.substringAfter("private fun stepToChapter(direction: Int) {")
+            .substringBefore("\n    /** Updates the strip's readout")
+        assertTrue(
+            "the slice is the step alone, not the rest of the file",
+            step.length in 1 until 2_000
+        )
+        assertTrue(
+            "the step reads the live playhead, not the 1 Hz field, so the grace is judged on now",
+            step.contains("(surface?.positionMs() ?: positionMs).coerceAtLeast(0L)")
+        )
+        assertTrue(
+            "PREV is the shared rule: the last mark starting over a second before the playhead",
+            step.contains("prevChapterMark(position, chapterMarks)")
+        )
+        assertTrue(
+            "NEXT is the first mark still ahead",
+            step.contains("nextChapterMark(position, chapterMarks)")
+        )
+        assertTrue(
+            "and the step is the seek the viewer asked for, through the one seek entry point",
+            step.contains("seekTo(target.timeMs)")
+        )
+        assertTrue(
+            "with no mark in that direction the button does nothing (no wrap, no jump to an end)",
+            step.contains("} ?: return") &&
+                step.indexOf("} ?: return") < step.indexOf("seekTo(target.timeMs)")
+        )
+    }
+
+    @Test
+    fun `the strip paints the chapter the press lands in`() {
+        val activity = read(MPV_ACTIVITY)
+        val step = activity.substringAfter("private fun stepToChapter(direction: Int) {")
+            .substringBefore("\n    /** Updates the strip's readout")
+        assertTrue(
+            "the step paints the landing mark, as Exo does, not the pre-seek playhead",
+            step.contains("refreshChapterTitle(target.timeMs)")
+        )
+
+        // The two listeners are all the strip's press wiring: the pre-seek
+        // refresh that used to sit there named the chapter the viewer just left
+        // until the next 1 Hz tick corrected it.
+        val wiring = activity.substringAfter("val chapterStrip = layoutInflater.inflate(")
+            .substringBefore("// The one shared overlay")
+        assertTrue("the press wiring is there to check at all", wiring.contains("stepToChapter("))
+        assertFalse(
+            "no listener may repaint from the stale field straight after a chapter step",
+            wiring.contains("refreshChapterTitle(")
+        )
     }
 
     @Test

@@ -1,6 +1,10 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedShow
+import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
+import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -357,5 +361,194 @@ class UpcomingCaughtUpCandidatesTest {
         )
 
         assertEquals(2, candidates.size)
+    }
+
+    // ── Trakt: skip what earlier legs proved, BEFORE the cap ─────────────
+
+    private fun traktRow(vararg idKeys: String, episodes: Set<Pair<Int, Int>> = setOf(1 to 1)) =
+        TraktShowWatch(idKeys = idKeys.toSet(), episodes = episodes)
+
+    @Test
+    fun `a Trakt show local history already proved spends no slot`() {
+        // The snapshot is most-recently-watched-first, and "most recent" is
+        // also exactly the set local history most likely proves: without the
+        // skip, the first 25 rows - all covered - spend the whole cap and the
+        // Trakt-only shows at rows 26+ never become candidates.
+        val rows = (1..30).map { n -> traktRow("tt$n", episodes = setOf(1 to n)) }
+        val snapshot = TraktWatchedSnapshot(shows = rows)
+        val known = (1..25).mapTo(mutableSetOf()) { "tt$it" }
+
+        val withKnown = traktCaughtUpCandidates(snapshot, max = 25, known = known)
+        assertEquals("only the Trakt-only shows are admitted", 5, withKnown.size)
+        assertEquals(
+            "and they are the ones past the old cut",
+            (26..30).map { "tt$it" },
+            withKnown.map { it.parentId }
+        )
+
+        val withoutKnown = traktCaughtUpCandidates(snapshot, max = 25)
+        assertEquals("no skip: the cap fills with the 25 most recent", 25, withoutKnown.size)
+        assertEquals(
+            "which are exactly the covered ones",
+            (1..25).map { "tt$it" },
+            withoutKnown.map { it.parentId }
+        )
+    }
+
+    @Test
+    fun `a Trakt show is covered by any id form it carries, and by no unrelated one`() {
+        val row = traktRow("tt100", "tmdb:200", "trakt:300", episodes = setOf(2 to 3))
+        val snapshot = TraktWatchedSnapshot(shows = listOf(row))
+
+        listOf("tt100", "200", "300").forEach { knownId ->
+            assertTrue(
+                "a local '$knownId' is the same show as this row",
+                traktCaughtUpCandidates(snapshot, max = 25, known = setOf(knownId)).isEmpty()
+            )
+        }
+        assertTrue(
+            "and an unrelated local id covers nothing",
+            traktCaughtUpCandidates(snapshot, max = 25, known = setOf("tt999")).size == 1
+        )
+
+        // The stated residual, pinned so the gap stays visible: pairing these
+        // two needs a TMDB lookup, which is out of scope - the downstream
+        // collapse is the backstop, never a duplicate card.
+        val tmdbOnly = traktRow("tmdb:200", episodes = setOf(2 to 3))
+        assertEquals(
+            "an IMDb local id cannot meet a tmdb-only row without a lookup",
+            1,
+            traktCaughtUpCandidates(
+                TraktWatchedSnapshot(shows = listOf(tmdbOnly)),
+                max = 25,
+                known = setOf("tt200")
+            ).size
+        )
+    }
+
+    @Test
+    fun `two Trakt rows for one show spend one slot and union their episodes`() {
+        val snapshot = TraktWatchedSnapshot(
+            shows = listOf(
+                traktRow("tt1", "tmdb:10", episodes = setOf(1 to 1)),
+                traktRow("tt1", "tmdb:10", episodes = setOf(1 to 2)),
+                traktRow("tt2", episodes = setOf(1 to 1))
+            )
+        )
+
+        val out = traktCaughtUpCandidates(snapshot, max = 1)
+
+        assertEquals("one show per slot, so the cap admits tt1 alone", 1, out.size)
+        assertEquals("and it is the earliest in the snapshot's order", "tt1", out.single().parentId)
+        assertEquals("the twin rows' evidence is unioned", setOf(1 to 1, 1 to 2), out.single().watchedEpisodes)
+    }
+
+    @Test
+    fun `a Trakt row with no watched episode still costs no slot`() {
+        val snapshot = TraktWatchedSnapshot(
+            shows = listOf(
+                traktRow("tt1", episodes = emptySet()),
+                traktRow("tt2", episodes = setOf(1 to 1))
+            )
+        )
+
+        assertEquals(
+            "`started` is not `watched the aired run`",
+            listOf("tt2"),
+            traktCaughtUpCandidates(snapshot, max = 25).map { it.parentId }
+        )
+    }
+
+    // ── BingeCat: same skip, ahead of the newest-first take ──────────────
+
+    private fun bingeCatShow(parentId: String, episodes: Set<Pair<Int, Int>> = setOf(1 to 1)) =
+        BingeCatWatchedShow(parentId = parentId, episodes = episodes)
+
+    @Test
+    fun `a BingeCat show local history already proved spends no slot`() {
+        val snapshot = BingeCatWatchedSnapshot(
+            (1..30).map { n -> bingeCatShow("tt$n", episodes = setOf(1 to n)) }
+        )
+        val known = (1..25).mapTo(mutableSetOf()) { "tt$it" }
+
+        val out = bingeCatCaughtUpCandidates(snapshot, max = 25, known = known)
+
+        assertEquals("the BingeCat-only shows are admitted", 5, out.size)
+        assertEquals(
+            "in the feed's own newest-first order",
+            (26..30).map { "tt$it" },
+            out.map { it.parentId }
+        )
+    }
+
+    @Test
+    fun `the BingeCat leg keeps its own rules`() {
+        assertTrue(
+            "no snapshot is no candidates",
+            bingeCatCaughtUpCandidates(BingeCatWatchedSnapshot(emptyList()), max = 25).isEmpty()
+        )
+        assertEquals(
+            "a show with no episode keys is skipped, not guessed at",
+            listOf("tt2"),
+            bingeCatCaughtUpCandidates(
+                BingeCatWatchedSnapshot(
+                    listOf(bingeCatShow("tt1", episodes = emptySet()), bingeCatShow("tt2"))
+                ),
+                max = 25
+            ).map { it.parentId }
+        )
+        assertEquals(
+            "and the cap still bounds the work",
+            2,
+            bingeCatCaughtUpCandidates(
+                BingeCatWatchedSnapshot((1..10).map { n -> bingeCatShow("tt$n") }),
+                max = 2
+            ).size
+        )
+    }
+
+    // ── the rail still draws one card for a show two trackers admit ──────
+
+    @Test
+    fun `a show two trackers admit merges to one candidate, and a tracker-only show survives`() {
+        val local = localCaughtUpCandidates(
+            rows = listOf(row("e1", "tt1", 1, 1, completedAt = 100)),
+            max = 25
+        )
+        val trakt = traktCaughtUpCandidates(
+            TraktWatchedSnapshot(
+                shows = listOf(
+                    traktRow("tt1", episodes = setOf(1 to 1)),
+                    traktRow("tt9", episodes = setOf(1 to 1))
+                )
+            ),
+            max = 25,
+            known = upNextIdentities(local)
+        )
+        val bingecat = bingeCatCaughtUpCandidates(
+            BingeCatWatchedSnapshot(
+                listOf(bingeCatShow("tt1"), bingeCatShow("tt8"))
+            ),
+            max = 25,
+            known = upNextIdentities(local + trakt)
+        )
+
+        assertEquals(
+            "the covered show is skipped by both tracker legs",
+            listOf("tt9"),
+            trakt.map { it.parentId }
+        )
+        assertEquals(
+            "and BingeCat skips what Trakt admitted, keeping its own",
+            listOf("tt8"),
+            bingecat.map { it.parentId }
+        )
+
+        val merged = mergeCaughtUpCandidates(local = local, trackers = trakt + bingecat)
+        assertEquals(
+            "one candidate per show after the merge, local first",
+            listOf("tt1", "tt9", "tt8"),
+            merged.map { it.parentId }
+        )
     }
 }

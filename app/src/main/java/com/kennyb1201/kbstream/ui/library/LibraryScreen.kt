@@ -93,6 +93,7 @@ import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
 import com.kennyb1201.kbstream.ui.screensaver.screensaverTitleType
 import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
+import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.data.simkl.simklItemUrl
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
@@ -551,6 +552,28 @@ fun LibraryScreen(
                 )
             }
 
+            // Type chips (spec 2026-11-29): the Movies / Series half of the
+            // view, after the UNWATCHED toggle so the two NARROWING controls sit
+            // together, and before the sort rule so the sort group keeps the
+            // divider that marks it as a different kind of control. They live in
+            // the strip's own LazyRow, so no chip is ever clipped and no grid
+            // item is added - poster indices and the entry-focus rule are
+            // untouched. Hidden on CALENDAR: that is a pane with its own
+            // ViewModel, not a title grid, and it has nothing for these to
+            // narrow. The selection itself survives - it is ViewModel state -
+            // so switching back to a grid brings the chips back as they were.
+            if (state.filter != LibraryFilter.CALENDAR) {
+                item(key = "type_rule") { ChipDivider() }
+
+                items(TitleTypeFilter.entries, key = { "type_${it.name.lowercase()}" }) { type ->
+                    LibraryFilterChip(
+                        label = libraryTypeFilterLabel(type),
+                        selected = state.typeFilter == type,
+                        onClick = { viewModel.setTypeFilter(type) }
+                    )
+                }
+            }
+
             item(key = "sort_rule") { ChipDivider() }
 
             // Sort chips: Added / Title / Date / Rating. Each is a TWO-state
@@ -574,12 +597,25 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // The type-empty sentence (spec 2026-11-29, F4): only when the type
+        // chips are what emptied the view - a view that HAS rows, all hidden.
+        // An empty view keeps its usual sentence, and loading / a failed list
+        // read outrank both below.
+        val typeEmptyText =
+            if (state.filter in state.typeFilterEmptied) {
+                libraryTypeEmptyText(state.typeFilter)
+            } else {
+                null
+            }
+
         when (state.filter) {
             LibraryFilter.ALL -> {
                 ItemGrid(
                     items = state.allItems,
                     emptyText = if (state.loading) {
                         "Loading…"
+                    } else if (typeEmptyText != null) {
+                        typeEmptyText
                     } else {
                         "Nothing here yet. Long-press any poster and choose " +
                             "\"Add to list…\" — My List, watchlists and personal " +
@@ -610,6 +646,8 @@ fun LibraryScreen(
                     items = state.localItems,
                     emptyText = if (state.loading) {
                         "Loading…"
+                    } else if (typeEmptyText != null) {
+                        typeEmptyText
                     } else {
                         "Your list is empty. Long-press any poster on a " +
                             "detail page and choose \"Add to Library\"."
@@ -649,7 +687,11 @@ fun LibraryScreen(
                         simklConnected = state.simklConnected,
                         mdbListConfigured = state.mdbListConfigured,
                         traktConnected = state.traktConnected,
-                        failed = state.failedRemotes
+                        failed = state.failedRemotes,
+                        // Replaces only the finished, unfailed "empty" answer:
+                        // a list still arriving and a read that failed both
+                        // outrank it (spec 2026-11-29, F4).
+                        typeEmptyText = typeEmptyText
                     ),
                     // The card draws its spinner while either half is still
                     // coming in: the local phase clears `loading` first, and
@@ -691,6 +733,7 @@ fun LibraryScreen(
                     loading = state.loading,
                     listLoading = state.listLoading,
                     listReadFailed = state.listReadFailed,
+                    typeEmptyText = typeEmptyText,
                     onListSelect = { viewModel.selectList(it) },
                     onListLongPress = { list ->
                         // EVERY list row gets the menu now, not only the ones
@@ -1731,6 +1774,13 @@ private fun ListsPane(
      * failure lives on the ViewModel's state, which this pane does not hold.
      */
     listReadFailed: Boolean,
+    /**
+     * The type-empty sentence when the type chips emptied the OPEN list (spec
+     * 2026-11-29, F4), else null. Ranks BELOW the loading and failed-read
+     * sentences above: a load still arriving, or a read that never answered, is
+     * not "no movies here".
+     */
+    typeEmptyText: String?,
     onListSelect: (LibraryList) -> Unit,
     onListLongPress: (LibraryList) -> Unit,
     /**
@@ -2020,6 +2070,10 @@ private fun ListsPane(
                 listReadFailed -> "This list couldn't be loaded — it did " +
                     "not answer, or it is too large to read in one pass. " +
                     "Reopen it to try again."
+                // F4: the list HAS rows, the type chips hid them all - the
+                // narrower reason, so it names it rather than claiming an
+                // empty list.
+                typeEmptyText != null -> typeEmptyText
                 else -> "This list is empty. Long-press any poster app-wide " +
                     "and choose \"Add to list…\" to fill it."
             },

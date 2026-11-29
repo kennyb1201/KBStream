@@ -484,6 +484,21 @@ class HomeViewModel @Inject constructor(
     private var upNextRequestVersion = 0L
 
     /**
+     * Which profile built the tracker cards currently on the rail, or null when
+     * the rail holds none (spec 2026-11-29, F2).
+     *
+     * A card carries no profile of its own ([UpNextItem] has a `resumeSource` and
+     * a `historyRowId`, nothing that names a profile), so the rail's cards cannot
+     * say whose they are. This sidecar is the codebase's own answer to that
+     * question (see [caughtUpUpcomingProfileId]): stamped by [publishUpNext],
+     * reset by the profile-switch turn, and read by the CW seed so a pass only
+     * carries over the tracker cards of the profile it was resolved for. Only
+     * the tracker half needs it - the seed filters `historyRowId == null`, which
+     * is exactly the tracker cards.
+     */
+    private var upNextTrackerProfileId: String? = null
+
+    /**
      * The CW load's build id and clock, for [CwLoadTrace] (spec 2026-11-24, F1).
      *
      * The report's `homeload:` line is the latest value per label, so it cannot
@@ -930,6 +945,73 @@ class HomeViewModel @Inject constructor(
      */
     private var upcomingBuildEpoch = 0L
 
+    /**
+     * One Upcoming build's timings (spec 2026-11-29, F0).
+     *
+     * The line these feed is the only measurement this path has ever had: the
+     * rebuild is sequential and publishes once, and no field paste says whether
+     * that costs anything. F1's decision - parallelise or close as measured fast
+     * - is made from the numbers, not from the shape of the code.
+     *
+     * [UpcomingBuildStats.noteCard] and the fast/derived counters are written by
+     * the repair itself, so the counters can tell leg (a)'s work from the card
+     * builders' - [nextAirForResolvedTarget] and [deriveNextUpcomingAir] are
+     * reached from both, and only the repair's calls are leg (a)'s.
+     */
+    private class UpcomingBuildStats {
+        var repairMs = 0L
+        var repairCards = 0
+        var repairFast = 0
+        var repairDerived = 0
+        var seasonFetches = 0
+        var maxShowMs = 0L
+        var maxShowTitle: String? = null
+        var simklMs = 0L
+        var localMs = 0L
+        var buildMs = 0L
+        var sourceDatesMs = 0L
+
+        /** One repaired card: its wall time, and the slowest one keeps its name. */
+        fun noteCard(title: String?, elapsedMs: Long) {
+            repairCards += 1
+            if (elapsedMs > maxShowMs) {
+                maxShowMs = elapsedMs
+                maxShowTitle = title
+            }
+        }
+
+        /** The card took its captured date as-is: no season list read. */
+        fun noteFast() {
+            repairFast += 1
+        }
+
+        /** The card went to the season list, whether or not it found a date. */
+        fun noteDerived() {
+            repairDerived += 1
+        }
+
+        /** One `getSeasonEpisodes` call made by leg (a). */
+        fun noteSeasonFetch() {
+            seasonFetches += 1
+        }
+    }
+
+    /**
+     * The build in flight, read by [buildUpcomingSchedule] for its own split.
+     *
+     * Only one build runs at a time - `collectLatest` cancels the previous one
+     * before starting the next - and the collector clears it in a `finally`, so a
+     * cancelled build cannot leave half-filled numbers for its successor to
+     * report.
+     */
+    private var upcomingBuildStats: UpcomingBuildStats? = null
+
+    /**
+     * Set only while leg (a) runs: the repair's own counters read this, so the
+     * card builders' calls into the same helpers are never counted as its.
+     */
+    private var upcomingRepairStats: UpcomingBuildStats? = null
+
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun observeUpcomingSchedule() {
         viewModelScope.launch {
@@ -940,6 +1022,14 @@ class HomeViewModel @Inject constructor(
                 .debounce(UPCOMING_REBUILD_DEBOUNCE_MS)
                 .collectLatest { items ->
                     val epochAtStart = upcomingBuildEpoch
+                    // F0 (spec 2026-11-29): the build's own clock, and the
+                    // counters its legs fill. Measured unconditionally - the
+                    // clock reads are nanoseconds - and emitted only under
+                    // UPCOMING_DIAGNOSTICS, like the kept-off line.
+                    val buildStartedAtMs = SystemClock.elapsedRealtime()
+                    val stats = UpcomingBuildStats()
+                    upcomingBuildStats = stats
+                    var buildFailed = false
                     // Only a show the viewer is caught up on advertises its
                     // next unaired episode; a show with aired episodes still
                     // waiting is announcing something the viewer cannot use yet
@@ -967,8 +1057,9 @@ class HomeViewModel @Inject constructor(
                     // here instead of killing the publisher. Cancellation is
                     // rethrown, so a superseding emission still cancels this
                     // build as intended.
-                    val built = runCatchingCancellable {
-                        buildUpcomingSchedule(
+                    var built: List<UpcomingEpisode> = emptyList()
+                    try {
+                        built = runCatchingCancellable {
                             // Leg (a) is repaired HERE, at the one place the
                             // date is read, not at the card builders: the
                             // cards' field is a cached copy that can be a week
@@ -989,21 +1080,64 @@ class HomeViewModel @Inject constructor(
                             // The union IS the retry (F3d): a failed push to
                             // any one tracker leaves the finish visible through
                             // the others and through this device's own rows.
-                            repairCaughtUpAirDates(caughtUp) +
-                                loadCaughtUpUpcomingItems() +
-                                loadLocalCaughtUpUpcomingItems()
-                        )
-                    }.getOrElse { error ->
-                        val failedLine =
-                            "upcoming schedule build failed"
+                            // The three legs are timed separately (F0), so a
+                            // paste names the slow one instead of averaging
+                            // them into `total`. The calls' ORDER is unchanged:
+                            // repaired cards, then the Simkl leg, then the
+                            // local/tracker leg - and the same union into the
+                            // builder.
+                            val repairStartedAtMs = SystemClock.elapsedRealtime()
+                            upcomingRepairStats = stats
+                            val repaired =
+                                try {
+                                    repairCaughtUpAirDates(caughtUp)
+                                } finally {
+                                    // Leg (a)'s counters stop here: legs (b) and
+                                    // (c) reach the same helpers from their own
+                                    // card builders, and those fetches are not
+                                    // leg (a)'s.
+                                    upcomingRepairStats = null
+                                }
+                            stats.repairMs = SystemClock.elapsedRealtime() - repairStartedAtMs
 
-                        Log.e(
-                            "UPCOMING_DIAG",
-                            failedLine,
-                            error
-                        )
-                        UpcomingDiagTrace.note(failedLine)
-                        emptyList()
+                            val simklStartedAtMs = SystemClock.elapsedRealtime()
+                            val simkl = loadCaughtUpUpcomingItems()
+                            stats.simklMs = SystemClock.elapsedRealtime() - simklStartedAtMs
+
+                            val localStartedAtMs = SystemClock.elapsedRealtime()
+                            val local = loadLocalCaughtUpUpcomingItems()
+                            stats.localMs = SystemClock.elapsedRealtime() - localStartedAtMs
+
+                            // The builder is timed from outside so its own
+                            // final collapse is inside the measurement; it
+                            // reports the [loadSourceAirDates] phase itself.
+                            val buildStartedAt = SystemClock.elapsedRealtime()
+                            val schedule = buildUpcomingSchedule(repaired + simkl + local)
+                            stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt
+                            schedule
+                        }.getOrElse { error ->
+                            // Not a completed build: the failure has its own
+                            // summary line, and a timing line over a half-filled
+                            // build would only invite a wrong comparison.
+                            buildFailed = true
+                            val failedLine =
+                                "upcoming schedule build failed"
+
+                            Log.e(
+                                "UPCOMING_DIAG",
+                                failedLine,
+                                error
+                            )
+                            UpcomingDiagTrace.note(failedLine)
+                            emptyList()
+                        }
+                    } finally {
+                        // One build at a time (`collectLatest` cancels the
+                        // previous one before starting the next), and a cancelled
+                        // build never publishes - so its numbers are never read.
+                        // Cleared here so the next build cannot inherit them.
+                        upcomingBuildStats = null
+                        upcomingRepairStats = null
                     }
 
                     // A switch that landed while this build was running owns
@@ -1012,9 +1146,59 @@ class HomeViewModel @Inject constructor(
                     // for the incoming one.
                     if (epochAtStart == upcomingBuildEpoch) {
                         _upcomingSchedule.value = built
+                        // One summary line per COMPLETED build (F0), inside the
+                        // epoch guard because `total` runs to the publish. A
+                        // build the next emission cancelled publishes nothing and
+                        // says nothing here - and that absence, beside a present
+                        // cwPublish, is itself the signal that builds are being
+                        // superseded.
+                        if (UPCOMING_DIAGNOSTICS && !buildFailed) {
+                            val buildLine =
+                                upcomingBuildLine(
+                                    stats = stats,
+                                    totalMs = SystemClock.elapsedRealtime() - buildStartedAtMs,
+                                    cards = built.size
+                                )
+
+                            Log.d("UPCOMING_DIAG", buildLine)
+                            UpcomingDiagTrace.note(buildLine)
+                        }
                     }
                 }
         }
+    }
+
+    /**
+     * The F0 summary line for one completed Upcoming build (spec 2026-11-29).
+     *
+     * The field names are FIXED - a COPY DIAGNOSTICS paste is read by eye and
+     * compared across builds, so a renamed field breaks the comparison. Two
+     * splits matter: the repair's `fast`/`derived` (how many cards paid for a
+     * season fetch at all) and the builder's `sourceDates`/`titles` (which phase
+     * of the build the loop's time went to). `maxShow` names the slowest single
+     * card, because a slow per-card fetch and a slow leg want different fixes.
+     */
+    private fun upcomingBuildLine(
+        stats: UpcomingBuildStats,
+        totalMs: Long,
+        cards: Int
+    ): String {
+        val slowest =
+            stats.maxShowTitle
+                ?.takeIf { it.isNotBlank() }
+                ?.let { title -> " '$title'" }
+                .orEmpty()
+        return "upcoming build total=${totalMs}ms " +
+            "repair=${stats.repairMs}ms(" +
+            "n=${stats.repairCards} fast=${stats.repairFast} " +
+            "derived=${stats.repairDerived} " +
+            "seasonFetches=${stats.seasonFetches} " +
+            "maxShow=${stats.maxShowMs}ms$slowest) " +
+            "simkl=${stats.simklMs}ms local=${stats.localMs}ms " +
+            "build=${stats.buildMs}ms(" +
+            "sourceDates=${stats.sourceDatesMs}ms " +
+            "titles=${(stats.buildMs - stats.sourceDatesMs).coerceAtLeast(0L)}ms) " +
+            "cards=$cards"
     }
 
     /**
@@ -4119,6 +4303,15 @@ Log.d(
                     // was already running for the profile being left would
                     // otherwise land on top of the cleared state.
                     upcomingBuildEpoch += 1
+                    // And the CW pass's request version (spec 2026-11-29, F1):
+                    // emptying the rail below is not an invalidation on its
+                    // own. The outgoing pass is only cancelled once the new
+                    // profile's Room flow re-emits past the debounce, and until
+                    // then its seed and its tracker arrivals still pass
+                    // [isLatestUpNextRequest] and republish the cards of the
+                    // profile being left over the emptied rail. Bumping here
+                    // makes every gate reject it from the switch moment.
+                    invalidateUpNextRequests()
 
                     // Drop the RETURN state too: it belongs to the profile being
                     // left. Home is activity-scoped, so this ViewModel survives
@@ -4164,6 +4357,13 @@ Log.d(
                     // The incoming profile owns its own titles: the previous
                     // profile's ownership answers nothing about this one.
                     siblingOwnedMarkerIds = emptySet()
+
+                    // The tracker cards are about to be dropped, so the
+                    // profile they were built for is no longer the rail's:
+                    // null is the accurate value once the list is empty, and it
+                    // is what stops the incoming pass seeding from them (spec
+                    // 2026-11-29, F2).
+                    upNextTrackerProfileId = null
 
                     // Empty the rail UP FRONT: without this, the previous
                     // profile's cards stayed on screen until the new
@@ -5671,7 +5871,11 @@ Log.d(
                     ?.let { snapshot ->
                         traktCaughtUpCandidates(
                             snapshot = snapshot,
-                            max = MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS
+                            max = MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS,
+                            // Local + MDBList are computed above, so a show they
+                            // already proved costs this cap no slot - the slot
+                            // goes to a show only Trakt knows.
+                            known = upNextIdentities(local + mdbList)
                         )
                     }
                     .orEmpty()
@@ -5692,7 +5896,8 @@ Log.d(
                 ?.let { snapshot ->
                     bingeCatCaughtUpCandidates(
                         snapshot = snapshot,
-                        max = MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS
+                        max = MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS,
+                        known = upNextIdentities(local + mdbList + trakt)
                     )
                 }
                 .orEmpty()
@@ -5702,10 +5907,21 @@ Log.d(
         // Anime: the read-only AniList/Kitsu legs (spec 2026-11-13, F2). A
         // COMPLETED anime on either service is a caught-up show - there is
         // nothing left to resume and its next episode is what the viewer is
-        // waiting for - so it joins the same union. Dormant with no username,
+        // waiting for - so it joins the same union. Since spec 2026-11-29 it
+        // also brings each leg's IN-PROGRESS entries, flagged so the builder
+        // skips the caught-up gate: a current show's next UNAIRED episode is
+        // what Upcoming is for, even with a backlog. Dormant with no username,
         // and failing soft like every other half.
+        // Every earlier leg is computed by now, so their shows are skipped
+        // before an anime entry can spend a slot - and the three anime reads
+        // accumulate across themselves inside (see
+        // loadAnimeCaughtUpCandidates).
         val anime =
-            runCatchingCancellable { loadAnimeCaughtUpCandidates() }.getOrElse { error ->
+            runCatchingCancellable {
+                loadAnimeCaughtUpCandidates(
+                    known = upNextIdentities(local + mdbList + trakt + bingecat)
+                )
+            }.getOrElse { error ->
                 Log.w("HOME_UPNEXT", "anime caught-up candidates failed: ${error.message}", error)
                 emptyList()
             }
@@ -5800,17 +6016,26 @@ Log.d(
         // cached tally, not this device's write stamps - which is what makes the
         // rail the union of every source instead of the intersection of their
         // opinions.
+        // The anime in-progress exception (spec 2026-11-29, F2): a flagged
+        // candidate is CURRENT on AniList/Kitsu, so it has a backlog by
+        // definition and can never pass the caught-up rule - yet its next
+        // unaired episode is exactly what Upcoming is for. ONLY this gate is
+        // skipped: the air check above still refuses an aired or watched
+        // episode, a null air still builds the undated card, and the schedule
+        // builder's future-date gate still drops a finished show. Every other
+        // source, and COMPLETED anime, keeps the gate unchanged.
         val caughtUp =
-            LocalSeriesProgress.isCaughtUpOnLastAired(
-                completedEpisodes =
-                    candidate.watchedEpisodes,
+            candidate.inProgress ||
+                LocalSeriesProgress.isCaughtUpOnLastAired(
+                    completedEpisodes =
+                        candidate.watchedEpisodes,
 
-                lastAiredSeason =
-                    detail.lastEpisodeToAir?.seasonNumber,
+                    lastAiredSeason =
+                        detail.lastEpisodeToAir?.seasonNumber,
 
-                lastAiredEpisode =
-                    detail.lastEpisodeToAir?.episodeNumber
-            )
+                    lastAiredEpisode =
+                        detail.lastEpisodeToAir?.episodeNumber
+                )
 
         if (!caughtUp) return null
 
@@ -5973,7 +6198,21 @@ Log.d(
             // show's unreadable detail must not cost the others their entries.
             // [safeSuspend] rethrows cancellation, so a superseding emission
             // still cancels this build as intended.
-            safeSuspend { repairCaughtUpAirDate(item) } ?: item
+            val stats = upcomingRepairStats
+            val derivedBefore = stats?.repairDerived ?: 0
+            val cardStartedAtMs = SystemClock.elapsedRealtime()
+            val repaired = safeSuspend { repairCaughtUpAirDate(item) } ?: item
+            // F0: `fast` is every card that ended without going to a season
+            // list - taken as-is, unrepairable, or failed open - so `n` always
+            // splits into `fast` + `derived` and the paste's numbers add up.
+            if (stats != null && stats.repairDerived == derivedBefore) stats.noteFast()
+            // And the slowest card keeps its name: a `maxShow` that dominates
+            // is one show's fetch, not the shape.
+            stats?.noteCard(
+                item.title,
+                SystemClock.elapsedRealtime() - cardStartedAtMs
+            )
+            repaired
         }
 
     /** One card of [repairCaughtUpAirDates]; unchanged whenever it cannot help. */
@@ -6053,6 +6292,7 @@ Log.d(
                 watchedEpisodes = emptySet()
             )
         ) {
+            // The captured date was taken as-is: no fetch at all.
             return captured
         }
 
@@ -6062,6 +6302,9 @@ Log.d(
                 ?: tmdbRepository.resolveImdbId(detail.id, "series")
                 ?: return captured
 
+        // The card went to the season list, whether or not a date came back
+        // (F0): this is the branch that pays the fetches.
+        upcomingRepairStats?.noteDerived()
         return deriveNextUpcomingAir(
             detail = detail,
             startSeason = targetSeason,
@@ -6095,6 +6338,10 @@ Log.d(
 
         listOfNotNull(startSeason, nextSeason).forEach { season ->
 
+            // One `getSeasonEpisodes` call, counted for leg (a) only (F0): the
+            // same derivation is reached from the card builders, whose fetches
+            // are not the repair's.
+            upcomingRepairStats?.noteSeasonFetch()
             val episodes =
                 try {
                     tmdbLookupSemaphore.withPermit {
@@ -6359,55 +6606,39 @@ Log.d(
         flavorIds.forEach { rawId -> flavorDetails[rawId] = seriesDetailFor(rawId) }
         val flavorMs = clockMs() - flavorStartedMs
 
-        // S3 (spec 2026-11-28): the two selections. Pure, plus the returning
-        // gate's warm cached-detail pass; S4 (the gate's fresh re-asks) is
-        // measured inside the gate and subtracted so the two spans do not
-        // swallow each other.
-        var freshRefetchCount = 0
-        var freshRefetchMs = 0L
+        // S3 (spec 2026-11-28): the selection. Pure, and now with no network
+        // in it at all - S4's fresh re-asks moved into the build below (spec
+        // 2026-11-29, F3), so the two spans cannot swallow each other any more.
         val selectStartedMs = clockMs()
 
         // Candidate selection is pure and unit tested (see
         // selectLocalNextUpCandidates): one card per show, newest completion
-        // first, minus any show already on the rail, capped. Two raw id
-        // flavors of one show collapse onto the resolved TMDB id, and the
-        // candidate row is the newest completion across them - that row is
-        // the listing fallback's floor.
+        // first, minus any show already on the rail. Two raw id flavors of one
+        // show collapse onto the resolved TMDB id, and the candidate row is
+        // the newest completion across them - that row is the listing
+        // fallback's floor.
+        //
+        // NO CAP (spec 2026-11-29, F2): the rail used to take the 25 newest
+        // completions, so a show finished a couple of days ago was crowded out
+        // by whatever was completed since - Lethal Weapon S1E6, the field case
+        // that commissioned the spec. `max` stays on the pure function (its
+        // trimming rule is still tested) but never binds here.
         val candidates =
             selectLocalNextUpCandidates(
                 completedRows = completedRows,
                 representedIdentifiers = representedIds,
-                max = MAX_LOCAL_NEXT_UP_ITEMS,
+                max = Int.MAX_VALUE,
                 tmdbIdFor = { parentId -> flavorDetails[parentId]?.id }
             )
 
-        // Returning shows: completed long ago (outside the 25-cap) but with
-        // aired episodes beyond what was watched. Cheap gate (cached detail
-        // only); only re-qualifiers pay for the full season walk in
-        // buildLocalNextUpItem.
-        val returningCandidates =
-            selectReturningShowCandidates(
-                completedRows = completedRows,
-                excludedParentIds =
-                    candidates.map { (parentId, _) -> parentId }.toSet(),
-                representedIdentifiers = representedIds,
-                max = MAX_RETURNING_SHOW_ITEMS,
-                clockMs = clockMs,
-                onFreshRefetch = { ms ->
-                    freshRefetchCount += 1
-                    freshRefetchMs += ms
-                }
-            )
+        // No returning pass (spec 2026-11-29, F3): with the cap gone, a show
+        // completed long ago with new aired episodes is already in the list
+        // above, in recency order. What the pass also owned - the fresh re-ask
+        // that protects a stale "finished" verdict - now runs in the build,
+        // bounded the same way (see FinishedVerdictRefetches).
+        val selectMs = clockMs() - selectStartedMs
 
-        val selectMs =
-            (clockMs() - selectStartedMs - freshRefetchMs).coerceAtLeast(0)
-
-        // Appended AFTER the regular set, so the existing order and selection
-        // are untouched (see the returning-pass invariants on
-        // selectReturningShowCandidates).
-        val allCandidates =
-            candidates + returningCandidates
-        onCandidates(allCandidates.size)
+        onCandidates(candidates.size)
 
         val semaphore =
             Semaphore(LOCAL_NEXT_UP_CONCURRENCY)
@@ -6419,9 +6650,15 @@ Log.d(
             Collections.synchronizedList(mutableListOf<LocalNextUpBuild>())
         val buildStartedMs = clockMs()
 
+        // S4 (spec 2026-11-28, moved into the build by spec 2026-11-29, F3):
+        // one walk-wide budget for the stale-verdict re-asks, so a long history
+        // cannot turn them into a second flavor loop.
+        val freshRefetches =
+            FinishedVerdictRefetches(RETURNING_FRESH_REFETCH_ATTEMPTS)
+
         val built =
             coroutineScope {
-                allCandidates
+                candidates
                     .map { (parentId, row) ->
                         async {
                             semaphore.withPermit {
@@ -6434,7 +6671,8 @@ Log.d(
                                             row,
                                             caughtUpShows,
                                             clockMs = clockMs,
-                                            spans = spans
+                                            spans = spans,
+                                            freshRefetches = freshRefetches
                                         )
                                     // Timed even when the build answers null: a
                                     // candidate that resolves to no card still
@@ -6460,8 +6698,8 @@ Log.d(
                 rowsMs = rowsMs,
                 flavorMs = flavorMs,
                 selectMs = selectMs,
-                returningFreshCount = freshRefetchCount,
-                returningFreshMs = freshRefetchMs,
+                returningFreshCount = freshRefetches.attemptsMade,
+                returningFreshMs = freshRefetches.totalMsSpent,
                 buildMs = clockMs() - buildStartedMs,
                 slowestBuilds =
                     buildTimings.sortedByDescending { it.totalMs }.take(3)
@@ -6476,8 +6714,9 @@ Log.d(
      *
      * `rows` is the input width and `flavors` the S2 loop's width - the two are
      * not the same number, and `candidates` (the F5 field) is neither: it is the
-     * OUTPUT count, 25 regular plus up to 10 returning. Reading `candidates` as
-     * the loop width is the trap the spec names.
+     * OUTPUT count, which since spec 2026-11-29 is every show the history
+     * resolves to (it used to read 25 plus up to 10 returning). Reading
+     * `candidates` as the loop width is the trap the spec names.
      *
      * Every duration is on the caller's clock, so the spans and the walk's own
      * `walk=+...ms` add up; a sum well short of it is untimed work between the
@@ -6492,11 +6731,15 @@ Log.d(
         val rowsMs: Long = 0,
         /** S2: the sequential flavor loop, over the whole history. */
         val flavorMs: Long = 0,
-        /** S3: both selections, with S4's fresh re-asks taken out. */
+        /** S3: the selection. Pure - S4 no longer runs inside it. */
         val selectMs: Long = 0,
-        /** S4: how many groups the returning gate re-asked TMDB about. */
+        /**
+         * S4: how many candidates the BUILD re-asked TMDB about before
+         * believing a "finished" verdict (spec 2026-11-29, F3 - these used to
+         * be the returning gate's).
+         */
         val returningFreshCount: Int = 0,
-        /** S4: what those re-asks cost, summed. */
+        /** S4: what those re-asks cost, summed (inside [buildMs]). */
         val returningFreshMs: Long = 0,
         /** S5: the whole build phase, all candidates. */
         val buildMs: Long = 0,
@@ -6518,6 +6761,42 @@ Log.d(
         val preloadMs: Long,
         val resolveMs: Long
     )
+
+    /**
+     * One walk's budget for the stale-verdict re-asks (spec 2026-11-29, F3).
+     *
+     * The returning gate applied it sequentially; the build runs its candidates
+     * [LOCAL_NEXT_UP_CONCURRENCY] at a time, so the counter is synchronized -
+     * two builds must not both think they hold the last attempt. An attempt is
+     * counted BEFORE the ask, exactly as the gate counted it: a dead network
+     * cannot spin the walk.
+     */
+    private class FinishedVerdictRefetches(private val limit: Int) {
+        private val lock = Any()
+        private var attempts = 0
+        private var spentMs = 0L
+
+        /** Reserves one attempt; false when the walk's budget is spent. */
+        fun take(): Boolean =
+            synchronized(lock) {
+                if (attempts >= limit) {
+                    false
+                } else {
+                    attempts += 1
+                    true
+                }
+            }
+
+        fun record(elapsedMs: Long) {
+            synchronized(lock) { spentMs += elapsedMs }
+        }
+
+        val attemptsMade: Int
+            get() = synchronized(lock) { attempts }
+
+        val totalMsSpent: Long
+            get() = synchronized(lock) { spentMs }
+    }
 
     /** Mutable span accumulator a candidate's build fills in as it walks. */
     private class LocalNextUpBuildSpans {
@@ -6556,6 +6835,22 @@ Log.d(
         }
 
     /**
+     * RETIRED FROM THE WALK (spec 2026-11-29, F3). Nothing calls this any more.
+     *
+     * With the local selection no longer capped, the shows this pass picked are
+     * already in that list, in recency order - so the walk dropped the call and
+     * the separate appended set. What the pass also owned is NOT dropped: its S4
+     * fresh re-ask protects a month-old "finished" verdict, and that now runs in
+     * [buildLocalNextUpItem] via [finishedVerdictIsStale] for every candidate the
+     * resolver calls finished, under the same ten-a-walk bound
+     * ([RETURNING_FRESH_REFETCH_ATTEMPTS]).
+     *
+     * The function is kept because its rules are the re-ask's contract - the
+     * one-attempt-per-group bound, "a miss is not a finished verdict", "a failed
+     * re-fetch keeps the cached verdict", and the key-based id-flavor collapse in
+     * [collapseReturningShowCandidates] - and [StaleDetailRefetchTest] pins them
+     * here. Deleting it is a follow-up cleanup, not part of this spec.
+     *
      * Shows from [completedRows] that are NOT in the normal candidate set but
      * have provably unwatched AIRED episodes (a new season dropped since the
      * show was finished). Uses only the cached series detail (the same
@@ -6757,6 +7052,47 @@ Log.d(
     }
 
     /**
+     * Asks TMDB again before a "finished" verdict read from cached detail is
+     * believed (spec 2026-11-29, F3 - the returning pass's S4 rule, moved into
+     * the build now that the local selection has no cap).
+     *
+     * The detail can be thirty days old, so a show that was caught up when it
+     * was fetched reads as finished for that whole month - and the build drops a
+     * finished candidate. The returning gate re-asked only for the shows outside
+     * the 25-cap; with no cap there is no such class, so this runs for every
+     * candidate the resolver calls finished.
+     *
+     * Bounded exactly as the gate was: at most one attempt per candidate (the
+     * retry passes [reaskedAlready]), at most [RETURNING_FRESH_REFETCH_ATTEMPTS]
+     * per walk through the shared [FinishedVerdictRefetches], and only for a
+     * detail that HAD a verdict - no `last_episode_to_air` is a miss, not a
+     * finish, and today's skip stands. The attempt is counted before the ask, and
+     * a failed re-fetch keeps the cached verdict.
+     *
+     * @return true when TMDB's answer differs from the cached one, so the card
+     *   should be built again: [seriesDetailFor] writes the fresh detail back
+     *   under this show's own id flavor, which is the key the rebuild reads.
+     */
+    private suspend fun finishedVerdictIsStale(
+        parentId: String,
+        cachedDetail: TmdbDetail,
+        reaskedAlready: Boolean,
+        freshRefetches: FinishedVerdictRefetches?,
+        clockMs: () -> Long
+    ): Boolean {
+        if (reaskedAlready) return false
+        val cachedLastAired = cachedDetail.lastEpisodeToAir ?: return false
+        if (freshRefetches == null || !freshRefetches.take()) return false
+
+        val startedMs = clockMs()
+        val fresh = seriesDetailFor(parentId, forceRefresh = true)
+        freshRefetches.record(clockMs() - startedMs)
+
+        val freshLastAired = fresh?.lastEpisodeToAir ?: return false
+        return freshLastAired != cachedLastAired
+    }
+
+    /**
      * The next unwatched aired episode of one locally-watched show as an
      * [UpNextItem] with no progress (the resume path owns cards that have one).
      * Null when the show cannot be resolved or has nothing left to watch.
@@ -6773,7 +7109,15 @@ Log.d(
          * so every path out of here - including the ones that return null -
          * stays exactly as it was.
          */
-        spans: LocalNextUpBuildSpans = LocalNextUpBuildSpans()
+        spans: LocalNextUpBuildSpans = LocalNextUpBuildSpans(),
+        /**
+         * The walk's stale-verdict re-ask budget (spec 2026-11-29, F3), shared
+         * by every candidate of one walk. Null in a caller that does not carry
+         * one, where the re-ask simply does not run.
+         */
+        freshRefetches: FinishedVerdictRefetches? = null,
+        /** True when this card is a second attempt against a fresh detail. */
+        reaskedAlready: Boolean = false
     ): UpNextItem? {
         // The verdict, not just the detail: a completed row filed under an id
         // that names no title builds the same black tile the resume path drops,
@@ -6819,10 +7163,18 @@ Log.d(
 
         // The resolver reads this show's watched state from the shared maps,
         // which only carry what has been preloaded for it.
+        //
+        // F5g, walk build phase (spec 2026-11-29): in-memory tracker state only.
+        // A cold snapshot is no evidence, not a whole-account load (Simkl pages
+        // its library, MDBList and Trakt their watched history) on the build's
+        // clock - the row path (:9263) already reads this way. The preload's own
+        // cold-cache guard does the rest: nothing is written, the show is marked
+        // incomplete, and the resolver refuses to walk an empty map.
         val preloadStartedMs = clockMs()
         preloadWatchedEpisodeStateForShow(
             parentId = parentId,
-            tmdbShowId = tmdbId
+            tmdbShowId = tmdbId,
+            cacheOnlyTrackers = true
         )
         spans.preloadMs = clockMs() - preloadStartedMs
 
@@ -6832,10 +7184,31 @@ Log.d(
                 parentId = parentId,
                 tmdbId = tmdbId,
                 simklSeason = null,
-                simklEpisode = null
+                simklEpisode = null,
+                // The resolver preloads again inside itself; without this it
+                // would load the very snapshot the preload above declined to
+                // wait for, on this candidate's clock. NOT nearPositionOnly:
+                // the build reads only season/episode/airDate/isResume, so the
+                // resolve semantics stay the full call's.
+                cacheOnlyTrackers = true
             )
 
         if (resolved == null) {
+            // F3 (spec 2026-11-29): a "finished" verdict read from cached
+            // detail can be a month stale. Ask once before believing it, and
+            // rebuild the card against the fresh answer when it differs.
+            if (finishedVerdictIsStale(parentId, detail, reaskedAlready, freshRefetches, clockMs)) {
+                return buildLocalNextUpItem(
+                    parentId = parentId,
+                    row = row,
+                    caughtUpShows = caughtUpShows,
+                    clockMs = clockMs,
+                    spans = spans,
+                    freshRefetches = freshRefetches,
+                    reaskedAlready = true
+                )
+            }
+
             // The show resolved, but there is nothing left to watch: the
             // profile finished it locally. Record it so its tracker twin -
             // which the tracker keeps listing until its own feed catches up -
@@ -6884,6 +7257,22 @@ Log.d(
                 trackerWatchedEpisodes = trackerWatchedEpisodes
             )
         ) {
+            // F3 (spec 2026-11-29): the same stale-verdict re-ask. A cached
+            // detail whose last aired episode is the one the viewer watched
+            // reads as finished until the next fetch - which is exactly the
+            // month a new season can air in.
+            if (finishedVerdictIsStale(parentId, detail, reaskedAlready, freshRefetches, clockMs)) {
+                return buildLocalNextUpItem(
+                    parentId = parentId,
+                    row = row,
+                    caughtUpShows = caughtUpShows,
+                    clockMs = clockMs,
+                    spans = spans,
+                    freshRefetches = freshRefetches,
+                    reaskedAlready = true
+                )
+            }
+
             // The pair comes from the evidence that answered, never from the
             // detail alone: latestAiredEpisodeWatched proved THIS pair is in
             // the merged sets, and recordLocallyFinishedShow re-checks that
@@ -8193,7 +8582,12 @@ Log.d(
         // Second-source air dates for the shows on the rail, fetched up front
         // (concurrently, and failing open per show) so the loop below never
         // waits on the network once per card.
+        // F0: the builder's own split - this phase (concurrent, network) from
+        // the loop that follows it (the title backfill lives in the rest).
+        val sourceDatesStartedAtMs = SystemClock.elapsedRealtime()
         val sourceDatesByParent = loadSourceAirDates(items)
+        upcomingBuildStats?.sourceDatesMs =
+            SystemClock.elapsedRealtime() - sourceDatesStartedAtMs
 
         for (item in items) {
             val air = item.nextEpisodeAir
@@ -8622,16 +9016,68 @@ Log.d(
     }
 
     /**
-     * Simkl-backed cards from the currently displayed rail (historyRowId is
-     * null exactly for items built from the Simkl feed). During a refresh
+     * The seed decision for one CW pass (spec 2026-11-29, F3).
+     *
+     * One `cwload:` line per pass, naming the profile it was resolved for, whether
+     * that is the profile the rail's tracker cards were built for, and the seed
+     * split across the feed slots the arrivals sort them into. Counts come from
+     * the seed list already in hand - no extra read - and the `nextup:` slot is
+     * counted by id prefix first, exactly as [ContinueWatchingArrivals] sorts it.
+     */
+    private fun noteCwSeed(
+        seedCards: List<UpNextItem>,
+        passProfileId: String?
+    ) {
+        val bySource = HashMap<ResumeSource, Int>()
+        var advance = 0
+        seedCards.forEach { card ->
+            if (isLocalAdvanceCard(card)) {
+                advance += 1
+                return@forEach
+            }
+            bySource[card.resumeSource] = (bySource[card.resumeSource] ?: 0) + 1
+        }
+        CwLoadTrace.note(
+            cwBuildId,
+            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+            "seed profile=${passProfileId ?: "legacy"} " +
+                "match=${upNextTrackerProfileId == passProfileId} " +
+                "simkl=${bySource[ResumeSource.SIMKL] ?: 0} " +
+                "mdblist=${bySource[ResumeSource.MDBLIST] ?: 0} " +
+                "trakt=${bySource[ResumeSource.TRAKT] ?: 0} " +
+                "bingecat=${bySource[ResumeSource.BINGECAT] ?: 0} " +
+                "anilist=${bySource[ResumeSource.ANILIST] ?: 0} " +
+                "kitsu=${bySource[ResumeSource.KITSU] ?: 0} " +
+                "nextup=$advance"
+        )
+    }
+
+    /**
+     * Tracker-backed cards from the currently displayed rail (historyRowId is
+     * null exactly for items built from a tracker feed). During a refresh
      * the local-first publish used to REPLACE the whole list, so every
      * Simkl card vanished for the seconds-to-minutes the slow Simkl+TMDB
      * re-merge needed after the watched-state caches were cleared on
      * resume. Carrying them over keeps the rail stable: full list -> full
      * list (locally refreshed) -> full list (enriched merge).
+     *
+     * Only for a SAME-profile pass (spec 2026-11-29, F2). The cards on the rail
+     * carry no profile, so this cannot tell whose they are from the list itself;
+     * [upNextTrackerProfileId] can. A pass resolved for a different profile is
+     * handed nothing, which is what stops a switch's new pass seeding its feed
+     * slots from the rail the outgoing profile left behind - and, because a
+     * Failed feed preserves whatever it was seeded with, from preserving it
+     * indefinitely. The carryover the seed exists for is unchanged: a refresh
+     * pass sees its own profile and seeds as it always did.
      */
-    private fun previousSimklUpNextItems(): List<UpNextItem> =
-        _upNext.value.filter { it.historyRowId == null }
+    private fun previousSimklUpNextItems(
+        passProfileId: String?
+    ): List<UpNextItem> =
+        if (upNextTrackerProfileId == passProfileId) {
+            _upNext.value.filter { it.historyRowId == null }
+        } else {
+            emptyList()
+        }
 
     /**
      * Puts one rail snapshot on screen, and warms hero art for it.
@@ -8646,11 +9092,18 @@ Log.d(
      * zoomed backdrop when the user scrolls up.
      */
     private fun publishUpNext(
-        items: List<UpNextItem>
+        items: List<UpNextItem>,
+        passProfileId: String?
     ) {
         if (items == _upNext.value) return
 
         _upNext.value = items
+
+        // Which profile the tracker cards now on the rail were built for (spec
+        // 2026-11-29, F2). Stamped on every actual assignment, so the next
+        // pass can tell "these are mine, carry them" from "these belong to the
+        // profile the user just left, drop them".
+        upNextTrackerProfileId = passProfileId
 
         // The load's own timeline (spec 2026-11-24, F1): one line per publish, so
         // the paste can tell a rail that published from one that never did, and
@@ -8749,12 +9202,18 @@ Log.d(
             combine(
                 com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile,
                 _refreshTrigger
-            ) { _, _ -> }
-                .flatMapLatest {
+            ) { profile, _ -> profile?.id }
+                .flatMapLatest { passProfileId ->
+                    // Resolution and rows travel together (spec 2026-11-29, F2).
+                    // The id is the one the flow was re-subscribed FOR, not a
+                    // fresh read of the manager: a later switch must not make
+                    // this pass's rows look like they belong to the profile
+                    // that has just become active.
                     watchHistoryRepository.continueWatchingParentsFlow()
+                        .map { passProfileId to it }
                 }
                 .debounce(UP_NEXT_DEBOUNCE_MS)
-                .collectLatest { rawHistory ->
+                .collectLatest { (passProfileId, rawHistory) ->
 
                     // Continue Watching follows the furthest point watched:
                     // drop in-progress rows a later completed episode has
@@ -8834,6 +9293,14 @@ Log.d(
                     val resumeAuthority =
                         AppPreferences.getResumeAuthority(getApplication())
 
+                    // What the arrivals seed starts from (spec 2026-11-29, F2):
+                    // the rail's own tracker cards on a same-profile pass, and
+                    // NOTHING when this pass was resolved for another profile.
+                    // Captured in a local so the trace below counts exactly what
+                    // the arrivals were handed.
+                    val seedCards =
+                        previousSimklUpNextItems(passProfileId)
+
                     // ONE publisher for the whole rail: the local cards
                     // first, then each tracker feed the moment it answers
                     // (see ContinueWatchingArrivals). Every publish runs the
@@ -8844,15 +9311,23 @@ Log.d(
                         ContinueWatchingArrivals(
                             localCards = emptyList(),
                             resumeAuthority = resumeAuthority,
-                            previousTrackerCards = previousSimklUpNextItems(),
+                            previousTrackerCards = seedCards,
                             locallyFinished = ::withoutLocallyFinishedTrackerCards,
                             dismiss = { items -> applyContinueWatchingDismissals(items) },
                             publish = { items ->
                                 if (isLatestUpNextRequest(requestVersion)) {
-                                    publishUpNext(items)
+                                    publishUpNext(items, passProfileId)
                                 }
                             }
                         )
+
+                    // F3 (spec 2026-11-29): what this pass was handed and
+                    // whether that was its own profile's rail. Without it a
+                    // paste cannot tell "seeded empty because the rail was
+                    // empty" from "seeded empty because the profile changed" -
+                    // and a non-zero count on a switched pass is F2 not taking
+                    // effect.
+                    noteCwSeed(seedCards, passProfileId)
 
                     // F5 (spec 2026-11-26): the local slice starts as the seed
                     // - every history row's instant card, in history order - and
@@ -9657,11 +10132,13 @@ Log.d(
                         // replacing the list — replacing it made every Simkl
                         // card vanish on each Home resume until the slow
                         // re-merge finished. A profile switch clears the rail
-                        // and bumps the request version, so a build that was
-                        // already past its last suspension when the switch
-                        // landed can still be holding the rows of the profile
-                        // the user just left; every publish is gated on that
-                        // version for exactly this reason.
+                        // and bumps the request version in the switch turn
+                        // itself (invalidateUpNextRequests, called from
+                        // observeProfileSwitches), so a build that was already
+                        // past its last suspension when the switch landed can
+                        // still be holding the rows of the profile the user
+                        // just left; every publish is gated on that version for
+                        // exactly this reason.
                         //
                         // F5 (2026-11-26): the final publish of the local half,
                         // now that every row that answered has landed and the
@@ -10090,15 +10567,25 @@ Log.d(
         return resumeRows.filterNot { it.id in superseded }
     }
 
-    private suspend fun nextUpNextRequestVersion(): Long {
+    private suspend fun nextUpNextRequestVersion(): Long =
+        invalidateUpNextRequests()
 
-        return upNextRequestMutex.withLock {
+    /**
+     * Invalidates every in-flight CW pass, without starting one.
+     *
+     * The next-pass bump (above) is only half the invalidation: a switch has to
+     * reject the pass it is superseding BEFORE the new pass begins, because the
+     * outgoing pass keeps publishing until the new profile's Room re-subscribe
+     * crosses the debounce (spec 2026-11-29, F1). Versions are monotonic, so the
+     * new pass's own bump after this one cannot clash with it.
+     */
+    private suspend fun invalidateUpNextRequests(): Long =
+        upNextRequestMutex.withLock {
 
             upNextRequestVersion += 1
 
             upNextRequestVersion
         }
-    }
 
     private suspend fun isLatestUpNextRequest(
         requestVersion: Long
@@ -10206,15 +10693,15 @@ Log.d(
 
             // Resolved concurrently, bounded like the local next-up pass:
             // each card now resolves the show's watched/total counts, so a
-            // serial pass would put up to MAX_MDBLIST_UP_NEXT_ITEMS season
-            // walks end to end on Home's critical path.
+            // serial pass would put one season walk per session end to end on
+            // Home's critical path. The semaphore bounds PARALLELISM; it no
+            // longer bounds the count - the leg has no cap (spec 2026-11-29).
             val semaphore =
                 Semaphore(MDBLIST_UP_NEXT_CONCURRENCY)
 
             val items =
                 coroutineScope {
                     sessions
-                        .take(MAX_MDBLIST_UP_NEXT_ITEMS)
                         .map { session ->
                             async {
                                 semaphore.withPermit {
@@ -10293,18 +10780,18 @@ Log.d(
                 mdbListWatchedEpisodesByShow(snapshot.episodeKeys)
 
             // Sorted, so the leg is deterministic (the index is in the
-            // tracker's own insertion order). The cap counts KEYS, and a show
-            // the tracker knows under both id forms can occupy two of them -
-            // see the dedupe below. Movies are never enumerated: a film has no
-            // next episode, and paused movie sessions already keep Continue
-            // Watching's movie half.
+            // tracker's own insertion order). No cap (spec 2026-11-29): every
+            // show with watched episodes is enumerated, and the dedupe below
+            // still collapses a show the tracker knows under both id forms.
+            // Movies are never enumerated: a film has no next episode, and
+            // paused movie sessions already keep Continue Watching's movie
+            // half.
             val showKeys =
                 byShow.entries
                     .asSequence()
                     .filter { entry -> entry.value.isNotEmpty() }
                     .map { entry -> entry.key }
                     .sorted()
-                    .take(MAX_MDBLIST_UP_NEXT_ITEMS)
                     .toList()
 
             val semaphore =
@@ -10718,7 +11205,6 @@ Log.d(
         val semaphore = Semaphore(TRAKT_UP_NEXT_CONCURRENCY)
         return coroutineScope {
             sessions
-                .take(MAX_TRAKT_UP_NEXT_ITEMS)
                 .map { session ->
                     async {
                         semaphore.withPermit {
@@ -10908,7 +11394,6 @@ Log.d(
             val items =
                 coroutineScope {
                     rows
-                        .take(MAX_TRAKT_UP_NEXT_ITEMS)
                         .map { (parentId, row) ->
 
                             async {
@@ -11019,7 +11504,6 @@ Log.d(
                         .filter { entry ->
                             entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0
                         }
-                        .take(MAX_ANIME_UP_NEXT_ITEMS)
 
                 val items =
                     coroutineScope {
@@ -11084,7 +11568,9 @@ Log.d(
      * Every half fails soft, so a missing username, a private list or a failed
      * read simply contributes no candidates.
      */
-    private suspend fun loadAnimeCaughtUpCandidates(): List<CaughtUpShowCandidate> {
+    private suspend fun loadAnimeCaughtUpCandidates(
+        known: Set<String> = emptySet()
+    ): List<CaughtUpShowCandidate> {
         val reads =
             listOf(
                 "anilist" to suspend {
@@ -11103,6 +11589,11 @@ Log.d(
             )
 
         val candidates = ArrayList<CaughtUpShowCandidate>()
+        // The set each service's read is judged against: what the earlier legs
+        // admitted, then what each service before this one admitted in turn. A
+        // show completed on AniList and Kitsu is admitted once, by the service
+        // read first (AniList, Kitsu, MAL - the list above).
+        val admitted = known.toMutableSet()
 
         for ((source, read) in reads) {
             val answered =
@@ -11117,13 +11608,37 @@ Log.d(
 
             val entries = (answered as? AnimeTrackerRead.Ok)?.entries ?: continue
 
-            candidates +=
+            val caughtUp =
                 AnimeTrackerRail.caughtUpCandidates(
                     tmdb = tmdbRepository,
                     entries = entries,
                     source = source,
-                    max = MAX_ANIME_CAUGHT_UP_CANDIDATES
+                    max = MAX_ANIME_CAUGHT_UP_CANDIDATES,
+                    known = admitted
                 )
+            candidates += caughtUp
+            admitted += upNextIdentities(caughtUp)
+
+            // A CURRENT AniList/Kitsu entry advertises its next UNAIRED episode
+            // (spec 2026-11-29, F1/F2) - the Continue Watching card beside it
+            // keeps offering the next unwatched AIRED one. Derived from the SAME
+            // read above: one HTTP read per service per rebuild, never a second
+            // one for this list.
+            //
+            // Not for MAL: its leg maps watching/current/rewatching to
+            // IN_PROGRESS, so an unguarded call would fold MAL in-progress anime
+            // into this spec, which deliberately leaves MAL out (see the leg's
+            // note above and the spec's out-of-scope list). MAL stays
+            // COMPLETED-only here.
+            if (source != "mal") {
+                candidates +=
+                    AnimeTrackerRail.inProgressCandidates(
+                        tmdb = tmdbRepository,
+                        entries = entries,
+                        source = source,
+                        max = MAX_ANIME_IN_PROGRESS_CANDIDATES
+                    )
+            }
         }
 
         return candidates
@@ -11179,7 +11694,6 @@ Log.d(
             coroutineScope {
                 snapshot.shows
                     .filter { show -> show.episodes.isNotEmpty() }
-                    .take(MAX_BINGECAT_UP_NEXT_ITEMS)
                     .map { show ->
 
                         async {
@@ -12428,7 +12942,12 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // this set the walk is the window [cwNearSeasons] names, the counts are
     // left null, and the caller publishes them from its totals cache or fills
     // them in the background. See the Continue Watching row.
-    nearPositionOnly: Boolean = false
+    nearPositionOnly: Boolean = false,
+    // Walk build phase (spec 2026-11-29): the same F5g road as the caller's own
+    // preload. Without it a cache-only caller re-enters here and the full
+    // snapshot load lands anyway, on that candidate's clock. Defaults false so
+    // every other caller is untouched.
+    cacheOnlyTrackers: Boolean = false
 ): ResolvedHomeSeriesTarget? {
 
     // Reading this show's watched state is only meaningful once the preload has
@@ -12461,7 +12980,10 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
             // wait on a cold tracker snapshot. Without this flag the resolver's
             // own preload would load the very cache the row just declined to
             // wait for, and put the 8s back on the row's clock.
-            cacheOnlyTrackers = nearPositionOnly
+            //
+            // The walk build phase asks for it explicitly (spec 2026-11-29),
+            // so the flag has two reasons rather than one.
+            cacheOnlyTrackers = cacheOnlyTrackers || nearPositionOnly
         )
     }
 
@@ -17544,9 +18066,6 @@ private suspend fun calculateEpisodesRemaining(
         private const val MAX_FORWARD_SEASON_LOOKAHEAD =
             50
 
-        private const val MAX_SIMKL_UP_NEXT_ITEMS =
-            30
-
         private const val MAX_CONCURRENT_SIMKL_UP_NEXT_LOOKUPS =
             3
 
@@ -17625,23 +18144,15 @@ private suspend fun calculateEpisodesRemaining(
         private const val UP_NEXT_SEASON_BATCH =
             4
 
-        private const val MAX_MDBLIST_UP_NEXT_ITEMS =
-            30
-
-        private const val MAX_TRAKT_UP_NEXT_ITEMS =
-            30
-
         private const val TRAKT_UP_NEXT_CONCURRENCY =
             4
 
         /**
-         * BingeCat's next-episode leg: the same cap and the same concurrency as
-         * the other legs, so a large history cannot burst TMDB and a long one
-         * cannot turn one Home build into a minute of lookups.
+         * BingeCat's next-episode leg: the same concurrency as the other legs,
+         * so a large history cannot burst TMDB. There is no count cap (spec
+         * 2026-11-29): every show with watched episodes is enumerated, and the
+         * semaphore bounds how many of them run at once.
          */
-        private const val MAX_BINGECAT_UP_NEXT_ITEMS =
-            30
-
         private const val BINGECAT_UP_NEXT_CONCURRENCY =
             4
 

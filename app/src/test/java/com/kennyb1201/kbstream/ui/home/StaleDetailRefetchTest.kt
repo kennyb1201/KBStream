@@ -346,12 +346,28 @@ class StaleDetailRefetchTest {
             ).contains("seriesDetailLookup(parentId)")
         )
 
+        // Spec 2026-11-29, F3: the returning pass no longer runs in the walk (the
+        // local selection has no cap, so the shows it picked are already there).
+        // The re-ask it owned did not go with it - the build asks, through the
+        // same cache-warming call, under the same ten-a-walk bound.
         val loader = localNextUpLoader()
         assertTrue(
-            "...after the returning pass has run: the gate must warm the detail " +
-                "before the builder's own read, never after it",
-            loader.indexOf("selectReturningShowCandidates(") in
-                0 until loader.indexOf("buildLocalNextUpItem(")
+            "...and the walk hands its re-ask budget to every build, so the " +
+                "stale-verdict ask happens inside the card's own build",
+            loader.contains("FinishedVerdictRefetches(RETURNING_FRESH_REFETCH_ATTEMPTS)") &&
+                loader.contains("freshRefetches = freshRefetches")
+        )
+        assertTrue(
+            "and the retry re-reads the detail through the same cached lookup, " +
+                "so the write-back is what it sees",
+            slice(
+                viewModel(),
+                "private suspend fun finishedVerdictIsStale(",
+                "private suspend fun buildLocalNextUpItem("
+            ).let { reask ->
+                reask.contains("seriesDetailFor(parentId, forceRefresh = true)") &&
+                    reask.indexOf("reaskedAlready") in 0 until reask.indexOf("seriesDetailFor(")
+            }
         )
     }
 

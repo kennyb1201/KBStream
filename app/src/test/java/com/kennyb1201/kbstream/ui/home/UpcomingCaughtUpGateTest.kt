@@ -162,8 +162,14 @@ class UpcomingCaughtUpGateTest {
         val card = viewModel.slice("private suspend fun buildCaughtUpUpcomingCard(", "val title =")
 
         assertTrue(
-            "F1b: the builder asks the rail's own rule",
+            "F1b: the builder asks the rail's own rule - for every candidate except the " +
+                "flagged in-progress anime (spec 2026-11-29), whose next unaired episode " +
+                "is Upcoming's even with a backlog",
             card.contains("LocalSeriesProgress.isCaughtUpOnLastAired(")
+        )
+        assertTrue(
+            "and the one bypass is the candidate's own anime flag, nothing wider",
+            card.contains("candidate.inProgress ||")
         )
         assertFalse(
             "F1b: and no longer the badge's, which is what dropped both shows",
@@ -173,11 +179,16 @@ class UpcomingCaughtUpGateTest {
             "F1b: the per-season episode counts are no longer its input",
             card.contains("seasonEpisodeCounts")
         )
+        // The three legs are separate statements now - the build's timing line
+        // (spec 2026-11-29, F0) times each one around its own call - so the
+        // union is pinned where it is actually made: the builder's argument.
+        val union = viewModel.slice("val repairStartedAtMs = SystemClock.elapsedRealtime()", "stats.buildMs =")
         assertTrue(
             "F3b: the Simkl leg is one contributor in the union, never a gate over it",
-            viewModel.contains("repairCaughtUpAirDates(caughtUp) +\n") &&
-                viewModel.contains("loadCaughtUpUpcomingItems() +\n") &&
-                viewModel.contains("loadLocalCaughtUpUpcomingItems()")
+            union.contains("repairCaughtUpAirDates(caughtUp)") &&
+                union.contains("loadCaughtUpUpcomingItems()") &&
+                union.contains("loadLocalCaughtUpUpcomingItems()") &&
+                union.contains("buildUpcomingSchedule(repaired + simkl + local)")
         )
         assertFalse(
             "F3a: the local leg does not consult Simkl at all - which is why a stale " +

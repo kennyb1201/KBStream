@@ -170,7 +170,10 @@ class UpcomingDiagTraceDiagnosticsContractTest {
                 "droppedLine",
                 // The TVmaze fallback's own line: a rescued show and a dropped one
                 // are the two things a paste has to tell apart here.
-                "fallbackLine"
+                "fallbackLine",
+                // The build's timing line (spec 2026-11-29, F0): the only
+                // measurement the rebuild path has.
+                "buildLine"
             )
 
         named.forEach { name ->
@@ -183,14 +186,14 @@ class UpcomingDiagTraceDiagnosticsContractTest {
             )
         }
         assertEquals(
-            "one twin per UPCOMING_DIAG site in Home - ten of them: the nine this spec " +
-                "pinned, plus the TVmaze fallback's line",
-            10,
+            "one twin per UPCOMING_DIAG site in Home - eleven of them: the ten this " +
+                "spec pinned and the build's timing line",
+            11,
             home.count("UPCOMING_DIAG\"")
         )
         assertEquals(
-            "and ten notes, so no site was left logcat-only",
-            10,
+            "and eleven notes, so no site was left logcat-only",
+            11,
             home.count("UpcomingDiagTrace.note(")
         )
     }

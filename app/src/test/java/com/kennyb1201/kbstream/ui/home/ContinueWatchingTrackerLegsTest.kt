@@ -264,9 +264,11 @@ class ContinueWatchingTrackerLegsTest {
             identity.contains("String?")
         )
         assertTrue(
-            "the paused leg's own cap and concurrency",
-            loader.contains("take(MAX_TRAKT_UP_NEXT_ITEMS)") &&
-                loader.contains("Semaphore(TRAKT_UP_NEXT_CONCURRENCY)")
+            "the paused leg's concurrency, and no count cap (spec 2026-11-29): " +
+                "the semaphore bounds parallelism, never how many shows the leg " +
+                "may contribute",
+            loader.contains("Semaphore(TRAKT_UP_NEXT_CONCURRENCY)") &&
+                !loader.contains(".take(")
         )
         assertTrue(
             "one unresolvable show drops that row only",
@@ -309,9 +311,10 @@ class ContinueWatchingTrackerLegsTest {
             loader.split("watchedHistorySnapshot()").size - 1
         )
         assertTrue(
-            "same cap and concurrency as the other legs",
-            loader.contains("take(MAX_BINGECAT_UP_NEXT_ITEMS)") &&
-                loader.contains("Semaphore(BINGECAT_UP_NEXT_CONCURRENCY)")
+            "the same concurrency as the other legs, and no count cap (spec " +
+                "2026-11-29): a show the feed lists is never trimmed by a slot",
+            loader.contains("Semaphore(BINGECAT_UP_NEXT_CONCURRENCY)") &&
+                !loader.contains(".take(")
         )
         assertTrue(
             "and the same log shape",

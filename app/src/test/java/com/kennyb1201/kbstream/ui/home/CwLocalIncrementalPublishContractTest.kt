@@ -1078,7 +1078,9 @@ class CwLocalIncrementalPublishContractTest {
         )
         assertTrue(
             "and the near-position resolve's preload is too",
-            viewModel.contains("cacheOnlyTrackers = nearPositionOnly")
+            // Re-pinned by the walk build-phase spec (2026-11-29): the flag now
+            // has two sources, and the row path still supplies one of them.
+            viewModel.contains("cacheOnlyTrackers = cacheOnlyTrackers || nearPositionOnly")
         )
 
         val preloadStart =
@@ -1145,6 +1147,63 @@ class CwLocalIncrementalPublishContractTest {
         assertTrue(
             "and so are the six row slots",
             pass.contains("Semaphore(MAX_CONCURRENT_UP_NEXT_LOOKUPS)")
+        )
+    }
+
+    /**
+     * The walk's build phase is the rail's other hot-path preload (spec
+     * 2026-11-29). It used to take the slow road - a cold Simkl/MDBList/Trakt
+     * snapshot load, 8.1s on the 6415 cold TV - while the row path beside it had
+     * already gone cache-only (F5g).
+     *
+     * Two calls have to carry the flag, not one: the build preloads, then calls
+     * the resolver, which preloads again inside itself. A cache-only preload
+     * deliberately writes no state on a cold cache, so a resolver that re-enters
+     * with the ordinary read finds the show unloaded and loads the whole
+     * snapshot anyway - on the same candidate's clock.
+     */
+    @Test
+    fun `the walk's build phase reads tracker state from memory as well`() {
+        val viewModel = source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
+
+        val buildStart = viewModel.indexOf("private suspend fun buildLocalNextUpItem(")
+        assertTrue("buildLocalNextUpItem is missing", buildStart >= 0)
+        val buildEnd =
+            viewModel.indexOf("private suspend fun resolveEpisodeAfterCompletedRow(", buildStart)
+        assertTrue("the build's end anchor is missing", buildEnd > buildStart)
+        val build = viewModel.substring(buildStart, buildEnd)
+
+        assertTrue(
+            "the build's preload is the in-memory read",
+            build.contains("preloadWatchedEpisodeStateForShow(") &&
+                build.contains("cacheOnlyTrackers = true")
+        )
+        val resolveCall = build.substring(build.indexOf("resolveSeriesTargetFromSharedWatchedState("))
+        assertTrue(
+            "and the resolver it calls is asked for it as well",
+            resolveCall.contains("cacheOnlyTrackers = true")
+        )
+        assertFalse(
+            "the build must not borrow the near-position mode: it reads neither counts " +
+                "nor a window, and that flag changes the resolve itself",
+            build.contains("nearPositionOnly = true")
+        )
+
+        val resolverStart =
+            viewModel.indexOf("private suspend fun resolveSeriesTargetFromSharedWatchedState(")
+        assertTrue("the resolver is missing", resolverStart >= 0)
+        val resolverEnd =
+            viewModel.indexOf("): ResolvedHomeSeriesTarget?", resolverStart)
+        assertTrue("the resolver's signature end is missing", resolverEnd > resolverStart)
+        val signature = viewModel.substring(resolverStart, resolverEnd)
+        assertTrue(
+            "the resolver takes the flag, defaulted so no other caller moves",
+            signature.contains("cacheOnlyTrackers: Boolean = false")
+        )
+        assertTrue(
+            "and its own preload is cache-only whenever the caller asked for it, " +
+                "not only on the near-position path",
+            viewModel.contains("cacheOnlyTrackers = cacheOnlyTrackers || nearPositionOnly")
         )
     }
 

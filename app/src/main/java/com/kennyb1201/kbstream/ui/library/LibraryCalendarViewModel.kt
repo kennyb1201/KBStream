@@ -29,6 +29,7 @@ import com.kennyb1201.kbstream.data.anime.AnimeTrackerRead
 import com.kennyb1201.kbstream.ui.home.AnimeTrackerRail
 import com.kennyb1201.kbstream.ui.home.CaughtUpShowCandidate
 import com.kennyb1201.kbstream.ui.home.MAX_ANIME_CAUGHT_UP_CANDIDATES
+import com.kennyb1201.kbstream.ui.home.MAX_ANIME_IN_PROGRESS_CANDIDATES
 import com.kennyb1201.kbstream.ui.home.MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS
 import com.kennyb1201.kbstream.ui.home.MAX_LOCAL_CAUGHT_UP_UPCOMING_ITEMS
 import com.kennyb1201.kbstream.ui.home.MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS
@@ -120,8 +121,14 @@ class LibraryCalendarViewModel @Inject constructor(
      * join, so the calendar and the rail cannot disagree about which TMDB show an
      * anime is. Both reads fail soft: no username, a private list or a transport
      * error contributes no shows, never an empty calendar.
+     *
+     * [known] is the identities the earlier legs (and each earlier service read
+     * here) already admitted, so a show completed on two services is admitted
+     * once - by the first, in AniList/Kitsu/MAL order (spec 2026-11-29).
      */
-    private suspend fun animeCaughtUpCandidates(): List<CaughtUpShowCandidate> {
+    private suspend fun animeCaughtUpCandidates(
+        known: Set<String> = emptySet()
+    ): List<CaughtUpShowCandidate> {
         val reads =
             listOf(
                 "anilist" to suspend {
@@ -139,6 +146,56 @@ class LibraryCalendarViewModel @Inject constructor(
             )
 
         val out = ArrayList<CaughtUpShowCandidate>()
+        val admitted = known.toMutableSet()
+
+        for ((source, read) in reads) {
+            val entries =
+                try {
+                    (read() as? AnimeTrackerRead.Ok)?.entries.orEmpty()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("CALENDAR", "$source read failed: ${e.message}", e)
+                    emptyList()
+                }
+
+            val caughtUp =
+                AnimeTrackerRail.caughtUpCandidates(
+                    tmdb = tmdbRepository,
+                    entries = entries,
+                    source = source,
+                    max = MAX_ANIME_CAUGHT_UP_CANDIDATES,
+                    known = admitted
+                )
+            out += caughtUp
+            admitted += upNextIdentities(caughtUp)
+        }
+
+        return out
+    }
+
+    /**
+     * The read-only anime legs' IN-PROGRESS candidates (spec 2026-11-29, F3).
+     *
+     * A CURRENT AniList/Kitsu show is still airing, so the calendar must carry
+     * the month of its next episode even though the viewer has a backlog there -
+     * the same exception Home's Upcoming rail makes. AniList and Kitsu only: the
+     * MAL leg's `watching` entries also read as IN_PROGRESS, and MAL is
+     * deliberately out of this spec's scope. Both reads fail soft, exactly as
+     * [animeCaughtUpCandidates] does.
+     */
+    private suspend fun animeInProgressCandidates(): List<CaughtUpShowCandidate> {
+        val reads =
+            listOf(
+                "anilist" to suspend {
+                    AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
+                },
+                "kitsu" to suspend {
+                    AnimeTrackerLegs.readKitsu(AppPreferences.getKitsuUsername(getApplication()))
+                }
+            )
+
+        val out = ArrayList<CaughtUpShowCandidate>()
 
         for ((source, read) in reads) {
             val entries =
@@ -152,11 +209,11 @@ class LibraryCalendarViewModel @Inject constructor(
                 }
 
             out +=
-                AnimeTrackerRail.caughtUpCandidates(
+                AnimeTrackerRail.inProgressCandidates(
                     tmdb = tmdbRepository,
                     entries = entries,
                     source = source,
-                    max = MAX_ANIME_CAUGHT_UP_CANDIDATES
+                    max = MAX_ANIME_IN_PROGRESS_CANDIDATES
                 )
         }
 
@@ -709,32 +766,64 @@ class LibraryCalendarViewModel @Inject constructor(
             max = MAX_LOCAL_CAUGHT_UP_UPCOMING_ITEMS
         )
 
+        // The tracker legs, in Upcoming's own order (local, MDBList, Trakt,
+        // BingeCat), each skipping the shows the earlier ones already admitted
+        // (spec 2026-11-29): a leg's cap must not be spent on a show the rail
+        // will already carry.
+        val mdbListCaughtUp = mdbListCaughtUpCandidates(
+            startedShowKeys = mdbListSnapshot?.startedShowKeys.orEmpty(),
+            episodeKeys = mdbListSnapshot?.episodeKeys.orEmpty(),
+            max = MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS,
+            aliases = mdbListSnapshot?.showIdAliases.orEmpty(),
+            known = upNextIdentities(localCaughtUp)
+        )
+
+        val traktCaughtUp = traktCaughtUpCandidates(
+            snapshot = traktSnapshot ?: TraktWatchedSnapshot(),
+            max = MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS,
+            known = upNextIdentities(localCaughtUp + mdbListCaughtUp)
+        )
+
+        val bingeCatCaughtUp =
+            bingeCatSnapshot
+                ?.let { snapshot ->
+                    bingeCatCaughtUpCandidates(
+                        snapshot = snapshot,
+                        max = MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS,
+                        known = upNextIdentities(
+                            localCaughtUp + mdbListCaughtUp + traktCaughtUp
+                        )
+                    )
+                }
+                .orEmpty()
+
+        // The anime legs are resolved LAST so they can see every earlier leg:
+        // they are the only legs that pay a TMDB search per entry, so a slot
+        // spent on an already-admitted show also costs a request. Computed last,
+        // placed first in the concatenation below - membership grows, priority
+        // order does not change.
+        val animeCaughtUp = animeCaughtUpCandidates(
+            known = upNextIdentities(
+                localCaughtUp + mdbListCaughtUp + traktCaughtUp + bingeCatCaughtUp
+            )
+        )
+
         val caughtUp = caughtUpPriorityShows(
             // The anime legs join the same priority set (spec 2026-11-13, F2): a
             // COMPLETED anime on AniList/Kitsu is a caught-up show whose next
             // episode the calendar must carry. Dormant with no username, and a
             // failed read contributes nothing rather than emptying the months.
-            animeCaughtUpCandidates() +
-            localCaughtUp +
-                mdbListCaughtUpCandidates(
-                    startedShowKeys = mdbListSnapshot?.startedShowKeys.orEmpty(),
-                    episodeKeys = mdbListSnapshot?.episodeKeys.orEmpty(),
-                    max = MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS,
-                    aliases = mdbListSnapshot?.showIdAliases.orEmpty(),
-                    known = upNextIdentities(localCaughtUp)
-                ) +
-                traktCaughtUpCandidates(
-                    snapshot = traktSnapshot ?: TraktWatchedSnapshot(),
-                    max = MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS
-                ) +
-                (bingeCatSnapshot
-                    ?.let { snapshot ->
-                        bingeCatCaughtUpCandidates(
-                            snapshot = snapshot,
-                            max = MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS
-                        )
-                    }
-                    .orEmpty())
+            // In-progress anime first (spec 2026-11-29, F3): a tracker-only
+            // CURRENT show has no local resume row, so priority membership is
+            // the only way it reaches the month - and priority ids are exempt
+            // from MAX_CALENDAR_SHOWS, which is why this belongs here rather
+            // than as a sixth source list.
+            animeInProgressCandidates() +
+                animeCaughtUp +
+                localCaughtUp +
+                mdbListCaughtUp +
+                traktCaughtUp +
+                bingeCatCaughtUp
         )
 
         val simklPriority = if (simklReady) {

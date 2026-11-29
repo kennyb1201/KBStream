@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.home
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import java.time.LocalDate
@@ -78,9 +79,17 @@ internal const val MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS =
 internal const val MAX_ANIME_CAUGHT_UP_CANDIDATES =
     25
 
-/** Ceiling on the cards one anime leg contributes to Continue Watching. */
-internal const val MAX_ANIME_UP_NEXT_ITEMS =
-    20
+/**
+ * Ceiling on each anime half's IN-PROGRESS candidates (spec 2026-11-29, F1),
+ * mirroring the caught-up half: same one-title-search-plus-one-cached-detail cost
+ * per candidate.
+ *
+ * Deliberately its own cap, not shared with [MAX_ANIME_CAUGHT_UP_CANDIDATES]: the
+ * two lists hold disjoint statuses, and one cap over both would let a long
+ * completed list starve the in-progress one.
+ */
+internal const val MAX_ANIME_IN_PROGRESS_CANDIDATES =
+    25
 
 /** Parallel TMDB resolutions while building the caught-up Upcoming cards. */
 internal const val CAUGHT_UP_UPCOMING_CONCURRENCY =
@@ -119,7 +128,16 @@ internal data class CaughtUpShowCandidate(
      * account-wide-feed rules apply to it - a title another profile owns must
      * not surface here either (see [trackerCardOwnedByAnotherProfile]).
      */
-    val fromTracker: Boolean = false
+    val fromTracker: Boolean = false,
+    /**
+     * True when this candidate is an in-progress anime entry (spec 2026-11-29,
+     * F1): its next unaired episode is advertised although the viewer has a
+     * backlog. False for every other source, including COMPLETED anime.
+     *
+     * The card builder's only use is to skip the caught-up gate; nothing else
+     * branches on it, and every existing constructor leaves it at the default.
+     */
+    val inProgress: Boolean = false
 )
 
 /**
@@ -455,30 +473,75 @@ internal fun upNextIdentities(candidates: List<CaughtUpShowCandidate>): Set<Stri
  * A `tmdb:<n>` key is the fallback, and any other canonical form after it. A
  * row with no watched episode is skipped for the MDBList half's reason:
  * "started" is not "watched the aired run".
+ *
+ * [known] is the set of identities earlier legs already admitted
+ * ([upNextIdentities]). Because [max] trims the least recently watched shows,
+ * and "most recent" is also exactly the set local history most likely proves, a
+ * covered show used to spend a slot a Trakt-only show needed - the merge then
+ * dropped it, after the slot was gone. So a covered show is skipped BEFORE the
+ * cap, counting neither the slot nor (in the common one-row case) a second look.
+ *
+ * The covered test reads EVERY id form the row carries (`TraktIdKeys.from` gives
+ * `tt…`, `tmdb:<n>`, `trakt:<n>` at once), through the same normaliser the merge
+ * dedupes by - so a local `"ttX"` meets the row's `tt` form and a local
+ * `"tmdb:456"` meets its `tmdb` form. What it cannot do is pair a local `"ttX"`
+ * with a row that carries only `"tmdb:456"`: that needs a lookup, and the
+ * downstream `selectUpcomingPerShow` collapse stays the backstop there - never a
+ * duplicate card, just an unrecovered slot.
+ *
+ * One row per show, in first-seen order: `/sync/watched/shows` answers one row
+ * per show in practice, so the grouping is defensive - but the slot accounting
+ * has to be right either way, and duplicate rows for one show union their
+ * episode sets rather than spending two slots (the MDBList leg's shape).
  */
 internal fun traktCaughtUpCandidates(
     snapshot: TraktWatchedSnapshot,
-    max: Int
+    max: Int,
+    known: Set<String> = emptySet()
 ): List<CaughtUpShowCandidate> {
     if (max <= 0) return emptyList()
 
-    val out = ArrayList<CaughtUpShowCandidate>()
-
+    // Groups by canonical show identity, preserving the snapshot's own
+    // most-recently-watched-first order.
+    val byShow = LinkedHashMap<String, MutableList<TraktShowWatch>>()
     for (row in snapshot.shows) {
         if (row.episodes.isEmpty()) continue
 
-        val parentId = row.idKeys.firstOrNull { it.startsWith("tt") }
-            ?: row.idKeys.firstOrNull { it.startsWith("tmdb:") }
-            ?: row.idKeys.firstOrNull()
+        val canonical = row.idKeys
+            .firstOrNull { it.startsWith("tt") }
+            ?.let { upNextIdentifier(it) }
+            ?: row.idKeys.firstNotNullOfOrNull { upNextIdentifier(it) }
             ?: continue
+
+        byShow.getOrPut(canonical) { mutableListOf() } += row
+    }
+
+    val out = ArrayList<CaughtUpShowCandidate>(max)
+
+    for ((_, rows) in byShow) {
+        val covered = rows.any { row ->
+            row.idKeys.any { key -> (upNextIdentifier(key) ?: key) in known }
+        }
+        if (covered) continue
+
+        val watched = rows.flatMapTo(mutableSetOf()) { it.episodes }
+        if (watched.isEmpty()) continue
+
+        val parentId = rows.firstNotNullOfOrNull { row ->
+            row.idKeys.firstOrNull { it.startsWith("tt") }
+        } ?: rows.firstNotNullOfOrNull { row ->
+            row.idKeys.firstOrNull { it.startsWith("tmdb:") }
+        } ?: rows.first().idKeys.firstOrNull() ?: continue
 
         out += CaughtUpShowCandidate(
             parentId = parentId,
-            watchedEpisodes = row.episodes,
+            watchedEpisodes = watched,
             source = "trakt",
             fromTracker = true
         )
 
+        // Counts shows admitted, not rows read - the same slot discipline the
+        // MDBList leg gained (spec 2026-11-29).
         if (out.size >= max) break
     }
 
@@ -536,16 +599,27 @@ internal fun mergeCaughtUpCandidates(
  * A snapshot that never arrived (no token, no scope, a failed page) is not
  * passed here at all: the caller's `orEmpty()` makes this half empty, and the
  * rail is what the other sources proved.
+ *
+ * [known] is the set of identities earlier legs already admitted
+ * ([upNextIdentities]), filtered before the `.take(max)` - the feed is
+ * newest-first, so a show local history also proved would otherwise spend one of
+ * the first slots on a card the merge then drops. No grouping is needed here:
+ * the fold already yields one entry per parent id
+ * (`BingeCatWatchedSnapshot`, one entry per parent). The residual is Trakt's: a
+ * `"tmdb:<n>"` parent cannot meet a local `"tt…"` twin without a lookup, and the
+ * downstream collapse is the backstop.
  */
 internal fun bingeCatCaughtUpCandidates(
     snapshot: BingeCatWatchedSnapshot,
-    max: Int
+    max: Int,
+    known: Set<String> = emptySet()
 ): List<CaughtUpShowCandidate> {
     if (max <= 0) return emptyList()
 
     return snapshot.shows
         .asSequence()
         .filter { show -> show.episodes.isNotEmpty() }
+        .filter { show -> (upNextIdentifier(show.parentId) ?: show.parentId) !in known }
         .take(max)
         .map { show ->
             CaughtUpShowCandidate(
