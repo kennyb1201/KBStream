@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.home
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -130,6 +131,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Collections
 import org.json.JSONObject
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.runCatchingCancellable
@@ -6225,9 +6227,26 @@ Log.d(
          * wide one. Defaulted, so a caller that only wants the answer is
          * unchanged.
          */
-        onCandidates: (Int) -> Unit = {}
+        onCandidates: (Int) -> Unit = {},
+        /**
+         * Diagnostic only (spec 2026-11-28, walk breakdown): what the walk
+         * spent its time on, span by span, so the `cwload:` line can name the
+         * segment that holds the tail instead of guessing at it. Emitted once,
+         * on every exit including the two that answer nothing. Defaulted, so a
+         * caller that only wants the answer is unchanged.
+         */
+        onWalk: (LocalNextUpWalk) -> Unit = {},
+        /**
+         * The monotonic clock the spans are measured on. The Home pass hands in
+         * its `cwload:` clock so these figures share the line's base; the
+         * default is for a caller that has no build to be relative to.
+         */
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() }
     ): List<UpNextItem>? {
 
+        // S1 (spec 2026-11-28): the rows read. One query, and its row count is
+        // the walk's input width - the number every later span is a cost over.
+        val rowsStartedMs = clockMs()
         val completedRows =
             try {
                 historyDao.getCompletedSeriesRows()
@@ -6237,10 +6256,20 @@ Log.d(
                     "local next-up rows failed: ${e.message}",
                     e
                 )
+                onWalk(LocalNextUpWalk(rowsMs = clockMs() - rowsStartedMs))
                 return null
             }
+        val rowsMs = clockMs() - rowsStartedMs
 
-        if (completedRows.isEmpty()) return emptyList()
+        if (completedRows.isEmpty()) {
+            onWalk(
+                LocalNextUpWalk(
+                    rows = completedRows.size,
+                    rowsMs = rowsMs
+                )
+            )
+            return emptyList()
+        }
 
         // Shows already on the rail (an episode paused part-way) keep their
         // resume card; a next-up twin for them is wasted work.
@@ -6254,10 +6283,25 @@ Log.d(
         // same ids and reads them warm from this same cache.
         val flavorDetails =
             HashMap<String, TmdbDetail?>()
-        completedRows
-            .map { row -> row.parentId.trim().ifBlank { row.id.trim() } }
-            .toSet()
-            .forEach { rawId -> flavorDetails[rawId] = seriesDetailFor(rawId) }
+        // S2 (spec 2026-11-28): sequential, one semaphore-gated lookup per
+        // distinct raw id, over the WHOLE completed history - not over the
+        // 25-capped selection below. Its width is `flavors`, the multiplier
+        // that turns a per-lookup cost into the walk's total.
+        val flavorIds =
+            completedRows
+                .map { row -> row.parentId.trim().ifBlank { row.id.trim() } }
+                .toSet()
+        val flavorStartedMs = clockMs()
+        flavorIds.forEach { rawId -> flavorDetails[rawId] = seriesDetailFor(rawId) }
+        val flavorMs = clockMs() - flavorStartedMs
+
+        // S3 (spec 2026-11-28): the two selections. Pure, plus the returning
+        // gate's warm cached-detail pass; S4 (the gate's fresh re-asks) is
+        // measured inside the gate and subtracted so the two spans do not
+        // swallow each other.
+        var freshRefetchCount = 0
+        var freshRefetchMs = 0L
+        val selectStartedMs = clockMs()
 
         // Candidate selection is pure and unit tested (see
         // selectLocalNextUpCandidates): one card per show, newest completion
@@ -6283,8 +6327,16 @@ Log.d(
                 excludedParentIds =
                     candidates.map { (parentId, _) -> parentId }.toSet(),
                 representedIdentifiers = representedIds,
-                max = MAX_RETURNING_SHOW_ITEMS
+                max = MAX_RETURNING_SHOW_ITEMS,
+                clockMs = clockMs,
+                onFreshRefetch = { ms ->
+                    freshRefetchCount += 1
+                    freshRefetchMs += ms
+                }
             )
+
+        val selectMs =
+            (clockMs() - selectStartedMs - freshRefetchMs).coerceAtLeast(0)
 
         // Appended AFTER the regular set, so the existing order and selection
         // are untouched (see the returning-pass invariants on
@@ -6296,26 +6348,148 @@ Log.d(
         val semaphore =
             Semaphore(LOCAL_NEXT_UP_CONCURRENCY)
 
-        return coroutineScope {
-            allCandidates
-                .map { (parentId, row) ->
-                    async {
-                        semaphore.withPermit {
-                            runCatchingCancellable {
-                                buildLocalNextUpItem(
-                                    parentId,
-                                    row,
-                                    caughtUpShows
-                                )
-                            }.getOrNull()
+        // S5/S6 (spec 2026-11-28): one timing per candidate, collected from
+        // the coroutines themselves - synchronized because the builds run
+        // concurrently on whatever dispatcher the pass is on.
+        val buildTimings =
+            Collections.synchronizedList(mutableListOf<LocalNextUpBuild>())
+        val buildStartedMs = clockMs()
+
+        val built =
+            coroutineScope {
+                allCandidates
+                    .map { (parentId, row) ->
+                        async {
+                            semaphore.withPermit {
+                                runCatchingCancellable {
+                                    val spans = LocalNextUpBuildSpans()
+                                    val startedMs = clockMs()
+                                    val item =
+                                        buildLocalNextUpItem(
+                                            parentId,
+                                            row,
+                                            caughtUpShows,
+                                            clockMs = clockMs,
+                                            spans = spans
+                                        )
+                                    // Timed even when the build answers null: a
+                                    // candidate that resolves to no card still
+                                    // held a permit, so it is part of the wall.
+                                    buildTimings += spans.toTiming(
+                                        parentId = parentId,
+                                        totalMs = clockMs() - startedMs
+                                    )
+                                    item
+                                }.getOrNull()
+                            }
                         }
                     }
-                }
-                .toList()
-                .awaitAll()
-                .filterNotNull()
-        }
+                    .toList()
+                    .awaitAll()
+                    .filterNotNull()
+            }
+
+        onWalk(
+            LocalNextUpWalk(
+                rows = completedRows.size,
+                flavors = flavorIds.size,
+                rowsMs = rowsMs,
+                flavorMs = flavorMs,
+                selectMs = selectMs,
+                returningFreshCount = freshRefetchCount,
+                returningFreshMs = freshRefetchMs,
+                buildMs = clockMs() - buildStartedMs,
+                slowestBuilds =
+                    buildTimings.sortedByDescending { it.totalMs }.take(3)
+            )
+        )
+        return built
     }
+
+    /**
+     * Diagnostic only (spec 2026-11-28, walk breakdown): what the local next-up
+     * walk spent its time on, one figure per span of its anatomy.
+     *
+     * `rows` is the input width and `flavors` the S2 loop's width - the two are
+     * not the same number, and `candidates` (the F5 field) is neither: it is the
+     * OUTPUT count, 25 regular plus up to 10 returning. Reading `candidates` as
+     * the loop width is the trap the spec names.
+     *
+     * Every duration is on the caller's clock, so the spans and the walk's own
+     * `walk=+...ms` add up; a sum well short of it is untimed work between the
+     * spans, which is a finding of its own.
+     */
+    private data class LocalNextUpWalk(
+        /** Completed series rows the walk was handed. */
+        val rows: Int = 0,
+        /** DISTINCT raw parent ids the S2 flavor loop visited. */
+        val flavors: Int = 0,
+        /** S1: the rows read. */
+        val rowsMs: Long = 0,
+        /** S2: the sequential flavor loop, over the whole history. */
+        val flavorMs: Long = 0,
+        /** S3: both selections, with S4's fresh re-asks taken out. */
+        val selectMs: Long = 0,
+        /** S4: how many groups the returning gate re-asked TMDB about. */
+        val returningFreshCount: Int = 0,
+        /** S4: what those re-asks cost, summed. */
+        val returningFreshMs: Long = 0,
+        /** S5: the whole build phase, all candidates. */
+        val buildMs: Long = 0,
+        /** S6: the three slowest candidates, by total build time. */
+        val slowestBuilds: List<LocalNextUpBuild> = emptyList()
+    )
+
+    /**
+     * Diagnostic only (spec 2026-11-28): one candidate's build, split into the
+     * three steps the spec names. [totalMs] is the whole build (including the
+     * zombie gate and the card's own assembly); the three spans cover the card
+     * path, so a build that answered null before reaching the resolver reports
+     * zeros for [resolveMs] and its cost shows up in [totalMs] alone.
+     */
+    private data class LocalNextUpBuild(
+        val parentId: String,
+        val totalMs: Long,
+        val lookupMs: Long,
+        val preloadMs: Long,
+        val resolveMs: Long
+    )
+
+    /** Mutable span accumulator a candidate's build fills in as it walks. */
+    private class LocalNextUpBuildSpans {
+        var lookupMs: Long = 0
+        var preloadMs: Long = 0
+
+        /** When the resolver span opened; -1 until the build reaches it. */
+        var resolveStartedMs: Long = -1
+        var resolveMs: Long = 0
+
+        fun toTiming(parentId: String, totalMs: Long): LocalNextUpBuild =
+            LocalNextUpBuild(
+                parentId = parentId,
+                totalMs = totalMs,
+                lookupMs = lookupMs,
+                preloadMs = preloadMs,
+                resolveMs = resolveMs
+            )
+    }
+
+    /**
+     * Diagnostic only (spec 2026-11-28): the slowest candidates as one field -
+     * `parentId:totalMs(lookupMs/preloadMs/resolveMs)`, comma-separated, and
+     * `none` when the pass returned no cards to build.
+     */
+    private fun localNextUpSlowestBuildsLine(
+        builds: List<LocalNextUpBuild>
+    ): String =
+        if (builds.isEmpty()) {
+            "none"
+        } else {
+            builds.joinToString(",") { build ->
+                "${build.parentId}:${build.totalMs}ms(" +
+                    "${build.lookupMs}/${build.preloadMs}/${build.resolveMs})"
+            }
+        }
 
     /**
      * Shows from [completedRows] that are NOT in the normal candidate set but
@@ -6354,7 +6528,15 @@ Log.d(
         completedRows: List<WatchHistoryEntity>,
         excludedParentIds: Set<String>,
         representedIdentifiers: Set<String>,
-        max: Int
+        max: Int,
+        /**
+         * Diagnostic only (spec 2026-11-28, walk breakdown): how long each S4
+         * fresh re-ask took, reported as it completes. Defaulted, so the gate
+         * behaves exactly as it did for a caller that does not measure.
+         */
+        onFreshRefetch: (Long) -> Unit = {},
+        /** The caller's monotonic clock; see [loadLocalNextUpItems]. */
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() }
     ): List<Pair<String, WatchHistoryEntity>> {
         // Resolve the cached detail once per raw id flavor. The regular 25's
         // own parent ids are raw flavors too, so this fills the same cache
@@ -6428,7 +6610,9 @@ Log.d(
                 refetchAttempts += 1
                 // Through the group's OWN flavor, so the write lands under the
                 // key this show's builder reads (see seriesDetailFor).
+                val freshStartedMs = clockMs()
                 val refreshed = seriesDetailFor(group.parentId, forceRefresh = true)
+                onFreshRefetch(clockMs() - freshStartedMs)
                 if (refreshed != null) {
                     details[group.parentId] = refreshed
                     val freshLastAired = refreshed.lastEpisodeToAir
@@ -6516,14 +6700,25 @@ Log.d(
     private suspend fun buildLocalNextUpItem(
         parentId: String,
         row: WatchHistoryEntity,
-        caughtUpShows: MutableMap<String, LocallyFinishedShow>
+        caughtUpShows: MutableMap<String, LocallyFinishedShow>,
+        /** The caller's monotonic clock; see [loadLocalNextUpItems]. */
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() },
+        /**
+         * Diagnostic only (spec 2026-11-28, walk breakdown): the build's three
+         * spans, written in place. The caller owns the total and the reporting,
+         * so every path out of here - including the ones that return null -
+         * stays exactly as it was.
+         */
+        spans: LocalNextUpBuildSpans = LocalNextUpBuildSpans()
     ): UpNextItem? {
         // The verdict, not just the detail: a completed row filed under an id
         // that names no title builds the same black tile the resume path drops,
         // so this family gets the same gate (F3 of the zombie spec - the first
         // pass only covered the resume cards, and a zombie completed row could
         // still become a "Next up" card).
+        val lookupStartedMs = clockMs()
         val lookup = seriesDetailLookup(parentId)
+        spans.lookupMs = clockMs() - lookupStartedMs
         val detail = (lookup as? TmdbDetailLookup.Found)?.detail
 
         val rowArt =
@@ -6560,11 +6755,14 @@ Log.d(
 
         // The resolver reads this show's watched state from the shared maps,
         // which only carry what has been preloaded for it.
+        val preloadStartedMs = clockMs()
         preloadWatchedEpisodeStateForShow(
             parentId = parentId,
             tmdbShowId = tmdbId
         )
+        spans.preloadMs = clockMs() - preloadStartedMs
 
+        spans.resolveStartedMs = clockMs()
         val resolved =
             resolveSeriesTargetFromSharedWatchedState(
                 parentId = parentId,
@@ -6701,6 +6899,10 @@ Log.d(
             } else {
                 resolved
             }
+        // S6's resolver span closes here: it covers the resolver read and the
+        // listing fallback the ghost fix added, which is where the network tail
+        // of a slow candidate lives.
+        spans.resolveMs = clockMs() - spans.resolveStartedMs
 
         val poster =
             row.poster?.takeIf { it.isNotBlank() }
@@ -9364,13 +9566,22 @@ Log.d(
                         // the callback because it is what its season walks
                         // cost - a walk with 3 candidates and one with 25 take
                         // the same shape of time in the paste otherwise.
+                        //
+                        // Walk breakdown (spec 2026-11-28, second one): the
+                        // walk reports its own span times through `onWalk`.
+                        // `walk` stays null when the walk answered nothing at
+                        // all, and every field then prints 0 rather than
+                        // pretending the spans were measured.
                         var localCandidateCount = 0
+                        var walk: LocalNextUpWalk? = null
                         val walkStartedMs = cwClockMs()
                         val freshNextUp =
                             loadLocalNextUpItems(
                                 localItems,
                                 locallyFinishedShows,
-                                onCandidates = { localCandidateCount = it }
+                                onCandidates = { localCandidateCount = it },
+                                onWalk = { walk = it },
+                                clockMs = cwClockMs
                             )
                         val walkMs = cwClockMs() - walkStartedMs
 
@@ -9416,11 +9627,27 @@ Log.d(
                         // the gap is the segment the fix spec targets. It is a
                         // `cwload:` record like its neighbours, so it carries the
                         // same build id and the same clock.
+                        // F1 (spec 2026-11-28, walk breakdown): the same line,
+                        // extended in place, so one record answers both "which
+                        // leg" and "where inside the walk". `rows`/`flavors`
+                        // are the input width and the S2 loop width - neither
+                        // is `candidates`, which is the OUTPUT count.
                         CwLoadTrace.note(
                             cwBuildId,
                             cwClockMs(),
                             "localNextUp enrich=+${localEnrichMs}ms " +
-                                "walk=+${walkMs}ms candidates=$localCandidateCount"
+                                "walk=+${walkMs}ms candidates=$localCandidateCount " +
+                                "rows=${walk?.rows ?: 0} flavors=${walk?.flavors ?: 0} " +
+                                "rowsMs=${walk?.rowsMs ?: 0} " +
+                                "flavorMs=${walk?.flavorMs ?: 0} " +
+                                "selectMs=${walk?.selectMs ?: 0} " +
+                                "freshAsks=${walk?.returningFreshCount ?: 0} " +
+                                "returningFreshMs=${walk?.returningFreshMs ?: 0} " +
+                                "buildMs=${walk?.buildMs ?: 0} " +
+                                "buildSlowest=" +
+                                localNextUpSlowestBuildsLine(
+                                    walk?.slowestBuilds.orEmpty()
+                                )
                         )
                         CwLoadTrace.note(
                             cwBuildId,
