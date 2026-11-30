@@ -13,7 +13,15 @@ import kotlinx.serialization.Serializable
  * account before it sends, and a title that is no longer a member drops as
  * already-gone. An add that is already a member drops the same way.
  */
-internal enum class BingeCatFavoriteDirection {
+/**
+ * Why a queued Favorites write exists: the press added the title or removed it.
+ *
+ * Public, like the entry that carries it: the queue object that owns the blob is
+ * public and its members take and return these values, and a public function may
+ * not expose an `internal` type (the release build caught exactly that). The
+ * RULES object stays internal - nothing outside this module needs the arithmetic.
+ */
+enum class BingeCatFavoriteDirection {
     ADD,
     REMOVE;
 
@@ -40,7 +48,7 @@ internal enum class BingeCatFavoriteDirection {
  * ([BingeCatFavoritesQueueRules] owns its arithmetic).
  */
 @Serializable
-internal data class BingeCatPendingFavorite(
+data class BingeCatPendingFavorite(
     val mappedProfileId: Long,
     val key: String,
     /** [BingeCatFavoriteDirection.name]; a string so a stored blob survives a rename. */
