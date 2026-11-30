@@ -231,7 +231,12 @@ class LocalAdvanceCardOmissionTest {
     }
 
     @Test
-    fun `the fallback walks the listing forward and skips unaired episodes`() {
+    fun `the fallback walks the listing forward and stops at an unaired episode`() {
+        // Superseded by spec 2026-11-30: this walk used to SKIP unaired
+        // episodes and card the next aired one. That is the skip-ahead the
+        // spec closed - it let the walk drift past the episode the viewer is
+        // actually on. It now takes the first episode after the row and stops
+        // there unless that episode has aired on a known past date.
         val viewModel = normalized(stripComments(viewModelSource()))
         val walk = viewModel.substringAfter("private suspend fun resolveEpisodeAfterCompletedRow(")
             .substringBefore("private suspend fun kidsFilterUpNext(")
@@ -241,8 +246,14 @@ class LocalAdvanceCardOmissionTest {
             walk.contains("episode.episodeNumber > floorEpisode")
         )
         assertTrue(
-            "and only aired episodes may be carded: $walk",
-            walk.contains("isAiredOrUnknown(episode.airDate)")
+            "the candidate is that first episode, with no aired filter in the " +
+                "scan: $walk",
+            !walk.contains("isAiredOrUnknown(")
+        )
+        assertTrue(
+            "and only an episode with a known past air date may be carded - an " +
+                "unaired one ends the walk: $walk",
+            walk.contains("!isKnownAired(firstUnwatched.airDate)")
         )
         assertTrue(
             "the first empty season is the end of the show: $walk",

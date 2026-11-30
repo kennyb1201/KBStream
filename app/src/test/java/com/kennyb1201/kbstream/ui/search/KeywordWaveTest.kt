@@ -207,8 +207,10 @@ class KeywordWaveTest {
         val opened = slice(vm, "fun onKeywordOpened(keyword: TmdbSearchKeywordResult) {", "\n    }")
 
         assertTrue(
-            "the tap reuses the existing Tag navigation, as a KEYWORD page",
-            opened.contains("onOpenTagScreen?.invoke(keyword.id, keyword.name, true, \"movie\")")
+            "the tap reuses the existing Tag navigation, as a KEYWORD page, and " +
+                "carries no media type: the page lists both (audit 2026-11-30, B4)",
+            opened.contains("onOpenTagScreen?.invoke(keyword.id, keyword.name, true)") &&
+                !opened.contains("\"movie\"")
         )
         // The Tag screen is what turns isKeyword into the keyword discover
         // page: a tap that asked for a genre page with a keyword id would open

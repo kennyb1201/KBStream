@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.detail
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -128,6 +129,43 @@ class DetailReviewsRaceContractTest {
         )
     }
 
+    @Test
+    fun `the phone's empty Reviews branch names the wait it is in`() {
+        // Audit 2026-11-30: the phone passed a literal `false` to the
+        // placeholder, and the empty branch is taken on EVERY open until a leg
+        // publishes - so a reviewed title read "No reviews for this title."
+        // while the two legs were still in flight, and the rail then appeared
+        // underneath the sentence. TV passes its loading state and never had
+        // the bug.
+        val phone = source(PHONE_SCREEN)
+        assertTrue(
+            "the phone passes the loading state TV passes, so a title whose legs " +
+                "are still arriving says it is loading",
+            squash(phone).contains("placeholder(DetailTab.REVIEWS,isLoading||episodesLoading)")
+        )
+        assertFalse(
+            "and never the hardcoded false that selected the wrong sentence",
+            squash(phone).contains("placeholder(DetailTab.REVIEWS,false)")
+        )
+        assertTrue(
+            "both halves are already collected on this screen, so no new state was " +
+                "invented for the fix",
+            phone.contains(
+                "val episodesLoading by viewModel.episodesLoading.collectAsStateWithLifecycle()"
+            ) && phone.contains(
+                "val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()"
+            )
+        )
+        // The sentences themselves are [DetailTabsTest]'s to pin; what matters
+        // here is that REVIEWS is loading-aware at all, so the phone's expression
+        // reaches "Loading reviews…" rather than the empty sentence.
+        assertTrue(
+            "and the sentence both surfaces reach is the one rule: loading says so, " +
+                "settled emptiness says there are none",
+            squash(source(TABS)).contains("DetailTab.REVIEWS->if(loading)")
+        )
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     private fun block(source: String, declaration: String): String {
@@ -168,5 +206,7 @@ class DetailReviewsRaceContractTest {
         const val VIEW_MODEL = "ui/detail/DetailViewModel.kt"
         const val ENRICHMENT = "ui/detail/DetailRatingEnrichment.kt"
         const val DIAGNOSTICS = "data/reporting/Diagnostics.kt"
+        const val PHONE_SCREEN = "ui/mobile/DetailScreenMobile.kt"
+        const val TABS = "ui/detail/DetailTabs.kt"
     }
 }

@@ -205,10 +205,23 @@ internal fun calendarPriorityIds(
 internal suspend fun simklPriorityShows(
     read: suspend () -> List<SimklContinueWatchingItem>
 ): List<CalendarPriorityShow> =
+    simklPriorityShowsOrNull(read).orEmpty()
+
+/**
+ * [simklPriorityShows], saying whether Simkl answered (spec 2026-11-30, audit L5).
+ *
+ * The calendar's show set needs its legs' failures counted, and this read
+ * swallows its own: without this arm an offline Simkl "answers" an empty
+ * priority list and a fully-offline profile never reports that it could not ask.
+ * Null is the failure arm - the same one [runCatchingCancellable] produced
+ * before, now visible to the caller instead of collapsed here.
+ */
+internal suspend fun simklPriorityShowsOrNull(
+    read: suspend () -> List<SimklContinueWatchingItem>
+): List<CalendarPriorityShow>? =
     runCatchingCancellable { read() }
         .getOrNull()
-        .orEmpty()
-        .mapNotNull { item -> priorityShowForSimklItem(item) }
+        ?.mapNotNull { item -> priorityShowForSimklItem(item) }
 
 private fun priorityShowForSimklItem(
     item: SimklContinueWatchingItem

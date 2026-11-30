@@ -31,8 +31,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * external-content index: a stale entry can never make the FTS engine read a
  * row that no longer exists. Rows are kept in sync by triggers, and the search
  * always joins back to `epg_programs` on `id`, so an entry whose program is
- * gone — including one an `INSERT OR REPLACE` removed without firing SQLite's
- * delete trigger — simply drops out of the results.
+ * gone simply drops out of the results. The one trigger path that can skip
+ * itself is a REPLACE conflict delete: SQLite fires delete triggers for a
+ * REPLACE only while `recursive_triggers` is on, and that is off by default and
+ * never enabled here (sqlite.org, "The ON CONFLICT Clause"). Even then the
+ * index stays correct, because the outer statement's conflict policy applies
+ * inside the trigger too, so the AFTER INSERT overwrites the same `rowid`.
+ * No write replaces a program row today in any case: `IptvDao.insertPrograms`
+ * carries the REPLACE annotation, but its key is auto-generated, so nothing
+ * collides.
  */
 object EpgSearchIndex {
 

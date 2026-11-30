@@ -85,7 +85,8 @@ fun SearchScreen(
     // (genres/keywords -> Tag, networks/services -> Studio, studios ->
     // Studio, collections -> Collection, decades -> Decade). Null =
     // entries navigate nowhere (standalone previews).
-    onOpenTagScreen: ((Int, String, Boolean, String) -> Unit)? = null,
+    // (id, name, isKeyword): the tag page runs both media types (B4).
+    onOpenTagScreen: ((Int, String, Boolean) -> Unit)? = null,
     onOpenStudioScreen: ((Int, String, Boolean, Int?, Int?, Boolean, Int?) -> Unit)? = null,
     onOpenCollectionScreen: ((Int, String) -> Unit)? = null,
     onOpenDecadeScreen: ((Int, String) -> Unit)? = null,

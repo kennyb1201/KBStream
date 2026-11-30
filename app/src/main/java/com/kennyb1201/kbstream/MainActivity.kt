@@ -422,11 +422,14 @@ sealed class Screen {
         val returnTo: Screen = Home
     ) : Screen()
 
+    /**
+     * A genre or keyword page. It lists BOTH media types (see `TagViewModel`),
+     * so it carries no media type of its own (audit 2026-11-30, B4).
+     */
     data class Tag(
         val id: Int,
         val name: String,
         val isKeyword: Boolean,
-        val mediaType: String,
         val returnTo: Screen = Home
     ) : Screen()
 
@@ -3610,8 +3613,8 @@ fun AppRoot(
                     )
                 },
 
-                onOpenTagScreen = { id, name, isKeyword, mediaType ->
-                    screen = Screen.Tag(id, name, isKeyword, mediaType, Screen.Search)
+                onOpenTagScreen = { id, name, isKeyword ->
+                    screen = Screen.Tag(id, name, isKeyword, Screen.Search)
                 },
                 onOpenStudioScreen = { id, name, isNetwork, providerId, networkOrCompanyId, networkIsCompany, originalsCompanyId ->
                     screen = Screen.Studio(
@@ -3972,14 +3975,12 @@ fun AppRoot(
                 onNavigateTag = {
                         id,
                         name,
-                        isKeyword,
-                        type ->
+                        isKeyword ->
 
                     screen = Screen.Tag(
                         id,
                         name,
                         isKeyword,
-                        type,
                         stableReturnTo
                     )
                 },
@@ -4141,7 +4142,6 @@ fun AppRoot(
                 current.id,
                 current.name,
                 current.isKeyword,
-                current.mediaType,
 
                 onBack = { screen = stableBackDestination(current.returnTo) },
 
@@ -6169,8 +6169,8 @@ private fun UpdateInstalledPrompt(
 private fun browseShortcutScreen(
     shortcut: com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 ): Screen? = when (shortcut.categoryKey) {
-    "genres" -> Screen.Tag(shortcut.id, shortcut.name, false, "movie", Screen.Home)
-    "keywords" -> Screen.Tag(shortcut.id, shortcut.name, true, "movie", Screen.Home)
+    "genres" -> Screen.Tag(shortcut.id, shortcut.name, false, Screen.Home)
+    "keywords" -> Screen.Tag(shortcut.id, shortcut.name, true, Screen.Home)
     // Services carry their watch-provider id so their screen runs movies +
     // series rails; a plain network entry has none, so it runs the network
     // page. isNetwork follows the id space, as it does in Browse.

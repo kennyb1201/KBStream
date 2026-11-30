@@ -49,6 +49,7 @@ import com.kennyb1201.kbstream.ui.actor.ACTOR_MOVIES_RAIL
 import com.kennyb1201.kbstream.ui.actor.ACTOR_TV_RAIL
 import com.kennyb1201.kbstream.ui.actor.ActorViewModel
 import com.kennyb1201.kbstream.ui.actor.actorBrowseScreenKey
+import com.kennyb1201.kbstream.ui.actor.actorKnownForTitle
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
@@ -285,7 +286,10 @@ fun ActorScreenMobile(
                         ActorHeader(
                             name = loaded?.name ?: "Actor",
                             meta = loaded?.metaLine().orEmpty(),
-                            knownFor = topWorkCredit?.let { it.title ?: it.name },
+                            // The shared title rule, so the phone's line reads
+                            // exactly like the TV's - job included for a crew credit
+                            // (decision D-2, spec 2026-11-30).
+                            knownFor = topWorkCredit?.let { actorKnownForTitle(it) },
                             portraitUrl = loaded?.profilePath
                                 ?.let { TmdbRepository.PROFILE_BASE + it },
                             backdropUrl = imageOverrideBackdropUrl(

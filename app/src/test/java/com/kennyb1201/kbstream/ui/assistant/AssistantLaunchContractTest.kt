@@ -257,9 +257,19 @@ class AssistantLaunchContractTest {
                 tvHome.contains("continueWatchingLandOnHeadSignal++")
         )
         assertTrue(
-            "the phone Home, which has no focus landing, scrolls the column to the rail",
+            "the phone Home, which has no focus landing, scrolls the column to the " +
+                "rail's COMPUTED index - item 0 is the top bar, and the billboard and " +
+                "the seasonal card sit between it and the rail (2026-11-30, audit H2)",
             phoneHome.contains("HomeContinueWatchingRequest.consume()") &&
-                phoneHome.contains("listState.animateScrollToItem(0)")
+                phoneHome.contains("mobileHomeContinueWatchingIndex(") &&
+                phoneHome.contains("listState.animateScrollToItem(target)")
+        )
+        assertFalse(
+            "and this request must never scroll to the top again: with the billboard " +
+                "on (the default) that landed on the hero, not the rail",
+            phoneHome.contains(
+                "HomeContinueWatchingRequest.consume()) listState.animateScrollToItem(0)"
+            )
         )
         assertFalse(
             "no new screens: the request is a landing, not a destination",

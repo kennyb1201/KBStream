@@ -492,7 +492,13 @@ class SpotlightHomeContractTest {
     @Test
     fun `the TV billboard offers the feed chooser, the hold and the trailer mode`() {
         val settings = source(SETTINGS)
-        val section = between(settings, "private fun BillboardSettingsSection()", "private fun LanguageChipGrid")
+        // The section takes the sync revision (spec 2026-11-30, TV Settings
+        // synced rows stale); the slice is the same body either way.
+        val section = between(
+            settings,
+            "private fun BillboardSettingsSection(syncedRevision: Long)",
+            "private fun LanguageChipGrid"
+        )
         assertTrue("the section exists", section.isNotEmpty())
         assertTrue(
             "catalogs toggle the same feed list the phone's dialog writes",

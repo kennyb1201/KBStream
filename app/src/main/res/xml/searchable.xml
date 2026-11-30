@@ -15,9 +15,9 @@
      first selection argument instead of only in the URI. -->
 <searchable xmlns:android="http://schemas.android.com/apk/res/android"
     android:label="@string/app_name"
-    android:hint="Search movies, shows and channels"
+    android:hint="Search movies and shows"
     android:includeInGlobalSearch="true"
-    android:searchSettingsDescription="Search your add-on catalogs and live TV"
+    android:searchSettingsDescription="Search movies and TV shows"
     android:searchSuggestAuthority="@string/search_suggest_authority"
     android:searchSuggestIntentAction="android.intent.action.VIEW"
     android:searchSuggestSelection=" ?"

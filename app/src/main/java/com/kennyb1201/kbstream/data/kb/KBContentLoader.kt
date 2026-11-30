@@ -22,6 +22,23 @@ import kotlinx.coroutines.withContext
 private val YEAR_REGEX = Regex("\\b(?:19|20)\\d{2}\\b")
 
 /**
+ * One folder load's answer: the rails that landed, plus whether EVERY source
+ * failed (spec 2026-11-30, audit L4).
+ *
+ * [allSourcesFailed] is the one thing the rails cannot say. A failing source
+ * degrades to no rail by design (see [KBContentLoader.loadFolderRails]), so a
+ * fully-offline folder and a folder whose sources legitimately answered nothing
+ * BOTH arrive with zero rails - and only the first is a load failure that
+ * deserves the RETRY the folder's error card already carries. A source that
+ * answered an empty list is not counted: an empty TMDB list is an empty folder,
+ * not an outage.
+ */
+data class KBFolderRails(
+    val rails: List<KBRail>,
+    val allSourcesFailed: Boolean
+)
+
+/**
  * Loads the content behind KB folder sources and normalizes it to
  * [KBContentItem] rows. The two source providers map to:
  *
@@ -72,7 +89,7 @@ class KBContentLoader @Inject constructor(
     suspend fun loadFolderRails(
         folder: KBFolder,
         onRail: (suspend (rail: KBRail) -> Unit)? = null
-    ): List<KBRail> =
+    ): KBFolderRails =
         withContext(Dispatchers.IO) {
             val sources = dedupeSources(
                 folder.sources.ifEmpty { folder.catalogSources.map { it.toSource() } }
@@ -80,13 +97,24 @@ class KBContentLoader @Inject constructor(
 
             supervisorScope {
                 val rails = arrayOfNulls<KBRail>(sources.size)
+                // What each source DID, not just what it returned: a failure and
+                // an empty answer both leave no rail, and the folder's copy
+                // depends on telling them apart (see [KBFolderRails]).
+                val outcomes = arrayOfNulls<KBSourceOutcome>(sources.size)
                 val publisher = onRail?.let { announce ->
                     OrderedRailPublisher<KBRail>(sources.size) { _, rail -> announce(rail) }
                 }
 
                 sources.mapIndexed { index, source ->
                     async {
-                        val items = filterByHomeAvailability(loadSource(source))
+                        val answer = loadSource(source)
+                        outcomes[index] =
+                            if (answer is SourceAnswer.Failed) {
+                                KBSourceOutcome.FAILED
+                            } else {
+                                KBSourceOutcome.LOADED
+                            }
+                        val items = filterByHomeAvailability(answer.items)
                         if (items.isEmpty()) {
                             publisher?.report(index, null)
                         } else {
@@ -103,7 +131,10 @@ class KBContentLoader @Inject constructor(
                 }
                     .awaitAll()
 
-                rails.filterNotNull()
+                KBFolderRails(
+                    rails = rails.filterNotNull(),
+                    allSourcesFailed = allKbSourcesFailed(outcomes.filterNotNull())
+                )
             }
         }
 
@@ -209,7 +240,15 @@ class KBContentLoader @Inject constructor(
             type = { item -> item.type }
         )
 
-    private suspend fun loadSource(source: KBSource): List<KBContentItem> =
+    /**
+     * One source's answer, with the failure arm kept apart from the empty one.
+     *
+     * `getOrDefault(emptyList())` used to collapse both into "no items", which
+     * is what made a fully-offline folder report itself as an empty collection
+     * (spec 2026-11-30, audit L4). An unknown provider or an unusable source
+     * entry still reads as an EMPTY answer, not a failure: nothing threw.
+     */
+    private suspend fun loadSource(source: KBSource): SourceAnswer =
         runCatching {
             when (source.provider?.lowercase()) {
                 "tmdb" -> loadTmdbSource(source)
@@ -217,7 +256,10 @@ class KBContentLoader @Inject constructor(
                 "trakt" -> loadTraktSource(source)
                 else -> emptyList()
             }
-        }.getOrDefault(emptyList())
+        }.fold(
+            onSuccess = { SourceAnswer.Loaded(it) },
+            onFailure = { SourceAnswer.Failed }
+        )
 
     // ------------------------------------------------------------------
     // TMDB sources
@@ -557,5 +599,25 @@ class KBContentLoader @Inject constructor(
         val value = raw?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
             ?: return null
         return value
+    }
+}
+
+/**
+ * One source's answer inside a folder load: the rows it gave, or the fact that
+ * it threw (spec 2026-11-30, audit L4).
+ *
+ * Private to this file: the folder's caller only needs the per-folder summary
+ * ([KBFolderRails.allSourcesFailed]), while the loader needs the difference.
+ */
+private sealed interface SourceAnswer {
+
+    val items: List<KBContentItem>
+
+    data class Loaded(override val items: List<KBContentItem>) : SourceAnswer
+
+    data object Failed : SourceAnswer {
+        // A failed source contributes no rows, exactly as it did when the
+        // failure was collapsed into an empty list.
+        override val items: List<KBContentItem> get() = emptyList()
     }
 }

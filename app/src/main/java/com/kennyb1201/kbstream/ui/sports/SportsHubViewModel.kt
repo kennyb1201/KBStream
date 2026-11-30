@@ -1050,6 +1050,28 @@ class SportsHubViewModel @Inject constructor(
         _teamSchedule.value = null
     }
 
+    /**
+     * Re-reads the open team's season - the failed sheet's RETRY.
+     *
+     * A second [openTeamSchedule] call, deliberately not a new path: it cancels
+     * the finished job, re-seeds the sheet with the same team (so the header
+     * keeps its colours, crest and name while the read runs) and arms a fresh
+     * request that the stale-answer guard already covers.
+     *
+     * It is a REAL request, with no cache to bust: the repository never stores a
+     * failed attempt - its `teamSchedule` keeps the previous season, or nothing,
+     * and remembers the failure on its own (league, team) key - so the TTL window
+     * cannot hand this back the same empty answer.
+     *
+     * No-ops when no sheet is open (nothing to retry), and while a read is in
+     * flight: a second press must not restart the read the sheet is waiting on.
+     */
+    fun retryTeamSchedule() {
+        val state = _teamSchedule.value ?: return
+        if (state.loading) return
+        openTeamSchedule(state.team)
+    }
+
     fun setLeagueEnabled(path: String, enabled: Boolean) {
         AppPreferences.setSportsLeagueEnabled(getApplication(), path, enabled)
         _enabledLeagues.value = AppPreferences.getSportsEnabledLeagues(getApplication())
@@ -1390,23 +1412,36 @@ class SportsHubViewModel @Inject constructor(
     private suspend fun fetchSection(
         league: SportsLeague,
         previous: LeagueSection?,
-        /** The day offset this pass is for; TODAY keeps every existing path. */
+        /**
+         * The day offset this pass is for. Each source places, or asks for, that
+         * day its own way - see the TheSportsDB branch, which used to be the one
+         * that skipped the placement on TODAY.
+         */
         day: Int = SportsDayRules.TODAY,
     ): LeagueSection = when {
         league.isTheSportsDb -> {
             val leagueId = league.theSportsDbId.orEmpty()
-            // TheSportsDB answers a whole ROUND, not a day, so another day is a
-            // filter over the fixtures already in hand rather than a second
-            // request with a date in it (Sports M2). TODAY is every fixture, as
-            // before - the round read is the round read.
+            // TheSportsDB answers a whole ROUND, not a day, so the round read is
+            // the raw material and the day filter places each fixture on its day
+            // - TODAY included (spec 2026-11-30, TSDB leagues showed the whole
+            // round under TODAY). Asking for another day is a filter over the
+            // fixtures already in hand rather than a second request with a date
+            // in it (Sports M2), and that is now true of every day alike: the
+            // rule is [SportsDayRules.containsMs], whose own contract says a
+            // fixture has to be PLACED on a day rather than asked for one.
+            //
+            // TODAY used to be exempt, on the reading that "the round read is
+            // the round read" - which put a mid-week fixture under a chip that
+            // says today, kept TODAY's empty sentence unreachable for a round
+            // entirely in the future, and pulled followed teams' later games
+            // onto the Favorites tab. Nothing downstream wants them: the live
+            // tick arms on kickoffs inside the day, the channel matcher matches
+            // the cards on screen, and the screens draw the section they are
+            // given.
             val fixtures = theSportsDb.fixtures(theSportsDbKey(), leagueId)
-            val games = if (day == SportsDayRules.TODAY) {
-                fixtures
-            } else {
-                val now = System.currentTimeMillis()
-                fixtures.filter { game ->
-                    SportsDayRules.containsMs(day, now, game.dateMs)
-                }
+            val now = System.currentTimeMillis()
+            val games = fixtures.filter { game ->
+                SportsDayRules.containsMs(day, now, game.dateMs)
             }
             LeagueSection(
                 league = league,

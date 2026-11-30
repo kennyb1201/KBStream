@@ -981,7 +981,9 @@ fun DetailScreen(
     onNavigateDetail: (String, String) -> Unit,
     onNavigateActor: (Int) -> Unit,
     onNavigateStudio: (Int, String, Boolean) -> Unit,
-    onNavigateTag: (Int, String, Boolean, String) -> Unit,
+    // (id, name, isKeyword): the tag page lists both media types, so it takes
+    // no media type of its own (audit 2026-11-30, B4).
+    onNavigateTag: (Int, String, Boolean) -> Unit,
     onNavigateStreams: (
         StreamsTarget,
         String,
@@ -7276,8 +7278,7 @@ fun DetailScreen(
                                             onNavigateTag(
                                                 genre.id,
                                                 genre.name,
-                                                false,
-                                                type
+                                                false
                                             )
                                         },
                                         modifier = Modifier
@@ -7893,8 +7894,7 @@ fun DetailScreen(
                                                 onNavigateTag(
                                                     kw.id,
                                                     kw.name,
-                                                    true,
-                                                    type
+                                                    true
                                                 )
                                             },
                                             modifier = Modifier

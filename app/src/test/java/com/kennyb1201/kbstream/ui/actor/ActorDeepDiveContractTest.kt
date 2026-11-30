@@ -201,6 +201,56 @@ class ActorDeepDiveContractTest {
         )
     }
 
+    // ── D-1/D-2: top work falls back to crew, both sites select it ───────
+
+    @Test
+    fun `both top-work consumers select through the one function`() {
+        val vm = viewModel()
+
+        assertTrue(
+            "the header's slot and its backdrop must come from the SAME selection: " +
+                "the bug was the two sites disagreeing by construction, so a fix to " +
+                "one was overwritten by the other (spec 2026-11-30, D-1)",
+            vm.contains("_topWorkCredit.value = result?.let { topWorkCreditFor(it) }") &&
+                vm.contains("val topCredit = topWorkCreditFor(person)")
+        )
+        assertTrue(
+            "and neither site may go back to the cast list directly",
+            !vm.contains("sortedCredits(it).firstOrNull()") &&
+                !vm.contains("sortedCrewCredits(it).firstOrNull()")
+        )
+    }
+
+    @Test
+    fun `the top-work selection falls back to the crew filmography`() {
+        assertTrue(
+            "a pure director/writer's page used to show no 'Known for' line and no " +
+                "backdrop while the DIRECTING & WRITING rail below proved the work",
+            viewModel().contains(
+                "internal fun topWorkCreditFor(person: TmdbPersonDetail?): " +
+                    "TmdbPersonCredit? = sortedCastFilmography(" +
+                    "person?.combinedCredits?.cast.orEmpty()).firstOrNull() ?: " +
+                    "sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty()).firstOrNull()"
+            )
+        )
+    }
+
+    @Test
+    fun `both surfaces word the known-for line through the one rule`() {
+        assertTrue(
+            "the TV header names the job through the shared line",
+            tv().contains("text = actorKnownForLine(credit)")
+        )
+        assertTrue(
+            "and the phone passes the shared title, so the two cannot drift",
+            mobile().contains("knownFor = topWorkCredit?.let { actorKnownForTitle(it) }")
+        )
+        assertTrue(
+            "with the job suffix written once",
+            viewModel().contains("return \"\$title \\u2014 \$job\"")
+        )
+    }
+
     private companion object {
         const val VIEW_MODEL = "com/kennyb1201/kbstream/ui/actor/ActorViewModel.kt"
         const val TV_SCREEN = "com/kennyb1201/kbstream/ui/actor/ActorScreen.kt"

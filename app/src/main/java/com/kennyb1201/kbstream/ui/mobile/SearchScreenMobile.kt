@@ -156,7 +156,8 @@ fun SearchScreenMobile(
     onPersonClick: ((TmdbSearchPersonResult) -> Unit)? = null,
     onStudioClick: ((StudioSearchHit) -> Unit)? = null,
     onCollectionClick: ((TmdbSearchCollectionResult) -> Unit)? = null,
-    onOpenTagScreen: ((Int, String, Boolean, String) -> Unit)? = null,
+    // (id, name, isKeyword): the tag page runs both media types (B4).
+    onOpenTagScreen: ((Int, String, Boolean) -> Unit)? = null,
     onOpenStudioScreen: ((Int, String, Boolean, Int?, Int?, Boolean, Int?) -> Unit)? = null,
     onOpenCollectionScreen: ((Int, String) -> Unit)? = null,
     onOpenDecadeScreen: ((Int, String) -> Unit)? = null,
@@ -261,9 +262,23 @@ fun SearchScreenMobile(
         // From the RAW title count ([titlesAvailable], before the type filter):
         // filtering to a type that came up empty is not the same as finding
         // nothing, so the generic empty state must not stand in for it.
+        // This count's only job is that decision: what the screen QUOTES is
+        // [shownCount] below.
         val totalCount = titlesAvailable + actorResults.size + studioResults.size +
             collectionResults.size + keywordResults.size +
             addonResultGroupsRaw.sumOf { it.results.size }
+
+        // ...but the hero's OWN count line quotes what is on the screen (spec
+        // audit 2026-11-18, Browse L5; TV SearchScreen.kt). The add-on term
+        // above is raw while the rails draw the hidden-filtered groups, and the
+        // title term is `titlesAvailable` (before the type filter) while the
+        // rail draws `results` - so "213 matches" could sit above 180 cards.
+        // The raw total keeps its one job, deciding whether anything MATCHED
+        // (the empty card); the quoted count is the filtered one on every term,
+        // term for term the same sum the TV quotes.
+        val shownCount = results.size + actorResults.size + studioResults.size +
+            collectionResults.size + keywordResults.size +
+            addonResultGroups.sumOf { it.results.size }
 
         var menuResult by remember { mutableStateOf<SearchTitleResult?>(null) }
         var chipMenu by remember { mutableStateOf<Pair<String, BrowseEntry>?>(null) }
@@ -415,8 +430,8 @@ fun SearchScreenMobile(
                 val statusText = when {
                     isLoading -> "Searching…"
                     query.isBlank() -> ""
-                    totalCount == 1 -> "1 match"
-                    totalCount > 1 -> "$totalCount matches"
+                    shownCount == 1 -> "1 match"
+                    shownCount > 1 -> "$shownCount matches"
                     else -> ""
                 }
                 if (statusText.isNotBlank()) {
@@ -430,7 +445,7 @@ fun SearchScreenMobile(
                                 color = KBAccent,
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            if (!isLoading && totalCount > 0) {
+                            if (!isLoading && shownCount > 0) {
                                 Text(
                                     text = buildString {
                                         val chips = buildList {

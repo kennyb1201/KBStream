@@ -54,6 +54,7 @@ import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.notifications.AirReminderRules
 import com.kennyb1201.kbstream.data.notifications.AirReminderStore
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
+import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
@@ -224,6 +225,7 @@ fun LibraryCalendarPane(
         },
         onEnterDayList = { listLandRequest++ },
         onOpenDetails = onOpenDetails,
+        onRetryShows = viewModel::retryShowSet,
         modifier = modifier
     )
 }
@@ -250,6 +252,8 @@ private fun CalendarPaneLayout(
     /** Take the D-pad into the selected day's list. */
     onEnterDayList: () -> Unit,
     onOpenDetails: (String) -> Unit,
+    /** The shows could not be loaded: ask again without leaving the tab. */
+    onRetryShows: () -> Unit,
     modifier: Modifier
 ) {
     val backToGrid = {
@@ -293,6 +297,7 @@ private fun CalendarPaneLayout(
                     onUpToGrid = backToGrid,
                     onOpenDetails = onOpenDetails,
                     onEpisodeMenu = onEpisodeMenu,
+                    onRetryShows = onRetryShows,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -326,6 +331,7 @@ private fun CalendarPaneLayout(
                     onUpToGrid = backToGrid,
                     onOpenDetails = onOpenDetails,
                     onEpisodeMenu = onEpisodeMenu,
+                    onRetryShows = onRetryShows,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -824,8 +830,25 @@ private fun CalendarDayList(
     onOpenDetails: (String) -> Unit,
     /** A row was asked for its menu: phone long-press, TV Select held. */
     onEpisodeMenu: (CalendarEpisode) -> Unit,
+    /** The shows could not be loaded: ask again without leaving the tab. */
+    onRetryShows: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Nothing to draw because every leg that was asked failed: this is a load
+    // failure, not an empty profile, and telling a connected viewer to "connect
+    // a tracker" was the wrong sentence for it (spec 2026-11-30, audit L5).
+    // The retry re-reads the show set in place - the same path leaving and
+    // re-entering the tab takes - so recovery no longer needs a tab change, and
+    // the card is the app's own focus-grabbing error state (D-pad reaches it).
+    if (!state.hasShows && !state.loading && state.showSetFailed) {
+        KBStatusMessage(
+            message = "Couldn't load your shows. Check your connection and try again.",
+            onRetry = onRetryShows,
+            modifier = modifier
+        )
+        return
+    }
+
     if (!state.hasShows && !state.loading) {
         CalendarNotice(
             text = "Nothing to schedule yet. Watch something, or connect " +

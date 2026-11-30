@@ -353,12 +353,20 @@ internal class FocusLandingVerdict {
  *
  * Ids alone are not enough for the genre page: a genre and a keyword are two
  * different TMDB namespaces that share one numbering, so genre 18 and keyword 18
- * would otherwise be the same key, and the same genre opened as a movie list
- * and as a series list is two different lists. Same argument for the studio
- * page, where a network id and a company id are different namespaces.
+ * would otherwise be the same key. Same argument for the studio page, where a
+ * network id and a company id are different namespaces.
+ *
+ * The media type is deliberately NOT part of it (audit 2026-11-30, B4). The page
+ * lists BOTH media types - `getByGenre` / `getByKeyword` never filter - so a
+ * genre opened as a "movie" page and the same genre opened as a "series" page
+ * are one page. The old suffix gave one page two keys, so a return record
+ * written from one surface could never answer for the other; it is gone. A
+ * record saved by an older build under the suffixed key simply misses, and the
+ * return falls back to the top of the page - return records are session-scoped,
+ * so there is nothing to migrate.
  */
-internal fun tagBrowseScreenKey(id: Int, isKeyword: Boolean, type: String): String =
-    "tag:${if (isKeyword) "keyword" else "genre"}:$id:${type.lowercase()}"
+internal fun tagBrowseScreenKey(id: Int, isKeyword: Boolean): String =
+    "tag:${if (isKeyword) "keyword" else "genre"}:$id"
 
 internal fun studioBrowseScreenKey(id: Int, isNetwork: Boolean, providerId: Int?): String =
     "studio:${if (isNetwork) "network" else "company"}:$id:service:${providerId ?: -1}"

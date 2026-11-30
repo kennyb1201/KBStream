@@ -139,9 +139,8 @@ class BrowseReturnFocusTest {
     @Test
     fun `each browse page keys itself apart from the others`() {
         val keys = listOf(
-            tagBrowseScreenKey(18, isKeyword = false, type = "movie"),
-            tagBrowseScreenKey(18, isKeyword = true, type = "movie"),
-            tagBrowseScreenKey(18, isKeyword = false, type = "tv"),
+            tagBrowseScreenKey(18, isKeyword = false),
+            tagBrowseScreenKey(18, isKeyword = true),
             studioBrowseScreenKey(213, isNetwork = true, providerId = null),
             studioBrowseScreenKey(213, isNetwork = false, providerId = null),
             studioBrowseScreenKey(213, isNetwork = true, providerId = 8),
@@ -149,20 +148,38 @@ class BrowseReturnFocusTest {
             decadeBrowseScreenKey(1990)
         )
         assertEquals(
-            "a genre and a keyword share one id space, a movie list and a series " +
-                "list of the same genre are two lists, a network and a company " +
-                "share one id space, and a brand page and its service page are " +
-                "two pages - every one of those is a different list and has to be " +
-                "a different key, or Back restores a position from another page",
+            "a genre and a keyword share one id space, a network and a company " +
+                "share one id space, and a brand page and its service page are two " +
+                "pages - every one of those is a different list and has to be a " +
+                "different key, or Back restores a position from another page. The " +
+                "tag page's media type is NOT one of them (audit 2026-11-30, B4)",
             keys.distinct().size,
             keys.size
         )
     }
 
     @Test
+    fun `a genre opened from a movie and from a series is one page and one key`() {
+        assertEquals(
+            "the page lists BOTH media types (getByGenre/getByKeyword never filter), " +
+                "so its key carries none: which surface opened it cannot fork it " +
+                "into two pages with two return records",
+            "tag:genre:18",
+            tagBrowseScreenKey(18, isKeyword = false)
+        )
+        assertNotEquals(
+            "and the old per-type spelling is gone - a record saved by an older " +
+                "build under it simply misses, which is the intended one-session " +
+                "fallback to the top of the page, not a second key for one page",
+            tagBrowseScreenKey(18, isKeyword = false),
+            "tag:genre:18:movie"
+        )
+    }
+
+    @Test
     fun `every key names its own page`() {
-        assertEquals("tag:genre:18:movie", tagBrowseScreenKey(18, false, "movie"))
-        assertEquals("tag:keyword:18:movie", tagBrowseScreenKey(18, true, "movie"))
+        assertEquals("tag:genre:18", tagBrowseScreenKey(18, false))
+        assertEquals("tag:keyword:18", tagBrowseScreenKey(18, true))
         assertEquals("studio:network:213:service:-1", studioBrowseScreenKey(213, true, null))
         assertEquals("collection:456", collectionBrowseScreenKey(456))
         assertEquals("decade:1990", decadeBrowseScreenKey(1990))
@@ -172,10 +189,10 @@ class BrowseReturnFocusTest {
         )
     }
 
-    private fun comedyBrowseKey(): String = tagBrowseScreenKey(35, false, "movie")
+    private fun comedyBrowseKey(): String = tagBrowseScreenKey(35, false)
 
     private companion object {
-        const val GENRE_KEY = "tag:genre:99:movie"
+        const val GENRE_KEY = "tag:genre:99"
         const val COLLECTION_KEY = "collection:456"
         const val STUDIO_KEY = "studio:network:213:service:-1"
 
@@ -183,10 +200,9 @@ class BrowseReturnFocusTest {
             GENRE_KEY,
             COLLECTION_KEY,
             STUDIO_KEY,
-            "tag:genre:18:movie",
-            "tag:keyword:18:movie",
-            "tag:genre:18:tv",
-            "tag:genre:35:movie",
+            "tag:genre:18",
+            "tag:keyword:18",
+            "tag:genre:35",
             "studio:network:213:service:-1",
             "studio:company:213:service:-1",
             "studio:network:213:service:8",

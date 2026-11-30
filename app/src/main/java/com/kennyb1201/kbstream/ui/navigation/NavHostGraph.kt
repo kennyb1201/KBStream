@@ -315,7 +315,6 @@ internal fun NavHostGraph(
                 id = route.id,
                 name = route.name,
                 isKeyword = route.isKeyword,
-                mediaType = route.mediaType,
                 returnTo = NavRoutes.decoded(route.returnRoute) ?: Screen.Home
             )
             BackHandler { onNavigate(NavRoutes.landingOf(route.returnRoute)) }
@@ -323,7 +322,6 @@ internal fun NavHostGraph(
                 route.id,
                 route.name,
                 route.isKeyword,
-                route.mediaType,
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onNavigateDetail = { type, id ->

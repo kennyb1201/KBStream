@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
  * focus handling (see `showPicker` in either activity) - so its rows are
  * [PickerItem]s. What differs from a track or source row is the content, and
  * that is all this file decides: a season strip on top, then one row per
- * episode carrying its still, its `S<n>E<n>` + title, and its overview as a
+ * episode carrying its still, its `S02 · E07` + title, and its overview as a
  * short description.
  *
  * Two rules live here rather than in the activities, because both must apply
@@ -42,8 +42,23 @@ internal object PlayerEpisodePicker {
     /** Added to the list while a season's episodes are being fetched. */
     const val LOADING_LABEL = "LOADING THIS SEASON…"
 
-    /** `S2E07` style label, the same pair Detail prints on its cards. */
-    fun episodeLabel(season: Int, episode: Int): String = "S${season}E${episode}"
+    /**
+     * `S02 · E07` - THE episode label (audit 2026-11-30, P2).
+     *
+     * One episode used to be spelled four ways: unpadded thin-space `S2 E7` on
+     * MPV's chrome, its splash and its lock-screen session; padded-dot
+     * `S02 · E07` on Exo's chrome and splash; and bare `S2E7` in Exo's
+     * MediaSession title and in this picker's rows. The same episode therefore
+     * changed format when the viewer switched engines, and the picker agreed
+     * with neither chrome.
+     *
+     * This is now the only formatter: both chromes, both splashes, both
+     * engines' session metadata and these rows call it. Two digits keep S02 and
+     * S10 the same width; `padStart` leaves three-digit numbers alone, so a
+     * long-running show reads `S100 · E03`.
+     */
+    fun episodeLabel(season: Int, episode: Int): String =
+        "S${season.toString().padStart(2, '0')} · E${episode.toString().padStart(2, '0')}"
 
     fun seasonLabel(season: Int): String = "Season $season"
 

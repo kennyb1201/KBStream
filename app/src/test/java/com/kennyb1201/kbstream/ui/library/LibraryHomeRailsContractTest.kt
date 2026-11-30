@@ -286,4 +286,74 @@ class LibraryHomeRailsContractTest {
                 .let { it.contains("rails = emptyList()") }
         )
     }
+
+    @Test
+    fun `no pin write overwrites a blob it could not read`() {
+        // Audit L1 (2026-11-30): a corrupt blob read as "no pins", every edit
+        // path started from that answer, and write() published it as the whole
+        // set - so one pin toggle deleted every other pin on this device and on
+        // each sibling that pulled the row. An unreadable blob is "I cannot tell
+        // you what the pins are", and no write may act on it.
+        assertTrue(
+            "one read that tells an absent blob from an unreadable one",
+            squash(store).contains(
+                "private fun pinsForWrite(context: Context): List<LibraryHomeRailPin>?"
+            ) && squash(store).contains("if (raw.isNullOrBlank()) return emptyList()") &&
+                squash(store).contains("corrupt pins blob, write refused")
+        )
+        assertTrue(
+            "and it reuses this file's own raw-blob read instead of parsing again",
+            squash(store)
+                .substringAfter("private fun pinsForWrite(")
+                .substringBefore("fun setPinned(")
+                .contains("storedPins(raw)")
+        )
+        listOf(
+            "fun setPinned(",
+            "fun repinAfterRename(",
+            "fun renamePinned(",
+            "fun removePins(",
+            "fun dropLocalPins(",
+            "fun reconcilePins("
+        ).forEach { marker ->
+            val from = store.indexOf(marker)
+            assertTrue("write path missing: $marker", from >= 0)
+            // This function's own text: the next member's `fun` line bounds it.
+            val next = store.indexOf("\n    fun ", from + marker.length)
+            val slice = store.substring(from, if (next > from) next else store.length)
+            assertTrue(
+                "$marker must start from the guarded read, never from pins(context)",
+                slice.contains("val current = pinsForWrite(context) ?: return") &&
+                    !slice.contains("val current = pins(context)")
+            )
+            if (slice.contains("write(context,")) {
+                assertTrue(
+                    "$marker must reach write() only after that guard",
+                    slice.indexOf("pinsForWrite(context)") in 0 until
+                        slice.indexOf("write(context,")
+                )
+            }
+        }
+        assertTrue(
+            "the adopted path keeps its own refusal, exactly as it was",
+            squash(store)
+                .substringAfter("internal fun dropLocalPinsAdopted(")
+                .substringBefore("fun write(")
+                .contains("getOrNull()?.rails ?: return false")
+        )
+        assertTrue(
+            // F2: the refusal is the fix and the pull is the recovery. Deleting
+            // or emptying the blob here would publish the loss the guard exists
+            // to prevent.
+            "and nothing here repairs an unreadable blob: the pull is the recovery",
+            !squash(store).contains("remove(KEY_BLOB)") &&
+                !squash(store).contains("encode(emptyList())")
+        )
+        assertTrue(
+            "the display read keeps its empty answer, so Home still draws around a " +
+                "corrupt blob",
+            store.contains("fun pins(context: Context): List<LibraryHomeRailPin> {") &&
+                store.contains(".getOrNull()?.rails.orEmpty()")
+        )
+    }
 }

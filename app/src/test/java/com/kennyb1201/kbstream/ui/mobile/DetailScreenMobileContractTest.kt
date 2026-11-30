@@ -467,7 +467,7 @@ class DetailScreenMobileContractTest {
 
         assertTrue(
             "the phone page must take the route's tag callback, as the TV page does",
-            mobile.contains("onNavigateTag: (Int, String, Boolean, String) -> Unit")
+            mobile.contains("onNavigateTag: (Int, String, Boolean) -> Unit")
         )
         assertTrue(
             "and the route must hand it over to the mobile branch",
@@ -484,7 +484,7 @@ class DetailScreenMobileContractTest {
         )
         assertTrue(
             "a genre chip opens that genre's page with the TV's arguments",
-            mobile.contains("onNavigateTag(genre.id, genre.name, false, type)")
+            mobile.contains("onNavigateTag(genre.id, genre.name, false)")
         )
 
         assertTrue(
@@ -497,7 +497,7 @@ class DetailScreenMobileContractTest {
             "a keyword chip is the keyword page, and it keeps the TV chip's hash mark",
             mobile.contains("label = \"#\" + keyword.name") &&
                 mobile.contains(
-                    "onNavigateTag( keyword.id, keyword.name, true, type )"
+                    "onNavigateTag( keyword.id, keyword.name, true )"
                 )
         )
 

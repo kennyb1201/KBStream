@@ -664,17 +664,23 @@ class KBFolderViewModel @Inject constructor(
                 // holding the whole screen behind its slowest source. They are
                 // announced in source order (see OrderedRailPublisher), so a
                 // late rail never lands above one that is still loading.
-                val rails = contentLoader.loadFolderRails(folder) { rail ->
+                val loaded = contentLoader.loadFolderRails(folder) { rail ->
                     publishRail(folder, rail, generation)
                 }
 
                 if (generation != loadGeneration) return@launch
 
                 _state.value = _state.value.copy(
-                    rails = rails,
+                    rails = loaded.rails,
                     isLoading = false,
-                    error = if (rails.isEmpty()) {
-                        "Nothing to show in \"${folder.title}\" yet."
+                    // No rails is two different states: every source failed (a
+                    // load error, and the card carries the same RETRY as the
+                    // thrown route below), or the folder answered nothing (an
+                    // empty collection). The rails alone cannot tell them apart
+                    // - a failing source degrades to no rail by design - so the
+                    // loader says which (spec 2026-11-30, audit L4).
+                    error = if (loaded.rails.isEmpty()) {
+                        kbFolderEmptyCopy(folder.title, loaded.allSourcesFailed)
                     } else {
                         null
                     }
@@ -1084,6 +1090,13 @@ class KBFolderViewModel @Inject constructor(
      * pages' rule (see TagViewModel.resolveAndNavigate). An add-on rail's card
      * has no TMDB id to fall back to, but its own id is already a route id when
      * it is a `tmdb:` one or a bare number, and the route reads both.
+     *
+     * And when its raw id is neither - a `tvdb:<n>` add-on item - the TMDB id the
+     * badge pass resolved from that id is the route (spec 2026-11-30, audit L3).
+     * The pass already filed it under the item's own key (see
+     * [resolvedTmdbId]), so the press reads it rather than resolving again: an
+     * item the pass never reached is still a no-op, which is the honest answer
+     * for an id nothing has resolved.
      */
     fun resolveAndNavigate(
         item: KBContentItem,
@@ -1098,11 +1111,13 @@ class KBFolderViewModel @Inject constructor(
                     }.getOrNull()
             } ?: item.id.takeIf { it.startsWith("tt") }
 
-            val routeId = imdbId?.takeIf { it.isNotBlank() }
-                ?: item.tmdbId?.let { WatchedStatusKeys.tmdbKeyId(it) }
-                ?: item.id.takeIf { id ->
-                    id.startsWith("tmdb:") || id.all(Char::isDigit)
-                }
+            val routeId =
+                kbFolderRouteId(
+                    imdbId = imdbId,
+                    tmdbId = item.tmdbId,
+                    resolvedTmdbId = resolvedTmdbId(item, normalized),
+                    rawId = item.id
+                )
 
             if (routeId != null) {
                 onNavigateDetail(normalized, routeId)
@@ -1141,24 +1156,43 @@ class KBFolderViewModel @Inject constructor(
      * mark it was asked for. An add-on card with neither an IMDb id nor a TMDB
      * id has no key the badges know, and stays a no-op rather than writing a mark
      * nothing can read back.
+     *
+     * The TMDB id is the item's own or the one the badge pass resolved from its
+     * raw id (spec 2026-11-30, audit L3): without the fallback a badged
+     * `tvdb:<n>` item's toggle was the same silent no-op its tap was, and a mark
+     * made here now lands under the very key the badge reads.
      */
     private suspend fun resolveForWatchAction(
         item: KBContentItem,
         normalizedType: String
     ): String? {
-        val imdbId = item.tmdbId?.let { tmdbId ->
-            _resolvedIds.value[lookupKey(tmdbId, normalizedType)]
+        val tmdbId = item.tmdbId ?: resolvedTmdbId(item, normalizedType)
+        val imdbId = tmdbId?.let { id ->
+            _resolvedIds.value[lookupKey(id, normalizedType)]
                 ?: runCatchingCancellable {
-                    tmdbRepository.resolveImdbId(tmdbId, normalizedType)
+                    tmdbRepository.resolveImdbId(id, normalizedType)
                 }.getOrNull()
                 ?.also { resolved ->
                     _resolvedIds.value =
-                        _resolvedIds.value + (lookupKey(tmdbId, normalizedType) to resolved)
+                        _resolvedIds.value + (lookupKey(id, normalizedType) to resolved)
                 }
         } ?: item.id.takeIf { it.startsWith("tt") }
-        return imdbId?.takeIf { it.isNotBlank() }
-            ?: item.tmdbId?.let { WatchedStatusKeys.tmdbKeyId(it) }
+        return kbFolderWatchKeyId(imdbId, tmdbId)
     }
+
+    /**
+     * The TMDB id the badge pass filed for this item, or null when it resolved
+     * none.
+     *
+     * The pass (`resolveAddonTmdbIds`) resolves `tvdb:<n>` and `tt…` raw ids and
+     * files the answers in [_resolvedTmdbIds] under the item's own key - the key
+     * [watchedKeys] reads. Navigation and the watch menu read the same entry
+     * rather than resolving again: a tap-time `/find` would duplicate the pass's
+     * work under its own semaphore and could race its filing, and no entry means
+     * the item is unresolvable right now, so the press stays a no-op.
+     */
+    private fun resolvedTmdbId(item: KBContentItem, normalizedType: String): Int? =
+        _resolvedTmdbIds.value[kbBadgeItemKey(item.id, normalizedType)]
 
     private fun normalizeType(raw: String?): String? =
         when (raw?.lowercase()) {

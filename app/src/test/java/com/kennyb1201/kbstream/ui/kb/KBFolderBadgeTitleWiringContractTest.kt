@@ -203,6 +203,47 @@ class KBFolderBadgeTitleWiringContractTest {
         )
     }
 
+    // ── the press and the menu read the pass's answer (2026-11-30, L3) ────
+
+    @Test
+    fun `navigation and the watch menu read the id the badge pass resolved`() {
+        // The drift this pins: the pass computed and filed a `tvdb:` item's TMDB
+        // id, and neither navigation path read it - so a badged item did nothing
+        // on tap and its menu toggle wrote nothing. One helper is now the only
+        // reader, so the two paths cannot answer differently again.
+        val navigate =
+            vm.substringAfter("fun resolveAndNavigate(").substringBefore("fun markAsWatched(")
+        val mark =
+            vm.substringAfter("private suspend fun resolveForWatchAction(")
+                .substringBefore("private fun resolvedTmdbId(")
+        val helper = vm.substringAfter("private fun resolvedTmdbId(")
+
+        assertTrue(
+            "the press hands the rule the id the pass filed",
+            navigate.contains("resolvedTmdbId = resolvedTmdbId(item, normalized)")
+        )
+        assertTrue(
+            "and the menu toggle does too, or the two paths drift apart exactly as they did",
+            mark.contains("val tmdbId = item.tmdbId ?: resolvedTmdbId(item, normalizedType)")
+        )
+        assertTrue(
+            "both read the map the badge flows read, under the same item key",
+            helper.contains("_resolvedTmdbIds.value[kbBadgeItemKey(item.id, normalizedType)]") &&
+                vm.contains("resolvedTmdb[kbBadgeItemKey(item.id, normalized)]")
+        )
+        assertTrue(
+            "no tap-time resolution: repeating the pass's `/find` could race its filing, " +
+                "and the answer is already in the map",
+            !navigate.contains("resolveTvdbIdToTmdb(") &&
+                !mark.contains("resolveTvdbIdToTmdb(")
+        )
+        assertTrue(
+            "both paths pass through the pure rules, so the precedence is checked in one place",
+            navigate.contains("kbFolderRouteId(") &&
+                mark.contains("kbFolderWatchKeyId(imdbId, tmdbId)")
+        )
+    }
+
     // ── test plumbing ─────────────────────────────────────────────────────
 
     private fun source(path: String): String {

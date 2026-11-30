@@ -72,9 +72,26 @@ class SportsDayNavigationContractTest {
             fetch.contains("espn.scoreboardForDay(") &&
                 fetch.contains("SportsDayRules.dayParam(day, System.currentTimeMillis())")
         )
+        // TheSportsDB answers a whole round, so the day filter is what places a
+        // fixture on a day. TODAY used to be exempt from it, which is the bug
+        // this pair pins (spec 2026-11-30, TSDB leagues showed the whole round
+        // under TODAY): the round read is the raw material, not the answer.
+        val tsdb = fetch.substringAfter("league.isTheSportsDb -> {")
+            .substringBefore("league.kind == SportsKind.HEAD_TO_HEAD -> {")
         assertTrue(
-            "TheSportsDB answers a round, so another day filters it here",
-            fetch.contains("SportsDayRules.containsMs(day, now, game.dateMs)")
+            "the round is filtered by day here - TODAY included",
+            tsdb.contains("val games = fixtures.filter { game ->") &&
+                tsdb.contains("SportsDayRules.containsMs(day, now, game.dateMs)")
+        )
+        assertFalse(
+            "and no day is exempt from that filter: returning the whole round on " +
+                "TODAY put a mid-week round's fixtures under a chip that says today",
+            tsdb.contains("day == SportsDayRules.TODAY")
+        )
+        assertTrue(
+            "while the failure flag still keys on the UNFILTERED read, so a day with " +
+                "no games after a successful fetch is empty, not failed",
+            tsdb.contains("failed = fixtures.isEmpty() && theSportsDb.lastFetchFailed(leagueId)")
         )
         assertTrue(
             "a tournament is read by clock and has no per-day window, so another " +

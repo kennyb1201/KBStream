@@ -6729,12 +6729,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Surface now-playing info to system/external media controllers
         // (Android TV launcher, phone remote apps, BT headset displays).
         val mdBuilder = MediaMetadata.Builder()
-        val episodeLabel = if (season != null && episode != null) {
-            buildString {
-                append("S").append(season).append("E").append(episode)
-                if (!episodeTitle.isNullOrBlank()) append(" \u2022 ").append(episodeTitle)
+        val episodeLabel = season?.let { s ->
+            episode?.let { e ->
+                buildString {
+                    // The same segment the chrome and the splash print (audit
+                    // 2026-11-30, P2); only the episode title's bullet is this
+                    // line's own.
+                    append(PlayerEpisodePicker.episodeLabel(s, e))
+                    if (!episodeTitle.isNullOrBlank()) append(" \u2022 ").append(episodeTitle)
+                }
             }
-        } else null
+        }
         mdBuilder.setTitle(if (!episodeLabel.isNullOrBlank()) episodeLabel else itemName)
             .setArtist(itemName.takeIf { episodeLabel != null })
             .setAlbumTitle(itemName.takeIf { it.isNotBlank() })
@@ -10361,12 +10366,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 showSplash()
             }
         }
-        if (season != null && episode != null) {
-            episodeLabel.text = "S${season.toString().padStart(2, '0')} · E${episode.toString().padStart(2, '0')}"
-            episodeLabel.visibility = View.VISIBLE
-            episodeTitle?.takeIf { it.isNotBlank() }?.let {
-                episodeTitleView.text = it
-                episodeTitleView.visibility = View.VISIBLE
+        season?.let { s ->
+            episode?.let { e ->
+                // The splash prints the same call as the chrome (audit
+                // 2026-11-30, P2), so the loading frame and the bar agree.
+                episodeLabel.text = PlayerEpisodePicker.episodeLabel(s, e)
+                episodeLabel.visibility = View.VISIBLE
+                episodeTitle?.takeIf { it.isNotBlank() }?.let {
+                    episodeTitleView.text = it
+                    episodeTitleView.visibility = View.VISIBLE
+                }
             }
         }
         overview?.takeIf { it.isNotBlank() }?.let {
@@ -16222,7 +16231,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpShowTitle.text = itemName
         }
         nextUpEpisodeLabel.text = "Season $targetSeason • Episode $targetEpisode"
-        nextUpEpisodeTitle.text = "S${targetSeason}E$targetEpisode"
+        // The Up Next card's title is the same label the chrome prints (audit
+        // 2026-11-30, P2).
+        nextUpEpisodeTitle.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
         nextUpCountdown.text = ""
 
         // Thumbnail: the show's artwork first, swapped for the episode still
@@ -16315,9 +16326,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     )
                 nextUpEpisodeTitle.text =
                     if (hideNextEpisode) {
-                        "S${targetSeason}E$targetEpisode"
+                        PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
                     } else {
-                        nextEp.name ?: "S${targetSeason}E$targetEpisode"
+                        nextEp.name ?: PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
                     }
                 nextEp.runtimeMinutes?.takeIf { it > 0 }?.let { pendingNextEpisodeRuntime = it }
                 pendingNextEpisodeOverview = nextEp.overview?.takeIf { it.isNotBlank() }
@@ -16492,7 +16503,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         nextUpCountdownHeld = false
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         val label = buildString {
-            append("S${targetSeason}E$targetEpisode")
+            // The one formatter's segment (audit 2026-11-30, P2), then the
+            // episode name this line has always carried.
+            append(PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode))
             if (!episodeName.isNullOrBlank()) append(" • $episodeName")
         }
         val pendingNext = NextEpisodeResult.PendingNext(
@@ -17935,6 +17948,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A confirm still waiting is dropped either way: a backstop posted at
         // open has no business firing while the player is not drawing.
         if (isFinishing) frameRateMatcher?.release() else frameRateMatcher?.cancelPending()
+        // The chrome's auto-hide countdown is the MPV line's twin (spec
+        // 2026-11-30, audit P3): a stopped-but-alive session with a panel open
+        // answers chromeMayAutoHide() false, so the runnable would repost every
+        // six seconds against a screen that is not drawing. On return
+        // showControls() re-arms it through chrome.show(), so this changes
+        // nothing the viewer can see.
+        chrome?.cancelAutoHide()
         // Release session & player early so the next NativePlayerActivity
         // doesn't collide with a stale MediaSession ID.
         handler.removeCallbacksAndMessages(null)
@@ -18063,6 +18083,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         frameRateMatcher = null
         p5VideoGlesView.release()
         sleepTimerSection?.release()
+        // The chrome's auto-hide countdown is its own Handler post, not one of
+        // the activity's (spec 2026-11-30, audit P3). Paused, or with a panel
+        // open, that runnable reposts itself every six seconds; onStop never
+        // cancelled it, so a destroyed session kept posting against a dead
+        // window and pinned this activity for the life of the process. This is
+        // the safety net under onStop's cancel, and release() is a no-op when
+        // there is nothing pending.
+        chrome?.release()
         handler.removeCallbacksAndMessages(null)
         scrubHintHandler.removeCallbacksAndMessages(null)
         channelNumberHandler.removeCallbacksAndMessages(null)
@@ -18872,10 +18900,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun chromeTitleInfo(): ChromeTitleInfo = ChromeTitleInfo(
         clearLogoUrl = clearLogoUrl,
         itemName = itemName,
+        // The chrome's episode line, from the one shared formatter (audit
+        // 2026-11-30, P2). Output is unchanged here - this engine already drew
+        // the canonical form - but it is no longer this file's own copy of it.
         episodeLabel = season?.let { s ->
-            episode?.let { e ->
-                "S${s.toString().padStart(2, '0')} · E${e.toString().padStart(2, '0')}"
-            }
+            episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
         },
         episodeTitle = episodeTitle,
         overview = overview,

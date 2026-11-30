@@ -31,7 +31,9 @@ class BillboardCatalogsDialogContractTest {
     /** The catalogs control, from the section's start to the dialog's. */
     private fun section(): String = between(
         settings,
-        "private fun BillboardSettingsSection()",
+        // The section takes the sync revision (spec 2026-11-30, TV Settings
+        // synced rows stale), so the marker names its new signature.
+        "private fun BillboardSettingsSection(syncedRevision: Long)",
         "private fun BillboardCatalogsDialog"
     )
 
@@ -190,8 +192,13 @@ class BillboardCatalogsDialogContractTest {
             section().contains("selectedLabels = catalogOptions.filter { (key, _) -> key in feeds }")
         )
         assertTrue(
-            "so it re-reads on every write (feeds is the state the write sets)",
-            section().contains("var feeds by remember { mutableStateOf(AppPreferences.getHomeBillboardFeeds(context)) }")
+            "so it re-reads on every write (feeds is the state the write sets), and on a " +
+                "revision bump too - another TV's change has to land here while Settings " +
+                "is open (spec 2026-11-30, TV Settings synced rows stale)",
+            Regex(
+                "var feeds by remember\\(syncedRevision\\) \\{\\s*" +
+                    "mutableStateOf\\(AppPreferences\\.getHomeBillboardFeeds\\(context\\)\\)"
+            ).containsMatchIn(section())
         )
         assertTrue(
             "one label names itself, several are counted rather than truncated",

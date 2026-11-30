@@ -309,6 +309,14 @@ object Diagnostics {
         // differently from the rail beside it (see [CwFilterTrace] and the
         // `cw.filter:` spec). Absent until Home has filtered a rail.
         CwFilterTrace.lines().forEach { report.appendLine(it) }
+        // What the kids GATE read for each title it decided, and where that
+        // rating came from (spec 2026-11-30, F3). South Park's `TV-Y` sailed
+        // under a strict PG ceiling and no capture could say which rating the
+        // filter saw or which country it came from - the chain logged nothing.
+        // `gate=-` beside a `fallback=` is the case to look for: no US entry, so
+        // the gate dropped the foreign rating on purpose while Detail still
+        // displays it. Absent until a kids profile has filtered a rail.
+        KidsCertTrace.lines().forEach { report.appendLine(it) }
         // ...and what the RAIL itself did with that evaluation (spec 2026-11-24,
         // F1): one `cwload: build=… t=+…` line per stage of each Continue
         // Watching load - the seed, each publish with its cards-with-art count,

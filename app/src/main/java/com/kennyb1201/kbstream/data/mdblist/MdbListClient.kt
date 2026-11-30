@@ -2197,6 +2197,21 @@ object MdbListClient {
         readWatchedSnapshot(context, forceRefresh) ?: MdbListWatchedSnapshot()
 
     /**
+     * [getWatchedSnapshot] saying whether it could answer at all.
+     *
+     * The calendar's show set needs the difference (spec 2026-11-30, audit L5):
+     * a folder of legs that all "answered" an empty snapshot reports itself as
+     * a profile that tracks nothing, which is exactly the copy that told a
+     * connected-but-offline viewer to connect a tracker. Null is the
+     * did-not-answer arm [readWatchedSnapshot] already documents.
+     */
+    suspend fun watchedSnapshotOrNull(
+        context: Context,
+        forceRefresh: Boolean = false
+    ): MdbListWatchedSnapshot? =
+        readWatchedSnapshot(context, forceRefresh)
+
+    /**
      * [getWatchedSnapshot], saying whether it could answer at all.
      *
      * Null means nothing was obtained: no key, a spent budget with no cached

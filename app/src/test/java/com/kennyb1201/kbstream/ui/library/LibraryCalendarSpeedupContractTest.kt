@@ -140,8 +140,16 @@ class LibraryCalendarSpeedupContractTest {
         assertTrue(
             "an unchanged set repaints nothing",
             background.contains(
-                "if (showIds == previousIds && priorityIds == previousPriority) return@launch"
+                "if (showIds == previousIds && priorityIds == previousPriority) {"
             )
+        )
+        assertTrue(
+            "one exception, and it repaints no month: an unchanged set whose " +
+                "REASON changed - the reads failed, then answered nothing - must " +
+                "publish the flag alone, or the pane keeps asking a connected " +
+                "viewer to connect a tracker (spec 2026-11-30, audit L5)",
+            background.contains("val previousFailed = showSetFailed") &&
+                background.contains("copy(showSetFailed = showSetFailed)")
         )
         assertTrue(
             "a changed one drops the month ON SCREEN and rebuilds it",

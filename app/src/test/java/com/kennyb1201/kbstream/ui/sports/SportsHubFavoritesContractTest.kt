@@ -115,6 +115,18 @@ class SportsHubFavoritesContractTest {
             "and it is derived state, so a toggle redraws it without another round trip",
             vmFlat.contains("combine(_sections, _favoriteTeamKeys) { sections, keys ->")
         )
+        // The knock-on of a day-filtered TheSportsDB round (spec 2026-11-30): the
+        // tab inherits each league's DAY section, so a followed team's fixture
+        // later in the round cannot appear under TODAY. A fetch of its own would
+        // bypass that filter and reintroduce the whole round here.
+        val block = model.substringAfter("val favoritesSection: StateFlow<LeagueSection> =")
+            .substringBefore(".stateIn(")
+        assertTrue(
+            "the tab reads the day's sections and never a round of its own",
+            block.isNotBlank() &&
+                !block.contains("fixtures(") &&
+                !block.contains("scoreboard(")
+        )
     }
 
     @Test

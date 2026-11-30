@@ -666,6 +666,44 @@ fun TmdbDetail.bestReleaseDate(): String? {
     return rawDate?.substringBefore("T")?.takeIf { it.isNotBlank() }
 }
 
+/**
+ * The US certification alone - the kids GATE's read, deliberately without
+ * [certification]'s foreign fallback (spec 2026-11-30).
+ *
+ * The gate decides a CEILING, and a foreign rating must not decide a US
+ * question. The field case: South Park's Detail on a strict PG kids profile
+ * showed `TV-Y`, which ranks 0 and sails under the ceiling, while every
+ * real-world source says TV-MA. Whether that string came from TMDB's US entry
+ * or from the first foreign one, the gate has no business resting the answer on
+ * a country the viewer is not in - so a title whose US entry does not say is
+ * "unknown" to the gate.
+ *
+ * Unknown is not "allowed": `KidsMode.allowed` already owns that rule (dropped
+ * on a strict ceiling, kept only on the loosest one).
+ *
+ * Display keeps [certification], foreign fallback included: the Detail meta row
+ * may show a title's foreign rating where the gate must not weigh it. The two
+ * diverge on purpose, the same way the release-date decisions are US-first
+ * (2026-11-28) - this is the one decision that rule never reached.
+ *
+ * A US entry that exists but carries a blank rating is "no US answer", NOT a
+ * reason to fall through to another country's rating.
+ */
+fun TmdbDetail.certificationUsOnly(isMovie: Boolean): String? =
+    if (isMovie) {
+        releaseDates?.results
+            ?.firstOrNull { it.iso31661 == "US" }
+            ?.releaseDates
+            ?.firstOrNull { !it.certification.isNullOrBlank() }
+            ?.certification
+            ?.takeIf { it.isNotBlank() }
+    } else {
+        contentRatings?.results
+            ?.firstOrNull { it.iso31661 == "US" }
+            ?.rating
+            ?.takeIf { it.isNotBlank() }
+    }
+
 fun TmdbDetail.certification(isMovie: Boolean): String? {
     return if (isMovie) {
         releaseDates?.results

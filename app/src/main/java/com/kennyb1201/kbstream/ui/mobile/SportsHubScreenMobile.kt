@@ -670,7 +670,8 @@ fun SportsHubScreenMobile(
                     viewModel.closeTeamSchedule()
                     detailGame = game
                 },
-                onClose = { viewModel.closeTeamSchedule() }
+                onClose = { viewModel.closeTeamSchedule() },
+                onRetry = viewModel::retryTeamSchedule
             )
         }
 
@@ -2603,7 +2604,9 @@ private fun TeamScheduleSheetMobile(
     favorite: Boolean,
     onToggleFavorite: (Boolean) -> Unit,
     onOpenGame: (SportsGame) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    // The failed branch's TRY AGAIN, defaulted like the TV sheet's.
+    onRetry: () -> Unit = {}
 ) {
     val groups = SportsTeamScheduleRules.groups(state.games)
     Dialog(onDismissRequest = onClose) {
@@ -2633,7 +2636,12 @@ private fun TeamScheduleSheetMobile(
 
                 state.failed -> SportsStatusMobile(
                     title = "Couldn't reach ESPN",
-                    message = "This team's season didn't load. Close the sheet and open the team again to retry.",
+                    message = "This team's season didn't load.",
+                    // The phone's own retry wording, the same the standings
+                    // failure uses - and the same fix: the season must not be
+                    // the one hub failure with no action (spec 2026-11-30, G2).
+                    actionLabel = "TRY AGAIN",
+                    onAction = onRetry,
                     modifier = Modifier.fillMaxSize()
                 )
 

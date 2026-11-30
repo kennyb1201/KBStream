@@ -121,8 +121,13 @@ class SpoilerFreeCoverageContractTest {
         val name = nativePanel.lastIndexOf("nextUpEpisodeTitle.text =")
         assertTrue("the panel must compute the guard first", guard in 0 until name)
         assertTrue(
-            "a hidden episode must keep its S#E# label instead of the name",
-            nativePanel.contains("S${'$'}{targetSeason}E${'$'}targetEpisode")
+            // The label itself is the shared formatter's now (audit
+            // 2026-11-30, P2) - what this pin holds is that the hidden branch
+            // keeps a LABEL where the visible one prints the episode's name.
+            "a hidden episode must keep its episode label instead of the name",
+            nativePanel.contains(
+                "PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)"
+            )
         )
     }
 
@@ -172,8 +177,13 @@ class SpoilerFreeCoverageContractTest {
         val title = extPanel.indexOf("nextUpEpisodeTitle?.text =")
         assertTrue("the panel must compute the guard first", guard in 0 until title)
         assertTrue(
-            "a hidden episode must keep its S#E# label instead of the name",
-            extPanel.contains("S${'$'}{targetSeason}E${'$'}targetEpisode")
+            // Same pin as the native panel's: the label is the shared
+            // formatter's (audit 2026-11-30, P2), and it is what the hidden
+            // branch shows instead of the name.
+            "a hidden episode must keep its episode label instead of the name",
+            extPanel.contains(
+                "PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)"
+            )
         )
         assertTrue(
             "the still swap must sit behind the guard",

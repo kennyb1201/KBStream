@@ -73,6 +73,8 @@ import com.kennyb1201.kbstream.ui.components.keepComposedWhileFocused
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
+import com.kennyb1201.kbstream.ui.home.BROWSE_CARD_KEY_PREFIX
+import com.kennyb1201.kbstream.ui.home.COLLECTION_CARD_KEY_PREFIX
 import com.kennyb1201.kbstream.ui.home.Rail
 import com.kennyb1201.kbstream.ui.home.RailHorizontalStartPadding
 import com.kennyb1201.kbstream.ui.home.TvSafeAreaHorizontal
@@ -645,16 +647,11 @@ internal fun collectionRailTiles(folders: List<KBFolder>): List<Pair<String, KBF
 internal fun collectionRailKey(index: Int, tile: Pair<String, KBFolder>): String =
     "${tile.first}#$index"
 
-/**
- * The key families this file's tiles report their focus under.
- *
- * Prefixed so a tile here can never share a key with a catalog card
- * ("movie:123") or with a built-in rail's card: the key is what Home remembers
- * on focus and what its return-from-Detail restore looks up, and two tiles
- * answering to one key would mean the viewer landing on the wrong one.
- */
-private const val COLLECTION_CARD_KEY_PREFIX = "folder:"
-private const val BROWSE_CARD_KEY_PREFIX = "shortcut:"
+// The key families this file's tiles report their focus under are declared in
+// HomeReturnFocus.kt, beside the lookup that turns a remembered key back into
+// its row: prefixed, so a tile here can never share a key with a catalog card
+// ("movie:123") or a built-in rail's card, and spelled once, so the restore and
+// the tile cannot drift.
 
 // LocalBringIntoViewSpec is still experimental; the rails that install their
 // own landing spec opt in the same way (see HomeScreen's rail column).

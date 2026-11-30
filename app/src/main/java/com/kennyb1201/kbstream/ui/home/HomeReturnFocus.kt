@@ -1,8 +1,10 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+import com.kennyb1201.kbstream.data.kb.chipKey
 import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.ui.kb.HomeEntry
+import com.kennyb1201.kbstream.ui.kb.collectionRailTiles
 
 /*
  * The one spelling of Home's card keys, and the lookup the return-from-Detail
@@ -10,10 +12,11 @@ import com.kennyb1201.kbstream.ui.kb.HomeEntry
  *
  * A card key is "<row prefix><content>": a built-in row names its own family
  * (`upnext:`, `upcoming:`, `top-picks|`), a catalog row names its rail
- * (`catalog|<addon>::<catalogId>::<type>|`). The same title can be a Continue
- * Watching card, an Upcoming card and a catalog card at once, and one key must
- * never mean two places to put the D-pad back - which is why the row is part of
- * the key rather than the content alone.
+ * (`catalog|<addon>::<catalogId>::<type>|`), and the rows that draw their own
+ * tiles name theirs (`folder:`, `shortcut:`, `librail|`). The same title can be
+ * a Continue Watching card, an Upcoming card and a catalog card at once, and one
+ * key must never mean two places to put the D-pad back - which is why the row is
+ * part of the key rather than the content alone.
  *
  * The lookup exists because a card that was never composed cannot be asked for
  * focus: the rails are a LazyColumn, its seeded position is an index into a list
@@ -31,6 +34,21 @@ internal const val UPCOMING_CARD_KEY_PREFIX = "upcoming:"
 
 /** Top Picks for You cards: `top-picks|<type>:<tmdb id>`. */
 internal const val TOP_PICKS_CARD_KEY_PREFIX = "top-picks|"
+
+/** Collection folder tiles: `folder:<folder id>` (see `collectionRailTiles`). */
+internal const val COLLECTION_CARD_KEY_PREFIX = "folder:"
+
+/** Browse chips: `shortcut:<chip key>` - the full key, never the display name. */
+internal const val BROWSE_CARD_KEY_PREFIX = "shortcut:"
+
+/**
+ * Pinned Library-rail cards: `librail|<pin key>|<type>:<id>`.
+ *
+ * Only the literal is shared with [homeEntryItemKey]'s Library rail item key
+ * (`librail|<pin key>`): a card's key names the content too, so the two are
+ * different keys that happen to start the same way.
+ */
+internal const val LIBRARY_RAIL_CARD_KEY_PREFIX = "librail|"
 
 /** Every catalog rail's prefix begins here (see [railCardKeyPrefix]). */
 internal const val CATALOG_CARD_KEY_PREFIX = "catalog|"
@@ -100,8 +118,10 @@ internal fun homeColumnIndexForEntry(
  * The column index of the row whose cards register under [cardKey], or null when
  * the key names a row this Home does not draw.
  *
- * Null is a normal answer: a collection, a browse rail and a card whose rail has
- * since been hidden all belong to rows this lookup has no term for, and the
+ * Every family that can remember a card has a term here: the three built-ins,
+ * a catalog rail, a Collection folder tile, a Browse chip and a pinned Library
+ * list. Only a key naming no row this Home still draws answers null - a rail
+ * since hidden, a list since unpinned, a key from an older arrangement - and the
  * restore treats "no row" as "nothing to scroll to" rather than a failure.
  */
 internal fun homeEntryIndexForCardKey(entries: List<HomeEntry>, cardKey: String): Int? {
@@ -117,6 +137,37 @@ internal fun homeEntryIndexForCardKey(entries: List<HomeEntry>, cardKey: String)
     if (builtin != null) {
         return entries.indexOfFirst { entry ->
             entry is HomeEntry.BuiltinRail && entry.key == builtin
+        }.takeIf { it >= 0 }
+    }
+    if (cardKey.startsWith(COLLECTION_CARD_KEY_PREFIX)) {
+        val folderId = cardKey.removePrefix(COLLECTION_CARD_KEY_PREFIX)
+        // A folder with no id never registers a tile (collectionRailTiles drops
+        // it before the row is drawn), so a key naming one cannot be remembered.
+        return entries.indexOfFirst { entry ->
+            entry is HomeEntry.Collection &&
+                entry.collection.folders.any { folder -> folder.id == folderId }
+        }.takeIf { it >= 0 }
+    }
+    if (cardKey.startsWith(BROWSE_CARD_KEY_PREFIX)) {
+        // The full chip key, not the chip's display name: two chips in one
+        // category can share a name, and a name-only match would land the
+        // viewer on the wrong chip's rail.
+        val chipKey = cardKey.removePrefix(BROWSE_CARD_KEY_PREFIX)
+        return entries.indexOfFirst { entry ->
+            entry is HomeEntry.BrowseRail &&
+                entry.rail.shortcuts.any { shortcut -> shortcut.chipKey() == chipKey }
+        }.takeIf { it >= 0 }
+    }
+    if (cardKey.startsWith(LIBRARY_RAIL_CARD_KEY_PREFIX)) {
+        // librail|<pin key>|<type>:<id>. The pin key itself carries a '|'
+        // (`list:<source>|<id>`), so the split MUST be on the last one: on the
+        // first, the pin key would truncate to `list:<source>` and never match.
+        val pinKey =
+            cardKey
+                .removePrefix(LIBRARY_RAIL_CARD_KEY_PREFIX)
+                .substringBeforeLast('|')
+        return entries.indexOfFirst { entry ->
+            entry is HomeEntry.LibraryRail && entry.pin.key == pinKey
         }.takeIf { it >= 0 }
     }
     if (!cardKey.startsWith(CATALOG_CARD_KEY_PREFIX)) return null
@@ -135,8 +186,8 @@ internal fun homeEntryIndexForCardKey(entries: List<HomeEntry>, cardKey: String)
 }
 
 /**
- * The card a glide should LAND on in the row [entry] draws, or null when this
- * lookup has no term for that row.
+ * The card a glide should LAND on in the row [entry] draws, or null when the
+ * row's head card cannot be named from the entry alone.
  *
  * A glide scrolls focus off the card it started on (see `rememberHoldToGlide`),
  * so on release focus has to be put back on something the viewer can actually
@@ -149,9 +200,14 @@ internal fun homeEntryIndexForCardKey(entries: List<HomeEntry>, cardKey: String)
  * built-in list the row draws, and the pending-item lists a glide may not have
  * seen compose yet - so the caller answers with any key that registered under
  * that row's prefix (the rail's own first card is composed whenever the row is
- * on screen at all). Null is a normal answer for the rows this lookup has no
- * term for (a collection, a browse rail, a pinned Library list); the caller falls
- * through to a neighbour.
+ * on screen at all).
+ *
+ * A Collection and a Browse rail name their head card from the entry alone, as
+ * a catalog row does. A pinned Library rail cannot: the entry carries the pin,
+ * not the rail's loaded items, so `librail|<pin>|<type>:<id>` has no content
+ * here - and threading the loaded rail through this path is a separate change.
+ * The glide landing is best-effort (the caller falls through to a neighbour),
+ * where the return restore must land exactly, so null is the honest answer.
  */
 internal fun glideLandingCardKey(
     entry: HomeEntry,
@@ -160,6 +216,16 @@ internal fun glideLandingCardKey(
     is HomeEntry.AddonRail -> entry.rail.items.firstOrNull()?.let { meta ->
         railCardKeyPrefix(entry.rail) + "${meta.type}:${meta.id}"
     }
+
+    is HomeEntry.Collection ->
+        collectionRailTiles(entry.collection.folders).firstOrNull()?.let { (folderId, _) ->
+            COLLECTION_CARD_KEY_PREFIX + folderId
+        }
+
+    is HomeEntry.BrowseRail ->
+        entry.rail.shortcuts.firstOrNull()?.let { shortcut ->
+            BROWSE_CARD_KEY_PREFIX + shortcut.chipKey()
+        }
 
     is HomeEntry.BuiltinRail -> when (entry.key) {
         KBHomeOrderPrefs.BUILTIN_CONTINUE_WATCHING ->
@@ -174,5 +240,6 @@ internal fun glideLandingCardKey(
         else -> null
     }
 
-    else -> null
+    // Deliberately null: see the KDoc - the entry has no card key to name.
+    is HomeEntry.LibraryRail -> null
 }

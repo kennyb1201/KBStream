@@ -3071,8 +3071,10 @@ private fun InterfacePaneMobile() {
     }
     // Device-local (spec A1), so it is deliberately NOT keyed on the sync
     // revision: nothing another device does can change it, and re-reading it on
-    // every sync would only redraw the row for nothing.
-    var dynamicColor by remember {
+    // every sync would only redraw the row for nothing. It IS keyed on the
+    // profile, because the store behind it is the active profile's - so do not
+    // "fix" this back to a bare remember.
+    var dynamicColor by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getDynamicColor(context))
     }
     var pureBlack by remember(syncedRevision) {
@@ -3365,7 +3367,7 @@ private fun InterfacePaneMobile() {
         // The TV row's twin (F6 experiment, 2026-11-20): software bitmaps off by
         // default. Read when the image loader is built, so it applies from the
         // next launch.
-        var softwareImageBitmaps by remember {
+        var softwareImageBitmaps by remember(profileRowKey) {
             mutableStateOf(AppPreferences.getSoftwareImageBitmaps(context))
         }
         SettingsToggleMobile(

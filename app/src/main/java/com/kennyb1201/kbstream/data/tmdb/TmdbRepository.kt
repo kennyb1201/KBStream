@@ -21,6 +21,8 @@ import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.memory.evictOldest
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
+import com.kennyb1201.kbstream.data.reporting.KidsCertTrace
+import com.kennyb1201.kbstream.data.reporting.kidsCertGateLine
 import com.kennyb1201.kbstream.data.tvdb.TvdbCatalogue
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
 import com.kennyb1201.kbstream.data.tvdb.withOrderNumbers
@@ -521,6 +523,33 @@ class TmdbRepository private constructor(context: Context) :
      * simply never had a cast list.
      */
     private fun railDetailKey(key: String): String = "railenrich_en:$key"
+
+    /**
+     * Drops one title's cached enriched detail - memory and disk, parked or not
+     * (spec 2026-11-30, F1).
+     *
+     * For a row cached from WRONG upstream data. South Park's TMDB US
+     * certification read `TV-Y` and every surface faithfully admitted it; a
+     * fresh fetch would pull the same wrong answer, so fixing the data upstream
+     * needs this side too. `forceRefresh` cannot do it: a parked bucket answers
+     * from its caches however old they are, and this is exactly when the poison
+     * outlives its TTL.
+     *
+     * Deliberately narrow: one (id, type) pair, both cache shapes, nothing else.
+     * Not a cache-management API and not a wipe - the detail cache is shared
+     * across profiles and surfaces, and dropping all of it would re-fetch the
+     * working set.
+     */
+    suspend fun invalidateDetail(tmdbId: Int, type: String) {
+        val key = "${normalizeType(type)}:tmdb:$tmdbId"
+        detailCache.remove(key)
+        railDetailCache.remove(key)
+        // Disk both shapes: a full row in one and a slim one in the other are
+        // both answers the next read could land on.
+        runCatchingCancellable {
+            tmdbJsonCacheDao.deleteByKeys(listOf(detailDiskKey(key), railDetailKey(key)))
+        }
+    }
 
     private val seasonEpisodesCache =
         ConcurrentHashMap<String, Pair<Long, List<ResolvedEpisode>>>()
@@ -4127,7 +4156,35 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
         val detail = if (timeoutMs == null) fetch() else withTimeoutOrNull(timeoutMs) { fetch() }
-        return detail?.certification(isMovie = !isSeries)
+        return gateCertification("tmdb:$tmdbId", mediaType, isSeries, detail)
+    }
+
+    /**
+     * The GATE's certification for a resolved detail, and the `kids.cert:` trace
+     * line naming what it read (spec 2026-11-30, F2/F3).
+     *
+     * US-only by construction ([certificationUsOnly]): a foreign rating must not
+     * decide a US ceiling. Display still reads [certification], foreign fallback
+     * included - a title with no US entry shows a rating on Detail while the
+     * ceiling treats it as unknown - so the trace names the fallback the display
+     * would use whenever the gate had to answer "missing".
+     *
+     * Every decision goes into the paste's ring; logcat only hears the missing-US
+     * case, which is the one a capture is usually chasing, so a page of fifty
+     * correctly-rated titles does not flood the log.
+     */
+    private fun gateCertification(
+        id: String,
+        mediaType: String,
+        isSeries: Boolean,
+        detail: TmdbDetail?
+    ): String? {
+        val gate = detail?.certificationUsOnly(isMovie = !isSeries)
+        val display = detail?.certification(isMovie = !isSeries)
+        val line = kidsCertGateLine(id, mediaType, gate, display)
+        KidsCertTrace.record(line)
+        if (gate.isNullOrBlank()) Log.i(TAG, line)
+        return gate
     }
 
     /**
@@ -4184,11 +4241,13 @@ class TmdbRepository private constructor(context: Context) :
                             )
                         }.getOrNull()
                     }
-                    val allowed = if (detail == null) {
-                        ceiling == KidsMode.CEIL_PG13
-                    } else {
-                        KidsMode.allowed(ceiling, detail.certification(isMovie = !isSeries))
-                    }
+                    // The same US-only gate as [usCertification]: a catalog
+                    // meta whose US entry is missing is unknown, not its first
+                    // foreign rating (spec 2026-11-30, F2).
+                    val allowed = KidsMode.allowed(
+                        ceiling,
+                        gateCertification(meta.id, meta.type, isSeries, detail)
+                    )
                     if (allowed) meta else null
                 }
             }.awaitAll().filterNotNull()

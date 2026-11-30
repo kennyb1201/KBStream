@@ -468,23 +468,6 @@ fun HomeScreenMobile(
                 .filterNot { (_, decision) -> decision.hidden || decision.dropped }
                 .map { (item, _) -> item }
         }
-        // "Open Continue Watching" (Google Assistant app action / launcher
-        // shortcut, spec 2026-11-13, F1 and F3).
-        //
-        // The phone has no focus-landing pipeline to hand a rail to: Continue
-        // Watching is a plain item of this one column, and the rail that opens
-        // here is the FIRST section under the billboard, so "at the rail" is the
-        // top of Home. Read as state so a request that arrives while the app is
-        // already on Home still moves this screen - `singleTop` never recreates
-        // it - which a flag checked once would have lost.
-        LaunchedEffect(HomeContinueWatchingRequest.signal, upNext.isNotEmpty()) {
-            val signal = HomeContinueWatchingRequest.signal
-            // A request that arrives with the cold launch, before history has
-            // loaded, waits for the cards instead of being spent on an empty row.
-            if (signal == 0 || !upNext.isNotEmpty()) return@LaunchedEffect
-            if (HomeContinueWatchingRequest.consume()) listState.animateScrollToItem(0)
-        }
-
         // For COPY DIAGNOSTICS, after composition (spec F2, see CwFilterTrace).
         val cwFilterLines = remember(cwFilterPass) {
             cwFilterPass.map { (_, decision) -> decision.line }
@@ -739,6 +722,64 @@ fun HomeScreenMobile(
         // today rather than leaving a blank box or an error banner.
         val billboardVisible = billboardEnabled && billboardPages.any { page -> page.settled }
 
+        // Where "Open Continue Watching" lands (spec 2026-11-30, audit H2): the
+        // column index of the Continue Watching item, read from the layout this
+        // composition draws. Item 0 is the top bar, the billboard and the
+        // seasonal card follow it, and the arranged entries come after them - so
+        // the rail's position moves with every one of those, and the hardcoded 0
+        // this request used to scroll to landed on the hero whenever the
+        // billboard was drawn (the default).
+        //
+        // Computed ONCE here and shared with the card's own branch below, so the
+        // seasonal guard and this index cannot disagree about whether the card is
+        // drawn.
+        val yearReviewVisible = YearInReviewCard.inSeason(LocalDate.now())
+        val continueWatchingIndex =
+            remember(
+                billboardVisible,
+                yearReviewVisible,
+                homeEntries,
+                upNext.isEmpty(),
+                upcomingVisible,
+                topPicks.isEmpty(),
+                pinnedLibraryRails
+            ) {
+                mobileHomeContinueWatchingIndex(
+                    billboardVisible = billboardVisible,
+                    yearReviewVisible = yearReviewVisible,
+                    homeEntries = homeEntries,
+                    upNextEmpty = upNext.isEmpty(),
+                    upcomingVisible = upcomingVisible,
+                    topPicksEmpty = topPicks.isEmpty(),
+                    // A pin whose list LOADED is the only one the column draws; a
+                    // list that answered nothing keeps its slot empty.
+                    pinnedRailKeys = pinnedLibraryRails.mapTo(mutableSetOf()) { rail -> rail.pin.key }
+                )
+            }
+
+        // "Open Continue Watching" (Google Assistant app action / launcher
+        // shortcut, spec 2026-11-13, F1 and F3; the target is the index above).
+        //
+        // The phone has no focus-landing pipeline to hand a rail to: Continue
+        // Watching is a plain item of this one column, and where it sits depends
+        // on the billboard, the seasonal card and the arrangement - which is why
+        // the scroll target is computed from the column's own layout rather than
+        // assumed to be the top of Home. Read as state so a request that arrives
+        // while the app is already on Home still moves this screen - `singleTop`
+        // never recreates it - which a flag checked once would have lost.
+        LaunchedEffect(HomeContinueWatchingRequest.signal, upNext.isNotEmpty()) {
+            val signal = HomeContinueWatchingRequest.signal
+            // A request that arrives with the cold launch, before history has
+            // loaded, waits for the cards instead of being spent on an empty row.
+            if (signal == 0 || upNext.isEmpty()) return@LaunchedEffect
+            if (HomeContinueWatchingRequest.consume()) {
+                // No index means the rail is not drawn (no cards): nothing to
+                // scroll to, rather than a guess at the top of Home.
+                val target = continueWatchingIndex ?: return@LaunchedEffect
+                listState.animateScrollToItem(target)
+            }
+        }
+
         // The long-press menu the rails raise. Its subject is one rail card and
         // the rail itself (for "Open in Grid").
         var menuTarget by remember { mutableStateOf<RailMenuTarget?>(null) }
@@ -843,7 +884,7 @@ fun HomeScreenMobile(
 
                 // The seasonal door (spec 2026-11-13, F1): December and
                 // January only, the same window and the same card as the TV.
-                if (YearInReviewCard.inSeason(LocalDate.now())) {
+                if (yearReviewVisible) {
                     item(key = "year_review", contentType = "status") {
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             YearInReviewHomeCard(

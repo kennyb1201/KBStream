@@ -66,11 +66,6 @@ internal fun dedupeAndSortUpNext(
         .sortedWith(upNextRailComparator)
 }
 
-internal fun showDedupeKey(
-    item: UpNextItem
-): String =
-    upNextShowKey(item)
-
 internal fun winnerScore(
     item: UpNextItem
 ): Int {

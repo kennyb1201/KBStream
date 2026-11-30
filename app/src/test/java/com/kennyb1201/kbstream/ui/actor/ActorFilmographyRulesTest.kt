@@ -1,9 +1,12 @@
 package com.kennyb1201.kbstream.ui.actor
 
+import com.kennyb1201.kbstream.data.tmdb.TmdbCombinedCredits
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
+import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -286,7 +289,111 @@ class ActorFilmographyRulesTest {
         assertEquals("1", actorCreditItemId(role))
     }
 
+    // ── D-1: the header's top work falls back to the crew list ──────────
+
+    @Test
+    fun `top work is the best cast credit when there is one`() {
+        val person = person(
+            cast = listOf(credit(id = 1, title = "Arrival", mediaType = "movie", character = "Louise Banks")),
+            crew = listOf(
+                credit(id = 2, title = "Dune", mediaType = "movie", department = "Directing", job = "Director")
+            )
+        )
+
+        assertEquals(
+            "a cameo still wins the slot - crew fills the header only where it was " +
+                "EMPTY, so no mostly-cast page changes (decision D-1)",
+            1,
+            topWorkCreditFor(person)?.id
+        )
+    }
+
+    @Test
+    fun `a pure director's top work is the first card of their crew rail`() {
+        val crew = listOf(
+            credit(id = 7, title = "Arrival", mediaType = "movie", department = "Directing", job = "Director"),
+            credit(id = 8, title = "Dune", mediaType = "movie", department = "Writing", job = "Screenplay"),
+            credit(
+                id = 9,
+                title = "Blade Runner 2049",
+                mediaType = "movie",
+                department = "Camera",
+                job = "Director of Photography"
+            )
+        )
+
+        assertEquals(
+            "the header must name the work the DIRECTING & WRITING rail below " +
+                "already proves, by the same ranking (decision D-1)",
+            sortedCrewFilmography(crew).first().id,
+            topWorkCreditFor(person(crew = crew))?.id
+        )
+    }
+
+    @Test
+    fun `a person with neither cast nor crew gets no top work`() {
+        assertNull(
+            "the bare header is right where there is nothing to name (the D3 page)",
+            topWorkCreditFor(person())
+        )
+    }
+
+    // ── D-2: the "Known for" line names the job for a crew credit ───────
+
+    @Test
+    fun `a crew credit names its job in the known-for line`() {
+        val director = credit(
+            id = 1,
+            title = "Dune",
+            mediaType = "movie",
+            department = "Directing",
+            job = "Director"
+        )
+
+        assertEquals(
+            "a director's page must not read as if they were known for acting in " +
+                "the title (decision D-2)",
+            "Known for Dune \u2014 Director",
+            actorKnownForLine(director)
+        )
+        assertEquals(
+            "and the phone's half of the shared rule is the same words",
+            "Dune \u2014 Director",
+            actorKnownForTitle(director)
+        )
+    }
+
+    @Test
+    fun `a cast credit keeps the line exactly as it was`() {
+        val actor = credit(id = 2, title = "Arrival", mediaType = "movie", character = "Louise Banks")
+
+        assertEquals(
+            "no job to name, so the line is byte-identical to before the fix",
+            "Known for Arrival",
+            actorKnownForLine(actor)
+        )
+        assertEquals("Arrival", actorKnownForTitle(actor))
+    }
+
+    @Test
+    fun `a credit with no title still falls back to Top work`() {
+        assertEquals(
+            "the fallback the TV line always had, now shared with the phone",
+            "Known for Top work",
+            actorKnownForLine(credit(id = 3, mediaType = "tv"))
+        )
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
+
+    private fun person(
+        cast: List<TmdbPersonCredit> = emptyList(),
+        crew: List<TmdbPersonCredit> = emptyList()
+    ): TmdbPersonDetail = TmdbPersonDetail(
+        id = 1,
+        name = "Test Person",
+        combinedCredits = TmdbCombinedCredits(cast = cast, crew = crew)
+    )
 
     private fun talk(mediaType: String, title: String, character: String): Boolean =
         credit(id = 1, title = title, mediaType = mediaType, character = character)

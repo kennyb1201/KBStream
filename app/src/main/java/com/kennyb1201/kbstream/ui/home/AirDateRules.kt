@@ -107,6 +107,53 @@ internal fun isAiredOrUnknown(
     }
 }
 
+/**
+ * Whether an air date PROVES an episode has aired, for the one decision that
+ * offers it as Continue Watching's next-up target (spec 2026-11-30).
+ *
+ * Deliberately stricter than [isAiredOrUnknown], and deliberately not a
+ * replacement for it. That function fails OPEN because it also feeds the
+ * Upcoming rail and the hide/show decisions, where a missing date must never
+ * hide a show. Here the fail-open was the bug: Animal Control's S5E13 carries
+ * no air date, so the walk certified it as watchable and offered it three
+ * episodes ahead of where the viewer was (while E10-E12 were still weeks out).
+ *
+ * Every non-answer is false: blank, unparseable, today (TMDB dates are a
+ * calendar day, and the episode can be hours away), a future date, and the
+ * epoch sentinel some mirrors use for "no date" - a literal 1970-01-01 is an
+ * absence, not a 1970 air date. The reader is [isAiredOrUnknown]'s opposite
+ * posture on purpose: no evidence is not evidence of watchability.
+ *
+ * [today] is injectable so the boundary can be tested without a clock.
+ */
+internal fun isKnownAired(
+    airDate: String?,
+    today: LocalDate = LocalDate.now()
+): Boolean {
+
+    val value =
+        airDate
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return false
+
+    val date =
+        try {
+            LocalDate.parse(value)
+        } catch (_: Exception) {
+            return false
+        }
+
+    // F0, spec 2026-11-30: the app's own season listing hands E13 a null date,
+    // not the epoch. Kept anyway so a mirror that renders an absent date as
+    // 1970-01-01 cannot pass a real 1970 air date off as evidence.
+    if (date == LocalDate.of(1970, 1, 1)) {
+        return false
+    }
+
+    return date.isBefore(today)
+}
+
 internal fun parseReleaseDate(raw: String): LocalDate? {
 
     return runCatching {

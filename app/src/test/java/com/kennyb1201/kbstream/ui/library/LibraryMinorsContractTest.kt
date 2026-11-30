@@ -202,6 +202,50 @@ class LibraryMinorsContractTest {
         )
     }
 
+    // ── F3c (L7): a local delete matches its row by id AND source ──────────
+
+    @Test
+    fun `a local delete never matches a row by bare id`() {
+        val body = functionBody("fun deleteLocalList(listId: Int) {")
+
+        assertTrue(
+            "L7: `state.lists` holds every source's rows and their id bands " +
+                "overlap - a local id is any negative int, and the BingeCat, Trakt " +
+                "and liked-list bands are negative too - so the row match must " +
+                "carry the source, exactly as renameList and deleteRemoteList do",
+            body.contains(
+                "candidate.id == listId && candidate.source == LibrarySource.LOCAL_LIST"
+            )
+        )
+        assertFalse(
+            "L7: a bare-id filter could remove - and close - a REMOTE row that " +
+                "happened to share the number",
+            body.contains("it.id != listId") || body.contains("it.id == listId")
+        )
+        assertTrue(
+            "L7: one match feeds all three uses - the row filter, the open list " +
+                "and the items clear",
+            body.contains("lists = state.lists.filterNot(sameList)") &&
+                body.contains("selectedList = state.selectedList?.takeIf { !sameList(it) }") &&
+                body.contains("if (state.selectedList?.let(sameList) == true)")
+        )
+        assertTrue(
+            "L7: the store call is unchanged - inside the local-only store the " +
+                "bare id IS the identity, and the fix is not there",
+            body.contains("LocalLibraryStore.deleteList(getApplication(), listId)")
+        )
+    }
+
+    @Test
+    fun `no list-row match in the ViewModel is a bare id`() {
+        assertFalse(
+            "L7: the six-minors identity rule, extended to the last site in the file",
+            Regex("lists\\.filter \\{ it\\.id [!=]=").containsMatchIn(viewModel) ||
+                Regex("selectedList\\?\\.(takeIf|takeUnless) \\{ it\\.id [!=]=")
+                    .containsMatchIn(viewModel)
+        )
+    }
+
     // ── F4: creating a remote list selects it ──────────────────────────────
 
     @Test

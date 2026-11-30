@@ -23,16 +23,16 @@ import com.kennyb1201.kbstream.ui.theme.MobileTheme
  * The TV page's rail-scrolling focus restore has no touch twin: the record is
  * honoured by scrolling the grid to the card instead.
  *
- * @param type the media type the page browses ("movie" / "tv"), part of the
- *   return-screen key so one genre's movie page cannot answer for its own
- *   series page.
+ * The page lists BOTH media types (see [TagViewModel.load]), so it takes no
+ * media type: a genre opened from a movie and the same genre opened from a
+ * series are the same page and the same return-screen key (audit 2026-11-30,
+ * B4).
  */
 @Composable
 fun TagScreenMobile(
     id: Int,
     name: String,
     isKeyword: Boolean,
-    type: String,
     onBack: () -> Unit,
     onNavigateDetail: (String, String) -> Unit = { _, _ -> },
     viewModel: TagViewModel = hiltViewModel()
@@ -47,8 +47,8 @@ fun TagScreenMobile(
     val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
 
-    LaunchedEffect(id, isKeyword, type) {
-        viewModel.load(id, isKeyword, type)
+    LaunchedEffect(id, isKeyword) {
+        viewModel.load(id, isKeyword)
     }
 
     MobileTheme {
@@ -62,8 +62,8 @@ fun TagScreenMobile(
             isLoading = isLoading,
             error = error,
             // The TV page's own key, built from the same three route fields.
-            screenKey = remember(id, isKeyword, type) {
-                tagBrowseScreenKey(id, isKeyword, type)
+            screenKey = remember(id, isKeyword) {
+                tagBrowseScreenKey(id, isKeyword)
             },
             emptyText = "Nothing found for $name",
             resolvedIds = resolvedIds,
@@ -81,7 +81,7 @@ fun TagScreenMobile(
                 )
             },
             onLoadMore = viewModel::loadMoreSection,
-            onRetry = { viewModel.load(id, isKeyword, type) },
+            onRetry = { viewModel.load(id, isKeyword) },
             onOpenItem = { item ->
                 viewModel.resolveAndNavigate(
                     tmdbId = item.item.id,

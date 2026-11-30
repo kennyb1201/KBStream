@@ -228,6 +228,111 @@ class SportsTeamScheduleContractTest {
         )
     }
 
+    @Test
+    fun `a failed season offers a retry instead of a close-and-reopen`() {
+        // Audit finding G2: the season was the one hub failure state with no
+        // action. Every sibling (lineup, standings, sections) already retries;
+        // this pins the season to the same pattern.
+        val vm = source(VM)
+        val retry = vm.substringAfter("fun retryTeamSchedule()")
+            .substringBefore("fun setLeagueEnabled(")
+        assertTrue(
+            "the retry re-reads the team the sheet is holding, through the read " +
+                "the open already uses",
+            retry.contains("openTeamSchedule(state.team)")
+        )
+        assertTrue(
+            "with no sheet open there is nothing to retry",
+            retry.contains("val state = _teamSchedule.value ?: return")
+        )
+        assertTrue(
+            "and a press while a read is in flight must not restart the read the " +
+                "sheet is already waiting on",
+            retry.contains("if (state.loading) return")
+        )
+
+        val tv = source(TV)
+        assertTrue(
+            "the TV sheet takes the retry, defaulted so every old caller still compiles",
+            tv.contains("onRetry: () -> Unit = {},")
+        )
+        val tvSheet = tv.substringAfter("private fun TeamScheduleSheet(")
+            .substringBefore("private fun LazyListScope.scheduleGroup(")
+        assertTrue(
+            "the TV failed state carries it on the status card - the shared RETRY " +
+                "action, not a new label",
+            tvSheet.contains("onRetry = onRetry,")
+        )
+        assertTrue(
+            "and the sheet's call site wires the ViewModel's entry point",
+            tv.contains("onRetry = viewModel::retryTeamSchedule,")
+        )
+
+        val phone = source(PHONE)
+        assertTrue(
+            "the phone sheet takes the same retry",
+            phone.contains("onRetry: () -> Unit = {}")
+        )
+        val phoneSheet = phone.substringAfter("private fun TeamScheduleSheetMobile(")
+            .substringBefore("private fun LazyListScope.teamScheduleGroupMobile(")
+        assertTrue(
+            "the phone's failed state uses its own idiom, the standings failure's " +
+                "TRY AGAIN, and passes the action through",
+            phoneSheet.contains("actionLabel = \"TRY AGAIN\"") &&
+                phoneSheet.contains("onAction = onRetry,")
+        )
+        assertTrue(
+            "and its call site wires it the same way",
+            phone.contains("onRetry = viewModel::retryTeamSchedule")
+        )
+    }
+
+    @Test
+    fun `the failed season no longer tells the viewer to reopen the sheet`() {
+        listOf(TV, PHONE).forEach { path ->
+            val screen = source(path)
+            val sheet = if (path == TV) {
+                screen.substringAfter("private fun TeamScheduleSheet(")
+                    .substringBefore("private fun LazyListScope.scheduleGroup(")
+            } else {
+                screen.substringAfter("private fun TeamScheduleSheetMobile(")
+                    .substringBefore("private fun LazyListScope.teamScheduleGroupMobile(")
+            }
+            assertFalse(
+                "$path must not send the viewer off to close the sheet and open the " +
+                    "team again - the button is the instruction now",
+                sheet.contains("Close the sheet and open the team again")
+            )
+            assertTrue(
+                "$path still says what happened, leaving the action to the button",
+                sheet.contains("\"This team's season didn't load.\"")
+            )
+        }
+    }
+
+    @Test
+    fun `a failed team read is not cached, so the retry reaches the network`() {
+        // The retry's whole premise: no cache bust is needed because a failed
+        // attempt never enters the TTL cache. Pin that, or a future "cache the
+        // empty answer" change turns RETRY into a five-minute no-op.
+        val repo = source(REPO)
+        val failure = repo.substringAfter("if (games == null) {")
+            .substringBefore("teamFailed -= key")
+        assertTrue(
+            "the failed attempt is remembered on its own (league, team) key",
+            failure.contains("teamFailed += key")
+        )
+        assertTrue(
+            "and the sheet is still handed the last good season, or nothing",
+            failure.contains("return cached?.value.orEmpty()")
+        )
+        assertFalse(
+            "the failure must NOT be stored under the team's cache key: a retry " +
+                "that replays the same answer inside the TTL window is not a retry",
+            failure.contains("scoreboards[key] =")
+        )
+    }
+
     private fun source(path: String): String {
         val file = File(findSourceRoot(), path)
         assertTrue("source missing: $file", file.isFile)

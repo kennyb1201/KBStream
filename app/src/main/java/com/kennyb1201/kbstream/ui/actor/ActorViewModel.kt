@@ -212,7 +212,7 @@ class ActorViewModel @Inject constructor(
                 // [loadTopWorkBackdrop]).
                 if (generation != loadGeneration) return@launch
                 _person.value = result
-                _topWorkCredit.value = result?.let { sortedCredits(it).firstOrNull() }
+                _topWorkCredit.value = result?.let { topWorkCreditFor(it) }
 
                 // A person with ONLY crew credits is not a failure: the page
                 // draws their directing/writing work (see [sortedCrewCredits]),
@@ -254,7 +254,7 @@ class ActorViewModel @Inject constructor(
      * stale backdrop was not.
      */
     private suspend fun loadTopWorkBackdrop(person: TmdbPersonDetail, generation: Int) {
-        val topCredit = sortedCredits(person).firstOrNull()
+        val topCredit = topWorkCreditFor(person)
         if (!ownsPage(generation)) return
         _topWorkCredit.value = topCredit
 
@@ -717,6 +717,45 @@ internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPerso
         .filter { it.isDirectingOrWritingCrew() }
         .distinctBy { "${it.mediaType}:${it.id}:${it.job.orEmpty()}" }
         .sortedWith(filmographyRanking())
+
+/**
+ * The header's top work: the best CAST credit, else the best CREW credit.
+ *
+ * ONE selection for the page's two consumers - the "Known for" line and the
+ * header backdrop - because the bug was those two disagreeing by construction:
+ * `load()` computed the slot from the cast list and `loadTopWorkBackdrop()`
+ * computed it again, so fixing one was overwritten by the other. They now call
+ * this, so they cannot drift again.
+ *
+ * Cast first, deliberately: a director with one cameo keeps the cameo, exactly
+ * as before. Crew fills the slot only where it is EMPTY - the pure
+ * director/writer whose page used to show a bare header while the DIRECTING &
+ * WRITING rail below their name proved the work (decision D-1, spec 2026-11-30).
+ * Both lists are ranked by the same rule, so "best" means the same thing on
+ * either side.
+ */
+internal fun topWorkCreditFor(person: TmdbPersonDetail?): TmdbPersonCredit? =
+    sortedCastFilmography(person?.combinedCredits?.cast.orEmpty()).firstOrNull()
+        ?: sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty()).firstOrNull()
+
+/**
+ * The title a header's "Known for" line names, in both surfaces' words.
+ *
+ * A CREW credit also names its job - "Dune \u2014 Director" - because a director's
+ * page must not claim they are known for a film in a way the viewer cannot tell
+ * apart from acting in it (decision D-2, spec 2026-11-30). A cast credit carries
+ * no job, so its line is byte-identical to before. Shared by the TV line and the
+ * phone header so the two surfaces cannot word it differently.
+ */
+internal fun actorKnownForTitle(credit: TmdbPersonCredit): String {
+    val title = credit.title ?: credit.name ?: "Top work"
+    val job = credit.job?.takeIf { it.isNotBlank() } ?: return title
+    return "$title \u2014 $job"
+}
+
+/** The TV header's whole line ([ActorHeader] on the phone adds the prefix itself). */
+internal fun actorKnownForLine(credit: TmdbPersonCredit): String =
+    "Known for ${actorKnownForTitle(credit)}"
 
 /**
  * The item id a card records in a return target: the title alone for a cast

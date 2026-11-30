@@ -364,7 +364,7 @@ fun LandscapeCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 8.dp, bottom = 6.dp)
-                        .kbFocusMarquee(focused)
+                        .kbFocusMarquee(focused, LocalMarqueeSettled.current)
                 )
             }
 

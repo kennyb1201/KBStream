@@ -59,6 +59,7 @@ internal data class LibraryHomeRailsBlob(
  */
 object LibraryHomeRails {
 
+    private const val TAG = "LibraryHomeRails"
     private const val PREFS = "kbstream_library_home_rails"
     private const val KEY_BLOB = "library_home_rails_json"
 
@@ -73,9 +74,49 @@ object LibraryHomeRails {
         .build()
         .adapter(LibraryHomeRailsBlob::class.java)
 
+    /**
+     * This profile's pins, for the paths that only DISPLAY them.
+     *
+     * An unreadable blob answers an empty list here, deliberately: Home must
+     * still draw, and the Library menu must still list its rows. That answer is
+     * "nothing is pinned", which is wrong for an editor - which is why every
+     * write path reads through [pinsForWrite] instead, so it can tell "nothing
+     * is pinned" from "I cannot read the pins" (spec 2026-11-30, audit L1).
+     */
     fun pins(context: Context): List<LibraryHomeRailPin> {
         val raw = prefs(context).getString(KEY_BLOB, null) ?: return emptyList()
         return runCatching { adapter.fromJson(raw) }.getOrNull()?.rails.orEmpty()
+    }
+
+    /**
+     * The pins a WRITE may build on, or null when the blob cannot be read.
+     *
+     * The bug this closes: [pins] answered "no pins" for a corrupt blob, every
+     * edit path started from that answer, and [write] then published the edit as
+     * the whole pin set - so one toggle after a corrupt blob deleted every other
+     * pin on this device and on each sibling that pulled the row. The states are
+     * kept apart here: absent or blank means this device never pinned anything
+     * (an empty list, so a first pin still works), a readable blob means those
+     * pins, and an unreadable one means null - "I cannot tell you what the pins
+     * are", which no write may act on.
+     *
+     * The refusal is the fix; the next pull is the recovery. Nothing here
+     * repairs, deletes or rewrites a blob it could not read, so the account row
+     * keeps the pins this device can no longer see, and the sync applier's
+     * whole-replace adopts that row over the corrupt local copy (see
+     * `applyLibraryHomeRails` in SyncPrefsPayload, which refuses an unreadable
+     * remote the same way). Do not "fix" the refusal by adding a repair: a
+     * half-parsed list is not a list, and writing an empty one would publish the
+     * loss to every sibling.
+     */
+    private fun pinsForWrite(context: Context): List<LibraryHomeRailPin>? {
+        val raw = prefs(context).getString(KEY_BLOB, null)
+        if (raw.isNullOrBlank()) return emptyList()
+        val pins = storedPins(raw)
+        if (pins == null) {
+            android.util.Log.w(TAG, "corrupt pins blob, write refused")
+        }
+        return pins
     }
 
     fun isPinned(context: Context, pin: LibraryHomeRailPin): Boolean =
@@ -90,7 +131,7 @@ object LibraryHomeRails {
      * the viewer renamed in the Library.
      */
     fun setPinned(context: Context, pin: LibraryHomeRailPin, pinned: Boolean) {
-        val current = pins(context)
+        val current = pinsForWrite(context) ?: return
         val updated = if (pinned) {
             val existing = current.firstOrNull { it.key == pin.key }
             when {
@@ -128,7 +169,7 @@ object LibraryHomeRails {
         renamed: LibraryHomeRailPin,
         previousIds: Set<String>
     ): Boolean {
-        val current = pins(context)
+        val current = pinsForWrite(context) ?: return false
         val updated = repinnedAfterRename(current, renamed, previousIds)
         if (updated == current) return false
         write(context, updated)
@@ -149,7 +190,7 @@ object LibraryHomeRails {
     fun renamePinned(context: Context, pin: LibraryHomeRailPin, name: String): Boolean {
         val trimmed = name.trim().takeIf { it.isNotEmpty() } ?: return false
         if (trimmed == pin.name) return false
-        val current = pins(context)
+        val current = pinsForWrite(context) ?: return false
         if (current.none { it.key == pin.key }) return false
         setPinned(context, pin.copy(name = trimmed), true)
         return true
@@ -167,7 +208,7 @@ object LibraryHomeRails {
     fun removePins(context: Context, spellings: Collection<LibraryHomeRailPin>): Boolean {
         if (spellings.isEmpty()) return false
         val keys = spellings.mapTo(mutableSetOf()) { it.key }
-        val current = pins(context)
+        val current = pinsForWrite(context) ?: return false
         val kept = current.filterNot { it.key in keys }
         if (kept.size == current.size) return false
         write(context, kept)
@@ -186,7 +227,7 @@ object LibraryHomeRails {
      */
     fun dropLocalPins(context: Context, deletedListIds: Set<Int>): Boolean {
         if (deletedListIds.isEmpty()) return false
-        val current = pins(context)
+        val current = pinsForWrite(context) ?: return false
         val kept = withoutDeletedLocalPins(current, deletedListIds)
         if (kept.size == current.size) return false
         write(context, kept)
@@ -221,7 +262,7 @@ object LibraryHomeRails {
         live: Map<String, List<LibraryHomeRailLiveList>>
     ): Boolean {
         if (live.isEmpty()) return false
-        val current = pins(context)
+        val current = pinsForWrite(context) ?: return false
         val kept = reconciledPins(current, live)
         if (kept == current) return false
         write(context, kept)

@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.ui.components.IdleListCacheWindow
 import com.kennyb1201.kbstream.ui.components.LocalGlideActive
+import com.kennyb1201.kbstream.ui.components.LocalMarqueeSettled
 import com.kennyb1201.kbstream.ui.components.logoLoadFailureReason
 import com.kennyb1201.kbstream.ui.components.keepComposedWhileFocused
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
@@ -3457,7 +3458,9 @@ private fun UpcomingEpisodeCard(
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp).kbFocusMarquee(focused)
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .kbFocusMarquee(focused, LocalMarqueeSettled.current)
                 )
 
                 // The season/episode label the Continue Watching rail prints,
@@ -3916,7 +3919,7 @@ private fun LibraryListHomeRail(
                     }
                     val requester = remember { FocusRequester() }
                     val cardKey =
-                        "librail|" + rail.pin.key + "|" + meta.type + ":" + meta.id
+                        LIBRARY_RAIL_CARD_KEY_PREFIX + rail.pin.key + "|" + meta.type + ":" + meta.id
                     DisposableEffect(requester, cardKey) {
                         cardFocusRequesters[cardKey] = requester
                         onDispose { cardFocusRequesters.remove(cardKey) }
@@ -5395,7 +5398,7 @@ private fun CompactUpNextCard(
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.kbFocusMarquee(focused)
+                    modifier = Modifier.kbFocusMarquee(focused, LocalMarqueeSettled.current)
                 )
 
                 episodeLabel?.let { label ->
@@ -5944,6 +5947,9 @@ fun HomeScreen(
     // [HomeViewModel.topPicksArt]).
     val topPicksArt by viewModel.topPicksArt.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    // Whether the CW rail is still publishing/decoding (spec 2026-11-30): the
+    // marquee gate Home provides to every card inside the rails list below.
+    val marqueeSettled by viewModel.cwSettled.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     // Held as State objects rather than values: HomeHeroHost below performs the
     // reads, so a hero art/trailer update recomposes the hero instead of this
@@ -7561,7 +7567,10 @@ fun HomeScreen(
                 // the list is gliding, and paint it exactly as before the rest of
                 // the time.
                 CompositionLocalProvider(
-                    LocalGlideActive provides glideActive.value
+                    LocalGlideActive provides glideActive.value,
+                    // Focus marquees wait for the CW load to settle: those are
+                    // the saturated frames (spec 2026-11-30, see KBMotion).
+                    LocalMarqueeSettled provides marqueeSettled
                 ) {
                 LazyColumn(
                     state = railListState,

@@ -111,7 +111,6 @@ fun TagScreen(
     id: Int,
     name: String,
     isKeyword: Boolean,
-    type: String,
     // The phone's header arrow; the TV page draws no back control.
     onBack: () -> Unit,
     onNavigateDetail: (String, String) -> Unit = { _, _ -> },
@@ -125,7 +124,6 @@ fun TagScreen(
             id = id,
             name = name,
             isKeyword = isKeyword,
-            type = type,
             onBack = onBack,
             onNavigateDetail = onNavigateDetail,
             viewModel = viewModel
@@ -209,15 +207,15 @@ fun TagScreen(
     // land: the card the viewer pressed, its rail and its position, so backing
     // out of Detail reopens the page where they left it instead of at the top
     // (see [BrowseReturnFocus]).
-    val browseReturnKey = remember(id, isKeyword, type) {
-        tagBrowseScreenKey(id, isKeyword, type)
+    val browseReturnKey = remember(id, isKeyword) {
+        tagBrowseScreenKey(id, isKeyword)
     }
     val browseListState = rememberLazyListState()
-    // PER PAGE (genre / keyword, movie / series), like the actor page's record
+    // PER PAGE (genre / keyword), like the actor page's record
     // (see ActorScreen): one composable serves every one of them, so an
     // unkeyed record/budget is inherited when a page is opened FROM another.
     // Unreachable while these pages do not link to each other; cheap hardening.
-    var returnTarget by remember(id, isKeyword, type) {
+    var returnTarget by remember(id, isKeyword) {
         mutableStateOf<BrowseReturnTarget?>(null)
     }
     // How many LANDING tries this page has spent on the return's card - the
@@ -225,11 +223,11 @@ fun TagScreen(
     // rail to arrive at all spends none of it, which is the difference between
     // a rail that builds slowly and a return that never lands (see
     // [browseReturnDecision]).
-    var returnAttempts by remember(id, isKeyword, type) { mutableStateOf(0) }
+    var returnAttempts by remember(id, isKeyword) { mutableStateOf(0) }
     // When the held record was first waited for, so a rail whose load failed
     // hands the D-pad back to the first card instead of holding it for ever
     // (see [BROWSE_RETURN_WAIT_MS]).
-    var returnWaitStartMs by remember(id, isKeyword, type) { mutableStateOf(0L) }
+    var returnWaitStartMs by remember(id, isKeyword) { mutableStateOf(0L) }
     val returnFocusRequester = remember { FocusRequester() }
 
     // Long-press context menu for rail posters.
@@ -348,8 +346,8 @@ fun TagScreen(
         return landed
     }
 
-    LaunchedEffect(id, isKeyword, type) {
-        viewModel.load(id, isKeyword, type)
+    LaunchedEffect(id, isKeyword) {
+        viewModel.load(id, isKeyword)
     }
 
     // The rails stream in one at a time, so this effect re-runs after the first
@@ -364,7 +362,7 @@ fun TagScreen(
     // first card (see [BrowseReturnFocus]). The record is HELD here until it is
     // honoured: the rail that holds the card can land after the first one does,
     // and a record read and then dropped would lose the place it was raised for.
-    var focusPlaced by remember(id, isKeyword, type) { mutableStateOf(false) }
+    var focusPlaced by remember(id, isKeyword) { mutableStateOf(false) }
     // The chip can empty the page, and the status card that stands in then owns
     // the D-pad. Switching the chip back off rebuilds every rail as a fresh
     // node, so the page takes its first card again exactly as it does on a load
@@ -383,7 +381,7 @@ fun TagScreen(
             // record, and only then does load() clear the list and flip
             // isLoading. Nulling it here discarded the card the viewer pressed.
             // A genuinely different page gets fresh state from the
-            // remember(id, isKeyword, type) keys, so a held record cannot leak.
+            // remember(id, isKeyword) keys, so a held record cannot leak.
             //
             // returnWaitStartMs is NOT reset either: the ten-second wait for
             // the recorded rail keeps running from when the record was read.
@@ -539,7 +537,6 @@ fun TagScreen(
                                 viewModel.load(
                                     id,
                                     isKeyword,
-                                    type,
                                     refresh = true
                                 )
                             },

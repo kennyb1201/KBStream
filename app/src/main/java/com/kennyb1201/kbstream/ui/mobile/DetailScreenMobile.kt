@@ -268,7 +268,9 @@ fun DetailScreenMobile(
     // A network or production-company chip opens its Studio page: (id, name,
     // isNetwork), the same three arguments the TV page's chips hand over.
     onNavigateStudio: (Int, String, Boolean) -> Unit,
-    onNavigateTag: (Int, String, Boolean, String) -> Unit,
+    // (id, name, isKeyword): the tag page lists both media types, so it takes
+    // no media type of its own (audit 2026-11-30, B4).
+    onNavigateTag: (Int, String, Boolean) -> Unit,
     onNavigateStreams: (
         StreamsTarget,
         String,
@@ -667,8 +669,10 @@ fun DetailScreenMobile(
         val cast = tmdbDetail?.credits?.cast.orEmpty()
         // The TV page's two tag rails: the title's genres, and the TMDB keywords
         // it also draws (the `#`-prefixed row). Both open the Tag screen for the
-        // chip that was pressed, with the route's own media type - the same
-        // arguments the TV chips hand `onNavigateTag`.
+        // chip that was pressed - the same arguments the TV chips hand
+        // `onNavigateTag`. No media type travels with it: the tag page lists
+        // both media types, so it has none to be opened as (audit 2026-11-30,
+        // B4).
         val tmdbGenres = tmdbDetail?.genres.orEmpty()
         // Keywords are dropped on a kids profile (spec 2026-11-18, F2), the same
         // rule as the TV page: a keyword is a content descriptor whose name can
@@ -2248,7 +2252,7 @@ fun DetailScreenMobile(
                                         TouchLinkChip(
                                             label = genre.name,
                                             onClick = {
-                                                onNavigateTag(genre.id, genre.name, false, type)
+                                                onNavigateTag(genre.id, genre.name, false)
                                             }
                                         )
                                     }
@@ -2274,8 +2278,7 @@ fun DetailScreenMobile(
                                                 onNavigateTag(
                                                     keyword.id,
                                                     keyword.name,
-                                                    true,
-                                                    type
+                                                    true
                                                 )
                                             }
                                         )
@@ -2856,8 +2859,20 @@ fun DetailScreenMobile(
                         )
                         if (reviews.isEmpty()) {
                             Text(
+                                // The real loading state, not a literal `false`
+                                // (spec 2026-11-30): this empty branch is taken on
+                                // every open until a review leg publishes, so
+                                // `false` asserted "No reviews for this title."
+                                // while the legs were still in flight. TV passes
+                                // this same expression (its rowsStillArriving), so
+                                // both surfaces now print the same sentence in the
+                                // same window, and a genuinely unreviewed title
+                                // still settles into the empty one.
                                 text = DetailTabChain
-                                    .placeholder(DetailTab.REVIEWS, false)
+                                    .placeholder(
+                                        DetailTab.REVIEWS,
+                                        isLoading || episodesLoading
+                                    )
                                     .orEmpty(),
                                 color = KBTextLo,
                                 style = MaterialTheme.typography.bodyMedium,

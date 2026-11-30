@@ -285,7 +285,6 @@ class TagViewModel @Inject constructor(
     fun load(
         id: Int,
         isKeyword: Boolean,
-        type: String,
         refresh: Boolean = false
     ) {
         currentId = id

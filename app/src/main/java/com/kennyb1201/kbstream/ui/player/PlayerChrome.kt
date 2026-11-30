@@ -496,6 +496,40 @@ class PlayerChrome(
     }
 
     /**
+     * Parks the D-pad on the skip prompt, for an engine whose first stop is the
+     * prompt rather than the bar (spec 2026-11-30, audit P4).
+     *
+     * True only when the prompt is up and actually took focus - a hidden button
+     * is GONE, and asking it for focus would hand the press to nothing. The
+     * button belongs to this chrome on both engines, so the focus method does
+     * too; neither engine needs its own `findViewById` for it.
+     */
+    fun focusSkipIntro(): Boolean {
+        val button = skipButton ?: return false
+        if (button.visibility != View.VISIBLE) return false
+        return button.requestFocus()
+    }
+
+    /**
+     * Tears the chrome's own timer down (spec 2026-11-30, audit P3).
+     *
+     * The auto-hide countdown is a main-looper [Handler] post, so it holds this
+     * chrome and, through the chrome's host, the activity that owns it. While a
+     * panel holds the bar up the runnable REPOSTS itself every [AUTO_HIDE_MS]
+     * (see [hideRunnable]), and nothing used to stop that: a paused Exo session
+     * backgrounded with Settings open kept posting every six seconds after its
+     * activity was destroyed, pinning the dead activity for the life of the
+     * process. The chrome owns the timer, so its owner tears it down here.
+     *
+     * Touches no views on purpose - it must NOT call [hide], because the window
+     * may already be gone and fading views there is the same hazard this closes.
+     * Idempotent (an unposted runnable is a no-op) and safe before any [show].
+     */
+    fun release() {
+        handler.removeCallbacks(hideRunnable)
+    }
+
+    /**
      * One progress tick: the position, the duration, the bar's own value, the
      * play/pause glyph, and the two clock readouts. Called from the activities'
      * existing tick, so the playhead stays the host's one source of truth.
@@ -713,6 +747,10 @@ class PlayerChrome(
             // offset. Clearing it here makes the plate's box its own.
             button.translationX = 0f
             if (wasFocused && isVisible) playPauseButton?.requestFocus()
+            // The bar's UP target goes back to the host's other answer (the
+            // scrub bar on both engines) - a link aimed at the prompt that just
+            // went would drop the press (audit P4).
+            applyFocusUpTarget()
         } else {
             button.text = label
             // A plain fade, in place - deliberately NOT the slide the panels
@@ -728,6 +766,12 @@ class PlayerChrome(
             // and its node always agree, and the entrance still matches the
             // bar's own fade.
             KbViewMotion.fadeIn(button)
+            // The host may now name this button as the bar's UP target, so the
+            // links are re-applied the moment it appears - not only on the next
+            // bar raise, which could be after the viewer already aimed UP
+            // (audit P4). Visible by now: fadeIn sets the visibility before it
+            // animates.
+            applyFocusUpTarget()
         }
     }
 
@@ -1080,13 +1124,34 @@ class PlayerChrome(
 
     /**
      * Points every control-bar button's UP at the bar's own top stop, as the
-     * host names it ([PlayerChromeHost.chromeFocusUpTargetId]).
+     * host names it ([PlayerChromeHost.chromeFocusUpTargetId]), and gives the
+     * skip prompt its DOWN link back into the bar.
+     *
+     * The UP target is re-read on every [show] and whenever the prompt appears
+     * or goes (see [setSkipIntro]): a host whose answer depends on the prompt's
+     * visibility - which is how an engine points UP at the prompt while it is
+     * up - has to be asked again when that answer changes, not only when the bar
+     * is raised (spec 2026-11-30, audit P4).
      */
     private fun applyFocusUpTarget() {
         val target = host.chromeFocusUpTargetId()
         labelledButtons().forEach { button ->
             if (button.nextFocusUpId != target) button.nextFocusUpId = target
         }
+        // The scrub bar is not in [labelledButtons], so it needs the same answer
+        // spelled out while the host names something else (the prompt): without
+        // it UP from the bar fell to the focus search. Clearing back to NO_ID
+        // restores the automatic search once the host names the bar again.
+        if (target != R.id.chrome_seekbar) {
+            seekBar?.nextFocusUpId = target
+        } else if (seekBar?.nextFocusUpId != View.NO_ID) {
+            seekBar?.nextFocusUpId = View.NO_ID
+        }
+        // The prompt has never had a link of its own, so DOWN from it was pure
+        // geometric search - and once UP can land on it, the way back has to be
+        // the bar too. A GONE view cannot receive focus, so this stays set
+        // harmlessly between prompts.
+        skipButton?.nextFocusDownId = R.id.chrome_btn_play_pause
     }
 
     // ── the chapter strip (spec 2026-11-30, F2.1) ─────────────────────────

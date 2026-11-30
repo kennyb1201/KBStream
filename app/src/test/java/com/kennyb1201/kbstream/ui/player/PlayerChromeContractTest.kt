@@ -168,6 +168,155 @@ class PlayerChromeContractTest {
         assertEquals(6_000L, PlayerChrome.AUTO_HIDE_MS)
     }
 
+    // ── teardown (spec 2026-11-30, audit P3) ─────────────────────────────
+
+    @Test
+    fun `release stops the countdown a held-up bar would otherwise repost forever`() {
+        // A panel holds the bar up: the host answers no, so every firing reposts
+        // itself (U-F1) - that repost is a Handler post that holds the chrome,
+        // its host and the activity behind it.
+        val host = FakeHost().apply { mayAutoHide = false }
+        val chrome = PlayerChrome(inflateChrome(), host)
+        val looper = shadowOf(Looper.getMainLooper())
+
+        chrome.show()
+        looper.idleFor(Duration.ofMillis(PlayerChrome.AUTO_HIDE_MS + 100))
+        assertEquals("the first beat asks the host whether it may hide", 1, host.autoHideAsks)
+        looper.idleFor(Duration.ofMillis(2 * PlayerChrome.AUTO_HIDE_MS + 100))
+        assertEquals(
+            "a held-up bar keeps its countdown alive - the U-F1 repost",
+            3,
+            host.autoHideAsks
+        )
+        assertTrue("and the bar is still up, as it must be while a panel owns it", chrome.isVisible)
+
+        chrome.release()
+        looper.idleFor(Duration.ofSeconds(60))
+        assertEquals(
+            "after release nothing runs again - the pending post is the chain that " +
+                "pinned the destroyed activity (P3)",
+            3,
+            host.autoHideAsks
+        )
+    }
+
+    @Test
+    fun `release is idempotent and safe before the first show`() {
+        val host = FakeHost()
+        val chrome = PlayerChrome(inflateChrome(), host)
+
+        // Unposted runnable: a no-op, not a crash, and the chrome is still usable.
+        chrome.release()
+        chrome.release()
+
+        chrome.show()
+        shadowOf(Looper.getMainLooper())
+            .idleFor(Duration.ofMillis(PlayerChrome.AUTO_HIDE_MS + 100))
+        assertTrue(
+            "a chrome released before its first show still arms and hides normally",
+            !chrome.isVisible
+        )
+    }
+
+    // ── skip prompt focus (spec 2026-11-30, audit P4) ────────────────────
+
+    @Test
+    fun `the skip prompt takes the D-pad only while it is up`() {
+        val layer = inflateChrome()
+        val chrome = PlayerChrome(layer, FakeHost())
+
+        assertTrue(
+            "a hidden prompt must not take focus - it is GONE, so the press " +
+                "would be handed to nothing",
+            !chrome.focusSkipIntro()
+        )
+
+        chrome.setSkipIntro("SKIP INTRO")
+        assertTrue("a visible prompt takes it", chrome.focusSkipIntro())
+        assertTrue(
+            "and the focus is really on the prompt, not merely requested",
+            layer.findViewById<View>(R.id.chrome_skip_intro).isFocused
+        )
+    }
+
+    @Test
+    fun `the bar's UP follows the host, and the prompt's DOWN comes back to the bar`() {
+        // An engine that names the prompt while it is up (the MPV answer, P4):
+        // every control button's UP is re-pointed the moment the prompt appears,
+        // not only on the next bar raise.
+        val host = FakeHost().apply { focusUpTarget = R.id.chrome_skip_intro }
+        val layer = inflateChrome()
+        PlayerChrome(layer, host).setSkipIntro("SKIP INTRO")
+
+        assertEquals(
+            "UP from the bar must land on the prompt while it is up",
+            R.id.chrome_skip_intro,
+            layer.findViewById<View>(R.id.chrome_btn_play_pause).nextFocusUpId
+        )
+        assertEquals(
+            "UP from the scrub bar lands there too - it is not one of the " +
+                "labelled buttons, so the chrome must name the target for it",
+            R.id.chrome_skip_intro,
+            layer.findViewById<View>(R.id.chrome_seekbar).nextFocusUpId
+        )
+        assertEquals(
+            "and DOWN from the prompt must come back to the bar, not to " +
+                "whatever the focus search happens to find",
+            R.id.chrome_btn_play_pause,
+            layer.findViewById<View>(R.id.chrome_skip_intro).nextFocusDownId
+        )
+    }
+
+    @Test
+    fun `MPV parks on the prompt and names it as the bar's UP target`() {
+        val mpv = source(MPV)
+        assertTrue(
+            "MPV must take the chrome's skip park, not its play/pause default",
+            mpv.contains(
+                "override fun chromeFocusPrimary(): Boolean = chrome?.focusSkipIntro() == true"
+            )
+        )
+        val upTarget = mpv.substringAfter("override fun chromeFocusUpTargetId(): Int =", "")
+            .substringBefore("companion object")
+        assertTrue(
+            "and UP while the prompt is up must name it, or the chrome aims the " +
+                "press at the scrub bar and the prompt is unreachable in one press",
+            upTarget.contains("chrome?.isSkipIntroVisible == true") &&
+                upTarget.contains("R.id.chrome_skip_intro") &&
+                upTarget.contains("R.id.chrome_seekbar")
+        )
+        assertTrue(
+            "the button stays the chrome's: MPV must not add Exo's own skip field",
+            !mpv.contains("findViewById(R.id.chrome_skip_intro)")
+        )
+    }
+
+    @Test
+    fun `both engines tear the chrome down, and Exo cancels it on stop`() {
+        val exo = source(EXO)
+        val mpv = source(MPV)
+        val exoStop = exo.substringAfter("override fun onStop()")
+            .substringBefore("override fun onDestroy()")
+        val exoDestroy = exo.substringAfter("override fun onDestroy()")
+        val mpvDestroy = mpv.substringAfter("override fun onDestroy()")
+
+        assertTrue(
+            "Exo's stopped session must cancel the countdown - the MPV line it " +
+                "never had, or a backgrounded panel-open session wakes every six " +
+                "seconds for nothing (P3)",
+            exoStop.contains("chrome?.cancelAutoHide()")
+        )
+        assertTrue(
+            "Exo's destroyed session must release the chrome's own timer (P3)",
+            exoDestroy.contains("chrome?.release()")
+        )
+        assertTrue(
+            "and MPV gets the same teardown, so a future policy override cannot " +
+                "re-open the hole by forgetting onStop (P3)",
+            mpvDestroy.contains("chrome?.release()")
+        )
+    }
+
     // ── labels (spec 2026-11-17) ────────────────────────────────────────
 
     @Test
@@ -422,14 +571,40 @@ class PlayerChromeContractTest {
         view.layout(0, 0, width, height)
     }
 
+    /** Read-only pin on the player sources, for the teardown wiring. */
+    private fun source(relative: String): String {
+        var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            for (prefix in listOf("", "app/")) {
+                val candidate = java.io.File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) {
+                    val file = java.io.File(candidate, relative)
+                    assertTrue("source missing: $file", file.isFile)
+                    return file.readText()
+                }
+            }
+            dir = dir.parentFile
+        }
+        error("src/main/java not found above ${System.getProperty("user.dir")}")
+    }
+
     private class FakeHost : PlayerChromeHost {
         val calls = mutableListOf<String>()
         var playing = false
         var positionMs = 0L
         var durationMs = 0L
 
+        /** What the host answers [chromeMayAutoHide] with, and how often it was asked. */
+        var mayAutoHide = true
+        var autoHideAsks = 0
+
         /** Where the host says UP goes; the layout's own answer by default. */
         var focusUpTarget = R.id.chrome_seekbar
+
+        override fun chromeMayAutoHide(): Boolean {
+            autoHideAsks++
+            return mayAutoHide
+        }
 
         override fun chromeIsPlaying() = playing
         override fun chromePositionMs() = positionMs
@@ -454,5 +629,11 @@ class PlayerChromeContractTest {
         override fun onChromeCastPressed(member: PlayerCastMember) {
             calls += "cast:${member.name}"
         }
+    }
+
+    private companion object {
+        const val PLAYER = "com/kennyb1201/kbstream/ui/player"
+        const val EXO = "$PLAYER/NativePlayerActivity.kt"
+        const val MPV = "$PLAYER/MpvPlayerActivity.kt"
     }
 }

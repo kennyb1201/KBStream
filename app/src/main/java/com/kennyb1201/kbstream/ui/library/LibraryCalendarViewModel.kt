@@ -85,7 +85,16 @@ data class LibraryCalendarUiState(
      */
     val loading: Boolean = true,
     /** True when at least one source named a show; false draws the explanation. */
-    val hasShows: Boolean = true
+    val hasShows: Boolean = true,
+    /**
+     * True when the set is empty because every leg that was ASKED failed -
+     * "could not ask", not "nothing to ask about" (spec 2026-11-30, audit L5).
+     *
+     * Unattempted legs never set it: a profile with no tracker connected must
+     * keep being told to connect one, which is the copy this flag exists to stop
+     * showing to a connected profile whose reads all failed.
+     */
+    val showSetFailed: Boolean = false
 ) {
     fun episodesOn(day: LocalDate): List<CalendarEpisode> = days[day].orEmpty()
 
@@ -376,6 +385,13 @@ class LibraryCalendarViewModel @Inject constructor(
     private var showsLoadedAt = 0L
 
     /**
+     * Whether the last show-set read was answered by nothing: every leg it asked
+     * failed (see [CalendarLegLedger]). Set by [loadShowIds], carried by every
+     * publish, and false whenever the read produced a show.
+     */
+    private var showSetFailed = false
+
+    /**
      * The BingeCat feed read for [showIds], held so the watched tinting does not
      * page it a second time.
      *
@@ -549,9 +565,18 @@ class LibraryCalendarViewModel @Inject constructor(
         viewModelScope.launch {
             val previousIds = showIds
             val previousPriority = priorityIds
+            val previousFailed = showSetFailed
             val generation = loadShowIds()
             if (generation != showSetGeneration) return@launch
-            if (showIds == previousIds && priorityIds == previousPriority) return@launch
+            if (showIds == previousIds && priorityIds == previousPriority) {
+                // Same set, different reason it is empty: the pane's copy is the
+                // one thing that changed, so publish it and keep the month
+                // (spec 2026-11-30, audit L5).
+                if (showSetFailed != previousFailed) {
+                    _uiState.value = _uiState.value.copy(showSetFailed = showSetFailed)
+                }
+                return@launch
+            }
 
             val month = _uiState.value.month
             // The month's own build is dropped so the new set is actually
@@ -560,6 +585,18 @@ class LibraryCalendarViewModel @Inject constructor(
             monthCache.remove(month)
             loadMonth(month, landingDay = _uiState.value.selected)
         }
+    }
+
+    /**
+     * The pane's failure notice asked again (spec 2026-11-30, audit L5).
+     *
+     * The re-entry path - `open()` re-reading the set when it is empty - made
+     * into a button: re-read the set, rebuild the month if the set changed, and
+     * leave the notice where it is if it did not. No new loading machinery, and
+     * nothing to dismiss first.
+     */
+    fun retryShowSet() {
+        refreshShowIdsInBackground()
     }
 
     /** A day was focused or tapped: select it, so the list below follows. */
@@ -803,6 +840,10 @@ class LibraryCalendarViewModel @Inject constructor(
     private suspend fun loadShowIds(): Int {
         val generation = showSetGeneration + 1
         showSetGeneration = generation
+        // A new read decides this again: the failure arm must not outlive the
+        // read that set it (spec 2026-11-30, audit L5).
+        showSetFailed = false
+        val legs = CalendarLegLedger()
 
         val simklReady = simklRepository.isConfigured() && simklRepository.hasToken()
         val traktReady = traktRepository.isConfigured() && traktRepository.hasToken()
@@ -830,7 +871,7 @@ class LibraryCalendarViewModel @Inject constructor(
             // Read once: the completed rows feed the tracked set AND the local
             // caught-up half, which is the same rows Upcoming's own builder reads.
             val history = async {
-                calendarLeg("local history shows") {
+                calendarLeg("local history shows", legs) {
                     val dao = historyDao()
                     dao.getCompletedSeriesRows() to dao.getResumeRowsForLauncher()
                 }
@@ -841,7 +882,7 @@ class LibraryCalendarViewModel @Inject constructor(
             // the budget for the walk, not for one page of it.
             val simkl = async {
                 if (!simklReady) return@async emptyList()
-                calendarLeg("simkl shows") {
+                calendarLeg("simkl shows", legs) {
                     runCatchingCancellable {
                         buildList {
                             addAll(simklRepository.getCompletedShowImdbIds())
@@ -851,6 +892,11 @@ class LibraryCalendarViewModel @Inject constructor(
                         }
                     }.getOrElse { error ->
                         Log.w(TAG, "simkl shows unavailable: ${error.message}")
+                        // The walk swallowed its own failure to keep the leg's
+                        // empty answer, so the count is told here: without this
+                        // the leg "answers" nothing and a fully-offline
+                        // profile can never report it (spec 2026-11-30, L5).
+                        legs.failed()
                         emptyList()
                     }
                 }.orEmpty()
@@ -860,34 +906,43 @@ class LibraryCalendarViewModel @Inject constructor(
             // child and its own timeout rather than riding the library walk.
             val simklPriority = async {
                 if (!simklReady) return@async emptyList<CalendarPriorityShow>()
-                calendarLeg("simkl priority shows") {
-                    simklPriorityShows { simklRepository.getCaughtUpUnreleasedShows() }
+                calendarLeg("simkl priority shows", legs) {
+                    simklPriorityShowsOrNull { simklRepository.getCaughtUpUnreleasedShows() }
                 }.orEmpty()
             }
 
             val mdbList = async {
-                calendarLeg("mdblist shows") {
-                    MdbListClient.getWatchedSnapshot(appContext)
+                calendarLeg("mdblist shows", legs) {
+                    // The answer-or-null read, not getWatchedSnapshot: the latter
+                    // turns "could not ask" into an empty snapshot, which is the
+                    // conflation this count exists to undo (spec 2026-11-30, L5).
+                    MdbListClient.watchedSnapshotOrNull(appContext)
                 }
             }
 
             val trakt = async {
                 if (!traktReady) return@async null
-                calendarLeg("trakt shows") { traktRepository.watchedSnapshot() }
+                calendarLeg("trakt shows", legs) { traktRepository.watchedSnapshot() }
             }
 
             // BingeCat: read ONCE for both halves of this function (the show set
             // below and the watched tinting later), so one build reads one
             // timeline - it is cached for 30 minutes now (F1), but only that
-            // shared read makes the two halves agree. No
-            // gating here on purpose: `isReady()` (configured, token, mapped
-            // profile) and the `history:read` scope are enforced inside
-            // `watchedHistorySnapshot()`, which also discards a partly-read
+            // shared read makes the two halves agree. `isReady()` (configured,
+            // token, mapped profile) and the `history:read` scope are enforced
+            // inside `watchedHistorySnapshot()`, which also discards a partly-read
             // timeline rather than reporting a show as caught up from a failed
             // page. Not ready / no scope / failed page -> null -> BingeCat simply
             // contributes nothing.
+            //
+            // The readiness check is repeated HERE only for the failure count
+            // (spec 2026-11-30, audit L5): a BingeCat that is not ready answers
+            // null exactly like one whose page failed, and an unattempted leg
+            // must not count as a failure - that is the copy this change exists
+            // to keep off an unconnected profile. The scope gate stays inside.
             val bingeCat = async {
-                calendarLeg("bingecat shows") {
+                if (!bingeCatRepository.isReady()) return@async null
+                calendarLeg("bingecat shows", legs) {
                     bingeCatRepository.watchedHistorySnapshot()
                 }
             }
@@ -1051,6 +1106,12 @@ class LibraryCalendarViewModel @Inject constructor(
             cap = MAX_CALENDAR_SHOWS,
             priority = priorityIds
         )
+        // Empty AND unanswered: the pane says it could not load the shows rather
+        // than asking a connected viewer to connect a tracker. The local leg
+        // counts like any other, so a profile whose own history read failed is
+        // also "could not ask" rather than "nothing tracked" (spec 2026-11-30,
+        // audit L5).
+        showSetFailed = showIds.isEmpty() && legs.allAttemptedFailed()
         showsLoadedAt = System.currentTimeMillis()
         return generation
     }
@@ -1163,8 +1224,19 @@ class LibraryCalendarViewModel @Inject constructor(
      * A cancellation from ABOVE - a profile switch, the ViewModel clearing, a
      * superseded load - is not caught at all: it is not this helper's timeout, so
      * it propagates and the leg ends as cancelled, exactly as before.
+     *
+     * [ledger] records the leg as attempted as it starts and as failed if it
+     * answers nothing, which is the count [CalendarLegLedger.allAttemptedFailed]
+     * reads for the pane's "could not load" copy (spec 2026-11-30, audit L5).
+     * Legs that gate themselves off before calling this are never attempted, so
+     * an unconnected tracker is not a failure.
      */
-    private suspend fun <T> calendarLeg(name: String, read: suspend () -> T): T? {
+    private suspend fun <T> calendarLeg(
+        name: String,
+        ledger: CalendarLegLedger,
+        read: suspend () -> T
+    ): T? {
+        ledger.attempted()
         var answered = false
         val value = withTimeoutOrNull(CALENDAR_LEG_TIMEOUT_MS) {
             runCatchingCancellable { read() }.getOrNull().also { answered = true }
@@ -1175,6 +1247,10 @@ class LibraryCalendarViewModel @Inject constructor(
             // tracker's problem and the calendar's.
             Log.w(TAG, "$name timed out after ${CALENDAR_LEG_TIMEOUT_MS}ms")
         }
+        // No answer is a failure whether the leg timed out or the read itself
+        // came back null: both mean this leg contributed nothing it can stand
+        // behind.
+        if (value == null) ledger.failed()
         return value
     }
 
@@ -1238,7 +1314,8 @@ class LibraryCalendarViewModel @Inject constructor(
             days = build.sortedDaysForPublish(),
             selected = landingDayFor(month, landingDay, build.days),
             loading = build.days.isEmpty(),
-            hasShows = showIds.isNotEmpty()
+            hasShows = showIds.isNotEmpty(),
+            showSetFailed = showSetFailed
         )
 
         buildJob = viewModelScope.launch {
@@ -1364,7 +1441,8 @@ class LibraryCalendarViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             days = build.sortedDaysForPublish(),
             loading = false,
-            hasShows = showIds.isNotEmpty()
+            hasShows = showIds.isNotEmpty(),
+            showSetFailed = showSetFailed
         )
         // Ride the publish gate: the rows that just landed get their local
         // badges now, instead of waiting for the last show of the month.
@@ -1382,6 +1460,7 @@ class LibraryCalendarViewModel @Inject constructor(
             days = month.days,
             selected = landingDayFor(month.month, landingDay, month.days, keepSelection),
             hasShows = showIds.isNotEmpty(),
+            showSetFailed = showSetFailed,
             loading = false
         )
     }

@@ -117,8 +117,15 @@ class LibraryCalendarShowSetLegsContractTest {
         assertTrue(
             "Upcoming's caught-up list is a second Simkl call with its own budget, " +
                 "so a slow library walk cannot also cost the priority set",
-            priority.contains("calendarLeg(\"simkl priority shows\")") &&
+            priority.contains("calendarLeg(\"simkl priority shows\", legs)") &&
                 priority.contains("getCaughtUpUnreleasedShows()")
+        )
+        assertTrue(
+            "and it reports whether Simkl answered, instead of swallowing its own " +
+                "failure into an empty list the all-failed count cannot see (spec " +
+                "2026-11-30, audit L5)",
+            priority.contains("simklPriorityShowsOrNull") &&
+                !priority.contains("simklPriorityShows {")
         )
     }
 
@@ -217,8 +224,9 @@ class LibraryCalendarShowSetLegsContractTest {
             viewModel.contains("const val MAX_CALENDAR_SHOWS = 300")
         )
         assertTrue(
-            "an all-fail set is still an empty calendar, never an error state or a " +
-                "retry loop: every read is null/empty tolerant",
+            "the legs stay fail-soft - every read is null/empty tolerant, and the " +
+                "all-failed case is reported to the pane rather than retried in a " +
+                "loop here (spec 2026-11-30, audit L5)",
             load.contains(".orEmpty()") &&
                 !load.contains("delay(") &&
                 !load.contains("while (")

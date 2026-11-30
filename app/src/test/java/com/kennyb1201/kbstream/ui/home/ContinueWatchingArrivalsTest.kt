@@ -91,11 +91,7 @@ class ContinueWatchingArrivalsTest {
             )
 
             published.forEachIndexed { step, items ->
-                assertEquals(
-                    "no show may appear twice on publish #${step + 1}",
-                    items.size,
-                    items.map { showDedupeKey(it) }.distinct().size
-                )
+                assertOneCardPerShow(items, "publish #${step + 1}")
             }
         }
 
@@ -125,11 +121,7 @@ class ContinueWatchingArrivalsTest {
             )
 
             published.forEachIndexed { step, items ->
-                assertEquals(
-                    "one card per show on publish #${step + 1}",
-                    items.size,
-                    items.map { showDedupeKey(it) }.distinct().size
-                )
+                assertOneCardPerShow(items, "publish #${step + 1}")
             }
         }
 
@@ -179,15 +171,16 @@ class ContinueWatchingArrivalsTest {
                     "carries is gone",
                 titles(published.last()).contains("Still Unseen")
             )
+            val carrying = findCards(published.last(), fresh)
             assertEquals(
                 "and the show it still carries appears ONCE, as the fresh card",
                 1,
-                published.last().count { showDedupeKey(it) == showDedupeKey(fresh) }
+                carrying.size
             )
             assertEquals(
                 "the fresh card is the one on screen",
                 fresh,
-                published.last().single { showDedupeKey(it) == showDedupeKey(fresh) }
+                carrying.single()
             )
         }
 
@@ -323,16 +316,17 @@ class ContinueWatchingArrivalsTest {
             arrivals.arrive(TrackerFeed.BINGECAT, listOf(bingeCatTwin))
             arrivals.arrive(TrackerFeed.SIMKL, listOf(simklTwin))
 
+            val twins = findCards(published.last(), simklTwin)
             assertEquals(
                 "one card for the show",
                 1,
-                published.last().count { showDedupeKey(it) == showDedupeKey(simklTwin) }
+                twins.size
             )
             assertEquals(
                 "and it is the Simkl one: the merge order, not the arrival order, " +
                     "keeps the precedence the feeds had before BingeCat existed",
                 simklTwin,
-                published.last().single { showDedupeKey(it) == showDedupeKey(simklTwin) }
+                twins.single()
             )
         }
 
@@ -447,7 +441,7 @@ class ContinueWatchingArrivalsTest {
             assertEquals(
                 "one card for the show, whether the advance card was carried or fresh",
                 1,
-                fresh.last().count { showDedupeKey(it) == showDedupeKey(advance) }
+                findCards(fresh.last(), advance).size
             )
             assertEquals(
                 "and the slot's card lands in exactly the fresh card's place",
@@ -641,7 +635,127 @@ class ContinueWatchingArrivalsTest {
             )
         }
 
+    // ── the oracle is production's grouping (spec 2026-11-30, audit H3) ────
+
+    /**
+     * Two shows that share nothing but their name.
+     *
+     * Production groups a card with no parent id by its TMDB id, so these are
+     * two shows and the rail keeps two cards. The test-only oracle these cases
+     * replace (a deleted `showDedupeKey`, keyed by parent id with a TITLE
+     * fallback) called them one show - which meant the old uniqueness assertions
+     * could not see the rail was right, and would have failed if the grouping
+     * had ever merged them.
+     */
+    @Test
+    fun `two shows that only share a name are two cards`() =
+        runBlocking {
+
+            val remake =
+                localCard(parentId = null, title = "Ghostbusters", tmdbId = 6_201)
+            val original =
+                localCard(parentId = null, title = "Ghostbusters", tmdbId = 6_202)
+
+            val published = mutableListOf<List<UpNextItem>>()
+
+            arrivals(published = published, localCards = listOf(remake, original))
+                .publishLocal()
+
+            assertEquals(
+                "the two really do share the name the old oracle keyed on",
+                upNextTitleKey(remake),
+                upNextTitleKey(original)
+            )
+            assertEquals(
+                "and production keeps them apart: a different TMDB id is a different show",
+                2,
+                published.last().size
+            )
+            assertOneCardPerShow(published.last(), "publish #1")
+        }
+
+    /**
+     * One show under two id flavors, wearing different names.
+     *
+     * The shared TMDB id is the show-level key production clusters by, so these
+     * are one card. "One show, two id flavors" is the case the strict grouping
+     * exists for, and the single-key oracle keyed each card by its OWN parent id
+     * - so it called this pair two shows, the opposite of the error above, and
+     * every uniqueness assertion here was blind to a duplicate it could have
+     * produced.
+     */
+    @Test
+    fun `one show under two id flavors is one card`() =
+        runBlocking {
+
+            val seriesLeg =
+                localCard("tt0108", "Ghostbusters (series)", tmdbId = 4_654)
+            val movieLeg =
+                localCard("tt0087332", "Ghostbusters", tmdbId = 4_654)
+
+            val published = mutableListOf<List<UpNextItem>>()
+
+            arrivals(published = published, localCards = listOf(seriesLeg, movieLeg))
+                .publishLocal()
+
+            assertTrue(
+                "they meet on the TMDB id even though names and parent ids differ",
+                (upNextGroupingKeys(seriesLeg) intersect upNextGroupingKeys(movieLeg))
+                    .isNotEmpty()
+            )
+            assertTrue(
+                "while the old oracle's single key disagreed - which is why it saw two shows",
+                upNextShowKey(seriesLeg) != upNextShowKey(movieLeg)
+            )
+            assertEquals(
+                "production keeps them as one card",
+                1,
+                published.last().size
+            )
+            assertEquals(
+                "and the survivor is found through either id flavor",
+                1,
+                findCards(published.last(), movieLeg).size
+            )
+            assertOneCardPerShow(published.last(), "publish #1")
+        }
+
     // ── helpers ────────────────────────────────────────────────────────────
+
+    /**
+     * No two published cards may be the same show.
+     *
+     * The oracle is production's own: [upNextGroupingKeys] is exactly what
+     * `dedupeAndSortUpNext` hands `clusterByIdentityKeys`, so "one card per show"
+     * here means what it means on the rail. It is a PAIRWISE-DISJOINT check over
+     * the key SETS - a card carries several keys, so counting distinct keys
+     * across the list would over-count cards and pass a rail holding a duplicate.
+     */
+    private fun assertOneCardPerShow(items: List<UpNextItem>, label: String) {
+        val keys = items.map { upNextGroupingKeys(it) }
+        keys.indices.forEach { left ->
+            ((left + 1) until keys.size).forEach { right ->
+                val shared = keys[left] intersect keys[right]
+                assertTrue(
+                    "$label: cards #${left + 1} and #${right + 1} are one show - they " +
+                        "share $shared, so the rail may keep only one of them",
+                    shared.isEmpty()
+                )
+            }
+        }
+    }
+
+    /**
+     * The published cards that still carry [probe]'s show.
+     *
+     * Matched on the same grouping keys production clusters by, so a card is
+     * found through the id flavor it happens to carry: a `tmdb:` card and its
+     * `tt` twin are one show, and two cards that merely share a name are not.
+     */
+    private fun findCards(items: List<UpNextItem>, probe: UpNextItem): List<UpNextItem> {
+        val probeKeys = upNextGroupingKeys(probe)
+        return items.filter { card -> upNextGroupingKeys(card).any { it in probeKeys } }
+    }
 
     private fun arrivals(
         published: MutableList<List<UpNextItem>>,
@@ -659,19 +773,28 @@ class ContinueWatchingArrivalsTest {
     private fun titles(items: List<UpNextItem>): List<String> =
         items.map { it.title }
 
+    /**
+     * A local resume card.
+     *
+     * [parentId] is null for the cards the grouping-divergence cases build: a
+     * show known only by its TMDB id. [tmdbId] is the id every flavor shares, so
+     * it is what [upNextGroupingKeys] pairs on when a card has one.
+     */
     private fun localCard(
-        parentId: String,
-        title: String
+        parentId: String?,
+        title: String,
+        tmdbId: Int? = null
     ): UpNextItem = UpNextItem(
-        id = "history:$parentId:1:1",
+        id = "history:${parentId ?: "tmdb:$tmdbId"}:1:1",
         title = title,
         poster = null,
         badge = UpNextBadge.CONTINUE_WATCHING,
         parentId = parentId,
         parentType = "series",
+        tmdbId = tmdbId,
         season = 1,
         episode = 1,
-        historyRowId = "$parentId:1:1",
+        historyRowId = "${parentId ?: "tmdb:$tmdbId"}:1:1",
         recencyTimestamp = 1_000L
     )
 

@@ -182,6 +182,51 @@ class SearchScreenMobileContractTest {
     }
 
     @Test
+    fun `the headline quotes the filtered count, not the raw total`() {
+        // Audit B1 (2026-11-30): the phone quoted `totalCount` - the RAW title
+        // count and the raw add-on groups - while the breakdown chips under it
+        // quoted the filtered ones, so "213 matches" could sit above 180 cards.
+        // TV splits the two counts; the phone now mirrors it. The raw total
+        // keeps its one job, the match/empty-state decision.
+        val mobile = mobileSearch()
+        val tv = searchScreen()
+        val formula =
+            "val shownCount = results.size + actorResults.size + studioResults.size + " +
+                "collectionResults.size + keywordResults.size + " +
+                "addonResultGroups.sumOf { it.results.size }"
+
+        assertTrue(
+            "the phone builds the TV's shownCount, term for term: type- and " +
+                "hidden-filtered titles, and the hidden-filtered add-on groups",
+            mobile.contains(formula)
+        )
+        assertTrue(
+            "and it is literally the TV's formula, so the two cannot drift again",
+            tv.contains(formula)
+        )
+        assertTrue(
+            "the headline reads the filtered count",
+            mobile.contains("shownCount == 1 -> \"1 match\"") &&
+                mobile.contains("shownCount > 1 -> \"\$shownCount matches\"")
+        )
+        assertFalse(
+            "and never the raw total any more",
+            mobile.contains("totalCount == 1 -> \"1 match\"") ||
+                mobile.contains("totalCount > 1 -> \"\$totalCount matches\"")
+        )
+        assertTrue(
+            "the breakdown row under the headline is gated on the same filtered count",
+            mobile.contains("if (!isLoading && shownCount > 0) {")
+        )
+        assertTrue(
+            "while the raw total still decides every match/empty-state gate: the " +
+                "browser, and the no-matches card",
+            mobile.contains("(!isLoading && totalCount == 0 && searchError == null)") &&
+                mobile.contains("query.isNotBlank() && totalCount == 0")
+        )
+    }
+
+    @Test
     fun `the browse browser is the full browser, with its touch actions`() {
         val mobile = mobileSearch()
         assertTrue(

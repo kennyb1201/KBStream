@@ -315,7 +315,13 @@ class BrowseCatalogMissingResolveTest {
 
     @Test
     fun `the cold-start pass still resolves the union in one pass and rewrites the cache`() {
-        val full = block("private suspend fun resolveCatalogEntries() {", "private suspend fun resolveWithRetry(")
+        // The pass itself: `resolveCatalogEntries` now only holds the latches and
+        // the `finally` that clears `catalogResolveInFlight` around it (audit
+        // 2026-11-30, B2), so the work is read from the function it delegates to.
+        val full = block(
+            "private suspend fun resolveCatalogEntryPass() {",
+            "private suspend fun resolveWithRetry("
+        )
         assertTrue(full.contains("browseUnionOrderFor(\"keywords\")"))
         assertTrue(full.contains("browseUnionOrderFor(\"collections\")"))
         assertTrue(full.contains("saveBrowseCatalogCache(allKeywords, allCollections)"))

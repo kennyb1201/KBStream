@@ -2424,10 +2424,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 MpvMediaSession.Now(
                     title = episodeTitle.orEmpty(),
                     showName = itemName,
-                    episodeLabel = if (season != null && episode != null) {
-                        "S$season\u2009E$episode"
-                    } else {
-                        null
+                    // The same call Exo's MediaSession title makes (audit
+                    // 2026-11-30, P2): a lock-screen label cannot change with
+                    // the engine underneath it.
+                    episodeLabel = season?.let { s ->
+                        episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
                     },
                     posterUrl = itemPoster,
                     durationMs = durationMs,
@@ -5641,7 +5642,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpShowTitle?.text = itemName
         }
         nextUpEpisodeLabel?.text = "Season $targetSeason \u2022 Episode $targetEpisode"
-        nextUpEpisodeTitle?.text = "S${targetSeason}E$targetEpisode"
+        // The Up Next card's title is the same label the chrome prints (audit
+        // 2026-11-30, P2).
+        nextUpEpisodeTitle?.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
         nextUpCountdown?.text = ""
 
         // The show's art first, swapped for the episode's own still when TMDB
@@ -5749,9 +5752,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )
             nextUpEpisodeTitle?.text =
                 if (hideNextEpisode) {
-                    "S${targetSeason}E$targetEpisode"
+                    PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
                 } else {
-                    nextEp.name ?: "S${targetSeason}E$targetEpisode"
+                    nextEp.name ?: PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
                 }
             if (!hideNextEpisode) {
                 nextEp.thumbnail?.takeIf { it.isNotBlank() }?.let { still ->
@@ -6652,7 +6655,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val pending = NextEpisodeResult.PendingNext(
             season = targetSeason,
             episode = targetEpisode,
-            title = "S$targetSeason\u2009E$targetEpisode",
+            // The Up Next handoff's title quotes the one formatter's segment
+            // (audit 2026-11-30, P2), so the card that follows an episode reads
+            // the same «S02 · E07» the chrome did.
+            title = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode),
             streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode)),
             runtimeMinutes = nextEpisodeRuntimeProxy(),
             bingeGroup = currentBingeGroup,
@@ -8858,6 +8864,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         frameRateMatcher = null
         afrHoldHandler.removeCallbacksAndMessages(null)
         sleepTimerSection?.release()
+        // The one teardown MPV's chrome needs even though onStop already
+        // cancels its countdown (spec 2026-11-30, audit P3): a destroy that
+        // somehow skipped onStop must not leave the runnable holding this
+        // activity. The chrome owns the timer, so its owner releases it.
+        chrome?.release()
         addonSubtitleFetchJob?.cancel()
         addonSubtitleFetchJob = null
         // Disarm the stall watchdog before its handler is cleared: a tick that
@@ -9074,13 +9085,22 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- Helpers -----------------------------------------------------------
 
-    private fun itemTitle(): String = when {
-        itemName.isBlank() -> "Playback"
-        season != null && episode != null && !episodeTitle.isNullOrBlank() ->
-            "$itemName \u2014 S$season\u2009E$episode \u00b7 $episodeTitle"
+    private fun itemTitle(): String {
+        // The episode segment comes from the one shared formatter (audit
+        // 2026-11-30, P2), so the splash title, the logs and this line read the
+        // same «S02 · E07» Exo's chrome does. The U+2014 / U+00B7
+        // separators around it are this line's own.
+        val episodeSegment = season?.let { s ->
+            episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
+        }
+        return when {
+            itemName.isBlank() -> "Playback"
+            episodeSegment != null && !episodeTitle.isNullOrBlank() ->
+                "$itemName \u2014 $episodeSegment \u00b7 $episodeTitle"
 
-        season != null && episode != null -> "$itemName \u2014 S$season\u2009E$episode"
-        else -> itemName
+            episodeSegment != null -> "$itemName \u2014 $episodeSegment"
+            else -> itemName
+        }
     }
 
     // --- PlayerChromeHost: the shared overlay's calls into this engine --------
@@ -9100,7 +9120,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         togglePlayPauseFromControls()
     }
 
-    override fun onChromeSeekTo(positionMs: Long) = seekTo(positionMs)
+    override fun onChromeSeekTo(positionMs: Long) {
+        seekTo(positionMs)
+        // The release's exact landing (spec 2026-11-30, audit P5). The chrome's
+        // release seeks first and ends the drag after it, so [chromeScrubInFlight]
+        // is still true here - and the drag's last progress frame can sit short
+        // of the landing, so the label has to name the chapter it actually
+        // seeked to. Guarded on the drag: an ordinary seek repaints nothing.
+        if (chromeScrubInFlight) refreshChapterTitle(positionMs)
+    }
 
     // ── The bar's finger drag (U-F3) ───────────────────────────────────
     // The main player answers the chrome's drag callbacks and this engine did
@@ -9128,6 +9156,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onChromeScrubProgress(positionMs: Long) {
+        // The strip's label follows the scrub target from the very first move -
+        // before the throttle below decides whether this frame seeks, because
+        // the title is the scrub's own readout and costs nothing (spec
+        // 2026-11-30, audit P5). Without it the label named the chapter the drag
+        // STARTED in until the drag ended: the progress tick skips the title
+        // while `scrubbing` (see the tick), so nothing moved it.
+        refreshChapterTitle(positionMs)
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastChromeFollowSeekMs < TOUCH_FOLLOW_SEEK_MS) return
         lastChromeFollowSeekMs = now
@@ -9213,10 +9248,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun chromeTitleInfo(): ChromeTitleInfo = ChromeTitleInfo(
         clearLogoUrl = clearLogoUrl,
         itemName = itemName,
-        episodeLabel = if (season != null && episode != null) {
-            "S$season\u2009E$episode"
-        } else {
-            null
+        // The chrome's episode line, from the one shared formatter (audit
+        // 2026-11-30, P2).
+        episodeLabel = season?.let { s ->
+            episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
         },
         episodeTitle = episodeTitle,
         overview = overview,
@@ -9225,6 +9260,37 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     )
 
     override fun onChromeCastPressed(member: PlayerCastMember) = navigateToActor(member)
+
+    // ── the chrome's focus policy (spec 2026-11-30, audit P4) ────────────────
+
+    /**
+     * Parks the D-pad on the skip prompt while it is up, exactly as the native
+     * engine does.
+     *
+     * This engine used to take the chrome's default here (false), so a raise
+     * with the prompt up landed on play/pause while the same moment on the
+     * native engine landed on the prompt. The button is the chrome's, so the
+     * focus call is the chrome's too; false when there is no prompt lets the
+     * chrome fall through to play/pause as before.
+     */
+    override fun chromeFocusPrimary(): Boolean = chrome?.focusSkipIntro() == true
+
+    /**
+     * UP from the control row: the skip prompt while it is up, else the scrub
+     * bar.
+     *
+     * The chrome re-points every control button's UP at this answer on every
+     * raise (PlayerChrome.applyFocusUpTarget), so the default answer - the scrub
+     * bar - is why UP could never reach the prompt in one press: the press was
+     * aimed at the bar by name, not left to the focus search. The native engine
+     * only escapes this by parking on the prompt; this names it instead.
+     */
+    override fun chromeFocusUpTargetId(): Int =
+        if (chrome?.isSkipIntroVisible == true) {
+            R.id.chrome_skip_intro
+        } else {
+            R.id.chrome_seekbar
+        }
 
     companion object {
         private const val TAG = "PLAYER_MPV"

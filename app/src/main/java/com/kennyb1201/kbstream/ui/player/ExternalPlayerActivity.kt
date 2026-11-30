@@ -1708,7 +1708,9 @@ class ExternalPlayerActivity : ComponentActivity() {
             nextUpShowTitle?.text = itemName
         }
         nextUpEpisodeLabel?.text = "Season $targetSeason \u2022 Episode $targetEpisode"
-        nextUpEpisodeTitle?.text = "S${targetSeason}E$targetEpisode"
+        // The Up Next card's title is the same label the chrome prints (audit
+        // 2026-11-30, P2).
+        nextUpEpisodeTitle?.text = PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
         nextUpCountdown?.text = ""
 
         // The thumbnail is poster-shaped artwork, so it wears the viewer's
@@ -1800,9 +1802,9 @@ class ExternalPlayerActivity : ComponentActivity() {
             )
             nextUpEpisodeTitle?.text =
                 if (hideNextEpisode) {
-                    "S${targetSeason}E$targetEpisode"
+                    PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
                 } else {
-                    nextEp.name ?: "S${targetSeason}E$targetEpisode"
+                    nextEp.name ?: PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode)
                 }
             if (!hideNextEpisode) {
                 nextEp.thumbnail?.takeIf { it.isNotBlank() }?.let { still ->
@@ -1840,7 +1842,8 @@ class ExternalPlayerActivity : ComponentActivity() {
     private fun launchNextEpisode(targetSeason: Int, targetEpisode: Int) {
         nextUpCountdownHandler.removeCallbacks(nextUpCountdownRunnable)
         val label = buildString {
-            append("S${targetSeason}E$targetEpisode")
+            // Same segment as the in-app engines (audit 2026-11-30, P2).
+            append(PlayerEpisodePicker.episodeLabel(targetSeason, targetEpisode))
             if (!pendingNextEpisodeName.isNullOrBlank()) append(" \u2022 $pendingNextEpisodeName")
         }
         // FULL PARITY (spec C6/D3): external is not a terminal engine, so the
@@ -2684,14 +2687,22 @@ class ExternalPlayerActivity : ComponentActivity() {
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
-    /** One "Show — S1 E2 · Episode" line, the shape both other engines use. */
-    private fun itemTitle(): String = when {
-        itemName.isBlank() -> "Playback"
-        season != null && episode != null && !episodeTitle.isNullOrBlank() ->
-            "$itemName \u2014 S$season\u2009E$episode \u00b7 $episodeTitle"
+    /** One "Show — S02 · E07 · Episode" line, the shape both other engines use. */
+    private fun itemTitle(): String {
+        // The handoff chrome and its notification quote the same episode segment
+        // the two engines do, from the one shared formatter (audit 2026-11-30,
+        // P2).
+        val episodeSegment = season?.let { s ->
+            episode?.let { e -> PlayerEpisodePicker.episodeLabel(s, e) }
+        }
+        return when {
+            itemName.isBlank() -> "Playback"
+            episodeSegment != null && !episodeTitle.isNullOrBlank() ->
+                "$itemName \u2014 $episodeSegment \u00b7 $episodeTitle"
 
-        season != null && episode != null -> "$itemName \u2014 S$season\u2009E$episode"
-        else -> itemName
+            episodeSegment != null -> "$itemName \u2014 $episodeSegment"
+            else -> itemName
+        }
     }
 
     /**

@@ -79,7 +79,9 @@ fun PosterCaptions(
                 color = KBTextHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.kbFocusMarquee(focused)
+                // Gated on the surface's settle signal (spec 2026-11-30): a
+                // tile painted during a saturated rail load keeps its ellipsis.
+                modifier = Modifier.kbFocusMarquee(focused, LocalMarqueeSettled.current)
             )
         }
 
@@ -95,7 +97,13 @@ fun PosterCaptions(
                     .padding(top = if (titleLine != null) 2.dp else 0.dp)
                     // Only a role line can be long enough to need it; every
                     // caption without a role keeps its still, ellipsised line.
-                    .then(if (roleLine != null) Modifier.kbFocusMarquee(focused) else Modifier)
+                    .then(
+                        if (roleLine != null) {
+                            Modifier.kbFocusMarquee(focused, LocalMarqueeSettled.current)
+                        } else {
+                            Modifier
+                        }
+                    )
             )
         }
     }

@@ -1654,6 +1654,28 @@ class HomeViewModel @Inject constructor(
     val isLoading: StateFlow<Boolean> =
         _isLoading.asStateFlow()
 
+    private val _cwSettled =
+        MutableStateFlow(true)
+
+    /**
+     * True once the Continue Watching build has stopped publishing and its art
+     * has settled (or timed out) - the gate Home hands its focus marquees
+     * (spec 2026-11-30).
+     *
+     * [isLoading] could not be this signal: it is lowered when the RAIL load
+     * completes, and on a rebuild with rails already present it is never raised
+     * at all - while the CW rail keeps publishing (31 -> 38 -> 60 cards over
+     * ~25s) and decoding art well after. A marquee advances by frame distance,
+     * so those saturated frames are exactly the stutter.
+     *
+     * Starts true: before the first CW build there is nothing to wait for, and a
+     * signal starting false would hold every marquee on a Home with no history.
+     * [beginCwBuild] closes it; [noteCwSettled] opens it, as does a publish that
+     * has no cards to wait for.
+     */
+    val cwSettled: StateFlow<Boolean> =
+        _cwSettled.asStateFlow()
+
     private val _error =
         MutableStateFlow<String?>(null)
 
@@ -7751,11 +7773,23 @@ Log.d(
             // First empty season = end of the show (see the resolver's walk).
             if (episodes.isEmpty()) return null
 
-            val next =
+            // The first unwatched episode is the ONLY candidate (spec
+            // 2026-11-30, F2): never a later one that happens to have aired.
+            // An episode with no known past air date is not watchable, so the
+            // walk stops there instead of inventing an order around the gap.
+            val firstUnwatched =
                 episodes.firstOrNull { episode ->
-                    episode.episodeNumber > floorEpisode &&
-                        isAiredOrUnknown(episode.airDate)
+                    episode.episodeNumber > floorEpisode
                 }
+
+            // An episode right after the row with no known past air date ends
+            // the walk (spec 2026-11-30, F1/F2) - it never skips to a later
+            // one that happens to have aired.
+            if (firstUnwatched != null && !isKnownAired(firstUnwatched.airDate)) {
+                return null
+            }
+
+            val next = firstUnwatched
 
             if (next != null) {
                 return ResolvedHomeSeriesTarget(
@@ -9414,6 +9448,9 @@ Log.d(
      * arrivals, and everything the rail does with them until the next emission.
      */
     private fun beginCwBuild() {
+        // A new pass closes the marquee gate: the frames from here until the art
+        // settles are the saturated ones (spec 2026-11-30).
+        _cwSettled.value = false
         cwBuildId += 1
         cwBuildStartedAtMs = android.os.SystemClock.elapsedRealtime()
         cwFirstPublishArt = -1
@@ -9470,7 +9507,13 @@ Log.d(
             noteCwSettled(buildId, items.size, withArt, timedOut = false)
             return
         }
-        if (items.isEmpty() || cwSettledNoted) return
+        if (items.isEmpty()) {
+            // No cards to wait for: open the gate now, or a Home with an empty
+            // rail would hold its marquees for the life of the session.
+            _cwSettled.value = true
+            return
+        }
+        if (cwSettledNoted) return
         // Restart the window: the last publish is what the rail is waiting on.
         cwSettleWatchdog?.cancel()
         cwSettleWatchdog = viewModelScope.launch {
@@ -9492,6 +9535,9 @@ Log.d(
     ) {
         if (cwSettledNoted || buildId != cwBuildId) return
         cwSettledNoted = true
+        // Art is complete or the watchdog timed out: either way the rail has
+        // stopped loading, so the frames can carry a marquee again.
+        _cwSettled.value = true
         cwSettleWatchdog?.cancel()
         cwSettleWatchdog = null
         val late = withArt - cwFirstPublishArt.coerceAtLeast(0)
@@ -13048,13 +13094,14 @@ var episodesTotal: Int? = null
                 } else {
 
                     // Gate 2: the same call the shared tracker builder makes
-                    // (see buildTrackerNextEpisodeUpNextItem). With a hint the
-                    // resolver never answers null - it answers the known pair
-                    // and the totals that say nothing is left - so THIS is the
-                    // gate a finished Simkl show actually hits, and without it
-                    // the card advertised the episode just watched. Null totals
-                    // keep the card: an unreadable state cannot prove a backlog
-                    // is finished.
+                    // (see buildTrackerNextEpisodeUpNextItem). With an AIRED
+                    // hint the resolver answers the known pair and the totals
+                    // that say nothing is left rather than null (an unaired
+                    // hint is refused outright, spec 2026-11-30) - so THIS is
+                    // the gate a finished Simkl show actually hits, and without
+                    // it the card advertised the episode just watched. Null
+                    // totals keep the card: an unreadable state cannot prove a
+                    // backlog is finished.
                     if (dropWhenCaughtUp && resolvedTarget.isCaughtUpByTotals()) {
                         if (UP_NEXT_DIAGNOSTICS) {
                             Log.d(
@@ -14035,7 +14082,10 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
 
         for (episode in seasonEpisodes) {
 
-            if (!isAiredOrUnknown(episode.airDate)) {
+            // Spec 2026-11-30, F3: the Gate 2 totals are AIRED episodes only.
+            // An undated episode used to count as aired, so a show whose next
+            // episode had no date could never read as caught up.
+            if (!isKnownAired(episode.airDate)) {
                 continue
             }
 
@@ -14155,15 +14205,17 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
             return false
         }
 
-        // The target must BE the last listed episode and must be watchable
-        // (aired, or with no air date on record).
+        // The target must BE the last listed episode and must be watchable:
+        // aired on a known past date (spec 2026-11-30). "Or with no air date on
+        // record" is gone for the target rule - an undated episode is not
+        // evidence of anything, and the finale badge must not ride on it.
         val targetEpisode =
             episodes.firstOrNull {
                 it.episodeNumber == episode
             }
                 ?: return false
 
-        if (!isAiredOrUnknown(targetEpisode.airDate)) {
+        if (!isKnownAired(targetEpisode.airDate)) {
             return false
         }
 
@@ -14610,7 +14662,12 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                     watchedEpisodeKeys
             )
 
-    val nextUnwatchedInSeason =
+    // F2 (spec 2026-11-30): the first unwatched episode is the ONLY candidate,
+    // and if it has not aired on a known past date the walk stops - it does not
+    // continue to a later episode that happens to have aired. Episodes air in
+    // order, so a later one cannot genuinely have aired while this one has not;
+    // when the data says otherwise the data is wrong.
+    val firstUnwatchedInSeason =
         currentSeasonEpisodes
             .firstOrNull { episode ->
 
@@ -14618,12 +14675,16 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                     startingEpisode &&
 
                     episode.episodeNumber !in
-                        watchedEpisodesForCurrentSeason &&
-
-                    isAiredOrUnknown(
-                        episode.airDate
-                    )
+                        watchedEpisodesForCurrentSeason
             }
+
+    if (firstUnwatchedInSeason != null && !isKnownAired(firstUnwatchedInSeason.airDate)) {
+        // Animal Control's case: the first unwatched is E10, three weeks out.
+        // Nothing later (in this season or a later one) can be next up.
+        return null
+    }
+
+    val nextUnwatchedInSeason = firstUnwatchedInSeason
 
     if (nextUnwatchedInSeason != null) {
 
@@ -14794,17 +14855,22 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                         watchedEpisodeKeys
                 )
 
-        val firstUnwatchedAired =
+        // F2 (spec 2026-11-30): same rule as the current-season scan - the
+        // first unwatched episode is the only candidate, and an unaired one ends
+        // the search (every later season is later episodes still).
+        val firstUnwatched =
             seasonEpisodes.firstOrNull {
                 episode ->
 
                 episode.episodeNumber !in
-                    watchedEpisodesForSeason &&
-
-                    isAiredOrUnknown(
-                        episode.airDate
-                    )
+                    watchedEpisodesForSeason
             }
+
+        if (firstUnwatched != null && !isKnownAired(firstUnwatched.airDate)) {
+            return null
+        }
+
+        val firstUnwatchedAired = firstUnwatched
 
         if (firstUnwatchedAired != null) {
 
@@ -14899,8 +14965,38 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
      * set, and the Simkl feed deliberately keeps exactly that show on the rail
      * (ShowCompletionRules.isContinueWatchingCandidate), while a season walk
      * that failed to load must keep today's behavior rather than hide the
-     * show.
+     * show. Since spec 2026-11-30 that hint must itself have aired, so a
+     * tracker-ahead pair is refused above instead of being handed back here.
      */
+
+    // Spec 2026-11-30, F1: the hint is not a way around the aired gate. A
+    // tracker can queue an episode with no air date at all (Animal Control's
+    // S5E13), and the "tracker runs ahead" fall-through below then handed that
+    // pair back as next up - the bug this spec exists for. A hint whose own
+    // episode is in the walked listing but has not aired on a known past date
+    // is not a target, and the resolver does not fall through to the known pair
+    // for it either: that pair IS the hint. A hint season the walk never loaded
+    // cannot be judged here and keeps the old behavior.
+    val hintEpisodeNotAired =
+        simklSeason
+            ?.let { season ->
+                simklEpisode
+                    ?.let { episode ->
+                        seasonEpisodesBySeason[season]
+                            ?.firstOrNull {
+                                it.episodeNumber == episode
+                            }
+                            ?.let {
+                                !isKnownAired(it.airDate)
+                            }
+                    }
+            }
+            ?: false
+
+    if (hintEpisodeNotAired) {
+        return null
+    }
+
     if (nearPositionOnly) {
         // F5f: the near window held no unwatched aired episode, and this call
         // has no totals to prove the show finished - so it cannot say "there is
@@ -15020,31 +15116,24 @@ private suspend fun calculateEpisodesRemaining(
                         watchedEpisodeKeys
                 )
 
-        for (episode in seasonEpisodes) {
-
-            if (
-                !isAiredOrUnknown(
-                    episode.airDate
-                )
-            ) {
-                continue
-            }
-
-            if (
-                season == startingSeason &&
-                episode.episodeNumber <
-                    startingEpisode
-            ) {
-                continue
-            }
-
-            if (
-                episode.episodeNumber !in
-                    watchedEpisodesForSeason
-            ) {
-                remaining++
-            }
-        }
+        // Spec 2026-11-30, F3: "N left" follows the same aired-only rule as
+        // the Gate 2 totals it is printed beside. The rule itself lives in
+        // EpisodeRemainingRules so the mid-season-break case can be pinned
+        // without a season walk.
+        remaining +=
+            remainingAiredEpisodesInSeason(
+                season = season,
+                startingSeason = startingSeason,
+                startingEpisode = startingEpisode,
+                episodes =
+                    seasonEpisodes.map { episode ->
+                        EpisodeAirRecord(
+                            episodeNumber = episode.episodeNumber,
+                            airDate = episode.airDate
+                        )
+                    },
+                watchedEpisodes = watchedEpisodesForSeason
+            )
     }
 
     return remaining

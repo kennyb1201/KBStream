@@ -173,7 +173,7 @@ class MobileBottomNavContractTest {
             Screen.Actor(personId = 1, returnTo = Screen.Search),
             Screen.Studio(id = 1, name = "A24", isNetwork = false, returnTo = Screen.Search),
             Screen.Decade(decadeStart = 1990, name = "1990s", returnTo = Screen.Search),
-            Screen.Tag(id = 1, name = "Action", isKeyword = false, mediaType = "movie"),
+            Screen.Tag(id = 1, name = "Action", isKeyword = false),
             Screen.Collection(id = 1, name = "Marvel", returnTo = Screen.Search),
             Screen.CatalogGrid(title = "Top", addonName = "Addon", returnTo = Screen.Home),
             Screen.KBFolder(folderId = "f1", returnTo = Screen.Home),

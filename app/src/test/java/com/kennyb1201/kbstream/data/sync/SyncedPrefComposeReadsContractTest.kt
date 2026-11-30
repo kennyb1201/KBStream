@@ -61,8 +61,14 @@ class SyncedPrefComposeReadsContractTest {
         val bare = mutableSetOf<String>()
         sourceFiles().forEach { file ->
             val src = file.readText()
-                            governed.forEach { getter ->
-                if (getter in ENTRY_SEEDED_GETTERS) return@forEach
+            governed.forEach { getter ->
+                // Entry-seeded on every surface EXCEPT the TV Settings page,
+                // whose mirrors of these six must move on the revision (spec
+                // 2026-11-30, "TV Settings synced rows stale"). See
+                // [ENTRY_SEEDED_GETTERS] for why the other surfaces still are.
+                if (getter in ENTRY_SEEDED_GETTERS && file.name != TV_SETTINGS_FILE) {
+                    return@forEach
+                }
                 Regex("AppPreferences\\.$getter\\(").findAll(src).forEach { read ->
                     val rememberKeys = rememberKeysBefore(src, read.range.first) ?: return@forEach
                     if (rememberKeys.lowercase().contains("revision")) return@forEach
@@ -78,6 +84,60 @@ class SyncedPrefComposeReadsContractTest {
                 "reaches the screen that is already open",
             ALLOWED_BARE_SEEDS,
             bare
+        )
+    }
+
+    /**
+     * The six TV-scoped display-blob mirrors in Settings, by name.
+     *
+     * The scan above would catch one of these going back to a bare `remember`,
+     * but only as a set difference over every screen's every seed. This names
+     * the surface the failure was reported from (spec 2026-11-30, TV Settings
+     * synced rows stale) and checks the seed still reads the pref it mirrors, so
+     * a "fix" that keyed the remember but re-seeded from a constant - or hoisted
+     * the state somewhere else - cannot pass.
+     *
+     * [BillboardSettingsSection] is a top-level function, so its revision is a
+     * parameter; that half is pinned with the rows, because a signature that
+     * reverts to collecting nothing is how the freeze comes back.
+     */
+    @Test
+    fun `the TV settings mirrors of the display-blob prefs re-seed on the revision`() {
+        val settings = readSource(SETTINGS_SCREEN)
+        listOf(
+            "homeLayoutChoice" to "getHomeLayout",
+            "expandDelayChoice" to "getHomeCardExpandMs",
+            "billboardOn" to "getHomeBillboardEnabled",
+            "feeds" to "getHomeBillboardFeeds",
+            "cycleMs" to "getHomeBillboardCycleMs",
+            "trailerMode" to "getHomeBillboardTrailerMode"
+        ).forEach { (variable, getter) ->
+            val seed = "var $variable by remember(syncedRevision) {"
+            val from = settings.indexOf(seed)
+            assertTrue(
+                "$variable mirrors a synced pref, so its seed must be keyed on the " +
+                    "revision: a bare remember keeps the value the pane read first for " +
+                    "as long as Settings stays open, and another TV's change never " +
+                    "lands (spec 2026-11-30)",
+                from >= 0
+            )
+            val seedBody = settings.substring(from, minOf(from + 300, settings.length))
+                .substringBefore("}")
+            assertTrue(
+                "and it must still seed from $getter - re-seeding on a real change is a " +
+                    "refresh of the mirror, not a rebuild of the row",
+                seedBody.contains("AppPreferences.$getter(")
+            )
+        }
+        assertTrue(
+            "the billboard section is a top-level function with no revision in scope, so " +
+                "Settings must hand it the one it already collects",
+            settings.contains("BillboardSettingsSection(syncedRevision = syncedRevision)") &&
+                settings.contains("private fun BillboardSettingsSection(syncedRevision: Long)")
+        )
+        assertTrue(
+            "and the section's own four rows must key on that parameter",
+            Regex("remember\\(syncedRevision\\)").findAll(settings).count() >= 46
         )
     }
 
@@ -100,17 +160,28 @@ class SyncedPrefComposeReadsContractTest {
      * keyed on the revision: the six TV-scoped layout/billboard keys (spec
      * 2026-11-12).
      *
-     * They DO sync now - TV to TV, through the display blob - but the spec's
-     * refresh path is "the next Home entry", and that is a product decision,
-     * not an oversight: a revision key here would re-flow the whole Home layout
-     * (and flip the billboard on or off) under a viewer who is mid-scroll the
-     * moment another TV's write lands. Home re-reads all six when it enters -
+     * They DO sync - TV to TV, through the display blob - and their refresh path
+     * is "the next Home entry", which is a product decision, not an oversight: a
+     * revision key HERE would re-flow the whole Home layout (and flip the
+     * billboard on or off) under a viewer who is mid-scroll the moment another
+     * TV's write lands. Home re-reads all six when it enters -
      * `remember(activeProfileId)` for the layout and its dwell, per-entry
      * remembers for the billboard - so the value does arrive, one visit later.
+     * The phone's Home manager dialog seeds them on entry for the same reason:
+     * its own value never arrives from a blob at all (`TV_SCOPED_SYNC_KEYS`
+     * never reaches a phone).
      *
      * By getter, not by file:getter pair, because the reason is the family's and
-     * the same six are read from Home, Spotlight and both of the billboard's
-     * settings surfaces. Every other synced key stays under the rule.
+     * the same six are read from Home, Spotlight, the phone's dialog and the TV
+     * Settings section. It is now scoped AWAY from one file (see the scan in
+     * [no Compose read of a synced pref is remembered without the sync
+     * revision]): spec 2026-11-30 reversed the decision for the TV Settings
+     * mirrors, because Settings is the surface a viewer has open precisely to
+     * watch the account's value - including one another TV just changed - and
+     * freezing it there read as "the sync is broken". The exemption's reason
+     * (don't re-flow a layout mid-scroll) does not apply to a settings mirror,
+     * which changes nothing but its own selection. Every other synced key stays
+     * under the rule on every surface.
      */
     private val ENTRY_SEEDED_GETTERS = setOf(
         "getHomeLayout",
@@ -347,5 +418,8 @@ class SyncedPrefComposeReadsContractTest {
         const val KB_FOLDER_LAYOUTS = "$PACKAGE/ui/kb/KBFolderLayouts.kt"
         const val SEARCH_SCREEN = "$PACKAGE/ui/search/SearchScreen.kt"
         const val SETTINGS_SCREEN = "$PACKAGE/ui/settings/SettingsScreen.kt"
+
+        /** The TV Settings page, the one surface [ENTRY_SEEDED_GETTERS] does not cover. */
+        const val TV_SETTINGS_FILE = "SettingsScreen.kt"
     }
 }

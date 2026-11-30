@@ -674,8 +674,10 @@ class SearchViewModel @Inject constructor(
     // screen (Tag = genre/keyword, Studio = network/company/service —
     // services carry a non-null providerId for movies+series rails,
     // Collection = franchise page, Decade = per-decade page).
+    // (id, name, isKeyword): the tag page lists both media types, so it takes no
+    // media type of its own (audit 2026-11-30, B4).
     var onOpenTagScreen:
-        ((id: Int, name: String, isKeyword: Boolean, mediaType: String) -> Unit)? = null
+        ((id: Int, name: String, isKeyword: Boolean) -> Unit)? = null
     var onOpenStudioScreen:
         ((id: Int, name: String, isNetwork: Boolean, providerId: Int?, networkOrCompanyId: Int?, networkIsCompany: Boolean, originalsCompanyId: Int?) -> Unit)? = null
     var onOpenCollectionScreen:
@@ -2819,6 +2821,11 @@ class SearchViewModel @Inject constructor(
         publishBrowseCategories(baseBrowseCategories())
         loadBrowseCatalogCache()
 
+        // No in-flight term here, deliberately (audit 2026-11-30, B2): this
+        // refresh DROPS the open category above, so there is no Keywords or
+        // Collections submenu on screen for an empty/resolving label to be
+        // wrong on. Opening one again runs [selectBrowseCategory], which is
+        // where a still-running resolve is now read.
         val needsResolve = !catalogResolveStarted && !browseCacheFresh
         _browseSubmenuLoading.value = needsResolve
         if (needsResolve) {
@@ -2853,6 +2860,18 @@ class SearchViewModel @Inject constructor(
     var browseReturnChip: Pair<String, Int>? = null
 
     private var catalogResolveStarted = false
+
+    /**
+     * True only while a catalog resolve is actually running (audit 2026-11-30,
+     * B2).
+     *
+     * Kept apart from [catalogResolveStarted] because that latch stays true
+     * after the pass finishes - it is the once-per-ViewModel guard - so it
+     * cannot tell "still resolving" from "done". Reading it as "a resolve is
+     * running" is what put "Nothing to browse here yet." on a submenu whose
+     * entries were merely still on their way.
+     */
+    private var catalogResolveInFlight = false
 
     /**
      * Whether an incomplete resolve has already spent its one re-arm (Browse
@@ -3006,11 +3025,25 @@ class SearchViewModel @Inject constructor(
             // spinner.
             val hasEntries = _browseCategories.value
                 .firstOrNull { it.key == key }?.entries?.isNotEmpty() == true
-            _browseSubmenuLoading.value = !hasEntries && !catalogResolveStarted
+            // Only show the resolving state when there is nothing to render:
+            // with a disk-cache hit the chips are already in place, and a
+            // background refresh (stale TTL) must not blank them out with a
+            // spinner. A resolve already in flight counts as resolving too -
+            // the old `!catalogResolveStarted` term forced the flag false in
+            // exactly that window, so re-selecting the tab mid-resolve said
+            // "Nothing to browse here yet." (audit 2026-11-30, B2).
+            //
+            // `willLaunch` is the launch condition below, evaluated BEFORE the
+            // launch: on a cold select the flag has to be true in this same
+            // call, because the launched coroutine has not set the in-flight
+            // latch yet.
+            val willLaunch = !catalogResolveStarted && !browseCacheFresh
+            _browseSubmenuLoading.value = !hasEntries &&
+                (catalogResolveInFlight || willLaunch)
             // A FRESH disk cache is already correct (TMDB ids are stable),
             // so skip the ~300 lookups entirely; a stale or missing cache
             // kicks the rate-limited background resolve off once.
-            if (!catalogResolveStarted && !browseCacheFresh) {
+            if (willLaunch) {
                 viewModelScope.launch { resolveCatalogEntries() }
             }
         } else {
@@ -3027,8 +3060,8 @@ class SearchViewModel @Inject constructor(
             ?.takeIf { it >= 0 }
             ?.let { browseReturnChip = categoryKey to it }
         when (categoryKey) {
-            "genres" -> onOpenTagScreen?.invoke(entry.id, entry.name, false, "movie")
-            "keywords" -> onOpenTagScreen?.invoke(entry.id, entry.name, true, "movie")
+            "genres" -> onOpenTagScreen?.invoke(entry.id, entry.name, false)
+            "keywords" -> onOpenTagScreen?.invoke(entry.id, entry.name, true)
             // Services carry their watch-provider id so their screen runs
             // movies + series rails; a plain network entry has none, so it
             // runs the network page — series rails, plus MOVIES rails when
@@ -3064,7 +3097,26 @@ class SearchViewModel @Inject constructor(
     private suspend fun resolveCatalogEntries() {
         if (catalogResolveStarted) return
         catalogResolveStarted = true
+        catalogResolveInFlight = true
+        try {
+            resolveCatalogEntryPass()
+        } finally {
+            // EVERY way out clears the in-flight latch: the publish at the end
+            // of the pass, the incomplete-pass re-arm, and an exception
+            // escaping it. A stranded true would leave the submenu on
+            // "Resolving ..." for the rest of the session, which is worse than
+            // the label bug this fixes (audit 2026-11-30, B2).
+            catalogResolveInFlight = false
+        }
+    }
 
+    /**
+     * One resolve pass - the work [resolveCatalogEntries] guards and bounds.
+     *
+     * Split out so the in-flight latch can be cleared in a `finally` around
+     * EVERY exit without touching the pass itself.
+     */
+    private suspend fun resolveCatalogEntryPass() {
         // Resolve the UNION of the standard and kids name lists, in the order
         // [browseUnionOrderFor] defines - the disk cache is written in that
         // same order, so the targeted resolve can slot a newly added name into
@@ -3444,12 +3496,11 @@ class SearchViewModel @Inject constructor(
      * A keyword hit opens the SAME Tag page the Keywords browse chip opens -
      * `isKeyword = true` is what makes it discover by keyword id instead of by
      * genre id - so there is one keyword world and not two screens for it
-     * (F2). "movie" matches the chip: the page runs movie rails, and its own
-     * toggle reaches series.
+     * (F2). No media type is carried: the page runs both (audit 2026-11-30, B4).
      */
     fun onKeywordOpened(keyword: TmdbSearchKeywordResult) {
         commitSearch()
-        onOpenTagScreen?.invoke(keyword.id, keyword.name, true, "movie")
+        onOpenTagScreen?.invoke(keyword.id, keyword.name, true)
     }
 
     fun onRecentSearchClicked(query: String) {

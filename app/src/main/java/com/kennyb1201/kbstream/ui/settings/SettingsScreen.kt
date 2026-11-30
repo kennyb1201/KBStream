@@ -635,7 +635,10 @@ fun SettingsScreen(
     var railShowAddon by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHomeRailShowAddonName(context))
     }
-    var holdToGlide by remember {
+    // Device-local in the SYNC sense, per profile in fact (see
+    // [rememberProfileRowKey]): the store behind it is the active profile's, so
+    // the row re-seeds on a profile switch and never on another box's push.
+    var holdToGlide by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getHoldToGlide(context))
     }
     var searchRailShowType by remember(syncedRevision) {
@@ -860,18 +863,25 @@ fun SettingsScreen(
     // The cloud list itself: loaded only while it is open, so a Settings page
     // that never asks for it makes no `mylist` call.
     var torboxCloudOpen by remember { mutableStateOf(false) }
-    // Device-local, so no profile/sync key: these two are facts about this
-    // television and apply to every profile on it (see AppPreferences).
-    var screensaverEnabled by remember {
+    // Stored PER PROFILE, like every other device-local row here: the switch and
+    // the wait live in the active profile's prefs file (ProfileStorage
+    // .prefsName), which is also what ScreensaverHost reads - so a profile
+    // switch already changes which screensaver values apply. "Device-local"
+    // here means the sync axis only: the keys are excluded from the sync
+    // payload (see PrefsPayloadBuilder.EXCLUDED_PREF_KEYS), never shared between
+    // boxes. Hence the same profile key as the rows above.
+    var screensaverEnabled by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getScreensaverEnabled(context))
     }
-    var screensaverTimeoutMinutes by remember {
+    var screensaverTimeoutMinutes by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getScreensaverTimeoutMinutes(context))
     }
 
     // Reopen on the pane last read (device-local, deliberately not synced):
     // the rail is ten panes deep and the one being tuned is rarely the first.
-    var selectedPane by remember {
+    // Keyed on the profile because that memory is per profile too - a switch
+    // must not open on the pane the profile being left had.
+    var selectedPane by remember(profileRowKey) {
         mutableStateOf(SettingsPane.fromStored(AppPreferences.getLastSettingsPane(context)))
     }
 
@@ -2000,7 +2010,11 @@ fun SettingsScreen(
                 // account (spec 2026-11-13, F2).
                 Spacer(modifier = Modifier.height(12.dp))
                 val fanartFocusRequester = remember { FocusRequester() }
-                var fanartKeyInput by remember {
+                // Keyed on the profile like every other key field on this
+                // screen: the API-key store is per profile (see
+                // AppPreferences.apiKeyPrefs), even though the key itself
+                // travels with the account's key blob.
+                var fanartKeyInput by remember(profileRowKey) {
                     mutableStateOf(AppPreferences.getFanartClientKey(context))
                 }
                 var fanartKeySaved by remember { mutableStateOf(false) }
@@ -3976,7 +3990,9 @@ fun SettingsScreen(
                 //
                 // Read when the image loader is built, so the change lands on
                 // the next launch - which is how the A/B is measured.
-                var softwareImageBitmaps by remember {
+                // Per profile, like the rest of the device-local rows: only the
+                // loader's read timing (next launch) is device-wide.
+                var softwareImageBitmaps by remember(profileRowKey) {
                     mutableStateOf(AppPreferences.getSoftwareImageBitmaps(context))
                 }
                 ToggleRow(
@@ -4057,10 +4073,10 @@ fun SettingsScreen(
                 // here is the profile this Settings screen was opened on - the
                 // switch itself is the same as before, it just writes that
                 // profile's file. It does sync, TV to TV.
-                var homeLayoutChoice by remember {
+                var homeLayoutChoice by remember(syncedRevision) {
                     mutableStateOf(HomeLayout.fromStored(AppPreferences.getHomeLayout(context)))
                 }
-                var expandDelayChoice by remember {
+                var expandDelayChoice by remember(syncedRevision) {
                     mutableLongStateOf(
                         HomeExpandDelay.normalize(AppPreferences.getHomeCardExpandMs(context))
                     )
@@ -4130,7 +4146,7 @@ fun SettingsScreen(
                 // The phone keeps its own controls in the Home manager dialog;
                 // these write the SAME prefs, so one billboard answers to one
                 // set of values (see the phone's BillboardSectionMobile).
-                BillboardSettingsSection()
+                BillboardSettingsSection(syncedRevision = syncedRevision)
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -6514,7 +6530,7 @@ private fun billboardFeedOptions(context: Context): List<Pair<String, String>> {
  * rather than silently sticking). The phone's dialog still lists every rail.
  */
 @Composable
-private fun BillboardSettingsSection() {
+private fun BillboardSettingsSection(syncedRevision: Long) {
     val context = LocalContext.current
     // The billboard's own on/off (spec 2026-11-12).
     //
@@ -6524,12 +6540,25 @@ private fun BillboardSettingsSection() {
     // Modern. Per-PROFILE like the layout it belongs to (see
     // AppPreferences.getHomeBillboardEnabled, spec 2026-11-15): profile 2's
     // billboard settings stay with profile 2, and a switch does not reset them.
-    var billboardOn by remember {
+    //
+    // All four re-seed on the sync revision, exactly like the Home-layout and
+    // card-expand mirrors above: these keys are TV-scoped, so another TV's
+    // change is the one thing this section has to follow LIVE. Seeded on entry
+    // they froze for as long as Settings stayed open, which read as "the sync is
+    // broken" on the very screen a viewer opens to watch it land (spec
+    // 2026-11-30, TV Settings synced rows stale). The revision arrives as a
+    // parameter because this section is a top-level function; it is the same
+    // single collect `SettingsScreen` already makes.
+    var billboardOn by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHomeBillboardEnabled(context))
     }
-    var feeds by remember { mutableStateOf(AppPreferences.getHomeBillboardFeeds(context)) }
-    var cycleMs by remember { mutableLongStateOf(AppPreferences.getHomeBillboardCycleMs(context)) }
-    var trailerMode by remember {
+    var feeds by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getHomeBillboardFeeds(context))
+    }
+    var cycleMs by remember(syncedRevision) {
+        mutableLongStateOf(AppPreferences.getHomeBillboardCycleMs(context))
+    }
+    var trailerMode by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHomeBillboardTrailerMode(context))
     }
 

@@ -200,7 +200,13 @@ internal data class TagRoute(
     val id: Int,
     val name: String,
     val isKeyword: Boolean,
-    val mediaType: String,
+    /**
+     * Never read - audit 2026-11-30, B4. The tag page lists both media types, so
+     * neither this route nor [toScreen] distinguishes them. It survives only so
+     * a back stack saved by an older build, whose tag routes carry the field,
+     * still decodes; the default covers a route that omits it.
+     */
+    val mediaType: String = "movie",
     val returnRoute: String? = null
 )
 
@@ -369,7 +375,6 @@ internal object NavRoutes {
             id = screen.id,
             name = screen.name,
             isKeyword = screen.isKeyword,
-            mediaType = screen.mediaType,
             returnRoute = returnOf(screen.returnTo)
         )
         is Screen.Collection -> CollectionRoute(
@@ -569,7 +574,6 @@ internal object NavRoutes {
             id = route.id,
             name = route.name,
             isKeyword = route.isKeyword,
-            mediaType = route.mediaType,
             returnTo = decoded(route.returnRoute) ?: Screen.Home
         )
         is CollectionRoute -> Screen.Collection(

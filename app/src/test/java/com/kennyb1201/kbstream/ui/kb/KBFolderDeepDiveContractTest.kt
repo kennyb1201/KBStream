@@ -113,9 +113,11 @@ class KBFolderDeepDiveContractTest {
         assertTrue(
             "the press opens the page under the title's own tmdb:<n> flavor when the IMDb " +
                 "resolution came back empty - the Detail route resolves a TMDB id itself, " +
-                "which is the sibling browse pages' rule",
-            navigate.contains("val routeId = imdbId?.takeIf { it.isNotBlank() }") &&
-                navigate.contains("?: item.tmdbId?.let { WatchedStatusKeys.tmdbKeyId(it) }") &&
+                "which is the sibling browse pages' rule. The precedence lives in " +
+                "kbFolderRouteId (pinned by KBFolderNavRulesTest), and the press hands it " +
+                "every id an add-on card can offer, raw id included",
+            navigate.contains("kbFolderRouteId(") &&
+                navigate.contains("rawId = item.id") &&
                 navigate.contains("if (routeId != null) {") &&
                 navigate.contains("onNavigateDetail(normalized, routeId)")
         )
@@ -126,7 +128,7 @@ class KBFolderDeepDiveContractTest {
         assertTrue(
             "and an add-on card with no TMDB id still opens when its own id is already a " +
                 "route id the Detail page reads",
-            navigate.contains("id.startsWith(\"tmdb:\") || id.all(Char::isDigit)")
+            source(NAV_RULES).contains("id.startsWith(\"tmdb:\") || id.all(Char::isDigit)")
         )
 
         val mark = window(
@@ -137,9 +139,11 @@ class KBFolderDeepDiveContractTest {
         assertTrue(
             "the toggle keys its write under the flavor the badge actually reads when " +
                 "there is no IMDb id: returning null there was a no-op on the row the " +
-                "viewer had just pressed",
-            mark.contains("return imdbId?.takeIf { it.isNotBlank() }") &&
-                mark.contains("?: item.tmdbId?.let { WatchedStatusKeys.tmdbKeyId(it) }")
+                "viewer had just pressed. The rule lives in kbFolderWatchKeyId, and the " +
+                "TMDB id it is handed is the item's own OR the one the badge pass " +
+                "resolved (spec 2026-11-30, audit L3)",
+            mark.contains("kbFolderWatchKeyId(imdbId, tmdbId)") &&
+                mark.contains("val tmdbId = item.tmdbId ?: resolvedTmdbId(item, normalizedType)")
         )
         assertEquals(
             "the tile press and the menu's Go to Details are the SAME call, so neither can " +
@@ -395,6 +399,7 @@ class KBFolderDeepDiveContractTest {
         const val TV_SCREEN = "com/kennyb1201/kbstream/ui/kb/KBFolderScreen.kt"
         const val LAYOUTS = "com/kennyb1201/kbstream/ui/kb/KBFolderLayouts.kt"
         const val VIEW_MODEL = "com/kennyb1201/kbstream/ui/kb/KBFolderViewModel.kt"
+        const val NAV_RULES = "com/kennyb1201/kbstream/ui/kb/KBFolderNavRules.kt"
         const val MOBILE_SCREEN =
             "com/kennyb1201/kbstream/ui/mobile/KBFolderScreenMobile.kt"
     }

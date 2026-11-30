@@ -11,6 +11,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -135,11 +136,19 @@ private val KB_MARQUEE_VELOCITY = 24.dp
  * instead. basicMarquee is documented to have no effect when the content
  * already fits, so short titles never move; reduced motion leaves the plain
  * ellipsis in place, the same cut every other animation in the app takes.
+ *
+ * And it only runs once the surface that paints it has settled (spec
+ * 2026-11-30): `basicMarquee` advances the text a fixed distance per frame, so
+ * on a first paint whose frames are 133ms its motion is a visible stutter.
+ * [settled] has no default on purpose - the next caller has to name its
+ * surface, so a new rail cannot inherit a gate that was never wired.
  */
 @Composable
-fun Modifier.kbFocusMarquee(focused: Boolean): Modifier {
+fun Modifier.kbFocusMarquee(focused: Boolean, settled: Boolean): Modifier {
     val reducedMotion = rememberReducedMotion()
-    if (!focused || reducedMotion) return this
+    if (!marqueeApplies(focused = focused, reducedMotion = reducedMotion, settled = settled)) {
+        return this
+    }
     return basicMarquee(
         iterations = Int.MAX_VALUE,
         // Let the eye land on the words before they move, and pause a beat at
@@ -149,3 +158,20 @@ fun Modifier.kbFocusMarquee(focused: Boolean): Modifier {
         velocity = KB_MARQUEE_VELOCITY
     )
 }
+
+/**
+ * Whether focus marquees may run on this surface (spec 2026-11-30).
+ *
+ * Home provides this from `HomeViewModel.cwSettled`: while the Continue Watching
+ * build is still publishing cards and decoding art, frames are 2-8x over budget
+ * and a marquee advancing by frame distance visibly stutters. While it is false
+ * the title keeps the plain ellipsis reduced motion already uses, then starts
+ * from its normal initial delay once the surface settles - the animation never
+ * ran during the saturated window, so there is nothing to snap back from.
+ *
+ * The default is `true` because "no provider" means "no load signal on this
+ * surface", not "this surface never saturates". Only Home has a settled signal
+ * today; a screen that learns its own first-paint window should provide this
+ * rather than have its call sites pass a guess.
+ */
+val LocalMarqueeSettled = compositionLocalOf { true }

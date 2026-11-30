@@ -367,13 +367,24 @@ object LibraryMirror {
         }
     }
 
-    /** Removes from one MDBList personal list (ids only; best-effort). */
+    /**
+     * Removes from one MDBList personal list (ids only).
+     *
+     * Runs on [mirrorScope] and returns before the network does - the Library's
+     * own edits must not wait on a slow list service - so the caller cannot
+     * learn the outcome from this call. [onFailure] is how it hears about a
+     * REFUSED removal (spec 2026-11-30, audit L2): the log line below stays as
+     * the diagnostic, but a caller that shows the viewer something is no longer
+     * left with a log line and silence. A callback that throws is contained, so
+     * it cannot take the mirror scope down.
+     */
     fun removeFromMdbList(
         context: Context,
         listId: Int,
         mediaType: String,
         imdbId: String?,
-        tmdbId: Int?
+        tmdbId: Int?,
+        onFailure: (() -> Unit)? = null
     ) {
         if (!mdbListConnected(context)) return
         val type = when (mediaType.lowercase()) {
@@ -394,6 +405,7 @@ object LibraryMirror {
                 MdbListClient.removeFromList(context, listId, listOf(entry))
             }.onFailure { e ->
                 Log.e(TAG, "mdblist removeFromList failed: ${e.message}", e)
+                runCatching { onFailure?.invoke() }
             }
         }
     }

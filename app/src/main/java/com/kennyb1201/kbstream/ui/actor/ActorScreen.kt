@@ -875,7 +875,9 @@ fun ActorScreen(
 
                                     topWorkCredit?.let { credit ->
                                         Text(
-                                            text = "Known for ${credit.title ?: credit.name ?: "Top work"}",
+                                            // Shared with the phone header, and it names
+                                            // the JOB for a crew credit (decision D-2).
+                                            text = actorKnownForLine(credit),
                                             color = KBTextLo,
                                             style = MaterialTheme.typography.bodyMedium,
                                             maxLines = 1,

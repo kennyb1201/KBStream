@@ -426,8 +426,12 @@ class BecauseYouWatchedKidsGateTest {
             cert.contains("api.getMovie(") || cert.contains("api.getTv(")
         )
         assertTrue(
-            "US only, through the shared helper that reads iso_3166_1",
-            cert.contains("certification(isMovie = !isSeries)")
+            // Rewritten for spec 2026-11-30: the gate no longer reads the
+            // display value (which falls back to a foreign country's rating);
+            // it reads the US-only helper, and the ceiling is decided on that.
+            "US only, through the helper that reads just the US iso_3166_1 entry",
+            cert.contains("gateCertification(") &&
+                cert.contains("certificationUsOnly(isMovie = !isSeries)")
         )
         assertTrue(
             "the fetch is bounded for the player, which cannot wait forever",

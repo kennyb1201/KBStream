@@ -7,7 +7,7 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
-import com.kennyb1201.kbstream.data.tmdb.certification
+import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.time.LocalDate
 import java.time.ZoneId
@@ -91,7 +91,10 @@ internal class NewEpisodeChecker(private val context: Context) {
             // so the store never learns about titles this profile cannot see.
             val ceiling = tmdb.kidsMaxAge()
             if (ceiling != null &&
-                !KidsMode.allowed(ceiling, detail.certification(isMovie = false))
+                // US-only, like every ceiling decision (spec 2026-11-30): a
+                // foreign rating must not decide whether this profile is told
+                // about an episode in the system shade.
+                !KidsMode.allowed(ceiling, detail.certificationUsOnly(isMovie = false))
             ) {
                 continue
             }

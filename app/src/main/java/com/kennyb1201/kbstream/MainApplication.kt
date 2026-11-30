@@ -253,6 +253,21 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
         // is timed into PerfTrace so the cost stays visible (see Diagnostics)
         // rather than assumed.
         startupScope.launch {
+            // A detail row cached from wrong upstream data outlives its TTL, and a
+            // parked bucket answers from its caches however old they are - so
+            // correcting TMDB's data needs this side too: drop any known-poisoned
+            // row that still holds its bad value, so the next read refetches the
+            // corrected one (spec 2026-11-30, F1). Off the launch path, and
+            // isolated like the steps below.
+            runCatching {
+                com.kennyb1201.kbstream.data.tmdb.TmdbCacheRepairs
+                    .run(this@MainApplication)
+            }.onFailure {
+                CrashReporter.recordNonFatal(
+                    it,
+                    mapOf("source" to "startup.tmdbCacheRepair")
+                )
+            }
             // The launch after a death. A process killed under playback - an OOM
             // kill at the player's memory peak, a vendor codec abort, a native
             // crash whose handler never ran - leaves nothing behind: the viewer

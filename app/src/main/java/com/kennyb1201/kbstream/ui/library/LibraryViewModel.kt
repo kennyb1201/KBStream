@@ -586,7 +586,14 @@ class LibraryViewModel @Inject constructor(
 
                 else -> false
             }
-            if (source == LibrarySource.LOCAL_LIST) return@launch
+            // A local create that WORKED needs no confirmation refresh: its row
+            // is already appended and selected above (the store's write is
+            // synchronous). A local create that FAILED falls through to the
+            // shared complaint below, exactly as a remote create does - the
+            // early return used to fire for both outcomes, so a personal-lists
+            // blob the store refused to replace closed the field with no list
+            // AND no message (spec 2026-11-30, audit L6).
+            if (created && source == LibrarySource.LOCAL_LIST) return@launch
             if (created) {
                 // F4: the create's confirmation is the list being open - the
                 // refresh publishes the new row and selects it.
@@ -858,6 +865,36 @@ class LibraryViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(listActionMessage = message)
     }
 
+    /**
+     * Runs one remote removal and answers whether the SERVICE accepted it (spec
+     * 2026-11-30, audit L2).
+     *
+     * The bug this closes: every remote branch logged a refusal and then filtered
+     * the row out of the canonical anyway, so a failed removal looked successful -
+     * the title silently came back on the next refresh with nothing said. The log
+     * line stays (it is the diagnostic), but a refusal is now reported through the
+     * same channel create/rename/delete use, and the caller leaves the row where
+     * it is: the row leaves the screen only when the service said it left.
+     *
+     * Cancellation is not failure: [runCatchingCancellable] rethrows it, so a
+     * cancelled removal neither filters the row nor toasts.
+     */
+    private suspend fun remoteRemove(item: LibraryItem, remove: suspend () -> Unit): Boolean {
+        val result = runCatchingCancellable { remove() }
+        result.onFailure {
+            Log.w(TAG, "${item.source.label} removal failed: ${it.message}")
+        }
+        if (result.isFailure) reportRemoveRefused(item)
+        return result.isSuccess
+    }
+
+    /** One message for every refused remote removal - the copy pattern of the sibling writes. */
+    private fun reportRemoveRefused(item: LibraryItem) {
+        val from =
+            item.listName?.takeIf { it.isNotBlank() } ?: listSourceName(item.source)
+        noteListAction("Couldn't remove \"${item.title}\" from $from.")
+    }
+
     /** The rail's name for a list source, for a failure the viewer has to read. */
     private fun listSourceName(source: LibrarySource): String = when (source) {
         LibrarySource.LOCAL_LIST -> "this device"
@@ -872,11 +909,22 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             LocalLibraryStore.deleteList(getApplication(), listId)
             val state = _uiState.value
+            // id AND source, the same identity [renameList] and
+            // [deleteRemoteList] use (spec 2026-11-30, audit L7). `state.lists`
+            // holds every source's rows, and their id bands overlap: a local id
+            // is any negative int (see `localListId`), while BingeCat shelves,
+            // Trakt shelves and liked lists have their own negative bands - so a
+            // bare match could take a REMOTE row out of the rail and close it.
+            // The store keeps its bare-id match on purpose: it holds only local
+            // lists, where the id is the whole identity.
+            val sameList = { candidate: LibraryList ->
+                candidate.id == listId && candidate.source == LibrarySource.LOCAL_LIST
+            }
             _uiState.value = state.copy(
-                lists = state.lists.filter { it.id != listId },
-                selectedList = state.selectedList?.takeIf { it.id != listId }
+                lists = state.lists.filterNot(sameList),
+                selectedList = state.selectedList?.takeIf { !sameList(it) }
             )
-            if (state.selectedList?.id == listId) {
+            if (state.selectedList?.let(sameList) == true) {
                 canonicalListItems = emptyList()
             }
             recomputeAll()
@@ -885,10 +933,18 @@ class LibraryViewModel @Inject constructor(
 
     /**
      * Long-press remove on any Library row: local rows drop locally, and every
-     * tracker's watchlist copy is asked to drop too (best-effort) so the merged
-     * rail does not bring the title back on the next refresh. Simkl's copy goes
-     * through its list-only un-save; nothing here ever touches watched history
-     * or a rating.
+     * tracker's watchlist copy is asked to drop too so the merged rail does not
+     * bring the title back on the next refresh. Simkl's copy goes through its
+     * list-only un-save; nothing here ever touches watched history or a rating.
+     *
+     * Every REMOTE removal follows one rule (spec 2026-11-30, audit L2): the row
+     * leaves the screen only when the service said it left. A refused removal is
+     * reported ([reportRemoveRefused]) and the row stays, exactly as it is still
+     * on the service - the old shape logged the failure and dropped the row
+     * anyway, so a refused removal looked successful and silently resurrected.
+     * The MDBList branch is the one exception in shape, not in honesty: the
+     * mirror's remove is fire-and-forget, so its row is dropped optimistically and
+     * a late refusal is reported when it lands (see that branch).
      */
     fun removeItem(item: LibraryItem) {
         viewModelScope.launch {
@@ -947,12 +1003,19 @@ class LibraryViewModel @Inject constructor(
 
                 LibrarySource.MDBLIST_LIST -> {
                     val listId = item.listId ?: return@launch
+                    // The mirror's remove runs on its own scope and returns
+                    // before the network does, so this row can only be dropped
+                    // optimistically - but a refusal is REPORTED when it lands
+                    // instead of dying in a log line (spec 2026-11-30, audit L2).
+                    // The next refresh re-adding the row is then expected, not
+                    // silent.
                     LibraryMirror.removeFromMdbList(
                         context = appContext,
                         listId = listId,
                         mediaType = item.mediaType,
                         imdbId = item.imdbId,
-                        tmdbId = item.tmdbId
+                        tmdbId = item.tmdbId,
+                        onFailure = { viewModelScope.launch { reportRemoveRefused(item) } }
                     )
                     val key = LocalLibraryStore.dedupeKey(item)
                     canonicalListItems = canonicalListItems.filter {
@@ -962,15 +1025,16 @@ class LibraryViewModel @Inject constructor(
                 }
 
                 LibrarySource.TRAKT_WATCHLIST -> {
-                    runCatchingCancellable {
-                        traktRepository.removeFromWatchlist(
-                            isMovie = LocalLibraryStore.normalizedType(item.mediaType) == "movie",
-                            imdbId = item.imdbId,
-                            tmdbId = item.tmdbId
-                        )
-                    }.onFailure {
-                        Log.w(TAG, "Trakt watchlist removal failed: ${it.message}")
-                    }
+                    val removed =
+                        remoteRemove(item) {
+                            traktRepository.removeFromWatchlist(
+                                isMovie =
+                                    LocalLibraryStore.normalizedType(item.mediaType) == "movie",
+                                imdbId = item.imdbId,
+                                tmdbId = item.tmdbId
+                            )
+                        }
+                    if (!removed) return@launch
                     val key = LocalLibraryStore.dedupeKey(item)
                     canonicalWatchlist = canonicalWatchlist.filter {
                         LocalLibraryStore.dedupeKey(it) != key
@@ -980,16 +1044,17 @@ class LibraryViewModel @Inject constructor(
 
                 LibrarySource.TRAKT_LIST -> {
                     val listKey = item.listRemoteId ?: return@launch
-                    runCatchingCancellable {
-                        traktRepository.removeFromList(
-                            listId = listKey,
-                            isMovie = LocalLibraryStore.normalizedType(item.mediaType) == "movie",
-                            imdbId = item.imdbId,
-                            tmdbId = item.tmdbId
-                        )
-                    }.onFailure {
-                        Log.w(TAG, "Trakt list removal failed: ${it.message}")
-                    }
+                    val removed =
+                        remoteRemove(item) {
+                            traktRepository.removeFromList(
+                                listId = listKey,
+                                isMovie =
+                                    LocalLibraryStore.normalizedType(item.mediaType) == "movie",
+                                imdbId = item.imdbId,
+                                tmdbId = item.tmdbId
+                            )
+                        }
+                    if (!removed) return@launch
                     val key = LocalLibraryStore.dedupeKey(item)
                     canonicalListItems = canonicalListItems.filter {
                         LocalLibraryStore.dedupeKey(it) != key
@@ -1002,16 +1067,16 @@ class LibraryViewModel @Inject constructor(
                     // removal is the list-only inverse of the add (never the
                     // history delete, which would take watched history and the
                     // rating with it - see SimklRepository).
-                    runCatchingCancellable {
-                        simklRepository.removeFromWatchlist(
-                            mediaType = item.mediaType,
-                            imdbId = item.imdbId,
-                            tmdbId = item.tmdbId,
-                            simklId = item.simklId
-                        )
-                    }.onFailure {
-                        Log.w(TAG, "Simkl watchlist removal failed: ${it.message}")
-                    }
+                    val removed =
+                        remoteRemove(item) {
+                            simklRepository.removeFromWatchlist(
+                                mediaType = item.mediaType,
+                                imdbId = item.imdbId,
+                                tmdbId = item.tmdbId,
+                                simklId = item.simklId
+                            )
+                        }
+                    if (!removed) return@launch
                     val key = LocalLibraryStore.dedupeKey(item)
                     canonicalWatchlist = canonicalWatchlist.filter {
                         LocalLibraryStore.dedupeKey(it) != key
@@ -1027,15 +1092,16 @@ class LibraryViewModel @Inject constructor(
                     // own remove drops the BingeCat copy like every other
                     // tracker's. A local-only delete would be re-merged from
                     // BingeCat's rows on the next refresh.
-                    runCatchingCancellable {
-                        bingecatRepository.removeFromWatchlist(
-                            isMovie = LocalLibraryStore.normalizedType(item.mediaType) == "movie",
-                            imdbId = item.imdbId,
-                            tmdbId = item.tmdbId
-                        )
-                    }.onFailure {
-                        Log.w(TAG, "BingeCat watchlist removal failed: ${it.message}")
-                    }
+                    val removed =
+                        remoteRemove(item) {
+                            bingecatRepository.removeFromWatchlist(
+                                isMovie =
+                                    LocalLibraryStore.normalizedType(item.mediaType) == "movie",
+                                imdbId = item.imdbId,
+                                tmdbId = item.tmdbId
+                            )
+                        }
+                    if (!removed) return@launch
                     val key = LocalLibraryStore.dedupeKey(item)
                     canonicalWatchlist = canonicalWatchlist.filter {
                         LocalLibraryStore.dedupeKey(it) != key
@@ -1048,16 +1114,17 @@ class LibraryViewModel @Inject constructor(
                     // from the read that produced it (`BingecatShelfId` only
                     // names the shelf).
                     val listRef = item.listRemoteId ?: return@launch
-                    runCatchingCancellable {
-                        bingecatRepository.removeFromList(
-                            ref = listRef,
-                            isMovie = LocalLibraryStore.normalizedType(item.mediaType) == "movie",
-                            imdbId = item.imdbId,
-                            tmdbId = item.tmdbId
-                        )
-                    }.onFailure {
-                        Log.w(TAG, "BingeCat list removal failed: ${it.message}")
-                    }
+                    val removed =
+                        remoteRemove(item) {
+                            bingecatRepository.removeFromList(
+                                ref = listRef,
+                                isMovie =
+                                    LocalLibraryStore.normalizedType(item.mediaType) == "movie",
+                                imdbId = item.imdbId,
+                                tmdbId = item.tmdbId
+                            )
+                        }
+                    if (!removed) return@launch
                     val key = LocalLibraryStore.dedupeKey(item)
                     canonicalListItems = canonicalListItems.filter {
                         LocalLibraryStore.dedupeKey(it) != key

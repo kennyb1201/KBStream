@@ -2478,11 +2478,13 @@ internal fun hasNothingLeftToWatch(
  * [resolveSeriesTargetFromSharedWatchedState] answers that from the same season
  * walk the local and Simkl legs use, and its null IS the caught-up answer, so a
  * leg drops a null target. But the walk is handed the tracker's own
- * furthest-watched pair as its hint, which is exactly what keeps a tracker card
- * alive for a show whose own queued episode is AHEAD of TMDB's aired set - on
- * that path the resolver does not answer null, it answers the known pair with
- * the totals that say nothing is left (see `hasNothingLeftToWatch`). This is the
- * second test the newer legs need, kept here so both of them read the same one.
+ * furthest-watched pair as its hint, which keeps a tracker card alive for a show
+ * whose AIRED queued episode the profile has already watched - on that path the
+ * resolver does not answer null, it answers the known pair with the totals that
+ * say nothing is left (see `hasNothingLeftToWatch`). This is the second test the
+ * newer legs need, kept here so both of them read the same one. (An UNAIRED hint
+ * is refused by the resolver itself since spec 2026-11-30; this test still backs
+ * up the aired-but-already-watched case.)
  *
  * Conservative on purpose: a walk that could not count the show (no totals - an
  * offline device, or a watched state it could not read completely) keeps the

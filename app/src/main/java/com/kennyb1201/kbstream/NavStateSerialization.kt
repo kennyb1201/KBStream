@@ -242,7 +242,9 @@ internal fun encodeScreen(
             put("id", screen.id)
             put("name", screen.name)
             put("isKeyword", screen.isKeyword)
-            put("mediaType", screen.mediaType)
+            // No mediaType: the tag page lists both media types and no longer
+            // distinguishes them (audit 2026-11-30, B4). Older saved state that
+            // still carries the key is ignored by the decode below.
             if (depth < MAX_RETURN_DEPTH) {
                 put("returnTo", encodeScreen(screen.returnTo, depth + 1))
             }
@@ -406,7 +408,6 @@ internal fun decodeScreen(
                 id = json.optInt("id"),
                 name = json.optString("name"),
                 isKeyword = json.optBoolean("isKeyword"),
-                mediaType = json.optString("mediaType", "movie"),
                 returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1)
             )
             "collection" -> Screen.Collection(

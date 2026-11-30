@@ -15,7 +15,7 @@ import com.kennyb1201.kbstream.data.tmdb.TasteProfile
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.affinityEvidenceKey
 import com.kennyb1201.kbstream.data.tmdb.buildTasteProfile
-import com.kennyb1201.kbstream.data.tmdb.certification
+import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -302,7 +302,9 @@ object TasteProfileStore {
                     // nothing, and KidsMode.allowed owns the known-unknown rule.
                     val allowed = detail == null || KidsMode.allowed(
                         ceiling,
-                        detail.certification(isMovie = title.mediaType != "series")
+                        // US-only, like every ceiling decision (spec 2026-11-30):
+                        // evidence must not be weighed by another country's rating.
+                        detail.certificationUsOnly(isMovie = title.mediaType != "series")
                     )
                     if (allowed) title.copy(detail = detail) else title
                 }

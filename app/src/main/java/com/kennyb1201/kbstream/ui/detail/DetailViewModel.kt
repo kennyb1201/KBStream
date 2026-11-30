@@ -56,7 +56,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderOption
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderRepository
-import com.kennyb1201.kbstream.data.tmdb.certification
+import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.data.watched.WatchedKeysRebuild
@@ -2200,7 +2200,10 @@ class DetailViewModel @Inject constructor(
                     val isSeriesType = normalizedType == "series"
                     if (!KidsMode.allowed(
                             ceiling,
-                            gatedDetail?.certification(isMovie = !isSeriesType)
+                            // US-only, like every ceiling decision (spec
+                            // 2026-11-30): a foreign rating must not decide
+                            // whether this profile may open the title at all.
+                            gatedDetail?.certificationUsOnly(isMovie = !isSeriesType)
                         )
                     ) {
                         _meta.value = null

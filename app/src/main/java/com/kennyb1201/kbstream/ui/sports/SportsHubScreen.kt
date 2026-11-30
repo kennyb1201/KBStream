@@ -1159,6 +1159,7 @@ fun SportsHubScreen(
                     detailGame = game
                 },
                 onClose = { viewModel.closeTeamSchedule() },
+                onRetry = viewModel::retryTeamSchedule,
             )
         }
     }
@@ -4730,6 +4731,9 @@ private fun TeamScheduleSheet(
     onToggleFavorite: (Boolean) -> Unit,
     onOpenGame: (SportsGame) -> Unit,
     onClose: () -> Unit,
+    // The failed branch's RETRY. Defaulted so every old caller still compiles,
+    // the same shape the game sheet's `onTeamSchedule` uses.
+    onRetry: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     // The season list's landing, the same shape the other card lists use: the
@@ -4834,7 +4838,11 @@ private fun TeamScheduleSheet(
 
                     state.failed -> KBStatusMessage(
                         title = "Couldn't reach ESPN",
-                        message = "This team's season didn't load. Close the sheet and open the team again to retry.",
+                        message = "This team's season didn't load.",
+                        // The button is the instruction now: close-and-reopen was
+                        // the only way back before, and it was the one hub
+                        // failure state with no action (spec 2026-11-30, G2).
+                        onRetry = onRetry,
                         modifier = Modifier.fillMaxSize()
                     )
 

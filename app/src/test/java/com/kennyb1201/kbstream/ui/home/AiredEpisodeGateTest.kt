@@ -97,16 +97,31 @@ class AiredEpisodeGateTest {
 
     @Test
     fun `the continue watching episode walk gates on the rule`() {
-        // The card the report is about is chosen by this walk: the next
-        // unwatched episode is only a candidate when the rule says it aired.
-        // Drop the gate and an unaired episode is offered again.
+        // Superseded by spec 2026-11-30 (this pin used to read the air test out
+        // of the walk's `firstOrNull`). That shape was itself the bug: filtering
+        // the candidate by "aired" let the walk skip the viewer's real next
+        // episode (E10, still weeks out) and pick an undated E13 instead. The
+        // walk now takes the first UNWATCHED episode and stops when it has not
+        // aired, so the gate lives in the stop, and the strict rule decides it.
         val vm = squash(source(HOME_VIEW_MODEL))
-        val walk = vm.substringAfter("val nextUnwatchedInSeason =")
-            .substringBefore("if (nextUnwatchedInSeason != null)")
 
+        val candidate = vm.substringAfter("val firstUnwatchedInSeason =")
+            .substringBefore("if (firstUnwatchedInSeason != null")
         assertTrue(
-            "the next-up walk must test the air date",
-            walk.contains("isAiredOrUnknown(")
+            "the candidate is the first unwatched episode - the aired test must " +
+                "not be inside the scan, or the walk skips past the viewer again",
+            !candidate.contains("isAiredOrUnknown(") &&
+                !candidate.contains("isKnownAired(")
+        )
+
+        val stop = "if (firstUnwatchedInSeason != null" +
+            vm.substringAfter("if (firstUnwatchedInSeason != null")
+                .substringBefore("val nextUnwatchedInSeason = firstUnwatchedInSeason")
+        assertTrue(
+            "an unaired first-unwatched episode ends the walk with no target, " +
+                "decided by the strict rule (see NextUpTargetAirGateTest)",
+            stop.contains("!isKnownAired(firstUnwatchedInSeason.airDate)") &&
+                stop.contains("return null")
         )
     }
 

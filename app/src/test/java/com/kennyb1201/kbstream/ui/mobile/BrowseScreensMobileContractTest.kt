@@ -295,9 +295,13 @@ class BrowseScreensMobileContractTest {
                 mobile.contains("\"Movies\"")
         )
         assertTrue(
-            "the type still reaches the load and the return-screen key",
-            mobile.contains("viewModel.load(id, isKeyword, type)") &&
-                mobile.contains("tagBrowseScreenKey(id, isKeyword, type)")
+            "no type reaches the load or the return-screen key: the page lists both " +
+                "media types, so there is no media type to reach them with, and one " +
+                "genre has ONE key whichever surface opened it (audit 2026-11-30, B4)",
+            mobile.contains("viewModel.load(id, isKeyword)") &&
+                mobile.contains("tagBrowseScreenKey(id, isKeyword)") &&
+                !mobile.contains("isKeyword, type") &&
+                !mobile.contains("type: String")
         )
         val shared = sharedPage()
         assertTrue(
