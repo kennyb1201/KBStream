@@ -12,9 +12,10 @@ import org.junit.Test
  *
  * The rules live in pure top-level functions on purpose (see the rules block at
  * the bottom of ActorViewModel.kt): the ViewModel wants an Application, so the
- * deep dive's strongest findings - the crew section, the role-dedup, and the
- * word-bounded talk/variety demotion - could not otherwise be exercised without
- * a device. No ViewModel, no Context, no Compose: just the credits.
+ * deep dive's strongest findings - the crew section, the one-card-per-title
+ * collapse, and the word-bounded talk/variety demotion - could not otherwise be
+ * exercised without a device. No ViewModel, no Context, no Compose: just the
+ * credits.
  */
 class ActorFilmographyRulesTest {
 
@@ -56,10 +57,10 @@ class ActorFilmographyRulesTest {
         )
     }
 
-    // ── C4: the second role survives the sort ────────────────────────────
+    // ── C4: one card per title ───────────────────────────────────────────
 
     @Test
-    fun `a dual-role credit keeps both cards through the cast sort`() {
+    fun `a dual-role credit collapses to one card per title`() {
         val credits = listOf(
             credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Simba"),
             credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Young Simba"),
@@ -69,46 +70,143 @@ class ActorFilmographyRulesTest {
         val sorted = sortedCastFilmography(credits)
 
         assertEquals(
-            "the second role of a dual-role performer must survive the filmography " +
-                "dedup, or it is invisible on every rail that carries it",
-            3,
+            "TMDB carries one cast entry per (title, character), so a performer " +
+                "with two roles in one film arrived twice and the page drew two " +
+                "identical cards; the page draws a title once",
+            2,
             sorted.size
         )
         assertEquals(
-            "and both roles of one title are still there",
-            setOf("121:Simba", "121:Young Simba"),
-            sorted.map { actorCreditItemId(it) }
-                .filter { it.startsWith("121:") }
-                .toSet()
+            "and the surviving card is still The Lion King, keyed by the title",
+            setOf("121", "278"),
+            sorted.map { actorCreditItemId(it) }.toSet()
+        )
+        assertEquals(
+            "the collapsed card shows the alphabetically-first character on a " +
+                "total tie, so the role it draws is deterministic",
+            "Simba",
+            sorted.single { it.id == 121 }.character
         )
     }
 
     @Test
-    fun `a true duplicate role is still deduped`() {
+    fun `two different roles in one title are one card`() {
         val credits = listOf(
             credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Simba"),
-            credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Simba")
+            credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Young Simba")
         )
 
         assertEquals(
-            "the dedup is by role, not removed: the same role twice is one card",
+            "the collapse is by title, not by role: distinct roles share a card",
             1,
             sortedCastFilmography(credits).size
         )
     }
 
-    // ── S1: the return target names the role ─────────────────────────────
+    @Test
+    fun `four roles in one series draw one card and keep the winner`() {
+        // Hugh Laurie in Blackadder: TMDB holds four characters for the title.
+        val credits = listOf(
+            credit(id = 119, title = "Blackadder", mediaType = "tv", character = "Simon Partridge"),
+            credit(id = 119, title = "Blackadder", mediaType = "tv", character = "Prince Ludwig"),
+            credit(id = 119, title = "Blackadder", mediaType = "tv", character = "Prince George"),
+            credit(id = 119, title = "Blackadder", mediaType = "tv", character = "Lt. George")
+        )
+
+        val sorted = sortedCastFilmography(credits)
+
+        assertEquals("one card per title", 1, sorted.size)
+        assertEquals(
+            "on a total tie the alphabetically-first role wins, whatever order " +
+                "TMDB delivered the payload in",
+            "Lt. George",
+            sorted.single().character
+        )
+    }
 
     @Test
-    fun `the item id carries the role so a dual role's two cards differ`() {
+    fun `a dramatic role beats a demoted talk role for the same title's card`() {
+        val credits = listOf(
+            credit(id = 7, title = "Blackadder", mediaType = "tv", character = "Host"),
+            credit(id = 7, title = "Blackadder", mediaType = "tv", character = "Lt. George")
+        )
+
+        val sorted = sortedCastFilmography(credits)
+
+        assertEquals("one card", 1, sorted.size)
+        assertEquals(
+            "the ranking decides the survivor before the alphabetical tiebreak " +
+                "is reached: a whole-word \"Host\" is a hosting credit and sinks " +
+                "720 points below the dramatic role, though it sorts first",
+            "Lt. George",
+            sorted.single().character
+        )
+    }
+
+    @Test
+    fun `collapsed cast cards and the crew rows all carry unique item ids`() {
+        val cast = listOf(
+            credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Simba"),
+            credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Young Simba"),
+            // Same numeric id, other medium: the mediaType prefix keeps it apart.
+            credit(id = 121, title = "The Lion King Show", mediaType = "tv", character = "Simba"),
+            credit(id = 278, title = "The Shawshank Redemption", mediaType = "movie", character = "Andy")
+        )
+        val sorted = sortedCastFilmography(cast)
+        assertEquals("a film and a series sharing an id are separate cards", 3, sorted.size)
+        // The movies and TV rails are separate LazyRows, so keys are scoped per
+        // rail: uniqueness has to hold within each media type, not across both.
+        sorted.groupBy { it.mediaType }.forEach { (mediaType, rail) ->
+            val ids = rail.map { actorCreditItemId(it) }
+            assertEquals(
+                "no two $mediaType cards may share a rail key",
+                ids.size,
+                ids.toSet().size
+            )
+        }
+
+        val crew = listOf(
+            credit(id = 593329, title = "Dune", mediaType = "movie", department = "Directing", job = "Director"),
+            credit(id = 593329, title = "Dune", mediaType = "movie", department = "Writing", job = "Writer")
+        )
+        val crewIds = sortedCrewFilmography(crew).map { actorCreditItemId(it) }
+        assertEquals("directed + wrote one title is still two rows", 2, crewIds.size)
+        assertEquals("and the job keeps their rail keys apart", crewIds.size, crewIds.toSet().size)
+    }
+
+    // ── S1: the return target names the title ────────────────────────────
+
+    @Test
+    fun `the item id is the title, so the role no longer keys a cast card`() {
         val first = credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Simba")
         val second = credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Young Simba")
 
-        assertNotEquals(
-            "back-to-card has to land on the role that was pressed, which it can " +
-                "only do if the two cards carry different item ids",
+        assertEquals(
+            "there is one card per title now, so the id has to name the title",
+            "121",
+            actorCreditItemId(first)
+        )
+        assertEquals(
+            "and the role the payload happened to deliver with does not change it",
             actorCreditItemId(first),
             actorCreditItemId(second)
+        )
+    }
+
+    @Test
+    fun `a return target recorded for a role before the collapse finds no card`() {
+        val collapsed = sortedCastFilmography(
+            listOf(
+                credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Simba"),
+                credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Young Simba")
+            )
+        )
+
+        assertEquals(
+            "a record made before the upgrade names a role the rail no longer " +
+                "keys on, so the page falls through to its recorded position",
+            -1,
+            collapsed.indexOfFirst { actorCreditItemId(it) == "121:Young Simba" }
         )
     }
 
@@ -183,9 +281,9 @@ class ActorFilmographyRulesTest {
     }
 
     @Test
-    fun `a cast credit is still named by its character`() {
+    fun `a cast credit is named by its title id`() {
         val role = credit(id = 1, title = "Arrival", mediaType = "movie", character = "Louise Banks")
-        assertEquals("1:Louise Banks", actorCreditItemId(role))
+        assertEquals("1", actorCreditItemId(role))
     }
 
     // ── helpers ──────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.mobile
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,8 +169,9 @@ class ActorScreenMobileContractTest {
             mobile.contains("ACTOR_MOVIES_RAIL") && mobile.contains("ACTOR_TV_RAIL")
         )
         assertTrue(
-            "the recorded item is the credit's id PLUS its role, as on TV, so a " +
-                "dual-role credit's two cards are distinguishable",
+            "the recorded item is the credit's item id, as on TV - the title " +
+                "alone for a cast card, so the one card per title is what a back " +
+                "from Detail lands on",
             mobile.contains("itemId = viewModel.creditItemId(credit)")
         )
         assertTrue(
@@ -180,6 +182,21 @@ class ActorScreenMobileContractTest {
         assertTrue(
             "a record for a card that is gone falls through to the first credit",
             mobile.contains("positions.values.firstOrNull()")
+        )
+    }
+
+    @Test
+    fun `both filmography cards show the role their collapsed title won`() {
+        val tv = actorScreen()
+        assertTrue(
+            "the TV card hands the credit's character to the caption block, " +
+                "which is what tells one collapsed title's card what it is",
+            tv.contains("role = credit.character")
+        )
+        assertEquals(
+            "and so does the phone tile",
+            1,
+            Regex("role = credit\\.character").findAll(mobileActor()).count()
         )
     }
 

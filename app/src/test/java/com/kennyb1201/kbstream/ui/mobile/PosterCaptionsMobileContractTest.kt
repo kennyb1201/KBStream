@@ -103,7 +103,12 @@ class PosterCaptionsMobileContractTest {
             "the block must emit NOTHING when every enabled part is blank, so tiles " +
                 "keep a tight, uniform look instead of reserving empty space",
             caption.contains("if (titleLine == null && yearLine == null && " +
-                "ratingLine == null) { return }")
+                "roleLine == null && ratingLine == null) { return }")
+        )
+        assertTrue(
+            "a role the tile passes sits on the second line between the year and " +
+                "the rating, so a filmography card fits it without growing",
+            caption.contains("listOfNotNull(yearLine, roleLine, ratingLine)")
         )
         assertFalse(
             "and the touch twin must not reach for the TV widget layer",

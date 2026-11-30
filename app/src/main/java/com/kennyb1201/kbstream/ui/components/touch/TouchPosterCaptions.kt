@@ -35,6 +35,9 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
  *
  * No marquee: a phone tile has no focus for one to follow, and a phone grid does
  * not need it - the title wraps to [titleMaxLines] and ellipsizes.
+ *
+ * A tile that passes a [role] (the actor filmography's character) folds it into
+ * the second line, between the year and the rating.
  */
 @Composable
 fun TouchPosterCaptions(
@@ -42,7 +45,13 @@ fun TouchPosterCaptions(
     year: String? = null,
     rating: Double? = null,
     modifier: Modifier = Modifier,
-    titleMaxLines: Int = 2
+    titleMaxLines: Int = 2,
+    /**
+     * The role this tile's credit carries (a character, on the actor
+     * filmography). Sits on line 2 between the year and the rating; null on
+     * every caller that has no role, which renders exactly as before.
+     */
+    role: String? = null
 ) {
     // The three toggles are SYNCED prefs, so the captions are keyed on the sync
     // revision: a part switched off on another device has to leave the tiles
@@ -56,11 +65,14 @@ fun TouchPosterCaptions(
 
     val titleLine = title?.takeIf { showTitle && it.isNotBlank() }
     val yearLine = year?.takeIf { showYear && it.isNotBlank() }
+    // Not gated by a Settings toggle: there is no "poster roles" switch, and a
+    // role is the one thing that tells two credits of one title apart.
+    val roleLine = role?.takeIf { it.isNotBlank() }
     val ratingLine = rating
         ?.takeIf { showRating && it > 0.0 }
         ?.let { "★ %.1f".format(it) }
 
-    if (titleLine == null && yearLine == null && ratingLine == null) {
+    if (titleLine == null && yearLine == null && roleLine == null && ratingLine == null) {
         return
     }
 
@@ -75,9 +87,9 @@ fun TouchPosterCaptions(
             )
         }
 
-        if (yearLine != null || ratingLine != null) {
+        if (yearLine != null || roleLine != null || ratingLine != null) {
             Text(
-                text = listOfNotNull(yearLine, ratingLine).joinToString(" · "),
+                text = listOfNotNull(yearLine, roleLine, ratingLine).joinToString(" · "),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,

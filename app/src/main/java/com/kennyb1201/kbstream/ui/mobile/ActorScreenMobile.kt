@@ -177,9 +177,9 @@ fun ActorScreenMobile(
         // cannot name (the credit is gone), which is where an ordinary open
         // starts anyway.
         //
-        // Keyed by the same composite item id the record carries (id + role),
-        // so a dual-role credit's two cards do not overwrite each other and the
-        // return lands on the role that was tapped.
+        // Keyed by the same item id the record carries (the title, plus the job
+        // for a crew card), so each card keeps its own position and the return
+        // lands on the card that was tapped.
         val positions = LinkedHashMap<Pair<String, String>, Int>()
         var next = 1 + (if (person?.biography.orEmpty().isNotBlank()) 1 else 0)
         if (movies.isNotEmpty()) {
@@ -801,7 +801,10 @@ private fun CreditTile(
         TouchPosterCaptions(
             title = credit.title ?: credit.name ?: "Untitled",
             year = (credit.releaseDate ?: credit.firstAirDate)?.take(4),
-            rating = credit.voteAverage
+            rating = credit.voteAverage,
+            // One card per title now, so the role is what the card is about;
+            // crew credits carry no character and stay exactly as they were.
+            role = credit.character
         )
     }
 }

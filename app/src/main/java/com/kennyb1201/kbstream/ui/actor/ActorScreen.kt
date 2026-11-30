@@ -1619,22 +1619,20 @@ private fun ActorCreditRail(
         ) {
         itemsIndexed(
             items = credits,
-            // One row per (title, role): TMDB's person credits carry a row per
-            // role, so a performer with two roles in one production (routine
-            // for animation voice casts) repeats the id and LazyRow would throw
-            // on the duplicate key - the same defect the Detail cast rail has.
-            // The role is the character for cast and the JOB for crew: a person
-            // who directed and wrote one title is two crew credits with the
-            // same id and an empty character, which keyed as one row and threw
-            // `Key "credit:<id>:" was already used` on a Smart TV (Sentry
+            // One row per title on the cast side, one row per (title, job) in
+            // the crew rail: TMDB's person credits carry a row per role, which
+            // the cast sort collapses, while a person who directed and wrote
+            // one title is genuinely two crew credits with the same id and an
+            // empty character - keyed as one row those threw `Key
+            // "credit:<id>:" was already used` on a Smart TV (Sentry
             // ANDROID-1D, 0.9.192). [actorCreditItemId] is the same string the
             // return target records, so back-to-card keeps matching.
             key = { _, credit -> "credit:${actorCreditItemId(credit)}" }
         ) { index, credit ->
             val requester = remember(credit.id) { FocusRequester() }
-            // The item id carries the ROLE as well as the id, so a dual-role
-            // credit's two cards are distinguishable and a return lands on the
-            // role that was pressed (see [ActorViewModel.creditItemId]).
+            // The item id names the card: the title on the cast side, plus the
+            // job on the crew side, so a return lands on the card that was
+            // pressed (see [ActorViewModel.creditItemId]).
             val cardKey = viewModel.creditItemId(credit)
             val target = BrowseReturnTarget(
                 screenKey = browseReturnKey,
@@ -1763,7 +1761,10 @@ private fun ActorCreditCard(
             focused = focused,
             year = (credit.releaseDate ?: credit.firstAirDate)?.take(4),
             rating = credit.voteAverage,
-            modifier = Modifier.padding(top = 5.dp)
+            modifier = Modifier.padding(top = 5.dp),
+            // One card per title now, so the role is what the card is about;
+            // crew credits carry no character and stay exactly as they were.
+            role = credit.character
         )
     }
 }

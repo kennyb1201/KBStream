@@ -111,7 +111,7 @@ class Sweep5ReleaseReadinessContractTest {
     // ── M6 + minor 13: no lazy list keys a person by bare TMDB id ────────
 
     @Test
-    fun `cast and filmography rows key by person AND character`() {
+    fun `cast and filmography rows never key by bare id alone`() {
         val mobileDetail = read("ui/mobile/DetailScreenMobile.kt")
         assertTrue(
             "the mobile cast rail must use TV's composite key",
@@ -121,10 +121,11 @@ class Sweep5ReleaseReadinessContractTest {
         val tvActor = read("ui/actor/ActorScreen.kt")
         val mobileActor = read("ui/mobile/ActorScreenMobile.kt")
         assertTrue(
-            "TV filmography rows must not collide on a dual role, and a crew " +
-                "row's role is its JOB - two crew credits with one id and an " +
-                "empty character keyed alike and crashed (Sentry ANDROID-1D, " +
-                "Key \"credit:593329:\" was already used, 0.9.192)",
+            "TV filmography rows key through the item id: one card per title on " +
+                "the cast side, and a crew row's role is its JOB - two crew " +
+                "credits with one id and an empty character keyed alike and " +
+                "crashed (Sentry ANDROID-1D, Key \"credit:593329:\" was already " +
+                "used, 0.9.192)",
             tvActor.contains("\"credit:\${actorCreditItemId(credit)}\"")
         )
         assertTrue(

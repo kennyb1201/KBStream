@@ -322,11 +322,11 @@ class ActorViewModel @Inject constructor(
     private var drawnCreditsCache: List<TmdbPersonCredit> = emptyList()
 
     /**
-     * The item id a card records in a return target, and the role half of the
-     * key its rail keys it with: the title id plus the ROLE (the character for
-     * cast, the job for crew). A dual-role credit's two cards are thereby
-     * distinguishable, so backing out of Detail lands on the role that was
-     * pressed rather than always the first (see [BrowseReturnFocus]).
+     * The item id a card records in a return target, and the id its rail keys
+     * it with: the title id alone for a cast card (one per title now), the
+     * title id plus the JOB for a crew card (one per job). Backing out of
+     * Detail lands on the card that was pressed rather than always the first
+     * (see [BrowseReturnFocus]).
      */
     fun creditItemId(credit: TmdbPersonCredit): String = actorCreditItemId(credit)
 
@@ -608,9 +608,9 @@ class ActorViewModel @Inject constructor(
 /*
  * The filmography RULES, pure and top-level so they are unit-tested directly
  * ([ActorFilmographyRulesTest]) rather than through a ViewModel that wants an
- * Application: the cast sort and its role-dedup (a dual-role credit keeps both
- * cards), the crew selection, the role-carrying item id, and the talk/variety
- * demotion the sort applies.
+ * Application: the cast sort and its one-card-per-title collapse, the crew
+ * selection, the item id (title for cast, title + job for crew), and the
+ * talk/variety demotion the sort applies.
  */
 
 /** The title a credit is drawn and sorted under, cast or crew. */
@@ -686,15 +686,27 @@ internal fun filmographyRanking(): Comparator<TmdbPersonCredit> =
         .thenByDescending { it.voteAverage ?: 0.0 }
         .thenByDescending { it.filmographyDate() }
         .thenBy { it.filmographyTitle() }
+        // The same title's several roles tie on every field above (one score,
+        // one vote count, one popularity, one date). Order them by role so the
+        // survivor of the cast collapse is deterministic rather than whatever
+        // order TMDB happened to deliver the payload in.
+        .thenBy { it.character.orEmpty() }
 
 /**
- * A cast filmography, ready to draw: eligible credits, deduped by ROLE (a
- * performer with two roles in one production keeps both cards), ranked.
+ * A cast filmography, ready to draw: eligible credits, ONE CARD PER TITLE,
+ * ranked.
+ *
+ * TMDB's `combined_credits` carries one cast entry per (title, character), so a
+ * performer who played four characters in one series arrived four times and
+ * the page drew four identical cards. The dedupe key is the title
+ * (`mediaType:id` - a film and a series sharing a number stay apart), and it
+ * runs AFTER the sort so the card that survives is the best-ranked entry and
+ * its character is the role the card shows.
  */
 internal fun sortedCastFilmography(cast: List<TmdbPersonCredit>): List<TmdbPersonCredit> =
     cast.eligibleCredits()
-        .distinctBy { "${it.mediaType}:${it.id}:${it.character.orEmpty()}" }
         .sortedWith(filmographyRanking())
+        .distinctBy { "${it.mediaType}:${it.id}" }
 
 /**
  * A crew filmography: eligible DIRECTING/WRITING credits, deduped by job,
@@ -707,10 +719,15 @@ internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPerso
         .sortedWith(filmographyRanking())
 
 /**
- * The item id a card records in a return target: the title id plus the ROLE
- * (the character for cast, the job for crew). A dual-role credit's two cards
- * are thereby distinguishable, so backing out of Detail lands on the role that
- * was pressed rather than always the first (see [BrowseReturnFocus]).
+ * The item id a card records in a return target: the title alone for a cast
+ * card, the title plus the JOB for a crew card.
+ *
+ * There is one cast card per title, so the role distinguishes nothing there
+ * anymore. The crew section still draws a row per job for one title, so its id
+ * keeps the job - two crew rows of one title keyed by bare id collided and
+ * closed the app (Sentry ANDROID-1D, Key "credit:593329:", 0.9.192).
  */
-internal fun actorCreditItemId(credit: TmdbPersonCredit): String =
-    "${credit.id}:${credit.character?.takeIf { it.isNotBlank() } ?: credit.job.orEmpty()}"
+internal fun actorCreditItemId(credit: TmdbPersonCredit): String {
+    val job = credit.job?.takeIf { it.isNotBlank() }
+    return if (job == null) "${credit.id}" else "${credit.id}:$job"
+}
