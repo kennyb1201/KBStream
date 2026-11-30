@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.data.bingecat.bingeCatReadGuard
 import com.kennyb1201.kbstream.data.bingecat.bingeCatWriteGuard
 import com.kennyb1201.kbstream.data.kitsu.KitsuLibrary
 import com.kennyb1201.kbstream.data.mal.malRateGuard
+import com.kennyb1201.kbstream.data.tmdb.tmdbReadGuard
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
@@ -40,6 +41,11 @@ internal fun installRateLimitParkStores(
     malRateGuard.attachParkStore(prefsParkUntilStore(prefs, KEY_MAL))
     traktRepository.guard
         .attachParkStore(prefsParkUntilStore(prefs, KEY_TRAKT))
+    // TMDB's read bucket (spec 2026-11-30, F1.4): its own key, like every other
+    // leg. Before this TMDB had no park at all, so a restart during a 429 came
+    // back and fired the whole fan-out that earned it - the exact re-pay loop
+    // the 2026-11-20 install exists to stop for the other legs.
+    tmdbReadGuard.attachParkStore(prefsParkUntilStore(prefs, KEY_TMDB_READ))
 }
 
 /** One precedence key as a [ParkUntilStore]. */
@@ -63,3 +69,4 @@ private const val KEY_KITSU_WRITE = "kitsu_write_until"
 private const val KEY_ANILIST = "anilist_until"
 private const val KEY_MAL = "mal_until"
 private const val KEY_TRAKT = "trakt_until"
+private const val KEY_TMDB_READ = "tmdb_read_until"

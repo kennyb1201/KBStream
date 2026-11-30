@@ -8,6 +8,11 @@ import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.kb.KBContentItem
 import com.kennyb1201.kbstream.data.kb.KBContentLoader
+import com.kennyb1201.kbstream.data.kb.KBBadgeCandidate
+import com.kennyb1201.kbstream.data.kb.KBBadgeTarget
+import com.kennyb1201.kbstream.data.kb.KB_BADGE_TARGET_LIMIT
+import com.kennyb1201.kbstream.data.kb.kbBadgeItemKey
+import com.kennyb1201.kbstream.data.kb.planKbBadgePass
 import com.kennyb1201.kbstream.data.kb.KBFolder
 import com.kennyb1201.kbstream.data.kb.KBFilters
 import com.kennyb1201.kbstream.data.kb.KBRail
@@ -101,13 +106,33 @@ class KBFolderViewModel @Inject constructor(
     private val _resolvedIds = MutableStateFlow<Map<String, String>>(emptyMap())
     val resolvedIds: StateFlow<Map<String, String>> = _resolvedIds.asStateFlow()
 
+    /**
+     * Addon item key (`<type>::<raw id>`) -> the TMDB id its raw id resolved to
+     * (spec 2026-11-30, F1.1).
+     *
+     * An addon item reaches this screen with `tmdbId = null` and an id the two
+     * badge branches cannot read, so a purely addon-sourced folder drew no
+     * markers - on its first screen included - while the same films badged on a
+     * TMDB folder. The id is filed here under the item's OWN key and read by
+     * [watchedKeys] / [partialWatchedKeys] in place of `item.tmdbId`, which puts
+     * the item through the same `WatchedStatusKeys.watchedKeysOf` rule, the same
+     * `tmdb:` preload and the same resolved-IMDb twin as a TMDB item.
+     *
+     * Keyed by the item, not by TMDB id, because that is the lookup the badge
+     * flows have in hand; the TMDB id is what they then file the resolved keys
+     * under (see [lookupKey]).
+     */
+    private val _resolvedTmdbIds = MutableStateFlow<Map<String, Int>>(emptyMap())
+
     // Reactive watched keys. TMDB items resolve through _resolvedIds; Stremio
-    // addon items already carry imdb ids ("tt…") and key directly.
+    // addon items key directly when they carry an imdb id ("tt…"), and through
+    // _resolvedTmdbIds when their raw id names a TMDB id some other way (F1).
     val watchedKeys: StateFlow<Set<String>> = combine(
         _state,
         _resolvedIds,
+        _resolvedTmdbIds,
         watchedStatusRepository.observeWatchUpdates()
-    ) { state: UiState, resolved: Map<String, String>, _: Long ->
+    ) { state: UiState, resolved: Map<String, String>, resolvedTmdb: Map<String, Int>, _: Long ->
         if (state.rails.isEmpty()) {
             emptySet()
         } else {
@@ -115,26 +140,33 @@ class KBFolderViewModel @Inject constructor(
             for (rail in state.rails) {
                 for (item in rail.items) {
                     val normalized = normalizeType(item.type) ?: continue
-                    // Add-on items already carry the IMDB id they are watched
-                    // under. A TMDB item has TWO keys: the resolved IMDB
-                    // flavor when the capped resolution pass reached it, and
-                    // its own `tmdb:<n>` one always - the only key it has when
-                    // that pass never ran or answered nothing (see
+                    // Branch A: the IMDB id an add-on item carries as its raw
+                    // id. A TMDB item has TWO keys: the resolved IMDB flavor
+                    // when the capped resolution pass reached it, and its own
+                    // `tmdb:<n>` one always - the only key it has when that
+                    // pass never ran or answered nothing (see
                     // [WatchedStatusKeys]).
                     val imdbId = item.id.takeIf { it.startsWith("tt") }
-                    if (imdbId != null) {
-                        if (watchedStatusRepository.isWatchedCached(imdbId, normalized)) {
-                            keys += watchedKey(imdbId, normalized)
-                        }
-                    } else {
-                        item.tmdbId?.let { tmdbId ->
-                            keys += WatchedStatusKeys.watchedKeysOf(
-                                tmdbId = tmdbId,
-                                mediaType = normalized,
-                                resolvedImdbId = resolved[lookupKey(tmdbId, normalized)],
-                                matches = watchedStatusRepository::isWatchedCached
-                            )
-                        }
+                    if (imdbId != null &&
+                        watchedStatusRepository.isWatchedCached(imdbId, normalized)
+                    ) {
+                        keys += watchedKey(imdbId, normalized)
+                    }
+                    // Branch B: the TMDB id the item has, or the one the badge
+                    // pass resolved from its raw id (F1.1) - which is what an
+                    // addon item had none of. Both branches are read, not one
+                    // or the other: a `tt` item whose id is stale still badges
+                    // through the id TMDB resolves it to (spec F1.5), and an
+                    // item with neither still contributes nothing.
+                    val tmdbId = item.tmdbId
+                        ?: resolvedTmdb[kbBadgeItemKey(item.id, normalized)]
+                    if (tmdbId != null) {
+                        keys += WatchedStatusKeys.watchedKeysOf(
+                            tmdbId = tmdbId,
+                            mediaType = normalized,
+                            resolvedImdbId = resolved[lookupKey(tmdbId, normalized)],
+                            matches = watchedStatusRepository::isWatchedCached
+                        )
                     }
                 }
             }
@@ -152,8 +184,9 @@ class KBFolderViewModel @Inject constructor(
     val partialWatchedKeys: StateFlow<Set<String>> = combine(
         _state,
         _resolvedIds,
+        _resolvedTmdbIds,
         watchedStatusRepository.observeWatchUpdates()
-    ) { state: UiState, resolved: Map<String, String>, _: Long ->
+    ) { state: UiState, resolved: Map<String, String>, resolvedTmdb: Map<String, Int>, _: Long ->
         if (state.rails.isEmpty()) {
             emptySet()
         } else {
@@ -162,21 +195,23 @@ class KBFolderViewModel @Inject constructor(
                 for (item in rail.items) {
                     val normalized = normalizeType(item.type) ?: continue
                     // Same two candidates as watchedKeys, against the
-                    // partially-watched state.
+                    // partially-watched state - and the same resolved TMDB id
+                    // (F1.4): the eye twin must not be left half-fixed.
                     val imdbId = item.id.takeIf { it.startsWith("tt") }
-                    if (imdbId != null) {
-                        if (watchedStatusRepository.isPartiallyWatchedCached(imdbId, normalized)) {
-                            keys += watchedKey(imdbId, normalized)
-                        }
-                    } else {
-                        item.tmdbId?.let { tmdbId ->
-                            keys += WatchedStatusKeys.watchedKeysOf(
-                                tmdbId = tmdbId,
-                                mediaType = normalized,
-                                resolvedImdbId = resolved[lookupKey(tmdbId, normalized)],
-                                matches = watchedStatusRepository::isPartiallyWatchedCached
-                            )
-                        }
+                    if (imdbId != null &&
+                        watchedStatusRepository.isPartiallyWatchedCached(imdbId, normalized)
+                    ) {
+                        keys += watchedKey(imdbId, normalized)
+                    }
+                    val tmdbId = item.tmdbId
+                        ?: resolvedTmdb[kbBadgeItemKey(item.id, normalized)]
+                    if (tmdbId != null) {
+                        keys += WatchedStatusKeys.watchedKeysOf(
+                            tmdbId = tmdbId,
+                            mediaType = normalized,
+                            resolvedImdbId = resolved[lookupKey(tmdbId, normalized)],
+                            matches = watchedStatusRepository::isPartiallyWatchedCached
+                        )
                     }
                 }
             }
@@ -851,26 +886,80 @@ class KBFolderViewModel @Inject constructor(
     }
 
     private suspend fun resolveAndPreload(rails: List<KBRail>) {
-        // The badge preload first, and UNCAPPED: every TMDB item's own
-        // `tmdb:<n>` flavor, over the whole rail list rather than the `.take(300)`
-        // resolution batch below. It costs local DB plus the already-cached
-        // Simkl snapshot - no network - and it is what lets an item past the
-        // cap, or one whose resolution comes back null, badge at all. (Same
-        // rule, and same order, as Tag/Studio/Decade/Collection.)
+        val items = rails.flatMap { it.items }
+
+        // The addon half of the badge pass (spec 2026-11-30, F1). An addon item
+        // arrives with `tmdbId = null` and an id the two badge branches cannot
+        // read, so a purely addon-sourced folder drew no markers at all - on its
+        // first screen included. The plan says which raw ids name a TMDB id
+        // directly (no network), which need one `/find`, and which `tt` ids can
+        // be warmed as they are.
+        val badgePass = planKbBadgePass(
+            candidates = items.mapNotNull { item ->
+                val normalized = normalizeType(item.type) ?: return@mapNotNull null
+                // A TMDB item already carries its id; only addon items need this.
+                if (item.tmdbId != null) return@mapNotNull null
+                KBBadgeCandidate(rawId = item.id, mediaType = normalized)
+            },
+            limit = KB_BADGE_TARGET_LIMIT
+        )
+
+        // F1.3: the `tt` ids an addon item already carries, warmed for Branch A.
+        // `isWatchedCached` is flavor-blind (key "type::id"), so this is only a
+        // matter of the folder's own cache holding the key - nothing ever stored
+        // an addon item's. It badges even when the resolution below is capped
+        // out, fails, or is still in flight.
+        if (badgePass.imdbKeys.isNotEmpty()) {
+            watchedStatusRepository.preload(badgePass.imdbKeys.distinct())
+        }
+
+        // F1.1/F1.2: the TMDB ids those ids name, under the same 8-permit
+        // semaphore and the same 300-target cap the TMDB→IMDb batch lives under.
+        val addonTmdbIds = resolveAddonTmdbIds(badgePass.targets)
+        if (addonTmdbIds.isNotEmpty()) {
+            // Cache first, publish second: the badge flow recomputes the moment
+            // the map changes, and a `tmdb:` key that is not in the cache yet
+            // would read as unwatched.
+            watchedStatusRepository.preload(
+                badgePass.targets
+                    .mapNotNull { target ->
+                        addonTmdbIds[target.itemKey]?.let { tmdbId ->
+                            WatchedStatusKeys.tmdbKeyId(tmdbId) to target.mediaType
+                        }
+                    }
+                    .distinct()
+            )
+            _resolvedTmdbIds.value = _resolvedTmdbIds.value + addonTmdbIds
+        }
+
+        val resolvedTmdbIds = _resolvedTmdbIds.value
+
+        // The badge preload first, and UNCAPPED: every item's own `tmdb:<n>`
+        // flavor, over the whole rail list rather than the `.take(300)`
+        // resolution batch below - the addon items resolved above included. It
+        // costs local DB plus the already-cached Simkl snapshot - no network -
+        // and it is what lets an item past the cap, or one whose resolution comes
+        // back null, badge at all. (Same rule, and same order, as
+        // Tag/Studio/Decade/Collection.)
         watchedStatusRepository.preload(
-            rails.flatMap { it.items }
+            items
                 .mapNotNull { item ->
                     val normalized = normalizeType(item.type) ?: return@mapNotNull null
-                    item.tmdbId?.let { WatchedStatusKeys.tmdbKeyId(it) to normalized }
+                    val tmdbId = item.tmdbId
+                        ?: resolvedTmdbIds[kbBadgeItemKey(item.id, normalized)]
+                        ?: return@mapNotNull null
+                    WatchedStatusKeys.tmdbKeyId(tmdbId) to normalized
                 }
                 .distinct()
         )
 
-        val targets = rails
-            .flatMap { it.items }
+        val targets = items
             .mapNotNull { item ->
                 val normalized = normalizeType(item.type) ?: return@mapNotNull null
-                item.tmdbId?.let { lookupKey(it, normalized) to normalized }
+                val tmdbId = item.tmdbId
+                    ?: resolvedTmdbIds[kbBadgeItemKey(item.id, normalized)]
+                    ?: return@mapNotNull null
+                lookupKey(tmdbId, normalized) to normalized
             }
             .distinctBy { it.first }
             .take(300)
@@ -919,6 +1008,68 @@ class KBFolderViewModel @Inject constructor(
         } catch (e: Exception) {
             Log.e("KB_FOLDER_VM", "resolveAndPreload failed: ${e.message}", e)
         }
+    }
+
+    /**
+     * The TMDB ids an addon item's raw id names (spec 2026-11-30, F1.1).
+     *
+     * Direct ids (`tmdb:<n>`, a bare number) never touch the network. The rest
+     * (`tt…`, `tvdb:<n>`) go through the repository's own cached resolvers under
+     * [imdbResolveSemaphore] - the same eight-permit budget the TMDB→IMDb batch
+     * uses - over a list the caller has already capped at
+     * [KB_BADGE_TARGET_LIMIT]. A null answer is fail-closed: the item keeps no
+     * TMDB id and draws no badge, and a stale `tt` that resolves to a different
+     * title is the accepted limit documented by the spec (the id alone carries
+     * nothing to correct it with).
+     *
+     * Only NEW answers are returned: re-publishing a known id would re-trigger
+     * the badge flow, and its preload, for nothing.
+     */
+    private suspend fun resolveAddonTmdbIds(targets: List<KBBadgeTarget>): Map<String, Int> {
+        if (targets.isEmpty()) return emptyMap()
+        val known = _resolvedTmdbIds.value
+        val direct = targets.mapNotNull { target ->
+            val tmdbId = target.tmdbId ?: known[target.itemKey] ?: return@mapNotNull null
+            target.itemKey to tmdbId
+        }.toMap()
+        val pending = targets.filter { target -> direct[target.itemKey] == null }
+        val resolved = if (pending.isEmpty()) {
+            emptyMap()
+        } else {
+            try {
+                supervisorScope {
+                    pending.map { target ->
+                        async {
+                            val tmdbId = runCatchingCancellable {
+                                imdbResolveSemaphore.withPermit {
+                                    when (target.externalSource) {
+                                        "tvdb_id" -> tmdbRepository.resolveTvdbIdToTmdb(
+                                            target.externalId.orEmpty(),
+                                            target.mediaType
+                                        )
+                                        else -> tmdbRepository.resolveTmdbId(
+                                            target.externalId.orEmpty(),
+                                            target.mediaType
+                                        )
+                                    }
+                                }
+                            }.getOrNull()
+                            target.itemKey to tmdbId
+                        }
+                    }.map { it.await() }
+                }.mapNotNull { (itemKey, tmdbId) ->
+                    tmdbId?.takeIf { it > 0 }?.let { itemKey to it }
+                }.toMap()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed batch is not a failed folder: the items it was for
+                // simply stay unbadged, exactly as a null answer leaves them.
+                Log.e("KB_FOLDER_VM", "addon badge resolve failed: ${e.message}", e)
+                emptyMap()
+            }
+        }
+        return (direct + resolved).filterKeys { known[it] == null }
     }
 
     /**
@@ -1073,6 +1224,10 @@ class KBFolderViewModel @Inject constructor(
         _profileEpoch.value = _profileEpoch.value + 1
         _selectedSourceId.value = null
         _resolvedIds.value = emptyMap()
+        // The addon item -> TMDB id mapping goes with it (spec 2026-11-30, F1):
+        // it is identity, not watch state, but it belongs to the folder being
+        // dropped and nothing below would ever expire it.
+        _resolvedTmdbIds.value = emptyMap()
         _landscapeArt.value = emptyMap()
         lastLandscapeWanted = null
         _heroPreview.value = null

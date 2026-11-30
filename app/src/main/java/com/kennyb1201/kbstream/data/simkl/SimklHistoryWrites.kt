@@ -65,6 +65,13 @@ suspend fun SimklRepository.pushWatchedMovieImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): one history write. Counted at the request, so a
+        // queued completion drained later lands here too - the leg measures the
+        // write traffic, not the taps.
+        SimklLegMeter.record(
+            SimklLegMeter.COMPLETIONS
+        )
+
         val response = api.addToWatchedHistory(
             authorization = trackedAuthHeader(),
             body = SimklHistoryRequest(
@@ -187,6 +194,13 @@ suspend fun SimklRepository.pushWatchedShowImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): one history write. Counted at the request, so a
+        // queued completion drained later lands here too - the leg measures the
+        // write traffic, not the taps.
+        SimklLegMeter.record(
+            SimklLegMeter.COMPLETIONS
+        )
+
         val response = api.addToWatchedHistory(
             authorization = trackedAuthHeader(),
             body = SimklHistoryRequest(
@@ -297,6 +311,12 @@ suspend fun SimklRepository.removeWatchedMovieImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): one history write, the unmark direction. Counted
+        // at the request for the same reason as the mark direction above.
+        SimklLegMeter.record(
+            SimklLegMeter.COMPLETIONS
+        )
+
         val response = api.removeFromWatchedHistory(
             authorization = trackedAuthHeader(),
             body = SimklHistoryRequest(
@@ -374,6 +394,12 @@ suspend fun SimklRepository.removeWatchedShowImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): one history write, the unmark direction. Counted
+        // at the request for the same reason as the mark direction above.
+        SimklLegMeter.record(
+            SimklLegMeter.COMPLETIONS
+        )
+
         val response = api.removeFromWatchedHistory(
             authorization = trackedAuthHeader(),
             body = SimklHistoryRequest(
@@ -465,6 +491,13 @@ suspend fun SimklRepository.pushWatchedEpisodeImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): one history write. Counted at the request, so a
+        // queued completion drained later lands here too - the leg measures the
+        // write traffic, not the taps.
+        SimklLegMeter.record(
+            SimklLegMeter.COMPLETIONS
+        )
+
         val response = api.addToWatchedHistory(
             authorization = trackedAuthHeader(),
             body = SimklHistoryRequest(
@@ -600,6 +633,13 @@ suspend fun SimklRepository.pushWatchedSeasonImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): one history write. Counted at the request, so a
+        // queued completion drained later lands here too - the leg measures the
+        // write traffic, not the taps.
+        SimklLegMeter.record(
+            SimklLegMeter.COMPLETIONS
+        )
+
         val response = api.addToWatchedHistory(
             authorization = trackedAuthHeader(),
             body = SimklHistoryRequest(
@@ -737,6 +777,12 @@ suspend fun SimklRepository.removeWatchedSeasonImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): one history write, the unmark direction. Counted
+        // at the request for the same reason as the mark direction above.
+        SimklLegMeter.record(
+            SimklLegMeter.COMPLETIONS
+        )
+
         val response = api.removeFromWatchedHistory(
             authorization = trackedAuthHeader(),
             body = SimklHistoryRequest(

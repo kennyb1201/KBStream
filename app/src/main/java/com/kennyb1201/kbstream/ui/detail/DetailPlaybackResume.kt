@@ -77,6 +77,12 @@ internal object DetailPlaybackResume {
                 .orEmpty()
         }
 
+        // F0 (spec 2026-11-30): the only live playback read left on a screen
+        // path (the CW feed and the deletes count their own).
+        com.kennyb1201.kbstream.data.simkl.SimklLegMeter.record(
+            com.kennyb1201.kbstream.data.simkl.SimklLegMeter.DETAIL_PLAYBACK
+        )
+
         val fresh = runCatchingCancellable { vm.simklRepository.getPlaybackItems() }.getOrNull()
             ?: return emptyList()
 

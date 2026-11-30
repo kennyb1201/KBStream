@@ -142,7 +142,7 @@ private const val MAX_ADDON_SUBTITLE_BYTES = 8 * 1024 * 1024
  * Because-you-watched row, built by the same shared code.
  */
 @AndroidEntryPoint
-class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCastHost {
+class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // ── The graph's singletons ───────────────────────────────────────────────
     // Spec 2026-11-22, item 3: the activity is its own injection point, so the
@@ -320,6 +320,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
     private var chapterRow: View? = null
     private var chapterNow: TextView? = null
     private var chapterMarks: List<ChapterMark> = emptyList()
+
+    /**
+     * How many chapters mpv itself reports (spec 2026-11-30, F2.2.2).
+     *
+     * The app's mark list can be empty while mpv already knows the count - the
+     * per-index property reads fail before the list is complete - and the strip
+     * must still be usable then. Kept beside the marks rather than inside them
+     * because the two answer different questions: "which marks can we seek to"
+     * and "does this file have chapters at all".
+     */
+    private var nativeChapterCount = 0
     private var playPauseButton: ImageView? = null
     // Icon buttons, like the main player's bar (see NativePlayerActivity): this
     // one used to draw "⏭" and "⇄" as font glyphs while SOURCE beside them was a
@@ -2116,20 +2127,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         chapterSlot.visibility = View.VISIBLE
         chapterRow = chapterStrip
         chapterNow = chapterStrip.findViewById(R.id.chapter_now)
-        chapterStrip.findViewById<TextView>(R.id.chapter_prev)?.let { prev ->
-            prev.setOnClickListener { stepToChapter(-1) }
-            prev.setOnFocusChangeListener { view, focused ->
-                applyPillBackground(view as TextView, selected = false, focused = focused)
-            }
-            applyPillBackground(prev, selected = false, focused = false)
-        }
-        chapterStrip.findViewById<TextView>(R.id.chapter_next)?.let { next ->
-            next.setOnClickListener { stepToChapter(1) }
-            next.setOnFocusChangeListener { view, focused ->
-                applyPillBackground(view as TextView, selected = false, focused = focused)
-            }
-            applyPillBackground(next, selected = false, focused = false)
-        }
+        wireChapterButtons()
         // The one shared overlay, driven by this engine through PlayerChromeHost.
         // The auto-hide timeout is [PlayerChrome.AUTO_HIDE_MS]'s own default:
         // this engine used to pass eight seconds where the main player used six,
@@ -2265,11 +2263,32 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
                 if (!menu.contains(newFocus)) menu.focusFirst()
                 return@addOnGlobalFocusChangeListener
             }
+            val strip = pickerSeasons
             if (isDescendantOf(newFocus, container)) {
-                // The row only: the list and the container are not rows, and
-                // remembering either would send the D-pad back to a holder with
-                // nothing highlighted in it.
-                if (newFocus !== container && newFocus !== pickerList) {
+                // THE MARKS FOLLOW THE REAL FOCUS OWNER (spec 2026-11-30,
+                // F1.3). This listener already runs on every focus change inside
+                // the panel, so it is the second writer of the strip's focus
+                // state - the one that still fires when focus lands on the
+                // strip's own RecyclerView or on a chip's root, where the chip's
+                // listener never hears anything and all four marks went missing
+                // at once. Null everywhere else inside the container, so a focus
+                // that leaves the strip takes the marks with it.
+                if (strip != null) {
+                    seasonStripAdapter?.setFocusedPosition(
+                        seasonStripFocusPosition(strip, newFocus)
+                    )
+                }
+                // The row only: the list, the container and the strip are not
+                // rows, and remembering any of them would send the D-pad back
+                // to a holder with nothing highlighted in it. The strip is the
+                // newest of the three (spec 2026-11-30, F2.2): it is focusable
+                // and draws no ring, so remembering it parked the ring on
+                // nothing.
+                if (
+                    newFocus !== container &&
+                    newFocus !== pickerList &&
+                    newFocus !== strip
+                ) {
                     pickerLastFocus = newFocus
                 }
             } else {
@@ -3339,13 +3358,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
             return
         }
         // The loaded season's chip draws the ring; the strip's own holder does
-        // not, so it is asked only once the chip could not take it.
+        // not, so it is asked only once the chip could not take it - and the
+        // strip ITSELF is never asked (spec 2026-11-30, F2.1). The bare focus
+        // request on the strip that used to be the last resort here put the
+        // D-pad on a RecyclerView that draws no ring at all, which is
+        // indistinguishable in the field from a chip whose listener never
+        // fired; a panel with no chips falls through to the first pill instead,
+        // so the fallback's purpose (focus never escapes the panel) survives and
+        // only its destination changed.
         val strip = pickerSeasons
         if (strip != null && strip.visibility == View.VISIBLE) {
-            if (seasonStripAdapter?.focusSelected(strip) == true) {
-                if (strip.findFocus() != null || strip.requestFocus()) return
+            if (seasonStripAdapter?.focusSelected(strip) == true && strip.findFocus() != null) {
+                return
             }
-            if (strip.requestFocus()) return
         }
         // Never null on this engine either: the container always holds the list
         // or the strip, so a press that walked out still lands inside the panel.
@@ -3378,6 +3403,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         pickerEpisodeMenu?.dismiss(restoreFocus = false)
         settingsOpen = false
         pickerLastFocus = null
+        // The marks belong to a panel that is up: a hidden container delivers no
+        // blur to its chips, so the state is cleared here or a re-open would
+        // draw a ring on a season nothing is focused on (spec 2026-11-30, F1.1).
+        seasonStripAdapter?.setFocusedPosition(null)
         KbViewMotion.slideFadeOut(pickerContainer)
         if (controlsVisible) {
             playPauseButton?.requestFocus()
@@ -3610,7 +3639,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         // [seasonStripAdapter]. Replacing it here is what erased the D-pad's
         // position in the strip on every rebind.
         val strip = pickerSeasons ?: return
-        val hadChipFocus = seasonStripAdapter?.hasChipFocus(strip) == true
+        // The season the D-pad is on, not a yes/no (spec 2026-11-30, F2.4): a
+        // rebind has to hand focus back to the chip the viewer was BROWSING,
+        // and the old boolean answer always returned the loaded season instead.
+        val focusedSeason = seasonStripAdapter?.focusedSeason(strip)
         val existing = seasonStripAdapter
         if (existing == null) {
             seasonStripAdapter = SeasonStripAdapter(items)
@@ -3620,8 +3652,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         }
         pickerSeasons?.visibility = View.VISIBLE
         // A rebind while the D-pad is in the strip keeps it there, on the chip of
-        // the season now loaded (spec 2026-11-14, F1(d)).
-        if (hadChipFocus) pickerSeasons?.post { seasonStripAdapter?.focusSelected(strip) }
+        // the season it was on (spec 2026-11-14 F1(d), corrected 2026-11-30
+        // F2.4): [SeasonStripAdapter.submit] detaches every chip, so the D-pad
+        // has to be asked for again - and it is the browsed season that gets it.
+        if (focusedSeason != null) {
+            pickerSeasons?.post { seasonStripAdapter?.focusSeason(focusedSeason, strip) }
+        }
         bindEpisodeSeasonPoster()
     }
 
@@ -3667,7 +3703,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         pickerLastFocus = null
         val currentAt = episodeCurrentRowIndex()
         if (currentAt >= 0) pickerList?.scrollToPosition(currentAt)
-        if (pickerList?.findFocus() == null) pickerList?.post { parkPickerFocus() }
+        // Park on the panel, not on the list (spec 2026-11-30, F2.4): a rebind
+        // while the D-pad is on a season chip left the list unfocused and this
+        // posted a park that could yank focus out of the strip.
+        if (pickerContainer?.findFocus() == null) pickerList?.post { parkPickerFocus() }
     }
 
     /**
@@ -4665,18 +4704,46 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         settingsSection?.refresh()
     }
 
-    /** First focusable descendant, so a D-pad press lands inside the panel. */
+    /**
+     * First focusable descendant, so a D-pad press lands inside the panel.
+     *
+     * A FOCUSABLE CONTAINER IS NOT A LANDING SPOT (spec 2026-11-30, F2.3). This
+     * is a breadth-first walk, and a focusable `ViewGroup` used to be returned
+     * before its children were descended into - so once the season strip was
+     * visible the park could land on its RecyclerView, which is focusable and
+     * draws no ring: the field's "no mark on any season" with the D-pad on the
+     * strip. A group that has a focusable descendant is now descended into
+     * instead, and the group itself is only taken when it has nowhere else to
+     * hand the focus.
+     */
     private fun focusFirstPill(container: View): Boolean {
         val queue = ArrayDeque<View>()
         queue.add(container)
         while (queue.isNotEmpty()) {
             val view = queue.removeFirst()
-            if (view !== container && view.isFocusable && view.visibility == View.VISIBLE) {
+            val group = view as? ViewGroup
+            if (
+                view !== container &&
+                view.isFocusable &&
+                view.visibility == View.VISIBLE &&
+                (group == null || !hasFocusableDescendant(group))
+            ) {
                 return view.requestFocus()
             }
-            if (view is ViewGroup) {
-                for (index in 0 until view.childCount) queue.add(view.getChildAt(index))
+            if (group != null) {
+                for (index in 0 until group.childCount) queue.add(group.getChildAt(index))
             }
+        }
+        return false
+    }
+
+    /** True when [group] has a visible focusable view under it. */
+    private fun hasFocusableDescendant(group: ViewGroup): Boolean {
+        for (index in 0 until group.childCount) {
+            val child = group.getChildAt(index)
+            if (child.visibility != View.VISIBLE) continue
+            if (child.isFocusable) return true
+            if (child is ViewGroup && hasFocusableDescendant(child)) return true
         }
         return false
     }
@@ -4772,6 +4839,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
         // A list that lands between loadfile and file-loaded belongs to the file
         // being opened; that open's own pass runs in onFileLoaded.
         if (!fileLoaded) return
+        // The chapter list can arrive with (or after) the track list: mpv only
+        // exposes `chapters` once it has parsed the container, and the one read
+        // at file-loaded can find it missing (spec 2026-11-30, F2.2.1). Re-run
+        // while this session has no marks; once it has some, this is a no-op.
+        if (chapterMarks.isEmpty()) syncChapters()
         if (!audioSelectionWaitingForTracks) return
         if (view.audioTracks().isEmpty()) return
         audioSelectionWaitingForTracks = false
@@ -8625,12 +8697,69 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
     // paint-only - they never change what the bar seeks to - so a file without
     // chapters looks exactly as it did before.
 
-    /** Reads the open file's chapters and shows or hides the strip. */
+    /**
+     * Reads the open file's chapters and shows or hides the strip.
+     *
+     * Run at file-loaded AND from [onTrackListChanged] while the list is still
+     * empty (spec 2026-11-30, F2.2.1), because mpv's chapter list is not always
+     * there at file-loaded. The visibility gate is "app marks non-empty OR mpv
+     * reports a chapter count" (F2.2.2): a file whose per-index reads have not
+     * landed yet still has chapters, and the strip must not present a row the
+     * engine would refuse to step.
+     */
     private fun syncChapters() {
         chapterMarks = surface?.readChapters().orEmpty()
-        chapterRow?.visibility = if (chapterMarks.isEmpty()) View.GONE else View.VISIBLE
+        nativeChapterCount = surface?.readChapterCount() ?: 0
+        val hasChapters = chapterMarks.isNotEmpty() || nativeChapterCount > 0
+        chapterRow?.visibility = if (hasChapters) View.VISIBLE else View.GONE
+        if (hasChapters) wireChapterButtons()
         chrome?.setChapters(chapterMarks, durationMs)
-        refreshChapterTitle(positionMs)
+        chrome?.setChapterStripVisible(hasChapters)
+        Log.i(
+            "PLAYER_CHAPTERS",
+            "sync: ${chapterMarks.size} mark(s), mpv chapters=$nativeChapterCount " +
+                "fileLoaded=$fileLoaded"
+        )
+        // The readout only follows marks the app can name. With the native
+        // fallback alone there is no title to show, and the last known one must
+        // not be replaced by a blank or by a guessed name - but a file with no
+        // chapters at all takes the stale title with it.
+        if (chapterMarks.isNotEmpty()) {
+            refreshChapterTitle(positionMs)
+        } else if (!hasChapters) {
+            chapterNow?.text = ""
+        }
+    }
+
+    /**
+     * Attaches the strip's two taps. Called at inflation AND from every
+     * [syncChapters] that shows the row (spec 2026-11-30, F2.1.3):
+     * `setOnClickListener` is idempotent, so the row cannot be visible with no
+     * listener attached.
+     */
+    private fun wireChapterButtons() {
+        chapterRow?.findViewById<TextView>(R.id.chapter_prev)?.let { prev ->
+            prev.setOnClickListener { stepToChapter(-1) }
+            // The focus listener is the ACTIVITY's, installed once: the chrome
+            // wraps whatever listener it finds to add the focus hold, and a
+            // second install here would replace that wrapper (and the hold with
+            // it). The click above is the one that must be re-asserted.
+            if (prev.onFocusChangeListener == null) {
+                prev.setOnFocusChangeListener { view, focused ->
+                    applyPillBackground(view as TextView, selected = false, focused = focused)
+                }
+                applyPillBackground(prev, selected = false, focused = false)
+            }
+        }
+        chapterRow?.findViewById<TextView>(R.id.chapter_next)?.let { next ->
+            next.setOnClickListener { stepToChapter(1) }
+            if (next.onFocusChangeListener == null) {
+                next.setOnFocusChangeListener { view, focused ->
+                    applyPillBackground(view as TextView, selected = false, focused = focused)
+                }
+                applyPillBackground(next, selected = false, focused = false)
+            }
+        }
     }
 
     /**
@@ -8649,9 +8778,26 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
      *
      * With no mark in that direction the press does nothing - no wrap, no jump
      * to the file's start or end - exactly as Exo's `?: return`.
+     *
+     * One case does not go through the mark rule (spec 2026-11-30, F2.2.2): the
+     * app has no marks but mpv reports a chapter count, which is how a
+     * late-arriving chapter list looks. There the press steps mpv's own chapter,
+     * the pre-unification behaviour - a visible strip is never a dead one.
      */
     private fun stepToChapter(direction: Int) {
-        if (chapterMarks.isEmpty()) return
+        if (chapterMarks.isEmpty()) {
+            // mpv knows chapters the app's list cannot see yet (F2.2.2): step
+            // mpv's own chapter, which is what these buttons did before the
+            // shared mark rule landed - and never leave a visible strip dead.
+            if (nativeChapterCount > 0) {
+                surface?.addChapter(direction)
+                Log.i(
+                    "PLAYER_CHAPTERS",
+                    "step $direction through mpv: marks=0 chapters=$nativeChapterCount"
+                )
+            }
+            return
+        }
         // The view's own last observed time-pos, with the 1 Hz field as the
         // fallback: this is the closest MPV equivalent of Exo's live
         // player.currentPosition, and a read a second stale is what would put a
@@ -8687,8 +8833,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost, PlayerChromeCas
     /** Drops the chapter strip; the file that carried it is gone. */
     private fun clearChapters() {
         chapterMarks = emptyList()
+        nativeChapterCount = 0
         chapterRow?.visibility = View.GONE
         chrome?.setChapters(emptyList(), 0L)
+        chrome?.setChapterStripVisible(false)
     }
 
     override fun onDestroy() {

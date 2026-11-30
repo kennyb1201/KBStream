@@ -35,12 +35,17 @@ class EpisodePickerChipDateContractTest {
     @Test
     fun `a focused chip always wears a 3dp ring, selected or not`() {
         // The style moved out of the adapter into SeasonChipStyle (spec
-        // 2026-11-15): the ring is now the chip's foreground as well as its
-        // background stroke, and it has to be buildable without a RecyclerView.
+        // 2026-11-15): the ring is now the chip's foreground, and it has to be
+        // buildable without a RecyclerView. Since spec 2026-11-30 F3.1 there is
+        // ONE ring - the inset foreground - and no background copy of it.
         val style = chipStyle.substringAfter("fun apply(")
         assertTrue(
-            "the stroke is drawn for EVERY focused chip",
-            style.contains("if (focused) setStroke(")
+            "the stroke is built for EVERY focused chip, whichever state it is in",
+            chipStyle.contains(
+                "internal fun ringOutline(context: Context, selected: Boolean): GradientDrawable"
+            ) && style.contains(
+                "outline(context, ringFor(context, fillFor(context, selected, focused = true)))"
+            )
         )
         assertFalse(
             "and not only for an unselected one - that is what left the loaded " +

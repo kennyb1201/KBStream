@@ -35,7 +35,8 @@ private val TERMINAL_STOP_CODES = setOf(404, 409)
  * together with the history removals in SimklHistoryWrites.kt.
  */
 suspend fun SimklRepository.deletePlaybackSessionImpl(
-    playbackId: Int?
+    playbackId: Int?,
+    leg: String = SimklLegMeter.DELETES
 ): Boolean {
 
     if (
@@ -53,6 +54,11 @@ suspend fun SimklRepository.deletePlaybackSessionImpl(
     }
 
     return try {
+        // F0 (spec 2026-11-30): the one place a session DELETE is issued. The
+        // CW feed passes its own leg, so the feed's deletes and everyone else's
+        // are separable in the paste without double counting either.
+        SimklLegMeter.record(leg)
+
         val response = api.deletePlaybackSession(
             id = playbackId,
             authorization = trackedAuthHeader()
@@ -761,6 +767,12 @@ suspend fun SimklRepository.scrobbleImpl(
                 // waits its turn: play-then-exit is exactly the case where the
                 // waiting request is the one that must still be sent.
                 scrobbleSendMutex.withLock {
+                // F0: one scrobble request, counted once for all three
+                // actions - they are the same edit heard at three moments.
+                SimklLegMeter.record(
+                    SimklLegMeter.SCROBBLE
+                )
+
                 when (action) {
                     "pause" ->
                         api.scrobblePause(

@@ -100,7 +100,10 @@ class BillboardKidsSafePoolContractTest {
         assertTrue(
             "the pages are seeded from the FILTERED pool, never the raw feed",
             publisher.contains("val feed = items") &&
-                publisher.contains("_billboardPages.value = dealt.map")
+                // The deal's fresh pages are built inside the carry-forward
+                // plan now (spec 2026-11-30, F1.1), from the same dealt list.
+                publisher.contains("dealt = dealt,") &&
+                publisher.contains("billboardPreviewMeta(item, tmdbOnly = item.id in tmdbOnlyIds)")
         )
         assertFalse(
             "and the raw request list never reaches the dealer",

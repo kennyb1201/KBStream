@@ -371,11 +371,12 @@ class LibraryCalendarViewModel @Inject constructor(
      * The BingeCat feed read for [showIds], held so the watched tinting does not
      * page it a second time.
      *
-     * `watchedHistorySnapshot()` is the one uncached tracker read this model
-     * makes - up to ten pages of 100 rows - and it is needed twice: once for the
-     * show set, once for [mergeWatched]. Re-reading it per tinting pass would
-     * double that live paged call on every reserve and every month build, so the
-     * snapshot is read once here and reused. Null means "the feed did not answer"
+     * `watchedHistorySnapshot()` was the one uncached tracker read this model
+     * made - up to ten pages of 100 rows - and it is needed twice: once for the
+     * show set, once for [mergeWatched]. It has its own 30-minute window since
+     * F1 (2026-11-30), so a second call costs no request; holding it here still
+     * matters, because the two halves of a single build must describe the same
+     * timeline even if the window expires between them. Null means "the feed did not answer"
      * (not connected, no `history:read`, no mapped profile, or a failed page);
      * BingeCat then contributes neither shows nor tinting, and the other four
      * sources are unaffected.
@@ -868,8 +869,9 @@ class LibraryCalendarViewModel @Inject constructor(
             }
 
             // BingeCat: read ONCE for both halves of this function (the show set
-            // below and the watched tinting later), because this is the one
-            // tracker read with no cache behind it - see [bingeCatSnapshot]. No
+            // below and the watched tinting later), so one build reads one
+            // timeline - it is cached for 30 minutes now (F1), but only that
+            // shared read makes the two halves agree. No
             // gating here on purpose: `isReady()` (configured, token, mapped
             // profile) and the `history:read` scope are enforced inside
             // `watchedHistorySnapshot()`, which also discards a partly-read

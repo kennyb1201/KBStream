@@ -190,6 +190,10 @@ class RateLimitWiringContractTest {
             "KitsuLibrary.attachParkStore(",
             "AniListClient.attachParkStore(",
             "malRateGuard.attachParkStore(",
+            // TMDB joined the install in spec 2026-11-30 (F1.4): before it, a
+            // restart during a TMDB 429 re-learned it by firing the fan-out that
+            // earned it, which is the re-pay loop this install exists to stop.
+            "tmdbReadGuard.attachParkStore(",
             "traktRepository.guard"
         ).forEach { expected ->
             assertTrue("installer is missing $expected", install.contains(expected))

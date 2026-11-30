@@ -171,9 +171,22 @@ class ActorReturnToPlayerContractTest {
     @Test
     fun `the overlay's cast tap opens the actor page with the session behind it`() {
         assertTrue(
+            "the tap reaches this engine through the host's own callback (spec 2026-11-30, " +
+                "F1.1) - the optional cast interface let the Exo engine draw dead chips",
+            native.contains(
+                "override fun onChromeCastPressed(member: PlayerCastMember) = navigateToActor(member)"
+            )
+        )
+        assertTrue(
             "the tap carries the person and the playhead it saved",
             native.contains("putExtra(\"actor_person_id\", member.id)") &&
                 native.contains("putExtra(\"actor_resume_position_ms\", currentPosition)")
+        )
+        assertFalse(
+            "and the legacy onCreate band population is gone: the shared bindCast is the " +
+                "one population path on both engines (F1.2)",
+            native.contains("Populate cast row") ||
+                native.contains("itemView.setOnClickListener {")
         )
         assertTrue(
             "and the actor result rebuilds the player as the destination, at that position, " +

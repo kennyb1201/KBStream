@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -89,13 +90,69 @@ class SeasonChipStyleTest {
     @Test
     fun `the focused ring is a 3dp accent outline on an unselected chip`() {
         moveTheme()
-        val ring = SeasonChipStyle.ring(context, selected = false)
+        val outline = SeasonChipStyle.ringOutline(context, selected = false)
         val density = context.resources.displayMetrics.density
 
-        val (width, color) = stroke(ring)
+        val (width, color) = stroke(outline)
         assertEquals((3 * density).toInt().coerceAtLeast(1), width)
-        assertEquals("the accent, so it reads on the near-black surface", themeAccentColor(context), color)
-        assertTrue("the ring draws the outline only, over the fill", transparentFill(ring))
+        assertEquals(
+            "the accent, so it reads on the focused plate",
+            themeAccentColor(context),
+            color
+        )
+        assertTrue("the ring draws the outline only, over the fill", transparentFill(outline))
+    }
+
+    @Test
+    fun `the whole ring is drawn inside the chip`() {
+        // Spec 2026-11-30, F3.1. A GradientDrawable draws its stroke CENTRED on
+        // the shape, so a 3dp ring on the chip's own bounds put half of itself
+        // outside them - and every parent clips - leaving ~1.5dp at the panel's
+        // edge. The foreground is inset by half the stroke now, so all 3dp is
+        // inside the chip's measured rect at the strip's edge and mid-strip.
+        val density = context.resources.displayMetrics.density
+        val expectedInset = (3 * density / 2f).roundToInt().coerceAtLeast(1)
+
+        assertEquals(
+            "the inset is half the 3dp stroke",
+            expectedInset,
+            SeasonChipStyle.ringInsetPx(context)
+        )
+        val ring = SeasonChipStyle.ring(context, selected = false)
+        assertTrue(
+            "and the drawable the chip wears is that inset wrapper, not the bare stroke",
+            ring is android.graphics.drawable.InsetDrawable
+        )
+        val section = ring as android.graphics.drawable.InsetDrawable
+        assertEquals(expectedInset, section.insetLeft)
+        assertEquals(expectedInset, section.insetTop)
+        assertEquals(expectedInset, section.insetRight)
+        assertEquals(expectedInset, section.insetBottom)
+    }
+
+    @Test
+    fun `the focused plate is not the panel's own background`() {
+        // Spec 2026-11-30, F3.3. The focused-unselected fill used to be
+        // kb_surface_raised - pixel-identical to panel_bg, so the chip dissolved
+        // into the panel and the ring was the only thing left to see.
+        val focused = SeasonChipStyle.fillFor(context, selected = false, focused = true)
+        val panel = ContextCompat.getColor(context, R.color.kb_surface_raised)
+        val plain = SeasonChipStyle.fillFor(context, selected = false, focused = false)
+
+        assertTrue(
+            "the focused plate reads against the panel it sits on",
+            SeasonChipContrast.contrastRatio(focused, panel) >= 1.5
+        )
+        assertTrue(
+            "and it is not the plain chip's fill either",
+            focused != plain
+        )
+        val ring = stroke(SeasonChipStyle.ringOutline(context, selected = false)).second
+        assertTrue(
+            "while the ring re-derived from that plate still clears 3:1",
+            SeasonChipContrast.contrastRatio(focused, ring) >=
+                SeasonChipContrast.MIN_RING_CONTRAST
+        )
     }
 
     @Test
@@ -134,8 +191,7 @@ class SeasonChipStyleTest {
         // which is 2.0:1 on the field's Emerald - drawn, and invisible. The ring
         // is chosen from the fill now, and on an accent fill that is the void.
         moveTheme()
-        val ring = SeasonChipStyle.ring(context, selected = true)
-        val color = stroke(ring).second
+        val color = stroke(SeasonChipStyle.ringOutline(context, selected = true)).second
 
         assertEquals(
             "the dark ring on the accent-filled chip",

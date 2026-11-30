@@ -49,13 +49,23 @@ class TmdbHeroArtworkRepository @Inject constructor(
             .build()
     }
 
-    // The process-wide, per-host-cap-raised TMDB client (shared with
-    // TmdbRepository): reuses its pooled connections so a hero-artwork fetch
-    // after ANY other TMDB call (rails, detail, prefetch) rides an already-warm
-    // TLS session instead of paying its own cold handshake on a private client,
-    // and it is not stuck in the base client's 5-per-host queue behind the
-    // rails prefetch.
-    private val client get() = TmdbHttpClient.get()
+    /**
+     * The process-wide, per-host-cap-raised TMDB client (shared with
+     * TmdbRepository), behind the SAME gate the repository's Retrofit service
+     * goes through (F1, spec 2026-11-30).
+     *
+     * Reusing that client matters here too: a hero-artwork fetch after ANY other
+     * TMDB call (rails, detail, prefetch) rides an already-warm TLS session
+     * instead of paying its own cold handshake on a private client, and it is
+     * not stuck in the base client's 5-per-host queue behind the rails prefetch.
+     *
+     * This path builds its request by hand, so it was the one route a
+     * Retrofit-level rule could miss - and the one the spec calls out. Routing
+     * `newCall` through [tmdbCallFactory] means a parked bucket refuses here
+     * too, and the `/images` request is counted as `heroImages` rather than
+     * being invisible to the leg line.
+     */
+    private val gatedCallFactory get() = tmdbCallFactory
 
     private val imagesAdapter by lazy {
         moshi.adapter(TmdbImagesResponse::class.java)
@@ -150,6 +160,11 @@ class TmdbHeroArtworkRepository @Inject constructor(
 
         val key = "$mediaType:$resolvedTmdbId"
         val now = System.currentTimeMillis()
+        // F1.2 (spec 2026-11-30): while TMDB has told us to wait, a cached
+        // answer serves however old it is - a hero must not go text-only because
+        // the leg is parked. The fetch below is refused by the gate, so a miss
+        // still answers null.
+        val parked = tmdbReadParked(now)
 
         // Cache reads and in-flight registration run under the lock; the
         // network fetch runs OUTSIDE it. Holding the mutex across
@@ -164,7 +179,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
         mutex.withLock {
             // In-memory cache (fast path for the current session).
             memoryCache[key]?.let { (fetchedAt, artwork) ->
-                if (now - fetchedAt < MEMORY_CACHE_TTL_MS) {
+                if (parked || now - fetchedAt < MEMORY_CACHE_TTL_MS) {
                     HeroArtTrace.record(
                         tmdbId = resolvedTmdbId,
                         mediaType = mediaType,
@@ -180,7 +195,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             // newer than a persisted answer, and reading it here is what turns
             // "open Detail, then focus it" into no `/images` call at all.
             seededArtwork[key]?.let { (seededAt, artwork) ->
-                if (now - seededAt < MEMORY_CACHE_TTL_MS) {
+                if (parked || now - seededAt < MEMORY_CACHE_TTL_MS) {
                     seededArtwork.remove(key)
                     memoryCache[key] = now to artwork
                     HeroArtTrace.record(
@@ -211,7 +226,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             // day and short enough that a bad resolve cannot outlive the night.
             if (diskCached != null) {
                 val ageMs = now - diskCached.updatedAt
-                if (ageMs < DISK_CACHE_TTL_MS) {
+                if (parked || ageMs < DISK_CACHE_TTL_MS) {
                     val parsed = runCatching {
                         artworkAdapter.fromJson(diskCached.json)
                     }.getOrNull()
@@ -219,7 +234,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
                     if (parsed != null) {
                         val hasLogo = !parsed.logoUrl.isNullOrBlank()
                         val ttl = if (hasLogo) DISK_CACHE_TTL_MS else LOGO_MISS_TTL_MS
-                        if (ageMs < ttl) {
+                        if (parked || ageMs < ttl) {
                             memoryCache[key] = now to parsed
                             HeroArtTrace.record(
                                 tmdbId = resolvedTmdbId,
@@ -231,6 +246,19 @@ class TmdbHeroArtworkRepository @Inject constructor(
                         }
                     }
                 }
+            }
+
+            // Parked, and no cached answer: the gate would refuse the request,
+            // so answer null here rather than register an in-flight fetch that
+            // cannot fetch (F1.2: a parked miss performs zero network calls).
+            if (parked) {
+                HeroArtTrace.record(
+                    tmdbId = resolvedTmdbId,
+                    mediaType = mediaType,
+                    logo = false,
+                    layer = HeroArtTrace.Layer.NONE
+                )
+                return null
             }
 
             // Another caller is already fetching this exact key: share its
@@ -351,7 +379,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             .build()
 
         return runCatching {
-            client.newCall(request).execute().use { response ->
+            gatedCallFactory.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
 
                 val json = response.body?.string().orEmpty()

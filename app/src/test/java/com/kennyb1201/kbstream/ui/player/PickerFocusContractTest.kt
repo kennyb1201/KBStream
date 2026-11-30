@@ -182,22 +182,24 @@ class PickerFocusContractTest {
     }
 
     @Test
-    fun `only a row is remembered, never the list or the container`() {
+    fun `only a row is remembered, never the list, the container or the strip`() {
         // Remembering a holder that has nothing highlighted in it would send the
         // next press to a dead target - the state this whole contract is about.
+        // The strip joined that list (spec 2026-11-30, F2.2): its RecyclerView is
+        // focusable and draws no ring at all, so remembering it parked the D-pad
+        // on the one view in the panel that cannot show where it is.
         assertTrue(
-            "the exo guard skips the list and the container",
+            "the exo guard skips the list, the container and the strip",
             code(NATIVE).contains(
-                "if (newFocus !== pickerList && newFocus !== pickerContainer) { " +
-                    "pickerLastFocus = newFocus }"
-            )
+                "newFocus !== pickerList && newFocus !== pickerContainer && " +
+                    "newFocus !== pickerSeasons"
+            ) && code(NATIVE).contains("pickerLastFocus = newFocus")
         )
         assertTrue(
             "and so does mpv's",
             code(MPV).contains(
-                "if (newFocus !== container && newFocus !== pickerList) { " +
-                    "pickerLastFocus = newFocus }"
-            )
+                "newFocus !== container && newFocus !== pickerList && newFocus !== strip"
+            ) && code(MPV).contains("pickerLastFocus = newFocus")
         )
     }
 

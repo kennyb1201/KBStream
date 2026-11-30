@@ -342,10 +342,11 @@ class SimklReadParkBypassContractTest {
             counts.contains("!forceRefresh && readsAreParked()")
         )
         assertTrue(
-            "and the gate is ahead of BOTH legs: the force-refreshed show read " +
-                "and the raw movies call",
+            "and the gate is ahead of BOTH legs: the show read and the cached " +
+                "movie-key pair (which was a raw movies call before the " +
+                "request-cut spec made it serve the cache)",
             gate < counts.indexOf("getAllShowItemsCached(") &&
-                gate < counts.indexOf("api.getAllMovieItems(")
+                gate < counts.indexOf("getCompletedMovieKeysOrNull(")
         )
     }
 

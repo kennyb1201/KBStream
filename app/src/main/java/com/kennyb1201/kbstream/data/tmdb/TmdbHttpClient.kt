@@ -35,6 +35,14 @@ internal object TmdbHttpClient {
                         maxRequestsPerHost = MAX_REQUESTS_PER_HOST
                     }
                 )
+                // The 429 park's detection (F1, spec 2026-11-30): installed on
+                // THIS client only, so it sees every TMDB request and nothing
+                // else. Both TMDB paths use this client - the Retrofit service
+                // and the hero's raw `/images` fetch - so one interceptor
+                // covers both; the gate that refuses a parked request lives in
+                // `tmdbCallFactory`, because an interceptor answer would still
+                // be counted by the call meter.
+                .addInterceptor(tmdbRateLimitInterceptor())
                 .build()
                 .also { tuned = it }
         }

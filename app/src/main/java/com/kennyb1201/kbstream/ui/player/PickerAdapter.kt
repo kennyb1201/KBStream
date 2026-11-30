@@ -74,6 +74,13 @@ data class PickerItem(
      * it, so holding OK on a row cannot start the episode by accident.
      */
     val onLongClick: (() -> Unit)? = null,
+    /**
+     * The season this chip stands for, on the season strip only (spec
+     * 2026-11-30, F2.4). A rebind has to return the D-pad to the season the
+     * viewer was browsing, not to the loaded one, and a position is not a
+     * season: the number travels with the item.
+     */
+    val season: Int? = null,
     val onClick: () -> Unit
 )
 

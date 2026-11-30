@@ -26,6 +26,7 @@ class EpisodePickerFocusContractTest {
     private val native by lazy { source("ui/player/NativePlayerActivity.kt") }
     private val mpv by lazy { source("ui/player/MpvPlayerActivity.kt") }
     private val menu by lazy { source("ui/player/PickerEpisodeMenu.kt") }
+    private val picker by lazy { source("ui/player/PlayerEpisodePicker.kt") }
     private val composeMenu by lazy { source("ui/components/PosterContextMenu.kt") }
 
     private val nativeBind by lazy { block(native, "private fun bindEpisodeSeasonStrip()") }
@@ -103,23 +104,32 @@ class EpisodePickerFocusContractTest {
     }
 
     @Test
-    fun `a rebind keeps the D-pad in the strip`() {
+    fun `a rebind restores the season being browsed, not the loaded one`() {
+        // Spec 2026-11-30, F2.4. submit() detaches every chip, so the engines
+        // hand focus back after a rebind - and they used to hand it to the
+        // LOADED season, which is the wrong chip whenever the viewer was
+        // browsing another one. It is a season now, not a boolean.
         assertTrue(
-            "the adapter can answer whether a chip holds it",
-            strip.contains("fun hasChipFocus(parent: RecyclerView): Boolean")
+            "the adapter can name the season the D-pad is on",
+            strip.contains("fun focusedSeason(parent: RecyclerView): Int?") &&
+                strip.contains("fun focusSeason(season: Int, parent: RecyclerView): Boolean")
         )
         listOf("the main player" to nativeBind, "MPV" to mpvBind).forEach { (name, bind) ->
             assertTrue(
-                "$name: a focused strip is re-focused on the loaded season after a rebind",
-                bind.contains("hasChipFocus(") &&
-                    bind.contains("focusSelected(") &&
-                    bind.contains("hadChipFocus")
+                "$name: the rebind captures the browsed season and restores that chip",
+                bind.contains("focusedSeason(") &&
+                    bind.contains("focusSeason(") &&
+                    !bind.contains("hadChipFocus")
             )
         }
         assertTrue(
-            "and focusing the loaded season is the adapter's job, not a blind position",
-            strip.contains("items.indexOfFirst { it.isSelected }") &&
-                strip.contains("?.findViewById<TextView>(R.id.picker_season_chip)")
+            "and returning focus is the adapter's job, now by season",
+            strip.contains("items.indexOfFirst { it.season == season }") &&
+                strip.contains("items.indexOfFirst { it.isSelected }")
+        )
+        assertTrue(
+            "the chip carries its season, or a rebind has nothing to restore",
+            strip.contains("it.season") && picker.contains("season = season,")
         )
     }
 

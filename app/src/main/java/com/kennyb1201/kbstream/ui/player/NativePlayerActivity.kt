@@ -1124,7 +1124,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private lateinit var btnOffsetMinus: TextView
     private lateinit var subtitleOffsetValue: TextView
     private lateinit var btnOffsetPlus: TextView
-    private lateinit var castSection: LinearLayout
     private lateinit var castRow: LinearLayout
     private lateinit var nextUpPanel: LinearLayout
     private lateinit var nextUpThumb: ImageView
@@ -1628,9 +1627,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // there on: empty means today's chrome - no ticks, no strip.
     private var chapterMarks: List<ChapterMark> = emptyList()
 
-    // The URL those marks belong to. One read per source: a repeat READY for the
-    // same URL is a cache hit, not a second fetch.
+    // The URL those marks belong to, set only once a read ANSWERED (spec
+    // 2026-11-30, F2.2.3): a repeat READY for the same URL is a cache hit, and a
+    // failed read leaves this unset so the next trigger retries.
     private var chaptersReadFor: String? = null
+
+    // The URL a read is currently in flight for, so the retry allowance above
+    // cannot turn into two concurrent reads of the same file.
+    private var chapterReadInFlightFor: String? = null
     private var chapterRow: View? = null
     private var chapterNow: TextView? = null
 
@@ -4877,99 +4881,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         }
 
-        // Populate cast row
-        if (castMembers.isNotEmpty()) {
-            castSection.visibility = View.VISIBLE
-            castRow.removeAllViews()
-            castMembers.forEach { member ->
-                val itemView = layoutInflater.inflate(R.layout.cast_member_item, castRow, false)
-                // The band is filled a beat after the activity's own chrome was
-                // themed, so each card is themed as it lands - the same reason
-                // the picker's rows retint when they attach.
-                if (chromeThemeMoved(this)) refillPlayerChrome(itemView)
-                val nameText = itemView.findViewById<TextView>(R.id.cast_member_name)
-                val charText = itemView.findViewById<TextView>(R.id.cast_member_character)
-                val profileImage = itemView.findViewById<ImageView>(R.id.cast_member_image)
-
-                nameText.text = member.name
-                if (member.character.isNullOrBlank()) {
-                    charText.visibility = View.GONE
-                } else {
-                    charText.text = member.character
-                    charText.visibility = View.VISIBLE
-                }
-                        val profileUrl = member.profilePath
-                    ?.trim()
-                    ?.let { path ->
-                        when {
-                            path.startsWith("http://") || path.startsWith("https://") -> path
-                            path.startsWith("/") -> "https://image.tmdb.org/t/p/w185$path"
-                            else -> "https://image.tmdb.org/t/p/w185/$path"
-                        }
-                    }
-                if (!profileUrl.isNullOrBlank()) {
-                    try {
-                        profileImage.load(profileUrl)
-                    } catch (e: Exception) {
-                        Log.w("NativePlayer", "Failed to load cast image: $profileUrl", e)
-                        profileImage.setImageResource(R.drawable.ic_cast_placeholder)
-                    }
-                } else {
-                    profileImage.setImageResource(R.drawable.ic_cast_placeholder)
-                }
-
-                itemView.isClickable = true
-                itemView.isFocusable = true
-                itemView.isFocusableInTouchMode = true
-                itemView.setOnClickListener {
-                    // Save current position before navigating away
-                    val currentPosition = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
-                    // The actor ticket, on disk before this activity finishes.
-                    // A phone routinely recreates MainActivity while playback
-                    // is up, and its in-memory Screen.Player is not what comes
-                    // back - so the person page's return has to be rebuilt
-                    // from what the player itself knows about this session
-                    // (see ActorHandoff). Persist FIRST, exactly like
-                    // NextEpisodeResult above: the result callback may run on
-                    // a shell that never received these extras.
-                    ActorHandoff.persist(
-                        this,
-                        ActorHandoff.PendingActor(
-                            personId = member.id,
-                            resumePositionMs = currentPosition,
-                            url = currentUrl,
-                            audioUrl = currentAudioUrl,
-                            parentId = parentId,
-                            parentType = parentType,
-                            season = season,
-                            episode = episode,
-                            episodeStreamId = episodeStreamId,
-                            episodeTitle = episodeTitle,
-                            itemName = itemName,
-                            itemPoster = itemPoster,
-                            clearLogoUrl = clearLogoUrl,
-                            backdropUrl = backdropUrl,
-                            overview = overview,
-                            totalEpisodesInSeason = totalEpisodesInSeason,
-                            runtimeMinutes = launchRuntimeMinutes,
-                            randomEpisodes = randomEpisodes,
-                            streamHeaders = streamHeaders,
-                            drmLicenseUrl = drmLicenseUrl,
-                            drmHeaders = drmHeaders,
-                            cast = castMembers
-                        )
-                    )
-                    setResult(RESULT_OK, Intent().apply {
-                        putExtra("player_result_action", "navigate_actor")
-                        putExtra("actor_person_id", member.id)
-                        putExtra("actor_resume_position_ms", currentPosition)
-                    })
-                    finish()
-                }
-
-                castRow.addView(itemView)
-            }
-        }
+        // The band is NOT populated here any more (spec 2026-11-30, F1.2). The
+        // shared chrome's `bindCast` is the one population path on both engines:
+        // this block attached its own listener and rebuilt nothing on a repaint,
+        // which is exactly how the first-frame `refreshTitle` left the Exo band
+        // full of dead tiles.
+        //
+        // It is bound from HERE, not from the setup paint in bindViews: that pass
+        // runs before this parse, so binding there would bind an empty cast. The
+        // band is populated and pressable from setup all the same, and every
+        // repaint re-binds it through the same path.
+        chrome?.refreshCastBand()
 
         initBingeScheme()
         // The stream id names the FILE; the scheme maps the file to its TMDB
@@ -5359,20 +5281,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         chapterSlot.visibility = View.VISIBLE
         chapterRow = chapterStrip
         chapterNow = chapterStrip.findViewById(R.id.chapter_now)
-        chapterStrip.findViewById<TextView>(R.id.chapter_prev)?.let { prev ->
-            prev.setOnClickListener { stepToChapter(-1) }
-            prev.setOnFocusChangeListener { view, focused ->
-                applyPillBackground(view as TextView, selected = false, focused = focused)
-            }
-            applyPillBackground(prev, selected = false, focused = false)
-        }
-        chapterStrip.findViewById<TextView>(R.id.chapter_next)?.let { next ->
-            next.setOnClickListener { stepToChapter(1) }
-            next.setOnFocusChangeListener { view, focused ->
-                applyPillBackground(view as TextView, selected = false, focused = focused)
-            }
-            applyPillBackground(next, selected = false, focused = false)
-        }
+        wireChapterButtons()
         btnSkipIntro = findViewById(R.id.chrome_skip_intro)
         controlsOverlay = findViewById(R.id.chrome_root)
         playerClock = findViewById(R.id.chrome_clock)
@@ -5472,10 +5381,27 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // selected - "the picker loses focus to the overlay". The row
                 // the viewer was on is the one it comes back to.
                 if (newFocus != null && isDescendantOf(newFocus, pickerContainer)) {
-                    // The row only: the list and the container are focusable
-                    // themselves, and remembering one of them would send the
-                    // D-pad back to a holder with no highlighted row.
-                    if (newFocus !== pickerList && newFocus !== pickerContainer) {
+                    // THE MARKS FOLLOW THE REAL FOCUS OWNER (spec 2026-11-30,
+                    // F1.3): this listener sees every focus change inside the
+                    // panel, so it is the second writer of the strip's focus
+                    // state - the one that still fires when focus lands on the
+                    // strip's RecyclerView or on a chip's root, where the chip's
+                    // own listener hears nothing and all four marks went missing
+                    // at once. Null everywhere else in the container, so a focus
+                    // that leaves the strip takes the marks with it.
+                    seasonStripAdapter?.setFocusedPosition(
+                        seasonStripFocusPosition(pickerSeasons, newFocus)
+                    )
+                    // The row only: the list, the container and the strip are
+                    // focusable themselves, and remembering any of them would
+                    // send the D-pad back to a holder with no highlighted row.
+                    // The strip is the newest of the three (spec 2026-11-30,
+                    // F2.2): it draws no ring at all.
+                    if (
+                        newFocus !== pickerList &&
+                        newFocus !== pickerContainer &&
+                        newFocus !== pickerSeasons
+                    ) {
                         pickerLastFocus = newFocus
                     }
                 } else if (newFocus != null) {
@@ -5512,7 +5438,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         btnOffsetMinus = findViewById(R.id.btn_offset_minus)
         subtitleOffsetValue = findViewById(R.id.subtitle_offset_value)
         btnOffsetPlus = findViewById(R.id.btn_offset_plus)
-        castSection = findViewById(R.id.chrome_cast_section)
+        // The band's tiles are the shared chrome's to build (bindCast); this
+        // engine only keeps the row for its seekbar-UP landing (see the focus
+        // wiring below).
         castRow = findViewById(R.id.chrome_cast_row)
         becauseYouWatchedPanel = findViewById(R.id.because_you_watched_panel)
         bywTitle = findViewById(R.id.byw_title)
@@ -11220,21 +11148,29 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // `chrome.setChapters` MPV calls (spec 2026-11-29).
 
     /**
-     * Launches this source's chapter read, once.
+     * Launches this source's chapter read, once per SUCCESSFUL read.
      *
      * Guarded like the AFR probe beside it: the URL is captured at launch and a
      * result that lands after the source changed is discarded. Live channels and
      * playlist URLs are refused by [ContainerChapters.isReadable] - a live
      * playlist never ends and a manifest keeps its chapters elsewhere.
+     *
+     * The once-per-URL guard is written only after a read that ANSWERED (spec
+     * 2026-11-30, F2.2.3). It used to be set before the read, so one flaky ranged
+     * request hid the strip for the whole session: nothing ever cleared the guard
+     * and no later trigger could re-read. A refused source is still marked, since
+     * no retry could ever succeed there; a null read is not.
      */
     private fun startChapterRead() {
         val url = currentUrl
-        if (url.isEmpty() || chaptersReadFor == url) return
+        if (url.isEmpty() || chaptersReadFor == url || chapterReadInFlightFor == url) return
         // A different source: the previous file's marks are not this one's.
-        chaptersReadFor = url
         chapterMarks = emptyList()
         applyChapterStrip()
         if (isLiveChannel || !ContainerChapters.isReadable(url)) {
+            // Nothing to retry: the refusal is a property of the URL, not of the
+            // attempt. Marking it keeps the READY path from re-asking forever.
+            chaptersReadFor = url
             Log.i(
                 "PLAYER_CHAPTERS",
                 "read not launched: live=$isLiveChannel " +
@@ -11245,13 +11181,61 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val readUrl = url
         val readHeaders = streamHeaders
         val duration = chromeDurationMs()
+        chapterReadInFlightFor = readUrl
         lifecycleScope.launch {
             val marks = ContainerChapters.read(readUrl, readHeaders, cacheDir, duration)
             // A source switch while this read was in flight owns the strips now.
-            if (readUrl != currentUrl) return@launch
+            if (readUrl != currentUrl) {
+                if (chapterReadInFlightFor == readUrl) chapterReadInFlightFor = null
+                return@launch
+            }
+            chapterReadInFlightFor = null
+            // Success is what closes the URL; a null read stays open so the next
+            // READY (or any other trigger) retries instead of facing a guard
+            // that says "already asked".
+            if (marks != null) chaptersReadFor = readUrl
+            Log.i(
+                "PLAYER_CHAPTERS",
+                "read ${if (marks == null) "failed" else "done"}: " +
+                    "${marks?.size ?: 0} mark(s)" +
+                    if (marks == null) " - will retry on the next trigger" else ""
+            )
             chapterMarks = marks.orEmpty()
             applyChapterStrip()
             refreshChapterTitle(exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L)
+        }
+    }
+
+    /**
+     * Attaches the strip's two taps. Called at inflation AND from every
+     * [applyChapterStrip] that shows the row (spec 2026-11-30, F2.1.3).
+     *
+     * `setOnClickListener` is idempotent, so re-attaching is free - and it makes
+     * "row visible" imply "taps attached" by construction, instead of relying on
+     * the two states never drifting apart after the inflation-time wiring.
+     */
+    private fun wireChapterButtons() {
+        chapterRow?.findViewById<TextView>(R.id.chapter_prev)?.let { prev ->
+            prev.setOnClickListener { stepToChapter(-1) }
+            // The focus listener is the ACTIVITY's, installed once: the chrome
+            // wraps whatever listener it finds to add the focus hold, and a
+            // second install here would replace that wrapper (and the hold with
+            // it). The click above is the one that must be re-asserted.
+            if (prev.onFocusChangeListener == null) {
+                prev.setOnFocusChangeListener { view, focused ->
+                    applyPillBackground(view as TextView, selected = false, focused = focused)
+                }
+                applyPillBackground(prev, selected = false, focused = false)
+            }
+        }
+        chapterRow?.findViewById<TextView>(R.id.chapter_next)?.let { next ->
+            next.setOnClickListener { stepToChapter(1) }
+            if (next.onFocusChangeListener == null) {
+                next.setOnFocusChangeListener { view, focused ->
+                    applyPillBackground(view as TextView, selected = false, focused = focused)
+                }
+                applyPillBackground(next, selected = false, focused = false)
+            }
         }
     }
 
@@ -11262,10 +11246,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * is why the progress tick re-offers the marks once it is (see the position
      * runnable): a read that lands before the duration is still a read that must
      * paint once the duration arrives.
+     *
+     * The visibility is reported to the shared chrome as well (spec 2026-11-30,
+     * F2.1.1): the strip's D-pad links live there, because that is where every
+     * other focus target in this bar is written.
      */
     private fun applyChapterStrip() {
-        chapterRow?.visibility = if (chapterMarks.isEmpty()) View.GONE else View.VISIBLE
+        val visible = chapterMarks.isNotEmpty()
+        chapterRow?.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) wireChapterButtons()
         chrome?.setChapters(chapterMarks, chromeDurationMs())
+        chrome?.setChapterStripVisible(visible)
     }
 
     /** Updates the strip's readout to the chapter the playhead is inside. */
@@ -12126,12 +12117,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         private var bitmapCuesDrawn = false
 
         /**
-         * The authored height and frame height of the bitmap frame this handler
-         * last drew, retained so [refreshStyle] can rescale the line already on
-         * screen (see [BitmapCueGeometry]): a size change mid-cue has no cue
-         * group in hand, and the scale is computed from the bitmap's own size.
+         * Whether a bitmap frame is what this handler last drew, so
+         * [refreshStyle] can rescale the line already on screen (see
+         * [BitmapCueGeometry]): a size change mid-cue has no cue group in hand,
+         * and the scale needs no number from the cue to be recomputed
+         * (spec 2026-11-30, F1.3).
          */
         private val bitmapGeometry = BitmapCueGeometry()
+
+        /**
+         * The surface height the last bitmap geometry pass was sized against.
+         *
+         * Read by the once-per-session bitmap line (F1.5): the scale is a
+         * fraction of this height, so a field paste can check the two together.
+         * 0 means the surface had not been measured yet.
+         */
+        private var lastBitmapSurfaceHeightPx = 0
 
         /**
          * Whether the selected track is DRAWING AS BITMAPS right now: the
@@ -12311,26 +12312,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         private fun showBitmapCues(cueGroup: CueGroup) {
             val view = playerView.subtitleView ?: return
             view.setCues(cueGroup.cues)
-            // The authored size of the picture is what the size setting has to
-            // be scaled AGAINST, so it is captured here, where the cue is in
-            // hand, and retained for a mid-cue settings change
-            // ([refreshStyle]). The tallest bitmap of the group is the block the
-            // line count is estimated from.
-            val bitmapHeight = cueGroup.cues
-                .mapNotNull { cue -> cue.bitmap?.height }
-                .maxOrNull() ?: 0
-            // The frame the subtitle was authored against: the playing video's
-            // own height (the number INFO prints as the resolution), or the
-            // surface when the player has not reported one yet.
-            val frameHeight = exoPlayer?.videoSize?.height?.takeIf { it > 0 } ?: view.height
-            bitmapGeometry.remember(bitmapHeight, frameHeight)
+            // A bitmap frame is on screen from here until a text group (or a
+            // rebuild) clears it, which is what lets refreshStyle rescale it
+            // mid-cue. Nothing about the group's own size is measured or kept
+            // (spec 2026-11-30, F1.3): the scale is computed in the painter's
+            // fraction space from the SURFACE's height, so the tallest cue no
+            // longer picks the size for every cue in the group, and a rendition
+            // switch cannot move it.
+            bitmapGeometry.markBitmapShown()
             // The player's own subtitle SIZE and POSITION reach a bitmap track
             // too, as far as an authored image allows: the cue's pixels are
             // fixed, so size is the view's scale and position is its vertical
             // offset. Both are applied here rather than in the settings panel
             // because this is the only place the bitmap path is drawn (audit
             // U-F14: these settings reached text cues only).
-            applyBitmapCueGeometry(view)
+            val scale = applyBitmapCueGeometry(view)
             // Proof for the picker/INFO and for the next play's auto-pick: this
             // track just drew an image, whatever its mime says.
             recordProvenBitmapTrack()
@@ -12341,9 +12337,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             view.visibility = View.VISIBLE
             if (!bitmapCuesDrawn) {
                 bitmapCuesDrawn = true
+                // One line per session, carrying the scale the picture is drawn
+                // at, the height it is drawn against, and the size setting it
+                // answers - so a field paste can confirm the fraction-space
+                // rule is what is running (spec 2026-11-30, F1.5).
                 Log.i(
                     TAG_SUB,
-                    "bitmap cue group (${cueGroup.cues.size} cues) drawing on SubtitleView"
+                    "bitmap cue group (${cueGroup.cues.size} cues) drawing on " +
+                        "SubtitleView scale=$scale viewHeight=$lastBitmapSurfaceHeightPx " +
+                        "sizeIndex=${AppPreferences.getDefaultSubtitleSize(applicationContext)}"
                 )
             }
         }
@@ -12380,27 +12382,45 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
          * anchored bottom-centre, which is where a subtitle sits, so growing it
          * pushes up from the same baseline instead of sinking off screen.
          */
-        private fun applyBitmapCueGeometry(view: android.view.View) {
+        private fun applyBitmapCueGeometry(view: android.view.View): Float {
             // A bitmap's own rule, not the ASS overlay's: the picture is scaled
             // so one authored line renders at the TEXT height of the same size
             // setting, shrink-only (see [SubtitleOverlayStyle.bitmapScaleForSize]).
             // Scale-for-size alone scaled around an authored size that was
             // already bigger than text, which is the "subtitles got bigger"
             // report; the ASS overlay keeps [SubtitleOverlayStyle.scaleForSize].
+            //
+            // The reference is the SURFACE's height - the painter's parent, the
+            // space the cue's own fraction is drawn in - never the video's, so an
+            // adaptive rendition switch cannot resize a subtitle (F1.4).
+            //
+            // The stock view is hidden between bitmap groups (the empty cue
+            // group between two PGS lines clears it, see [clearBitmapCues]), and
+            // a GONE view reports a height of 0 - which would draw that group at
+            // the authored size with its pivot in the corner. The player view is
+            // the same box (its subtitle overlay is match-parent over the content
+            // frame) and is never hidden, so it supplies the height until the
+            // stock view has been laid out again.
+            val surfaceHeightPx = view.height.takeIf { it > 0 }
+                ?: playerView.height.takeIf { it > 0 }
+                ?: 0
+            val surfaceWidthPx = view.width.takeIf { it > 0 } ?: playerView.width
+            lastBitmapSurfaceHeightPx = surfaceHeightPx
             val size = bitmapGeometry.scaleFor(
                 sizeIndex = AppPreferences.getDefaultSubtitleSize(applicationContext),
                 scaledDensity = resources.displayMetrics.scaledDensity,
-                fallbackFrameHeightPx = view.height
+                viewHeightPx = surfaceHeightPx
             )
             val lift = SubtitleOverlayStyle.liftPxForPosition(
                 AppPreferences.getDefaultSubtitlePosition(applicationContext),
-                view.height
+                surfaceHeightPx
             )
             view.scaleX = size
             view.scaleY = size
-            view.pivotX = view.width / 2f
-            view.pivotY = view.height.toFloat()
+            view.pivotX = surfaceWidthPx / 2f
+            view.pivotY = surfaceHeightPx.toFloat()
             view.translationY = lift
+            return size
         }
 
         /**
@@ -13863,10 +13883,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // must NEVER be null: a trap whose last resort is nothing is not a trap,
         // and the overlay's cast row is exactly what it leaves focused.
         if (pickerList.getChildAt(0)?.requestFocus() == true) return
-        if (seasonStripAdapter?.focusSelected(pickerSeasons) == true) {
-            if (pickerSeasons.findFocus() != null || pickerSeasons.requestFocus()) return
+        // The loaded season's chip, then the scrim - never the strip itself
+        // (spec 2026-11-30, F2.1). The bare focus request on the strip that used
+        // to sit here put the D-pad on a RecyclerView that draws no ring,
+        // which reads in the field exactly like a chip whose listener never
+        // fired. The fallback's purpose (focus never escapes the panel) is
+        // unchanged; only its destination is, and the scrim is a view that was
+        // built to take it.
+        if (seasonStripAdapter?.focusSelected(pickerSeasons) == true &&
+            pickerSeasons.findFocus() != null
+        ) {
+            return
         }
-        if (pickerSeasons.requestFocus()) return
         scrim.requestFocus()
     }
 
@@ -13924,6 +13952,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun dismissPicker() {
         isPickerShowing = false
         pickerLastFocus = null
+        // The marks belong to a panel that is up: a hidden container delivers no
+        // blur to its chips, so the state is cleared here or a re-open would
+        // draw a ring on a season nothing is focused on (spec 2026-11-30, F1.1).
+        seasonStripAdapter?.setFocusedPosition(null)
         // The menu is an overlay on this panel, never a thing of its own: it
         // goes with the panel, and with no focus hand-back (there is no row
         // left to hand it to).
@@ -14188,7 +14220,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // ONE adapter, updated in place: see [seasonStripAdapter]. The chips are
         // re-bound where they are, so a rebind no longer hands the D-pad back to
         // the list behind the viewer's back.
-        val hadChipFocus = seasonStripAdapter?.hasChipFocus(pickerSeasons) == true
+        // The season the D-pad is on, not a yes/no (spec 2026-11-30, F2.4): a
+        // rebind hands focus back to the chip the viewer was BROWSING, and the
+        // old boolean answer always returned the loaded season instead.
+        val focusedSeason = seasonStripAdapter?.focusedSeason(pickerSeasons)
         val existing = seasonStripAdapter
         if (existing == null) {
             seasonStripAdapter = SeasonStripAdapter(items)
@@ -14198,8 +14233,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         pickerSeasons.visibility = View.VISIBLE
         // A rebind while the D-pad is in the strip keeps it in the strip, on the
-        // chip of the season now loaded (spec 2026-11-14, F1(d)).
-        if (hadChipFocus) pickerSeasons.post { seasonStripAdapter?.focusSelected(pickerSeasons) }
+        // chip of the season it was on (spec 2026-11-14 F1(d), corrected
+        // 2026-11-30 F2.4): submit() detaches every chip, so focus has to be
+        // asked for again - and it is the browsed season that gets it.
+        if (focusedSeason != null) {
+            pickerSeasons.post { seasonStripAdapter?.focusSeason(focusedSeason, pickerSeasons) }
+        }
         bindEpisodeSeasonPoster()
     }
 
@@ -14253,7 +14292,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         pickerLastFocus = null
         val currentAt = episodeCurrentRowIndex()
         if (currentAt >= 0) pickerList.scrollToPosition(currentAt)
-        if (pickerList.findFocus() == null) pickerList.post { parkPickerFocus() }
+        // Park on the panel, not on the list (spec 2026-11-30, F2.4): a rebind
+        // while the D-pad is on a season chip left the list unfocused and this
+        // posted a park that could yank focus out of the strip.
+        if (pickerContainer.findFocus() == null) pickerList.post { parkPickerFocus() }
     }
 
     /**
@@ -18840,6 +18882,66 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         badges = currentBadges,
         cast = castMembers
     )
+
+    /**
+     * A cast tile in the overlay's band was pressed (spec 2026-11-30, F1.1).
+     *
+     * This engine did not have this callback, which is the whole of Fix A: the
+     * band's listener was attached only for a host that implemented it, so the
+     * first-frame and source-switch repaints rebuilt Exo's chips listener-less.
+     * MPV's shape, one line.
+     */
+    override fun onChromeCastPressed(member: PlayerCastMember) = navigateToActor(member)
+
+    /**
+     * Leaves this session for an actor's page, with the playhead it had reached.
+     *
+     * The body is the legacy tile listener's, unchanged: persist the actor ticket
+     * to disk FIRST because a phone routinely recreates MainActivity while
+     * playback is up and its in-memory `Screen.Player` is not what comes back
+     * (see [ActorHandoff]), then hand MainActivity the `navigate_actor` result it
+     * already knows how to turn into `Screen.Actor(returnTo = <this session>)`.
+     */
+    private fun navigateToActor(member: PlayerCastMember) {
+        // Save current position before navigating away
+        val currentPosition = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
+        ActorHandoff.persist(
+            this,
+            ActorHandoff.PendingActor(
+                personId = member.id,
+                resumePositionMs = currentPosition,
+                url = currentUrl,
+                audioUrl = currentAudioUrl,
+                parentId = parentId,
+                parentType = parentType,
+                season = season,
+                episode = episode,
+                episodeStreamId = episodeStreamId,
+                episodeTitle = episodeTitle,
+                itemName = itemName,
+                itemPoster = itemPoster,
+                clearLogoUrl = clearLogoUrl,
+                backdropUrl = backdropUrl,
+                overview = overview,
+                totalEpisodesInSeason = totalEpisodesInSeason,
+                runtimeMinutes = launchRuntimeMinutes,
+                randomEpisodes = randomEpisodes,
+                streamHeaders = streamHeaders,
+                drmLicenseUrl = drmLicenseUrl,
+                drmHeaders = drmHeaders,
+                cast = castMembers
+            )
+        )
+        setResult(
+            RESULT_OK,
+            Intent().apply {
+                putExtra("player_result_action", "navigate_actor")
+                putExtra("actor_person_id", member.id)
+                putExtra("actor_resume_position_ms", currentPosition)
+            }
+        )
+        finish()
+    }
 
     // --- the shared bar's own timing and focus policy, this engine's answers ---
 

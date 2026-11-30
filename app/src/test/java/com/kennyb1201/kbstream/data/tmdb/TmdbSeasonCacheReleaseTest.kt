@@ -64,9 +64,11 @@ class TmdbSeasonCacheReleaseTest {
     @Test
     fun `the cache kept across playback is still bounded and still expires`() {
         assertTrue(
-            "an entry older than the TTL is not served",
+            "an entry older than the TTL is not served (except while TMDB's read " +
+                "bucket is parked, where F1.2 of the 2026-11-30 spec serves the " +
+                "stale row instead of spending a request)",
             repository.contains(
-                "if (cached != null && now - cached.first < seasonEpisodesCacheTtlMs)"
+                "if (cached != null && (parked || now - cached.first < seasonEpisodesCacheTtlMs))"
             )
         )
         assertTrue(

@@ -136,50 +136,64 @@ suspend fun SimklRepository.getCompletedShowsImpl(
  * Library totals for the connect screen: how many distinct shows and
  * movies the Simkl account has any watch history for. Shows come from
  * the cached all-shows library (the same source Continue Watching
- * resolves against) and movies from the all-items movies endpoint.
- * Returns null on failure so the UI can simply hide the counters.
+ * resolves against) and movies from the cached completed-movie key pair
+ * (F3), so a warm visit is free. Returns null on failure so the UI can
+ * simply hide the counters.
  */
-suspend fun SimklRepository.getWatchedCountsImpl(): SimklWatchedCounts? {
+suspend fun SimklRepository.getWatchedCountsImpl(
+    forceRefresh: Boolean = false
+): SimklWatchedCounts? {
     val accessToken =
         runCatching { trackedAccessToken() }.getOrNull()
             ?: return null
 
-    // Both legs are forced fresh so the pair is a coherent snapshot:
-    // the old mix (shows from a 12h-cached blob + movies fetched live)
-    // made the two numbers disagree on every visit — the screen always
-    // displayed counts from two different moments.
-    //
     // Series counts only WATCHING + COMPLETED shows: the all-items
     // endpoint returns every list (including plantowatch / hold /
     // dropped), and "SERIES WATCHED" over-counts when it includes
     // shows never actually watched. Matches what Simkl's own site
     // reports as watched.
-    // F1: the park gates BOTH legs here. The shows leg force-refreshes the
-    // all-shows cache and the movies leg calls the API directly, so this read
-    // went around the park twice - and on a rate-limited account the connect
-    // screen's counters kept re-firing the two calls that were being limited.
-    // null is "could not ask", which the UI already omits; forceRefresh is a
-    // caller's wish for a coherent pair, not a licence to ignore a 429.
+    //
+    // F3 (spec 2026-11-30): this read used to force-refresh BOTH legs on every
+    // screen visit - the only read in the app that deliberately bypassed a
+    // healthy cache - so a warm Library still paid for the two heaviest calls
+    // there are (all shows with episodes, all movies). It now serves the shared
+    // all-shows blob and the cached completed-movie key pair at their normal
+    // TTLs. `forceRefresh` is the explicit Refresh tap's request and only that:
+    // it reaches both legs, so the pair stays a coherent moment when it matters.
+    //
+    // F1: the park gates BOTH legs here. null is "could not ask", which the UI
+    // already omits; forceRefresh is a caller's wish for a coherent pair, not a
+    // licence to ignore a 429.
     if (readsAreParked()) return null
+
+    // F0: one counts read that got past the park. Its cache hits still count:
+    // the leg line is how a paste tells "the screen asked and paid nothing"
+    // from "the screen was never opened".
+    SimklLegMeter.record(
+        SimklLegMeter.COUNTS
+    )
 
     val watchedShowStatuses = setOf("watching", "completed")
     val shows =
         runCatchingCancellable {
             getAllShowItemsCached(
                 accessToken = accessToken,
-                forceRefresh = true
+                forceRefresh = forceRefresh
             )
         }.getOrNull()?.shows
             ?.count { it.status?.lowercase()?.trim() in watchedShowStatuses }
 
+    // The movie count is the cached key set's size (F3.1): the pair the watched
+    // badges already resolve against, at 15 min / 12 h, instead of a direct
+    // all-movies call. Null from it means the pair could not be read at all,
+    // which keeps the both-legs-or-nothing rule below honest.
     val movies =
         runCatchingCancellable {
-            api.getAllMovieItems(
-                authorization = trackedAuthHeaderFor(accessToken),
-                dateFrom = null,
-                extended = "min"
-            ).body()?.movies?.size
-        }.getOrNull()
+            getCompletedMovieKeysOrNull(
+                accessToken = accessToken,
+                forceRefresh = forceRefresh
+            )
+        }.getOrNull()?.size
 
     // BOTH legs, or nothing. A single failed call used to be substituted with 0,
     // so the connect screen could read "0 series watched" over an account with

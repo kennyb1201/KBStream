@@ -146,10 +146,16 @@ class SimklViewModel @Inject constructor(
     /**
      * Library totals (movies / series watched) for the connect screen.
      * Best-effort: on failure the counters simply stay hidden.
+     *
+     * Cached by default (F3, spec 2026-11-30): screen init, profile switch and
+     * connect success all take the cached path, so a visit no longer re-fires the
+     * two heaviest Simkl reads. [force] is the explicit Refresh tap's request.
      */
-    private fun loadWatchedCounts() {
+    private fun loadWatchedCounts(force: Boolean = false) {
         viewModelScope.launch {
-            val counts = runCatchingCancellable { repository.getWatchedCounts() }.getOrNull()
+            val counts = runCatchingCancellable {
+                repository.getWatchedCounts(forceRefresh = force)
+            }.getOrNull()
             counts?.let {
                 _uiState.value = _uiState.value.copy(watchedCounts = it)
             }
@@ -721,7 +727,9 @@ class SimklViewModel @Inject constructor(
             runCatchingCancellable { repository.getContinueWatching(forceRefresh = true) }
                 .onSuccess { items ->
                     runCatchingCancellable { repository.markWatchedActivitySynced() }
-                    loadWatchedCounts()
+                    // The one path that asks for fresh counts (F3.2): the user
+                    // pressed Refresh, so both legs are read live.
+                    loadWatchedCounts(force = true)
                     loadAccountInfo()
 
                     _uiState.value = _uiState.value.copy(

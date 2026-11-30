@@ -71,9 +71,11 @@ interface SimklApiService {
 
     /**
      * The completed list, slim: just the per-show tallies Continue Watching
-     * gates on. Deliberately NOT the detailed variant below - that one carries
-     * every episode (`include_all_episodes=yes`), which is a lot of payload to
-     * download just to learn whether a finished show has aired episodes left.
+     * gates on. Deliberately slim - every-episode payload is a lot to download
+     * just to learn whether a finished show has aired episodes left - and since
+     * the request-cut spec (2026-11-30) the only variant here: the detailed one
+     * had no caller and was removed so nobody later "fixed" the tallies walk by
+     * switching to it.
      */
     @GET("sync/all-items/shows/completed")
     suspend fun getCompletedShows(
@@ -82,16 +84,6 @@ interface SimklApiService {
         @Query("extended") extended: String? = "full",
         @Query("page") page: Int = 1
     ): SimklWatchingShowsResponse
-
-    @GET("sync/all-items/shows/completed")
-    suspend fun getCompletedShowsDetailed(
-        @Header("Authorization") authorization: String,
-        @Query("date_from") dateFrom: String? = null,
-        @Query("extended") extended: String? = "full",
-        @Query("include_all_episodes") includeAllEpisodes: String? = "yes",
-        @Query("episode_watched_at") episodeWatchedAt: String? = "yes",
-        @Query("page") page: Int = 1
-    ): Response<SimklWatchingShowsDetailedResponse>
 
     @GET("sync/all-items/shows")
     suspend fun getAllShowItems(
@@ -114,12 +106,6 @@ interface SimklApiService {
     @Query("date_from") dateFrom: String? = null,
     @Query("extended") extended: String? = "full"
     ): Response<SimklCompletedMoviesResponse>
-
-    @POST("sync/watched")
-    suspend fun getWatchedBulkRaw(
-        @Header("Authorization") authorization: String,
-        @Body body: SimklWatchedBulkRequest
-    ): Response<ResponseBody>
 
     @POST("sync/history")
     suspend fun addToWatchedHistory(

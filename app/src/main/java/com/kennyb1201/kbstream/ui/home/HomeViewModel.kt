@@ -2664,6 +2664,25 @@ Log.d(
     private var billboardRequestedItems: List<MetaPreview>? = null
 
     /**
+     * A deal held back until its first page settles (spec 2026-11-30, F1.3).
+     *
+     * Non-null only while the hero is showing an older pool AND the newer deal
+     * shares no key with that pool's settled pages - a genuine replacement, the
+     * one case where nothing can be carried forward. Publishing it immediately
+     * would leave the hero with zero settled pages, which disposes it and drops
+     * the viewer's focus to Continue Watching. So it resolves here, off screen,
+     * and [publishHeldPage] publishes the whole list once it has a settled page.
+     * Null the rest of the time.
+     */
+    private val billboardPendingPages = MutableStateFlow<List<BillboardPage>?>(null)
+
+    /** The ceiling the held deal's pool was filtered for (see [billboardPoolFor]). */
+    private var billboardPendingFor: String? = null
+
+    /** True once the held deal has been published, so a hold publishes exactly once. */
+    private var billboardHeldPublished = false
+
+    /**
      * Titles whose rail art is burned-in promo art, so the hero may only use
      * TMDB's own (Home M2). Kept beside [billboardRequestedItems] for the same
      * reason: a profile switch re-asks for the pool, and it must re-ask with the
@@ -2706,6 +2725,11 @@ Log.d(
         // is still filtering must not publish pages over a cleared billboard.
         billboardPoolJob?.cancel()
         billboardPoolJob = null
+        // A held deal belongs to the billboard being cleared (F1.3): it must not
+        // publish over a hidden slot if its first page lands after the clear.
+        billboardPendingPages.value = null
+        billboardPendingFor = null
+        billboardHeldPublished = false
         _billboardPages.value = emptyList()
         // A cleared billboard is an ANSWER for the entry hold (F1): nothing is
         // coming, so the list must not keep sitting at the hero for it.
@@ -2912,32 +2936,62 @@ Log.d(
 
         billboardResolveJob?.cancel()
         billboardResolveJob = null
-        _billboardPages.value = dealt.map { item ->
-            BillboardPage(
-                key = billboardPageKey(item),
-                preview = item,
-                meta = billboardPreviewMeta(item, tmdbOnly = item.id in tmdbOnlyIds),
-                backdropUrl = null,
-                logoUrl = null,
-                trailerKey = null,
-                settled = false
-            )
-        }
-        billboardPoolFor = forProfile
-        // A dealt pool IS an answer for the entry hold (spec 2026-11-29, F4).
+
+        // A re-deal is a content REFRESH, not a disposal (spec 2026-11-30, F1.1).
         //
-        // The hold exists so focus cannot fall to a rail card while the hero has
-        // nothing to show, and it waited for the FIRST SETTLED PAGE - which put
-        // every rail behind the walk, the ceiling pass and the art resolve, none
-        // of which the viewer needs to reach their rows. A dealt page always has
-        // something to draw: the item's own poster, until its backdrop and
-        // clearlogo land (see [resolveBillboard]'s doc). The empty branch below
-        // keeps its own `true`, and the 15 s cap and the D-pad release in the
-        // screen are untouched, so a billboard that never comes cannot hold
-        // focus forever.
-        _billboardReady.value = dealt.isNotEmpty()
+        // Every page this deal shares with the published list in a SETTLED state
+        // is carried forward as the same object, so the hero can never pass
+        // through a state with zero settled pages while the Play pill is
+        // composed - which is what dropped focus to Continue Watching once per
+        // late rail arrival on a fresh Spotlight entry. [planBillboardDeal] owns
+        // the rule; the only thing this call adds is how a NEW page is seeded.
+        val plan = planBillboardDeal(
+            dealt = dealt,
+            published = _billboardPages.value,
+            fresh = { item ->
+                BillboardPage(
+                    key = billboardPageKey(item),
+                    preview = item,
+                    meta = billboardPreviewMeta(item, tmdbOnly = item.id in tmdbOnlyIds),
+                    backdropUrl = null,
+                    logoUrl = null,
+                    trailerKey = null,
+                    settled = false
+                )
+            }
+        )
+
         val dealEpoch = billboardResolveEpoch
-        SpotlightDiagTrace.billboardDealt(dealt.size, feed.size, dealEpoch)
+        // A deal that shares NO key with the settled pool cannot carry anything
+        // forward, so publishing it now would dispose the hero for a resolve
+        // round trip (F1.3). It is held instead: the old pool stays on screen,
+        // this one resolves off screen, and its first settled page publishes the
+        // whole list in one assignment (see [publishHeldPage]). The cold start -
+        // nothing settled yet - is never held: there is no hero to protect.
+        billboardPendingPages.value = null
+        billboardPendingFor = null
+        billboardHeldPublished = false
+        if (plan.hold) {
+            billboardPendingPages.value = plan.pages
+            billboardPendingFor = forProfile
+            SpotlightDiagTrace.billboardDealHeld(plan.pages.size, feed.size, dealEpoch)
+        } else {
+            _billboardPages.value = plan.pages
+            billboardPoolFor = forProfile
+            // A dealt pool IS an answer for the entry hold (spec 2026-11-29, F4).
+            //
+            // The hold exists so focus cannot fall to a rail card while the hero has
+            // nothing to show, and it waited for the FIRST SETTLED PAGE - which put
+            // every rail behind the walk, the ceiling pass and the art resolve, none
+            // of which the viewer needs to reach their rows. A dealt page always has
+            // something to draw: the item's own poster, until its backdrop and
+            // clearlogo land (see [resolveBillboard]'s doc). The empty branch below
+            // keeps its own `true`, and the 15 s cap and the D-pad release in the
+            // screen are untouched, so a billboard that never comes cannot hold
+            // focus forever.
+            _billboardReady.value = dealt.isNotEmpty()
+            SpotlightDiagTrace.billboardDealt(dealt.size, feed.size, dealEpoch)
+        }
         if (dealt.isEmpty()) {
             // A ceiling or a feed that kept nothing: the slot goes empty with a
             // reason, not silently - and that is an answer for the entry hold
@@ -2952,11 +3006,32 @@ Log.d(
             return
         }
 
+        resolveDealPages(
+            pages = plan.pages,
+            poolSize = feed.size,
+            tmdbOnlyIds = tmdbOnlyIds,
+            held = plan.hold
+        )
+    }
+
+    /**
+     * Resolves one deal's pages, staggered exactly as the dealer always has.
+     *
+     * [held] is the deal the dealer is holding back (F1.3): its pages are swapped
+     * into [billboardPendingPages], and the first one to settle publishes the
+     * whole list. Otherwise each page lands straight in [_billboardPages].
+     */
+    private fun resolveDealPages(
+        pages: List<BillboardPage>,
+        poolSize: Int,
+        tmdbOnlyIds: Set<String>,
+        held: Boolean
+    ) {
         val epoch = billboardResolveEpoch
         billboardResolveJob = viewModelScope.launch {
             try {
                 coroutineScope {
-                    dealt.forEachIndexed { index, item ->
+                    pages.forEachIndexed { index, page ->
                         launch {
                             // The page under the viewer resolves first; the
                             // next two follow at the fast cadence, and the tail
@@ -2972,10 +3047,22 @@ Log.d(
                                     BILLBOARD_RESOLVE_TAIL_MS
                             }
                             if (stagger > 0) delay(stagger)
-                            val key = billboardPageKey(item)
+                            val key = page.key
+                            // A page the deal CARRIED forward is already resolved
+                            // (spec 2026-11-30, F1.2): re-resolving it is a second
+                            // round trip for art already on screen, and a
+                            // settled -> settled swap that can only flicker. The
+                            // skip is here, inside the coroutine, so the stagger
+                            // cadence of the pages that DO resolve is unchanged.
+                            if (!billboardPageNeedsResolve(_billboardPages.value, key)) {
+                                return@launch
+                            }
                             val resolved = billboardResolveSemaphore
                                 .withPermit {
-                                    resolveBillboardPage(item, tmdbOnly = item.id in tmdbOnlyIds)
+                                    resolveBillboardPage(
+                                        page.preview,
+                                        tmdbOnly = page.preview.id in tmdbOnlyIds
+                                    )
                                 }
                             if (resolved == null) {
                                 // The page that never settles - the one this
@@ -2984,20 +3071,11 @@ Log.d(
                                 return@launch
                             }
                             if (epoch != billboardResolveEpoch) return@launch
-                            _billboardPages.update { pages ->
-                                pages.map { page ->
-                                    if (page.key == key) resolved else page
-                                }
+                            if (held) {
+                                publishHeldPage(key, resolved, poolSize)
+                            } else {
+                                publishResolvedPage(key, resolved)
                             }
-                            // The first settled page is the moment the hold has
-                            // been waiting for (F1).
-                            _billboardReady.value = true
-                            val tally = _billboardPages.value
-                            SpotlightDiagTrace.billboardPageResolved(
-                                key = key,
-                                settledNow = tally.count { it.settled },
-                                total = tally.size
-                            )
                         }
                     }
                 }
@@ -3008,6 +3086,70 @@ Log.d(
                 SpotlightDiagTrace.billboardJobFailed(e.message ?: e.javaClass.simpleName)
             }
         }
+    }
+
+    /** Swaps one resolved page into the published pool. */
+    private fun publishResolvedPage(key: String, resolved: BillboardPage) {
+        _billboardPages.update { pages ->
+            pages.map { page ->
+                if (page.key == key) resolved else page
+            }
+        }
+        // The first settled page is the moment the hold has been waiting for (F1).
+        _billboardReady.value = true
+        val tally = _billboardPages.value
+        SpotlightDiagTrace.billboardPageResolved(
+            key = key,
+            settledNow = tally.count { it.settled },
+            total = tally.size
+        )
+    }
+
+    /**
+     * Swaps one resolved page into the HELD deal, and publishes the whole pool the
+     * moment the deal has a settled page (F1.3).
+     *
+     * Publishing here - not at deal time - is the point: the list that replaces
+     * [_billboardPages] always has at least one settled page in it, so the hero is
+     * never disposed and the viewer's focus never leaves the Play pill.
+     */
+    private fun publishHeldPage(key: String, resolved: BillboardPage, poolSize: Int) {
+        val pending = billboardPendingPages.value
+        if (pending == null) {
+            // The deal is not held any more: its first page already published the
+            // pool, or the hold was dropped (a clear, a newer deal). A later page
+            // of the same deal belongs in the live list - and only while that list
+            // is still this pool, so a page from a superseded deal cannot land in
+            // a newer one.
+            if (_billboardPages.value.any { page -> page.key == key }) {
+                publishResolvedPage(key, resolved)
+            }
+            return
+        }
+        val updated = pending.map { page -> if (page.key == key) resolved else page }
+        if (!billboardHeldPublished && updated.any { it.settled }) {
+            // The first settled page is the whole point of the hold: the new pool
+            // becomes the published one in ONE assignment, so the hero never sees
+            // a list with zero settled pages. Its tally starts here too, because
+            // this is where it becomes the deal on screen (see [billboardDealt]) -
+            // the settle line below then reads against it.
+            billboardHeldPublished = true
+            billboardPendingPages.value = null
+            _billboardPages.value = updated
+            _billboardReady.value = true
+            billboardPoolFor = billboardPendingFor
+            billboardPendingFor = null
+            SpotlightDiagTrace.billboardDealt(updated.size, poolSize, billboardResolveEpoch)
+        } else {
+            // Still held: the old pool is what the hero is drawing, so only the
+            // held copy moves.
+            billboardPendingPages.value = updated
+        }
+        SpotlightDiagTrace.billboardPageResolved(
+            key = key,
+            settledNow = updated.count { it.settled },
+            total = updated.size
+        )
     }
 
     /**
@@ -4453,6 +4595,9 @@ Log.d(
                     billboardPoolJob?.cancel()
                     billboardPoolJob = null
                     billboardPoolFor = null
+                    billboardPendingPages.value = null
+                    billboardPendingFor = null
+                    billboardHeldPublished = false
                     _billboardPages.value = emptyList()
                     // F2: the pool that reached the dealer belonged to the profile
                     // being left. Ask for it again, so the NEW ceiling filters it
@@ -7755,6 +7900,14 @@ Log.d(
             // (spec audit 2026-11-18, Data M2): Home is where a profile that has
             // just switched lands, and the replay must not wait for a player to
             // finish another episode.
+            // BingeCat's cached reads are forced past their TTLs too (F1.5,
+            // 2026-11-30): an explicit refresh is the one place a viewer can ask
+            // for live tracker data now that the walk has a 30-minute window.
+            // A request is spent by the next read of each kind, and the walk
+            // request is spent by the cycle the trigger below starts - so the
+            // CW and Upcoming legs still share one walk.
+            bingecatRepository.requestFreshReads()
+
             runCatching {
                 bingecatRepository
                     .schedulePendingHistoryFlush()
@@ -7817,6 +7970,16 @@ Log.d(
     }
 
     fun refreshRailsOnly() {
+
+        // F1.5 (2026-11-30): this button (the RETRY on a failed rail, and the
+        // one explicit refresh Home offers) is also the door that forces
+        // BingeCat's cached reads past their TTLs. Without it the 30-minute walk
+        // window would leave a viewer no way to ask for live data after marking
+        // something on another device. The trigger is what makes the request
+        // reachable: the CW leg is where the walk is read, and the Upcoming leg
+        // that follows reuses the walk that cycle paid for.
+        bingecatRepository.requestFreshReads()
+        _refreshTrigger.value += 1
 
         loadRails(
             forceRefresh = true
@@ -17164,10 +17327,13 @@ private suspend fun calculateEpisodesRemaining(
                         // "New Kids Shows" came back empty).
                         val filtered = deepenPinnedRail(
                             target = PINNED_RAIL_TARGET_ITEMS,
-                            // Six kids rails only: the English-original filter
-                            // shrinks the raw pool, so 8 pages no longer fill
-                            // the 120-item target after the digital and ceiling
-                            // passes. The loop still stops early when full.
+                            // Six kids rails only, and their own budget: the
+                            // English-original filter shrinks the raw pool, so
+                            // the kids path does not inherit the loop's default
+                            // silently. Since spec 2026-11-30 F2 that budget is
+                            // the shared eight pages (it was twelve), so one
+                            // cold kids build is at most 48 discover calls.
+                            // The loop still stops early when full.
                             maxPage = KIDS_RAIL_MAX_PAGE,
                             fetchPage = { page ->
                                 tmdbRepository.discoverKB(
@@ -18686,16 +18852,21 @@ private suspend fun calculateEpisodesRemaining(
             8
 
         /**
-         * The kids rails' own raw-row budget: 12 pages = 240 raw rows.
+         * The kids rails' own raw-row budget: 8 pages = 160 raw rows.
          *
          * The six kids queries add `with_original_language=en`, a smaller pool
-         * than the unfiltered one, so the shared eight-page default no longer
-         * fills the 120-item target once the digital-release and ceiling passes
-         * have run. The extra pages are read only while the target is unmet - a
-         * rail that fills quickly stops at the same page it always did.
+         * than the unfiltered one, so this path names its own budget instead of
+         * inheriting the shared default silently. It was raised to twelve for
+         * that reason; spec F2 (2026-11-30) brings it back to the shared eight,
+         * because six rails x twelve pages was up to 72 discover calls for ONE
+         * cold kids build - the single deepest TMDB path in the app, and the
+         * only one this cut touches. Eight pages is still 160 raw rows against a
+         * 120-item target, and a rail that fills early stops at the same page it
+         * always did; only the thinnest pools lose the last four pages, and only
+         * on a cold build.
          */
         private const val KIDS_RAIL_MAX_PAGE =
-            12
+            8
 
         // Hard ceiling on how many items one rail / grid accumulates. Real
         // addons page far below this; it exists only so a misbehaving addon

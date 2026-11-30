@@ -2734,21 +2734,51 @@ class MpvPlayerView @JvmOverloads constructor(
      * for a build that does not expose the properties: `chapters` missing or 0
      * both read as "no markers" rather than as an error.
      *
-     * Called by the player when the file loads; MpvPlayerView keeps no chapter
+     * Called by the player when the file loads, and again from the track-list
+     * callback while the app still has no marks (spec 2026-11-30, F2.2.1) - the
+     * chapter list can land after file-loaded. MpvPlayerView keeps no chapter
      * state of its own, so there is nothing to clear when the file unloads.
      */
     fun readChapters(): List<ChapterMark> {
-        if (!initialized || released) return emptyList()
-        val count = getPropertyIntOrNull("chapters") ?: return emptyList()
-        if (count <= 0) return emptyList()
-        return (0 until count).mapNotNull { index ->
+        if (!initialized || released) {
+            Log.i(CHAPTERS_TAG, "read: player not ready (initialized=$initialized released=$released)")
+            return emptyList()
+        }
+        val count = getPropertyIntOrNull("chapters")
+        if (count == null) {
+            // The property is simply absent before the file is parsed, which is
+            // the late-list case the track-list callback re-runs (spec
+            // 2026-11-30, F2.2.4): name it, so an empty strip is diagnosable.
+            Log.i(CHAPTERS_TAG, "read: `chapters` property missing")
+            return emptyList()
+        }
+        if (count <= 0) {
+            Log.i(CHAPTERS_TAG, "read: mpv reports 0 chapters")
+            return emptyList()
+        }
+        val marks = (0 until count).mapNotNull { index ->
             val time = getPropertyDoubleOrNull("chapter-list/$index/time")
-                ?: return@mapNotNull null
+            if (time == null) Log.i(CHAPTERS_TAG, "read: chapter-list/$index/time missing")
+            time ?: return@mapNotNull null
             ChapterMark(
                 timeMs = (time * 1000.0).toLong(),
                 title = getPropertyStringOrNull("chapter-list/$index/title")
             )
         }
+        Log.i(CHAPTERS_TAG, "read: ${marks.size} of $count chapter(s)")
+        return marks
+    }
+
+    /**
+     * How many chapters mpv itself reports, 0 when it reports none yet.
+     *
+     * Separate from [readChapters] on purpose (spec 2026-11-30, F2.2.2): the
+     * count can be known while the per-index reads still fail, and that half is
+     * enough to show the strip and step mpv's own chapter.
+     */
+    fun readChapterCount(): Int {
+        if (!initialized || released) return 0
+        return (getPropertyIntOrNull("chapters") ?: 0).coerceAtLeast(0)
     }
 
     /**
@@ -2778,6 +2808,13 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     internal companion object {
         const val TAG = "PLAYER_MPV"
+
+        /**
+         * The log tag the chapter read shares with the Exo engine's
+         * (spec 2026-11-30, F2.2.4), so one grep covers both players - MPV used
+         * to say nothing at all about chapters.
+         */
+        private const val CHAPTERS_TAG = "PLAYER_CHAPTERS"
 
         /**
          * Whether this subtitle track's own TITLE names it SDH - the same

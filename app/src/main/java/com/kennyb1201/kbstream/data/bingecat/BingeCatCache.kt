@@ -42,6 +42,21 @@ internal class BingeCatCache(private val context: Context?) {
     /** One list's rows, as they were walked, and when. */
     internal data class CachedRows(val rows: List<BingeCatRow>, val savedAtMs: Long)
 
+    /**
+     * The last good watched-history walk, and what it belongs to (F1).
+     *
+     * The snapshot's two guards travel with it: one app profile can be
+     * re-mapped to a different BingeCat profile, and a walk read for the old one
+     * must never feed the new one's Upcoming cards - so the record carries both
+     * ids rather than trusting the key it was stored under.
+     */
+    internal data class CachedWatchedHistory(
+        val snapshot: BingeCatWatchedSnapshot,
+        val mappedId: Long,
+        val profileId: String?,
+        val fetchedAtMs: Long
+    )
+
     private fun prefs() = context?.applicationContext?.let { app ->
         Prefs.file(app, ProfileStorage.prefsName(app, PREFS_NAME))
     }
@@ -95,6 +110,48 @@ internal class BingeCatCache(private val context: Context?) {
         }
     }
 
+    /**
+     * The walked timeline for [token], or null when none is stored or the record
+     * was read with somebody else's credential.
+     */
+    @Synchronized
+    fun readWatchedHistory(token: String): CachedWatchedHistory? {
+        val raw = prefs()?.getString(KEY_WATCHED_HISTORY, null) ?: return null
+        val stored = BingeCatCacheCodec.decodeWatchedHistory(raw) ?: return null
+        if (stored.tokenFingerprint != fingerprint(token)) return null
+        return CachedWatchedHistory(
+            snapshot = stored.snapshot,
+            mappedId = stored.mappedId,
+            profileId = stored.profileId,
+            fetchedAtMs = stored.fetchedAtMs
+        )
+    }
+
+    /** Replaces the walked timeline. Called only with a COMPLETE walk (m24). */
+    @Synchronized
+    fun writeWatchedHistory(token: String, record: CachedWatchedHistory) {
+        runCatching {
+            prefs()?.edit()
+                ?.putString(
+                    KEY_WATCHED_HISTORY,
+                    BingeCatCacheCodec.encodeWatchedHistory(fingerprint(token), record)
+                )
+                ?.apply()
+        }
+    }
+
+    /**
+     * Forgets only the walked timeline - a local write that changed history.
+     *
+     * The snapshot and the list rows stay: a play does not change what a list
+     * contains, and dropping those here would put the rails back to a full
+     * fan-out after every finished episode.
+     */
+    @Synchronized
+    fun clearWatchedHistory() {
+        runCatching { prefs()?.edit()?.remove(KEY_WATCHED_HISTORY)?.apply() }
+    }
+
     /** When the last refresh or rows walk failed; 0 when none ever did. */
     @Synchronized
     fun readFailureAtMs(): Long = prefs()?.getLong(KEY_FAILED_AT, 0L) ?: 0L
@@ -132,6 +189,7 @@ internal class BingeCatCache(private val context: Context?) {
     private companion object {
         const val PREFS_NAME = "BingeCatCache"
         const val KEY_SNAPSHOT = "snapshot"
+        const val KEY_WATCHED_HISTORY = "watchedHistory"
         const val KEY_ROWS = "rows:"
         const val KEY_FAILED_AT = "failedAt"
     }
@@ -155,6 +213,12 @@ internal class BingeCatCache(private val context: Context?) {
  * L  <ref>  <name>  <itemCount>                            (one per list)
  * H  <watchedKey>                                          (one per watched badge key)
  * ```
+ *
+ * ...and the walked timeline (F1, 2026-11-30), its own record and its own tag:
+ * ```
+ * bcw1  <fingerprint>  <mappedId>  <profileId>  <fetchedAtMs>
+ * S  <parentId>  <season:episode[,season:episode…]>        (one per show)
+ * ```
  * Tabs inside a field are escaped as `\t`, newlines as `\n`, and a backslash as
  * `\\` - the same three the pinned snapshot escapes, and nothing else can occur
  * in an id or a title.
@@ -175,8 +239,18 @@ internal object BingeCatCacheCodec {
         val rows: List<BingeCatRow>
     )
 
+    /** A decoded walked timeline plus the ids and token it belongs to. */
+    internal data class StoredWatchedHistory(
+        val tokenFingerprint: String,
+        val mappedId: Long,
+        val profileId: String?,
+        val fetchedAtMs: Long,
+        val snapshot: BingeCatWatchedSnapshot
+    )
+
     private const val SNAPSHOT_TAG = "bcs1"
     private const val ROWS_TAG = "bcr1"
+    private const val WATCHED_HISTORY_TAG = "bcw1"
 
     fun encodeSnapshot(tokenFingerprint: String, snapshot: BingeCatSnapshot): String =
         buildString {
@@ -288,6 +362,73 @@ internal object BingeCatCacheCodec {
             ref = ref,
             savedAtMs = savedAtMs,
             rows = rows
+        )
+    }
+
+    fun encodeWatchedHistory(
+        tokenFingerprint: String,
+        record: BingeCatCache.CachedWatchedHistory
+    ): String =
+        buildString {
+            append(WATCHED_HISTORY_TAG)
+            append('\t').append(tokenFingerprint)
+            append('\t').append(record.mappedId)
+            append('\t').append(escape(record.profileId))
+            append('\t').append(record.fetchedAtMs)
+            record.snapshot.shows.forEach { show ->
+                append('\n').append("S")
+                append('\t').append(escape(show.parentId))
+                append('\t').append(
+                    show.episodes
+                        .sortedWith(compareBy({ it.first }, { it.second }))
+                        .joinToString(",") { (season, episode) -> "$season:$episode" }
+                )
+            }
+        }
+
+    /**
+     * Decodes a walked-timeline record, or null when it is not one this build
+     * reads.
+     *
+     * A bad ROW is skipped, like every other record here; a bad HEADER discards
+     * the record whole, because a walk without its profile and token ids is a
+     * walk that could paint somebody else's Upcoming cards.
+     */
+    fun decodeWatchedHistory(raw: String): StoredWatchedHistory? {
+        val lines = raw.split('\n')
+        val header = lines.firstOrNull()?.split('\t') ?: return null
+        if (header.size < 5 || header[0] != WATCHED_HISTORY_TAG) return null
+        val fingerprint = header[1].takeIf { it.isNotBlank() } ?: return null
+        val mappedId = header[2].toLongOrNull() ?: return null
+        val fetchedAtMs = header[4].toLongOrNull() ?: return null
+        val shows = mutableListOf<BingeCatWatchedShow>()
+        lines.drop(1).forEach { line ->
+            val parts = line.split('\t')
+            if (parts.firstOrNull() != "S" || parts.size < 3) return@forEach
+            val parentId = unescape(parts[1]).takeIf { it.isNotBlank() } ?: return@forEach
+            val episodes = parts[2].split(',')
+                .mapNotNull { pair ->
+                    val season = pair.substringBefore(':').trim().toIntOrNull()
+                    val episode = pair.substringAfter(':', "").trim().toIntOrNull()
+                    if (season != null && season > 0 && episode != null && episode > 0) {
+                        season to episode
+                    } else {
+                        null
+                    }
+                }
+                .toSet()
+            // A show with no placeable episode proves nothing, the same rule the
+            // fold applies (see `bingeCatWatchedSnapshot`).
+            if (episodes.isNotEmpty()) {
+                shows += BingeCatWatchedShow(parentId = parentId, episodes = episodes)
+            }
+        }
+        return StoredWatchedHistory(
+            tokenFingerprint = fingerprint,
+            mappedId = mappedId,
+            profileId = unescape(header[3]).takeIf { it.isNotBlank() },
+            fetchedAtMs = fetchedAtMs,
+            snapshot = BingeCatWatchedSnapshot(shows = shows)
         )
     }
 

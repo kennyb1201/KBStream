@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +19,8 @@ import org.junit.Test
  * Three things are pinned here, in BOTH engines and in the shared adapter:
  *  - the strip holds LEFT at the first chip, RIGHT at the last, and UP anywhere;
  *  - the reassert never asks a detached view and never ends with a null
- *    fallback - list row, then chip, then strip, then scrim/container;
+ *    fallback - list row, then chip, then scrim/container, never the strip's
+ *    own RecyclerView (spec 2026-11-30, F2.1: it draws no ring);
  *  - the long-press menu still owns the D-pad, and BACK still dismisses.
  *
  * Read out of the source: the decision needs a RecyclerView, a window and a
@@ -81,12 +83,11 @@ class PickerDpadTrapContractTest {
     }
 
     @Test
-    fun `the fallback chain always lands inside the picker`() {
+    fun `the fallback chain always lands inside the picker, on a view that draws a mark`() {
         assertTrue(
-            "the main player: first row, then the loaded season's chip, then the strip, then the scrim",
+            "the main player: first row, then the loaded season's chip, then the scrim",
             nativeReassert.contains("pickerList.getChildAt(0)?.requestFocus()") &&
                 nativeReassert.contains("seasonStripAdapter?.focusSelected(pickerSeasons)") &&
-                nativeReassert.contains("pickerSeasons.requestFocus()") &&
                 nativeReassert.contains("scrim.requestFocus()")
         )
         assertTrue(
@@ -95,14 +96,26 @@ class PickerDpadTrapContractTest {
                 nativeReassert.indexOf("seasonStripAdapter?.focusSelected(pickerSeasons)")
         )
         assertTrue(
-            "mpv: first row, the chip, the strip, then the container's first pill - never null",
+            "mpv: first row, the chip, then the container's first pill - never null",
             mpvReassert.contains("list.getChildAt(0)?.requestFocus()") &&
                 mpvReassert.contains("seasonStripAdapter?.focusSelected(strip)") &&
-                mpvReassert.contains("strip.requestFocus()") &&
                 mpvReassert.contains("focusFirstPill(it)")
         )
+        // Spec 2026-11-30, F2.1: the strip's RecyclerView is focusable and draws
+        // no ring, so parking the D-pad on it is indistinguishable in the field
+        // from a chip whose listener never fired - the fourth report. Neither
+        // engine asks it for focus any more; the chain ends on a view that can
+        // show where the D-pad is (or on the scrim, which is meant to).
+        assertFalse(
+            "the main player never requests focus on the strip itself",
+            nativeReassert.contains("pickerSeasons.requestFocus()")
+        )
+        assertFalse(
+            "and neither does mpv",
+            mpvReassert.contains("strip.requestFocus()")
+        )
         assertTrue(
-            "and the strip is only asked while it is on screen (the track pickers hide it)",
+            "the strip's chip is only asked while the strip is on screen (the track pickers hide it)",
             mpvReassert.contains("strip.visibility == View.VISIBLE")
         )
     }

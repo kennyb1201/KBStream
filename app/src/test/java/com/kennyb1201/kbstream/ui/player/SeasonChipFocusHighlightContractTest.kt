@@ -50,7 +50,11 @@ class SeasonChipFocusHighlightContractTest {
             "selected is the themed accent, never a resolved XML colour",
             fills.contains("selected -> themeAccentColor(context)")
         )
-        assertTrue("focused-unselected is the raised tone", fills.contains("focused -> themedTone(context, R.color.kb_surface_raised)"))
+        assertTrue(
+            "focused-unselected is its own plate (spec 2026-11-30, F3.3: the raised tone " +
+                "was the panel's own background)",
+            fills.contains("focused -> themedTone(context, R.color.kb_chip_focused)")
+        )
         assertTrue("unfocused-unselected is the surface", fills.contains("else -> themedTone(context, R.color.kb_surface)"))
         assertFalse(
             "and the accent is not read from the XML resource the field's 317 did",
@@ -70,8 +74,13 @@ class SeasonChipFocusHighlightContractTest {
             style.contains("if (selected) {\n            ContextCompat.getColor(context, R.color.kb_text_hi)")
         )
         assertTrue(
-            "and the background stroke is the same colour as the foreground one - " +
-                "they coincide, so neither reads as a second outline",
+            "and the one ring it draws is chosen from that fill through the same rule",
+            style.contains("internal fun ringOutline(context: Context, selected: Boolean): GradientDrawable") &&
+                style.contains("outline(context, ringFor(context, fillFor(context, selected, focused = true)))")
+        )
+        assertFalse(
+            "with no second copy stroked on the background: that one was centred on the " +
+                "chip's bounds and half-clipped at the panel's edge (spec 2026-11-30, F3.1)",
             style.contains("setStroke((RING_DP * density).toInt().coerceAtLeast(1), ringFor(context, fill))")
         )
     }
@@ -79,7 +88,11 @@ class SeasonChipFocusHighlightContractTest {
     @Test
     fun `the ring is set with the fill on every bind and every focus change`() {
         val adapter = read("ui/player/SeasonStripAdapter.kt")
-        val restyle = adapter.substringAfter("fun restyle(focused: Boolean) {").substringBefore("restyle(chip.isFocused)")
+        // Spec 2026-11-30, F1.4: the chip is styled in one place now - the
+        // adapter's `style(holder, position)`, which the bind path and
+        // `setFocusedPosition` both come through.
+        val restyle = adapter.substringAfter("private fun style(holder: ViewHolder, position: Int) {")
+            .substringBefore("fun submit(")
         assertTrue("the fill is applied there", restyle.contains("SeasonChipStyle.apply("))
         assertTrue(
             "and the ring in the SAME function, so a rebind cannot keep one " +
@@ -88,13 +101,13 @@ class SeasonChipFocusHighlightContractTest {
         )
         assertTrue(
             "the bind runs it",
-            adapter.contains("restyle(chip.isFocused)")
+            adapter.contains("style(holder, position)")
         )
         assertTrue(
-            "and a focus change runs it again (and, on a gain, reveals the chip - " +
-                "spec 2026-11-17, F3)",
+            "and a focus change writes the state that styles it (and, on a gain, " +
+                "reveals the chip - spec 2026-11-17, F3)",
             adapter.contains("chip.setOnFocusChangeListener { _, focused ->") &&
-                adapter.contains("restyle(focused)")
+                adapter.contains("setFocusedPosition(")
         )
         assertTrue(
             "FOCUS IS UNCONDITIONAL (spec 2026-11-17, amendment to F2): the " +

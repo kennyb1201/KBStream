@@ -81,8 +81,11 @@ class BingeCatCacheWiringContractTest {
             snapshotFn().contains("diskCache.writeFailureAtMs(nowMs)")
         )
         assertTrue(
-            "the backoff is a gate on BOTH sides of the lock, beside the park",
-            snapshotFn().split("bingeCatReadParkMs() > 0L || failedRecently(nowMs)").size == 3
+            "the backoff is a gate on BOTH sides of the lock, beside the park - " +
+                "each gate now also carries the explicit-refresh predicate (F1.5), " +
+                "so the two facts are counted separately",
+            snapshotFn().split("bingeCatReadParkMs() > 0L").size == 3 &&
+                snapshotFn().split("failedRecently(nowMs)").size == 3
         )
         assertTrue(
             "and it is minutes, not the park's seconds",
@@ -132,12 +135,18 @@ class BingeCatCacheWiringContractTest {
         )
         assertTrue(
             "while a session or mapping change drops everything - those rows belong " +
-                "to another account or another BingeCat profile",
-            repository.contains("fun forgetCache() { cached = null diskCache.clear() }")
+                "to another account or another BingeCat profile (and since the " +
+                "walk cache, the walked timeline with them: it was read for that " +
+                "mapping too)",
+            repository.contains(
+                "fun forgetCache() { cached = null cachedWatchedHistory = null diskCache.clear() }"
+            )
         )
         assertTrue(
-            "and the history-write path takes that arm, not the everything one",
-            repository.contains("forgetSnapshot() BingeCatTrace.recordWriteSuccess")
+            "and the history-write path takes that arm, not the everything one - " +
+                "dropping the cached WALK beside the snapshot (F1.4), because a " +
+                "finished episode is exactly what makes that walk stale",
+            repository.contains("forgetSnapshot() forgetWatchedHistory() BingeCatTrace.recordWriteSuccess")
         )
     }
 

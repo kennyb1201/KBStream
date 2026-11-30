@@ -4499,13 +4499,22 @@ private fun BuiltinContinueWatchingRail(
     // walk it (see [continueWatchingWalkedByFocus]).
     var viewerWalkedRail by remember { mutableStateOf(false) }
 
-    // Identity of the card at the head - what the landing is keyed on. Keyed on
+    // Identity of the card at the head - what the log lines below name. Keyed on
     // the head rather than on the card LIST so the landing runs on the update
     // that actually changes what is first: re-emitting the same list is not a
     // reason to move focus, and an intermediate load (the local snapshot) whose
     // head the enriched merge then replaces is corrected by the merge's own
     // pass, whose head is the final one.
+    //
+    // The landing is keyed on [headRailKey] rather than on this id (spec
+    // 2026-11-30, F2): the merge keeps the WINNING leg's UpNextItem.id, so an
+    // ordinary rebuild can flip `history:…` to `simkl:…` for the SAME show, and
+    // an id-keyed landing re-ran on that flip - scroll to the head plus a head
+    // requestFocus(), even for a viewer who had already walked the rail. The
+    // rail key is the show, so a leg flip no longer moves the landing; a genuine
+    // head change still does.
     val headId = cards.firstOrNull()?.id
+    val headRailKey = cards.firstOrNull()?.let { item -> upNextRailKey(item) }
 
     // One line per load, on the first pass that has a card to draw (spec
     // 2026-11-24, F1). Keyed on the head rather than on the list: a republish
@@ -4543,15 +4552,15 @@ private fun BuiltinContinueWatchingRail(
     //
     // The fresh-entry branch reads the viewer's intent latch from the body
     // rather than the key list: the effect already re-runs on the update that
-    // matters - the head appearing (headId) - and a key would make a D-pad press
-    // run a landing that then has to decide it is not one. Where focus rests is
-    // not consulted at all (see [continueWatchingLandsOnFreshEntry]).
+    // matters - the head appearing ([headRailKey]) - and a key would make a D-pad
+    // press run a landing that then has to decide it is not one. Where focus
+    // rests is not consulted at all (see [continueWatchingLandsOnFreshEntry]).
     //
     // Whether the decline has been said on HOME_FOCUS yet. The effect re-runs on
     // focus and on later loads; one line is the report.
     var loggedFreshEntryDecline by remember { mutableStateOf(false) }
 
-    LaunchedEffect(headId, railHasFocus, landOnHeadSignal) {
+    LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal) {
         // No cards left at all: there is nothing in this row to land on, and
         // asking a detached requester only burns the budget. The framework's
         // own relocation picks up the row below, which is the same place the

@@ -385,6 +385,21 @@ internal object SpotlightDiagTrace {
         note(BILLBOARD + "deal pages=$pages pool=$pool epoch=$epoch")
     }
 
+    /**
+     * A deal is HELD back instead of published (spec 2026-11-30, F1.3).
+     *
+     * The new pool shares no key with the settled one, so publishing it would
+     * leave the hero with zero settled pages - the state that disposes it and
+     * drops the viewer's focus to Continue Watching. The old pool stays up while
+     * the new one resolves; its first settled page publishes the whole list, and
+     * THAT is the deal line (`billboardDealt`). So a paste showing `deal held`
+     * with no matching `deal` line later is a held pool that never settled.
+     */
+    fun billboardDealHeld(pages: Int, pool: Int, epoch: Int) {
+        putBillboard("pages", "pages held=$pages pool=$pool epoch=$epoch (no settled key shared)")
+        note(BILLBOARD + "deal held pages=$pages pool=$pool epoch=$epoch")
+    }
+
     /** A new walk of the default feed has started; the last walk's pages are dropped. */
     fun billboardWalkStart() {
         synchronized(lock) {

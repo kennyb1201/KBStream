@@ -38,13 +38,18 @@ class ChapterSeekBarWiringContractTest {
     @Test
     fun `a file with no chapters reads as an empty list, not a crash`() {
         val view = read(MPV_VIEW)
+        // The absent and zero cases are separate branches since spec 2026-11-30
+        // (F2.2.4): each says WHY it is empty, because an undiagnosable empty
+        // strip is what the field report could not explain. Both still answer an
+        // empty list rather than an error.
         assertTrue(
-            "a missing or zero `chapters` property must mean no markers",
-            view.contains("val count = getPropertyIntOrNull(\"chapters\") ?: return emptyList()")
+            "a missing `chapters` property must mean no markers, and say so",
+            view.contains("val count = getPropertyIntOrNull(\"chapters\")") &&
+                view.contains("`chapters` property missing")
         )
         assertTrue(
             "and a zero count must too",
-            view.contains("if (count <= 0) return emptyList()")
+            view.contains("if (count <= 0) {") && view.contains("mpv reports 0 chapters")
         )
         assertTrue(
             "each chapter's time is read through mpv's indexed path, in seconds",
@@ -56,10 +61,11 @@ class ChapterSeekBarWiringContractTest {
     fun `the chapter strip is hidden whenever the file has no chapters`() {
         val activity = read(MPV_ACTIVITY)
         assertTrue(
-            "the strip must be driven by the parsed marks, not by a manual flag",
-            activity.contains(
-                "chapterRow?.visibility = if (chapterMarks.isEmpty()) View.GONE else View.VISIBLE"
-            )
+            "the strip must be driven by what the file reports, not by a manual flag - " +
+                "and since spec 2026-11-30 (F2.2.2) mpv's own chapter count counts too, " +
+                "because the mark list can be empty while the count is already known",
+            activity.contains("val hasChapters = chapterMarks.isNotEmpty() || nativeChapterCount > 0") &&
+                activity.contains("chapterRow?.visibility = if (hasChapters) View.VISIBLE else View.GONE")
         )
         assertTrue(
             "chapters arrive with the file, so they are read on file-loaded",
@@ -89,9 +95,26 @@ class ChapterSeekBarWiringContractTest {
             "and so does NEXT",
             activity.contains("next.setOnClickListener { stepToChapter(1) }")
         )
+        // Spec 2026-11-30 (F2.2.2) keeps that fallback for ONE case: mpv knows
+        // chapters the app's mark list cannot see. A visible strip must never be
+        // a dead one, so the empty-marks press steps mpv's own chapter...
+        assertTrue(
+            "with no marks but a known count, the press steps mpv's own chapter",
+            activity.contains("surface?.addChapter(direction)")
+        )
+        val emptyMarksBranch = activity.substringAfter("private fun stepToChapter(direction: Int) {")
+            .substringAfter("if (chapterMarks.isEmpty()) {")
+            .substringBefore("val position = (surface?.positionMs()")
+        assertTrue(
+            "...and only there: the fallback is the empty-marks branch's own",
+            emptyMarksBranch.contains("surface?.addChapter(direction)")
+        )
+        val marksPath = activity.substringAfter("val position = (surface?.positionMs()")
+            .substringBefore("/** Updates the strip's readout to the chapter")
         assertFalse(
-            "the strip must not step mpv's chapter any more: that press could not restart one",
-            activity.contains("surface?.addChapter(")
+            "with marks present the shared rule is the only path, so a press can still " +
+                "restart a chapter",
+            marksPath.contains("addChapter")
         )
 
         val step = activity.substringAfter("private fun stepToChapter(direction: Int) {")
@@ -135,13 +158,20 @@ class ChapterSeekBarWiringContractTest {
 
         // The two listeners are all the strip's press wiring: the pre-seek
         // refresh that used to sit there named the chapter the viewer just left
-        // until the next 1 Hz tick corrected it.
+        // until the next 1 Hz tick corrected it. Since spec 2026-11-30 (F2.1.3)
+        // they live in `wireChapterButtons`, which the visibility gate re-runs.
         val wiring = activity.substringAfter("val chapterStrip = layoutInflater.inflate(")
             .substringBefore("// The one shared overlay")
-        assertTrue("the press wiring is there to check at all", wiring.contains("stepToChapter("))
+        assertTrue(
+            "the inflation-time wiring goes through the one helper",
+            wiring.contains("wireChapterButtons()")
+        )
+        val helper = activity.substringAfter("private fun wireChapterButtons() {")
+            .substringBefore("private fun stepToChapter(")
+        assertTrue("and the helper carries both presses", helper.contains("stepToChapter(-1)") && helper.contains("stepToChapter(1)"))
         assertFalse(
             "no listener may repaint from the stale field straight after a chapter step",
-            wiring.contains("refreshChapterTitle(")
+            helper.contains("refreshChapterTitle(")
         )
     }
 
@@ -177,16 +207,26 @@ class ChapterSeekBarWiringContractTest {
             activity.contains("ContainerChapters.read(readUrl, readHeaders, cacheDir, duration)")
         )
         assertTrue(
-            "one read per source: a repeat READY for the same URL must not re-fetch",
-            activity.contains("if (url.isEmpty() || chaptersReadFor == url) return")
+            "one read per source: a repeat READY for the same URL must not re-fetch, " +
+                "and a read already in flight is not started twice",
+            activity.contains(
+                "if (url.isEmpty() || chaptersReadFor == url || chapterReadInFlightFor == url) return"
+            )
         )
         assertTrue(
             "live channels and playlist URLs are refused before any bytes are asked for",
             activity.contains("isLiveChannel || !ContainerChapters.isReadable(url)")
         )
         assertTrue(
-            "a result that lands after a source switch is discarded",
-            activity.contains("if (readUrl != currentUrl) return@launch")
+            "a result that lands after a source switch is discarded (and releases its " +
+                "in-flight marker on the way out)",
+            activity.contains("if (readUrl != currentUrl) {") &&
+                activity.contains("return@launch")
+        )
+        assertTrue(
+            "and the URL is remembered only once a read ANSWERED, so one flaky ranged " +
+                "request cannot hide the strip for the whole session (F2.2.3)",
+            activity.contains("if (marks != null) chaptersReadFor = readUrl")
         )
         assertFalse(
             "mpv's own chapter list stays mpv's: the Exo engine never calls it",
@@ -199,9 +239,8 @@ class ChapterSeekBarWiringContractTest {
         val activity = read(NATIVE_ACTIVITY)
         assertTrue(
             "the strip shows only when the file has chapters",
-            activity.contains(
-                "chapterRow?.visibility = if (chapterMarks.isEmpty()) View.GONE else View.VISIBLE"
-            )
+            activity.contains("val visible = chapterMarks.isNotEmpty()") &&
+                activity.contains("chapterRow?.visibility = if (visible) View.VISIBLE else View.GONE")
         )
         assertTrue(
             "and the marks go to the same bar MPV paints on",

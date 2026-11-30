@@ -34,6 +34,7 @@ class EpisodePickerLayoutContractTest {
     private val adapter by lazy { source(PICKER_ADAPTER) }
     private val rows by lazy { source(PLAYER_EPISODE_PICKER) }
     private val strip by lazy { source(SEASON_STRIP) }
+    private val chipStyle by lazy { source(CHIP_STYLE) }
 
     // ── (a) seasons are a pinned strip, not rows in the list ──────────────
 
@@ -217,6 +218,34 @@ class EpisodePickerLayoutContractTest {
         )
     }
 
+    // ── (g) the focused chip's growth is not clipped ──────────────────────
+
+    @Test
+    fun `the grown chip and its ring cannot be clipped by the item root`() {
+        // Spec 2026-11-30, F3.2. The target chip is drawn 5% larger than it
+        // measures, and every parent clips by default - so the scale the field
+        // asked for could be cut at the item's own bounds before it was seen.
+        assertTrue(
+            "the chip's item root lets its child draw outside it",
+            chipXml.contains("android:clipChildren=\"false\"")
+        )
+        listOf(
+            Triple("the main player", "@+id/picker_seasons\"", exoXml),
+            Triple("MPV", "@+id/mpv_picker_seasons\"", mpvXml)
+        ).forEach { (engine, id, stripXml) ->
+            assertTrue(
+                "$engine: the strip still keeps its chips' padding behaviour",
+                stripXml.substringAfter(id).substringBefore("/>")
+                    .contains("android:clipToPadding=\"false\"")
+            )
+        }
+        assertTrue(
+            "and the ring sits inside the chip's measured rect (F3.1), so the scale is " +
+                "the only thing left for a clip to take",
+            strip.contains("SeasonChipStyle.ring(") && chipStyle.contains("InsetDrawable")
+        )
+    }
+
     private fun resource(relative: String): String {
         val file = File(findRoot("src/main/res"), relative)
         assertTrue("resource missing: $file", file.isFile)
@@ -250,5 +279,6 @@ class EpisodePickerLayoutContractTest {
         const val PICKER_ADAPTER = "com/kennyb1201/kbstream/ui/player/PickerAdapter.kt"
         const val PLAYER_EPISODE_PICKER = "com/kennyb1201/kbstream/ui/player/PlayerEpisodePicker.kt"
         const val SEASON_STRIP = "com/kennyb1201/kbstream/ui/player/SeasonStripAdapter.kt"
+        const val CHIP_STYLE = "com/kennyb1201/kbstream/ui/player/SeasonChipStyle.kt"
     }
 }

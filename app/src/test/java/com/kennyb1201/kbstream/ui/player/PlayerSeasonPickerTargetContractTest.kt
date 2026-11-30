@@ -94,8 +94,10 @@ class PlayerSeasonPickerTargetContractTest {
                 apply.contains("chip.scaleY = scale")
         )
         assertTrue(
-            "and the ring stays a foreground the theme walk cannot replace",
-            style.contains("fun ring(context: Context, selected: Boolean): GradientDrawable")
+            "and the ring stays a foreground the theme walk cannot replace - inset by " +
+                "half its stroke since 2026-11-30 (F3.1), so all 3dp is drawn inside the chip",
+            style.contains("fun ring(context: Context, selected: Boolean): Drawable") &&
+                style.contains("InsetDrawable(ringOutline(context, selected), ringInsetPx(context))")
         )
     }
 
@@ -121,9 +123,10 @@ class PlayerSeasonPickerTargetContractTest {
                 "chip.foreground = if (focused) SeasonChipStyle.ring(chip.context, item.isSelected) else null"
             )
         )
-        assertTrue(
-            "the background stroke follows the same flag, so the two coincide on a " +
-                "focused chip of either state",
+        assertFalse(
+            "and there is no second, background copy of the ring any more: a " +
+                "GradientDrawable stroke is centred on the chip's bounds, so half of it " +
+                "was clipped at the panel's edge (spec 2026-11-30, F3.1)",
             source(CHIP_STYLE).contains("if (focused) setStroke(")
         )
     }
@@ -137,8 +140,9 @@ class PlayerSeasonPickerTargetContractTest {
             fill.contains("selected -> themeAccentColor(context)")
         )
         assertTrue(
-            "and the focused-unselected chip is raised off the plain one",
-            fill.contains("focused -> themedTone(context, R.color.kb_surface_raised)") &&
+            "and the focused-unselected chip has its own plate - not the panel's own " +
+                "background, which is what it used to be (spec 2026-11-30, F3.3)",
+            fill.contains("focused -> themedTone(context, R.color.kb_chip_focused)") &&
                 fill.contains("else -> themedTone(context, R.color.kb_surface)")
         )
     }
@@ -148,9 +152,9 @@ class PlayerSeasonPickerTargetContractTest {
     @Test
     fun `moving along the strip keeps the focused chip whole`() {
         val adapter = source(STRIP)
-        assertTrue(
+                assertTrue(
             "the chip's own focus listener asks the strip to reveal it",
-            adapter.contains("if (focused) holder.itemView.post { reveal(holder) }")
+            adapter.contains("if (focused && holder.itemView.hasFocus()) holder.itemView.post { reveal(holder) }")
         )
         assertTrue(
             "for the chip AS DRAWN, scale included - otherwise the ring is the " +

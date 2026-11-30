@@ -106,9 +106,11 @@ class TmdbLogoLanguageContractTest {
             heroRepo.contains("LOGO_MISS_TTL_MS = 24L * 60L * 60L * 1000L")
         )
         assertTrue(
-            "and the read must pick it for entries with no logo",
+            "and the read must pick it for entries with no logo (the `parked ||` " +
+                "half is F1.2 of the 2026-11-30 spec: a parked bucket serves the " +
+                "entry however old it is rather than asking into a 429)",
             heroRepo.contains("val ttl = if (hasLogo) DISK_CACHE_TTL_MS else LOGO_MISS_TTL_MS") &&
-                heroRepo.contains("if (ageMs < ttl)")
+                heroRepo.contains("if (parked || ageMs < ttl)")
         )
     }
 

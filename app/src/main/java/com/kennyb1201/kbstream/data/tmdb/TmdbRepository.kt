@@ -322,7 +322,12 @@ class TmdbRepository private constructor(context: Context) :
     internal val api: TmdbApiService by lazy {
         Retrofit.Builder()
             .baseUrl("https://api.themoviedb.org/3/")
-            .client(TmdbHttpClient.get())
+            // NOT `.client(...)`: the factory is what refuses to build a call
+            // while the read bucket is parked (F1, 2026-11-30), so every one of
+            // this service's reads consults the guard before spending a request
+            // - and `calls: tmdb=` stays flat through a park. It wraps the same
+            // `TmdbHttpClient` the client would have set.
+            .callFactory(tmdbCallFactory)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(TmdbApiService::class.java)
@@ -585,10 +590,16 @@ class TmdbRepository private constructor(context: Context) :
 
         val key = "$cacheKey|$page"
         val now = System.currentTimeMillis()
+        // F1.2 (spec 2026-11-30): while TMDB has told us to wait, the stored
+        // page answers however old it is - the alternative is a browse rail that
+        // empties for the length of a park. A page with no stored row still
+        // answers null, exactly as today's failure path does.
+        val parked = tmdbReadParked(now)
 
         railPageCache[key]?.let { (storedAt, items) ->
-            if (now - storedAt < railPageTtlMs) return items
+            if (parked || now - storedAt < railPageTtlMs) return items
         }
+        if (parked) return null
 
         val items = load(page) ?: return null
 
@@ -747,6 +758,17 @@ class TmdbRepository private constructor(context: Context) :
     /** Reverse of [imdbResolutionMemoryCache]: the TMDB id for an IMDB id,
      *  keyed "<type>::<imdb>". Same TTL and persistence table. */
     private val tmdbResolutionMemoryCache =
+        ConcurrentHashMap<String, Pair<Long, Int?>>()
+
+    /**
+     * The TMDB id for a TVDB id, keyed "<type>::tvdb:<tvdb>".
+     *
+     * Memory only, deliberately: the resolution table's `imdbId` column is
+     * IMDb's, and [resolveImdbId] answers straight out of it for a TMDB id, so
+     * filing `tvdb:<n>` there would hand a `tvdb:` string to callers that asked
+     * for the IMDb twin. Same 30-day TTL as the other direction.
+     */
+    private val tmdbFromTvdbMemoryCache =
         ConcurrentHashMap<String, Pair<Long, Int?>>()
 
     /**
@@ -933,6 +955,7 @@ class TmdbRepository private constructor(context: Context) :
         seasonEvictions.addAndGet(pruneCache(seasonEpisodesCache, MAX_SEASON_ENTRIES) { it.first })
         pruneCache(imdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
         pruneCache(tmdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
+        pruneCache(tmdbFromTvdbMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
         pruneCache(externalIdsMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
         pruneCache(reviewsCache, MAX_REVIEW_ENTRIES) { it.first }
     }
@@ -981,6 +1004,7 @@ class TmdbRepository private constructor(context: Context) :
         railDetailCache.clear()
         imdbResolutionMemoryCache.clear()
         tmdbResolutionMemoryCache.clear()
+        tmdbFromTvdbMemoryCache.clear()
         externalIdsMemoryCache.clear()
         reviewsCache.clear()
         personCache.clear()
@@ -1349,14 +1373,19 @@ class TmdbRepository private constructor(context: Context) :
         val key = "${normalizeType(type)}:$imdbId"
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
+        // F1.2/F1.3 (spec 2026-11-30): a parked bucket answers from its caches
+        // however old they are, and a FORCED read answers from them too - a
+        // refresh during a park cannot fetch, and a blank screen is worse than
+        // the row it wants replaced.
+        val parked = tmdbReadParked(now)
 
         // In-memory TTL cache (fast path for the current session). The full
         // cache is consulted first by BOTH paths, because a full object answers
         // a slim question: a title the Detail screen already loaded serves its
         // own rail card with no extra work.
-        if (!forceRefresh) {
+        if (!forceRefresh || parked) {
             val cached = detailCache[key]
-            if (cached != null && now - cached.first < detailCacheTtlMs) {
+            if (cached != null && (parked || now - cached.first < detailCacheTtlMs)) {
                 // F3 (spec 2026-11-15): a HIT re-stamps the entry, so the cache
                 // orders by when a title was last READ and not only by when it
                 // was first fetched. [evictOldest] drops the lowest stamp, and
@@ -1373,7 +1402,7 @@ class TmdbRepository private constructor(context: Context) :
             }
             if (!full) {
                 val railCached = railDetailCache[key]
-                if (railCached != null && now - railCached.first < detailCacheTtlMs) {
+                if (railCached != null && (parked || now - railCached.first < detailCacheTtlMs)) {
                     railDetailCache[key] = now to railCached.second
                     detailMemoryHits.incrementAndGet()
                     railMemoryHits.incrementAndGet()
@@ -1388,14 +1417,14 @@ class TmdbRepository private constructor(context: Context) :
         // A forced call does not even read them: a row it must not use is a row
         // not worth the query.
         val diskKey = detailDiskKey(key)
-        val diskCached = if (forceRefresh) {
+        val diskCached = if (forceRefresh && !parked) {
             null
         } else {
             runCatchingCancellable {
                 tmdbJsonCacheDao.getByKey(diskKey)
             }.getOrNull()
         }
-        if (diskCached != null && now - diskCached.updatedAt < detailCacheDiskTtlMs) {
+        if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
             if (parsed != null) {
                 detailCache[key] = now to parsed
@@ -1405,12 +1434,12 @@ class TmdbRepository private constructor(context: Context) :
                 return parsed
             }
         }
-        if (!full && !forceRefresh) {
+        if (!full && (!forceRefresh || parked)) {
             val railKey = railDetailKey(key)
             val railDiskCached = runCatchingCancellable {
                 tmdbJsonCacheDao.getByKey(railKey)
             }.getOrNull()
-            if (railDiskCached != null && now - railDiskCached.updatedAt < detailCacheDiskTtlMs) {
+            if (railDiskCached != null && (parked || now - railDiskCached.updatedAt < detailCacheDiskTtlMs)) {
                 val parsed = parseDetailJson(railDiskCached.json)
                 if (parsed != null) {
                     // Only the rail map: this object has no cast, trailer or
@@ -1835,6 +1864,58 @@ class TmdbRepository private constructor(context: Context) :
     }
 
     /**
+     * Resolves a `tvdb:<n>` id to its TMDB id - the TVDB twin of
+     * [resolveTmdbId], for KB folders whose addon catalogs key their rows that
+     * way (spec 2026-11-30, F1.1).
+     *
+     * One `/find` with `external_source=tvdb_id`, the same 30-day TTL as the
+     * IMDb direction and the same miss discipline: only a DEFINITIVE answer is
+     * remembered, so a failed request is retried rather than blinding the read
+     * for a whole TTL. [resolveTvdbId] is the other direction and is untouched -
+     * this does not pay for a full detail fetch ([fetchEnrichedMetaCached]) to
+     * answer a badge key.
+     *
+     * @return the TMDB id, or null when TVDB has no TMDB twin, the id is not a
+     *   bare number, or the lookup did not answer (all fail-closed: the caller
+     *   badges nothing rather than guessing).
+     */
+    suspend fun resolveTvdbIdToTmdb(tvdbId: String, type: String): Int? {
+        val trimmedId = tvdbId.trim()
+        if (apiKey.isBlank() || trimmedId.isEmpty() || !trimmedId.all { it.isDigit() }) return null
+
+        val normalizedType = normalizeType(type)
+        val cacheKey = "$normalizedType::tvdb:$trimmedId"
+        val now = System.currentTimeMillis()
+
+        tmdbFromTvdbMemoryCache[cacheKey]?.let { (cachedAt, tmdbId) ->
+            if (now - cachedAt < imdbResolutionTtlMs) {
+                return tmdbId
+            }
+        }
+        resolutionMisses["tv:$cacheKey"]?.let { missAt ->
+            if (now - missAt < resolutionMissTtlMs) return null
+        }
+
+        val found = runCatchingCancellable {
+            val found = api.find(trimmedId, apiKey, "tvdb_id")
+            if (normalizedType == "series") {
+                found.tvResults.firstOrNull()?.id
+            } else {
+                found.movieResults.firstOrNull()?.id
+            }
+        }
+        val tmdbId = found.getOrNull()?.takeIf { it > 0 }
+        if (tmdbId == null) {
+            if (found.isSuccess) recordResolutionMiss("tv:$cacheKey", now)
+            return null
+        }
+
+        resolutionMisses.remove("tv:$cacheKey")
+        tmdbFromTvdbMemoryCache[cacheKey] = now to tmdbId
+        return tmdbId
+    }
+
+    /**
      * Records an already-known IMDB<->TMDB pair in the resolution cache, both
      * ways, exactly as a successful [resolveTmdbId] would.
      *
@@ -2217,9 +2298,15 @@ class TmdbRepository private constructor(context: Context) :
         load: suspend () -> List<TmdbDiscoverItem>
     ): List<TmdbDiscoverItem>? {
         val now = System.currentTimeMillis()
+        // F1.2 (spec 2026-11-30): the kids rails read up to 12 discover pages a
+        // build, and during a park the stored page is the answer even past its
+        // ten-minute TTL. No stored row -> null, which is the failure a deepening
+        // loop already treats as the end of its walk.
+        val parked = tmdbReadParked(now)
         discoverPageCache[key]?.let { (storedAt, items) ->
-            if (now - storedAt < discoverPageTtlMs) return items
+            if (parked || now - storedAt < discoverPageTtlMs) return items
         }
+        if (parked) return null
         val fresh = runCatchingCancellable { load() }.getOrNull() ?: return null
         if (fresh.isNotEmpty()) {
             if (discoverPageCache.size >= discoverPageCacheMaxEntries) {
@@ -2699,6 +2786,11 @@ class TmdbRepository private constructor(context: Context) :
         // outlive the first successful lookup.
         val key = "$tvId:$season:$streamRootId:${episodeSchemeTag(streamRootId, tvId)}"
         val now = System.currentTimeMillis()
+        // F1.2 (spec 2026-11-30): a parked bucket serves the season it already
+        // has, however old - Continue Watching's walk must not lose every season
+        // for the length of a park - and one it does not have answers an empty
+        // list, which is this leg's "no answer" shape.
+        val parked = tmdbReadParked(now)
 
         // The show's chosen alternate order, read once per call. It is a local
         // store read (memory-cached after the first) and it is deliberately NOT
@@ -2719,7 +2811,7 @@ class TmdbRepository private constructor(context: Context) :
         // Neither cache may serve an empty list as an answer: see
         // [seasonEpisodesAreAnAnswer]. A cached failure is skipped, not
         // returned, so the lookup below runs and the real list replaces it.
-        if (cached != null && now - cached.first < seasonEpisodesCacheTtlMs) {
+        if (cached != null && (parked || now - cached.first < seasonEpisodesCacheTtlMs)) {
             val named = cached.second.namedEpisodesOnly()
             if (seasonEpisodesAreAnAnswer(named)) {
                 // A hit re-stamps, exactly as the detail and rail caches do
@@ -2744,7 +2836,7 @@ class TmdbRepository private constructor(context: Context) :
         val diskCached = runCatchingCancellable {
             tmdbJsonCacheDao.getByKey(diskKey)
         }.getOrNull()
-        if (diskCached != null && now - diskCached.updatedAt < seasonEpisodesDiskTtlMs) {
+        if (diskCached != null && (parked || now - diskCached.updatedAt < seasonEpisodesDiskTtlMs)) {
             val parsed = runCatching {
                 seasonEpisodesJsonAdapter.fromJson(diskCached.json)
             }.getOrNull()
@@ -2755,6 +2847,11 @@ class TmdbRepository private constructor(context: Context) :
                 return seasonWithOrderNumbers(named, season, orderCatalogue)
             }
         }
+
+        // Parked, and neither cache could answer: do not ask. The gate would
+        // refuse the request anyway; answering the empty list keeps this leg's
+        // contract (a list, never a throw) and saves the in-flight machinery.
+        if (parked) return emptyList()
 
         val seasonDetail = fetchSeasonDetailOnce(key, tvId, season)
 
@@ -2896,11 +2993,14 @@ class TmdbRepository private constructor(context: Context) :
         val key = "${normalizeType(type)}:tmdb:$tmdbId"
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
+        // F1.2/F1.3 (spec 2026-11-30): a parked bucket answers from its caches
+        // however old they are, and a FORCED read answers from them too.
+        val parked = tmdbReadParked(now)
 
         // In-memory TTL cache (fast path for the current session).
-        if (!forceRefresh) {
+        if (!forceRefresh || parked) {
             val cached = detailCache[key]
-            if (cached != null && now - cached.first < detailCacheTtlMs) {
+            if (cached != null && (parked || now - cached.first < detailCacheTtlMs)) {
                 cached.second?.let { detail ->
                     onSource?.invoke("mem")
                     return TmdbDetailLookup.Found(detail)
@@ -2911,14 +3011,14 @@ class TmdbRepository private constructor(context: Context) :
         // Disk cache so resolved metadata survives restarts. A forced call skips
         // the read entirely - the row is one it has decided not to trust.
         val diskKey = detailDiskKey(key)
-        val diskCached = if (forceRefresh) {
+        val diskCached = if (forceRefresh && !parked) {
             null
         } else {
             runCatchingCancellable {
                 tmdbJsonCacheDao.getByKey(diskKey)
             }.getOrNull()
         }
-        if (diskCached != null && now - diskCached.updatedAt < detailCacheDiskTtlMs) {
+        if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
             if (parsed != null) {
                 detailCache[key] = now to parsed
@@ -3058,16 +3158,21 @@ class TmdbRepository private constructor(context: Context) :
         val key = "$normalizedType:$id"
         val now = System.currentTimeMillis()
         pruneMemoryCaches()
+        // F1.2/F1.3 (spec 2026-11-30): a parked bucket answers from its caches
+        // however old they are, and a FORCED read answers from them too - the
+        // `tt...` path is Continue Watching's, and a parked CW walk must still
+        // resolve the cards it already resolved.
+        val parked = tmdbReadParked(now)
 
-        if (!forceRefresh) {
+        if (!forceRefresh || parked) {
             detailCache[key]?.let { (cachedAt, detail) ->
-                if (detail != null && now - cachedAt < detailCacheTtlMs) {
+                if (detail != null && (parked || now - cachedAt < detailCacheTtlMs)) {
                     onSource?.invoke("mem")
                     return TmdbDetailLookup.Found(detail)
                 }
             }
             railDetailCache[key]?.let { (cachedAt, detail) ->
-                if (detail != null && now - cachedAt < detailCacheTtlMs) {
+                if (detail != null && (parked || now - cachedAt < detailCacheTtlMs)) {
                     onSource?.invoke("mem")
                     return TmdbDetailLookup.Found(detail)
                 }
@@ -3077,14 +3182,14 @@ class TmdbRepository private constructor(context: Context) :
         // A forced call skips the disk reads too: a row it must not trust is a
         // row not worth the query.
         val diskKey = detailDiskKey(key)
-        val diskCached = if (forceRefresh) {
+        val diskCached = if (forceRefresh && !parked) {
             null
         } else {
             runCatchingCancellable {
                 tmdbJsonCacheDao.getByKey(diskKey)
             }.getOrNull()
         }
-        if (diskCached != null && now - diskCached.updatedAt < detailCacheDiskTtlMs) {
+        if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
             if (parsed != null) {
                 detailCache[key] = now to parsed
@@ -3093,14 +3198,14 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
         val railKey = railDetailKey(key)
-        val railDiskCached = if (forceRefresh) {
+        val railDiskCached = if (forceRefresh && !parked) {
             null
         } else {
             runCatchingCancellable {
                 tmdbJsonCacheDao.getByKey(railKey)
             }.getOrNull()
         }
-        if (railDiskCached != null && now - railDiskCached.updatedAt < detailCacheDiskTtlMs) {
+        if (railDiskCached != null && (parked || now - railDiskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(railDiskCached.json)
             if (parsed != null) {
                 detailCache[key] = now to parsed
@@ -5621,6 +5726,12 @@ class TmdbRepository private constructor(context: Context) :
             val request = okhttp3.Request.Builder()
                 .url("https://image.tmdb.org/t/p/w185$filePath")
                 .build()
+            // One call the meter counts as `tmdb` but the gate never sees: this
+            // is TMDB's IMAGE host, not the API, so there is no 429 park to
+            // honour here (the park is the API's). Counted by hand so the leg
+            // line still sums to `calls: tmdb=` instead of silently losing
+            // this small slice (F0, spec 2026-11-30).
+            TmdbLegMeter.record(TmdbLegMeter.OTHER)
             TmdbRepository.sharedOkHttpClient().newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext false
                 val bytes = response.body?.bytes() ?: return@withContext false

@@ -37,6 +37,7 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sports.SportsTier1Trace
 import com.kennyb1201.kbstream.data.tmdb.HeroArtTrace
 import com.kennyb1201.kbstream.data.tmdb.HeroLogoTrace
+import com.kennyb1201.kbstream.data.tmdb.TmdbLegMeter
 import com.kennyb1201.kbstream.data.trakt.TraktPollTrace
 import com.kennyb1201.kbstream.data.youtube.PoTokenTrace
 import java.io.File
@@ -233,6 +234,29 @@ object Diagnostics {
         // call each and no section fetches, and any regression lands here before
         // it lands in a quota. Counters are per process.
         report.appendLine(ApiCallMeter.line())
+        // ...and WHICH TMDB leg spent its 77% (F0, spec 2026-11-30). The line
+        // above says how many calls TMDB got; this one says whether they were
+        // first-touch detail (untouched by the cut), a kids rail deepening
+        // (capped), or hero `/images` (untouched) - which is the difference
+        // between a measured saving and a claimed one. Per process, like the
+        // line above it.
+        report.appendLine(TmdbLegMeter.line())
+        // ...and WHICH BingeCat leg spent its half (F0, spec 2026-11-30). The
+        // history walk is the leg that spec caches, and `historyPages /
+        // historyWalk` is the one number no code can answer - so the line lands
+        // BEFORE the cut, and the after-paste has something to be compared with.
+        // Per process, like the line above it.
+        report.appendLine(
+            com.kennyb1201.kbstream.data.bingecat.BingeCatLegMeter.line()
+        )
+        // ...and WHICH Simkl leg spent it (F0, spec 2026-11-30). The line above
+        // is one total per service; a volume cut is only verifiable against the
+        // legs, so a paste can show the fall is in cwFetch/cwPages rather than
+        // in scrobbles or ratings, which a viewer drives. Per process, like the
+        // line above it.
+        report.appendLine(
+            com.kennyb1201.kbstream.data.simkl.SimklLegMeter.line()
+        )
         // The launch breakdown, printed explicitly: it is the one set of samples
         // the perf summary's ranking below is most likely to crowd out.
         startupLine()?.let { report.appendLine(it) }

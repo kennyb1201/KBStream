@@ -1,7 +1,5 @@
 package com.kennyb1201.kbstream.ui.player
 
-import kotlin.math.roundToInt
-
 /**
  * The one mapping from the app's subtitle settings to what each renderer can
  * honour - and the one list of text sizes both engines answer to.
@@ -78,48 +76,46 @@ internal object SubtitleOverlayStyle {
     const val BITMAP_SCALE_MIN = 0.2f
 
     /**
-     * The scale for a BITMAP subtitle, sized so one authored line renders at
-     * the TEXT height of the same size setting - the parity the size setting
-     * never had on the two paths.
+     * The scale for a BITMAP subtitle, computed in the SAME space the painter
+     * draws in: fractions of the subtitle surface's height (spec 2026-11-30, F1).
      *
-     * [scaleForSize] scales the whole picture around an authored size that is
-     * already bigger than text (Small 0.85 / Large 1.2 of "too big" is still
-     * too big), and it is shared with the ASS overlay, so it cannot be
-     * re-based. This function is the bitmap path's own rule:
+     * Media3's `SubtitlePainter` draws a PGS cue at `parentHeight * cue.bitmapHeight`,
+     * and that fraction is the authored bitmap height over the PLANE it was
+     * authored on (`PgsParser`), not over the playing video's current height. So
+     * the one number that turns authored lines into text lines is a divisor in
+     * that same fraction space:
      *
-     *  - the target is one line of text at [sizeIndex]: `exoTextSp * scaledDensity`
-     *    pixels, exactly what `renderText` uses;
-     *  - the authored lines in the bitmap are estimated from its height against
-     *    [BITMAP_LINE_FRACTION] (1..3 lines - a caption is never taller);
-     *  - the scale is target / authored-line height, so a two-line bitmap
-     *    renders two text lines tall rather than one;
-     *  - it is SHRINK-ONLY and floored at [BITMAP_SCALE_MIN]: upscaling an
-     *    authored image blurs it, and a bitmap already smaller than the text
-     *    size is left where its author put it.
+     *  - a cue one authored line tall ([BITMAP_LINE_FRACTION]) is painted
+     *    `viewHeight * 0.045` high, and this scale - `target / viewHeight / 0.045`
+     *    - renders it at exactly the TEXT height of [sizeIndex];
+     *  - a two-line cue is painted twice that tall, so it renders two text lines;
+     *  - every cue's rendered height is `bitmapHeight fraction * viewHeight * scale`,
+     *    strictly proportional to its authored size, with no rounding anywhere.
      *
-     * 0 or negative inputs (an unknown frame, a cue with no bitmap, a density
-     * the view has not measured) answer 1.0 - the authored size - rather than
-     * a guess. Pure arithmetic on primitives, so a JVM test can pin the
-     * numbers without a player, a surface or an Android build.
+     * The old version estimated a line count with `round(bitmapHeight / (frame *
+     * 0.045))`, which put a cliff at every half line: 72px and 74px on a 1080
+     * frame rounded to 1 and 2 lines and rendered 28px and 56px - the "bitmap
+     * subtitles change size scene by scene" report. It also measured the live
+     * VIDEO height, so an adaptive rendition switch resized identical subtitles.
+     * Neither number is an input any more: [viewHeightPx] is the subtitle
+     * surface's height - the painter's parent, which no rendition switch moves.
+     *
+     * SHRINK-ONLY and floored at [BITMAP_SCALE_MIN]: upscaling an authored image
+     * only blurs it. 0 or negative inputs (an unmeasured view, a density the view
+     * has not reported) answer 1.0 - the authored size - rather than a guess.
+     * Pure arithmetic on primitives, so a JVM test can pin the numbers without a
+     * player, a surface or an Android build.
      */
     fun bitmapScaleForSize(
         sizeIndex: Int,
-        bitmapHeightPx: Int,
-        frameHeightPx: Int,
+        viewHeightPx: Int,
         scaledDensity: Float
     ): Float {
-        if (bitmapHeightPx <= 0 || frameHeightPx <= 0 || scaledDensity <= 0f) return 1f
+        if (viewHeightPx <= 0 || scaledDensity <= 0f) return 1f
         val targetLinePx = exoTextSp(sizeIndex) * scaledDensity
-        val lines = (bitmapHeightPx / (frameHeightPx * BITMAP_LINE_FRACTION))
-            .roundToInt()
-            .coerceIn(1, MAX_BITMAP_LINES)
-        val authoredLinePx = bitmapHeightPx.toFloat() / lines
-        if (authoredLinePx <= 0f) return 1f
-        return (targetLinePx / authoredLinePx).coerceIn(BITMAP_SCALE_MIN, 1f)
+        return (targetLinePx / viewHeightPx / BITMAP_LINE_FRACTION)
+            .coerceIn(BITMAP_SCALE_MIN, 1f)
     }
-
-    /** A caption block is at most this many authored lines (see [bitmapScaleForSize]). */
-    private const val MAX_BITMAP_LINES = 3
 
     /**
      * The text-cue steps of the MAIN player, in sp - `renderText`'s own list.

@@ -897,6 +897,16 @@ private fun FollowHomeLayout(
             heroTrailerReady = heroTrailerReady
         )
 
+        // The COLLECTION's own name, on the page (spec 2026-11-30, F2.1). This
+        // layout drew no folder title at all - only the focused item's hero and
+        // the rail headings - so on an addon-sourced folder, whose sources carry
+        // no name or title, the add-on's name was the only title on screen. The
+        // hero keeps the item's art; this block below it reads as the page
+        // title, and draws the folder's title logo when it has one. It adds no
+        // focus target, so the hero and the source chips keep the D-pad they
+        // had.
+        FolderTitleBlock(state.folder)
+
         SourceTabs(state, selectedSourceId, onSelectSource)
 
         when {

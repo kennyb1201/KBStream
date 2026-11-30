@@ -272,7 +272,7 @@ class UpcomingCaughtUpGateTest {
         val repository = source(
             "com/kennyb1201/kbstream/data/bingecat/BingeCatRepository.kt"
         )
-        val read = repository.slice("suspend fun watchedHistorySnapshot()", "private suspend fun")
+        val read = repository.slice("suspend fun watchedHistorySnapshot(", "private suspend fun")
         assertTrue(
             "F2a: isReady and the history:read scope gate the request itself",
             read.contains("if (!isReady()) return null") &&

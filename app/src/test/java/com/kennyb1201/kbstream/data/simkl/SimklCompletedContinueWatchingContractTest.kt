@@ -48,9 +48,12 @@ class SimklCompletedContinueWatchingContractTest {
         )
         // Slim, not the include_all_episodes variant: the tallies are all the
         // candidate rule needs.
+        // The slice ends at the all-shows endpoint because the detailed variant
+        // this used to end at was removed with the request-cut spec (2026-11-30):
+        // it had no caller outside its own definition.
         val slim =
             api.substringAfter("suspend fun getCompletedShows(")
-                .substringBefore("suspend fun getCompletedShowsDetailed(")
+                .substringBefore("@GET(\"sync/all-items/shows\")")
         assertTrue(
             "the slim completed endpoint must not request all episodes",
             !slim.contains("include_all_episodes")

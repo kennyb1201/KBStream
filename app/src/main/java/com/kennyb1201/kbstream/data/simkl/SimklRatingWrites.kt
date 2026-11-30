@@ -203,6 +203,11 @@ internal suspend fun SimklRepository.submitRatingImpl(
     )
 
     return try {
+        // F0 (spec 2026-11-30): one rating write, add or remove.
+        SimklLegMeter.record(
+            SimklLegMeter.RATINGS
+        )
+
         val response = if (removal) {
             api.removeRatings(authorization = trackedAuthHeader(), body = body)
         } else {

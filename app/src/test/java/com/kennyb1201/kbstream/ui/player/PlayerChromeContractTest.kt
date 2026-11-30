@@ -449,5 +449,10 @@ class PlayerChromeContractTest {
         override fun onChromeSkipIntro() { calls += "skipIntro" }
         override fun chromeTitleInfo() = ChromeTitleInfo()
         override fun chromeFocusUpTargetId() = focusUpTarget
+
+        /** The cast tap the host owes every tile the band draws (F1.4). */
+        override fun onChromeCastPressed(member: PlayerCastMember) {
+            calls += "cast:${member.name}"
+        }
     }
 }

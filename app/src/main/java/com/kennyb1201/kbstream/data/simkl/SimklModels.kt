@@ -184,6 +184,20 @@ data class SimklWatchlistShowsResponse(
     @Json(name = "shows") val shows: List<SimklWatchingShowItem> = emptyList()
 )
 
+/**
+ * Both plan-to-watch reads as one cached snapshot (F4.3, spec 2026-11-30):
+ * the Library's watchlist was two uncached calls per render. Per type, so a
+ * failed leg can serve its own half from the previous snapshot - the fail-soft
+ * rule the two reads always had.
+ */
+@JsonClass(generateAdapter = true)
+data class SimklWatchlistSnapshot(
+    @Json(name = "movies") val movies: SimklWatchlistMoviesResponse =
+        SimklWatchlistMoviesResponse(),
+    @Json(name = "shows") val shows: SimklWatchlistShowsResponse =
+        SimklWatchlistShowsResponse()
+)
+
 /*
  * POST /sync/add-to-list request: per-type arrays of id-bearing entries.
  *
@@ -286,11 +300,6 @@ data class SimklWatchingShow(
 )
 
 @JsonClass(generateAdapter = true)
-data class SimklWatchingShowsDetailedResponse(
-    @Json(name = "shows") val shows: List<SimklWatchingShowDetailedItem> = emptyList()
-)
-
-@JsonClass(generateAdapter = true)
 data class SimklAllShowsResponse(
     @Json(name = "shows") val shows: List<SimklWatchingShowDetailedItem> = emptyList()
 )
@@ -349,65 +358,14 @@ data class SimklContinueWatchingItem(
 )
 
 @JsonClass(generateAdapter = true)
-data class SimklWatchedBulkRequest(
-    @Json(name = "movies") val movies: List<SimklWatchedLookupMovie> = emptyList(),
-    @Json(name = "shows") val shows: List<SimklWatchedLookupShow> = emptyList()
-)
-
-@JsonClass(generateAdapter = true)
-data class SimklWatchedLookupMovie(
-    @Json(name = "ids") val ids: SimklPlaybackIdsRef
-)
-
-@JsonClass(generateAdapter = true)
-data class SimklWatchedLookupShow(
-    @Json(name = "ids") val ids: SimklPlaybackIdsRef
-)
-
-@JsonClass(generateAdapter = true)
 data class SimklPlaybackIdsRef(
     @Json(name = "simkl") val simkl: Int? = null,
     @Json(name = "imdb") val imdb: String? = null,
     @Json(name = "tmdb") val tmdb: Int? = null
 )
 
-@JsonClass(generateAdapter = true)
-data class SimklWatchedBulkResponse(
-    @Json(name = "movies") val movies: List<SimklWatchedMovieResult> = emptyList(),
-    @Json(name = "shows") val shows: List<SimklWatchedShowResult> = emptyList()
-)
 
-@JsonClass(generateAdapter = true)
-data class SimklWatchedMovieResult(
-    @Json(name = "watched") val watched: Boolean?,
-    @Json(name = "movie") val movie: SimklWatchedMovie?
-)
 
-@JsonClass(generateAdapter = true)
-data class SimklWatchedMovie(
-    @Json(name = "title") val title: String?,
-    @Json(name = "ids") val ids: SimklPlaybackIds?
-)
-
-@JsonClass(generateAdapter = true)
-data class SimklWatchedShowResult(
-    @Json(name = "watched") val watched: Boolean?,
-    @Json(name = "show") val show: SimklWatchedShow?,
-    @Json(name = "episodes") val episodes: List<SimklWatchedEpisode> = emptyList()
-)
-
-@JsonClass(generateAdapter = true)
-data class SimklWatchedShow(
-    @Json(name = "title") val title: String?,
-    @Json(name = "ids") val ids: SimklPlaybackIds?
-)
-
-@JsonClass(generateAdapter = true)
-data class SimklWatchedEpisode(
-    @Json(name = "season") val season: Int?,
-    @Json(name = "episode") val episode: Int?,
-    @Json(name = "watched") val watched: Boolean?
-)
 
 data class SimklWatchedImport(
     val watchedMovieImdbIds: Set<String>,

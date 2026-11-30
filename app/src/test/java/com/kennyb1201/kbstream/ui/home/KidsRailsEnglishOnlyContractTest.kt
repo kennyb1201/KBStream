@@ -21,17 +21,21 @@ import org.junit.Test
  * dub sat in a kids row as a foreign title.
  *
  * The fix is two lines per query - `withOriginalLanguage = "en"` on all six
- * `KBFilters`, and a per-query page cap raised to twelve for the kids path only
- * - and every way it can silently regress is pinned here:
+ * `KBFilters`, and a per-query page cap of its own for the kids path - and
+ * every way it can silently regress is pinned here. (The cap started at twelve;
+ * spec 2026-11-30 F2 brought it back to the shared eight, because six rails x
+ * twelve pages was up to 72 discover calls for one cold kids build. The
+ * per-query argument and its one call site are what this file pins, so the
+ * number can move without the wiring moving with it.)
  *
  *  - a query that drops the language field reads English rows AND foreign
  *    ones, which no count on screen would ever show;
  *  - a language filter applied AFTER the fetch (a post-check over the returned
  *    items) would empty the same 160 raw rows the ceiling already thins, which
  *    is why the filter must be a REQUEST parameter on both discover endpoints;
- *  - the raised page cap must be the kids path's own - raising the shared
+ *  - the page cap must be passed by the kids path itself - raising the shared
  *    default would change every other rail's network cost, and dropping the
- *    per-query argument leaves the kids rows short again;
+ *    per-query argument would silently inherit whatever the default becomes;
  *  - and the language has to be part of the discover cache key: a cache that
  *    keyed only on media type and sort would hand an unfiltered visitor's page
  *    to an English kids query, and vice versa.
@@ -146,17 +150,26 @@ class KidsRailsEnglishOnlyContractTest {
     // -------------------------------------------------------- the page cap --
 
     @Test
-    fun `only the kids path raises the page cap, and it is raised`() {
+    fun `only the kids path passes its own page cap, and it is the shared eight`() {
         val home = squash(source(HOME_VM))
 
         assertEquals(
-            "exactly one call site may raise the cap - the kids rails' own",
+            "exactly one call site may pass the kids budget - the kids rails' own",
             1,
             Regex("maxPage = KIDS_RAIL_MAX_PAGE").findAll(home).count()
         )
+        // Spec 2026-11-30 F2: the twelve-page raise is reverted. Six kids rails
+        // x 12 pages was up to 72 discover calls for one cold build, the single
+        // deepest TMDB path in the app; eight pages is still 160 raw rows per
+        // rail against the unchanged 120-item target.
         assertEquals(
-            "twelve pages = 240 raw rows, against the shared eight",
-            12,
+            "eight pages = 160 raw rows, back to the shared budget",
+            8,
+            intConstant(home, "KIDS_RAIL_MAX_PAGE")
+        )
+        assertEquals(
+            "and the kids budget must not sit above the shared default again",
+            intConstant(home, "PINNED_RAIL_MAX_PAGE"),
             intConstant(home, "KIDS_RAIL_MAX_PAGE")
         )
         assertEquals(
@@ -185,7 +198,7 @@ class KidsRailsEnglishOnlyContractTest {
         val guest = home.substringAfter("private suspend fun loadPinnedGuestRails(")
 
         assertTrue(
-            "the six kids rails must take the larger budget",
+            "the six kids rails must pass their own budget",
             kids.contains("maxPage = KIDS_RAIL_MAX_PAGE")
         )
         assertFalse(

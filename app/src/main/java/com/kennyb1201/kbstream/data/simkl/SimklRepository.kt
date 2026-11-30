@@ -370,53 +370,182 @@ class SimklRepository(
      * shows currently on the account's plan-to-watch list. Two GETs,
      * one per type; failures fail soft per type so a partial result
      * still renders.
+     *
+     * F4.3 (spec 2026-11-30): the two reads are now cached on the all-shows
+     * blob's window (15 min memory / 12 h disk) instead of running on every
+     * Library render. A failed leg serves its own half from the previous
+     * snapshot - the per-type fail-soft rule is unchanged, and a failure never
+     * publishes an empty list over a good one.
      */
     suspend fun getWatchlistItems(): List<LibraryItem> {
         if (!isConfigured() || !hasToken()) return emptyList()
         val token = requireAccessToken()
 
-        val out = mutableListOf<LibraryItem>()
+        val cached = cachedWatchlistSnapshot
+        if (
+            cached != null &&
+            cachedWatchlistToken == token &&
+            System.currentTimeMillis() - cachedWatchlistFetchedAt <
+                ALL_SHOW_ITEMS_TTL_MS
+        ) {
+            return watchlistItemsFrom(cached)
+        }
 
-        runCatchingCancellable {
-            api.getWatchlistMovies(bearer(token)).let { resp ->
-                if (resp.isSuccessful) {
-                    resp.body()?.movies?.forEach { entry ->
-                        val movie = entry.movie ?: return@forEach
-                        out += LibraryItem(
-                            source = LibrarySource.SIMKL_WATCHLIST,
-                            mediaType = "movie",
-                            title = movie.title ?: "Untitled",
-                            year = movie.year,
-                            posterUrl = normalizePosterUrl(movie.poster),
-                            imdbId = movie.ids?.imdb?.takeIf { it.isNotBlank() },
-                            tmdbId = movie.ids?.tmdb?.takeIf { it > 0 },
-                            simklId = movie.ids?.simkl,
-                            simklSlug = movie.ids?.slug?.takeIf { it.isNotBlank() }
-                        )
+        // Disk fallback, so a cold Library render does not spend the pair before
+        // the list paints. The blob's own mint time ages it, as with the other
+        // Simkl blobs.
+        if (
+            cached == null
+        ) {
+            val diskCached =
+                readSimklJsonFromDisk(
+                    tokenScopedDiskKey(
+                        WATCHLIST_DISK_KEY_BASE,
+                        token
+                    )
+                )
+
+            if (
+                diskCached != null &&
+                System.currentTimeMillis() - diskCached.updatedAt <
+                    ALL_SHOW_ITEMS_DISK_TTL_MS
+            ) {
+                val parsed =
+                    runCatching {
+                        watchlistJsonAdapter
+                            .fromJson(
+                                diskCached.json
+                            )
                     }
+                        .getOrNull()
+
+                if (
+                    parsed != null
+                ) {
+                    cachedWatchlistSnapshot =
+                        parsed
+
+                    cachedWatchlistFetchedAt =
+                        diskCached.updatedAt
+
+                    cachedWatchlistToken =
+                        token
+
+                    return watchlistItemsFrom(parsed)
                 }
             }
         }
 
-        runCatchingCancellable {
-            api.getWatchlistShows(bearer(token)).let { resp ->
-                if (resp.isSuccessful) {
-                    resp.body()?.shows?.forEach { item ->
-                        val show = item.show ?: return@forEach
-                        out += LibraryItem(
-                            source = LibrarySource.SIMKL_WATCHLIST,
-                            mediaType = "series",
-                            title = show.title ?: "Untitled",
-                            year = show.year,
-                            posterUrl = normalizePosterUrl(show.poster),
-                            imdbId = show.ids?.imdb?.takeIf { it.isNotBlank() },
-                            tmdbId = show.ids?.tmdb?.takeIf { it > 0 },
-                            simklId = show.ids?.simkl,
-                            simklSlug = show.ids?.slug?.takeIf { it.isNotBlank() }
-                        )
-                    }
-                }
+        val moviesResponse =
+            runCatchingCancellable {
+                api.getWatchlistMovies(bearer(token))
+                    .takeIf { response -> response.isSuccessful }
             }
+                .getOrNull()
+
+        val showsResponse =
+            runCatchingCancellable {
+                api.getWatchlistShows(bearer(token))
+                    .takeIf { response -> response.isSuccessful }
+            }
+                .getOrNull()
+
+        val previous =
+            cachedWatchlistSnapshot
+                ?.takeIf { cachedWatchlistToken == token }
+
+        val merged =
+            SimklWatchlistSnapshot(
+                movies =
+                    moviesResponse?.body()
+                        ?: previous?.movies
+                        ?: SimklWatchlistMoviesResponse(),
+
+                shows =
+                    showsResponse?.body()
+                        ?: previous?.shows
+                        ?: SimklWatchlistShowsResponse()
+            )
+
+        // Neither leg answered: answer what we have (or nothing) and publish
+        // nothing, so a transient failure cannot overwrite a good snapshot.
+        if (
+            moviesResponse == null &&
+            showsResponse == null
+        ) {
+            return watchlistItemsFrom(merged)
+        }
+
+        val fetchedAt =
+            System.currentTimeMillis()
+
+        cachedWatchlistSnapshot =
+            merged
+
+        cachedWatchlistFetchedAt =
+            fetchedAt
+
+        cachedWatchlistToken =
+            token
+
+        runCatchingCancellable {
+            tmdbJsonCacheDao?.upsert(
+                TmdbJsonCacheEntity(
+                    key =
+                        tokenScopedDiskKey(
+                            WATCHLIST_DISK_KEY_BASE,
+                            token
+                        ),
+
+                    json =
+                        watchlistJsonAdapter
+                            .toJson(
+                                merged
+                            ),
+
+                    updatedAt =
+                        fetchedAt
+                )
+            )
+        }
+
+        return watchlistItemsFrom(merged)
+    }
+
+    /** The Library rows for one cached plan-to-watch snapshot. */
+    private fun watchlistItemsFrom(
+        snapshot: SimklWatchlistSnapshot
+    ): List<LibraryItem> {
+        val out = mutableListOf<LibraryItem>()
+
+        snapshot.movies.movies.forEach { entry ->
+            val movie = entry.movie ?: return@forEach
+            out += LibraryItem(
+                source = LibrarySource.SIMKL_WATCHLIST,
+                mediaType = "movie",
+                title = movie.title ?: "Untitled",
+                year = movie.year,
+                posterUrl = normalizePosterUrl(movie.poster),
+                imdbId = movie.ids?.imdb?.takeIf { it.isNotBlank() },
+                tmdbId = movie.ids?.tmdb?.takeIf { it > 0 },
+                simklId = movie.ids?.simkl,
+                simklSlug = movie.ids?.slug?.takeIf { it.isNotBlank() }
+            )
+        }
+
+        snapshot.shows.shows.forEach { item ->
+            val show = item.show ?: return@forEach
+            out += LibraryItem(
+                source = LibrarySource.SIMKL_WATCHLIST,
+                mediaType = "series",
+                title = show.title ?: "Untitled",
+                year = show.year,
+                posterUrl = normalizePosterUrl(show.poster),
+                imdbId = show.ids?.imdb?.takeIf { it.isNotBlank() },
+                tmdbId = show.ids?.tmdb?.takeIf { it > 0 },
+                simklId = show.ids?.simkl,
+                simklSlug = show.ids?.slug?.takeIf { it.isNotBlank() }
+            )
         }
 
         return out
@@ -469,7 +598,13 @@ class SimklRepository(
 
         return runCatchingCancellable {
             val response = api.addToWatchlist(bearer(requireAccessToken()), body)
-            response.isSuccessful && response.body()?.landed != false
+            val landed = response.isSuccessful && response.body()?.landed != false
+            // F4.3: the list is cached now, so this app's own edit has to drop
+            // the snapshot - otherwise the row just added (or removed) would
+            // keep its old answer for the whole memory window and, through the
+            // untouched disk blob, for longer. Only a LANDED edit clears.
+            if (landed) clearWatchlistCache()
+            landed
         }.getOrDefault(false)
     }
 
@@ -517,7 +652,13 @@ class SimklRepository(
 
         return runCatchingCancellable {
             val response = api.addToWatchlist(bearer(requireAccessToken()), body)
-            response.isSuccessful && response.body()?.landed != false
+            val landed = response.isSuccessful && response.body()?.landed != false
+            // F4.3: the list is cached now, so this app's own edit has to drop
+            // the snapshot - otherwise the row just added (or removed) would
+            // keep its old answer for the whole memory window and, through the
+            // untouched disk blob, for longer. Only a LANDED edit clears.
+            if (landed) clearWatchlistCache()
+            landed
         }.getOrDefault(false)
     }
 
@@ -542,6 +683,16 @@ class SimklRepository(
             Types.newParameterizedType(
                 List::class.java,
                 String::class.java
+            )
+        )
+
+    /** The merged completed-shows tallies, as one list (F2, spec 2026-11-30). */
+    private val completedTalliesJsonAdapter:
+        JsonAdapter<List<SimklWatchingShowItem>> =
+        moshi.adapter(
+            Types.newParameterizedType(
+                List::class.java,
+                SimklWatchingShowItem::class.java
             )
         )
 
@@ -575,6 +726,31 @@ class SimklRepository(
      *  [cachedAllShowItemsToken] for why the stamp is required. */
     @Volatile
     internal var cachedCompletedMovieKeysToken: String? = null
+
+    /**
+     * The plan-to-watch snapshot behind [getWatchlistItems] (F4.3, spec
+     * 2026-11-30).
+     *
+     * Both reads were uncached: every Library render spent two calls for a list
+     * that changes only when the user edits it. Cached on the all-shows blob's
+     * own window (15 min memory / 12 h disk) rather than a new pair of TTLs -
+     * the stop rule F4.3 states. Token-stamped like the other account data, so a
+     * profile switch can never serve the other account's list.
+     */
+    @Volatile
+    internal var cachedWatchlistSnapshot: SimklWatchlistSnapshot? = null
+
+    @Volatile
+    internal var cachedWatchlistFetchedAt = 0L
+
+    @Volatile
+    internal var cachedWatchlistToken: String? = null
+
+    private val watchlistJsonAdapter:
+        JsonAdapter<SimklWatchlistSnapshot> =
+        moshi.adapter(
+            SimklWatchlistSnapshot::class.java
+        )
 
     /**
      * Simkl is usable as soon as a client id is present - and only then.
@@ -689,6 +865,9 @@ class SimklRepository(
         cachedCompletedMovieKeys = null
         cachedCompletedMovieKeysFetchedAt = 0L
         cachedCompletedMovieKeysToken = null
+        cachedWatchlistSnapshot = null
+        cachedWatchlistFetchedAt = 0L
+        cachedWatchlistToken = null
     }
 
     fun clearAuth() {
@@ -701,6 +880,16 @@ class SimklRepository(
 
         cachedContinueWatchingFetchedAt =
             0L
+
+        // The tallies belong to the account being signed out of (F2).
+        cachedCompletedShowTallies =
+            null
+
+        cachedCompletedShowTalliesFetchedAt =
+            0L
+
+        cachedCompletedShowTalliesOwner =
+            ""
 
         // A fetch from the signed-out account must not repopulate the feed
         // after this clear (see continueWatchingEpoch).
@@ -727,6 +916,15 @@ class SimklRepository(
         cachedCompletedMovieKeysToken =
             null
 
+        cachedWatchlistSnapshot =
+            null
+
+        cachedWatchlistFetchedAt =
+            0L
+
+        cachedWatchlistToken =
+            null
+
         // Every key shape, resolved HERE: the removal below drops the very
         // token the account-scoped keys are built from, and the coroutine
         // only sweeps the disk after it is gone.
@@ -734,7 +932,9 @@ class SimklRepository(
             listOf(
                 ALL_SHOW_ITEMS_DISK_KEY_BASE,
                 CONTINUE_WATCHING_DISK_KEY_BASE,
-                COMPLETED_MOVIES_DISK_KEY_BASE
+                COMPLETED_TALLIES_DISK_KEY_BASE,
+                COMPLETED_MOVIES_DISK_KEY_BASE,
+                WATCHLIST_DISK_KEY_BASE
             ).flatMap { base ->
                 simklDiskKeys(
                     base
@@ -1382,6 +1582,12 @@ class SimklRepository(
         cachedCompletedMovieKeysFetchedAt = 0L
         cachedCompletedMovieKeysToken = null
 
+        // F2 (spec 2026-11-30): a finished show landing in `completed` is a
+        // write this app performed, so the tallies go with the feed. Without
+        // this, a show just finished would keep its old tally (and its
+        // "aired episodes left" answer) for up to the 12 h window.
+        clearCompletedShowTalliesCache()
+
         // Clears the Continue Watching feed in memory and on disk too.
         clearContinueWatchingCache()
 
@@ -1389,6 +1595,51 @@ class SimklRepository(
             tmdbJsonCacheDao?.deleteByKeys(
                 simklDiskKeys(
                     COMPLETED_MOVIES_DISK_KEY_BASE
+                )
+            )
+        }
+    }
+
+    /**
+     * Drops the plan-to-watch snapshot - memory and disk - after an edit this
+     * app performed (the counterpart of F1.3 for the cached watchlist reads).
+     *
+     * The disk half matters: clearing only the memory copy would let the 12 h
+     * blob answer the very next read with the pre-edit list, which is the shape
+     * [invalidateShowLibraryCache] exists for on the library side.
+     */
+    private suspend fun clearWatchlistCache() {
+        cachedWatchlistSnapshot = null
+        cachedWatchlistFetchedAt = 0L
+        cachedWatchlistToken = null
+
+        runCatchingCancellable {
+            tmdbJsonCacheDao?.deleteByKeys(
+                simklDiskKeys(
+                    WATCHLIST_DISK_KEY_BASE
+                )
+            )
+        }
+    }
+
+    /**
+     * Drops the completed-shows tallies - memory and the 24 h disk blob.
+     *
+     * Separate from [clearContinueWatchingCache] on purpose: a playback-session
+     * delete clears the FEED (the deleted card must not reappear) but says
+     * nothing about which shows are finished, and clearing the tallies there
+     * would re-walk up to ten pages on every delete - exactly the cost F2 exists
+     * to remove. Only a history write and a profile switch reach this.
+     */
+    internal suspend fun clearCompletedShowTalliesCache() {
+        cachedCompletedShowTallies = null
+        cachedCompletedShowTalliesFetchedAt = 0L
+        cachedCompletedShowTalliesOwner = ""
+
+        runCatchingCancellable {
+            tmdbJsonCacheDao?.deleteByKeys(
+                simklDiskKeys(
+                    COMPLETED_TALLIES_DISK_KEY_BASE
                 )
             )
         }
@@ -1511,6 +1762,22 @@ class SimklRepository(
     suspend fun deletePlaybackSession(
         playbackId: Int?
     ): Boolean = deletePlaybackSessionImpl(playbackId)
+
+    /**
+     * The CW feed's own delete, attributed to [SimklLegMeter.CW_DELETES] so the
+     * leg line separates the deletes a feed fetch drags along from the ones a
+     * user action or a mark-watched sweep issues.
+     *
+     * The request is the same; only the counter differs, so the two legs sum to
+     * the real number of session DELETEs. Private: only [getContinueWatching]'s
+     * mapping calls it.
+     */
+    private suspend fun deletePlaybackSessionForFeed(
+        playbackId: Int?
+    ): Boolean = deletePlaybackSessionImpl(
+        playbackId = playbackId,
+        leg = SimklLegMeter.CW_DELETES
+    )
 
     /**
      * Deletes every open Simkl playback session whose show/movie matches the
@@ -1789,7 +2056,9 @@ class SimklRepository(
      * resolves against) and movies from the all-items movies endpoint.
      * Returns null on failure so the UI can simply hide the counters.
      */
-    suspend fun getWatchedCounts(): SimklWatchedCounts? = getWatchedCountsImpl()
+    suspend fun getWatchedCounts(
+        forceRefresh: Boolean = false
+    ): SimklWatchedCounts? = getWatchedCountsImpl(forceRefresh)
 
     /**
      * The connected account's identity for the connect screen ("Signed in
@@ -1932,6 +2201,13 @@ class SimklRepository(
                     }
                 }
             }
+
+            // F0 (spec 2026-11-30): the shared library blob's own fetch, counted
+            // where the network call is (warm reads and the disk answer above do
+            // not reach here).
+            SimklLegMeter.record(
+                SimklLegMeter.LIBRARY
+            )
 
             val response =
                 try {
@@ -2481,10 +2757,42 @@ class SimklRepository(
             .toSet()
     }
 
+    /**
+     * The completed-movie key set, empty when the pair cannot be read (the
+     * badge path's answer: no snapshot, no keys).
+     *
+     * F3 (spec 2026-11-30): the connect screen's movie count now comes from this
+     * same cached pair instead of a raw `getAllMovieItems` call on every visit,
+     * so it needs the "could not ask" answer rather than an empty set - see
+     * [getCompletedMovieKeysOrNull].
+     */
     suspend fun getCompletedMovieKeys(
         accessToken: String =
             requireAccessToken()
-    ): Set<String> {
+    ): Set<String> =
+        getCompletedMovieKeysOrNull(
+            accessToken = accessToken
+        )
+            ?: emptySet()
+
+    /**
+     * The completed-movie key set, or null when neither leg answered and there
+     * is no previous snapshot.
+     *
+     * Null is what keeps the counts screen's both-legs-or-nothing rule intact: a
+     * failed pair must hide the counters, not publish "0 movies watched".
+     * [forceRefresh] is the explicit Refresh tap's wish for a coherent pair and
+     * bypasses the memory and disk copies, exactly as the counts read used to
+     * bypass them unconditionally; the park gate in [getWatchedCountsImpl] still
+     * outranks it.
+     */
+    internal suspend fun getCompletedMovieKeysOrNull(
+        accessToken: String =
+            requireAccessToken(),
+
+        forceRefresh: Boolean =
+            false
+    ): Set<String>? {
 
         val now =
             System.currentTimeMillis()
@@ -2510,6 +2818,7 @@ class SimklRepository(
                 cachedCompletedMovieKeys
 
             if (
+                !forceRefresh &&
                 cached != null &&
                 cachedCompletedMovieKeysToken == accessToken &&
                 now - cachedCompletedMovieKeysFetchedAt <
@@ -2521,6 +2830,7 @@ class SimklRepository(
             // Disk fallback so a cold start doesn't re-fetch the completed
             // movie lists before the watched markers can resolve.
             if (
+                !forceRefresh &&
                 cached == null
             ) {
                 val diskCached =
@@ -2560,6 +2870,13 @@ class SimklRepository(
                     }
                 }
             }
+
+            // F0 (spec 2026-11-30): one leg per pair refresh, counted here so
+            // the leg line shows the pair's cost without counting its two
+            // requests separately.
+            SimklLegMeter.record(
+                SimklLegMeter.MOVIES
+            )
 
             val completedResponse =
             api.getCompletedMovies(
@@ -2603,7 +2920,7 @@ class SimklRepository(
                 "completed-movies refresh failed (completed=${completedResponse.code()}, " +
                     "all=${allItemsResponse.code()}); serving the previous snapshot"
             )
-            return@withLock cached ?: emptySet()
+            return@withLock cached
         }
 
         fun extractKeys(
@@ -2691,7 +3008,7 @@ class SimklRepository(
                     "SIMKL_REPO",
                     "completed-movies response dropped: profile switched mid-fetch"
                 )
-                return@withLock cached ?: emptySet()
+                return@withLock cached
             }
 
             cachedCompletedMovieKeys =
@@ -2986,6 +3303,13 @@ class SimklRepository(
             }
         }
 
+        // F0 (spec 2026-11-30): one fetch, counted HERE - after every cache,
+        // disk and park answer above - so the leg line counts network fetches
+        // rather than Home builds.
+        SimklLegMeter.record(
+            SimklLegMeter.CW_FETCH
+        )
+
         try {
             val playbackItems =
                 getPlaybackItems(
@@ -3003,26 +3327,22 @@ class SimklRepository(
             // rail, and the SAME candidate rule decides that (see
             // isContinueWatchingCandidate). Paged because a completed library
             // is large; an empty page ends the walk.
+            //
+            // F2 (spec 2026-11-30): the walk's ANSWER is cached (12 h memory /
+            // 24 h disk), so a warm feed pays two reads here instead of 2-12.
+            // Its shape is unchanged - still paged, still capped at
+            // MAX_COMPLETED_SHOW_PAGES, still stopping at an empty page.
             val completedShows =
-                buildList {
-                    var page = 1
-                    while (
-                        page <= MAX_COMPLETED_SHOW_PAGES
-                    ) {
-                        val paged =
-                            getCompletedShows(
-                                accessToken,
-                                page
-                            ).shows
-                        if (
-                            paged.isEmpty()
-                        ) {
-                            break
-                        }
-                        addAll(paged)
-                        page++
-                    }
-                }
+                completedShowTallies(
+                    accessToken =
+                        accessToken,
+
+                    ownerAtStart =
+                        ownerAtStart,
+
+                    fetchedEpoch =
+                        epochAtStart
+                )
 
             val watchingBySimklId:
                 Map<String, SimklWatchingShowItem> =
@@ -3113,7 +3433,7 @@ class SimklRepository(
                                         "session movie=$simklId (completed locally)"
                                 )
 
-                                deletePlaybackSession(item.id)
+                                deletePlaybackSessionForFeed(item.id)
 
                                 return@mapNotNull null
                             }
@@ -3135,7 +3455,7 @@ class SimklRepository(
                                         "progress=${item.progress}"
                                 )
 
-                                deletePlaybackSession(item.id)
+                                deletePlaybackSessionForFeed(item.id)
 
                                 return@mapNotNull null
                             }
@@ -3246,7 +3566,7 @@ class SimklRepository(
                                         }
                                 )
 
-                                deletePlaybackSession(item.id)
+                                deletePlaybackSessionForFeed(item.id)
 
                                 return@mapNotNull null
                             }
@@ -3317,7 +3637,7 @@ class SimklRepository(
                                         if (locallyCompleted) "local)" else "simkl)"
                                 )
 
-                                deletePlaybackSession(item.id)
+                                deletePlaybackSessionForFeed(item.id)
 
                                 return@mapNotNull null
                             }
@@ -3538,6 +3858,169 @@ class SimklRepository(
                 .orEmpty()
         }
     }
+
+    /**
+     * The completed-shows tallies the CW feed's completed leg gates on, cached
+     * (F2, spec 2026-11-30).
+     *
+     * The walk is the largest variable cost inside a cold feed fetch - 1-10
+     * paged reads, one per page until an empty one - and it asked the same
+     * question every three minutes. Its answer only moves when a show is
+     * finished, which is a write this app performs and which drops this cache
+     * ([invalidateWatchedSnapshots]); a new season airing is deliberately NOT an
+     * invalidation, because the tallies carry `airedTotal` and the candidate
+     * rule reads the fresh half from the shared all-shows blob.
+     *
+     * A failed walk throws to [getContinueWatching]'s own catch, exactly as the
+     * inline walk did: nothing is published and the rail answers its cache.
+     *
+     * The walk itself is unchanged in shape: pages until an empty one or
+     * [MAX_COMPLETED_SHOW_PAGES], whichever comes first, with the pages merged
+     * into ONE list so a warm read is a single lookup.
+     */
+    private suspend fun completedShowTallies(
+        accessToken: String,
+        ownerAtStart: String,
+        fetchedEpoch: Long
+    ): List<SimklWatchingShowItem> {
+
+        val now =
+            System.currentTimeMillis()
+
+        val memory =
+            cachedCompletedShowTallies
+
+        if (
+            memory != null &&
+            cachedCompletedShowTalliesOwner == ownerAtStart &&
+            now - cachedCompletedShowTalliesFetchedAt <
+                COMPLETED_TALLIES_TTL_MS
+        ) {
+            return memory
+        }
+
+        // Disk fallback, so the first feed build after a restart does not pay
+        // the whole walk again. Its own mint time is what ages it (the same
+        // rule the all-shows blob follows).
+        if (
+            memory == null
+        ) {
+            val diskCached =
+                readSimklJsonFromDisk(
+                    diskKey(COMPLETED_TALLIES_DISK_KEY_BASE)
+                )
+
+            if (
+                diskCached != null &&
+                now - diskCached.updatedAt <
+                    COMPLETED_TALLIES_DISK_TTL_MS
+            ) {
+                val parsed =
+                    runCatching {
+                        completedTalliesJsonAdapter
+                            .fromJson(
+                                diskCached.json
+                            )
+                    }
+                        .getOrNull()
+
+                if (
+                    parsed != null &&
+                    mayPublishCompletedTallies(
+                        ownerAtStart = ownerAtStart,
+                        fetchedEpoch = fetchedEpoch
+                    )
+                ) {
+                    cachedCompletedShowTallies =
+                        parsed
+
+                    cachedCompletedShowTalliesFetchedAt =
+                        diskCached.updatedAt
+
+                    cachedCompletedShowTalliesOwner =
+                        ownerAtStart
+
+                    return parsed
+                }
+            }
+        }
+
+        val walked =
+            buildList {
+                var page = 1
+                while (
+                    page <= MAX_COMPLETED_SHOW_PAGES
+                ) {
+                    SimklLegMeter.record(
+                        SimklLegMeter.CW_PAGES
+                    )
+                    val paged =
+                        getCompletedShows(
+                            accessToken,
+                            page
+                        ).shows
+                    if (
+                        paged.isEmpty()
+                    ) {
+                        break
+                    }
+                    addAll(paged)
+                    page++
+                }
+            }
+
+        // Publishing is owner- and generation-guarded like the feed's own: a
+        // tallies walk that straddled a profile switch or a feed invalidation
+        // returns its answer to the (already stale) caller without caching it.
+        if (
+            !mayPublishCompletedTallies(
+                ownerAtStart = ownerAtStart,
+                fetchedEpoch = fetchedEpoch
+            )
+        ) {
+            return walked
+        }
+
+        cachedCompletedShowTallies =
+            walked
+
+        cachedCompletedShowTalliesFetchedAt =
+            System.currentTimeMillis()
+
+        cachedCompletedShowTalliesOwner =
+            ownerAtStart
+
+        runCatchingCancellable {
+            tmdbJsonCacheDao?.upsert(
+                TmdbJsonCacheEntity(
+                    key =
+                        diskKey(COMPLETED_TALLIES_DISK_KEY_BASE),
+
+                    json =
+                        completedTalliesJsonAdapter
+                            .toJson(
+                                walked
+                            ),
+
+                    updatedAt =
+                        System.currentTimeMillis()
+                )
+            )
+        }
+
+        return walked
+    }
+
+    private fun mayPublishCompletedTallies(
+        ownerAtStart: String,
+        fetchedEpoch: Long
+    ): Boolean =
+        SimklCacheKeys.mayPublishContinueWatchingFetch(
+            fetchedOwner = ownerAtStart,
+            currentOwner = activeOwner(),
+            fetchedEpoch = fetchedEpoch,
+            currentEpoch = continueWatchingEpoch
+        )
 
     data class WatchedActivityRefreshResult(
         val attempted: Boolean,
@@ -4458,9 +4941,30 @@ class SimklRepository(
          * Simkl's feed had caught up - stayed for the whole session and the
          * show never came back to the rail until an app restart. The disk
          * copy already had a TTL; this is the memory copy's.
+         *
+         * 3 min -> 60 min (F1, spec 2026-11-30). Simkl's daily quota is per
+         * ACCOUNT and shared across the phone, TCL and Fire Stick, and this TTL
+         * was the refetch driver: each Home build re-spent 2-12 reads every
+         * three minutes until the quota was gone by mid-morning, after which
+         * every device answered from the park and the rail read as empty. An
+         * hour is safe because the feed's inputs move slowly: an episode airs
+         * (hours), the user watches here (a local write, which invalidates this
+         * cache below), or another device marks something (bounded staleness of
+         * an hour - the rail already serves a 6 h disk blob on a cold start).
+         *
+         * The disk TTL stays 6 h, [getContinueWatching]'s forceRefresh still
+         * bypasses this TTL, the disk answer and the park answer, and the write
+         * path still clears the cache - the raise is this number alone.
+         *
+         * Per device, deliberately: there is no cross-device coordinator and no
+         * invented daily budget (no documented Simkl limit was verified, so a
+         * guessed threshold would throttle the app on a wrong number). Each
+         * device enforces only its own TTLs and parks, and three devices on one
+         * account is an accepted 3x - scheduling them through sync would cost
+         * more calls than it saves.
          */
         private const val CONTINUE_WATCHING_TTL_MS =
-            3L * 60L * 1000L
+            60L * 60L * 1000L
 
         /*
          * How long the READ legs hold off after Simkl refuses or fails (m23) now
@@ -4494,6 +4998,27 @@ class SimklRepository(
         private const val MAX_COMPLETED_SHOW_PAGES =
             10
 
+        /*
+         * How long the completed-shows TALLIES may be trusted (F2, spec
+         * 2026-11-30). The walk is the largest variable cost inside a CW fetch
+         * (1-10 paged reads) and its answer barely moves: a show enters the
+         * completed list only when it is finished, and that is a write this app
+         * performs - [invalidateWatchedSnapshots] drops this cache with the
+         * feed. What the candidate rule asks of it ("does this finished show
+         * have aired episodes left") reads `airedTotal` from these tallies plus
+         * the shared all-shows blob, so a stale tally can be a season behind for
+         * at most this window - the same staleness the 12 h all-shows disk blob
+         * already accepts.
+         *
+         * 12 h in memory, 24 h on disk: the walk should run about twice a day
+         * per device instead of on every cold CW fetch.
+         */
+        private const val COMPLETED_TALLIES_TTL_MS =
+            12L * 60L * 60L * 1000L
+
+        private const val COMPLETED_TALLIES_DISK_TTL_MS =
+            24L * 60L * 60L * 1000L
+
         // Disk-cache keys are PROFILE-SCOPED at use time (see diskKey()):
         // the underlying tmdb_json_cache table is a shared DB, and these
         // blobs are per-Simkl-account data. Global keys let profile B read
@@ -4504,6 +5029,17 @@ class SimklRepository(
 
         private const val CONTINUE_WATCHING_DISK_KEY_BASE =
             "simkl:continue_watching"
+
+        /**
+         * The tallies' disk blob. Profile-scoped ([diskKey]), like the feed's:
+         * both are per-Simkl-account data in a shared cache table.
+         */
+        private const val COMPLETED_TALLIES_DISK_KEY_BASE =
+            "simkl:completed_tallies"
+
+        /** The plan-to-watch snapshot's disk blob (F4.3); account-scoped at use. */
+        private const val WATCHLIST_DISK_KEY_BASE =
+            "simkl:watchlist"
 
         private const val COMPLETED_MOVIES_TTL_MS =
             15L * 60L * 1000L
@@ -4541,6 +5077,30 @@ class SimklRepository(
             0L
 
         /**
+         * The merged completed-shows tallies behind the CW feed's completed leg
+         * (F2, spec 2026-11-30), in the shape [getCompletedShows] returns one
+         * page at a time: the walked pages stored as ONE list, so a warm read is
+         * a single lookup.
+         *
+         * Companion-level like the feed it serves (one process-wide snapshot per
+         * profile), and owner-stamped for the same reason: a fetch that began
+         * under the profile the user just left must not publish its tallies as
+         * the new profile's.
+         */
+        @Volatile
+        private var cachedCompletedShowTallies:
+            List<SimklWatchingShowItem>? =
+            null
+
+        @Volatile
+        private var cachedCompletedShowTalliesFetchedAt: Long =
+            0L
+
+        @Volatile
+        private var cachedCompletedShowTalliesOwner: String =
+            ""
+
+        /**
          * Bumped by every invalidation of [cachedContinueWatching].
          *
          * A fetch captures this before it starts and refuses to Publish if it
@@ -4570,6 +5130,12 @@ class SimklRepository(
         fun clearTransientCaches() {
             cachedContinueWatching = null
             cachedContinueWatchingFetchedAt = 0L
+            // F2: the tallies belong to the same account as the feed, so a
+            // switch drops them too - the owner stamp would refuse to serve
+            // them anyway, but nulling is what makes that visible here.
+            cachedCompletedShowTallies = null
+            cachedCompletedShowTalliesFetchedAt = 0L
+            cachedCompletedShowTalliesOwner = ""
             bumpContinueWatchingEpoch()
             INSTANCE?.let { instance ->
                 instance.clearWatchedCachesForProfileSwitch()

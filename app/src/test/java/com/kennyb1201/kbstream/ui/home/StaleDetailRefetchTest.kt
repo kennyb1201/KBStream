@@ -217,25 +217,27 @@ class StaleDetailRefetchTest {
         val repo = repository()
 
         assertTrue(
-            "the TMDB-id route skips its memory TTL and its disk row",
+            "the TMDB-id route skips its memory TTL and its disk row (unless the " +
+                "read bucket is PARKED, where F1.3 of the 2026-11-30 spec has the " +
+                "forced read serve cache rather than ask into a 429)",
             repo.contains(
-                "        if (!forceRefresh) {\n" +
+                "        if (!forceRefresh || parked) {\n" +
                     "            val cached = detailCache[key]\n" +
-                    "            if (cached != null && now - cached.first < detailCacheTtlMs) {\n" +
+                    "            if (cached != null && (parked || now - cached.first < detailCacheTtlMs)) {\n" +
                     // F5b (2026-11-26) reports the hit's source before it
                     // returns; the skip is still the guard this pins.
                     "                cached.second?.let { detail ->\n" +
                     "                    onSource?.invoke(\"mem\")\n" +
                     "                    return TmdbDetailLookup.Found(detail)"
             ) &&
-                repo.windowed("val diskCached = if (forceRefresh) {".length)
-                    .count { it == "val diskCached = if (forceRefresh) {" } >= 2
+                repo.windowed("val diskCached = if (forceRefresh && !parked) {".length)
+                    .count { it == "val diskCached = if (forceRefresh && !parked) {" } >= 2
         )
 
         assertTrue(
             "the enriched route skips memory and BOTH disk rows (full and rail)",
-            repo.contains("        if (!forceRefresh) {\n            val cached = detailCache[key]") &&
-                repo.contains("if (!full && !forceRefresh) {")
+            repo.contains("        if (!forceRefresh || parked) {\n            val cached = detailCache[key]") &&
+                repo.contains("if (!full && (!forceRefresh || parked)) {")
         )
 
         assertTrue(
@@ -249,7 +251,7 @@ class StaleDetailRefetchTest {
                     "        onSource: ((String) -> Unit)? = null\n" +
                     "    ): TmdbDetailLookup {"
             ) &&
-                repo.contains("val railDiskCached = if (forceRefresh) {")
+                repo.contains("val railDiskCached = if (forceRefresh && !parked) {")
         )
 
         assertTrue(

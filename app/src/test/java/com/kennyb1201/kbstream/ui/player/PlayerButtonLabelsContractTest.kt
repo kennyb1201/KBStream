@@ -207,9 +207,17 @@ class PlayerButtonLabelsContractTest {
             "the six-second timeout is still the one both activities used",
             code.contains("const val AUTO_HIDE_MS = 6_000L")
         )
+        // The per-control listener moved into `wireHold` in spec 2026-11-30
+        // (F2.1.2) so it can COMPOSE with the engine's own focus listener
+        // instead of replacing it; the hold it carries is unchanged.
+        val hold = code.substringAfter("private fun wireHold(control: View) {")
+            .substringBefore("private fun labelledButtons")
         assertTrue(
             "one focus listener per control still carries the hold",
-            code.contains("if (focused) {") && code.contains("else {\n                    keepVisible()")
+            hold.contains("if (focused) {") &&
+                hold.contains("handler.removeCallbacks(hideRunnable)") &&
+                hold.contains("keepVisible()") &&
+                hold.contains("clearFocusLabel(control)")
         )
         assertTrue(
             "the three players still share this one chrome",

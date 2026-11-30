@@ -32,9 +32,15 @@ class ContinueWatchingHeadLandingContractTest {
             .substringBefore("private fun BuiltinUpcomingRail(")
     }
 
-    /** The landing effect's own body, from its key list to the Column it heads. */
+    /**
+     * The landing effect's own body, from its key list to the Column it heads.
+     *
+     * Keyed on [headRailKey] rather than the head's raw id (spec 2026-11-30, F2):
+     * the merge keeps the WINNING leg's id, so the id can flip for the same show
+     * and re-run a landing the viewer never asked for.
+     */
     private val landing by lazy {
-        rail.substringAfter("LaunchedEffect(headId, railHasFocus, landOnHeadSignal)")
+        rail.substringAfter("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal)")
             .substringBefore("Column(")
     }
 
@@ -98,11 +104,21 @@ class ContinueWatchingHeadLandingContractTest {
             rail.contains("val headId = cards.firstOrNull()?.id")
         )
         assertTrue(
-            "keyed on the head, on focus being in the rail - the second is what " +
-                "corrects a load that landed while the viewer was elsewhere - and " +
-                "on the remove signal, which is the one landing that is owed even " +
-                "though the viewer had walked the rail",
-            rail.contains("LaunchedEffect(headId, railHasFocus, landOnHeadSignal)")
+            "keyed on the head SHOW, on focus being in the rail - the second is " +
+                "what corrects a load that landed while the viewer was elsewhere - " +
+                "and on the remove signal, which is the one landing that is owed " +
+                "even though the viewer had walked the rail",
+            rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal)")
+        )
+        assertTrue(
+            "the key is the rail's own show identity, built the one way this " +
+                "tree builds it",
+            rail.contains("val headRailKey = cards.firstOrNull()?.let { item -> upNextRailKey(item) }")
+        )
+        assertFalse(
+            "and NOT the winning leg's id: that flips between rebuilds of the " +
+                "same show, which is the re-fire this keying closes (F2)",
+            rail.contains("LaunchedEffect(headId,")
         )
         assertTrue(
             "a moved signal forces the landing and clears the walk latch: the " +

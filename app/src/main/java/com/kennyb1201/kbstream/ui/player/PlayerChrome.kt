@@ -36,17 +36,6 @@ data class ChromeTitleInfo(
 )
 
 /**
- * An optional companion to [PlayerChromeHost] for a host that wants cast-tile
- * presses to navigate. The required host interface draws the band; a host that
- * also implements this gets the press handed back (the main player's own
- * navigate_actor contract). Kept separate so a host with no actor screen - or a
- * test double - need not implement it.
- */
-interface PlayerChromeCastHost {
-    fun onChromeCastPressed(member: PlayerCastMember)
-}
-
-/**
  * The activity side of the shared overlay.
  *
  * One method per thing the overlay can ask of its player. This is a rename of
@@ -107,6 +96,20 @@ interface PlayerChromeHost {
 
     // Info the overlay draws
     fun chromeTitleInfo(): ChromeTitleInfo
+
+    /**
+     * A cast tile was pressed: open that actor's page (spec 2026-11-30, F1.4).
+     *
+     * Required, deliberately. This used to be an optional companion interface
+     * ([PlayerChromeCastHost]) that the MPV engine implemented and the Exo one
+     * did not - and because the band's listener was attached only for a host
+     * that had it, the Exo engine's tiles were rebuilt listener-less by the
+     * first-frame repaint and looked identical while doing nothing. With the
+     * callback on the required interface, a host that cannot route a cast tap
+     * cannot compile. A host with no cast to draw never reaches this: [bindCast]
+     * hides the band for an empty list.
+     */
+    fun onChromeCastPressed(member: PlayerCastMember)
 
     // Auto-hide, focus and scrub policy. Every one of these has a default that
     // reproduces the MPV engine's behaviour exactly, so only an engine that
@@ -351,6 +354,16 @@ class PlayerChrome(
     private var scrubbing = false
 
     /**
+     * The controls that already carry the hold listener.
+     *
+     * Identity, not equality: two buttons are never interchangeable, and the set
+     * exists so re-running [wireFocusHold] (which happens every time the chapter
+     * strip appears) cannot stack wrappers on a control that already has one.
+     */
+    private val holdWired: MutableSet<View> =
+        java.util.Collections.newSetFromMap(java.util.IdentityHashMap<View, Boolean>())
+
+    /**
      * The auto-hide countdown.
      *
      * An object expression, not a SAM lambda: the countdown REPOSTS ITSELF while
@@ -447,6 +460,9 @@ class PlayerChrome(
         // (the live program block appears only once the channel has a lineup),
         // so the targets are re-applied on every show.
         applyFocusUpTarget()
+        // The chapter strip's own links are re-asserted on the same pass, so the
+        // UP-target re-pointing above can never orphan them (F2.1.2).
+        applyChapterFocusLinks()
         focusControls()
         keepVisible()
     }
@@ -662,6 +678,21 @@ class PlayerChrome(
         bindCast(info.cast)
     }
 
+    /**
+     * Re-binds the cast band from the host's current facts, and NOTHING else
+     * (spec 2026-11-30, F1.3).
+     *
+     * The setup paint may not call [refreshTitle]: that is a second request into
+     * the same logo slot, and it cancels the load [showTitleLogo] already has on
+     * its way (see the call site's own note). But the band must still be
+     * populated from setup - the Exo engine's tiles used to come from its own
+     * legacy `onCreate` block, and with that gone this is what replaces it. So
+     * the setup paint binds the cast only, through the one population path.
+     */
+    fun refreshCastBand() {
+        bindCast(host.chromeTitleInfo().cast)
+    }
+
     /** The skip prompt, driven by the activity's own segment logic. */
     fun setSkipIntro(label: String?) {
         val button = skipButton ?: return
@@ -848,15 +879,31 @@ class PlayerChrome(
      * and drift - and so replacing a listener can never silently drop the hold.
      */
     private fun wireFocusHold() {
-        controls().forEach { control ->
-            control.setOnFocusChangeListener { _, focused ->
-                if (focused) {
-                    handler.removeCallbacks(hideRunnable)
-                    showFocusLabel(control)
-                } else {
-                    keepVisible()
-                    clearFocusLabel(control)
-                }
+        controls().forEach(::wireHold)
+    }
+
+    /**
+     * Gives [control] the hold-and-label focus listener, COMPOSED with whatever
+     * listener the engine already installed on it.
+     *
+     * The composition matters for the chapter buttons (spec 2026-11-30, F2.1.2):
+     * each activity paints their pill background from its own
+     * `OnFocusChangeListener` at inflation, and replacing that listener to take
+     * the hold would silently drop the focus accent. Wrapping keeps both, and the
+     * identity set makes re-running [wireFocusHold] (which happens when the
+     * chapter strip appears) idempotent instead of stacking wrappers.
+     */
+    private fun wireHold(control: View) {
+        if (!holdWired.add(control)) return
+        val existing = control.onFocusChangeListener
+        control.setOnFocusChangeListener { _, focused ->
+            existing?.onFocusChange(control, focused)
+            if (focused) {
+                handler.removeCallbacks(hideRunnable)
+                showFocusLabel(control)
+            } else {
+                keepVisible()
+                clearFocusLabel(control)
             }
         }
     }
@@ -961,7 +1008,13 @@ class PlayerChrome(
         playerSwitchButton,
         externalButton,
         infoButton,
-        settingsButton
+        settingsButton,
+        // While the strip is up its two buttons are controls too (spec
+        // 2026-11-30, F2.1.2): a focused PREV holds the bar open exactly as a
+        // focused SEARCH does, and the focus-hold/reclaim paths that walk this
+        // list must be able to land on them.
+        if (chapterStripVisible) chapterPrev() else null,
+        if (chapterStripVisible) chapterNext() else null
     )
 
     /**
@@ -1036,6 +1089,79 @@ class PlayerChrome(
         }
     }
 
+    // ── the chapter strip (spec 2026-11-30, F2.1) ─────────────────────────
+
+    /**
+     * Whether the engine's chapter strip is on screen.
+     *
+     * The strip itself is the engine's (both activities inflate
+     * `player_chapter_row` into this chrome's `chrome_extra_seek` slot), but the
+     * D-pad graph it has to join is this chrome's - so the engine reports the
+     * row's visibility here and the links are set from one place.
+     */
+    private var chapterStripVisible = false
+
+    /**
+     * The strip's two buttons, resolved on demand.
+     *
+     * On demand because the Exo engine inflates the strip AFTER it constructs
+     * this chrome, so a field bound in the constructor would be null forever.
+     */
+    private fun chapterPrev(): View? = root.findViewById(R.id.chapter_prev)
+
+    private fun chapterNext(): View? = root.findViewById(R.id.chapter_next)
+
+    /**
+     * Reports that the chapter strip is up or down, and keeps the D-pad graph in
+     * step with it (spec 2026-11-30, F2.1.1).
+     *
+     * With the strip visible: DOWN from the seek bar lands on PREV, DOWN from
+     * either button lands on play/pause, and UP from either returns to the seek
+     * bar. With it hidden: the seek bar points back at play/pause, the XML
+     * default. The buttons are appended to [controls] while visible and get the
+     * hold listener the first time the row is shown, so a focused PREV can hold
+     * the bar open. Nothing here moves focus onto the row - the row appears under
+     * the seek bar, it does not take the D-pad.
+     */
+    fun setChapterStripVisible(visible: Boolean) {
+        chapterStripVisible = visible
+        applyChapterFocusLinks()
+        if (visible) {
+            wireFocusHold()
+        } else if (chapterPrev()?.isFocused == true || chapterNext()?.isFocused == true) {
+            // A view that is about to be GONE cannot keep the D-pad (the same
+            // rule `setSkipIntro` follows): a source switch that empties the
+            // strip while PREV holds focus would otherwise spend the next press
+            // on a hidden view. Only when the bar itself is still up - a bar
+            // that is coming down hands focus back through its own path.
+            if (isVisible) {
+                val moved = seekBar?.requestFocus() == true
+                if (!moved) playPauseButton?.requestFocus()
+            }
+        }
+    }
+
+    /**
+     * Writes the strip's focus links, and restores the seek bar's when it goes.
+     *
+     * Re-run on every [show], because [applyFocusUpTarget] re-points the bar's
+     * own buttons each time and the strip's links must not be the one set of
+     * targets that a later raise can leave aimless.
+     */
+    private fun applyChapterFocusLinks() {
+        val prev = chapterPrev()
+        val next = chapterNext()
+        if (chapterStripVisible && prev != null && next != null) {
+            seekBar?.nextFocusDownId = R.id.chapter_prev
+            prev.nextFocusUpId = R.id.chrome_seekbar
+            next.nextFocusUpId = R.id.chrome_seekbar
+            prev.nextFocusDownId = R.id.chrome_btn_play_pause
+            next.nextFocusDownId = R.id.chrome_btn_play_pause
+        } else {
+            seekBar?.nextFocusDownId = R.id.chrome_btn_play_pause
+        }
+    }
+
     /** Restarts the auto-hide countdown. */
     private fun keepVisible() {
         handler.removeCallbacks(hideRunnable)
@@ -1051,9 +1177,6 @@ class PlayerChrome(
         }
         section.visibility = View.VISIBLE
         row.removeAllViews()
-        // A cast tile press goes back to the actor screen only where the host
-        // asked for it (see PlayerChromeCastHost); the band still draws without.
-        val castHost = host as? PlayerChromeCastHost
         cast.forEach { member ->
             val itemView = row.inflateCastTile()
             itemView.nextFocusDownId = R.id.chrome_seekbar
@@ -1076,9 +1199,11 @@ class PlayerChrome(
                         .onFailure { setImageResource(R.drawable.ic_cast_placeholder) }
                 }
             }
-            if (castHost != null) {
-                itemView.setOnClickListener { castHost.onChromeCastPressed(member) }
-            }
+            // Unconditional (spec 2026-11-30, F1.4): every tile this band draws
+            // is pressable, because the callback is on the required host
+            // interface. The old `if (castHost != null)` is what let a repaint
+            // rebuild the Exo band as dead chips that looked exactly right.
+            itemView.setOnClickListener { host.onChromeCastPressed(member) }
             row.addView(itemView)
         }
         // The tiles are inflated HERE, long after the activity has themed its own

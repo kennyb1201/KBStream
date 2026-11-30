@@ -115,4 +115,92 @@ class BingeCatCacheCodecTest {
         assertTrue(decoded != null)
         assertEquals(emptyList<BingeCatRow>(), decoded?.rows)
     }
+
+    @Test
+    fun `a walked timeline round-trips with its ids, stamp and episodes`() {
+        // F1 (2026-11-30): the walk that the Upcoming rail reads is the app's
+        // most expensive BingeCat read, and it now survives a restart. A play
+        // that came back as the wrong pair would badge - or worse, hide - the
+        // wrong episode, so the exact set has to survive the round trip.
+        val record = BingeCatCache.CachedWatchedHistory(
+            snapshot = BingeCatWatchedSnapshot(
+                shows = listOf(
+                    BingeCatWatchedShow(
+                        parentId = "tt11280740",
+                        episodes = setOf(1 to 1, 1 to 2, 2 to 7)
+                    ),
+                    BingeCatWatchedShow(
+                        parentId = "tmdb:95396",
+                        episodes = setOf(4 to 10)
+                    )
+                )
+            ),
+            mappedId = 3957L,
+            profileId = "profile-1",
+            fetchedAtMs = 1_700_000_000_000L
+        )
+
+        val decoded = BingeCatCacheCodec.decodeWatchedHistory(
+            BingeCatCacheCodec.encodeWatchedHistory("abc123", record)
+        )
+
+        assertEquals("abc123", decoded?.tokenFingerprint)
+        assertEquals(3957L, decoded?.mappedId)
+        assertEquals("profile-1", decoded?.profileId)
+        assertEquals(1_700_000_000_000L, decoded?.fetchedAtMs)
+        assertEquals(
+            "the pairs come back exactly, and a show's episodes as a set",
+            mapOf(
+                "tt11280740" to setOf(1 to 1, 1 to 2, 2 to 7),
+                "tmdb:95396" to setOf(4 to 10)
+            ),
+            decoded?.snapshot?.shows?.associate { it.parentId to it.episodes }
+        )
+    }
+
+    @Test
+    fun `an empty walk is a walk that found nothing, and a bad header is refused`() {
+        val empty = BingeCatCache.CachedWatchedHistory(
+            snapshot = BingeCatWatchedSnapshot(shows = emptyList()),
+            mappedId = 3L,
+            profileId = null,
+            fetchedAtMs = 5L
+        )
+        val decoded = BingeCatCacheCodec.decodeWatchedHistory(
+            BingeCatCacheCodec.encodeWatchedHistory("fp", empty)
+        )
+
+        assertTrue("the header alone is a valid, empty walk", decoded != null)
+        assertEquals(emptyList<BingeCatWatchedShow>(), decoded?.snapshot?.shows)
+        assertEquals(null, decoded?.profileId)
+
+        assertNull(
+            "a tag this build does not know is discarded whole - a walk without " +
+                "its ids could paint another profile's cards",
+            BingeCatCacheCodec.decodeWatchedHistory("bcw0\tfp\t1\tp\t0\nS\ttt1\t1:1")
+        )
+        assertNull(BingeCatCacheCodec.decodeWatchedHistory(""))
+        assertNull(BingeCatCacheCodec.decodeWatchedHistory("garbage"))
+    }
+
+    @Test
+    fun `a corrupt walk line costs only that line, and an unplaceable pair is dropped`() {
+        val record = buildString {
+            append("bcw1\tfp\t7\tprofile-2\t100")
+            append("\nS\ttt11280740\t1:1,1:2")
+            append("\nS\t\t1:3")
+            append("\nS\ttt999\t0:1,1:0,bad,x:2")
+            append("\nX\tunknown line kind")
+        }
+
+        val decoded = BingeCatCacheCodec.decodeWatchedHistory(record)
+
+        assertEquals(
+            "the id-less row and the row whose every pair was unplaceable are " +
+                "both dropped - 'watched sometime' is not 'watched the aired run'",
+            listOf("tt11280740"),
+            decoded?.snapshot?.shows?.map { it.parentId }
+        )
+        assertEquals(setOf(1 to 1, 1 to 2), decoded?.snapshot?.shows?.first()?.episodes)
+    }
 }

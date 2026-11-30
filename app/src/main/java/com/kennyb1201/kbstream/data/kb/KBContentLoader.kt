@@ -92,7 +92,7 @@ class KBContentLoader @Inject constructor(
                         } else {
                             val rail = KBRail(
                                 sourceId = source.id ?: "${folder.id}:$index",
-                                title = railTitleFor(source),
+                                title = railTitleFor(source, folder.title),
                                 providerLabel = source.providerLabel(),
                                 items = items
                             )
@@ -144,12 +144,18 @@ class KBContentLoader @Inject constructor(
     }
 
     /**
-     * Rail title matching Home's "AddonName · CatalogName" format. KB
-     * exports often omit source.name, which previously left addon rails
+     * Rail title matching Home's "AddonName · CatalogName" format, falling back
+     * to the FOLDER's title before the add-on's name (spec 2026-11-30, F2.2).
+     *
+     * KB exports often omit source.name, which previously left addon rails
      * titled with the generic provider label ("Add-on"); those resolve the
-     * addon manifest's catalog display name instead.
+     * addon manifest's catalog display name instead. What they fell back to
+     * after THAT was the add-on's own name - and a folder built only from
+     * `catalogSources` carries no name/title on its sources, so the add-on name
+     * was the only title on a FOLLOW_LAYOUT page. [folderTitle] is the
+     * collection's own name, and it now sits ahead of the add-on's.
      */
-    private fun railTitleFor(source: KBSource): String {
+    private fun railTitleFor(source: KBSource, folderTitle: String): String {
         source.name?.takeIf { it.isNotBlank() }?.let { return it }
         source.title?.takeIf { it.isNotBlank() }?.let { return it }
 
@@ -157,31 +163,34 @@ class KBContentLoader @Inject constructor(
             return source.providerLabel()
         }
 
-        val addonId = source.addonId ?: return source.providerLabel()
-        val catalogId = source.catalogId ?: return source.providerLabel()
+        val addonId = source.addonId
+        val catalogId = source.catalogId
         val type = normalizeAddonType(source.type)
 
-        val addon = addonManager
-            .getInstalledAddons()
-            .firstOrNull { it.id == addonId }
-            ?: return source.providerLabel()
-        if (!addon.enabled) return source.providerLabel()
-
-        val catalog = addon.catalogs.firstOrNull {
-            it.id == catalogId &&
-                (type == null || it.type.equals(type, ignoreCase = true))
+        val addon = addonId?.let { id ->
+            addonManager
+                .getInstalledAddons()
+                .firstOrNull { it.id == id }
+                ?.takeIf { installed -> installed.enabled }
+        }
+        val catalog = addon?.let { installed ->
+            catalogId?.let { cid ->
+                installed.catalogs.firstOrNull {
+                    it.id == cid &&
+                        (type == null || it.type.equals(type, ignoreCase = true))
+                }
+            }
         }
 
-        val catalogName = catalog?.displayName?.takeIf { it.isNotBlank() }
-            ?: return addon.displayName
-
-        return if (addon.displayName.isNotBlank() &&
-            !addon.displayName.equals(catalogName, ignoreCase = true)
-        ) {
-            "${addon.displayName} · $catalogName"
-        } else {
-            catalogName
-        }
+        // The order lives in one pure rule (see [kbAddonRailTitle]): source
+        // name, source title, catalog name, the FOLDER title, the add-on name,
+        // then the generic provider label.
+        return kbAddonRailTitle(
+            catalogName = catalog?.displayName,
+            folderTitle = folderTitle,
+            addonName = addon?.displayName,
+            fallback = source.providerLabel()
+        )
     }
 
     /**

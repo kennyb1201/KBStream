@@ -3,12 +3,15 @@ package com.kennyb1201.kbstream.ui.player
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
+import kotlin.math.roundToInt
 
 /**
  * A season chip's look: the fill, the label, and the D-pad's focus ring.
@@ -63,6 +66,20 @@ internal object SeasonChipStyle {
     private const val RING_DP = 3f
 
     /**
+     * How far the ring is pulled in from the chip's edge (spec 2026-11-30,
+     * F3.1).
+     *
+     * A `GradientDrawable` draws its stroke CENTRED on the shape's outline, so a
+     * 3dp ring on the chip's own bounds puts half of itself outside them - and
+     * every parent clips by default, so what survived at the panel's edge was
+     * roughly 1.5dp on the left and right. The fourth reading of a ring as "no
+     * ring" is that half. Insetting by half the stroke puts the whole 3dp
+     * inside the chip, at the strip's edge and mid-strip alike.
+     */
+    internal fun ringInsetPx(context: Context): Int =
+        (RING_DP * context.resources.displayMetrics.density / 2f).roundToInt().coerceAtLeast(1)
+
+    /**
      * How much the target chip grows (spec 2026-11-17, F2).
      *
      * Read through the adapter's reveal, which asks this much room around the
@@ -108,12 +125,12 @@ internal object SeasonChipStyle {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = CORNER_DP * density
             setColor(fill)
-            // Kept as well as the foreground ring: this is the same 3dp stroke in
-            // the same place, so the two coincide exactly and neither looks like a
-            // second outline. A background stroke is the chip's own, drawn on the
-            // chip it belongs to - the walk replacing the background with a
-            // faithful copy leaves it there.
-            if (focused) setStroke((RING_DP * density).toInt().coerceAtLeast(1), ringFor(context, fill))
+            // NO STROKE HERE ANY MORE (spec 2026-11-30, F3.1). This used to carry
+            // the same 3dp ring as the foreground "so the two coincide exactly" -
+            // but a background stroke is centred on the chip's bounds and went
+            // half-clipped at the panel's edge, which was the second half of the
+            // field's weak ring. There is one ring now, and it is the inset
+            // foreground one in [ring]: inside the chip on all four sides.
         }
     }
 
@@ -123,10 +140,19 @@ internal object SeasonChipStyle {
      * Selected is the themed accent - never a resolved XML colour, never
      * whatever the theme walk leaves behind (the walk skips the chip entirely) -
      * and the two unselected states stay the tones they always were.
+     *
+     * THE FOCUSED FILL IS ITS OWN PLATE (spec 2026-11-30, F3.3). It used to be
+     * `kb_surface_raised`, which is pixel-identical to the panel's own
+     * background: the marks that survived were the ring and the label, and the
+     * chip itself dissolved into the panel. `kb_chip_focused` is a lighter slate
+     * (contrast 1.56:1 against the panel - see SeasonChipStyleTest) so the plate
+     * reads even before the ring does. It is deliberately NOT mapped to black
+     * under AMOLED: on that theme the panel is black, and this tone is the thing
+     * that has to differ from it.
      */
     fun fillFor(context: Context, selected: Boolean, focused: Boolean): Int = when {
         selected -> themeAccentColor(context)
-        focused -> themedTone(context, R.color.kb_surface_raised)
+        focused -> themedTone(context, R.color.kb_chip_focused)
         else -> themedTone(context, R.color.kb_surface)
     }
 
@@ -135,9 +161,18 @@ internal object SeasonChipStyle {
      *
      * Its colour comes from [ringFor], i.e. from the fill it will sit on: the
      * accent on the dark unselected chips, and the contrasting extreme on an
-     * accent-filled selected one.
+     * accent-filled selected one. The drawable is INSET by half its stroke
+     * ([ringInsetPx]) so the whole ring is drawn inside the chip's bounds.
      */
-    fun ring(context: Context, selected: Boolean): GradientDrawable =
+    fun ring(context: Context, selected: Boolean): Drawable =
+        InsetDrawable(ringOutline(context, selected), ringInsetPx(context))
+
+    /**
+     * The 3dp ring itself, before the inset that keeps all of it inside the
+     * chip - [ring] is this plus [ringInsetPx], and the split is what lets a
+     * test read the stroke without reaching inside an [InsetDrawable].
+     */
+    internal fun ringOutline(context: Context, selected: Boolean): GradientDrawable =
         outline(context, ringFor(context, fillFor(context, selected, focused = true)))
 
     /** The 3dp outline in [color], transparent inside - the chip's own ring. */

@@ -65,6 +65,10 @@ internal object PlayerEpisodePicker {
         PickerItem(
             label = seasonLabel(season),
             isSelected = season == selectedSeason,
+            // The chip carries its season (spec 2026-11-30, F2.4): a rebind
+            // hands the D-pad back to the season being browsed, and only the
+            // item can say which one that is.
+            season = season,
             onClick = { if (season != selectedSeason) onSeason(season) }
         )
     }

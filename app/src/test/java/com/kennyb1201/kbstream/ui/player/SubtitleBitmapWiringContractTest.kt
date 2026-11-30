@@ -14,9 +14,10 @@ import org.junit.Test
  *
  * The three things this pins, each of which is a silent failure if it drifts:
  *
- *  - **the bitmap scale is computed from the picture** and applied only on the
- *    bitmap path - the ASS overlay keeps `scaleForSize`, and the retained
- *    geometry makes a mid-cue size change rescale the line on screen;
+ *  - **the bitmap scale is computed in the fraction space of the view** and
+ *    applied only on the bitmap path - no authored height and no video height
+ *    enters it, the ASS overlay keeps `scaleForSize`, and the shown flag makes a
+ *    mid-cue size change rescale the line on screen;
  *  - **"Bitmap" is said only after the track drew an image** - never from the
  *    mime, which is shared with transcoded text tracks;
  *  - **the proof is remembered device-locally and read by the auto-pick**, so a
@@ -46,25 +47,50 @@ class SubtitleBitmapWiringContractTest {
     }
 
     @Test
-    fun `the bitmap scale is computed from the picture, not from scaleForSize`() {
-        assertTrue(
-            "the authored height of the cue is what the size has to be scaled against",
+    fun `the bitmap scale is computed in the fraction space of the view`() {
+        assertFalse(
+            "no authored height enters the scale: measuring the tallest bitmap is the " +
+                "rounding cliff this fix removes",
             showBitmapCues.contains("cue.bitmap?.height")
         )
-        assertTrue(
-            "and it is retained, so a mid-cue size change does not wait for the next cue",
-            showBitmapCues.contains("bitmapGeometry.remember(")
+        assertFalse(
+            "and no video height does either, or a rendition switch resizes the subtitles",
+            showBitmapCues.contains("videoSize")
         )
         assertTrue(
-            applyBitmapCueGeometry.contains("bitmapGeometry.scaleFor(")
+            "a drawn group is marked bitmap, so a mid-cue size change rescales the line on screen",
+            showBitmapCues.contains("bitmapGeometry.markBitmapShown()")
+        )
+        assertTrue(applyBitmapCueGeometry.contains("bitmapGeometry.scaleFor("))
+        assertTrue(
+            "sized against the surface's own height - the space the cue fraction is drawn in",
+            applyBitmapCueGeometry.contains("viewHeightPx = surfaceHeightPx") &&
+                applyBitmapCueGeometry.contains("view.height.takeIf { it > 0 }")
+        )
+        assertTrue(
+            "and the player view stands in while the stock view is hidden between PGS lines, " +
+                "which is the case that would otherwise size a group against zero",
+            applyBitmapCueGeometry.contains("playerView.height.takeIf { it > 0 }")
         )
         assertFalse(
             "the bitmap path must not go back to the ASS overlay's scale around the authored size",
             applyBitmapCueGeometry.contains("scaleForSize(")
         )
         assertTrue(
-            "and dropping the frame drops its geometry",
+            "and dropping the frame drops its state",
             clearBitmapCues.contains("bitmapGeometry.clear()")
+        )
+    }
+
+    @Test
+    fun `the once-per-session bitmap line carries the applied scale`() {
+        assertTrue(
+            "a field paste has to be able to confirm the fraction-space rule is running: the " +
+                "log carries the scale, the height it is drawn against, and the size index",
+            showBitmapCues.contains("scale=\$scale") &&
+                showBitmapCues.contains("viewHeight=\$lastBitmapSurfaceHeightPx") &&
+                showBitmapCues.contains("sizeIndex=") &&
+                showBitmapCues.contains("TAG_SUB")
         )
     }
 

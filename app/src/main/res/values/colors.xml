@@ -4,6 +4,11 @@
     <color name="kb_void">#FF0A0E14</color>
     <color name="kb_surface">#FF141A24</color>
     <color name="kb_surface_raised">#FF1D2530</color>
+    <!-- The focused season chip's plate (spec 2026-11-30, F3.3): the fill used to
+         be kb_surface_raised, i.e. the panel's own background, so the chip
+         dissolved into it. 1.59:1 against the panel, and the accent ring still
+         clears 3:1 on it (4.5:1) - pinned in SeasonChipStyleTest. -->
+    <color name="kb_chip_focused">#FF3A4553</color>
     <color name="kb_accent">#FFE8A33D</color>
     <color name="kb_text_hi">#FFF3EFE4</color>
     <color name="kb_text_lo">#FF8891A0</color>

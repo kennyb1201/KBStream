@@ -212,6 +212,9 @@ class PlayerChromeCastThemeTest {
 
     /** A host whose only job is to hand the chrome a cast to draw. */
     private class CastHost(private val cast: List<PlayerCastMember>) : PlayerChromeHost {
+
+        /** Recorded, so a test can prove the tile's tap reaches the host. */
+        val pressed = mutableListOf<PlayerCastMember>()
         override fun chromeIsPlaying() = false
         override fun chromePositionMs() = 0L
         override fun chromeDurationMs() = 0L
@@ -229,6 +232,9 @@ class PlayerChromeCastThemeTest {
         override fun onChromeOpenExternal() {}
         override fun onChromeSkipIntro() {}
         override fun chromeTitleInfo() = ChromeTitleInfo(cast = cast)
+        override fun onChromeCastPressed(member: PlayerCastMember) {
+            pressed += member
+        }
     }
 
     private fun source(path: String): String {
