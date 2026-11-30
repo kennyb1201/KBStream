@@ -274,6 +274,133 @@ private fun idAliases(id: String): Set<String> {
 }
 
 /**
+ * The key one spelling names WITHOUT asking TMDB (spec 2026-11-29, audit G15).
+ *
+ * A bare number and its `tmdb:<n>` form are one key; an IMDb id is its own, and
+ * case never splits one. This is [idAliases] as a single string, and it is what an
+ * UNRESOLVED spelling is keyed by: a lookup that fails or answers nothing proves
+ * nothing about a twin, so those spellings keep their own keys and the show keeps
+ * one slot.
+ */
+internal fun calendarSpellingKey(id: String): String {
+    val trimmed = id.trim()
+    val numeric = trimmed.lowercase(Locale.ROOT)
+        .removePrefix("tmdb:")
+        .toIntOrNull()
+    if (numeric != null && numeric > 0) return "tmdb:$numeric"
+    return trimmed.lowercase(Locale.ROOT)
+}
+
+/**
+ * The key one spelling is compared under: its canonical key when a lookup answered,
+ * else the key the spelling names on its own (spec 2026-11-29, audit G15).
+ */
+private fun twinKey(id: String, canonicalOf: (String) -> String?): String =
+    canonicalOf(id)?.trim()?.takeIf { it.isNotEmpty() } ?: calendarSpellingKey(id)
+
+/**
+ * Every spelling in [ids] mapped to the one that represents its show - its FIRST
+ * spelling (spec 2026-11-29, audit G15).
+ *
+ * One map for the whole show set, not one per list: a twin usually arrives from
+ * two DIFFERENT sources, so folding each source alone would leave the pair alive
+ * across them - `tt…` in one list and `tmdb:<n>` in another are only one show when
+ * both are compared against the same pass. Callers pass the priority ids first and
+ * then the source lists in their round-robin order, so the representative is the
+ * earliest spelling the show was named by and every list folds onto it.
+ *
+ * [canonicalOf] is the resolver's answer for one spelling: `tmdb:<n>` when a
+ * detail answered, null when it failed or answered nothing. A null keeps the
+ * spelling's own key - never drop the show, never guess a twin. Two unresolvable
+ * spellings therefore stay two shows until a lookup proves they are one, which is
+ * the right trade: a wrong merge could hide a real show.
+ */
+internal fun calendarSpellingRepresentatives(
+    ids: List<String>,
+    canonicalOf: (String) -> String?
+): Map<String, String> {
+    val firstFor = HashMap<String, String>(ids.size * 2)
+    val representativeOf = HashMap<String, String>(ids.size * 2)
+
+    for (raw in ids) {
+        val id = raw.trim()
+        if (id.isEmpty()) continue
+        val first = firstFor.getOrPut(twinKey(id, canonicalOf)) { id }
+        representativeOf[id] = first
+    }
+
+    return representativeOf
+}
+
+/**
+ * [ids] folded to one entry per show, through [representatives] (spec 2026-11-29,
+ * audit G15).
+ *
+ * The gap this closes: one show can reach the calendar under two id spellings - an
+ * IMDb id from Simkl or local history, a `tmdb:<n>` key from Trakt - and spend TWO
+ * of the 300 tier-2 slots, because [calendarCandidates] dedupes by exact string. The
+ * month still displays one row (its own `showId` fold), so this is a SLOT fix, not a
+ * display fix: near the cap a twin pushed a real show past the round-robin cut and
+ * it never reached the month builder at all.
+ *
+ * Order is preserved (`filterTo` and a first-wins set), so source-fair round-robin
+ * position does not change.
+ */
+internal fun foldCalendarIds(
+    ids: List<String>,
+    representatives: Map<String, String>
+): List<String> {
+    val seen = HashSet<String>(ids.size * 2)
+    val out = ArrayList<String>(ids.size)
+
+    for (raw in ids) {
+        val id = raw.trim()
+        if (id.isEmpty()) continue
+        val representative = representatives[id] ?: id
+        if (!seen.add(representative)) continue
+        out += representative
+    }
+
+    return out
+}
+
+/**
+ * [shows] folded to one entry per show, through [representatives] (spec 2026-11-29,
+ * audit G15).
+ *
+ * The priority list is folded for a different reason than the tail: its ids are
+ * EXEMPT from the cap, so a twin here costs no lost show - but it is fed to
+ * [calendarCandidates] through `priority`, so an unfolded twin still enters the
+ * candidate set twice and the diagnostics line counts the set twice. Folding it
+ * through the SAME map as the sources is what makes the two agree on one spelling
+ * per show.
+ *
+ * A folded twin's aliases merge into the representative's: the priority rule drops
+ * a show whose aliases are already claimed, and merging is what makes that claim
+ * true whichever spelling reaches [calendarPriorityIds] first.
+ */
+internal fun foldCalendarPriorityShows(
+    shows: List<CalendarPriorityShow>,
+    representatives: Map<String, String>
+): List<CalendarPriorityShow> {
+    val byId = LinkedHashMap<String, CalendarPriorityShow>(shows.size)
+
+    for (show in shows) {
+        val id = show.id.trim()
+        if (id.isEmpty()) continue
+        val representative = representatives[id] ?: id
+        val existing = byId[representative]
+        byId[representative] = if (existing == null) {
+            show.copy(id = representative)
+        } else {
+            existing.copy(aliases = existing.aliases + show.aliases + id)
+        }
+    }
+
+    return byId.values.toList()
+}
+
+/**
  * The calendar's candidate shows, in a SOURCE-FAIR order, with [priority]
  * always present and the five tracked sources filling the rest up to [cap].
  *

@@ -588,4 +588,188 @@ class LibraryCalendarTest {
             rows.single().episodeTitle
         )
     }
+
+    // --- Cross-form twins (spec 2026-11-29, audit G15) -----------------------
+    //
+    // One show can arrive as `tt…` from one source and `tmdb:<n>` from another.
+    // The month still displayed one row; the pair spent TWO of the 300 tier-2
+    // slots, and near the cap that pushed a real show past the round-robin cut.
+
+    /** The resolver's answer for the test: spelling -> canonical key. */
+    private fun canonical(vararg pairs: Pair<String, String>): (String) -> String? {
+        val answers = pairs.toMap()
+        return { id -> answers[id] }
+    }
+
+    /** The one map a show-set load builds, over every spelling it was handed. */
+    private fun representativesOf(
+        ids: List<String>,
+        canonicalOf: (String) -> String?
+    ): Map<String, String> = calendarSpellingRepresentatives(ids, canonicalOf)
+
+    @Test
+    fun `an IMDb spelling and its TMDB twin fold to one candidate, in the first source's place`() {
+        val local = listOf("tt15203646")
+        val trakt = listOf("tmdb:130853", "tt777")
+        // Both spellings resolve to the same show; TMDB answers with the number
+        // both of them mean, which is the only way to know they are twins.
+        val answers = canonical(
+            "tt15203646" to "tmdb:130853",
+            "tmdb:130853" to "tmdb:130853"
+        )
+
+        // One map over the WHOLE set: the twin arrives from two different
+        // sources, so a per-source fold could not see the pair at all.
+        val representatives = representativesOf(local + trakt, answers)
+        val folded = listOf(local, trakt).map { source -> foldCalendarIds(source, representatives) }
+
+        assertEquals(
+            "the tail's spelling is renamed to the representative, so both sources speak " +
+                "one spelling for one show (and the month build's detail cache is hit, not " +
+                "asked about a second id)",
+            listOf(listOf("tt15203646"), listOf("tt15203646", "tt777")),
+            folded
+        )
+        assertEquals(
+            "one entry, and it keeps the spelling the FIRST source named",
+            listOf("tt15203646", "tt777"),
+            calendarCandidates(sources = folded, cap = 300)
+        )
+    }
+
+    @Test
+    fun `a priority spelling claims its twin out of the tail too`() {
+        // The spec's other half: the priority set feeds `calendarCandidates`
+        // through `priority`, so a tail twin must fold onto the priority spelling
+        // or the show still enters the set twice.
+        val priority = listOf("tt15203646")
+        val trakt = listOf("tmdb:130853")
+        val answers = canonical(
+            "tt15203646" to "tmdb:130853",
+            "tmdb:130853" to "tmdb:130853"
+        )
+
+        val representatives = representativesOf(priority + trakt, answers)
+
+        assertEquals(
+            listOf("tt15203646"),
+            calendarCandidates(
+                sources = listOf(foldCalendarIds(trakt, representatives)),
+                cap = 300,
+                priority = priority
+            )
+        )
+    }
+
+    @Test
+    fun `a twin can no longer push a real show past the cap`() {
+        val sources = listOf(
+            listOf("tt15203646"),
+            listOf("tmdb:130853"),
+            listOf("tt777")
+        )
+        val answers = canonical(
+            "tt15203646" to "tmdb:130853",
+            "tmdb:130853" to "tmdb:130853"
+        )
+
+        assertEquals(
+            "unfolded, the twin takes the second slot and the third show is cut",
+            listOf("tt15203646", "tmdb:130853"),
+            calendarCandidates(sources = sources, cap = 2)
+        )
+
+        val representatives = representativesOf(sources.flatten(), answers)
+        assertEquals(
+            "folded, the twin costs nothing and the third show is on the calendar",
+            listOf("tt15203646", "tt777"),
+            calendarCandidates(
+                sources = sources.map { source -> foldCalendarIds(source, representatives) },
+                cap = 2
+            )
+        )
+    }
+
+    @Test
+    fun `a failed or empty lookup keeps the spelling's single slot, never two and never zero`() {
+        val sources = listOf(
+            listOf("tt15203646"),
+            listOf("tmdb:130853")
+        )
+        // null is what a Result.failure AND a Result.success(null) both become:
+        // nothing was proven about a twin.
+        val nothingKnown: (String) -> String? = { null }
+
+        val representatives = representativesOf(sources.flatten(), nothingKnown)
+        val folded = sources.map { source -> foldCalendarIds(source, representatives) }
+
+        assertEquals(
+            "both spellings survive, one slot each - the show is not dropped and no " +
+                "twin is guessed",
+            listOf("tt15203646", "tmdb:130853"),
+            calendarCandidates(sources = folded, cap = 300)
+        )
+        assertEquals(
+            "and the same spelling twice still costs one slot",
+            listOf("tt15203646"),
+            foldCalendarIds(listOf("tt15203646", "tt15203646"), representatives)
+        )
+    }
+
+    @Test
+    fun `a bare number and its tmdb spelling fold without a lookup at all`() {
+        val ids = listOf("130853", "tmdb:130853", "tt777")
+        assertEquals(
+            listOf("130853", "tt777"),
+            foldCalendarIds(ids, representativesOf(ids) { null })
+        )
+    }
+
+    @Test
+    fun `the priority input folds a Simkl tmdb key and a caught-up IMDb id to one entry`() {
+        // Simkl named the show by its TMDB number; the caught-up candidate (local
+        // history) names it by IMDb. Both feed `priority`, which is exempt from
+        // the cap - so the cost is a duplicate set entry, not a lost show.
+        val simkl = CalendarPriorityShow(id = "tmdb:130853", aliases = setOf("tmdb:130853", "130853"))
+        val caughtUp = CalendarPriorityShow(id = "tt15203646", aliases = setOf("tt15203646"))
+        val shows = listOf(simkl, caughtUp, CalendarPriorityShow(id = "tt999"))
+        val answers = canonical(
+            "tmdb:130853" to "tmdb:130853",
+            "tt15203646" to "tmdb:130853"
+        )
+
+        val folded = foldCalendarPriorityShows(
+            shows,
+            representativesOf(shows.map { it.id }, answers)
+        )
+
+        assertEquals(
+            "one priority entry, keeping the order Upcoming handed them over in",
+            listOf("tmdb:130853", "tt999"),
+            calendarPriorityIds(folded)
+        )
+        assertTrue(
+            "and the twin's spelling is folded into the survivor's aliases, so a later " +
+                "candidate carrying it is recognisably the same show",
+            folded.first().aliases.contains("tt15203646")
+        )
+    }
+
+    @Test
+    fun `a priority twin that cannot be resolved still spends one slot, not two`() {
+        val shows = listOf(
+            CalendarPriorityShow(id = "tt15203646"),
+            CalendarPriorityShow(id = "tmdb:130853")
+        )
+        val folded = foldCalendarPriorityShows(
+            shows,
+            representativesOf(shows.map { it.id }) { null }
+        )
+
+        assertEquals(
+            "unproven twins stay two shows: a wrong merge could hide a real one",
+            listOf("tt15203646", "tmdb:130853"),
+            calendarPriorityIds(folded)
+        )
+    }
 }

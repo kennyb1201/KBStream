@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.data.airdates.TvmazeAirDateRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
+import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
@@ -24,8 +25,12 @@ import com.kennyb1201.kbstream.data.trakt.TraktIdKeys
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.anime.AnimeTintRules
+import com.kennyb1201.kbstream.data.anime.AnimeTrackerEntry
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerLegs
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerRead
+import com.kennyb1201.kbstream.data.anime.KitsuSlice
+import com.kennyb1201.kbstream.data.anime.KitsuSliceRules
 import com.kennyb1201.kbstream.ui.home.AnimeTrackerRail
 import com.kennyb1201.kbstream.ui.home.CaughtUpShowCandidate
 import com.kennyb1201.kbstream.ui.home.MAX_ANIME_CAUGHT_UP_CANDIDATES
@@ -52,6 +57,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
@@ -134,8 +140,16 @@ class LibraryCalendarViewModel @Inject constructor(
                 "anilist" to suspend {
                     AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
                 },
+                // The COMPLETED slice, paged to exhaustion within the leg's
+                // completion budget (spec 2026-11-29, audit G14): a 40-row mixed
+                // cut used to decide which anime the calendar carried, while an
+                // AniList-only viewer's whole collection did.
                 "kitsu" to suspend {
-                    AnimeTrackerLegs.readKitsu(AppPreferences.getKitsuUsername(getApplication()))
+                    AnimeTrackerLegs.readKitsu(
+                        AppPreferences.getKitsuUsername(getApplication()),
+                        KitsuSlice.COMPLETED,
+                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                    )
                 },
                 // The MAL leg beside the other two (spec 2026-11-13, F2): the
                 // calendar sees the same shows Home's Upcoming rail does, or
@@ -191,7 +205,11 @@ class LibraryCalendarViewModel @Inject constructor(
                     AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
                 },
                 "kitsu" to suspend {
-                    AnimeTrackerLegs.readKitsu(AppPreferences.getKitsuUsername(getApplication()))
+                    AnimeTrackerLegs.readKitsu(
+                        AppPreferences.getKitsuUsername(getApplication()),
+                        KitsuSlice.CURRENT,
+                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                    )
                 }
             )
 
@@ -217,6 +235,104 @@ class LibraryCalendarViewModel @Inject constructor(
                 )
         }
 
+        return out
+    }
+
+    /**
+     * The anime legs' watched pairs, per show, for the calendar's tint (spec
+     * 2026-11-29, audit G12 F1/F2).
+     *
+     * Why it exists: [mergeWatched]'s other five sources are all account or feed
+     * snapshots, so an AniList-, Kitsu- or MAL-only viewer's calendar carried the
+     * anime shows - [animeCaughtUpCandidates] and [animeInProgressCandidates] put
+     * them in the priority set - with no watched state on any of their episodes.
+     * The show was on screen and its watched state was not.
+     *
+     * Read ONCE per [mergeWatched] pass, outside its per-show loop: the three
+     * reads are exactly the ones [animeCaughtUpCandidates] makes. NOT held across
+     * passes the way [bingeCatSnapshot] is - that snapshot is a ten-page feed,
+     * while these are one request per leg, and a held copy would make a mark made
+     * on AniList during a session wait for the next show-set refresh before it
+     * tinted.
+     *
+     * Every entry with progress contributes (F2, via [AnimeTintRules.watchedEntries]):
+     * an IN_PROGRESS anime tints what it has watched, a COMPLETED one tints all
+     * of it. The title joins run
+     * concurrently under the same permit bound [keysFor] resolves ids under, and
+     * each is process-cached by [AnimeTrackerRail.parentIdFor]: a cold process
+     * pays one TMDB search per entry the show-set pass had not already
+     * resolved, and every later pass reads the cache (never one search per pass,
+     * and the detail [AnimeTrackerRail.watchedPairs] reads is the cached one). Every leg fails soft: no username, a private list or a transport
+     * error is the same statement as a Trakt snapshot that never arrived, and an
+     * entry with no exact TMDB title match contributes nothing.
+     */
+    private suspend fun animeWatchedPairs(): Map<String, Set<Pair<Int, Int>>> {
+        val reads =
+            listOf(
+                "anilist" to suspend {
+                    AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
+                },
+                // Every status, paged to exhaustion: the tint needs the entries
+                // with progress, whatever their status, so no single slice
+                // describes it (spec 2026-11-29, audit G14 F2's budget).
+                "kitsu" to suspend {
+                    AnimeTrackerLegs.readKitsu(
+                        AppPreferences.getKitsuUsername(getApplication()),
+                        KitsuSlice.ALL,
+                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                    )
+                },
+                "mal" to suspend {
+                    com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
+                }
+            )
+
+        val entries = ArrayList<AnimeTrackerEntry>()
+
+        for ((source, read) in reads) {
+            val legEntries =
+                try {
+                    (read() as? AnimeTrackerRead.Ok)?.entries.orEmpty()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "$source watched read failed: ${e.message}", e)
+                    emptyList()
+                }
+
+            entries += AnimeTintRules.watchedEntries(legEntries)
+        }
+
+        if (entries.isEmpty()) return emptyMap()
+
+        val resolved =
+            coroutineScope {
+                val permits = Semaphore(KEYS_RESOLVE_CONCURRENCY)
+                entries
+                    .map { entry ->
+                        async {
+                            permits.withPermit {
+                                val parentId =
+                                    AnimeTrackerRail.parentIdFor(tmdbRepository, entry.titles)
+                                        ?: return@withPermit null
+                                val pairs =
+                                    AnimeTrackerRail.watchedPairs(
+                                        tmdbRepository,
+                                        parentId,
+                                        entry.progress
+                                    )
+                                if (pairs.isEmpty()) null else parentId.lowercase() to pairs
+                            }
+                        }
+                    }
+                    .awaitAll()
+                    .filterNotNull()
+            }
+
+        val out = HashMap<String, MutableSet<Pair<Int, Int>>>()
+        for ((parentId, pairs) in resolved) {
+            out.getOrPut(parentId) { LinkedHashSet() }.addAll(pairs)
+        }
         return out
     }
 
@@ -679,68 +795,128 @@ class LibraryCalendarViewModel @Inject constructor(
         val generation = showSetGeneration + 1
         showSetGeneration = generation
 
-        // Read once: the completed rows feed the tracked set AND the local
-        // caught-up half, which is the same rows Upcoming's own builder reads.
-        val historyRows = runCatchingCancellable {
-            val dao = historyDao()
-            dao.getCompletedSeriesRows() to dao.getResumeRowsForLauncher()
-        }.getOrNull()
+        val simklReady = simklRepository.isConfigured() && simklRepository.hasToken()
+        val traktReady = traktRepository.isConfigured() && traktRepository.hasToken()
 
+        // Six reads, ONE per network/Disk answer, launched TOGETHER and each
+        // bounded by [CALENDAR_LEG_TIMEOUT_MS] (spec 2026-11-29, audit G17).
+        //
+        // They used to be five straight-line awaits. Every leg fails soft, but a
+        // leg that HANGS rather than throwing held the whole set: four of the
+        // five transports (Simkl, Trakt, BingeCat via BaseHttpClient; MDBList
+        // self-bounds at 6s) set connect/read/timeouts per READ and no
+        // `callTimeout`, deliberately, because that client also serves
+        // downloads - so a trickling server or a long paginated walk could stall
+        // a leg indefinitely in aggregate. Now the set costs the SLOWEST leg
+        // instead of their sum, and a stalled leg costs its own shows and nothing
+        // else. The whole set's worst case is one timeout, not an unbounded wait.
+        //
+        // Structured under viewModelScope: all three callers already run this
+        // inside `viewModelScope.launch`, whose SupervisorJob means one child
+        // cannot cancel its siblings - and each leg's own `runCatchingCancellable`
+        // makes that belt-and-braces anyway. Fail-soft is unchanged: a leg that
+        // throws, answers null, or times out contributes nothing (see
+        // [calendarLeg]), and no leg can veto another.
+        val reads = coroutineScope {
+            // Read once: the completed rows feed the tracked set AND the local
+            // caught-up half, which is the same rows Upcoming's own builder reads.
+            val history = async {
+                calendarLeg("local history shows") {
+                    val dao = historyDao()
+                    dao.getCompletedSeriesRows() to dao.getResumeRowsForLauncher()
+                }
+            }
+
+            // The four Simkl calls stay SEQUENTIAL inside this child on purpose:
+            // they walk the same library paged the same way, and the timeout is
+            // the budget for the walk, not for one page of it.
+            val simkl = async {
+                if (!simklReady) return@async emptyList()
+                calendarLeg("simkl shows") {
+                    runCatchingCancellable {
+                        buildList {
+                            addAll(simklRepository.getCompletedShowImdbIds())
+                            addAll(simklRepository.getPartiallyWatchedShowImdbIds())
+                            addAll(simklRepository.getCompletedShowTmdbKeys())
+                            addAll(simklRepository.getPartiallyWatchedShowTmdbKeys())
+                        }
+                    }.getOrElse { error ->
+                        Log.w(TAG, "simkl shows unavailable: ${error.message}")
+                        emptyList()
+                    }
+                }.orEmpty()
+            }
+
+            // Upcoming's caught-up list is a SECOND Simkl read, so it gets its own
+            // child and its own timeout rather than riding the library walk.
+            val simklPriority = async {
+                if (!simklReady) return@async emptyList<CalendarPriorityShow>()
+                calendarLeg("simkl priority shows") {
+                    simklPriorityShows { simklRepository.getCaughtUpUnreleasedShows() }
+                }.orEmpty()
+            }
+
+            val mdbList = async {
+                calendarLeg("mdblist shows") {
+                    MdbListClient.getWatchedSnapshot(appContext)
+                }
+            }
+
+            val trakt = async {
+                if (!traktReady) return@async null
+                calendarLeg("trakt shows") { traktRepository.watchedSnapshot() }
+            }
+
+            // BingeCat: read ONCE for both halves of this function (the show set
+            // below and the watched tinting later), because this is the one
+            // tracker read with no cache behind it - see [bingeCatSnapshot]. No
+            // gating here on purpose: `isReady()` (configured, token, mapped
+            // profile) and the `history:read` scope are enforced inside
+            // `watchedHistorySnapshot()`, which also discards a partly-read
+            // timeline rather than reporting a show as caught up from a failed
+            // page. Not ready / no scope / failed page -> null -> BingeCat simply
+            // contributes nothing.
+            val bingeCat = async {
+                calendarLeg("bingecat shows") {
+                    bingeCatRepository.watchedHistorySnapshot()
+                }
+            }
+
+            // All six are already running; awaiting them in this order costs
+            // nothing and keeps the unpack below untyped-by-position.
+            CalendarShowSetReads(
+                history = history.await(),
+                simkl = simkl.await(),
+                simklPriority = simklPriority.await(),
+                mdbList = mdbList.await(),
+                trakt = trakt.await(),
+                bingeCat = bingeCat.await()
+            )
+        }
+
+        val historyRows = reads.history
         val completedRows = historyRows?.first.orEmpty()
         val local = (completedRows + historyRows?.second.orEmpty())
             .filterNot { it.type.lowercase().contains("movie") }
             .mapNotNull { it.parentId.takeIf { parent -> parent.isNotBlank() } }
 
-        val simklReady = simklRepository.isConfigured() && simklRepository.hasToken()
+        val simkl = reads.simkl
 
-        val simkl = if (simklReady) {
-            runCatchingCancellable {
-                buildList {
-                    addAll(simklRepository.getCompletedShowImdbIds())
-                    addAll(simklRepository.getPartiallyWatchedShowImdbIds())
-                    addAll(simklRepository.getCompletedShowTmdbKeys())
-                    addAll(simklRepository.getPartiallyWatchedShowTmdbKeys())
-                }
-            }.getOrElse { error ->
-                Log.w(TAG, "simkl shows unavailable: ${error.message}")
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-
-        val mdbListSnapshot = runCatchingCancellable {
-            MdbListClient.getWatchedSnapshot(appContext)
-        }.getOrNull()
+        val mdbListSnapshot = reads.mdbList
 
         val mdbList = mdbListSnapshot
             ?.startedShowKeys
             ?.toList()
             .orEmpty()
 
-        val traktSnapshot = if (traktRepository.isConfigured() && traktRepository.hasToken()) {
-            runCatchingCancellable { traktRepository.watchedSnapshot() }
-                .getOrNull()
-        } else {
-            null
-        }
+        val traktSnapshot = reads.trakt
 
         val trakt = traktSnapshot
             ?.shows
             ?.mapNotNull { row -> preferredId(row.idKeys) }
             .orEmpty()
 
-        // BingeCat: read ONCE for both halves of this function (the show set
-        // below and the watched tinting later), because this is the one tracker
-        // read with no cache behind it - see [bingeCatSnapshot]. No gating here
-        // on purpose: `isReady()` (configured, token, mapped profile) and the
-        // `history:read` scope are enforced inside `watchedHistorySnapshot()`,
-        // which also discards a partly-read timeline rather than reporting a
-        // show as caught up from a failed page. Not ready / no scope / failed
-        // page -> null -> BingeCat simply contributes nothing.
-        val bingeCatSnapshot = runCatchingCancellable {
-            bingeCatRepository.watchedHistorySnapshot()
-        }.getOrNull()
+        val bingeCatSnapshot = reads.bingeCat
 
         // A BingeCat parent id is ALREADY the id form this calendar speaks (IMDb
         // first, else `tmdb:<n>` - see bingeCatShowKey), so no mapping: the same
@@ -826,11 +1002,7 @@ class LibraryCalendarViewModel @Inject constructor(
                 bingeCatCaughtUp
         )
 
-        val simklPriority = if (simklReady) {
-            simklPriorityShows { simklRepository.getCaughtUpUnreleasedShows() }
-        } else {
-            emptyList()
-        }
+        val simklPriority = reads.simklPriority
 
         // A newer read (a profile switch, another open) owns the set now; this
         // one's answer is stale by definition and must not land on top of it.
@@ -839,18 +1011,161 @@ class LibraryCalendarViewModel @Inject constructor(
         // profile's plays onto another's calendar.
         if (generation != showSetGeneration) return generation
 
-        priorityIds = calendarPriorityIds(simklPriority + caughtUp)
+        // One spelling per show, before EITHER counting function runs (spec
+        // 2026-11-29, audit G15). One show can arrive as `tt…` from Simkl or local
+        // history and as `tmdb:<n>` from Trakt, and `calendarCandidates` dedupes by
+        // exact string - so the twin spent two of the 300 tier-2 slots, and near
+        // the cap it pushed a real show past the round-robin cut. The month still
+        // displayed one row; the SLOT was the bug.
+        //
+        // Runs here, between the reads and the counts, because that is the only
+        // place that can see all six inputs at once: `calendarPriorityIds` and
+        // `calendarCandidates` below both take the folded lists, so the priority
+        // set and the tail agree on one spelling per show.
+        val folded = foldCalendarSpellings(
+            sources = listOf(local, simkl, mdbList, trakt, bingecat),
+            priority = simklPriority + caughtUp
+        )
+
+        // The fold resolves every distinct spelling through TMDB, so a profile
+        // switch or another open during it owns the set now.
+        if (generation != showSetGeneration) return generation
+
+        priorityIds = calendarPriorityIds(folded.priority)
 
         // Held for [mergeWatched], which must not re-page the feed (F8).
         this.bingeCatSnapshot = bingeCatSnapshot
 
         showIds = calendarCandidates(
-            sources = listOf(local, simkl, mdbList, trakt, bingecat),
+            sources = folded.sources,
             cap = MAX_CALENDAR_SHOWS,
             priority = priorityIds
         )
         showsLoadedAt = System.currentTimeMillis()
         return generation
+    }
+
+    /**
+     * The priority input and the five source lists with one spelling per show
+     * (spec 2026-11-29, audit G15).
+     *
+     * Every distinct spelling is resolved through [detailFor], which already speaks
+     * every form the calendar uses (`tmdb:<n>`, `tt…`, bare int) and already caches
+     * its answers in [details] - so the lookups this performs are the ones the
+     * month build would have made anyway, made earlier rather than extra. Each twin
+     * is asked about ONCE, and the shared cache means the month build's own
+     * `detailFor` for the surviving spelling is a hit.
+     *
+     * A `Result.failure` (TMDB error, timeout) and a `success(null)` (unresolvable
+     * id) both arrive here as "no canonical key", and both mean the same thing: this
+     * spelling keeps its own slot. Dropping the show or guessing its twin would cost
+     * a real show, and the existing failure-is-not-an-answer contract already retries
+     * the lookup on the next month build.
+     *
+     * Resolution is bounded by [CALENDAR_CONCURRENCY], the same permit count the
+     * month build uses, so a 300-show set does not open 300 requests at once.
+     */
+    private suspend fun foldCalendarSpellings(
+        sources: List<List<String>>,
+        priority: List<CalendarPriorityShow>
+    ): FoldedCalendarSpellings {
+        val wanted = LinkedHashSet<String>()
+        priority.forEach { show ->
+            show.id.trim().takeIf { it.isNotEmpty() }?.let { wanted += it }
+        }
+        sources.forEach { source ->
+            source.forEach { id ->
+                id.trim().takeIf { it.isNotEmpty() }?.let { wanted += it }
+            }
+        }
+        if (wanted.isEmpty()) return FoldedCalendarSpellings(sources, priority)
+
+        val semaphore = Semaphore(CALENDAR_CONCURRENCY)
+        val canonical = HashMap<String, String>(wanted.size * 2)
+        for ((id, detail) in resolveCalendarTwinKeys(wanted, semaphore)) {
+            val number = detail?.id?.takeIf { it > 0 }
+            if (number != null) canonical[id] = "tmdb:$number"
+        }
+
+        // ONE map for the whole set: a twin usually arrives from two different
+        // sources, so folding each list on its own would leave the pair alive
+        // across them. Priority ids are scanned first, so the priority list keeps
+        // the spelling it already had and the tail folds onto it.
+        val representatives = calendarSpellingRepresentatives(wanted.toList()) { id ->
+            canonical[id]
+        }
+        return FoldedCalendarSpellings(
+            sources = sources.map { source -> foldCalendarIds(source, representatives) },
+            priority = foldCalendarPriorityShows(priority, representatives)
+        )
+    }
+
+    /** One bounded detail lookup per spelling, as (spelling, detail) pairs. */
+    private suspend fun resolveCalendarTwinKeys(
+        ids: Collection<String>,
+        semaphore: Semaphore
+    ): List<Pair<String, TmdbDetail?>> = coroutineScope {
+        ids.map { id ->
+            async {
+                semaphore.withPermit {
+                    // getOrNull() collapses `failure` and `success(null)` into the
+                    // one answer that matters here: nothing was proven.
+                    id to detailFor(id).getOrNull()
+                }
+            }
+        }.awaitAll()
+    }
+
+    /** The folded inputs a show-set load hands to the two counting functions. */
+    private data class FoldedCalendarSpellings(
+        val sources: List<List<String>>,
+        val priority: List<CalendarPriorityShow>
+    )
+
+    /**
+     * The six show-set reads, as they land (spec 2026-11-29, audit G17).
+     *
+     * A holder rather than six locals so the `coroutineScope` block above can
+     * launch everything first and await afterwards - a straight-line sequence of
+     * `val x = async { ... }; x.await()` would serialise the legs back into the
+     * sum this spec exists to remove.
+     */
+    private data class CalendarShowSetReads(
+        val history: Pair<List<WatchHistoryEntity>, List<WatchHistoryEntity>>?,
+        val simkl: List<String>,
+        val simklPriority: List<CalendarPriorityShow>,
+        val mdbList: MdbListWatchedSnapshot?,
+        val trakt: TraktWatchedSnapshot?,
+        val bingeCat: BingeCatWatchedSnapshot?
+    )
+
+    /**
+     * One show-set read, bounded by [CALENDAR_LEG_TIMEOUT_MS] (spec 2026-11-29,
+     * audit G17).
+     *
+     * The timeout sits OUTSIDE `runCatchingCancellable` deliberately: that helper
+     * rethrows `CancellationException`, so a timeout raised inside it would escape
+     * as a cancellation. Here it lands on `withTimeoutOrNull`, which turns it into
+     * a plain null - an empty leg, never a swallowed cancellation. `answered` is
+     * what tells the two nulls apart: a leg that answered nothing (a failed read,
+     * which logs itself where it knows how) is not a timeout and says nothing here.
+     *
+     * A cancellation from ABOVE - a profile switch, the ViewModel clearing, a
+     * superseded load - is not caught at all: it is not this helper's timeout, so
+     * it propagates and the leg ends as cancelled, exactly as before.
+     */
+    private suspend fun <T> calendarLeg(name: String, read: suspend () -> T): T? {
+        var answered = false
+        val value = withTimeoutOrNull(CALENDAR_LEG_TIMEOUT_MS) {
+            runCatchingCancellable { read() }.getOrNull().also { answered = true }
+        }
+        if (!answered) {
+            // One line per timed-out leg, naming it and the budget: a field paste
+            // then says WHICH source stalled, which is the difference between a
+            // tracker's problem and the calendar's.
+            Log.w(TAG, "$name timed out after ${CALENDAR_LEG_TIMEOUT_MS}ms")
+        }
+        return value
     }
 
     /**
@@ -1290,11 +1605,17 @@ class LibraryCalendarViewModel @Inject constructor(
     /**
      * The watched union for the shows on screen, per show.
      *
-     * The same five sources the rails merge - this profile's completed rows,
-     * Simkl, MDBList, Trakt and BingeCat - read through the same repositories,
-     * with every read failing soft. Only the shows in the month are asked about,
-     * so a page of the calendar costs a handful of cached reads rather than one
-     * per show in the library.
+     * The same sources the rails merge - this profile's completed rows, Simkl,
+     * MDBList, Trakt, BingeCat, and since spec 2026-11-29 (audit G12) the anime
+     * legs (AniList, Kitsu, MAL) - read through the same repositories, with every
+     * read failing soft. Only the shows in the month are asked about, so a page
+     * of the calendar costs a handful of cached reads rather than one per show in
+     * the library.
+     *
+     * The anime leg is what makes a tracker-independent calendar: before it, an
+     * anime tracked only on AniList/Kitsu/MAL was on screen (the priority legs put
+     * it there) with its episodes never tinted, while the same show tracked on
+     * Simkl tinted on every watched episode.
      */
     private suspend fun mergeWatched(
         showIds: Set<String>
@@ -1315,6 +1636,12 @@ class LibraryCalendarViewModel @Inject constructor(
         } else {
             TraktWatchedSnapshot()
         }
+
+        // The anime legs' pairs, read ONCE for this pass - outside the per-show
+        // loop below and never once per show (spec 2026-11-29, audit G12 F1). A
+        // leg with no username, a private list or a failed read contributes
+        // nothing here and never empties the tint.
+        val anime = animeWatchedPairs()
 
         val simklReady = simklRepository.isConfigured() && simklRepository.hasToken()
         // One pass over the account-wide keys, then a lookup per id spelling.
@@ -1354,6 +1681,15 @@ class LibraryCalendarViewModel @Inject constructor(
             // as a Trakt snapshot that never arrived.
             bingeCatSnapshot?.let { snapshot ->
                 pairs += snapshot.watchedEpisodesFor(keys)
+            }
+
+            // The anime legs (G12): the title join resolved each entry to a
+            // `tmdb:<n>` parent id, which is matched under the show's own
+            // spelling and its canonical form - a bare `123` show and
+            // `tmdb:123` are the same show everywhere else in this function.
+            anime[showId.lowercase()]?.let(pairs::addAll)
+            TraktIdKeys.canonical(showId)?.let { canonical ->
+                if (canonical != showId.lowercase()) anime[canonical]?.let(pairs::addAll)
             }
 
             if (simklReady) {
@@ -1447,6 +1783,25 @@ class LibraryCalendarViewModel @Inject constructor(
          * opening that many TMDB requests at once.
          */
         const val KEYS_RESOLVE_CONCURRENCY = 8
+
+        /**
+         * How long ONE show-set read may take (spec 2026-11-29, audit G17).
+         *
+         * 15s is grounded, not picked: it is 2.5x MDBList's own 6s call cap, so
+         * it cannot fire before the tightest transport bound the app already
+         * has; it is half of one 30s BaseHttpClient read gap, so a leg that is
+         * genuinely answering - even slowly - is not cut off mid-read; and it
+         * covers Simkl's four sequential calls plus one auth refresh retry, where
+         * a healthy leg is a few small JSON documents and normally answers in
+         * 1-2s. The set as a whole now costs the SLOWEST leg, so the worst case
+         * is this number, not their sum.
+         *
+         * The measurement that would refine it: per-leg timings on a cold
+         * calendar open (the existing perf block and NetworkTraceInterceptor). If
+         * the slowest healthy leg ever exceeds ~5s, raise it; if every leg sits
+         * under 1s, 10s would do.
+         */
+        const val CALENDAR_LEG_TIMEOUT_MS = 15_000L
 
         /**
          * Bound on how many shows one month build will resolve FROM THE

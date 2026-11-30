@@ -42,6 +42,59 @@ class BingeCatRemoteWatchedBadgeContractTest {
         )
     }
 
+    // ── G9 F2: the checkmark is now a claim the evidence has to support ────
+
+    @Test
+    fun `a partial remote series takes the eye, a finished one the checkmark`() {
+        val merge = enrich.substringAfter("if (watched == null) {")
+            .substringBefore("// The eye:")
+
+        assertTrue(
+            "the walked timeline is asked for this row's own show keys",
+            merge.contains("bingeCatEpisodes") &&
+                merge.contains(".watchedEpisodesFor(bingeCatShowKeys(item))")
+        )
+        assertTrue(
+            "and the verdict is the shared aired-run rule, not a second opinion",
+            merge.contains("bingeCatAiredRunCoverageFor(detail, watchedPairs)")
+        )
+        assertTrue(
+            "watched-but-incomplete files the EYE, the one badge this block " +
+                "could not claim before G9",
+            merge.contains("if (coverage == false) {") &&
+                merge.contains("remotePartial = remoteKey")
+        )
+        assertTrue(
+            "covered (and cannot-tell) still files the checkmark exactly as " +
+                "before, so no badge is taken away on missing data",
+            merge.contains("remoteKey?.let { key -> watched = key }")
+        )
+        assertTrue(
+            "the pairs can name a title on their own: a play older than the " +
+                "one-page hint is not in `watched` at all",
+            merge.contains("?: candidates.firstOrNull().takeIf { watchedPairs.isNotEmpty() }")
+        )
+        assertTrue(
+            "the eye keeps the row's own key spelling, like the checkmark",
+            enrich.contains("if (partiallyWatched == null && watched == null) {") &&
+                enrich.contains("partiallyWatched = remotePartial")
+        )
+    }
+
+    @Test
+    fun `the walked snapshot is what turns an eye on, so a movie is untouched`() {
+        assertTrue(
+            "the verdict only runs for series: a watched movie keeps its checkmark",
+            enrich.contains("remoteKey != null && normalizedType == \"series\"")
+        )
+        assertTrue(
+            "and the record it needs is read before the badge cascade, off the " +
+                "same cached fetch the rating already used",
+            enrich.indexOf("tmdbRepository.fetchEnrichedMetaCached(") <
+                enrich.indexOf("bingeCatAiredRunCoverageFor(")
+        )
+    }
+
     @Test
     fun `the merge sits after the local checks and before the ownership gate`() {
         val localImdb = enrich.indexOf("isWatchedCached(imdbId, normalizedType)")
@@ -63,9 +116,11 @@ class BingeCatRemoteWatchedBadgeContractTest {
             gate > remote
         )
         assertTrue(
-            "the eye is a claim about this profile only - a remote title-level " +
-                "match must never set it",
-            !enrich.substring(remote, eye).contains("partiallyWatched")
+            "G9 replaces the old absolute: a remote title CAN now take the eye, " +
+                "but only the partial-coverage branch decides it, and it is " +
+                "filed through the same single eye variable as a local one",
+            enrich.substring(remote, eye).contains("remotePartial = remoteKey") &&
+                !enrich.substring(remote, eye).contains("partiallyWatched = ")
         )
     }
 
@@ -79,6 +134,13 @@ class BingeCatRemoteWatchedBadgeContractTest {
             "enrich takes the set",
             viewModel.contains(
                 "bingeCatWatched: Set<String> = emptySet()"
+            )
+        )
+        assertTrue(
+            "and the walked snapshot too (G9 F2) - also as a parameter, for the " +
+                "same reason",
+            viewModel.contains(
+                "bingeCatEpisodes: BingeCatWatchedSnapshot? = null"
             )
         )
         assertFalse(
@@ -97,7 +159,14 @@ class BingeCatRemoteWatchedBadgeContractTest {
             .substringBefore("bingeCatWatched = bingecatSnapshot")
         assertTrue(
             "the refresh path has to pass the snapshot's own watched set",
-            viewModel.contains("bingeCatWatched = bingecatSnapshot?.watched.orEmpty()")
+            viewModel.contains("bingeCatWatched = heldBingeCatHint(bingecatSnapshot?.watched)")
+        )
+        assertTrue(
+            "and a failed read holds the last ANSWERED hint, or the per-row " +
+                "replace would wipe a remote badge on a network blip (G9)",
+            viewModel.contains("private var bingeCatWatchedHint: Set<String> = emptySet()") &&
+                viewModel.contains("private fun heldBingeCatHint(read: Set<String>?): Set<String>") &&
+                viewModel.contains("if (read != null) bingeCatWatchedHint = read")
         )
         // Not a new fetch: the snapshot variable in that scope is the result of
         // the repository call the refresh already makes.
@@ -109,20 +178,68 @@ class BingeCatRemoteWatchedBadgeContractTest {
     }
 
     @Test
-    fun `an open BingeCat list badges from the cached snapshot only`() {
+    fun `an open BingeCat list paints from the hint, then walks in the background`() {
+        // 2026-11-28 asked for the cache-only hint on open, and G9 keeps it: the
+        // pane must not wait on a paged walk. What G9 adds is the walk BEHIND the
+        // paint, because the hint is one page - a title last played months ago is
+        // not in it, and that was the list-open gap.
         assertTrue(
-            "the list-open path must not depend on a refresh having run: it " +
-                "reads memory, else disk, never the network",
+            "the first paint still reads memory, else disk, never the network",
             viewModel.contains(
-                "bingeCatWatched = bingecatRepository.cachedSnapshot()?.watched.orEmpty()"
+                "bingeCatWatched = heldBingeCatHint(bingecatRepository.cachedSnapshot()?.watched)"
             )
+        )
+
+        val open = viewModel.substringAfter("private fun loadListItems(")
+            .substringBefore("private suspend fun fetchListItems(")
+        assertTrue(
+            "and the walked timeline is read behind the rows that just painted",
+            open.contains("loadBingeCatBadges(items, version)")
+        )
+
+        val walk = viewModel.substringAfter("private fun loadBingeCatBadges(")
+            .substringBefore("private fun enrich(")
+        assertTrue(
+            "one walk, the other legs' full-history read, not a widened hint",
+            walk.contains("bingecatRepository.watchedHistorySnapshot()")
+        )
+        assertTrue(
+            "its answer re-enriches the batch, so the badge arrives without " +
+                "another open",
+            walk.contains("bingeCatEpisodes = snapshot") &&
+                walk.contains("enrich(rows, v, bingeCatWatched = hint, bingeCatEpisodes = snapshot)")
+        )
+        assertTrue(
+            "a failed or truncated walk changes nothing, so no badge is " +
+                "taken away by a read that did not answer",
+            walk.contains("if (snapshot == null) return@launch")
+        )
+        assertTrue(
+            "and a pane opened while the walk is in flight queues instead of " +
+                "paying for a second history read",
+            walk.contains("bingeCatEpisodesJob?.isActive == true") &&
+                walk.contains("pendingBingeCatBadgeBatches += items to version")
+        )
+    }
+
+    @Test
+    fun `the ALL pass gets the same walk, so the eye is not list-open-only`() {
+        val refresh = viewModel.substringAfter("\n    fun refresh() {")
+            .substringBefore("private fun loadListItems(")
+        assertTrue(
+            "the refresh hands over the walked snapshot it already holds",
+            refresh.contains("bingeCatEpisodes = bingeCatEpisodes")
+        )
+        assertTrue(
+            "and reads it behind the painted rows when it does not hold one",
+            refresh.contains("loadBingeCatBadges(canonicalAll, version)")
         )
     }
 
     // ── the ceiling, stated where the read lives ───────────────────────────
 
     @Test
-    fun `the one-page read is documented as the ceiling rather than widened`() {
+    fun `the one-page hint stays a hint, and the walk is a separate read`() {
         val repository = source(BINGECAT_REPOSITORY)
         assertTrue(
             "a badge hint, not a history mirror: the 100-row page stays as it is",
@@ -130,7 +247,9 @@ class BingeCatRemoteWatchedBadgeContractTest {
                 repository.contains("val watched = readWatched(mapped)")
         )
         assertFalse(
-            "folding the paged walk into this set is the follow-up, not this spec",
+            "G9 adds the walk beside the hint rather than into it: the title " +
+                "set keeps its one-page meaning and no badge reads the walk " +
+                "as a key set",
             viewModel.contains("bingeCatWatched = bingecatRepository.watchedHistorySnapshot")
         )
     }

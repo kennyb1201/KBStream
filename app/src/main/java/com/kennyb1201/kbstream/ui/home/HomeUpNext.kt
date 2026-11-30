@@ -175,7 +175,18 @@ enum class ResumeSource {
      * on the ordinary order.
      */
     ANILIST,
-    KITSU
+    KITSU,
+
+    /**
+     * MyAnimeList's own list, as a Continue Watching leg (spec 2026-11-29, G4).
+     *
+     * The third anime leg and the same rule again: MAL is a card source, not a
+     * resume authority - adding it to
+     * [com.kennyb1201.kbstream.data.settings.ResumeAuthority] would offer a
+     * preference no viewer asked for, so a MAL card competes on the ordinary
+     * order and never wins a cluster as the authority's pick.
+     */
+    MAL
 }
 
 data class UpNextItem(
@@ -546,6 +557,26 @@ internal fun upNextZombieDiagLine(
     "zombie source=$source id='${parentId.orEmpty()}' shape=${upNextIdShape(parentId)} " +
         "verdict=${lookup.label} artwork=$hasArtwork name=${resolvedName ?: "-"} " +
         "-> ${if (dropped) "drop" else "keep"}"
+
+/**
+ * One line per Simkl card a Continue Watching gate dropped (spec 2026-11-29,
+ * G8), in the zombie line's shape: the loader's summary line shows the drop
+ * COUNT, and this says which card and which gate - the field test has to tell
+ * "gated" from "never arrived".
+ *
+ * [gate] is `resolver-null` (the season walk counted the show and found nothing
+ * left) or `caught-up` (the resolver answered a pair whose totals say every
+ * aired episode is watched).
+ */
+internal fun upNextSimklGateDiagLine(
+    sourceId: String?,
+    title: String?,
+    season: Int?,
+    episode: Int?,
+    gate: String
+): String =
+    "simkl gate=$gate id='${sourceId.orEmpty()}' title='${title.orEmpty()}' " +
+        "pair=${season?.toString() ?: "-"}/${episode?.toString() ?: "-"} -> drop"
 
 /** A verdict's name for the trace line (the class names, not `toString()`). */
 private val TmdbDetailLookup.label: String
@@ -1045,19 +1076,39 @@ private fun UpNextItem.historyShowName(
         ?: historyRowId?.let { showNamesFromHistory[it] }
 
 /**
- * True when this card came from a TRACKER account (Simkl, MDBList, Trakt)
- * rather than from this profile's own watch history.
+ * True when this card came from a TRACKER account (Simkl, MDBList, Trakt,
+ * BingeCat, AniList, Kitsu, MAL) rather than from this profile's own watch
+ * history.
  *
- * The three feeds are one class of input for every rule that weighs them
- * against local evidence: an account-wide library whose copy of a title can lag
- * what this device has already watched. Trakt was the one that used to slip
- * past those rules by falling outside this predicate.
+ * The seven feeds are one class of input for every rule that weighs them against
+ * local evidence: an account-wide library whose copy of a title can lag what this
+ * device has already watched, and whose ownership is the ACCOUNT's rather than
+ * this profile's. Trakt was the one that used to slip past those rules by
+ * falling outside this predicate; AniList and Kitsu were the next pair (spec
+ * 2026-11-29, audit G13) - a locally finished or sibling-profile anime card
+ * survived every rule a Simkl card obeys.
+ *
+ * MAL is the seventh, added as G13's named follow-up. G13 left it out because its
+ * out-of-scope list assumed MAL had no Continue Watching leg; it does -
+ * `idPrefix = "mal:next:"` (spec 2026-11-29, G4) - so while `mal:` was absent a
+ * MAL-only viewer's cards escaped the locally-finished filter, the
+ * just-completed suppression and the profile-ownership rule, exactly the way the
+ * anime legs did before G13. The `watching` entries MAL's list read returns are
+ * the same account-wide, lagging shape as the other six.
+ *
+ * The anime legs' own prefixes are `anilist:next:` / `kitsu:next:` / `mal:next:`
+ * (see `loadAnimeUpNextItems`), which is why the test is a prefix test on the
+ * SERVICE rather than an equality: the suffix is the card builder's, not the
+ * source's.
  */
 internal fun isTrackerSourcedCard(item: UpNextItem): Boolean =
     item.id.startsWith("simkl:", ignoreCase = true) ||
         item.id.startsWith("mdblist:", ignoreCase = true) ||
         item.id.startsWith("trakt:", ignoreCase = true) ||
-        item.id.startsWith("bingecat:", ignoreCase = true)
+        item.id.startsWith("bingecat:", ignoreCase = true) ||
+        item.id.startsWith("anilist:", ignoreCase = true) ||
+        item.id.startsWith("kitsu:", ignoreCase = true) ||
+        item.id.startsWith("mal:", ignoreCase = true)
 
 /**
  * The time fields an ADVANCE ("next up") card carries.
@@ -2795,8 +2846,9 @@ internal sealed interface SimklUpNextResult {
  *    empty answer: the caller does not arrive at all, and the previous cards
  *    stay on screen.
  *
- * The paused Trakt leg keeps its own swallow-to-empty shape (it is not part of
- * this slice's change); the two halves arrive together under this result.
+ * The PAUSED half has its own result since spec 2026-11-29 (G6) - see
+ * [TraktPausedUpNextResult]. Both halves are one slot, so a failed paused half
+ * has to stop the whole arrival rather than look like an empty one.
  */
 internal sealed interface TraktNextUpResult {
 
@@ -2809,6 +2861,43 @@ internal sealed interface TraktNextUpResult {
     data class Failed(
         val error: Throwable
     ) : TraktNextUpResult
+}
+
+/**
+ * What Trakt's PAUSED leg answered (spec 2026-11-29, G6).
+ *
+ * The same tri-state as [TraktNextUpResult], and it exists for the mirror-image
+ * reason: this leg used to be a bare `List<UpNextItem>` whose playback-sessions
+ * read degraded to `emptyList()` on a throw, so a transient failure on the LIVE
+ * read was indistinguishable from "nothing paused" - and the fan-out, arriving
+ * `paused + next.items`, replaced the slot with the next-episode cards and wiped
+ * the paused ones. The next-episode half reads a CACHED snapshot, so it succeeds
+ * exactly when the network is flaky, which is what made that a normal trigger
+ * rather than an exotic one.
+ *
+ *  - [Success] - the read answered, even with zero sessions. An empty success
+ *    is still an answer: a viewer who cleared every paused session must see the
+ *    cards go, so this arm still arrives (and so clears stale paused cards).
+ *  - [NotConfigured] - no account. Its cards are stale by definition; the slot
+ *    is arrived with the next-episode half alone, as it always was.
+ *  - [Failed] - the account is there but the session read threw. No answer is
+ *    not an empty answer: the caller does not arrive at all, so the whole slot
+ *    - paused AND next-episode cards - keeps its previous cards.
+ *
+ * Only the FETCH decides these arms: a single session that cannot be resolved
+ * into a card is still dropped on its own, never the leg.
+ */
+internal sealed interface TraktPausedUpNextResult {
+
+    data class Success(
+        val items: List<UpNextItem>
+    ) : TraktPausedUpNextResult
+
+    data object NotConfigured : TraktPausedUpNextResult
+
+    data class Failed(
+        val error: Throwable
+    ) : TraktPausedUpNextResult
 }
 
 /**
@@ -2828,7 +2917,19 @@ internal sealed interface TraktNextUpResult {
  * keeps its previous cards, and an answer - even an empty one - replaces it.
  */
 internal sealed interface AnimeNextUpResult {
-    data class Success(val items: List<UpNextItem>) : AnimeNextUpResult
+    /**
+     * The cards an anime leg's read proved, and whether the read was the whole
+     * slice (spec 2026-11-29, audit G14).
+     *
+     * [complete] false means the read stopped on its fast page budget with more
+     * rows behind it: these cards paint now, a completion pass follows, and the
+     * slot is republished when that lands. A leg that answers in one response
+     * (AniList, MAL) is always complete.
+     */
+    data class Success(
+        val items: List<UpNextItem>,
+        val complete: Boolean = true
+    ) : AnimeNextUpResult
     data object NotConfigured : AnimeNextUpResult
     data class Failed(val error: Throwable) : AnimeNextUpResult
 }
@@ -2859,6 +2960,9 @@ internal sealed interface BingeCatNextUpResult {
  *    answer: the caller does not arrive at all, and the previous cards stay.
  *    The snapshot layer already serves its last good copy on a mid-walk
  *    failure, so this arm is a throw and nothing less.
+ *
+ * The PAUSED half has its own result since spec 2026-11-29 (G6) - see
+ * [MdbListPausedUpNextResult].
  */
 internal sealed interface MdbListNextUpResult {
 
@@ -2871,6 +2975,36 @@ internal sealed interface MdbListNextUpResult {
     data class Failed(
         val error: Throwable
     ) : MdbListNextUpResult
+}
+
+/**
+ * What MDBList's PAUSED leg answered (spec 2026-11-29, G6).
+ *
+ * The same three states and the same reason as [TraktPausedUpNextResult]: the
+ * leg used to swallow `getPlaybackSessions` AND the outer catch into
+ * `emptyList()`, so the fan-out could not tell a failed live read from an
+ * account with nothing paused, and arriving `paused + next.items` replaced the
+ * slot - wiping the paused cards the viewer was looking at - while the cached
+ * next-episode half answered successfully.
+ *
+ *  - [Success] - the read answered, even with zero sessions (an answer, so the
+ *    stale paused cards go).
+ *  - [NotConfigured] - no key; the slot is arrived with the next-episode half
+ *    alone, as it always was.
+ *  - [Failed] - the key is there but the session read threw. The caller does
+ *    not arrive, so the whole slot keeps its previous cards.
+ */
+internal sealed interface MdbListPausedUpNextResult {
+
+    data class Success(
+        val items: List<UpNextItem>
+    ) : MdbListPausedUpNextResult
+
+    data object NotConfigured : MdbListPausedUpNextResult
+
+    data class Failed(
+        val error: Throwable
+    ) : MdbListPausedUpNextResult
 }
 
 /**

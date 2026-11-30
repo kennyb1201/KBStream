@@ -436,6 +436,25 @@ object Diagnostics {
         report.appendLine(
             com.kennyb1201.kbstream.data.simkl.SimklCompletionSubmission.statusLine(app)
         )
+        // The two legs that had no completion queue before the G10 audit (spec
+        // 2026-11-29): their park and their depth on the same paste, so a
+        // completion that is waiting "Trakt queue depth 1" instead of silently
+        // missing is answerable from a paste. Empty queues print depth 0, which
+        // is the field sanity check's "no queue entry" answer.
+        report.appendLine(
+            com.kennyb1201.kbstream.data.trakt.TraktCompletionQueue.statusLine(app)
+        )
+        report.appendLine(
+            com.kennyb1201.kbstream.data.mdblist.MdbListCompletionQueue.statusLine(app)
+        )
+        // The thumbs' favorites queue (spec 2026-11-29, audit G11): a queued
+        // favorite is invisible everywhere else by design - the thumb paints the
+        // local signal, pending or not - so this line is the only place a capture
+        // can tell "nothing queued" from "a write is waiting on a park" from
+        // "the leg gave up five attempts ago, and why".
+        report.appendLine(
+            com.kennyb1201.kbstream.data.bingecat.BingeCatFavoritesQueue.statusLine(app)
+        )
         // Where the time goes: startup + per-service HTTP + home refresh, with
         // the slowest samples named. Empty on a session that recorded nothing.
         PerfTrace.summary().takeIf { it.isNotEmpty() }?.let { perf ->

@@ -545,4 +545,135 @@ class LocalNextUpRulesTest {
 
         assertEquals(mapOf("tt1" to setOf(1 to 3)), merged)
     }
+
+    // ── spec 2026-11-29 (G5): the snapshot is revalidated ──────────────────
+    //
+    // The accepted cost the oscillation fix named: a show that stays
+    // continuously dropped is never re-enriched, so its marks outlive their
+    // truth. These pin the pass that re-reads them - and, just as importantly,
+    // that a NO ANSWER never lifts anything.
+
+    @Test
+    fun `a revalidated show whose fresh set lost the episode is lifted`() {
+        // The reported gap: S2E8 is marked watched on the tracker, the local row
+        // for it is suppressed, and the mark is then removed elsewhere. Without
+        // the pass the row stays hidden until a restart.
+        val row = resumeRow("r", "tt1", 2, 8, touchedAt = 10_000)
+        val stale = mapOf("tt1" to setOf(2 to 8))
+        assertEquals(
+            "the stale mark suppresses the row",
+            setOf("r"),
+            supersededResumeRowIds(
+                resumeRows = listOf(row),
+                completedRows = emptyList(),
+                trackerWatchedByShow = stale
+            )
+        )
+
+        val lifted =
+            revalidatedSuppressionMarks(
+                old = stale,
+                fresh =
+                    mapOf(
+                        "tt1" to
+                            SuppressionRevalidationAnswer(
+                                answered = true,
+                                marks = setOf(2 to 7),
+                                sources = setOf("trakt")
+                            )
+                    )
+            )
+
+        assertEquals("the fresh answer replaces the stale set", mapOf("tt1" to setOf(2 to 7)), lifted)
+        assertEquals(
+            "and its row is no longer dropped",
+            emptySet<String>(),
+            supersededResumeRowIds(
+                resumeRows = listOf(row),
+                completedRows = emptyList(),
+                trackerWatchedByShow = lifted
+            )
+        )
+    }
+
+    @Test
+    fun `a revalidated show that still carries the episode stays suppressed`() {
+        val lifted =
+            revalidatedSuppressionMarks(
+                old = mapOf("tt1" to setOf(2 to 8)),
+                fresh =
+                    mapOf(
+                        "tt1" to
+                            SuppressionRevalidationAnswer(
+                                answered = true,
+                                // A different episode moved; the condemning one did not.
+                                marks = setOf(2 to 7, 2 to 8)
+                            )
+                    )
+            )
+
+        assertEquals("the condemning pair is still there", mapOf("tt1" to setOf(2 to 7, 2 to 8)), lifted)
+        assertEquals(
+            "so the row stays dropped",
+            setOf("r"),
+            supersededResumeRowIds(
+                resumeRows = listOf(resumeRow("r", "tt1", 2, 8, touchedAt = 10_000)),
+                completedRows = emptyList(),
+                trackerWatchedByShow = lifted
+            )
+        )
+    }
+
+    @Test
+    fun `a no-answer never lifts a suppressed show`() {
+        val old = mapOf("tt1" to setOf(2 to 8))
+
+        assertEquals(
+            "a failed read, a cold cache or an unconfigured source answered nothing",
+            old,
+            revalidatedSuppressionMarks(
+                old = old,
+                fresh = mapOf("tt1" to SuppressionRevalidationAnswer(answered = false))
+            )
+        )
+        assertEquals(
+            "and a show the pass could not ask about keeps its marks",
+            old,
+            revalidatedSuppressionMarks(old = old, fresh = emptyMap())
+        )
+    }
+
+    @Test
+    fun `a positive empty answer lifts the show out of the snapshot`() {
+        val lifted =
+            revalidatedSuppressionMarks(
+                old = mapOf("tt1" to setOf(2 to 8), "tt2" to setOf(1 to 1)),
+                fresh = mapOf("tt1" to SuppressionRevalidationAnswer(answered = true))
+            )
+
+        assertEquals(
+            "the answered show goes, the unasked one stays",
+            mapOf("tt2" to setOf(1 to 1)),
+            lifted
+        )
+    }
+
+    @Test
+    fun `revalidation only ever shrinks what the snapshot holds`() {
+        assertEquals(
+            "a show the drop was not holding down is never added by this pass",
+            mapOf("tt1" to setOf(2 to 8)),
+            revalidatedSuppressionMarks(
+                old = mapOf("tt1" to setOf(2 to 8)),
+                fresh =
+                    mapOf(
+                        "tt9" to
+                            SuppressionRevalidationAnswer(
+                                answered = true,
+                                marks = setOf(3 to 3)
+                            )
+                    )
+            )
+        )
+    }
 }

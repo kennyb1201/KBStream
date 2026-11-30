@@ -209,6 +209,14 @@ class MalWiringContractTest {
         )
         assertTrue("and the calendar's", calendar.contains(""""mal" to suspend {"""))
         assertTrue(
+            "and the Continue Watching leg beside the other two anime ones " +
+                "(spec 2026-11-29, G4): without it a MAL-only viewer has no CW card",
+            home.contains("idPrefix = \"mal:next:\",") &&
+                home.contains("resumeSource = ResumeSource.MAL,") &&
+                home.contains("arrivals.arrive(TrackerFeed.MAL, result.items)") &&
+                home.contains("arrivals.arrive(TrackerFeed.MAL, emptyList())")
+        )
+        assertTrue(
             "the read is @me only: MAL has no public username list",
             api.contains("""/users/@me/animelist""") &&
                 !api.contains("/users/{username}")

@@ -42,6 +42,7 @@ class MdbListNextUpLegContractTest {
         const val VIEW_MODEL = "com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"
         const val HOME_UP_NEXT = "com/kennyb1201/kbstream/ui/home/HomeUpNext.kt"
         const val ARRIVALS = "com/kennyb1201/kbstream/ui/home/ContinueWatchingArrivals.kt"
+        const val MDBLIST_WATCHED = "com/kennyb1201/kbstream/data/mdblist/MdbListWatched.kt"
     }
 
     private fun loader(): String {
@@ -77,9 +78,10 @@ class MdbListNextUpLegContractTest {
             leg.contains("runCatchingCancellable { MdbListClient.getWatchedSnapshot(appContext) }")
         )
         assertEquals(
-            "ONE index per cycle: a per-show prefix scan is fine once and pathological per poster",
+            "ONE index per cycle, built for this leg: a per-show prefix scan is " +
+                "fine once and pathological per poster",
             1,
-            count(leg, "mdbListWatchedEpisodesByShow(")
+            count(leg, "mdbListNextEpisodeShowIndex(")
         )
         assertTrue(
             "and the per-row build takes its episodes from that index",
@@ -88,13 +90,23 @@ class MdbListNextUpLegContractTest {
     }
 
     @Test
-    fun `the leg enumerates series only, sorted, uncapped and bounded`() {
+    fun `the leg enumerates series only, in snapshot order, uncapped and bounded`() {
         val leg = loader()
         assertFalse(
             "a film has no next episode; movies stay with the paused leg",
             leg.contains("movieKeys")
         )
-        assertTrue("deterministic order", leg.contains(".sorted()"))
+        assertFalse(
+            "the alphabetical order is gone (spec 2026-11-29, G7): sorting raw key " +
+                "strings put every tmdb: form before every tt… one and excluded " +
+                "shows for their id, not their age",
+            leg.contains(".sorted()")
+        )
+        assertTrue(
+            "and the leg takes the tracker's own index order instead, like Trakt " +
+                "and BingeCat",
+            leg.contains("val showKeys = byShow.keys.toList()")
+        )
         assertFalse(
             "and NO count cap (spec 2026-11-29): every show with watched " +
                 "episodes is enumerated - a show the viewer finished months ago " +
@@ -235,6 +247,90 @@ class MdbListNextUpLegContractTest {
         assertTrue(
             "and the merge order is untouched by this slice",
             arrivals.contains("MERGE_ORDER")
+        )
+    }
+
+    // ── spec 2026-11-29 (G7): index order and dedupe before the build ────
+
+    @Test
+    fun `the leg builds one candidate per show, through the snapshot's aliases`() {
+        val leg = loader()
+
+        assertTrue(
+            "the index is built from the snapshot's own alias map, so a dual-form " +
+                "show is one row before anything is built",
+            leg.contains("aliases = snapshot.showIdAliases")
+        )
+        assertTrue(
+            "and the downstream dedupe stays: the backstop for a pairing this " +
+                "snapshot does not know (old disk rows parse with an empty map)",
+            leg.contains("dedupeTrackerNextEpisodeCards(built)")
+        )
+        assertTrue(
+            "the build reads the collapsed index, not the raw per-form one, so a " +
+                "dual-form show is built from the union of both forms' episodes",
+            leg.contains("val byShow =\n                mdbListNextEpisodeShowIndex(")
+        )
+        assertTrue(
+            "and the index helper lives with the snapshot helpers it needs",
+            source(MDBLIST_WATCHED)
+                .contains("internal fun mdbListNextEpisodeShowIndex(")
+        )
+    }
+
+    // ── spec 2026-11-29 (G6): a failed paused half preserves the slot ────
+
+    @Test
+    fun `a failed paused read preserves the slot instead of emptying it`() {
+        val model = source(VIEW_MODEL)
+        val paused =
+            model
+                .substringAfter("private suspend fun loadMdbListUpNextItems()")
+                .substringBefore("    /**")
+
+        assertTrue(
+            "the fetch throws through to the leg's own catch",
+            paused.contains("val sessions = MdbListClient.getPlaybackSessions(appContext)") &&
+                !paused.contains("getOrDefault(emptyList())")
+        )
+        assertTrue(
+            "which is Failed now, not an empty list the fan-out would arrive",
+            paused.contains("MdbListPausedUpNextResult.Failed(e)")
+        )
+        assertTrue(
+            "and an answer, even an empty one, is still Success",
+            paused.contains("MdbListPausedUpNextResult.Success(items)") &&
+                paused.contains("MdbListPausedUpNextResult.NotConfigured")
+        )
+        assertTrue(
+            "one session that cannot be resolved still drops only its own row",
+            paused.contains("runCatchingCancellable {") &&
+                paused.contains(".getOrNull()")
+        )
+        assertTrue(
+            "the result type exists beside the next-episode one",
+            source(HOME_UP_NEXT)
+                .contains("internal sealed interface MdbListPausedUpNextResult")
+        )
+
+        val block =
+            model
+                .substringAfter("// MDBList arrives ONCE for its whole slot")
+                .substringBefore("} catch (e: kotlinx.coroutines.CancellationException)")
+        assertTrue(
+            "the launch preserves the whole slot on a failed paused half",
+            block.contains("is MdbListPausedUpNextResult.Failed ->") &&
+                block.contains("MDBLIST paused next-up failed") &&
+                block.contains("preserving existing Up Next data") &&
+                block.contains("if (paused == null) return@launch")
+        )
+        val failedPaused =
+            block
+                .substringAfter("is MdbListPausedUpNextResult.Failed ->")
+                .substringBefore("MdbListPausedUpNextResult.NotConfigured ->")
+        assertFalse(
+            "and no arrive on that arm: no answer is not an empty answer",
+            failedPaused.contains("arrivals.arrive(")
         )
     }
 

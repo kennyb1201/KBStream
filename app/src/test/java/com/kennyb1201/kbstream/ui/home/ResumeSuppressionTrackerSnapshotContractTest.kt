@@ -135,4 +135,108 @@ class ResumeSuppressionTrackerSnapshotContractTest {
             body.contains("trackerWatchedEpisodesByShow.toMap()")
         )
     }
+
+    // ── spec 2026-11-29 (G5): the snapshot is revalidated ─────────────────
+
+    /**
+     * The accepted cost this snapshot used to carry: a continuously dropped show
+     * is never re-enriched, so a mark removed on another device keeps its card
+     * hidden until process death or a profile switch. The fix is a bounded pass
+     * over exactly the suppressed shows, reading the trackers' cached-only paths
+     * and folding a positive answer in through [revalidatedSuppressionMarks].
+     */
+    @Test
+    fun `an ordinary refresh revalidates the snapshot it just folded`() {
+        val vm = viewModel
+
+        assertTrue(
+            "the snapshot must gain a revalidation path",
+            vm.contains("private suspend fun maybeRevalidateSuppressionMarks()") &&
+                vm.contains("revalidatedSuppressionMarks(")
+        )
+        assertTrue(
+            "it runs after the fold, so the very next drop reads the lifted set",
+            vm.contains("if (!hard) maybeRevalidateSuppressionMarks()")
+        )
+        assertTrue(
+            "and the cadence is named and bounded, not every cycle",
+            vm.contains("SUPPRESSION_REVALIDATION_INTERVAL_MS = 15 * 60 * 1000L") &&
+                vm.contains("now - lastSuppressionRevalidationAtMs <") &&
+                vm.contains("resumeSuppressionTrackerMarks.isEmpty()") &&
+                vm.contains("if (!hasConfiguredWatchedTracker()) return")
+        )
+        assertTrue(
+            "an explicit refresh of Home is due at once",
+            vm.contains("fun refreshUpNext()") &&
+                vm.contains("lastSuppressionRevalidationAtMs = 0L")
+        )
+    }
+
+    @Test
+    fun `the revalidation reads cached tracker state, never a fetch`() {
+        val vm = viewModel
+        val start = vm.indexOf("private suspend fun cachedTrackerMarksForSuppressedShow(")
+        assertTrue("the per-show read must exist", start >= 0)
+        val end = vm.indexOf("private fun suppressionTmdbId(", start)
+        val body = vm.substring(start, if (end > start) end else vm.length)
+
+        assertTrue(
+            "the three cached-only paths the preload already uses",
+            body.contains("getWatchedEpisodesForShowByImdbCachedOnly(") &&
+                body.contains("MdbListClient.watchedEpisodesForShowCachedOnly(") &&
+                body.contains("traktRepository.watchedEpisodesForShowCachedOnly(")
+        )
+        assertFalse(
+            "a full tracker read here would put the 8s fetch on the refresh path",
+            body.contains("getWatchedEpisodesForShowByImdb(") ||
+                body.contains("watchedEpisodesForShow(") ||
+                body.contains("watchedHistorySnapshot()")
+        )
+        assertTrue(
+            "BingeCat is answered from the leg's snapshot, and 'not asked' is no answer",
+            body.contains("bingecatRepository.isReady()") &&
+                body.contains("suppressionBingeCatHistory") &&
+                body.contains("failed = true")
+        )
+        assertTrue(
+            "and the answer is positive only on a real read",
+            body.contains("answered = !failed && sources.isNotEmpty()")
+        )
+    }
+
+    @Test
+    fun `a profile switch resets the revalidation clock with the marks`() {
+        val vm = viewModel
+        val start = vm.indexOf("if (hard) {")
+        assertTrue("the hard branch must exist", start >= 0)
+        val end = vm.indexOf("resumeSuppressionTrackerMarks =", start)
+        assertTrue("the hard branch must precede the snapshot assignment", end > start)
+
+        assertTrue(
+            "a timer left over from the profile being left must not delay the next one",
+            vm.substring(start, end).contains("lastSuppressionRevalidationAtMs = 0L")
+        )
+    }
+
+    @Test
+    fun `a failed BingeCat read is recorded as no answer`() {
+        val vm = viewModel
+
+        assertTrue(
+            "a failed read must not leave an older snapshot standing in as today's",
+            vm.contains("suppressionBingeCatHistory = BingeCatHistoryRead.Failed")
+        )
+        assertTrue(
+            "and the leg's own successful read is what the pass reuses",
+            vm.contains("suppressionBingeCatHistory = BingeCatHistoryRead.Read(snapshot)")
+        )
+    }
+
+    @Test
+    fun `a profile switch still empties the snapshot, not only the clock`() {
+        assertTrue(
+            "the hard clear keeps its own emptyMap",
+            viewModel.contains("resumeSuppressionTrackerMarks =\n                if (hard) {")
+        )
+    }
 }

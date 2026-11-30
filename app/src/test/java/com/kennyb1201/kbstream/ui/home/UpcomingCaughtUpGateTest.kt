@@ -408,9 +408,207 @@ class UpcomingCaughtUpGateTest {
         )
         assertEquals("local", merged.first().source)
         assertEquals(
+            "and the loser's pairs are not lost with it (spec 2026-11-29, G2): " +
+                "the union holds both sources' evidence",
+            setOf(2 to 7, 2 to 8),
+            merged.first().watchedEpisodes
+        )
+        assertEquals(
             "and an unrelated show from another tracker keeps its own card",
             "tt99999999",
             merged[1].parentId
+        )
+    }
+
+    // ── spec 2026-11-29 (G2): the merge unions episode evidence ────────────
+    //
+    // The field case: a show finished on another device vanishes from Upcoming
+    // unless Simkl also knows it. Local history holds it through S2E7, Trakt
+    // holds the finale S2E8; first-wins dropped the Trakt candidate and its pair
+    // with it, so the card's caught-up re-check refused evidence the rail had
+    // already collected.
+
+    @Test
+    fun `a winner behind the frontier takes the loser's finale`() {
+        val merged =
+            mergeCaughtUpCandidates(
+                local =
+                    listOf(
+                        candidate("tt13111078", setOf(2 to 7), "local", title = "MobLand")
+                    ),
+                trackers = listOf(candidate("tt13111078", setOf(2 to 8), "trakt"))
+            )
+
+        assertEquals("one candidate per show", 1, merged.size)
+        assertEquals(
+            "the union holds both sources' pairs",
+            setOf(2 to 7, 2 to 8),
+            merged.single().watchedEpisodes
+        )
+        assertEquals(
+            "the local candidate still wins its display fields",
+            "MobLand",
+            merged.single().title
+        )
+        assertEquals("local", merged.single().source)
+        assertTrue(
+            "and the re-check now passes on evidence the rail already had",
+            LocalSeriesProgress.isCaughtUpOnLastAired(
+                completedEpisodes = merged.single().watchedEpisodes,
+                lastAiredSeason = 2,
+                lastAiredEpisode = 8
+            )
+        )
+        assertEquals(
+            "the diagnostics can name both contributors, winner first",
+            listOf("local", "trakt"),
+            merged.single().evidenceSources.toList()
+        )
+    }
+
+    @Test
+    fun `a tracker winner takes another tracker's pair`() {
+        val merged =
+            mergeCaughtUpCandidates(
+                local = emptyList(),
+                trackers =
+                    listOf(
+                        candidate("tt1", setOf(2 to 7), "trakt"),
+                        candidate("tt1", setOf(2 to 8), "bingecat")
+                    )
+            )
+
+        assertEquals(1, merged.size)
+        assertEquals(setOf(2 to 7, 2 to 8), merged.single().watchedEpisodes)
+        assertEquals("the first tracker still wins", "trakt", merged.single().source)
+        assertTrue("and it is still a tracker card", merged.single().fromTracker)
+        assertEquals(
+            listOf("trakt", "bingecat"),
+            merged.single().evidenceSources.toList()
+        )
+    }
+
+    @Test
+    fun `the union adds evidence, it never invents it`() {
+        val merged =
+            mergeCaughtUpCandidates(
+                local = listOf(candidate("tt1", setOf(2 to 7), "local")),
+                trackers = listOf(candidate("tt1", setOf(2 to 7), "trakt"))
+            )
+
+        assertEquals("still one candidate", 1, merged.size)
+        assertEquals(
+            "and the same pair, not a pair nobody recorded",
+            setOf(2 to 7),
+            merged.single().watchedEpisodes
+        )
+        assertFalse(
+            "so a frontier no source holds still refuses",
+            LocalSeriesProgress.isCaughtUpOnLastAired(
+                completedEpisodes = merged.single().watchedEpisodes,
+                lastAiredSeason = 2,
+                lastAiredEpisode = 8
+            )
+        )
+    }
+
+    @Test
+    fun `a locally-known show keeps its MDBList pairs without spending a slot`() {
+        val startedShowKeys = setOf("tt1", "tt2")
+        val episodeKeys = setOf("tt1:2:7", "tt1:2:8", "tt2:1:1")
+        val known = setOf("tt1")
+
+        val admitted =
+            mdbListCaughtUpCandidates(
+                startedShowKeys = startedShowKeys,
+                episodeKeys = episodeKeys,
+                max = 25,
+                known = known
+            )
+        assertEquals(
+            "the covered show still spends no cap slot",
+            listOf("tt2"),
+            admitted.map { it.parentId }
+        )
+
+        val evidence =
+            mdbListKnownShowEvidence(
+                startedShowKeys = startedShowKeys,
+                episodeKeys = episodeKeys,
+                known = known
+            )
+        assertEquals(
+            "and its evidence comes back anyway",
+            listOf("tt1"),
+            evidence.map { it.parentId }
+        )
+        assertEquals(setOf(2 to 7, 2 to 8), evidence.single().watchedEpisodes)
+
+        val merged =
+            mergeCaughtUpCandidates(
+                local =
+                    listOf(
+                        candidate("tt1", setOf(2 to 7), "local", title = "MobLand")
+                    ),
+                trackers = admitted + evidence
+            )
+        assertEquals(
+            "and the local winner absorbs the tracker's finale",
+            setOf(2 to 7, 2 to 8),
+            merged.first().watchedEpisodes
+        )
+        assertEquals("still one card, with the local title", "MobLand", merged.first().title)
+
+        val aliased =
+            mdbListKnownShowEvidence(
+                startedShowKeys = setOf("tmdb:456"),
+                episodeKeys = setOf("tmdb:456:2:8"),
+                aliases = mapOf("tmdb:456" to "tt1"),
+                known = setOf("tt1")
+            )
+        assertEquals(
+            "an alias pair still meets the local tt form",
+            1,
+            aliased.size
+        )
+    }
+
+    @Test
+    fun `the merge still returns one entry per show in the sources' order`() {
+        val merged =
+            mergeCaughtUpCandidates(
+                local =
+                    listOf(
+                        candidate("tt1", setOf(1 to 1), "local"),
+                        candidate("tt2", setOf(1 to 1), "local")
+                    ),
+                trackers =
+                    listOf(
+                        candidate("tt2", setOf(1 to 2), "trakt"),
+                        candidate("tt3", setOf(1 to 1), "trakt")
+                    )
+            )
+
+        assertEquals(
+            "local order, then the tracker's first-seen order",
+            listOf("tt1", "tt2", "tt3"),
+            merged.map { it.parentId }
+        )
+        assertEquals(
+            "and the collision still unions",
+            setOf(1 to 1, 1 to 2),
+            merged[1].watchedEpisodes
+        )
+    }
+
+    @Test
+    fun `with no tracker candidates the local list is returned untouched`() {
+        val local = listOf(candidate("tt1", setOf(2 to 7), "local"))
+
+        assertEquals(
+            "the zero-tracker path is the early return, byte for byte",
+            local,
+            mergeCaughtUpCandidates(local = local, trackers = emptyList())
         )
     }
 

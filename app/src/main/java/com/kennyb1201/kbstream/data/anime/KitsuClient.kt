@@ -92,18 +92,36 @@ internal object KitsuClient {
     }
 
     /**
-     * One page of a user's library entries.
+     * One page of a user's library entries, optionally one STATUS of them.
      *
      * Public libraries answer without a token; a private one answers with an
      * empty `data` array, which is why the caller reports "private or empty"
      * rather than claiming the viewer tracks nothing.
+     *
+     * [status] is the Kitsu library-entries `filter[status]` value (`completed`,
+     * `current`, ...), applied SERVER-SIDE (spec 2026-11-29, audit G14). That is
+     * what lets a read page a caller's slice to exhaustion instead of truncating
+     * the whole feed before the caller filters it: 40 mixed rows held maybe six
+     * of the status a leg needed. Verified against the live API - the filter
+     * narrows `data` AND `meta.count` - and the caller still checks every returned
+     * row's status, because a server that ignored the filter must read as a
+     * FAILED read rather than as a complete one.
      */
-    suspend fun libraryEntries(userId: String, offset: Int = 0): JSONObject? {
+    suspend fun libraryEntries(
+        userId: String,
+        offset: Int = 0,
+        status: String? = null
+    ): JSONObject? {
+        val statusFilter =
+            status?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { "&filter[status]=" + animeUrlEncode(it) }
+                .orEmpty()
         val url =
             // `include=anime` is not optional: an entry carries only the anime's
             // ID, so without it every card would need a second request per
             // title - twenty requests a page instead of one.
             "$BASE_URL/library-entries?filter[user_id]=" + animeUrlEncode(userId) +
+                statusFilter +
                 "&include=anime&page[limit]=$PAGE_LIMIT&page[offset]=$offset"
         return get(url)
     }

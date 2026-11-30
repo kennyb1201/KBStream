@@ -17,6 +17,7 @@ import com.kennyb1201.kbstream.data.library.LibraryMirror
 import com.kennyb1201.kbstream.data.library.LibrarySource
 import com.kennyb1201.kbstream.data.library.LibraryTombstones
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
+import com.kennyb1201.kbstream.data.library.bingeCatAiredRunCoverage
 import com.kennyb1201.kbstream.data.library.TastePlacement
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.library.WATCHLIST_REMOTE_ID
@@ -36,9 +37,11 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListVendor
 import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
+import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRow
+import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.bingecat.bingecatShelfId
 import com.kennyb1201.kbstream.data.trakt.TraktListEntry
 import com.kennyb1201.kbstream.data.trakt.TraktListRef
@@ -48,7 +51,9 @@ import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.search.titleMatchesFilter
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -330,6 +335,39 @@ class LibraryViewModel @Inject constructor(
 
     /** Bump to force a remote re-fetch (filter changes, pull-to-refresh). */
     private var requestVersion = 0
+
+    /**
+     * BingeCat's WALKED timeline, folded per show (spec 2026-11-29, audit G9
+     * F2/F3).
+     *
+     * The title-level set the snapshot carries is one page of history - a badge
+     * hint that only ever marks rows within ~100 plays of now. This is the
+     * evidence the badges need instead: per-EPISODE pairs, all pages, kept so a
+     * later badge pass costs no read. It is what lets a half-watched series take
+     * the eye rather than the checkmark, and what makes a title whose last play
+     * is months old badge at all when its own list is opened.
+     *
+     * Null until a walk has landed, and a failed or truncated walk leaves it as
+     * it was: a badge that cannot be proved keeps the answer it already had.
+     */
+    private var bingeCatEpisodes: BingeCatWatchedSnapshot? = null
+
+    /** The one walk in flight; batches that arrive meanwhile queue behind it. */
+    private var bingeCatEpisodesJob: Job? = null
+
+    /**
+     * The last title-level hint a read ANSWERED with (spec 2026-11-29, G9).
+     *
+     * A failed snapshot read must not wipe the remote badges the previous pass
+     * filed: the badge publish replaces each row's keys, so "no hint" and "the
+     * read failed" have to be told apart at the door. A read that answers with an
+     * empty set is a real answer and does wipe - that is an un-watch.
+     */
+    private var bingeCatWatchedHint: Set<String> = emptySet()
+
+    /** Batches waiting for that walk: (rows, version), newest last. */
+    private val pendingBingeCatBadgeBatches =
+        mutableListOf<Pair<List<LibraryItem>, Int>>()
 
     init {
         // No refresh here: the screen calls [refresh] every time it is
@@ -1552,9 +1590,61 @@ class LibraryViewModel @Inject constructor(
             enrich(
                 canonicalAll,
                 version,
-                bingeCatWatched = bingecatSnapshot?.watched.orEmpty()
+                bingeCatWatched = heldBingeCatHint(bingecatSnapshot?.watched),
+                bingeCatEpisodes = bingeCatEpisodes
             )
+
+            // F2/F3 (spec 2026-11-29, audit G9): the set handed over above is
+            // ONE page of history, so it can only mark recent titles and it
+            // carries no episodes to count. The badges want the walked
+            // timeline, so it is read behind the painted rows and re-enriches
+            // this batch when it lands.
+            loadBingeCatBadges(canonicalAll, version)
         }
+    }
+
+    /**
+     * Reads BingeCat's walked timeline in the background and re-runs the badge
+     * pass for the batches waiting on it (spec 2026-11-29, audit G9 F2/F3).
+     *
+     * Two gaps close here, and they are the same gap seen twice:
+     *
+     *  - the title-level set the snapshot carries is ONE page, so a series with
+     *    a backlog and a finished one wear the same checkmark - the eye needs
+     *    per-episode pairs to count the aired run; and
+     *  - a title whose last play is months of history old is not in that page at
+     *    all, which is why opening its own BingeCat list could show no badge
+     *    while ALL showed one.
+     *
+     * Behind the paint, never in front of it: `cachedSnapshot()` stays the
+     * first-paint hint (2026-11-28, F2) and a paged walk must not hold a pane.
+     * One walk at a time - a pane opened while the ALL batch is walking queues
+     * behind it rather than paying for a second history read - and a failed or
+     * truncated walk changes nothing, so no badge is ever taken away by a read
+     * that did not answer.
+     */
+    private fun loadBingeCatBadges(items: List<LibraryItem>, version: Int) {
+        if (items.isEmpty() || !bingecatRepository.isReady()) return
+
+        if (bingeCatEpisodesJob?.isActive == true) {
+            pendingBingeCatBadgeBatches += items to version
+            return
+        }
+
+        bingeCatEpisodesJob =
+            viewModelScope.launch {
+                val snapshot =
+                    runCatchingCancellable { bingecatRepository.watchedHistorySnapshot() }
+                        .getOrNull()
+                if (snapshot == null) return@launch
+
+                bingeCatEpisodes = snapshot
+                val hint = heldBingeCatHint(bingecatRepository.cachedSnapshot()?.watched)
+                (listOf(items to version) + pendingBingeCatBadgeBatches).forEach { (rows, v) ->
+                    enrich(rows, v, bingeCatWatched = hint, bingeCatEpisodes = snapshot)
+                }
+                pendingBingeCatBadgeBatches.clear()
+            }
     }
 
     /**
@@ -1798,8 +1888,17 @@ class LibraryViewModel @Inject constructor(
             enrich(
                 items,
                 version,
-                bingeCatWatched = bingecatRepository.cachedSnapshot()?.watched.orEmpty()
+                // The cached set is the FIRST-PAINT hint it always was: one page,
+                // no network. The eye and the aged-out titles arrive with the
+                // walked timeline below, once it lands.
+                bingeCatWatched = heldBingeCatHint(bingecatRepository.cachedSnapshot()?.watched),
+                bingeCatEpisodes = bingeCatEpisodes
             )
+
+            // F3 (spec 2026-11-29, audit G9): the same full walk in the
+            // background, so a title whose last play is more than a page of
+            // history old badges here as well.
+            loadBingeCatBadges(items, version)
         }
     }
 
@@ -2020,14 +2119,78 @@ class LibraryViewModel @Inject constructor(
      *
      * @param bingeCatWatched the titles BingeCat's own remote history says have
      *   been watched, in the `"series::tt…"` / `"movie::tmdb:<n>"` spellings
-     *   its rows carry. Title-level presence only - see `resolve`'s merge for
-     *   why that never produces the eye. Empty when BingeCat is not ready or its
-     *   read failed, which leaves the local badges untouched.
+     *   its rows carry. One page of history, so it is a presence hint: a title
+     *   missing here is not unwatched, only not recently watched.
+     * @param bingeCatEpisodes the WALKED timeline, per show and per episode
+     *   (spec 2026-11-29, audit G9 F2). It is what tells a half-watched series
+     *   (the eye) from a finished one (the checkmark), and what proves a title
+     *   the one-page hint has aged out of. Null - not ready, a failed or
+     *   truncated walk, no walk yet - leaves every BingeCat badge exactly as the
+     *   hint says, which is the pre-G9 answer.
      */
+    /**
+     * The row's id forms BingeCat's show index answers to: the bare IMDb id and
+     * `tmdb:<n>`, the two [BingeCatWatchedSnapshot.watchedEpisodesFor]
+     * canonicalises. The badge spellings (`series::…`) are a different
+     * vocabulary, stripped here rather than taught to the snapshot.
+     */
+    /**
+     * The title-level hint for this badge pass: the answered set when the read
+     * answered, the last answered one otherwise. See [bingeCatWatchedHint].
+     */
+    private fun heldBingeCatHint(read: Set<String>?): Set<String> {
+        if (read != null) bingeCatWatchedHint = read
+        return bingeCatWatchedHint
+    }
+
+    private fun bingeCatShowKeys(item: LibraryItem): List<String> =
+        listOfNotNull(
+            item.imdbId?.takeIf { it.isNotBlank() },
+            item.tmdbId?.takeIf { it > 0 }?.let { "tmdb:$it" }
+        )
+
+    /**
+     * [bingeCatAiredRunCoverage] for one row's own TMDB record.
+     *
+     * Specials are excluded by the rule's count-from-season-1 walk, and the
+     * aired frontier is the record's `last episode to air`. An episode dated in
+     * the FUTURE is not an aired run - an announced premiere would make every
+     * show look finished - so that case answers "cannot tell" and the row keeps
+     * the checkmark it had.
+     */
+    private fun bingeCatAiredRunCoverageFor(
+        detail: TmdbDetail?,
+        watchedPairs: Set<Pair<Int, Int>>
+    ): Boolean? {
+        val record = detail ?: return null
+        val lastAired = record.lastEpisodeToAir ?: return null
+        val aired =
+            lastAired.airDate
+                ?.takeIf { it.isNotBlank() }
+                ?.let { date ->
+                    runCatching { LocalDate.parse(date) }.getOrNull()
+                        ?.let { !it.isAfter(LocalDate.now()) }
+                }
+                ?: true
+        val counts = record.seasons
+            .filter { season -> season.seasonNumber > 0 }
+            .mapNotNull { season -> season.episodeCount?.let { season.seasonNumber to it } }
+            .toMap()
+
+        return bingeCatAiredRunCoverage(
+            watchedEpisodes = watchedPairs,
+            seasonEpisodeCounts = counts,
+            lastAiredSeason = lastAired.seasonNumber,
+            lastAiredEpisode = lastAired.episodeNumber,
+            lastAiredIsAired = aired
+        )
+    }
+
     private fun enrich(
         items: List<LibraryItem>,
         version: Int,
-        bingeCatWatched: Set<String> = emptySet()
+        bingeCatWatched: Set<String> = emptySet(),
+        bingeCatEpisodes: BingeCatWatchedSnapshot? = null
     ) {
         if (items.isEmpty()) return
         viewModelScope.launch {
@@ -2132,6 +2295,18 @@ class LibraryViewModel @Inject constructor(
                     watched = "$normalizedType::$tmdbWatchedId"
                 }
 
+                // The TMDB record this row is enriched from (rating, poster,
+                // year). Read HERE, before the badge cascade, because the
+                // BingeCat eye needs its season list: the pass has already
+                // fetched this same cached record for every row, so moving it
+                // costs nothing - the call below just reads the value.
+                val detail = runCatchingCancellable {
+                    tmdbRepository.fetchEnrichedMetaCached(
+                        imdbId = imdbId ?: "tmdb:${item.tmdbId}",
+                        type = normalizedType
+                    )
+                }.getOrNull()
+
                 // Remote history (spec 2026-11-28, F1): a title BingeCat says
                 // has been watched - on any device - badges here too. The row's
                 // OWN candidate spellings are tested in the same order the
@@ -2142,16 +2317,40 @@ class LibraryViewModel @Inject constructor(
                 // title. Filing it here, BEFORE the ownership gate, is what
                 // makes a remote key take the same rule as a local one.
                 //
-                // Checkmark only: the remote set is title-level presence, so
-                // it can never claim the eye. A series with ANY remote history
-                // entry therefore reads as watched - the marker's own
-                // semantics (`readWatched`'s "the marker only ever shows on
-                // rows this same snapshot carries"), not a partial-progress
-                // claim this pass would have to prove per episode.
+                // Checkmark or eye (spec 2026-11-29, audit G9 F2): the walked
+                // timeline carries EPISODES, so a series with a backlog can say
+                // so instead of claiming the whole run. Three answers, from
+                // [bingeCatAiredRunCoverage]: covered -> the checkmark as
+                // before; watched but incomplete -> the eye; cannot tell (no
+                // walk, no TMDB record, no pairs under either of the row's id
+                // forms, no counts) -> the checkmark, exactly as this block
+                // behaved before it could see episodes. The presence HINT is
+                // still consulted first, since it is what names the key on a
+                // title watched under another id; the pairs can also name it on
+                // their own, which is how a title whose last play is months old
+                // (outside the one-page hint) badges at all.
+                var remotePartial: String? = null
+
                 if (watched == null) {
-                    item.watchedKeyCandidates()
-                        .firstOrNull { key -> key in bingeCatWatched }
-                        ?.let { key -> watched = key }
+                    val candidates = item.watchedKeyCandidates()
+                    val watchedPairs = bingeCatEpisodes
+                        ?.watchedEpisodesFor(bingeCatShowKeys(item))
+                        .orEmpty()
+                    val remoteKey = candidates.firstOrNull { key -> key in bingeCatWatched }
+                        ?: candidates.firstOrNull().takeIf { watchedPairs.isNotEmpty() }
+
+                    val coverage =
+                        if (remoteKey != null && normalizedType == "series") {
+                            bingeCatAiredRunCoverageFor(detail, watchedPairs)
+                        } else {
+                            null
+                        }
+
+                    if (coverage == false) {
+                        remotePartial = remoteKey
+                    } else {
+                        remoteKey?.let { key -> watched = key }
+                    }
                 }
 
                 // The eye: started but not finished. Skipped when the title is
@@ -2170,6 +2369,12 @@ class LibraryViewModel @Inject constructor(
                     watchedRepository.isPartiallyWatchedCached(tmdbWatchedId, normalizedType)
                 ) {
                     partiallyWatched = "$normalizedType::$tmdbWatchedId"
+                }
+
+                // This profile's own evidence first, then BingeCat's: same
+                // claim, and the row's own key already wins when both exist.
+                if (partiallyWatched == null && watched == null) {
+                    partiallyWatched = remotePartial
                 }
 
                 // BOTH badges are claims about THIS profile, so both take the
@@ -2214,13 +2419,8 @@ class LibraryViewModel @Inject constructor(
 
                 // Ratings come from the shared TMDB detail cache
                 // (disk + memory), so a title already enriched on
-                // any screen costs nothing here.
-                val detail = runCatchingCancellable {
-                    tmdbRepository.fetchEnrichedMetaCached(
-                        imdbId = imdbId ?: "tmdb:${item.tmdbId}",
-                        type = normalizedType
-                    )
-                }.getOrNull()
+                // any screen costs nothing here - and the record is the one
+                // the BingeCat verdict above already read.
                 val rating = detail?.voteAverage?.takeIf { it > 0.0 }
 
                 // Poster backfill: only needed when the tracker

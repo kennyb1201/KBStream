@@ -371,17 +371,27 @@ internal object AnimeLists {
 
         val byStatus = LinkedHashMap<String, MutableList<AnimeTrackerEntry>>()
 
-        for (page in 0 until KITSU_MAX_PAGES) {
+        // Paged to exhaustion within the budget (spec 2026-11-29, audit G14 F4):
+        // two pages used to group the first 40 of a mixed feed, so a Library
+        // Kitsu list stopped at 40 entries while AniList's (one response) did
+        // not. The read stays UNFILTERED rather than one crawl per status
+        // because a Library list draws all five buckets AND any status Kitsu
+        // adds later - a filtered read would lose the unknown one and cost five
+        // spaced requests for the same rows. The status filter still rides every
+        // leg read that only wants one status (see `AnimeTrackerLegs.readKitsu`).
+        for (page in 0 until KitsuSliceRules.COMPLETE_MAX_PAGES) {
+            val offset = KitsuSliceRules.pageOffset(page, KitsuClient.PAGE_LIMIT)
             val body = runCatching {
-                KitsuClient.libraryEntries(userId, offset = page * KitsuClient.PAGE_LIMIT)
+                KitsuClient.libraryEntries(userId, offset = offset)
             }.getOrElse { error -> return AnimeGroupsRead.Failed(error) }
                 ?: return AnimeGroupsRead.Unreadable("Kitsu library read failed for '$name'")
 
             val included = AnimeTrackerLegs.includedAnimeById(body)
-            val data = body.optJSONArray("data") ?: break
+            val data = body.optJSONArray("data")
+            val rows = data?.length() ?: 0
 
-            for (index in 0 until data.length()) {
-                val row = data.optJSONObject(index) ?: continue
+            for (index in 0 until rows) {
+                val row = data?.optJSONObject(index) ?: continue
                 val status = row.optJSONObject("attributes")
                     ?.optString("status")
                     ?.trim()
@@ -393,7 +403,16 @@ internal object AnimeLists {
                 }
             }
 
-            if (data.length() < KitsuClient.PAGE_LIMIT) break
+            val complete =
+                KitsuSliceRules.isComplete(
+                    rowsOnPage = rows,
+                    pageLimit = KitsuClient.PAGE_LIMIT,
+                    offset = offset,
+                    total = body.optJSONObject("meta")
+                        ?.optInt("count", -1)
+                        ?.takeIf { it >= 0 }
+                )
+            if (complete) break
         }
 
         val groups = ArrayList<AnimeListGroup>(byStatus.size)
@@ -600,9 +619,6 @@ internal object AnimeLists {
                     .read()
                     ?.viewerName
             }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-
-    /** Kitsu pages the list read walks (two pages = 40 entries, as the leg does). */
-    private const val KITSU_MAX_PAGES = 2
 
     /** Test hook: forgets the remembered TMDB joins. */
     internal fun clearCacheForTest() {

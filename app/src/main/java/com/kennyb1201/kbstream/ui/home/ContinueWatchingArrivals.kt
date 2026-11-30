@@ -19,12 +19,14 @@ internal enum class TrackerFeed {
     BINGECAT,
 
     /**
-     * The anime legs (spec 2026-11-13, F2). Two slots rather than one: they are
-     * separate services with separate usernames, so one answering must not erase
-     * the other's cards - the same reason every other tracker has its own slot.
+     * The anime legs (spec 2026-11-13, F2; MAL added 2026-11-29, G4). One slot
+     * per service rather than one for all three: they have separate accounts and
+     * separate answers, so one answering must not erase the others' cards - the
+     * same reason every other tracker has its own slot.
      */
     ANILIST,
-    KITSU
+    KITSU,
+    MAL
 }
 
 /**
@@ -232,6 +234,11 @@ internal class ContinueWatchingArrivals(
          *
          * BingeCat is appended LAST so the three feeds that merged before this
          * slice keep their exact precedence.
+         *
+         * The anime legs follow, then MAL last (spec 2026-11-29, G4): merge order
+         * is what makes the final contents independent of arrival order, and
+         * [dedupeAndSortUpNext] keeps the first card of a show - so appending a
+         * feed is the only placement that changes no existing card.
          */
         val MERGE_ORDER = listOf(
             TrackerFeed.SIMKL,
@@ -239,7 +246,8 @@ internal class ContinueWatchingArrivals(
             TrackerFeed.TRAKT,
             TrackerFeed.BINGECAT,
             TrackerFeed.ANILIST,
-            TrackerFeed.KITSU
+            TrackerFeed.KITSU,
+            TrackerFeed.MAL
         )
     }
 }
@@ -273,4 +281,5 @@ private fun ResumeSource.toTrackerFeed(): TrackerFeed? =
         ResumeSource.BINGECAT -> TrackerFeed.BINGECAT
         ResumeSource.ANILIST -> TrackerFeed.ANILIST
         ResumeSource.KITSU -> TrackerFeed.KITSU
+        ResumeSource.MAL -> TrackerFeed.MAL
     }

@@ -112,16 +112,27 @@ internal data class CaughtUpShowCandidate(
     val backdrop: String? = null,
     val clearLogo: String? = null,
     /**
-     * Which source proved this candidate: `local`, `mdblist`, `trakt` or
-     * `bingecat`.
+     * Which source proved this candidate: `local`, `mdblist`, `trakt`,
+     * `bingecat`, `anilist`, `kitsu` or `mal`.
      *
-     * Carried for the rail's own trace line (F2c), so a future miss reads as
-     * "this show was known by nobody" or "only this tracker knew it" instead of
-     * a bare count. Nothing branches on it: the card is built from
-     * [watchedEpisodes] whichever source supplied it, which is the point of the
-     * union.
+     * The winner's own source: the card's identity, display fields and
+     * tracker-or-not verdict come from this candidate. Carried for the rail's
+     * own trace line (F2c), so a future miss reads as "this show was known by
+     * nobody" or "only this tracker knew it" instead of a bare count.
      */
     val source: String = "local",
+    /**
+     * Every source that contributed evidence to this candidate, this one first
+     * (spec 2026-11-29, G2).
+     *
+     * [watchedEpisodes] is the UNION of every source's pairs for the show, so a
+     * single `source` iter no longer says who knew it - the F2c line would
+     * report `@local` for a show whose finale only Trakt held. Diagnostics only;
+     * nothing branches on it. Empty on a candidate that has not been through
+     * [mergeCaughtUpCandidates], and a single-source candidate carries just its
+     * own `source`.
+     */
+    val evidenceSources: Set<String> = emptySet(),
     /**
      * True when the candidate came from a tracker ACCOUNT rather than this
      * profile's own history. The card is then built as a tracker card, so the
@@ -398,6 +409,57 @@ internal fun mdbListCaughtUpCandidates(
 }
 
 /**
+ * The episodes MDBList knows for shows an earlier leg already proved (spec
+ * 2026-11-29, G2).
+ *
+ * [mdbListCaughtUpCandidates] skips a covered show BEFORE it builds a
+ * candidate, which is right for the cap - the slot goes to a show only the
+ * tracker knows - and wrong for the evidence: the tracker's episode pairs for
+ * that show, up to and including a finale only it recorded, never reached the
+ * merge, so the local winner's smaller set was the only evidence its card's
+ * caught-up re-check ever saw. This is the other half of that skip: identical
+ * pairing and per-form union, restricted to the COVERED shows, shipped into the
+ * merge input where the union folds it into the local winner.
+ *
+ * No cap of its own: [known] is bounded by the earlier legs' caps, so this list
+ * is bounded by construction, and a known show still spends no MDBList slot.
+ */
+internal fun mdbListKnownShowEvidence(
+    startedShowKeys: Set<String>,
+    episodeKeys: Set<String>,
+    aliases: Map<String, String> = emptyMap(),
+    known: Set<String> = emptySet()
+): List<CaughtUpShowCandidate> {
+    if (known.isEmpty()) return emptyList()
+
+    val covered = mdbListCoveredIdentities(known, aliases)
+    if (covered.isEmpty()) return emptyList()
+
+    val byShow = LinkedHashMap<String, MutableList<String>>()
+    for (key in startedShowKeys.map { it.trim() }.filter { it.isNotBlank() }.sorted()) {
+        val canonical = mdbListCanonicalShowKey(key, aliases)
+        if (canonical !in covered) continue
+        byShow.getOrPut(canonical) { mutableListOf() } += key
+    }
+
+    val out = ArrayList<CaughtUpShowCandidate>()
+    for (forms in byShow.values) {
+        val watched =
+            forms.flatMapTo(mutableSetOf()) { form -> mdbListEpisodePairs(form, episodeKeys) }
+        if (watched.isEmpty()) continue
+
+        out += CaughtUpShowCandidate(
+            parentId = forms.firstOrNull { it.startsWith("tt") } ?: forms.first(),
+            watchedEpisodes = watched,
+            source = "mdblist",
+            fromTracker = true
+        )
+    }
+
+    return out
+}
+
+/**
  * The canonical identity of one snapshot show key: its `tt` twin through
  * [aliases] when it has one, else [upNextIdentifier]'s normal form.
  */
@@ -549,6 +611,98 @@ internal fun traktCaughtUpCandidates(
 }
 
 /**
+ * The episodes Trakt knows for shows an earlier leg already proved (spec
+ * 2026-11-29, G2).
+ *
+ * Same shape as [mdbListKnownShowEvidence]: [traktCaughtUpCandidates] drops a
+ * covered show before the cap (a slot a Trakt-only show needed), and the row's
+ * episode set - the finale watched on another device, say - went with it. This
+ * walks the same grouping and keeps only the covered shows, so the evidence
+ * reaches the merge without spending the cap it never needed.
+ *
+ * No cap: the covered set is bounded by the earlier legs' caps. One candidate
+ * per show, rows of one show unioned exactly as the admitted path unions them.
+ */
+internal fun traktKnownShowEvidence(
+    snapshot: TraktWatchedSnapshot,
+    known: Set<String> = emptySet()
+): List<CaughtUpShowCandidate> {
+    if (known.isEmpty()) return emptyList()
+
+    val byShow = LinkedHashMap<String, MutableList<TraktShowWatch>>()
+    for (row in snapshot.shows) {
+        if (row.episodes.isEmpty()) continue
+
+        val canonical = row.idKeys
+            .firstOrNull { it.startsWith("tt") }
+            ?.let { upNextIdentifier(it) }
+            ?: row.idKeys.firstNotNullOfOrNull { upNextIdentifier(it) }
+            ?: continue
+
+        byShow.getOrPut(canonical) { mutableListOf() } += row
+    }
+
+    val out = ArrayList<CaughtUpShowCandidate>()
+    for ((_, rows) in byShow) {
+        // The same id-form test the admitted path skips on, so the two halves
+        // partition one show the same way: a local `"ttX"` is met by the row's
+        // `tt` form, a local `"tmdb:456"` by its tmdb form.
+        val covered = rows.any { row ->
+            row.idKeys.any { key -> (upNextIdentifier(key) ?: key) in known }
+        }
+        if (!covered) continue
+
+        val watched = rows.flatMapTo(mutableSetOf()) { it.episodes }
+        if (watched.isEmpty()) continue
+
+        val parentId = rows.firstNotNullOfOrNull { row ->
+            row.idKeys.firstOrNull { it.startsWith("tt") }
+        } ?: rows.firstNotNullOfOrNull { row ->
+            row.idKeys.firstOrNull { it.startsWith("tmdb:") }
+        } ?: rows.first().idKeys.firstOrNull() ?: continue
+
+        out += CaughtUpShowCandidate(
+            parentId = parentId,
+            watchedEpisodes = watched,
+            source = "trakt",
+            fromTracker = true
+        )
+    }
+
+    return out
+}
+
+/**
+ * The episodes BingeCat knows for shows an earlier leg already proved (spec
+ * 2026-11-29, G2).
+ *
+ * [bingeCatCaughtUpCandidates]' `known` filter is one line over the feed's own
+ * rows, so its evidence half is the same filter inverted: the covered shows,
+ * with the episode sets the feed already carries. No cap and no new read - the
+ * snapshot was downloaded for the admitted path either way.
+ */
+internal fun bingeCatKnownShowEvidence(
+    snapshot: BingeCatWatchedSnapshot,
+    known: Set<String> = emptySet()
+): List<CaughtUpShowCandidate> {
+    if (known.isEmpty()) return emptyList()
+
+    return snapshot.shows
+        .asSequence()
+        .filter { show -> show.episodes.isNotEmpty() }
+        .filter { show -> (upNextIdentifier(show.parentId) ?: show.parentId) in known }
+        .map { show ->
+            CaughtUpShowCandidate(
+                parentId = show.parentId,
+                watchedEpisodes = show.episodes,
+                source = "bingecat",
+                fromTracker = true
+            )
+        }
+        .toList()
+}
+
+/**
  * The rail's candidate set: this profile's own history, plus every tracker's,
  * one entry per show (F2b/F3a).
  *
@@ -556,12 +710,30 @@ internal fun traktCaughtUpCandidates(
  * so no tracker can veto another and none is required: with Simkl unconfigured
  * the rail is still built from the local rows and the other trackers' snapshots.
  *
- * The local candidate wins a collision because it carries this profile's own
- * name and artwork, and the two are the same show otherwise - the same choice
- * the MDBList half has always made. A tracker duplicate loses to the earlier
- * tracker for the same reason: the first source that named the show supplies its
- * evidence, and the card is built from that. The schedule builder collapses any
- * leftovers by resolved TMDB id (see `selectUpcomingPerShow`).
+ * And the union is over EVIDENCE, not just identity (spec 2026-11-29, G2): a
+ * group's [CaughtUpShowCandidate.watchedEpisodes] is every source's pairs for
+ * that show, while the FIRST candidate still supplies the identity, the title,
+ * the artwork and [CaughtUpShowCandidate.source]. The local candidate therefore
+ * wins a collision (it carries this profile's own name and artwork) and a
+ * tracker duplicate loses to the earlier tracker, exactly as before - but the
+ * loser's episodes are no longer dropped with it. That was the bug: local
+ * history knew a show through S2E7 and Trakt knew the finale S2E8, the local
+ * candidate won, the Trakt pair went with the dropped duplicate, and the
+ * card's caught-up re-check refused evidence the rail had already collected.
+ *
+ * Keeping only the winner's DISPLAY fields and unioning the evidence also
+ * settles a second case for free: when the union adds the episode TMDB names as
+ * next, the card no longer advertises an episode another device already watched
+ * ([nextAirStillUpcoming] and the season derivation read the same set).
+ *
+ * No new trust is created: every source here can already earn a card on its own
+ * evidence, and the caught-up gate still runs on the merged candidate (see
+ * `buildCaughtUpUpcomingCard`). The union only decides WHOSE pairs count.
+ *
+ * Sized and ordered exactly as before: one entry per show, the local candidates
+ * in their order then each tracker's first-seen order. The schedule builder
+ * still collapses any id twins this cannot pair by resolved TMDB id (see
+ * `selectUpcomingPerShow`).
  */
 internal fun mergeCaughtUpCandidates(
     local: List<CaughtUpShowCandidate>,
@@ -569,19 +741,35 @@ internal fun mergeCaughtUpCandidates(
 ): List<CaughtUpShowCandidate> {
     if (trackers.isEmpty()) return local
 
-    val known =
-        local
-            .mapTo(mutableSetOf()) { candidate ->
-                upNextIdentifier(candidate.parentId) ?: candidate.parentId
-            }
+    // One group per normalised identity, in the order the sources named it: the
+    // local candidates first, then the trackers in the order they arrived
+    // (mdbList, trakt, bingecat, anime - plus each leg's evidence half).
+    val groups = LinkedHashMap<String, MutableList<CaughtUpShowCandidate>>()
+    fun group(candidate: CaughtUpShowCandidate) {
+        val identity = upNextIdentifier(candidate.parentId) ?: candidate.parentId
+        groups.getOrPut(identity) { mutableListOf() } += candidate
+    }
+    local.forEach(::group)
+    trackers.forEach(::group)
 
-    val fresh = trackers.filter { candidate ->
-        known.add(
-            upNextIdentifier(candidate.parentId) ?: candidate.parentId
+    return groups.values.map { members ->
+        val winner = members.first()
+        if (members.size == 1) {
+            return@map winner.copy(evidenceSources = setOf(winner.source))
+        }
+
+        winner.copy(
+            // Set union over (season, episode) pairs: a pair every source holds
+            // is one pair, and both consumers are membership tests
+            // (isCaughtUpOnLastAired, nextAirStillUpcoming), so nothing can be
+            // inflated by counting the same episode twice.
+            watchedEpisodes =
+                members.flatMapTo(LinkedHashSet()) { member -> member.watchedEpisodes },
+            // Whoever knew the show, the winner first - the line's `@source` is
+            // still the winner's, and this is the added evidence beside it.
+            evidenceSources = members.mapTo(LinkedHashSet()) { member -> member.source }
         )
     }
-
-    return local + fresh
 }
 
 /**

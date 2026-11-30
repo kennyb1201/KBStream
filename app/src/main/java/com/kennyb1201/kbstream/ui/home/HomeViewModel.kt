@@ -23,6 +23,8 @@ import com.kennyb1201.kbstream.data.anime.AnimeTrackerEntry
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerLegs
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerRead
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerStatus
+import com.kennyb1201.kbstream.data.anime.KitsuSlice
+import com.kennyb1201.kbstream.data.anime.KitsuSliceRules
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWriteRules
 import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
@@ -40,7 +42,7 @@ import com.kennyb1201.kbstream.data.library.isDisliked
 import com.kennyb1201.kbstream.data.iptv.EpgWriteGate
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListPlaybackItem
-import com.kennyb1201.kbstream.data.mdblist.mdbListWatchedEpisodesByShow
+import com.kennyb1201.kbstream.data.mdblist.mdbListNextEpisodeShowIndex
 import com.kennyb1201.kbstream.data.notifications.NewEpisodeRules
 import com.kennyb1201.kbstream.data.player.rerootedEpisodeStreamId
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
@@ -459,6 +461,29 @@ class HomeViewModel @Inject constructor(
     // inherit the marks of the profile being left.
     private var resumeSuppressionTrackerMarks:
         Map<String, Set<Pair<Int, Int>>> = emptyMap()
+
+    // When the suppression snapshot was last REVALIDATED (spec 2026-11-29, G5).
+    //
+    // The snapshot is a union that never forgets, and a show it is holding down
+    // is never re-enriched - so without a pass of its own, an episode unmarked
+    // on another device leaves its local resume card hidden until process death
+    // or a profile switch. The pass re-reads the marks of exactly the shows in
+    // the snapshot, from the trackers' cached-only paths, and lets a positive
+    // answer lift one. The cadence is named and bounded: at least
+    // [SUPPRESSION_REVALIDATION_INTERVAL_MS] between passes, plus one whenever
+    // the viewer explicitly refreshes Home (refreshUpNext clears the clock) - and
+    // a pass that could not get an answer from ANY source does not consume the
+    // slot, so a cold or offline session retries on the next refresh instead of
+    // waiting out the interval.
+    private var lastSuppressionRevalidationAtMs = 0L
+
+    // The BingeCat watched history the next-episode leg read this cycle, for the
+    // revalidation pass to reuse (spec 2026-11-29, G5). The leg already paid for
+    // that read; the pass must not page the feed itself, and BingeCat has no
+    // per-show cached-only read. Null means "not asked" - a profile that merely
+    // HAS BingeCat connected is never treated as an unmark by its absence
+    // (see SuppressionRevalidationAnswer.answered).
+    private var suppressionBingeCatHistory: BingeCatHistoryRead? = null
 
     private val watchedEpisodeKeysByShow =
         mutableMapOf<String, Set<String>>()
@@ -1053,10 +1078,20 @@ class HomeViewModel @Inject constructor(
                     // the only publisher of the Upcoming rail, which then never
                     // emits again for the rest of the ViewModel's life - the
                     // shape of "the rail sometimes never appears" after a
-                    // profile switch. A failed read degrades to an empty rail
-                    // here instead of killing the publisher. Cancellation is
-                    // rethrown, so a superseding emission still cancels this
-                    // build as intended.
+                    // profile switch. A failed build is caught here instead of
+                    // killing the publisher. Cancellation is rethrown, so a
+                    // superseding emission still cancels this build as intended.
+                    //
+                    // G16 (spec 2026-11-29): a failed build now publishes
+                    // NOTHING rather than an empty rail - see the publish gate
+                    // below. Home hides the rail while the list is empty, so
+                    // "the build broke" used to look exactly like "nothing is
+                    // upcoming", and the viewer lost a rail that was on screen
+                    // a minute ago.
+                    // `built` is only ever PUBLISHED when the build completed
+                    // (`buildFailed` false). The empty list its failure path
+                    // leaves here is never assigned to the flow - it exists so the
+                    // variable has a value for the compiler, not as an answer.
                     var built: List<UpcomingEpisode> = emptyList()
                     try {
                         built = runCatchingCancellable {
@@ -1129,6 +1164,8 @@ class HomeViewModel @Inject constructor(
                                 error
                             )
                             UpcomingDiagTrace.note(failedLine)
+                            // Never published (G16): the publish gate below skips
+                            // a failed build, so the previous rail stays up.
                             emptyList()
                         }
                     } finally {
@@ -1144,7 +1181,17 @@ class HomeViewModel @Inject constructor(
                     // the rail now: publishing here would put the outgoing
                     // profile's shows back on screen after it had been cleared
                     // for the incoming one.
-                    if (epochAtStart == upcomingBuildEpoch) {
+                    //
+                    // G16: `!buildFailed` rides the same gate, so a build that
+                    // threw publishes nothing at all and `_upcomingSchedule`
+                    // keeps its last good value. With no previous rail - the
+                    // flow still at its initial empty list, or cleared by a
+                    // profile switch - nothing is kept and the rail stays
+                    // hidden, which is correct: there is no rail to show. The
+                    // next `_upNext` emission rebuilds; there is no timer, and
+                    // none is wanted (a retry would re-run every expensive leg
+                    // with no evidence it would succeed).
+                    if (epochAtStart == upcomingBuildEpoch && !buildFailed) {
                         _upcomingSchedule.value = built
                         // One summary line per COMPLETED build (F0), inside the
                         // epoch guard because `total` runs to the publish. A
@@ -4480,6 +4527,15 @@ Log.d(
                     // mid-pass.
                     com.kennyb1201.kbstream.data.library.TasteRatingSubmission
                         .requestDrain(getApplication())
+                    // And BingeCat's favorites queue, on the same reasoning
+                    // (spec 2026-11-29, audit G11): the queue is
+                    // profile-namespaced, so the drain must read the incoming
+                    // profile's entries, and the pass re-checks the profile
+                    // before each write anyway.
+                    runCatching {
+                        bingecatRepository
+                            .schedulePendingFavoritesFlush()
+                    }
                 }
         }
     }
@@ -4564,6 +4620,13 @@ Log.d(
     fun refreshUpNext() {
 
         viewModelScope.launch {
+
+            // An explicit refresh is the viewer asking Home to catch up with the
+            // trackers, so the suppression revalidation is due now (spec
+            // 2026-11-29, G5). The pass is still bounded: it only re-reads the
+            // suppressed shows, from cached tracker snapshots, and a cold answer
+            // does not count as an unmark.
+            lastSuppressionRevalidationAtMs = 0L
 
             clearWatchedStateCaches()
 
@@ -5704,11 +5767,25 @@ Log.d(
             // F2c: the SOURCE rides with each candidate. The rail is a union,
             // so "no card" and "no source knew the show" are different reports
             // and this line is what tells them apart in COPY DIAGNOSTICS.
+            //
+            // Since spec 2026-11-29 (G2) the evidence is a union too, so a
+            // candidate's own source is no longer the whole answer: Trakt pairs
+            // folded into a local winner are exactly what made a show caught up.
+            // Contributors beyond the winner ride in brackets, e.g.
+            // `'tt…'@local[+trakt]`; a single-source candidate reads as before.
             val localCandidatesLine =
                 "caught-up candidates (local+mdb+trakt+bingecat)=" +
                     candidates.size + " " +
-                    candidates.joinToString {
-                        "'${it.parentId}'@${it.source}"
+                    candidates.joinToString { candidate ->
+                        val also =
+                            candidate.evidenceSources
+                                .filterNot { source -> source == candidate.source }
+                                .joinToString("+")
+                        if (also.isEmpty()) {
+                            "'${candidate.parentId}'@${candidate.source}"
+                        } else {
+                            "'${candidate.parentId}'@${candidate.source}[+$also]"
+                        }
                     }
 
             Log.d("UPCOMING_DIAG", localCandidatesLine)
@@ -5837,6 +5914,14 @@ Log.d(
                     MdbListClient.getWatchedSnapshot(getApplication())
                 }.getOrNull()
                     ?.let { snapshot ->
+                        // The local leg is computed above, so a show it already
+                        // proved costs the cap no slot - the slot goes to a
+                        // show only the tracker knows.
+                        val known = upNextIdentities(local)
+                        // ...and since spec 2026-11-29 (G2) it does not cost the
+                        // show its EVIDENCE either: the covered shows come back
+                        // beside the admitted ones, and the merge unions their
+                        // pairs into the local winner.
                         mdbListCaughtUpCandidates(
                             startedShowKeys = snapshot.startedShowKeys,
                             episodeKeys = snapshot.episodeKeys,
@@ -5844,11 +5929,14 @@ Log.d(
                             // The snapshot's own pairing, so a show's two id
                             // forms cost this cap one slot (spec 2026-11-29).
                             aliases = snapshot.showIdAliases,
-                            // The local leg is computed above, so a show it
-                            // already proved costs the cap no slot - the slot
-                            // goes to a show only the tracker knows.
-                            known = upNextIdentities(local)
-                        )
+                            known = known
+                        ) +
+                            mdbListKnownShowEvidence(
+                                startedShowKeys = snapshot.startedShowKeys,
+                                episodeKeys = snapshot.episodeKeys,
+                                aliases = snapshot.showIdAliases,
+                                known = known
+                            )
                     }
                     .orEmpty()
             } else {
@@ -5869,14 +5957,22 @@ Log.d(
                     traktRepository.watchedSnapshot()
                 }.getOrNull()
                     ?.let { snapshot ->
+                        // Local + MDBList are computed above, so a show they
+                        // already proved costs this cap no slot - the slot goes
+                        // to a show only Trakt knows.
+                        val known = upNextIdentities(local + mdbList)
                         traktCaughtUpCandidates(
                             snapshot = snapshot,
                             max = MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS,
-                            // Local + MDBList are computed above, so a show they
-                            // already proved costs this cap no slot - the slot
-                            // goes to a show only Trakt knows.
-                            known = upNextIdentities(local + mdbList)
-                        )
+                            known = known
+                        ) +
+                            // Its evidence half (spec 2026-11-29, G2): the shows
+                            // an earlier leg proved still contribute Trakt's
+                            // episode pairs, without spending the cap.
+                            traktKnownShowEvidence(
+                                snapshot = snapshot,
+                                known = known
+                            )
                     }
                     .orEmpty()
             } else {
@@ -5894,16 +5990,28 @@ Log.d(
                     .watchedHistorySnapshot()
             }.getOrNull()
                 ?.let { snapshot ->
+                    val known = upNextIdentities(local + mdbList + trakt)
                     bingeCatCaughtUpCandidates(
                         snapshot = snapshot,
                         max = MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS,
-                        known = upNextIdentities(local + mdbList + trakt)
-                    )
+                        known = known
+                    ) +
+                        // Its evidence half (spec 2026-11-29, G2): a covered
+                        // show's pairs ride the same snapshot, so the union can
+                        // see the finale only BingeCat recorded.
+                        bingeCatKnownShowEvidence(
+                            snapshot = snapshot,
+                            known = known
+                        )
                 }
                 .orEmpty()
 
         // F2b/F3a: the union, one entry per show. No source is required and no
-        // source can veto another - see mergeCaughtUpCandidates.
+        // source can veto another - see mergeCaughtUpCandidates. Since spec
+        // 2026-11-29 (G2) the union is over EVIDENCE as well as identity: each
+        // tracker list carries its evidence half beside its admitted cards (the
+        // shows an earlier leg already proved), and the merge folds those pairs
+        // into that leg's winner instead of dropping them with the duplicate.
         // Anime: the read-only AniList/Kitsu legs (spec 2026-11-13, F2). A
         // COMPLETED anime on either service is a caught-up show - there is
         // nothing left to resume and its next episode is what the viewer is
@@ -7732,6 +7840,30 @@ Log.d(
         com.kennyb1201.kbstream.data.library.TasteRatingSubmission
             .requestDrain(getApplication())
 
+        // The Trakt and MDBList completion queues get the same Home door (spec
+        // 2026-11-29, audit G10 F1/F2): a completion that failed while the viewer
+        // was in a player has no other live trigger before the next app start,
+        // and Home is exactly where a viewer who just finished something lands.
+        // Silent when empty, and a parked leg waits instead of spending attempts.
+        runCatching {
+            com.kennyb1201.kbstream.data.trakt.TraktCompletionQueue
+                .requestDrain(getApplication())
+        }
+        runCatching {
+            com.kennyb1201.kbstream.data.mdblist.MdbListCompletionQueue
+                .requestDrain(getApplication())
+        }
+
+        // BingeCat's favorites queue gets the same Home door, deliberately here
+        // and not beside the history flush (spec 2026-11-29, audit G11): the
+        // history call sits in `refreshAllHomeData()`, which has no production
+        // caller on this tip, so a queue wired there would never be drained by a
+        // Home load at all. Silent when empty, unmapped, unapproved or parked.
+        runCatching {
+            bingecatRepository
+                .schedulePendingFavoritesFlush()
+        }
+
         // Rebuild the rails when either display toggle changed in Settings:
         // hide-upcoming needs a refilter, and landscape cards need
         // landscapeArt resolved — which only happens at rail-build time.
@@ -8521,6 +8653,15 @@ Log.d(
 
         watchedStateMutex.withLock {
 
+            if (hard) {
+
+                // The profile-switch flavor: the revalidation clock resets with
+                // the marks, so the next profile's first refresh is due at once
+                // and never inherits a timer from the profile being left.
+                lastSuppressionRevalidationAtMs = 0L
+                suppressionBingeCatHistory = null
+            }
+
             resumeSuppressionTrackerMarks =
                 if (hard) {
 
@@ -8557,6 +8698,220 @@ Log.d(
             // it is what stops a refresh re-walking every season (see its
             // declaration). Its own TTL governs staleness.
         }
+
+        // Spec 2026-11-29 (G5): the snapshot the NEXT cycle's drop reads is final
+        // for this cycle, so this is where a mark that is no longer true gets its
+        // chance to lift - the lifted show is visible to the very next
+        // dropSupersededResumeRows call, not the one after it.
+        if (!hard) maybeRevalidateSuppressionMarks()
+    }
+
+    /**
+     * The suppression snapshot's bounded revalidation (spec 2026-11-29, G5).
+     *
+     * Re-reads the tracker marks of ONLY the shows [resumeSuppressionTrackerMarks]
+     * is holding down - the up-next cycle never re-enriches them, which is what
+     * made a mark removed on another device suppress its local resume card until
+     * process death or a profile switch. A positive answer lets the row through on
+     * the next drop; a no-answer keeps the marks exactly as they are (see
+     * [revalidatedSuppressionMarks] for both invariants).
+     *
+     * Cadence, named and bounded: at least [SUPPRESSION_REVALIDATION_INTERVAL_MS]
+     * between passes, plus one on every explicit refresh of Home
+     * ([refreshUpNext] clears the clock). A pass that got no answer from any
+     * source does NOT consume the slot - the tracker snapshots these reads use are
+     * warmed by the legs earlier in the build, so the next refresh is the one that
+     * can answer, and waiting out the interval would hide that.
+     *
+     * Cost: the set is only the shows with a suppressed local row, never the whole
+     * rail, and every read is a tracker's cached-only path - map lookups, not
+     * network (the F5g trade the preload already makes). BingeCat has no per-show
+     * cached read, so it is answered from the history snapshot the next-episode
+     * leg already fetched this cycle, and "not asked" is a no-answer.
+     */
+    private suspend fun maybeRevalidateSuppressionMarks() {
+
+        // No configured tracker means no source can answer - a no-op, not an
+        // unmark (the snapshot may still hold marks from a tracker that has since
+        // been disconnected; F2 keeps them). Asked outside the lock: it reads
+        // settings and tokens, not watched state.
+        if (!hasConfiguredWatchedTracker()) return
+
+        val now = System.currentTimeMillis()
+
+        val marksToRevalidate =
+            watchedStateMutex.withLock {
+
+                if (resumeSuppressionTrackerMarks.isEmpty()) return@withLock null
+
+                if (
+                    now - lastSuppressionRevalidationAtMs <
+                    SUPPRESSION_REVALIDATION_INTERVAL_MS
+                ) {
+                    return@withLock null
+                }
+
+                resumeSuppressionTrackerMarks
+            } ?: return
+
+        val fresh =
+            LinkedHashMap<String, SuppressionRevalidationAnswer>(
+                marksToRevalidate.size
+            )
+        for (parentId in marksToRevalidate.keys) {
+            fresh[parentId] = cachedTrackerMarksForSuppressedShow(parentId)
+        }
+
+        val answeredAny = fresh.values.any { answer -> answer.answered }
+
+        // Re-applied to whatever the snapshot holds NOW: a show re-enriched by a
+        // cycle that landed during the reads has already been replaced with its
+        // own fresh set, and this pass must not resurrect the older one.
+        val (before, after) =
+            watchedStateMutex.withLock {
+
+                val current = resumeSuppressionTrackerMarks
+                val updated = revalidatedSuppressionMarks(current, fresh)
+
+                if (answeredAny) lastSuppressionRevalidationAtMs = now
+
+                resumeSuppressionTrackerMarks = updated
+
+                current to updated
+            }
+
+        for ((parentId, oldMarks) in before) {
+            val gone = oldMarks - after[parentId].orEmpty()
+            if (gone.isEmpty()) continue
+
+            Log.d(
+                "HOME_UPNEXT",
+                "Suppression lift: '$parentId' no longer marked watched at " +
+                    gone
+                        .sortedWith(compareBy({ it.first }, { it.second }))
+                        .joinToString(", ") { (season, episode) -> "S${season}E$episode" } +
+                    " by [${fresh[parentId]?.sources?.joinToString().orEmpty()}]"
+            )
+        }
+    }
+
+    /** Whether any tracker that contributes to the suppression snapshot is connected. */
+    private fun hasConfiguredWatchedTracker(): Boolean =
+        (simklRepository.isConfigured() && simklRepository.hasToken()) ||
+            MdbListClient.isConfigured(getApplication()) ||
+            (traktRepository.isConfigured() && traktRepository.hasToken()) ||
+            bingecatRepository.isReady()
+
+    /**
+     * One suppressed show's marks, from the trackers' CACHED-ONLY reads (spec
+     * 2026-11-29, G5).
+     *
+     * The same read the preload makes under `cacheOnlyTrackers = true`, and the
+     * same union: what the sources that answered say the show has watched. The
+     * answer is [SuppressionRevalidationAnswer.answered] only when at least one
+     * source answered and none failed - a cold cache, a null, a thrown read or an
+     * absent BingeCat snapshot all make the whole answer "no answer", so a
+     * transient outage cannot lift a row that is genuinely superseded.
+     */
+    private suspend fun cachedTrackerMarksForSuppressedShow(
+        parentId: String
+    ): SuppressionRevalidationAnswer {
+
+        // Only the id forms derivable from the row itself: no TMDB id resolution
+        // here, because that would be a network call on the refresh path and the
+        // trackers' snapshots are keyed by the same flavors local rows carry.
+        val tmdbId = suppressionTmdbId(parentId)
+        val showKeys =
+            localHistoryParentIdsForShow(
+                parentId = parentId,
+                tmdbShowId = tmdbId
+            )
+
+        val marks = LinkedHashSet<Pair<Int, Int>>()
+        val sources = LinkedHashSet<String>()
+        var failed = false
+
+        val simklKey = showKeys.firstOrNull { key -> key.startsWith("tt") }
+        if (simklRepository.isConfigured() && simklRepository.hasToken()) {
+            if (simklKey == null) {
+                // Simkl's cached read keys on an IMDb id; a show filed under
+                // another flavor cannot be asked, so it contributes nothing
+                // rather than a false unmark.
+            } else {
+                val read =
+                    runCatchingCancellable {
+                        simklRepository.getWatchedEpisodesForShowByImdbCachedOnly(
+                            imdbId = simklKey,
+                            tmdbId = tmdbId
+                        )
+                    }.getOrNull()
+                if (read == null) {
+                    failed = true
+                } else {
+                    marks += read
+                    sources += "simkl"
+                }
+            }
+        }
+
+        if (MdbListClient.isConfigured(getApplication())) {
+            val read =
+                runCatchingCancellable {
+                    MdbListClient.watchedEpisodesForShowCachedOnly(
+                        context = getApplication(),
+                        showKeys = showKeys
+                    )
+                }.getOrNull()
+            if (read == null) {
+                failed = true
+            } else {
+                marks += read
+                sources += "mdblist"
+            }
+        }
+
+        if (traktRepository.isConfigured() && traktRepository.hasToken()) {
+            val read =
+                runCatchingCancellable {
+                    traktRepository.watchedEpisodesForShowCachedOnly(
+                        showKeys = showKeys
+                    )
+                }.getOrNull()
+            if (read == null) {
+                failed = true
+            } else {
+                marks += read
+                sources += "trakt"
+            }
+        }
+
+        if (bingecatRepository.isReady()) {
+            when (val history = suppressionBingeCatHistory) {
+                is BingeCatHistoryRead.Read -> {
+                    marks += history.snapshot.watchedEpisodesFor(showKeys)
+                    sources += "bingecat"
+                }
+
+                // Configured but not read this cycle: BingeCat did not answer,
+                // and a BingeCat-sourced mark is never lifted on another
+                // tracker's say-so alone (F2).
+                BingeCatHistoryRead.Failed,
+                null -> failed = true
+            }
+        }
+
+        return SuppressionRevalidationAnswer(
+            answered = !failed && sources.isNotEmpty(),
+            marks = marks,
+            sources = sources
+        )
+    }
+
+    /** The TMDB id a show key names, when the key itself carries one. */
+    private fun suppressionTmdbId(parentId: String): Int? {
+        val id = upNextIdentifier(parentId) ?: return null
+        if (id.startsWith("tt")) return null
+        return id.toIntOrNull()
     }
 
     /**
@@ -9048,6 +9403,7 @@ Log.d(
                 "bingecat=${bySource[ResumeSource.BINGECAT] ?: 0} " +
                 "anilist=${bySource[ResumeSource.ANILIST] ?: 0} " +
                 "kitsu=${bySource[ResumeSource.KITSU] ?: 0} " +
+                "mal=${bySource[ResumeSource.MAL] ?: 0} " +
                 "nextup=$advance"
         )
     }
@@ -10328,10 +10684,40 @@ Log.d(
                             // sessions and the next-episode cards are two halves
                             // of the same answer, and two launches into one slot
                             // would replace each other (see TrackerFeed).
+                            //
+                            // Since spec 2026-11-29 (G6) the paused half can say
+                            // it FAILED, and then nothing arrives at all: with
+                            // two halves of one answer, a failed paused read
+                            // drops this pass's next-episode answer too rather
+                            // than wiping the paused cards with it.
                             launch {
 
                                 val paused =
-                                    loadTraktUpNextItems()
+                                    when (val answer = loadTraktUpNextItems()) {
+                                        is TraktPausedUpNextResult.Failed -> {
+                                            Log.w(
+                                                "HOME_UPNEXT",
+                                                "TRAKT paused next-up failed; " +
+                                                    "preserving existing Up Next data",
+                                                answer.error
+                                            )
+                                            null
+                                        }
+
+                                        // No account: its paused cards are stale
+                                        // by definition, and the slot is cleared
+                                        // by the next-episode half below.
+                                        TraktPausedUpNextResult.NotConfigured ->
+                                            emptyList()
+
+                                        is TraktPausedUpNextResult.Success ->
+                                            answer.items
+                                    }
+
+                                // No answer is not an empty answer: the whole
+                                // slot keeps its previous cards, paused ones
+                                // included.
+                                if (paused == null) return@launch
 
                                 when (val next = loadTraktNextEpisodeUpNextItems()) {
 
@@ -10425,16 +10811,17 @@ Log.d(
                             }
 
                             launch {
+                                val kitsuUsername =
+                                    AppPreferences.getKitsuUsername(getApplication())
+                                // The CURRENT slice, read from the server (spec
+                                // 2026-11-29, audit G14): the leg used to read
+                                // 40 MIXED rows and filter them here, so an
+                                // in-progress anime past position 40 never became
+                                // a card. The filter now bounds the walk.
                                 val result =
-                                    loadAnimeUpNextItems(
-                                        read = {
-                                            AnimeTrackerLegs.readKitsu(
-                                                AppPreferences.getKitsuUsername(getApplication())
-                                            )
-                                        },
-                                        idPrefix = "kitsu:next:",
-                                        resumeSource = ResumeSource.KITSU,
-                                        diagSource = "kitsu"
+                                    loadKitsuNextUpItems(
+                                        kitsuUsername,
+                                        KitsuSliceRules.FAST_MAX_PAGES
                                     )
 
                                 when (result) {
@@ -10451,17 +10838,111 @@ Log.d(
                                             result.error
                                         )
                                 }
+
+                                // F3: the two fast pages painted; the rest of
+                                // the CURRENT slice is completed HERE, off the
+                                // critical path, and the slot republished. Only
+                                // a truncated read asks, only once per cooldown,
+                                // and a failed pass leaves the cards above
+                                // standing (never replace a good set with a
+                                // smaller one).
+                                if (
+                                    result is AnimeNextUpResult.Success &&
+                                    !result.complete &&
+                                    AnimeTrackerLegs.claimKitsuCompletion(
+                                        kitsuUsername,
+                                        KitsuSlice.CURRENT
+                                    )
+                                ) {
+                                    val completed =
+                                        loadKitsuNextUpItems(
+                                            kitsuUsername,
+                                            KitsuSliceRules.COMPLETE_MAX_PAGES
+                                        )
+                                    when (completed) {
+                                        is AnimeNextUpResult.Success ->
+                                            arrivals.arrive(
+                                                TrackerFeed.KITSU,
+                                                completed.items
+                                            )
+
+                                        AnimeNextUpResult.NotConfigured -> Unit
+
+                                        is AnimeNextUpResult.Failed ->
+                                            Log.w(
+                                                "HOME_UPNEXT",
+                                                "KITSU next-up completion failed; " +
+                                                    "preserving the fast-path cards",
+                                                completed.error
+                                            )
+                                    }
+                                }
+                            }
+
+                            // MAL is the third anime leg (spec 2026-11-29, G4) and
+                            // the same shape as the two above: an in-progress
+                            // anime on the account becomes a CW card. The read
+                            // takes no username - MAL's list is `@me`-only and
+                            // has no public one - and a lapsed token answers
+                            // Unreadable, which the shared loader treats as
+                            // NotConfigured, so the slot clears until reconnect.
+                            launch {
+                                val result =
+                                    loadAnimeUpNextItems(
+                                        read = {
+                                            com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
+                                        },
+                                        idPrefix = "mal:next:",
+                                        resumeSource = ResumeSource.MAL,
+                                        diagSource = "mal"
+                                    )
+
+                                when (result) {
+                                    is AnimeNextUpResult.Success ->
+                                        arrivals.arrive(TrackerFeed.MAL, result.items)
+
+                                    AnimeNextUpResult.NotConfigured ->
+                                        arrivals.arrive(TrackerFeed.MAL, emptyList())
+
+                                    is AnimeNextUpResult.Failed ->
+                                        Log.w(
+                                            "HOME_UPNEXT",
+                                            "MAL next-up failed; preserving existing Up Next data",
+                                            result.error
+                                        )
+                                }
                             }
 
                             // MDBList arrives ONCE for its whole slot, the
                             // Trakt shape (Slice A extension, X4): the paused
                             // sessions and the next-episode cards are two halves
                             // of one answer, and two launches into one slot
-                            // would replace each other.
+                            // would replace each other. A failed paused half
+                            // preserves the whole slot (spec 2026-11-29, G6).
                             launch {
 
                                 val paused =
-                                    loadMdbListUpNextItems()
+                                    when (val answer = loadMdbListUpNextItems()) {
+                                        is MdbListPausedUpNextResult.Failed -> {
+                                            Log.w(
+                                                "HOME_UPNEXT",
+                                                "MDBLIST paused next-up failed; " +
+                                                    "preserving existing Up Next data",
+                                                answer.error
+                                            )
+                                            null
+                                        }
+
+                                        MdbListPausedUpNextResult.NotConfigured ->
+                                            emptyList()
+
+                                        is MdbListPausedUpNextResult.Success ->
+                                            answer.items
+                                    }
+
+                                // No arrive: the previous paused AND next-episode
+                                // cards stay on the rail.
+                                if (paused == null) return@launch
 
                                 when (val next = loadMdbListNextEpisodeUpNextItems()) {
 
@@ -10633,7 +11114,11 @@ Log.d(
                             lookupSemaphore.withPermit {
 
                                 buildSimklUpNextItem(
-                                    item
+                                    item,
+                                    // Continue Watching only: a show the
+                                    // resolver counts as finished is not a
+                                    // resume card (spec 2026-11-29, G8).
+                                    dropWhenCaughtUp = true
                                 )
                             }
                         }
@@ -10678,18 +11163,24 @@ Log.d(
      * same Continue Watching merge as the Simkl cards. Runs alongside the
      * Simkl loader when an MDBList key is set, so progress paused on either
      * tracker (including another device) surfaces here.
+     *
+     * Tri-state since spec 2026-11-29 (G6), for the Trakt leg's reason: this is
+     * the leg's live read, and a failure used to come back as an empty list that
+     * the fan-out arrived over the paused cards it was meant to preserve.
      */
-    private suspend fun loadMdbListUpNextItems(): List<UpNextItem> {
+    private suspend fun loadMdbListUpNextItems(): MdbListPausedUpNextResult {
         val appContext = getApplication<Application>()
 
         if (!MdbListClient.isConfigured(appContext)) {
-            return emptyList()
+            return MdbListPausedUpNextResult.NotConfigured
         }
 
         return try {
-            val sessions =
-                runCatchingCancellable { MdbListClient.getPlaybackSessions(appContext) }
-                    .getOrDefault(emptyList())
+            // Throw-through since spec 2026-11-29 (G6): the outer catch below
+            // turns a failed fetch into Failed, which preserves the slot, rather
+            // than into an empty paused half the fan-out arrives over the cards
+            // it was meant to keep.
+            val sessions = MdbListClient.getPlaybackSessions(appContext)
 
             // Resolved concurrently, bounded like the local next-up pass:
             // each card now resolves the show's watched/total counts, so a
@@ -10724,12 +11215,15 @@ Log.d(
                 "MDBList load succeeded: raw=${sessions.size}, resolved=${items.size}"
             )
 
-            items
+            MdbListPausedUpNextResult.Success(items)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            // A failed read is no answer: the caller keeps the whole slot
+            // (spec 2026-11-29, G6). The line stays the only record of which
+            // half failed.
             Log.e("HOME_UPNEXT", "MDBList load failed: ${e.message}", e)
-            emptyList()
+            MdbListPausedUpNextResult.Failed(e)
         }
     }
 
@@ -10776,23 +11270,33 @@ Log.d(
             // key set is fine once and pathological per poster (see
             // MdbListWatched), and the index is memoized on the snapshot object
             // besides.
-            val byShow =
-                mdbListWatchedEpisodesByShow(snapshot.episodeKeys)
-
-            // Sorted, so the leg is deterministic (the index is in the
-            // tracker's own insertion order). No cap (spec 2026-11-29): every
-            // show with watched episodes is enumerated, and the dedupe below
-            // still collapses a show the tracker knows under both id forms.
+            //
+            // The index is built for THIS leg (spec 2026-11-29, G7): one entry
+            // per show, in the tracker's own order. It used to be this leg's
+            // own alphabetical sort of the raw key strings, which put every
+            // `tmdb:…` form before every `tt…` one and ordered each by id
+            // number - an order unrelated to what was watched when, and a cut
+            // that fell on it excluded shows for their id, not their age. A
+            // dual-form show also used to arrive as TWO rows, its episodes
+            // split across them; the index collapses it through the snapshot's
+            // own `showIdAliases` and unions both forms' episodes. The order is
+            // the tracker's, NOT claimed to be recency: the snapshot carries no
+            // per-show time.
+            //
+            // No cap (spec 2026-11-29): every show with watched episodes is
+            // enumerated, and the dedupe below still collapses a show whose
+            // pairing this snapshot does not know.
+            //
             // Movies are never enumerated: a film has no next episode, and
             // paused movie sessions already keep Continue Watching's movie
             // half.
-            val showKeys =
-                byShow.entries
-                    .asSequence()
-                    .filter { entry -> entry.value.isNotEmpty() }
-                    .map { entry -> entry.key }
-                    .sorted()
-                    .toList()
+            val byShow =
+                mdbListNextEpisodeShowIndex(
+                    episodeKeys = snapshot.episodeKeys,
+                    aliases = snapshot.showIdAliases
+                )
+
+            val showKeys = byShow.keys.toList()
 
             val semaphore =
                 Semaphore(MDBLIST_UP_NEXT_CONCURRENCY)
@@ -11192,31 +11696,56 @@ Log.d(
      * authority decides which card WINS a title, never whether a feed is read
      * (see ResumeAuthorityRules). Unlike Simkl's feed there is no watchlist half
      * here: Trakt's playback read is exactly the resume points.
+     *
+     * Tri-state since spec 2026-11-29 (G6): the read is the LIVE
+     * `/sync/playback` call with no cached fallback, so it fails exactly when the
+     * network is flaky - while the next-episode half, reading a cached snapshot,
+     * still answers. A swallow-to-empty here therefore replaced the shared slot
+     * with the next-episode cards alone and wiped the paused ones. Only the FETCH
+     * is Failed; a session that cannot be resolved into a card still drops on its
+     * own.
      */
-    private suspend fun loadTraktUpNextItems(): List<UpNextItem> {
+    private suspend fun loadTraktUpNextItems(): TraktPausedUpNextResult {
         if (!traktRepository.isConfigured() || !traktRepository.hasToken()) {
-            return emptyList()
+            return TraktPausedUpNextResult.NotConfigured
         }
+
+        // The FETCH decides the arm (spec 2026-11-29, G6). It used to degrade to
+        // emptyList(), which the fan-out then arrived as `[] + next.items` -
+        // replacing the slot and wiping the paused cards on a read that simply
+        // did not answer. The live playback-sessions read has no cached
+        // fallback, while the next-episode half serves one, so this happened
+        // exactly when the network was flaky.
         val sessions =
-            runCatchingCancellable { traktRepository.playbackSessions() }
-                .getOrDefault(emptyList())
-        if (sessions.isEmpty()) return emptyList()
+            try {
+                traktRepository.playbackSessions()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return TraktPausedUpNextResult.Failed(e)
+            }
+
+        // A configured account with nothing paused is an ANSWER, not a failure.
+        if (sessions.isEmpty()) return TraktPausedUpNextResult.Success(emptyList())
 
         val semaphore = Semaphore(TRAKT_UP_NEXT_CONCURRENCY)
-        return coroutineScope {
-            sessions
-                .map { session ->
-                    async {
-                        semaphore.withPermit {
-                            runCatchingCancellable { buildTraktUpNextItem(session) }
-                                .getOrNull()
+        val items =
+            coroutineScope {
+                sessions
+                    .map { session ->
+                        async {
+                            semaphore.withPermit {
+                                runCatchingCancellable { buildTraktUpNextItem(session) }
+                                    .getOrNull()
+                            }
                         }
                     }
-                }
-                .toList()
-                .awaitAll()
-                .filterNotNull()
-        }
+                    .toList()
+                    .awaitAll()
+                    .filterNotNull()
+            }
+
+        return TraktPausedUpNextResult.Success(items)
     }
 
     /**
@@ -11469,6 +11998,28 @@ Log.d(
      * episode. This leg only supplies the identity and how much of the show the
      * viewer has watched.
      */
+    /**
+     * One Kitsu Continue Watching read, at [maxPages] pages (spec 2026-11-29,
+     * audit G14).
+     *
+     * The fast paint and the completion pass are the same read at two budgets, so
+     * the CURRENT slice, the card prefix and the source live here once - the
+     * other two anime legs keep their own call because they read in one response
+     * and never need a second pass.
+     */
+    private suspend fun loadKitsuNextUpItems(
+        username: String?,
+        maxPages: Int
+    ): AnimeNextUpResult =
+        loadAnimeUpNextItems(
+            read = {
+                AnimeTrackerLegs.readKitsu(username, KitsuSlice.CURRENT, maxPages)
+            },
+            idPrefix = "kitsu:next:",
+            resumeSource = ResumeSource.KITSU,
+            diagSource = "kitsu"
+        )
+
     private suspend fun loadAnimeUpNextItems(
         read: suspend () -> AnimeTrackerRead,
         idPrefix: String,
@@ -11529,11 +12080,16 @@ Log.d(
                     Log.d(
                         "HOME_UPNEXT",
                         "$diagSource next-up: entries=${answered.entries.size} " +
-                            "in-progress=${entries.size} resolved=${items.size}"
+                            "in-progress=${entries.size} resolved=${items.size}" +
+                            if (answered.complete) "" else " (truncated)"
                     )
                 }
 
-                AnimeNextUpResult.Success(items)
+                // `complete` rides the answer so the caller can republish the
+                // slot after a background completion pass (spec 2026-11-29,
+                // audit G14 F3): a truncated read is a first paint, not the
+                // slice, and the cards above are still worth showing now.
+                AnimeNextUpResult.Success(items, complete = answered.complete)
             }
         }
     }
@@ -11568,6 +12124,52 @@ Log.d(
      * Every half fails soft, so a missing username, a private list or a failed
      * read simply contributes no candidates.
      */
+    /**
+     * Completes Kitsu's COMPLETED slice off the build's path and republishes
+     * Upcoming when it lands (spec 2026-11-29, audit G14 F3).
+     *
+     * Why it is not simply awaited: the crawl is several one-second-spaced
+     * requests, and the rail must not wait for it - the fast pages already put
+     * this leg's caught-up shows on screen. Why a refresh bump instead of a
+     * direct slot: caught-up candidates are an input to the Upcoming build, so
+     * "republish the slot" IS the rebuild - and it is cheap, because the
+     * completed slice is cached by the leg and the rebuild reads it without a
+     * single request.
+     *
+     * One pass per cooldown window (see `claimKitsuCompletion`), and a failed
+     * pass changes nothing: the fast cards stand.
+     */
+    private fun requestKitsuCaughtUpCompletion() {
+        val username = AppPreferences.getKitsuUsername(getApplication())
+        if (!AnimeTrackerLegs.claimKitsuCompletion(username, KitsuSlice.COMPLETED)) return
+
+        viewModelScope.launch {
+            val completed =
+                runCatchingCancellable {
+                    AnimeTrackerLegs.readKitsu(
+                        username,
+                        KitsuSlice.COMPLETED,
+                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                    )
+                }.getOrNull()
+
+            if (completed !is AnimeTrackerRead.Ok || !completed.complete) {
+                Log.w(
+                    "HOME_UPNEXT",
+                    "KITSU caught-up completion did not land; fast-path candidates stand"
+                )
+                return@launch
+            }
+
+            Log.i(
+                "HOME_UPNEXT",
+                "KITSU caught-up completion: ${completed.entries.size} completed entries; " +
+                    "republishing Upcoming"
+            )
+            _refreshTrigger.value += 1
+        }
+    }
+
     private suspend fun loadAnimeCaughtUpCandidates(
         known: Set<String> = emptySet()
     ): List<CaughtUpShowCandidate> {
@@ -11576,8 +12178,14 @@ Log.d(
                 "anilist" to suspend {
                     AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
                 },
+                // The COMPLETED slice, read from the server (spec 2026-11-29,
+                // audit G14): the caught-up path filters for COMPLETED, so a
+                // 40-row mixed cut is no longer what it reads.
                 "kitsu" to suspend {
-                    AnimeTrackerLegs.readKitsu(AppPreferences.getKitsuUsername(getApplication()))
+                    AnimeTrackerLegs.readKitsu(
+                        AppPreferences.getKitsuUsername(getApplication()),
+                        KitsuSlice.COMPLETED
+                    )
                 },
                 // MAL is the third anime leg and the only one that needs an
                 // account (its list read is OAuth-only): connected, it feeds the
@@ -11606,17 +12214,34 @@ Log.d(
                     continue
                 }
 
-            val entries = (answered as? AnimeTrackerRead.Ok)?.entries ?: continue
+            val read = answered as? AnimeTrackerRead.Ok ?: continue
+            val entries = read.entries
 
+            // A COMPLETED slice that stopped on the fast budget is completed in
+            // the background and Upcoming is republished when it lands (G14 F3):
+            // the fast cards already on the rail are the first paint, and a
+            // completion that fails changes nothing on screen.
+            if (source == "kitsu" && !read.complete) {
+                requestKitsuCaughtUpCompletion()
+            }
+
+            // The covered shows' pairs (spec 2026-11-29, G2): the skip saves
+            // this leg a slot, and the merge folds these into the earlier
+            // leg's candidate instead of the finale being lost with the
+            // duplicate. The calendar's call does not pass this, so its own
+            // candidate assembly is unchanged.
+            val knownEvidence = ArrayList<CaughtUpShowCandidate>()
             val caughtUp =
                 AnimeTrackerRail.caughtUpCandidates(
                     tmdb = tmdbRepository,
                     entries = entries,
                     source = source,
                     max = MAX_ANIME_CAUGHT_UP_CANDIDATES,
-                    known = admitted
+                    known = admitted,
+                    knownEvidence = knownEvidence
                 )
             candidates += caughtUp
+            candidates += knownEvidence
             admitted += upNextIdentities(caughtUp)
 
             // A CURRENT AniList/Kitsu entry advertises its next UNAIRED episode
@@ -11681,6 +12306,10 @@ Log.d(
         if (snapshot == null) {
             val error =
                 readFailure ?: IllegalStateException("BingeCat watched history read failed")
+            // This cycle's answer is a failure, so the suppression revalidation
+            // (spec 2026-11-29, G5) must not reuse an older snapshot as if it
+            // were today's: a failed BingeCat read is a no-answer.
+            suppressionBingeCatHistory = BingeCatHistoryRead.Failed
             Log.e(
                 "HOME_UPNEXT",
                 "BINGECAT next-up load failed: ${error.message}",
@@ -11688,6 +12317,10 @@ Log.d(
             )
             return BingeCatNextUpResult.Failed(error)
         }
+
+        // The leg just paid for this read; the suppression revalidation reuses it
+        // rather than paging the feed again (spec 2026-11-29, G5).
+        suppressionBingeCatHistory = BingeCatHistoryRead.Read(snapshot)
 
         val semaphore = Semaphore(BINGECAT_UP_NEXT_CONCURRENCY)
         val items =
@@ -11956,8 +12589,20 @@ Log.d(
         )
     }
 
+    /**
+     * One Simkl item as a Continue Watching card, or null.
+     *
+     * [dropWhenCaughtUp] is the CONTINUE WATCHING half of the level-simkl rule
+     * (spec 2026-11-29, G8). The other caller, `loadCaughtUpUpcomingItems`,
+     * builds caught-up candidates on purpose - their pair is null by
+     * construction and the card's job is to carry the next UNAIRED episode to
+     * the Upcoming rail - so it leaves the flag off and the builder keeps its
+     * answer for them. Only Continue Watching passes [dropWhenCaughtUp] = true,
+     * where a show the resolver counts as finished is not a resume card.
+     */
     private suspend fun buildSimklUpNextItem(
-        item: SimklContinueWatchingItem
+        item: SimklContinueWatchingItem,
+        dropWhenCaughtUp: Boolean = false
     ): UpNextItem? {
 
         val navigationId =
@@ -12214,8 +12859,61 @@ var episodesTotal: Int? = null
                     )
 
                 if (
-                    resolvedTarget != null
+                    resolvedTarget == null
                 ) {
+
+                    // Gate 1 (spec 2026-11-29, G8): the resolver answered
+                    // nothing, and it only ever does that for a show it
+                    // COUNTED - a failed season walk falls through to the known
+                    // pair instead (see
+                    // resolveSeriesTargetFromSharedWatchedState). For Continue
+                    // Watching that verdict is "nothing left to watch", so the
+                    // card goes. The Upcoming caller leaves the flag off and
+                    // still gets its card, which is why this is a flag and not a
+                    // rule of the builder: its candidates are caught up BY
+                    // CONSTRUCTION and exist to carry a next UNAIRED episode.
+                    if (dropWhenCaughtUp) {
+                        if (UP_NEXT_DIAGNOSTICS) {
+                            Log.d(
+                                "HOME_UPNEXT",
+                                upNextSimklGateDiagLine(
+                                    sourceId = navigationId,
+                                    title = item.title,
+                                    season = item.season,
+                                    episode = item.episode,
+                                    gate = "resolver-null"
+                                )
+                            )
+                        }
+
+                        return null
+                    }
+                } else {
+
+                    // Gate 2: the same call the shared tracker builder makes
+                    // (see buildTrackerNextEpisodeUpNextItem). With a hint the
+                    // resolver never answers null - it answers the known pair
+                    // and the totals that say nothing is left - so THIS is the
+                    // gate a finished Simkl show actually hits, and without it
+                    // the card advertised the episode just watched. Null totals
+                    // keep the card: an unreadable state cannot prove a backlog
+                    // is finished.
+                    if (dropWhenCaughtUp && resolvedTarget.isCaughtUpByTotals()) {
+                        if (UP_NEXT_DIAGNOSTICS) {
+                            Log.d(
+                                "HOME_UPNEXT",
+                                upNextSimklGateDiagLine(
+                                    sourceId = navigationId,
+                                    title = item.title,
+                                    season = item.season,
+                                    episode = item.episode,
+                                    gate = "caught-up"
+                                )
+                            )
+                        }
+
+                        return null
+                    }
 
                     resolvedSeason =
                         resolvedTarget.season
@@ -17707,6 +18405,22 @@ private suspend fun calculateEpisodesRemaining(
          * cost before the memo existed.
          */
         private const val LANDSCAPE_MEMO_MAX_KEYS = 2_000
+
+        /**
+         * How often the Continue Watching suppression snapshot is revalidated
+         * from cached tracker reads (spec 2026-11-29, G5).
+         *
+         * The snapshot is a union that never forgets, and the up-next cycle never
+         * re-enriches a show the suppression is holding down - so without a pass
+         * of its own, an episode unmarked on another device leaves its local
+         * resume card hidden until process death or a profile switch. Fifteen
+         * minutes is the bound the spec suggests: long enough that a rail being
+         * refreshed in a loop cannot re-read anything it just read, short enough
+         * that a viewer who unmarks an episode sees the card again in one sitting.
+         * An explicit refresh of Home bypasses the wait (see refreshUpNext), and a
+         * pass that got no answer from any tracker does not consume it.
+         */
+        private const val SUPPRESSION_REVALIDATION_INTERVAL_MS = 15 * 60 * 1000L
 
         /**
          * The persisted empty-art answers' prefs file and row (spec 2026-11-15,

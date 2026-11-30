@@ -46,8 +46,40 @@ class TrackerProfileOwnershipTest {
         assertTrue(isTrackerSourcedCard(item("mdblist:abc")))
         assertTrue(isTrackerSourcedCard(item("MDBList:abc")))
 
+        // The anime legs (spec 2026-11-29, audit G13): their lists are
+        // account-wide per username, the same shape as Simkl's and MDBList's,
+        // so the ownership rule has to see them.
+        assertTrue(isTrackerSourcedCard(item("anilist:next:tmdb:97546")))
+        assertTrue(isTrackerSourcedCard(item("kitsu:next:tmdb:97546")))
+        // MAL's own CW leg (spec 2026-11-29, G4) is the same shape again, so
+        // G13's follow-up gives it the same prefix (it used to be absent on a
+        // premise - "MAL has no CW leg" - that this tree outgrew).
+        assertTrue(isTrackerSourcedCard(item("mal:next:tmdb:97546")))
+
         assertFalse(isTrackerSourcedCard(item("history:tt123:2:5")))
         assertFalse(isTrackerSourcedCard(item("nextup:tt123")))
+    }
+
+    @Test
+    fun `an anime card owned by another profile is hidden`() {
+        // The reported shape, one leg further out: the anime list is per
+        // USERNAME, so a show watched on a sibling profile is in the same feed
+        // this profile reads.
+        assertTrue(
+            trackerCardOwnedByAnotherProfile(
+                item = item("anilist:next:tmdb:97546"),
+                ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-3")),
+                activeProfileId = "profile-1"
+            )
+        )
+        assertFalse(
+            "and an anime this profile watched keeps its card",
+            trackerCardOwnedByAnotherProfile(
+                item = item("kitsu:next:tmdb:97546"),
+                ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-1")),
+                activeProfileId = "profile-1"
+            )
+        )
     }
 
     // ── the profile rule ────────────────────────────────────────────────

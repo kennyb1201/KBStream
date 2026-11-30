@@ -129,8 +129,10 @@ class ProfileSwitchRailResetContractTest {
             "private val _isLoading"
         )
         assertTrue(
-            "the Upcoming build is not guarded by the epoch",
-            squash(observer).contains("if (epochAtStart == upcomingBuildEpoch) {")
+            "the Upcoming build is guarded by the epoch (and, since G16, by whether " +
+                "the build completed - a cleared rail must survive a failed rebuild " +
+                "instead of being repopulated)",
+            squash(observer).contains("if (epochAtStart == upcomingBuildEpoch && !buildFailed) {")
         )
         assertTrue(
             "the epoch is not captured when the build starts",

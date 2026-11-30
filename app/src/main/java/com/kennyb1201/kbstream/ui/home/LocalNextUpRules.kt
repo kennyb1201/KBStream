@@ -468,15 +468,84 @@ internal fun supersededResumeShowKey(parentId: String): String? =
  * [fresh] wins the union on a key collision, an episode the tracker has since
  * unmarked stops suppressing on the next cycle that keeps the show.
  *
- * The accepted cost: a show that stays continuously dropped is never re-read,
- * so a tracker mark removed elsewhere leaves its card suppressed until process
- * death or a profile switch (the hard clear). No stop point is lost - the rows
- * are untouched; only the card stays hidden.
+ * A show that stays continuously dropped is never re-enriched by the up-next
+ * cycle, so this union alone would hold its marks until process death or a
+ * profile switch. [revalidatedSuppressionMarks] is the bounded pass that keeps
+ * that lifetime honest (spec 2026-11-29, G5): re-read the marks of the shows
+ * this snapshot is holding down, and replace each one with its fresh answer.
+ * This function is unchanged by that pass - it still only ever UNIONS.
  */
 internal fun mergeSuppressionMarks(
     old: Map<String, Set<Pair<Int, Int>>>,
     fresh: Map<String, Set<Pair<Int, Int>>>
 ): Map<String, Set<Pair<Int, Int>>> = old + fresh
+
+/**
+ * One suppressed show's fresh answer, for [revalidatedSuppressionMarks] (spec
+ * 2026-11-29, G5).
+ *
+ * [answered] is the whole contract: it is true only when at least one configured
+ * tracker actually ANSWERED for this show - returned a set, empty or not - and
+ * no configured tracker failed to. A cold cache, a thrown read, a null, an
+ * unconfigured account or an absent BingeCat snapshot all leave it false, which
+ * the caller reads as "no answer", never as "nothing watched".
+ */
+internal data class SuppressionRevalidationAnswer(
+    val answered: Boolean,
+    /** Every mark the answering trackers still hold for the show. */
+    val marks: Set<Pair<Int, Int>> = emptySet(),
+    /** Which trackers answered, for the lift's trace line. */
+    val sources: Set<String> = emptySet()
+)
+
+/**
+ * The suppression snapshot, REVALIDATED from fresh cached tracker reads (spec
+ * 2026-11-29, G5).
+ *
+ * The up-next cycle is "suppress first, enrich after", and the enrichment pass
+ * only ever runs for rows that SURVIVED the drop - so a show the suppression is
+ * holding down is never re-read. Without this pass its last-known marks outlive
+ * their truth: an episode unmarked on the web, on another device, or by the app
+ * itself leaves the local resume card hidden until process death or a profile
+ * switch (the accepted cost the oscillation fix named).
+ *
+ * The pass answers only the shows [old] holds, and applies both invariants:
+ *
+ *  - **A positive answer is the truth.** [fresh] wins, exactly as a re-enriched
+ *    show's set wins in [mergeSuppressionMarks]: an episode that is gone from
+ *    the fresh union no longer condemns its row, and an answer with no marks at
+ *    all lifts the show out of the snapshot entirely, so the following drop lets
+ *    its row through and ordinary enrichment resumes for it.
+ *  - **No answer preserves.** A show with no answer in [fresh], or whose
+ *    [SuppressionRevalidationAnswer.answered] is false, keeps its old marks
+ *    byte for byte. A tracker outage, a cold cache or an unconfigured source
+ *    must never resurrect every genuinely-superseded row at once - that is the
+ *    mirror of the bug this pass fixes.
+ *
+ * Lifting is therefore per SHOW but per-EPISODE in effect: a fresh set that
+ * still carries the row's own `(season, episode)` keeps suppressing it even if
+ * other episodes changed (see [supersededResumeRowIds]). Shows not in [old] are
+ * never added - the snapshot only ever shrinks here, and the ordinary union
+ * grows it again from a re-enriched show.
+ */
+internal fun revalidatedSuppressionMarks(
+    old: Map<String, Set<Pair<Int, Int>>>,
+    fresh: Map<String, SuppressionRevalidationAnswer>
+): Map<String, Set<Pair<Int, Int>>> {
+    if (old.isEmpty()) return old
+
+    val out = LinkedHashMap<String, Set<Pair<Int, Int>>>(old.size)
+    for ((parentId, marks) in old) {
+        val answer = fresh[parentId]
+        if (answer == null || !answer.answered) {
+            out[parentId] = marks
+            continue
+        }
+        if (answer.marks.isEmpty()) continue
+        out[parentId] = answer.marks
+    }
+    return out
+}
 
 /** One completed episode, with the time it was watched. */
 private data class CompletedEpisode(

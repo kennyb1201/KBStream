@@ -13,6 +13,7 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListVendor
 import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
 import com.kennyb1201.kbstream.data.reporting.NetworkTraceInterceptor
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.NonCancellable
@@ -816,13 +817,28 @@ class TraktRepository private constructor(private val context: Context?) {
      */
     suspend fun pushWatchedMovie(
         parentId: String,
-        tmdbId: Int? = null
+        tmdbId: Int? = null,
+        /**
+         * False for a DRAIN replay (spec 2026-11-29, audit G10): the queue is
+         * already holding this write, so the impl must answer plainly rather
+         * than re-queue itself and make every false look like a new failure.
+         */
+        queueWhenRetryable: Boolean = true
     ): Boolean {
         if (parentId.isBlank()) return false
         val token = validAccessToken() ?: return false
-        if (!guard.tryAcquire()) return false
+        // The ids are resolved BEFORE the guard so a guard refusal still has
+        // something to queue: a write refused for rate is a write that never
+        // happened, not one Trakt rejected.
         val ids = idsFor(parentId, tmdbId)
         if (ids.imdb == null && ids.tmdb == null) return false
+        if (!guard.tryAcquire()) {
+            return queueCompletion(
+                ids = ids,
+                kind = TraktCompletionKind.PUSH_MOVIE,
+                queueWhenRetryable = queueWhenRetryable
+            )
+        }
         val response = runCatchingCancellable {
             api.addToHistory(
                 authorization = "Bearer $token",
@@ -830,10 +846,26 @@ class TraktRepository private constructor(private val context: Context?) {
                     movies = listOf(TraktMediaEntry(ids = ids))
                 )
             )
-        }.getOrNull() ?: return false
+        }.getOrNull()
+        if (response == null) {
+            return queueCompletion(ids, TraktCompletionKind.PUSH_MOVIE, queueWhenRetryable)
+        }
         noteRetryAfter(response)
-        if (!response.isSuccessful) return false
+        if (!response.isSuccessful) {
+            // A 429 or a 5xx is "ask again"; anything else is Trakt saying no to
+            // this body, which replaying cannot fix.
+            return if (TraktScrobbleQueueRules.isRetryable(response.code())) {
+                queueCompletion(
+                    ids = ids,
+                    kind = TraktCompletionKind.PUSH_MOVIE,
+                    queueWhenRetryable = queueWhenRetryable
+                )
+            } else {
+                false
+            }
+        }
         invalidateWatchedSnapshot()
+        requestCompletionDrain()
         return true
     }
 
@@ -846,8 +878,9 @@ class TraktRepository private constructor(private val context: Context?) {
      */
     suspend fun pushWatchedShow(
         showId: String,
-        tmdbId: Int? = null
-    ): Boolean = postShowHistory(showId, tmdbId, add = true)
+        tmdbId: Int? = null,
+        queueWhenRetryable: Boolean = true
+    ): Boolean = postShowHistory(showId, tmdbId, add = true, queueWhenRetryable = queueWhenRetryable)
 
     /** Removes a movie from the account's watched history. */
     suspend fun removeWatchedMovie(
@@ -856,9 +889,12 @@ class TraktRepository private constructor(private val context: Context?) {
     ): Boolean {
         if (parentId.isBlank()) return false
         val token = validAccessToken() ?: return false
-        if (!guard.tryAcquire()) return false
         val ids = idsFor(parentId, tmdbId)
         if (ids.imdb == null && ids.tmdb == null) return false
+        // An unmark takes back a queued push for the same movie, before it
+        // fires (F3). A removal itself is never queued.
+        cancelQueuedCompletion(ids, TraktCompletionKind.PUSH_MOVIE)
+        if (!guard.tryAcquire()) return false
         val response = runCatchingCancellable {
             api.removeFromHistory(
                 authorization = "Bearer $token",
@@ -882,13 +918,24 @@ class TraktRepository private constructor(private val context: Context?) {
     private suspend fun postShowHistory(
         showId: String,
         tmdbId: Int?,
-        add: Boolean
+        add: Boolean,
+        queueWhenRetryable: Boolean = true
     ): Boolean {
         if (showId.isBlank()) return false
         val token = validAccessToken() ?: return false
-        if (!guard.tryAcquire()) return false
         val ids = idsFor(showId, tmdbId)
         if (ids.imdb == null && ids.tmdb == null) return false
+        // An unmark takes back a queued push for the same show before it fires
+        // (F3): the intent - not watched - is what cancels, not whether this
+        // request succeeds. A removal itself is never queued.
+        if (!add) cancelQueuedCompletion(ids, TraktCompletionKind.PUSH_SHOW)
+        if (!guard.tryAcquire()) {
+            return if (add) {
+                queueCompletion(ids, TraktCompletionKind.PUSH_SHOW, queueWhenRetryable)
+            } else {
+                false
+            }
+        }
         val body = TraktSyncHistoryRequest(
             shows = listOf(TraktShowHistoryEntry(ids = ids))
         )
@@ -898,10 +945,25 @@ class TraktRepository private constructor(private val context: Context?) {
             } else {
                 api.removeFromHistory("Bearer $token", body)
             }
-        }.getOrNull() ?: return false
+        }.getOrNull()
+        if (response == null) {
+            return if (add) {
+                queueCompletion(ids, TraktCompletionKind.PUSH_SHOW, queueWhenRetryable)
+            } else {
+                false
+            }
+        }
         noteRetryAfter(response)
-        if (!response.isSuccessful) return false
+        if (!response.isSuccessful) {
+            if (!add) return false
+            return if (TraktScrobbleQueueRules.isRetryable(response.code())) {
+                queueCompletion(ids, TraktCompletionKind.PUSH_SHOW, queueWhenRetryable)
+            } else {
+                false
+            }
+        }
         invalidateWatchedSnapshot()
+        if (add) requestCompletionDrain()
         return true
     }
 
@@ -914,9 +976,17 @@ class TraktRepository private constructor(private val context: Context?) {
     ): Boolean {
         if (showId.isBlank()) return false
         val token = validAccessToken() ?: return false
-        if (!guard.tryAcquire()) return false
         val ids = idsFor(showId, tmdbId)
         if (ids.imdb == null && ids.tmdb == null) return false
+        // An episode unmark takes back the queued pushes it covers, before it
+        // fires (F3): a queued push landing after the unmark would resurrect it.
+        cancelQueuedCompletion(
+            ids = ids,
+            kind = TraktCompletionKind.PUSH_EPISODE,
+            season = season,
+            episodes = listOf(episode)
+        )
+        if (!guard.tryAcquire()) return false
         val response = runCatchingCancellable {
             api.removeFromHistory(
                 authorization = "Bearer $token",
@@ -946,13 +1016,23 @@ class TraktRepository private constructor(private val context: Context?) {
         showId: String,
         season: Int,
         episode: Int,
-        tmdbId: Int? = null
+        tmdbId: Int? = null,
+        queueWhenRetryable: Boolean = true
     ): Boolean {
         if (showId.isBlank()) return false
         val token = validAccessToken() ?: return false
-        if (!guard.tryAcquire()) return false
         val ids = idsFor(showId, tmdbId)
         if (ids.imdb == null && ids.tmdb == null) return false
+        val episodes = listOf(episode)
+        if (!guard.tryAcquire()) {
+            return queueCompletion(
+                ids = ids,
+                kind = TraktCompletionKind.PUSH_EPISODE,
+                queueWhenRetryable = queueWhenRetryable,
+                season = season,
+                episodes = episodes
+            )
+        }
         val response = runCatchingCancellable {
             api.addToHistory(
                 authorization = "Bearer $token",
@@ -963,17 +1043,39 @@ class TraktRepository private constructor(private val context: Context?) {
                             seasons = listOf(
                                 TraktSeasonHistoryEntry(
                                     number = season,
-                                    episodes = listOf(TraktEpisodeNumber(season, episode))
+                                    episodes = episodes.map { TraktEpisodeNumber(season, it) }
                                 )
                             )
                         )
                     )
                 )
             )
-        }.getOrNull() ?: return false
+        }.getOrNull()
+        if (response == null) {
+            return queueCompletion(
+                ids = ids,
+                kind = TraktCompletionKind.PUSH_EPISODE,
+                queueWhenRetryable = queueWhenRetryable,
+                season = season,
+                episodes = episodes
+            )
+        }
         noteRetryAfter(response)
-        if (!response.isSuccessful) return false
+        if (!response.isSuccessful) {
+            return if (TraktScrobbleQueueRules.isRetryable(response.code())) {
+                queueCompletion(
+                    ids = ids,
+                    kind = TraktCompletionKind.PUSH_EPISODE,
+                    queueWhenRetryable = queueWhenRetryable,
+                    season = season,
+                    episodes = episodes
+                )
+            } else {
+                false
+            }
+        }
         invalidateWatchedSnapshot()
+        requestCompletionDrain()
         return true
     }
 
@@ -2245,5 +2347,116 @@ class TraktRepository private constructor(private val context: Context?) {
         val seconds = response.headers()["Retry-After"]?.toLongOrNull() ?: 60L
         guard.noteRetryAfter(seconds)
     }
+
+    /**
+     * How long the rate guard is parked for, in ms (0 when open).
+     *
+     * The completion drain asks before it walks the queue: a park is the
+     * server's answer about WHEN, and an attempt spent on it would count against
+     * an entry that Trakt never even looked at (spec 2026-11-29, G10 F1).
+     */
+    internal fun rateParkRemainingMs(): Long = guard.parkRemainingMs()
+
+    /**
+     * Queues a history push that was attempted and did not land (F1).
+     *
+     * The one door for all three pushes, so "attempted and not landed" means the
+     * same thing for a movie, a whole show and an episode. Returns what the
+     * caller must answer: true when the write is now the queue's problem (the
+     * Simkl F2 contract - the players' latch must stop re-posting it), false when
+     * there is no queue to hold it or this is a drain replay.
+     *
+     * Never queues a write that was refused rather than failed: a blank id, no
+     * token and unparseable ids all returned before this is reached, and Trakt's
+     * non-retryable 4xx answers do not call it either.
+     */
+    private fun queueCompletion(
+        ids: TraktIds,
+        kind: TraktCompletionKind,
+        queueWhenRetryable: Boolean,
+        season: Int = 0,
+        episodes: List<Int> = emptyList()
+    ): Boolean {
+        if (!queueWhenRetryable) return false
+        val app = context ?: return false
+        val queued =
+            TraktCompletionQueue.enqueue(
+                app,
+                TraktCompletionEntry(
+                    kind = kind.name,
+                    imdbId = ids.imdb.orEmpty(),
+                    tmdbId = ids.tmdb,
+                    season = season,
+                    episodes = episodes,
+                    profileId = ProfileManager.activeProfile.value?.id.orEmpty(),
+                    enqueuedAt = System.currentTimeMillis()
+                )
+            )
+        if (queued) {
+            Log.i(
+                PREFS_TAG,
+                "${kind.name} queued: the write did not land, so it drains instead of " +
+                    "dying with the session"
+            )
+            TraktCompletionQueue.requestDrain(app)
+        }
+        return queued
+    }
+
+    /** An unmark takes back the queued pushes it would undo (F3). */
+    private fun cancelQueuedCompletion(
+        ids: TraktIds,
+        kind: TraktCompletionKind,
+        season: Int = 0,
+        episodes: List<Int> = emptyList()
+    ) {
+        val app = context ?: return
+        TraktCompletionQueue.cancelQueuedPushes(
+            context = app,
+            imdbId = ids.imdb.orEmpty(),
+            tmdbId = ids.tmdb,
+            kind = kind,
+            season = season,
+            episodes = episodes
+        )
+    }
+
+    /** A write that LANDED is proof the leg is open: let the queue move. */
+    private fun requestCompletionDrain() {
+        val app = context ?: return
+        TraktCompletionQueue.requestDrain(app)
+    }
+
+    /**
+     * Replays one queued completion through the same impl that would have sent
+     * it live, with queueing off so a false here means "not delivered" and the
+     * drain keeps the entry.
+     */
+    internal suspend fun replayQueuedCompletion(entry: TraktCompletionEntry): Boolean =
+        when (entry.kindOrNull) {
+            TraktCompletionKind.PUSH_MOVIE -> pushWatchedMovie(
+                parentId = entry.imdbId.ifBlank { entry.tmdbId?.let { "tmdb:$it" }.orEmpty() },
+                tmdbId = entry.tmdbId,
+                queueWhenRetryable = false
+            )
+
+            TraktCompletionKind.PUSH_SHOW -> pushWatchedShow(
+                showId = entry.imdbId.ifBlank { entry.tmdbId?.let { "tmdb:$it" }.orEmpty() },
+                tmdbId = entry.tmdbId,
+                queueWhenRetryable = false
+            )
+
+            TraktCompletionKind.PUSH_EPISODE -> pushWatchedEpisode(
+                showId = entry.imdbId.ifBlank { entry.tmdbId?.let { "tmdb:$it" }.orEmpty() },
+                season = entry.season,
+                episode = entry.episodes.firstOrNull() ?: 0,
+                tmdbId = entry.tmdbId,
+                queueWhenRetryable = false
+            )
+
+            // A kind this build does not know: the blob outlived a rename. The
+            // drain skips those entries before it gets here.
+            null -> false
+        }
 
 }

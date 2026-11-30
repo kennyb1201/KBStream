@@ -62,6 +62,16 @@ internal class TraktRateGuard(
         return true
     }
 
+    /**
+     * How long the 429 park has left, in ms (0 when open).
+     *
+     * The completion queue's drain asks this before a pass: a park says WHEN to
+     * ask again, so an attempt spent on it would drop a legitimate completion
+     * without Trakt ever having looked at it (spec 2026-11-29, G10 F1).
+     */
+    @Synchronized
+    fun parkRemainingMs(): Long = (blockedUntilMs - clock()).coerceAtLeast(0L)
+
     /** Honor a 429's `Retry-After`, in seconds. */
     @Synchronized
     fun noteRetryAfter(seconds: Long) {

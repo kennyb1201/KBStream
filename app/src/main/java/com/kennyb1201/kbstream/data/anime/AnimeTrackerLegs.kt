@@ -50,40 +50,181 @@ internal object AnimeTrackerLegs {
         return AnimeTrackerRead.Ok(entries)
     }
 
-    /** Kitsu's answer for [username]'s public anime library. */
-    suspend fun readKitsu(username: String?): AnimeTrackerRead {
+    /**
+     * Kitsu's answer for [username]'s public anime library, one [slice] of it.
+     *
+     * Rewritten for spec 2026-11-29 (audit G14). The read used to walk two pages
+     * of 20 UNFILTERED rows and hand them on, so a caller filtering for
+     * COMPLETED (Upcoming/Calendar) or CURRENT (Continue Watching) saw only what
+     * survived that 40-row cut: a library over 40 entries lost anime that an
+     * AniList-only or Simkl-only viewer kept. Now the status filter rides the
+     * request (`KitsuClient.libraryEntries(status=...)`), so the budget bounds the
+     * slice the caller actually uses instead of the mixed feed.
+     *
+     * [maxPages] is a real budget, not a silent cut: the answer says whether it is
+     * [AnimeTrackerRead.Ok.complete], and a truncated read is the fast paint that
+     * a completion pass (see [KitsuSliceRules.COMPLETE_MAX_PAGES]) follows. The
+     * fast budget still exists because Kitsu is read at one request a second and
+     * a bigger crawl must not sit on the Home-load critical path.
+     *
+     * A COMPLETION read's complete answer is remembered briefly (per username and
+     * slice), so the republish that follows it - and a second caller arriving
+     * moments later - does not crawl the same slice again. Fast reads are never
+     * remembered: Continue Watching is exactly where a stale progress count would
+     * be seen, and those reads are cheap by design.
+     *
+     * A filtered read that comes back with a row of another status is a FAILED
+     * read: the server ignored the filter, and serving that would be serving a
+     * truncated answer as a complete one.
+     */
+    suspend fun readKitsu(
+        username: String?,
+        slice: KitsuSlice = KitsuSlice.ALL,
+        maxPages: Int = KitsuSliceRules.FAST_MAX_PAGES
+    ): AnimeTrackerRead {
         val name = username?.trim().orEmpty()
         if (name.isEmpty()) return AnimeTrackerRead.NotConfigured
+
+        cachedKitsuSlice(name, slice)?.let { cached ->
+            return AnimeTrackerRead.Ok(cached, complete = true)
+        }
 
         val userId =
             runCatching { KitsuClient.userIdByName(name) }.getOrElse { error ->
                 return AnimeTrackerRead.Failed(error)
             } ?: return AnimeTrackerRead.Unreadable("Kitsu has no user named '$name'")
 
-        // Two pages is 40 entries: enough for the rail's cap, and Kitsu's
-        // one-request-a-second spacing keeps a bigger crawl off the critical
-        // path of a Home load.
         val entries = ArrayList<AnimeTrackerEntry>()
-        for (page in 0 until KITSU_MAX_PAGES) {
+        var complete = false
+        var page = 0
+
+        while (page < maxPages.coerceAtLeast(1)) {
+            val offset = KitsuSliceRules.pageOffset(page, KitsuClient.PAGE_LIMIT)
             val body =
-                runCatching { KitsuClient.libraryEntries(userId, offset = page * KitsuClient.PAGE_LIMIT) }
-                    .getOrElse { error -> return AnimeTrackerRead.Failed(error) }
+                runCatching {
+                    KitsuClient.libraryEntries(userId, offset = offset, status = slice.wire)
+                }.getOrElse { error -> return AnimeTrackerRead.Failed(error) }
                     ?: return AnimeTrackerRead.Unreadable("Kitsu library read failed for '$name'")
 
             val included = includedAnimeById(body)
-            val data = body.optJSONArray("data") ?: break
+            val data = body.optJSONArray("data")
+            val rows = data?.length() ?: 0
 
-            for (index in 0 until data.length()) {
-                parseKitsuEntry(data.optJSONObject(index), included)?.let { entries += it }
+            for (index in 0 until rows) {
+                val entry = parseKitsuEntry(data?.optJSONObject(index), included) ?: continue
+                val expected = slice.expectedStatus
+                if (expected != null && entry.status != expected) {
+                    return AnimeTrackerRead.Failed(
+                        IllegalStateException(
+                            "Kitsu ignored filter[status]=${slice.wire} for '$name'"
+                        )
+                    )
+                }
+                entries += entry
             }
 
-            if (data.length() < KitsuClient.PAGE_LIMIT) break
+            complete =
+                KitsuSliceRules.isComplete(
+                    rowsOnPage = rows,
+                    pageLimit = KitsuClient.PAGE_LIMIT,
+                    offset = offset,
+                    total = filteredTotal(body)
+                )
+            if (complete) break
+            page += 1
         }
 
-        return AnimeTrackerRead.Ok(entries)
+        // Only the COMPLETION pass's answer is held: it is the expensive one, and
+        // the republish it triggers lands well inside the window. A fast read is
+        // two spaced requests and must always be fresh.
+        if (complete && maxPages > KitsuSliceRules.FAST_MAX_PAGES) {
+            rememberKitsuSlice(name, slice, entries)
+        }
+        return AnimeTrackerRead.Ok(entries, complete = complete)
     }
 
-    private const val KITSU_MAX_PAGES = 2
+    /** Kitsu's `meta.count` for the request (the FILTERED total), or null. */
+    private fun filteredTotal(body: JSONObject): Int? =
+        body.optJSONObject("meta")
+            ?.optInt("count", -1)
+            ?.takeIf { it >= 0 }
+
+    /**
+     * A completion pass's slice, per username and slice, held for a minute
+     * (G14 F3): long enough for the republish, short enough that a completed
+     * episode shows up on the next Home refresh.
+     */
+    private data class KitsuSliceCacheEntry(
+        val entries: List<AnimeTrackerEntry>,
+        val atMs: Long
+    )
+
+    private const val KITSU_SLICE_TTL_MS = 60_000L
+
+    private val kitsuSlices = HashMap<String, KitsuSliceCacheEntry>()
+
+    /** The completion passes already claimed, per slice, for the retry guard. */
+    private val kitsuCompletionAttempts = HashMap<String, Long>()
+
+    private fun kitsuSliceKey(name: String, slice: KitsuSlice): String =
+        "$name|${slice.name}"
+
+    @Synchronized
+    private fun cachedKitsuSlice(name: String, slice: KitsuSlice): List<AnimeTrackerEntry>? {
+        val key = kitsuSliceKey(name, slice)
+        val cached = kitsuSlices[key] ?: return null
+        if (System.currentTimeMillis() - cached.atMs > KITSU_SLICE_TTL_MS) {
+            kitsuSlices.remove(key)
+            return null
+        }
+        return cached.entries
+    }
+
+    @Synchronized
+    private fun rememberKitsuSlice(
+        name: String,
+        slice: KitsuSlice,
+        entries: List<AnimeTrackerEntry>
+    ) {
+        kitsuSlices[kitsuSliceKey(name, slice)] = KitsuSliceCacheEntry(
+            entries = entries.toList(),
+            atMs = System.currentTimeMillis()
+        )
+    }
+
+    /**
+     * Claims the one completion pass for ([username], [slice]) per cooldown
+     * window (G14 F3), or answers false when one is not due.
+     *
+     * The caller runs the pass only when this returns true: every Home refresh
+     * re-reads a truncated slice, and an unclaimed pass would retry a crawl that
+     * is several one-second-spaced requests, on every refresh.
+     */
+    @Synchronized
+    fun claimKitsuCompletion(username: String?, slice: KitsuSlice): Boolean {
+        val name = username?.trim().orEmpty()
+        if (name.isEmpty()) return false
+        val key = kitsuSliceKey(name, slice)
+        val now = System.currentTimeMillis()
+        if (
+            !KitsuSliceRules.shouldRequestCompletion(
+                complete = false,
+                lastAttemptAtMs = kitsuCompletionAttempts[key],
+                nowMs = now
+            )
+        ) {
+            return false
+        }
+        kitsuCompletionAttempts[key] = now
+        return true
+    }
+
+    /** Test hook: forgets the slice cache and the completion guard. */
+    @Synchronized
+    internal fun resetKitsuSlicesForTest() {
+        kitsuSlices.clear()
+        kitsuCompletionAttempts.clear()
+    }
 
     internal fun parseAniListEntry(row: JSONObject?, listStatus: String): AnimeTrackerEntry? {
         val entry = row ?: return null

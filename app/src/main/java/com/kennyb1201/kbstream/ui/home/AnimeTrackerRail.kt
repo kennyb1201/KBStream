@@ -115,15 +115,28 @@ internal object AnimeTrackerRail {
      * ([upNextIdentities]), and it grows with this call's own admissions so one
      * show cannot be admitted twice. The skip necessarily comes AFTER the title
      * join: an anime entry carries no TMDB id until then, so a known show still
-     * pays the (usually cached) search - what it does not pay is a slot or the
-     * [watchedPairs] detail walk.
+     * pays the (usually cached) search - what it does not pay is a slot.
+     *
+     * Since spec 2026-11-29 (G2) a covered show need not be dropped silently
+     * either: when [knownEvidence] is supplied, its [watchedPairs] are collected
+     * there beside the admitted cards. An anime leg's progress count is the only
+     * record of what was watched on another device, and a local winner whose set
+     * stopped at the previous episode must not shadow the finale this service
+     * knows. The pairs cost one (cached) detail read each and stay inside the
+     * same attempt budget above, and they never touch [out], so the cap still
+     * counts admitted shows only.
+     *
+     * [knownEvidence] is opt-in because the Library calendar shares this walk
+     * and does not merge candidates: it wants exactly the admit-or-drop list
+     * this function returned before that spec.
      */
     suspend fun caughtUpCandidates(
         tmdb: TmdbRepository,
         entries: List<AnimeTrackerEntry>,
         source: String,
         max: Int,
-        known: Set<String> = emptySet()
+        known: Set<String> = emptySet(),
+        knownEvidence: MutableCollection<CaughtUpShowCandidate>? = null
     ): List<CaughtUpShowCandidate> {
         if (max <= 0) return emptyList()
 
@@ -147,7 +160,22 @@ internal object AnimeTrackerRail {
                 parentIdFor(tmdb, entry.titles) ?: continue
 
             val identity = upNextIdentifier(parentId) ?: parentId
-            if (identity in known || identity in admitted) continue
+            if (identity in known || identity in admitted) {
+                if (knownEvidence != null && identity in known && admitted.add(identity)) {
+                    val watched = watchedPairs(tmdb, parentId, entry.progress)
+                    if (watched.isNotEmpty()) {
+                        knownEvidence +=
+                            CaughtUpShowCandidate(
+                                parentId = parentId,
+                                watchedEpisodes = watched,
+                                title = entry.titles.firstOrNull(),
+                                source = source,
+                                fromTracker = true
+                            )
+                    }
+                }
+                continue
+            }
 
             val watched = watchedPairs(tmdb, parentId, entry.progress)
             if (watched.isEmpty()) {
@@ -188,6 +216,22 @@ internal object AnimeTrackerRail {
      * - and only the status filter differs. Every candidate carries
      * `inProgress = true`, the one thing `buildCaughtUpUpcomingCard` reads to skip
      * the caught-up gate: the viewer has a backlog here by definition.
+     *
+     * The cap counts ADMISSIONS, after the title join, exactly as
+     * [caughtUpCandidates] does - not the first `max` entries read. Taking before
+     * the join spent every slot - and a TMDB search each - on entries that then
+     * failed the join or the watched-pair walk, so 25 unresolvable CURRENT titles
+     * produced no candidates at all while resolvable ones behind them were never
+     * looked at. A CURRENT list is the LONG list on a heavy account, which makes
+     * that the common case here rather than a corner, and the two halves would be
+     * the only pair in the file capping on opposite sides of the same join. The
+     * scan stays bounded at twice the cap, so an all-unresolvable list costs 50
+     * searches instead of 25 and the common case still costs `max`.
+     *
+     * No [known] skip: the two halves are disjoint statuses, so this list cannot
+     * duplicate the caught-up one, and a show an earlier leg already admitted is
+     * merged into that candidate downstream. Skipping it here would be a silent
+     * reordering of which leg wins the flag, for no saved slot.
      */
     suspend fun inProgressCandidates(
         tmdb: TmdbRepository,
@@ -195,16 +239,22 @@ internal object AnimeTrackerRail {
         source: String,
         max: Int
     ): List<CaughtUpShowCandidate> {
-        val watching =
-            entries
-                .filter { entry ->
-                    entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0
-                }
-                .take(max)
+        if (max <= 0) return emptyList()
 
-        val out = ArrayList<CaughtUpShowCandidate>(watching.size)
+        // The cheap gate, before any I/O: a non-CURRENT entry can prove nothing.
+        val watching =
+            entries.filter { entry ->
+                entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0
+            }
+
+        val out = ArrayList<CaughtUpShowCandidate>(max)
+        var attempts = 0
+        val attemptBudget = max * 2
 
         for (entry in watching) {
+            if (out.size >= max || attempts >= attemptBudget) break
+
+            attempts += 1
             val parentId =
                 parentIdFor(tmdb, entry.titles) ?: continue
 

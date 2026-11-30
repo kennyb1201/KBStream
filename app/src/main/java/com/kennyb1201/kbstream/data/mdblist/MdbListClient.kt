@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.data.cache.TmdbJsonCacheEntity
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
@@ -1470,12 +1471,15 @@ object MdbListClient {
         imdbId: String?,
         tmdbId: Int?,
         season: Int? = null,
-        episode: Int? = null
+        episode: Int? = null,
+        /** False for a queue replay: the write is already queued (G10 F2). */
+        queueWhenRetryable: Boolean = true
     ): Boolean {
         val apiKey = apiKey(context)
         if (apiKey.isBlank()) return false
         val ids = idsNode(imdbId, tmdbId) ?: return false
         val now = java.time.Instant.now().toString()
+        val isMovie = mediaType.lowercase() == "movie"
 
         val payload = when (mediaType.lowercase()) {
             "movie" -> JSONObject().put(
@@ -1494,7 +1498,7 @@ object MdbListClient {
         // The write's own ids ARE the snapshot keys that move. A movie moves a
         // movie key; a single episode proves the show is started and moves its
         // own episode key, the same two sets the download walk fills.
-        val write = if (mediaType.lowercase() == "movie") {
+        val write = if (isMovie) {
             MdbListSnapshotWrite(addMovies = mdbListIdKeys(imdbId, tmdbId))
         } else {
             MdbListSnapshotWrite(
@@ -1504,26 +1508,35 @@ object MdbListClient {
             )
         }
 
-        val ok = withContext(Dispatchers.IO) {
-            runCatching {
-                val request = Request.Builder()
-                    .url("$BASE/sync/watched?apikey=$apiKey")
-                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.w(
-                            TAG,
-                            "sync/watched failed code=${response.code} " +
-                                response.body?.string().orEmpty().take(200)
-                        )
-                    }
-                    response.isSuccessful
-                }
-            }.getOrDefault(false)
+        val outcome = postSyncOutcome(
+            apiKey = apiKey,
+            url = "$BASE/sync/watched?apikey=$apiKey",
+            payload = payload
+        ) {
+            applySnapshotWrite(apiKey, write)
         }
-        if (ok) applySnapshotWrite(apiKey, write)
-        return ok
+        return when (outcome) {
+            MdbListWriteOutcome.LANDED -> {
+                requestCompletionDrain(context)
+                true
+            }
+
+            MdbListWriteOutcome.RETRYABLE -> queueCompletion(
+                context = context,
+                kind = if (isMovie) {
+                    MdbListCompletionKind.PUSH_MOVIE
+                } else {
+                    MdbListCompletionKind.PUSH_EPISODES
+                },
+                imdbId = imdbId,
+                tmdbId = tmdbId,
+                season = season ?: 0,
+                episodes = if (isMovie) emptyList() else listOfNotNull(episode?.takeIf { it >= 0 }),
+                queueWhenRetryable = queueWhenRetryable
+            )
+
+            MdbListWriteOutcome.REFUSED -> false
+        }
     }
 
     /**
@@ -1538,7 +1551,9 @@ object MdbListClient {
     suspend fun pushWatchedShow(
         context: Context,
         imdbId: String?,
-        tmdbId: Int?
+        tmdbId: Int?,
+        /** False for a queue replay: the write is already queued (G10 F2). */
+        queueWhenRetryable: Boolean = true
     ): Boolean {
         val apiKey = apiKey(context)
         if (apiKey.isBlank()) return false
@@ -1551,7 +1566,11 @@ object MdbListClient {
                     .put("watched_at", java.time.Instant.now().toString())
             )
         )
-        return postSync(apiKey, "$BASE/sync/watched?apikey=$apiKey", payload) {
+        val outcome = postSyncOutcome(
+            apiKey = apiKey,
+            url = "$BASE/sync/watched?apikey=$apiKey",
+            payload = payload
+        ) {
             // One show key: the server expands the show into its episodes, and
             // the local snapshot cannot enumerate them from an ids-only body.
             applySnapshotWrite(
@@ -1561,6 +1580,22 @@ object MdbListClient {
                     addShowAliases = mdbListShowAliases(imdbId, tmdbId)
                 )
             )
+        }
+        return when (outcome) {
+            MdbListWriteOutcome.LANDED -> {
+                requestCompletionDrain(context)
+                true
+            }
+
+            MdbListWriteOutcome.RETRYABLE -> queueCompletion(
+                context = context,
+                kind = MdbListCompletionKind.PUSH_SHOW,
+                imdbId = imdbId,
+                tmdbId = tmdbId,
+                queueWhenRetryable = queueWhenRetryable
+            )
+
+            MdbListWriteOutcome.REFUSED -> false
         }
     }
 
@@ -1604,6 +1639,118 @@ object MdbListClient {
         )
     }
 
+    /**
+     * Queues a history push that was attempted and did not land (spec
+     * 2026-11-29, audit G10 F2).
+     *
+     * The one door for all three pushes. Returns what the caller must answer:
+     * true when the write is now the queue's problem (the Simkl F2 contract - the
+     * players' latch must stop re-posting it), false when there is no queue to
+     * hold it or this is a drain replay.
+     *
+     * Only RETRYABLE failures reach this: a blank key or an unusable id returned
+     * before the POST, and a 4xx that is not a 429 is MDBList's own refusal.
+     */
+    private fun queueCompletion(
+        context: Context,
+        kind: MdbListCompletionKind,
+        imdbId: String?,
+        tmdbId: Int?,
+        season: Int = 0,
+        episodes: List<Int> = emptyList(),
+        queueWhenRetryable: Boolean = true
+    ): Boolean {
+        if (!queueWhenRetryable) return false
+        val queued =
+            MdbListCompletionQueue.enqueue(
+                context,
+                MdbListCompletionEntry(
+                    kind = kind.name,
+                    imdbId = imdbId.orEmpty(),
+                    tmdbId = tmdbId,
+                    season = season,
+                    episodes = episodes,
+                    profileId = ProfileManager.activeProfile.value?.id.orEmpty(),
+                    enqueuedAt = System.currentTimeMillis()
+                )
+            )
+        if (queued) {
+            Log.i(
+                TAG,
+                "${kind.name} queued: the write did not land, so it drains instead of " +
+                    "dying with the session"
+            )
+            MdbListCompletionQueue.requestDrain(context)
+        }
+        return queued
+    }
+
+    /** An unmark takes back the queued pushes it would undo (G10 F3). */
+    private fun cancelQueuedPushes(
+        context: Context,
+        imdbId: String?,
+        tmdbId: Int?,
+        kind: MdbListCompletionKind,
+        season: Int = 0,
+        episodes: List<Int> = emptyList()
+    ) {
+        MdbListCompletionQueue.cancelQueuedPushes(
+            context = context,
+            imdbId = imdbId.orEmpty(),
+            tmdbId = tmdbId,
+            kind = kind,
+            season = season,
+            episodes = episodes
+        )
+    }
+
+    /** A write that LANDED is proof the leg is open: let the queue move. */
+    private fun requestCompletionDrain(context: Context) {
+        MdbListCompletionQueue.requestDrain(context)
+    }
+
+    /**
+     * Replays one queued completion through the same impl that would have sent
+     * it live, with queueing off so a false here means "not delivered" and the
+     * drain keeps the entry.
+     *
+     * A batch entry replays through the batch endpoint even when the player's
+     * original call carried one episode: the server effect is identical, and one
+     * path is one thing to reason about.
+     */
+    internal suspend fun replayQueuedCompletion(
+        context: Context,
+        entry: MdbListCompletionEntry
+    ): Boolean = when (entry.kindOrNull) {
+        MdbListCompletionKind.PUSH_MOVIE -> pushWatched(
+            context = context,
+            mediaType = "movie",
+            imdbId = entry.imdbId.ifBlank { null },
+            tmdbId = entry.tmdbId,
+            queueWhenRetryable = false
+        )
+
+        MdbListCompletionKind.PUSH_SHOW -> pushWatchedShow(
+            context = context,
+            imdbId = entry.imdbId.ifBlank { null },
+            tmdbId = entry.tmdbId,
+            queueWhenRetryable = false
+        )
+
+        MdbListCompletionKind.PUSH_EPISODES -> pushWatchedEpisodes(
+            context = context,
+            imdbId = entry.imdbId.ifBlank { null },
+            tmdbId = entry.tmdbId,
+            season = entry.season,
+            episodes = entry.episodes,
+            queueWhenRetryable = false
+        )
+
+        // A kind this build does not know: the blob outlived a rename. The drain
+        // skips those entries before it gets here.
+        null -> false
+    }
+
     /** Shared OkHttp POST for the /sync/watched[-/remove] endpoints. */
     private suspend fun postSync(
         apiKey: String,
@@ -1627,7 +1774,25 @@ object MdbListClient {
          * cannot name its effect has to pass that call explicitly and say why.
          */
         onAccepted: () -> Unit
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Boolean = postSyncOutcome(apiKey, url, payload, validateAddResult, onAccepted) ==
+        MdbListWriteOutcome.LANDED
+
+    /**
+     * The same POST, answering WHAT happened rather than just whether it landed.
+     *
+     * The completion queue needs the difference between "MDBList refused this
+     * write" and "this write never reached MDBList" (spec 2026-11-29, G10 F2):
+     * only the second is queued, because only the second can be fixed by asking
+     * again. An exception is a transport failure - RETRYABLE - while a 4xx that
+     * is not a 429 is MDBList's own no.
+     */
+    private suspend fun postSyncOutcome(
+        apiKey: String,
+        url: String,
+        payload: JSONObject,
+        validateAddResult: Boolean = false,
+        onAccepted: () -> Unit
+    ): MdbListWriteOutcome = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder()
                 .url(url)
@@ -1639,16 +1804,24 @@ object MdbListClient {
                 .build()
             client.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
+                val code = response.code
                 if (!response.isSuccessful) {
-                    Log.w(TAG, "sync post failed code=${response.code} ${text.take(200)}")
-                    return@use false
+                    Log.w(TAG, "sync post failed code=$code ${text.take(200)}")
+                    return@use if (
+                        code == 429 || code == MDBLIST_LOCAL_BUDGET_CODE || code >= 500
+                    ) {
+                        MdbListWriteOutcome.RETRYABLE
+                    } else {
+                        MdbListWriteOutcome.REFUSED
+                    }
                 }
                 // The write landed: move only what it moved. A failed write
                 // touches neither copy.
                 onAccepted()
-                if (!validateAddResult) return@use true
+                if (!validateAddResult) return@use MdbListWriteOutcome.LANDED
 
-                val root = runCatching { JSONObject(text) }.getOrNull() ?: return@use true
+                val root = runCatching { JSONObject(text) }.getOrNull()
+                    ?: return@use MdbListWriteOutcome.LANDED
                 val added = root.optInt("added", 0)
                 val existing = root.optInt("existing", 0)
                 val notFound = root.optInt("not_found", 0)
@@ -1657,11 +1830,11 @@ object MdbListClient {
                         TAG,
                         "add resolved nothing: not_found=$notFound ${text.take(200)}"
                     )
-                    return@use false
+                    return@use MdbListWriteOutcome.REFUSED
                 }
-                true
+                MdbListWriteOutcome.LANDED
             }
-        }.getOrDefault(false)
+        }.getOrDefault(MdbListWriteOutcome.RETRYABLE)
     }
 
     /**
@@ -1674,7 +1847,9 @@ object MdbListClient {
         imdbId: String?,
         tmdbId: Int?,
         season: Int,
-        episodes: List<Int>
+        episodes: List<Int>,
+        /** False for a queue replay: the write is already queued (G10 F2). */
+        queueWhenRetryable: Boolean = true
     ): Boolean {
         val apiKey = apiKey(context)
         if (apiKey.isBlank()) return false
@@ -1685,7 +1860,11 @@ object MdbListClient {
             episodes,
             java.time.Instant.now().toString()
         ) ?: return false
-        return postSync(apiKey, "$BASE/sync/watched?apikey=$apiKey", payload) {
+        val outcome = postSyncOutcome(
+            apiKey = apiKey,
+            url = "$BASE/sync/watched?apikey=$apiKey",
+            payload = payload
+        ) {
             applySnapshotWrite(
                 apiKey,
                 MdbListSnapshotWrite(
@@ -1696,6 +1875,24 @@ object MdbListClient {
                     addShowAliases = mdbListShowAliases(imdbId, tmdbId)
                 )
             )
+        }
+        return when (outcome) {
+            MdbListWriteOutcome.LANDED -> {
+                requestCompletionDrain(context)
+                true
+            }
+
+            MdbListWriteOutcome.RETRYABLE -> queueCompletion(
+                context = context,
+                kind = MdbListCompletionKind.PUSH_EPISODES,
+                imdbId = imdbId,
+                tmdbId = tmdbId,
+                season = season,
+                episodes = episodes,
+                queueWhenRetryable = queueWhenRetryable
+            )
+
+            MdbListWriteOutcome.REFUSED -> false
         }
     }
 
@@ -1715,6 +1912,18 @@ object MdbListClient {
         val ids = idsNode(imdbId, tmdbId) ?: return false
         val payload = episodeWatchedPayload(ids, season, episodes, "")
             ?: return false
+        // An unmark takes back the queued episode pushes it covers, before it
+        // fires (G10 F3): a queued push landing after the unmark would
+        // resurrect the episodes the viewer just cleared. Removes are never
+        // queued themselves.
+        cancelQueuedPushes(
+            context = context,
+            imdbId = imdbId,
+            tmdbId = tmdbId,
+            kind = MdbListCompletionKind.PUSH_EPISODES,
+            season = season,
+            episodes = episodes
+        )
         return postSync(
             apiKey,
             "$BASE/sync/watched/remove?apikey=$apiKey",
@@ -1762,6 +1971,22 @@ object MdbListClient {
             else -> return false
         }
 
+        // An unmark takes back the queued push it undoes (G10 F3), before the
+        // removal fires: the intent - not watched - cancels the queue
+        // whatever this request answers. A removal is never queued.
+        cancelQueuedPushes(
+            context = context,
+            imdbId = imdbId,
+            tmdbId = tmdbId,
+            kind = if (mediaType.lowercase() == "movie") {
+                MdbListCompletionKind.PUSH_MOVIE
+            } else {
+                MdbListCompletionKind.PUSH_EPISODES
+            },
+            season = season ?: 0,
+            episodes = listOfNotNull(episode?.takeIf { it >= 0 })
+        )
+
         val ok = withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder()
@@ -1801,6 +2026,13 @@ object MdbListClient {
         val payload = JSONObject().put(
             "shows",
             JSONArray().put(JSONObject().put("ids", ids))
+        )
+        // A whole-show unmark cancels everything queued for that show (G10 F3).
+        cancelQueuedPushes(
+            context = context,
+            imdbId = imdbId,
+            tmdbId = tmdbId,
+            kind = MdbListCompletionKind.PUSH_SHOW
         )
         val ok = withContext(Dispatchers.IO) {
             runCatching {

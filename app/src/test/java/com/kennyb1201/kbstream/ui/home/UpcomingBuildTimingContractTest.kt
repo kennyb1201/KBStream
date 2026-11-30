@@ -144,12 +144,18 @@ class UpcomingBuildTimingContractTest {
     fun `the line is emitted after the publish and only for a completed build`() {
         val collector = collector()
 
-        val guard = collector.indexOf("if (epochAtStart == upcomingBuildEpoch) {")
+        // G16: the publish gate now carries the failure condition too - a build
+        // that threw publishes nothing, so the last good rail stays up.
+        val guard = collector.indexOf("if (epochAtStart == upcomingBuildEpoch && !buildFailed) {")
         val publish = collector.indexOf("_upcomingSchedule.value = built")
         val emit = collector.indexOf("Log.d(\"UPCOMING_DIAG\", buildLine)")
         val note = collector.indexOf("UpcomingDiagTrace.note(buildLine)")
 
-        assertTrue("the epoch guard is still the publish's gate", guard >= 0)
+        assertTrue(
+            "the epoch guard is still the publish's gate, and it now also refuses " +
+                "a build that failed (G16)",
+            guard >= 0
+        )
         assertTrue("the publish comes before the line", publish > guard)
         assertTrue("`total` is measured to the publish", emit > publish)
         assertTrue("logcat and the store both get it", note > emit)
@@ -256,6 +262,122 @@ class UpcomingBuildTimingContractTest {
         )
     }
 
+    // ── G16: a failed build keeps the last good rail ────────────────────────
+
+    @Test
+    fun `a failed build publishes nothing, so the previous rail stays up`() {
+        val collector = collector()
+
+        val failure = collector.indexOf("buildFailed = true")
+        val gate = collector.indexOf(G16_GATE)
+        val publish = collector.indexOf("_upcomingSchedule.value = built")
+
+        assertTrue("the failure is decided in the build's own catch", failure >= 0)
+        assertTrue(
+            "the publish gate refuses a failed build - this one condition is the " +
+                "whole fix: a build that throws assigns nothing, so the flow keeps " +
+                "whatever it already holds",
+            gate > failure
+        )
+        assertTrue("and the rail is assigned only inside that gate", publish > gate)
+        assertEquals(
+            "one assignment to the rail, as before: the fix skips it, it does not " +
+                "add a second one",
+            1,
+            collector.count("_upcomingSchedule.value =")
+        )
+        assertEquals(
+            "and the catch assigns nothing itself - an empty list MUST NOT be " +
+                "published over a rail that is already on screen",
+            0,
+            collector
+                .slice("}.getOrElse { error ->", "} finally {")
+                .count("_upcomingSchedule.value")
+        )
+    }
+
+    @Test
+    fun `the failure is still loud, and only the viewer's side changed`() {
+        val failure = collector().slice("}.getOrElse { error ->", "} finally {")
+
+        assertTrue(
+            "logcat still gets the exception itself, not just a message",
+            failure.contains("Log.e(") && failure.contains("\"upcoming schedule build failed\"")
+        )
+        assertTrue(
+            "and the trace still files it",
+            failure.contains("UpcomingDiagTrace.note(failedLine)")
+        )
+
+        UpcomingDiagTrace.note("upcoming schedule build failed")
+        UpcomingDiagTrace.note("dropped: no next air for 'The Bear' S3E4")
+        assertEquals(
+            "the failure line is a SUMMARY: never evicted by the per-show ring, " +
+                "so a COPY DIAGNOSTICS paste taken minutes later still names it",
+            listOf("upcoming schedule build failed"),
+            UpcomingDiagTrace.summaries()
+        )
+    }
+
+    @Test
+    fun `a first build that fails leaves an empty rail, because there is nothing to keep`() {
+        val collector = collector()
+
+        assertTrue(
+            "the flow's only pre-build value is the initial empty list",
+            viewModel.contains("MutableStateFlow<List<UpcomingEpisode>>(emptyList())")
+        )
+        assertEquals(
+            "and the collector never clears the rail itself: skipping the publish is " +
+                "the whole behaviour, so with no previous rail the list stays empty " +
+                "and Home keeps the rail hidden exactly as today",
+            0,
+            collector.count("_upcomingSchedule.value = emptyList()")
+        )
+    }
+
+    @Test
+    fun `a failed build after a profile switch cannot repopulate the cleared rail`() {
+        val gate = collector().slice(G16_GATE, "_upcomingSchedule.value = built")
+
+        assertTrue(
+            "the epoch check and the completion check are ONE gate, so a build that " +
+                "started before a switch and then threw passes neither part of it",
+            gate.isNotEmpty()
+        )
+        assertTrue(
+            "and both conditions are on that single line - a nested publish path " +
+                "would be a way back to publishing the outgoing profile's shows",
+            collector().contains(G16_GATE) &&
+                collector().count("_upcomingSchedule.value = built") == 1
+        )
+    }
+
+    @Test
+    fun `cancellation and the normal path are untouched`() {
+        val collector = collector()
+
+        assertTrue(
+            "runCatchingCancellable, so a superseded build still rethrows its " +
+                "CancellationException and publishes nothing - the catch is for " +
+                "failures, not for cancellation",
+            collector.contains("built = runCatchingCancellable {") &&
+                !collector.contains("built = runCatching {")
+        )
+        assertEquals(
+            "one summary line per completed build, gated exactly as before",
+            1,
+            collector.count("if (UPCOMING_DIAGNOSTICS && !buildFailed) {")
+        )
+        assertTrue(
+            "and the finally still drops both stat holders, so a cancelled build " +
+                "leaves nothing for the next one",
+            collector
+                .slice("} finally {", "// A switch that landed")
+                .contains("upcomingBuildStats = null")
+        )
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────
 
     /** The rebuild's collector, from its declaration to the line's builder. */
@@ -312,6 +434,9 @@ class UpcomingBuildTimingContractTest {
     private companion object {
         const val HOME_VIEW_MODEL = "com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"
         const val TRACE = "com/kennyb1201/kbstream/data/reporting/UpcomingDiagTrace.kt"
+
+        /** G16's publish gate: epoch discipline AND build completion. */
+        const val G16_GATE = "if (epochAtStart == upcomingBuildEpoch && !buildFailed) {"
 
         /** Every phase F0 times, and the assignment that proves it. */
         val LEG_TIMES: List<Pair<String, String>> =

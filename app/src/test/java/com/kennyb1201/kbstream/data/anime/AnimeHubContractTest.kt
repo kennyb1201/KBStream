@@ -161,9 +161,12 @@ class AnimeHubContractTest {
             legs.contains("aniListStatus(entry.optString(\"status\").ifBlank { listStatus })")
         )
         assertTrue(
-            "Kitsu is read two pages deep, and stops early on a short page",
-            legs.contains("private const val KITSU_MAX_PAGES = 2") &&
-                legs.contains("if (data.length() < KitsuClient.PAGE_LIMIT) break")
+            "Kitsu is read to a NAMED page budget, finishing early on the last page" +
+                " (spec 2026-11-29, audit G14: the old two-page cut bounded the unfiltered" +
+                " feed, so the filter ran on 40 mixed rows)",
+            legs.contains("maxPages: Int = KitsuSliceRules.FAST_MAX_PAGES") &&
+                !legs.contains("KITSU_MAX_PAGES") &&
+                legs.contains("if (complete) break")
         )
     }
 
@@ -445,9 +448,20 @@ class AnimeHubContractTest {
             calendar.contains("private suspend fun animeInProgressCandidates()")
         )
         val calendarReadStart = calendar.indexOf("private suspend fun animeInProgressCandidates()")
+        // The window is THIS function: its own next sibling, not the next state
+        // field - a function added after it (the tint's leg, G12) must not be
+        // read as part of this one's reads.
         val calendarReadEnd =
-            calendar.indexOf("private val _uiState =", calendarReadStart)
-        val calendarRead = calendar.substring(calendarReadStart, calendarReadEnd)
+            calendar.indexOf(
+                "private suspend fun ",
+                calendarReadStart + "private suspend fun ".length
+            )
+        val calendarRead =
+            if (calendarReadEnd > calendarReadStart) {
+                calendar.substring(calendarReadStart, calendarReadEnd)
+            } else {
+                calendar.substring(calendarReadStart)
+            }
         assertTrue(
             "reading the two read-only legs",
             calendarRead.contains("\"anilist\" to suspend {") &&
@@ -506,6 +520,56 @@ class AnimeHubContractTest {
         assertTrue(
             "a zero cap does no work at all",
             leg.contains("if (max <= 0) return emptyList()")
+        )
+
+        // The in-progress half caps on the SAME side of the join. Left taking
+        // before it, the two halves of one file would disagree, and a CURRENT
+        // list - the long list on a heavy account - would starve.
+        val inProgress =
+            rail
+                .substringAfter("suspend fun inProgressCandidates(")
+                .substringBefore("/** Test hook")
+
+        assertFalse(
+            "the in-progress half must not spend slots before the TMDB join either",
+            inProgress.contains(".take(max)")
+        )
+        assertTrue(
+            "so it counts admissions and bounds the scan the same way",
+            inProgress.contains("if (out.size >= max || attempts >= attemptBudget) break") &&
+                inProgress.contains("val attemptBudget = max * 2") &&
+                inProgress.contains("if (max <= 0) return emptyList()")
+        )
+    }
+
+    @Test
+    fun `a covered anime still contributes its episode pairs`() {
+        val leg = rail
+            .substringAfter("suspend fun caughtUpCandidates(")
+            .substringBefore("suspend fun inProgressCandidates(")
+
+        assertTrue(
+            "a show an earlier leg proved still yields its pairs as EVIDENCE " +
+                "(spec 2026-11-29, G2): the skip saved a slot, and dropping the " +
+                "pairs with it shadowed a finale only this service recorded",
+            rail.contains("knownEvidence: MutableCollection<CaughtUpShowCandidate>? = null") &&
+                leg.contains("identity in known && admitted.add(identity)") &&
+                leg.contains("knownEvidence +=")
+        )
+        assertTrue(
+            "and it is opt-in, so the Library calendar's shared walk keeps its " +
+                "admit-or-drop list",
+            leg.contains("if (knownEvidence != null && identity in known") &&
+                leg.contains("return out") &&
+                leg.contains("if (out.size >= max || attempts >= attemptBudget) break") &&
+                !rail.substringAfter("suspend fun caughtUpCandidates(")
+                    .substringBefore("suspend fun inProgressCandidates(")
+                    .contains("return out + evidence")
+        )
+        assertTrue(
+            "and Home is the caller that asks for it",
+            source(HOME + "HomeViewModel.kt")
+                .contains("knownEvidence = knownEvidence")
         )
     }
 

@@ -172,6 +172,95 @@ class JustCompletedTrackerCardTest {
         )
     }
 
+    // ── the anime legs (spec 2026-11-29, audit G13) ────────────────────────
+
+    @Test
+    fun `an anime card for the episode this profile just finished is dropped`() {
+        val mark = completedTitleMark(
+            parentId = "tt10986410",
+            parentType = "series",
+            tmdbId = null,
+            season = 2,
+            episode = 8,
+            title = "The Gentlemen"
+        )!!
+
+        assertTrue(
+            trackerCardJustCompletedByProfile(
+                trackerCard(id = "anilist:next:tmdb:97546"),
+                listOf(mark)
+            )
+        )
+        assertTrue(
+            trackerCardJustCompletedByProfile(
+                trackerCard(id = "kitsu:next:tmdb:97546"),
+                listOf(mark)
+            )
+        )
+        assertTrue(
+            "and MAL's CW card (G13's follow-up)",
+            trackerCardJustCompletedByProfile(
+                trackerCard(id = "mal:next:tmdb:97546"),
+                listOf(mark)
+            )
+        )
+    }
+
+    @Test
+    fun `an anime card naming its own unaired episode is kept`() {
+        // The exemption the predicate now lets anime cards reach: a caught-up
+        // anime's card names the NEXT (unaired) episode, which cannot be the one
+        // just finished however the completed rows read.
+        val mark = completedTitleMark(
+            parentId = "tt10986410",
+            parentType = "series",
+            tmdbId = null,
+            season = 2,
+            episode = 8,
+            title = "The Gentlemen"
+        )!!
+        val unaired =
+            trackerCard(id = "anilist:next:tmdb:97546", season = 2, episode = 9).copy(
+                nextEpisodeAir =
+                    TmdbEpisodeAirInfo(
+                        seasonNumber = 2,
+                        episodeNumber = 9,
+                        airDate = "2999-01-01"
+                    )
+            )
+
+        assertFalse(
+            "the unaired naming has to survive the just-completed rule",
+            trackerCardJustCompletedByProfile(unaired, listOf(mark))
+        )
+    }
+
+    @Test
+    fun `an anime card's show-level next airing does not exempt its finished episode`() {
+        // The other half of [trackerCardNamesUnairedEpisode]'s exactness: the
+        // card's own pair is the finished episode, so a future date on a
+        // DIFFERENT episode proves nothing and the card is dropped.
+        val mark = completedTitleMark(
+            parentId = "tt10986410",
+            parentType = "series",
+            tmdbId = null,
+            season = 2,
+            episode = 8,
+            title = "The Gentlemen"
+        )!!
+        val stale =
+            trackerCard(id = "kitsu:next:tmdb:97546").copy(
+                nextEpisodeAir =
+                    TmdbEpisodeAirInfo(
+                        seasonNumber = 2,
+                        episodeNumber = 9,
+                        airDate = "2999-01-01"
+                    )
+            )
+
+        assertTrue(trackerCardJustCompletedByProfile(stale, listOf(mark)))
+    }
+
     // ── 2026-11-12 field report: Eternally Yours S1E6 ──────────────────────
 
     @Test

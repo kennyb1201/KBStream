@@ -126,6 +126,82 @@ class MdbListWatchedTest {
         assertTrue(emptyMap<String, Set<Pair<Int, Int>>>().watchedEpisodesFor(listOf("tt1234567")).isEmpty())
     }
 
+    // ── the next-episode leg's index (spec 2026-11-29, G7) ──────────────
+
+    @Test
+    fun `a dual-form show is one entry, filed under its imdb twin, with both forms' episodes`() {
+        // The bug: the leg used to build a card per key FORM, so this show spent
+        // two rows and its progress was read from whichever form half the
+        // evidence happened to sit under.
+        val index =
+            mdbListNextEpisodeShowIndex(
+                episodeKeys =
+                    setOf(
+                        "tmdb:456:2:7",
+                        "tmdb:456:2:8",
+                        "tt1234567:1:1"
+                    ),
+                aliases = mapOf("tmdb:456" to "tt1234567")
+            )
+
+        assertEquals(
+            "one entry, one key: the tt form the rest of the app speaks",
+            listOf("tt1234567"),
+            index.keys.toList()
+        )
+        assertEquals(
+            "and BOTH forms' episodes, unioned - building one form alone would " +
+                "undercount and point the card at an episode already watched",
+            setOf(2 to 7, 2 to 8, 1 to 1),
+            index["tt1234567"]
+        )
+    }
+
+    @Test
+    fun `an unaliased show keeps its own entry, in first-seen order`() {
+        // A tmdb-only show whose pairing this snapshot does not know: the leg's
+        // downstream dedupe is the backstop, not this index.
+        val index =
+            mdbListNextEpisodeShowIndex(
+                episodeKeys =
+                    setOf(
+                        "tmdb:99:1:1",
+                        "tt5:1:1",
+                        "tt3:1:1"
+                    ),
+                aliases = emptyMap()
+            )
+
+        assertEquals(
+            "the tracker's own order, never alphabetical (tt3 sorts before tt5, " +
+                "tmdb:99 sorts before both)",
+            listOf("tmdb:99", "tt5", "tt3"),
+            index.keys.toList()
+        )
+    }
+
+    @Test
+    fun `a blank or missing alias target falls back to the key itself`() {
+        val index =
+            mdbListNextEpisodeShowIndex(
+                episodeKeys = setOf("tmdb:456:1:1", "tt1:1:1"),
+                aliases = mapOf("tmdb:456" to "  ", "tt1" to "tt9")
+            )
+
+        assertEquals(
+            "a blank twin is no pairing, and a real one is used",
+            listOf("tmdb:456", "tt9"),
+            index.keys.toList()
+        )
+    }
+
+    @Test
+    fun `an empty snapshot indexes nothing`() {
+        assertTrue(
+            mdbListNextEpisodeShowIndex(episodeKeys = emptySet(), aliases = emptyMap()).isEmpty()
+        )
+    }
+
     @Test
     fun `blank lookup keys are ignored rather than matching a blank show`() {
         val index =

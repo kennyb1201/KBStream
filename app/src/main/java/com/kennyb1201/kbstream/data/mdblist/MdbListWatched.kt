@@ -49,6 +49,48 @@ internal fun mdbListWatchedEpisodesByShow(
 }
 
 /**
+ * The NEXT-EPISODE leg's candidate set: the watched index, one entry per
+ * SHOW, in the tracker's own order (spec 2026-11-29, G7).
+ *
+ * Two things this fixes, both in the leg's own key list:
+ *
+ *  - **The order is the index's, not the alphabet's.** The leg used to sort the
+ *    raw key strings, which puts every `"tmdb:…"` form before every `"tt…"`
+ *    one (`'m' < 't'`) and orders each form by id number - an order with no
+ *    relationship to what was watched when. Trakt and BingeCat take their
+ *    snapshots in the tracker's own order; this puts MDBList on the same
+ *    footing. That order is the index's first-seen order, which the snapshot
+ *    does NOT claim is recency: it carries no per-show time at all, and the
+ *    shared builder deliberately invents no timestamp from row order.
+ *  - **A show known under both id forms is ONE entry.** [aliases] is the
+ *    snapshot's own `showIdAliases` (`"tmdb:<n>"` -> its `"tt…"` twin, the
+ *    preferred identity everywhere else in the app), so a dual-form show no
+ *    longer occupies two rows and its episodes are UNIONED across both forms -
+ *    building from one form alone would undercount its progress and could point
+ *    the card at an episode already watched.
+ *
+ * A show whose pairing the snapshot does not know keeps its own row: the leg's
+ * downstream `dedupeTrackerNextEpisodeCards` is still the backstop for that
+ * (old disk rows parse with an empty alias map).
+ */
+internal fun mdbListNextEpisodeShowIndex(
+    episodeKeys: Set<String>,
+    aliases: Map<String, String>
+): Map<String, Set<Pair<Int, Int>>> {
+    val byShow = mdbListWatchedEpisodesByShow(episodeKeys)
+    if (byShow.isEmpty()) return byShow
+
+    val byCanonical = LinkedHashMap<String, MutableSet<Pair<Int, Int>>>(byShow.size)
+    for ((key, episodes) in byShow) {
+        if (episodes.isEmpty()) continue
+        val canonical =
+            aliases[key]?.trim()?.takeIf { twin -> twin.isNotBlank() } ?: key
+        byCanonical.getOrPut(canonical) { linkedSetOf() } += episodes
+    }
+    return byCanonical
+}
+
+/**
  * One show's watched episodes, from whichever of [showKeys] the index knows.
  *
  * The forms are unioned rather than tried in turn: a show the tracker lists

@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoriteDirection
 import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoriteRules
 import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoriteRules.Leg
+import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoritesQueue
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -193,9 +195,19 @@ internal object TasteAdds {
                 )
             )
             if (leg == Leg.NONE) return@launch
-            // The write's own boolean is logged by the repository; a failure
-            // here is not the thumb's business, because the local signal stands.
-            when (leg) {
+            // The write's own boolean is logged by the repository, and it is a
+            // usable signal (spec 2026-11-29, audit G11): `false` means ATTEMPTED
+            // AND NOT LANDED (network, a 429 park, a 401 after one refresh, an
+            // HTTP failure), while `true` means landed OR nothing was attempted
+            // (unmapped, no `lists:write`, a 403 scope refusal all answer Skipped
+            // -> true). So only `false` is owed work, and it is queued here so it
+            // outlives the process instead of dying with the leg.
+            //
+            // A failure is still not the THUMB's business: the local signal is
+            // already stored and the thumb keeps painting it. The queue is
+            // silent too - no pending marker, no third state - because the
+            // failure a marker would advertise is invisible by design.
+            val landed = when (leg) {
                 Leg.ADD -> repository.addToFavorites(
                     isMovie = identity.isMovie,
                     imdbId = identity.imdbId,
@@ -210,10 +222,47 @@ internal object TasteAdds {
                     title = title
                 )
 
-                Leg.NONE -> Unit
+                Leg.NONE -> true
             }
+            if (!landed) enqueueFailedFavoritesLeg(app, repository, identity, title, leg)
             withContext(Dispatchers.Main.immediate) { revision += 1 }
         }
+    }
+
+    /**
+     * Queues a favorites write the live leg could not land (spec 2026-11-29,
+     * audit G11), then asks for a drain.
+     *
+     * The mapped profile is read HERE rather than carried from the press: the
+     * entry must name the profile it was written for, or a later mapping change
+     * would replay it against whoever is mapped then. No mapping means no entry -
+     * the gates said `canFavorite()`, so this is only reachable if the mapping
+     * went away mid-flight, and a write with no profile to belong to is not owed.
+     */
+    private fun enqueueFailedFavoritesLeg(
+        context: Context,
+        repository: BingeCatRepository,
+        identity: Identity,
+        title: String?,
+        leg: Leg
+    ) {
+        val mapped = repository.mappedProfileId() ?: return
+        val direction = when (leg) {
+            Leg.ADD -> BingeCatFavoriteDirection.ADD
+            Leg.REMOVE -> BingeCatFavoriteDirection.REMOVE
+            Leg.NONE -> return
+        }
+        BingeCatFavoritesQueue.enqueue(
+            context = context,
+            mappedProfileId = mapped,
+            direction = direction,
+            mediaType = identity.mediaType,
+            isMovie = identity.isMovie,
+            imdbId = identity.imdbId,
+            tmdbId = identity.tmdbId,
+            title = title
+        )
+        BingeCatFavoritesQueue.requestDrain(context)
     }
 
     /**

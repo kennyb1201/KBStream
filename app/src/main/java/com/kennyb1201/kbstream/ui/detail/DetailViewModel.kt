@@ -732,6 +732,26 @@ class DetailViewModel @Inject constructor(
     private var traktWatchedEpisodes: Set<Pair<Int, Int>> = emptySet()
 
     /**
+     * BingeCat's watched-episode set for the loaded title, on the same terms as
+     * [mdbListWatchedEpisodes]: read once in [load] (and by the bounded refresh),
+     * kept so a local-only rebuild unions it without another history walk.
+     *
+     * The Detail union had no BingeCat term at all (spec 2026-11-29, audit G9
+     * F1): an episode watched only on BingeCat showed no tick on the season
+     * chips or the episode cards, while the same episode watched on Simkl,
+     * Trakt or MDBList did. The read is the WALKED timeline
+     * ([BingeCatRepository.watchedHistorySnapshot]) folded by show, not the
+     * one-page badge hint: a title's plays can be months of history behind the
+     * last row, and a tick that is only true for the last ~100 rows is not a
+     * watch history. A null answer (not ready, no `history:read`, a failed or
+     * truncated page) contributes nothing and keeps the held set, exactly as
+     * the other legs' failed reads do.
+     */
+    private var bingecatWatchedEpisodes: Set<Pair<Int, Int>> = emptySet()
+
+    private var bingecatKeysReadFor: String? = null
+
+    /**
      * Collects this title's in-progress rows so the RESUME bar and the episode
      * cards' progress bars follow the watch-history table instead of a snapshot
      * of it. Restarted per load (the ViewModel is shared across titles and
@@ -1282,6 +1302,20 @@ class DetailViewModel @Inject constructor(
                 onFailure = { error -> applyTraktLeg(parentId, null, error) }
             )
         }
+
+        // BingeCat's leg, the fourth (spec 2026-11-29, audit G9 F1): the same
+        // bounded refresh door as the other three, so a mark made on another
+        // device lands on a revisit too. Guarded on `isReady` - an
+        // unconfigured install, or one whose grant lacks `history:read`, does
+        // no request at all.
+        if (bingecatRepository.isReady()) {
+            runCatchingCancellable {
+                readBingeCatWatchedEpisodes(parentId)
+            }.fold(
+                onSuccess = { episodes -> applyBingeCatLeg(parentId, episodes) },
+                onFailure = { error -> applyBingeCatLeg(parentId, null, error) }
+            )
+        }
     }
 
     /**
@@ -1334,6 +1368,37 @@ class DetailViewModel @Inject constructor(
         }
         logWatchedLeg("trakt", parentId, episodes, cause)
         publishHistoryPresence(parentId)
+    }
+
+    /** BingeCat's leg, on the four legs' one rule: an answered read moves state. */
+    private fun applyBingeCatLeg(
+        parentId: String,
+        episodes: Set<Pair<Int, Int>>?,
+        cause: Throwable? = null
+    ) {
+        if (episodes != null) {
+            bingecatWatchedEpisodes = episodes
+            bingecatKeysReadFor = parentId
+        }
+        logWatchedLeg("bingecat", parentId, episodes, cause)
+        publishHistoryPresence(parentId)
+    }
+
+    /**
+     * BingeCat's watched pairs for ONE title, from the walked timeline.
+     *
+     * Null is the leg's no-answer (not ready, no `history:read` scope, a failed
+     * or truncated page), which keeps whatever set is already held - the same
+     * posture the other tracker legs take. The key spellings are the ones the
+     * snapshot's own `watchedEpisodesFor` canonicalises (`tt…`, `tmdb:<n>`, an
+     * `imdb:` prefix), so [localHistoryParentIds] feeds it unchanged.
+     */
+    private suspend fun readBingeCatWatchedEpisodes(
+        parentId: String
+    ): Set<Pair<Int, Int>>? {
+        val snapshot = bingecatRepository.watchedHistorySnapshot() ?: return null
+        if (snapshot.shows.isEmpty()) return emptySet()
+        return snapshot.watchedEpisodesFor(localHistoryParentIds(parentId))
     }
 
     /**
@@ -1601,7 +1666,8 @@ class DetailViewModel @Inject constructor(
             localCompletedEntries = localCompletedEntries,
             simklCompletedEpisodes = _simklWatchedEpisodes.value
         ) + mdbListWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" } +
-            traktWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" }
+            traktWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" } +
+            bingecatWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" }
 
         // F2: the build can predate a local write that landed while it was
         // running, so the marks made meanwhile are unioned in, not overwritten.
@@ -1669,7 +1735,8 @@ class DetailViewModel @Inject constructor(
                 _simklWatchedEpisodes.value.isNotEmpty() ||
                 _simklSeriesWatched.value ||
                 mdbListWatchedEpisodes.isNotEmpty() ||
-                traktWatchedEpisodes.isNotEmpty()
+                traktWatchedEpisodes.isNotEmpty() ||
+                bingecatWatchedEpisodes.isNotEmpty()
 
         _historyPresence.value =
             detailHistoryPresence(
@@ -1713,6 +1780,7 @@ class DetailViewModel @Inject constructor(
         _simklWatchedEpisodes.value = emptySet()
         mdbListWatchedEpisodes = emptySet()
         traktWatchedEpisodes = emptySet()
+        bingecatWatchedEpisodes = emptySet()
         // F6 (spec 2026-11-27): a different title's history is a different
         // answer for the tab default - back to unknown until its own reads
         // land, so the previous show's presence cannot open this one.
@@ -1768,6 +1836,7 @@ class DetailViewModel @Inject constructor(
         _simklSeriesWatched.value = _simklWatchedEpisodes.value.isNotEmpty()
         mdbListWatchedEpisodes = mdbListWatchedEpisodes - pairs
         traktWatchedEpisodes = traktWatchedEpisodes - pairs
+        bingecatWatchedEpisodes = bingecatWatchedEpisodes - pairs
     }
 
     /** The watched-episode keys of [episodes] in one season (F1, 2026-11-12). */
@@ -2288,6 +2357,24 @@ class DetailViewModel @Inject constructor(
                         null
                     }
 
+                    // BingeCat's watched episodes, launched with the others so
+                    // the page's ticks do not wait on a fifth round trip after
+                    // them (spec 2026-11-29, audit G9 F1).
+                    val bingecatWatched = if (
+                        normalizedType == "series" &&
+                        bingecatRepository.isReady()
+                    ) {
+                        async {
+                            val started = SystemClock.elapsedRealtime()
+                            val result = runCatchingCancellable {
+                                readBingeCatWatchedEpisodes(id)
+                            }
+                            result to (SystemClock.elapsedRealtime() - started)
+                        }
+                    } else {
+                        null
+                    }
+
                     if (simklWatched != null) {
                         val (read, elapsedMs) = simklWatched.await()
                         // After the apply, so the state's own contract (the set
@@ -2347,6 +2434,22 @@ class DetailViewModel @Inject constructor(
                         )
                     } else {
                         traktWatchedEpisodes = emptySet()
+                    }
+
+                    // BingeCat: applied last, on the same rule as the others -
+                    // an answered read moves the set, a failed one keeps it -
+                    // and cleared only when the leg was never launched (a
+                    // movie, or BingeCat not ready), so another title's pairs
+                    // cannot leak onto this one.
+                    if (bingecatWatched != null) {
+                        val (read, elapsedMs) = bingecatWatched.await()
+                        read.fold(
+                            onSuccess = { episodes -> applyBingeCatLeg(id, episodes) },
+                            onFailure = { error -> applyBingeCatLeg(id, null, error) }
+                        )
+                        PerfTrace.record("detail.bingecat", elapsedMs, ok = read.isSuccess)
+                    } else {
+                        bingecatWatchedEpisodes = emptySet()
                     }
                 }
 

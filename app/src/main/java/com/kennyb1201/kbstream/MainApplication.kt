@@ -173,6 +173,27 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
             bingecatRepository
                 .schedulePendingHistoryFlush()
         }
+        // ...and the thumbs' favorites queue (spec 2026-11-29, audit G11): a
+        // thumb pressed offline queued its write, and app start is where a queue
+        // written by a dead process is picked up. Silent when empty, unmapped,
+        // unapproved or parked.
+        runCatching {
+            bingecatRepository
+                .schedulePendingFavoritesFlush()
+        }
+        // And the same door for the two queues that made Trakt and MDBList the
+        // odd ones out (spec 2026-11-29, audit G10 F1/F2): a completion written
+        // while that leg was failing is delivered at the next start with network,
+        // instead of being lost with the session that watched it. Each is silent
+        // when its queue is empty, its leg unconfigured, or its leg parked.
+        runCatching {
+            com.kennyb1201.kbstream.data.trakt.TraktCompletionQueue
+                .requestDrain(applicationContext)
+        }
+        runCatching {
+            com.kennyb1201.kbstream.data.mdblist.MdbListCompletionQueue
+                .requestDrain(applicationContext)
+        }
         // Startup isolation: an exception thrown from Application.onCreate
         // kills the process before any Activity exists — on a TV that is a
         // black screen for ~2s, then the launcher. Each step is independent

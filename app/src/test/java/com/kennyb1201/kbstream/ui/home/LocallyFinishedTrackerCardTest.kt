@@ -132,6 +132,50 @@ class LocallyFinishedTrackerCardTest {
         assertTrue(trackerCardLocallyFinished(mdblist, finished()))
     }
 
+    // ── the anime legs (spec 2026-11-29, audit G13) ────────────────────────
+
+    @Test
+    fun `an anime card for a locally caught-up show is dropped`() {
+        // The audit case: an AniList-only viewer finishes an anime locally and
+        // its card sat on Continue Watching indefinitely, because the predicate
+        // did not know the anime prefixes and this rule never saw the card.
+        val anilist = trackerCard().copy(id = "anilist:next:tmdb:97546")
+        val kitsu = trackerCard().copy(id = "kitsu:next:tmdb:97546")
+        val mal = trackerCard().copy(id = "mal:next:tmdb:97546")
+
+        assertTrue(trackerCardLocallyFinished(anilist, finished()))
+        assertTrue(trackerCardLocallyFinished(kitsu, finished()))
+        assertTrue(
+            "MAL's CW leg is the third of the anime legs (G13's follow-up)",
+            trackerCardLocallyFinished(mal, finished())
+        )
+    }
+
+    @Test
+    fun `an anime card for the next episode survives`() {
+        // The no-over-drop half: an in-progress anime's next episode is the card
+        // the viewer is owed, anime leg or not.
+        assertFalse(
+            trackerCardLocallyFinished(
+                trackerCard(season = 2, episode = 1).copy(id = "anilist:next:tmdb:97546"),
+                finished(furthestWatched = 1 to 12)
+            )
+        )
+    }
+
+    @Test
+    fun `an anime card for another show survives`() {
+        // The id prefix never stands in for the SHOW: the grouping keys are the
+        // parent id, so a different anime is untouched by this show's verdict.
+        assertFalse(
+            trackerCardLocallyFinished(
+                trackerCard(parentId = "tmdb:22222", tmdbId = 22222, title = "Slow Horses")
+                    .copy(id = "kitsu:next:tmdb:22222"),
+                finished()
+            )
+        )
+    }
+
     // ── Slice B: the verdict is about the episodes it counted ─────────────
 
     @Test

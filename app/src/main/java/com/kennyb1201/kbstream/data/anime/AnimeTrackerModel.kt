@@ -38,7 +38,21 @@ internal data class AnimeTrackerEntry(
 
 /** What one leg's read produced. */
 internal sealed interface AnimeTrackerRead {
-    data class Ok(val entries: List<AnimeTrackerEntry>) : AnimeTrackerRead
+    /**
+     * A readable answer, and whether it is the WHOLE answer.
+     *
+     * [complete] is false when the read stopped on its page budget with more
+     * rows behind it (spec 2026-11-29, audit G14): the entries are a first paint,
+     * never the slice. Callers that paint fast treat an incomplete answer as
+     * "show these now, complete it in the background", and a caller that needs
+     * completeness asks for the larger budget instead. Every other leg answers
+     * true by default - one response, or a snapshot - so the flag costs them
+     * nothing.
+     */
+    data class Ok(
+        val entries: List<AnimeTrackerEntry>,
+        val complete: Boolean = true
+    ) : AnimeTrackerRead
 
     /**
      * A username is saved but nothing was readable: no such user, a private

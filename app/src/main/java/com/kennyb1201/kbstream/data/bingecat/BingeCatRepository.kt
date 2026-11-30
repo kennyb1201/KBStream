@@ -249,6 +249,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
      */
     internal val pendingHistory by lazy { BingeCatPendingHistory(context, moshi) }
 
+    /**
+     * Serialises favorites replays, and remembers a trigger that arrived while
+     * one was running (spec 2026-11-29, audit G11). The doors are frequent - a
+     * press, every Home resume, a reconnect - so two passes must not interleave
+     * over the same entries.
+     */
+    private val favoritesFlushMutex = Mutex()
+
+    private val favoritesFlushAgain = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private val service: BingeCatApiService by lazy {
         val client = BaseHttpClient.get().newBuilder()
             .addInterceptor(BingeCatHeadersInterceptor())
@@ -474,6 +484,30 @@ class BingeCatRepository private constructor(private val context: Context?) {
         return snapshot.saved.any { row -> row.matches(mediaType, imdbId, tmdbId) }
     }
 
+    /**
+     * Whether the cached snapshot can answer "is this title on Favorites" for
+     * THIS profile and mapping (spec 2026-11-29, audit G11).
+     *
+     * [favoritesContains] answers `false` for every reason a snapshot is unusable
+     * as well as for a title that is genuinely absent, and the favorites drain
+     * must tell those apart: "already gone" is what lets a queued REMOVE drop,
+     * while an unusable snapshot must send the write rather than guess. So this
+     * repeats the same three checks and answers null - UNKNOWN - instead of a
+     * confident false when any of them fails.
+     */
+    private fun favoritesMembership(
+        mediaType: String,
+        imdbId: String?,
+        tmdbId: Int?
+    ): Boolean? {
+        val snapshot = cached ?: return null
+        val mapped = mappedProfileId() ?: return null
+        if (snapshot.mappedId != mapped) return null
+        val active = context?.let { ProfileStorage.activeProfileId(it) }
+        if (snapshot.profileId != active) return null
+        return snapshot.saved.any { row -> row.matches(mediaType, imdbId, tmdbId) }
+    }
+
     /** True when this profile may make a data request at all. */
     fun isReady(): Boolean = isConfigured() && hasToken() && mappedProfileId() != null
 
@@ -688,6 +722,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // Only a session that actually reached this device is worth
             // publishing.
             publishAuthToSync()
+            // A fresh grant is a (re)connect: the favorites queue may now be
+            // allowed to write, and a re-approval keeps the mapping so nothing
+            // else would ask it to drain (spec 2026-11-29, audit G11).
+            schedulePendingFavoritesFlush()
             BingeCatPollResult(BingeCatDeviceFlowRules.Poll.APPROVED)
         } catch (error: Exception) {
             BingeCatPollResult(
@@ -762,6 +800,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
         forgetCache()
         PrefsPayloadBuilder.recordBingeCatMappingChanged(context, cleared = false)
         publishMappingToSync()
+        // A mapping is what makes a write addressable at all, so the moment one
+        // is stored is a (re)connect door for the favorites queue (spec
+        // 2026-11-29, audit G11): thumbs pressed before the picker was answered
+        // are owed to the profile just chosen.
+        schedulePendingFavoritesFlush()
     }
 
     /**
@@ -825,6 +868,13 @@ class BingeCatRepository private constructor(private val context: Context?) {
             runCatching { BingeCatAccountStore(context).clear() }
         }
         forgetCache()
+        // The favorites queue goes with the grant (spec 2026-11-29, audit G11).
+        // BingeCat is not a `TasteRatingTracker`, so the ratings queue's
+        // disconnect hook never fires for it; and a queued write must not fire
+        // into whatever grant a later re-link produces - the viewer disconnected
+        // the account those thumbs were pressed on. A 401 drops the session but
+        // NOT the mapping, so this is the only disconnect that clears them.
+        context?.let { BingeCatFavoritesQueue.clearAll(it) }
         BingeCatTrace.recordSession(false)
         BingeCatTrace.recordNeedsReconnect(false)
         BingeCatTrace.recordNeedsReapproval(false)
@@ -1309,6 +1359,201 @@ class BingeCatRepository private constructor(private val context: Context?) {
     fun schedulePendingHistoryFlush() {
         BackgroundWork.launch {
             runCatchingCancellable { flushPendingHistory() }
+        }
+    }
+
+    /**
+     * The favorites queue's pass (spec 2026-11-29, audit G11), beside the history
+     * flush and under the same rules: every gate re-checked first (`isReady`,
+     * mapped, `lists:write`, live park), oldest first, and ONE FAILURE ENDS THE
+     * PASS rather than hammering a leg that just failed.
+     *
+     * Two things are this pass's own:
+     *
+     *  - **Membership is re-read before the send.** A queued ADD whose title is
+     *    already on Favorites drops as done, and a queued REMOVE whose title is
+     *    already gone drops the same way - which is what makes a REMOVE safe to
+     *    replay at all (a history remove is never queued for the opposite
+     *    reason). Only a snapshot that is REAL for this profile and mapping is
+     *    allowed to answer "already done"; a cold cache sends the write instead
+     *    of guessing.
+     *  - **A 429 park spends no attempt.** `false` cannot tell a park from a
+     *    failure (`submitListWrite` answers the same for both), so the park is
+     *    re-read after it: parked means the park WAS the answer - no attempt, no
+     *    backoff, and a wake scheduled for the remaining park. Only a `false`
+     *    with no park in force counts.
+     *
+     * A landed write drops its entry; the repository's own `forgetCache` on the
+     * success path is what makes the next thumb paint re-read membership - the
+     * refresh the live leg gets from `revision += 1`.
+     *
+     * Returns how many writes landed.
+     */
+    internal suspend fun flushPendingFavorites(): Int {
+        if (!favoritesFlushMutex.tryLock()) {
+            // A pass is already running: ask it for ONE more pass rather than
+            // dropping this trigger, the ratings drain's rule - the running pass
+            // read its entries already, so a write queued a moment ago would
+            // otherwise wait for whatever happens next.
+            favoritesFlushAgain.set(true)
+            return 0
+        }
+        return try {
+            var landed = 0
+            do {
+                favoritesFlushAgain.set(false)
+                landed += flushPendingFavoritesOnce()
+            } while (favoritesFlushAgain.get())
+            landed
+        } finally {
+            favoritesFlushMutex.unlock()
+        }
+    }
+
+    /** One pass over the favorites queue; the caller holds [favoritesFlushMutex]. */
+    private suspend fun flushPendingFavoritesOnce(): Int {
+        if (!canFavorite()) return 0
+        val mapped = mappedProfileId() ?: return 0
+        if (bingeCatWriteParkMs() > 0L) return 0
+        val pending =
+            runCatching { BingeCatFavoritesQueue.usable(context ?: return 0, mapped) }
+                .getOrDefault(emptyList())
+        if (pending.isEmpty()) return 0
+
+        // The earliest moment this pass needs waking again for, or MAX when
+        // nothing in it does. Scheduled once at the end.
+        var wakeAtMs = Long.MAX_VALUE
+        var landed = 0
+        for (entry in pending) {
+            // A profile switch mid-pass stops it: these writes belong to the
+            // profile that was active when the pass started.
+            if (mappedProfileId() != mapped) break
+
+            val now = System.currentTimeMillis()
+            val direction = entry.directionOrNull
+            if (direction == null) {
+                // A blob this build cannot read is not a failure to retry.
+                BingeCatFavoritesQueue.dropEntry(
+                    context ?: break,
+                    entry,
+                    now,
+                    "dropped: unknown direction '${entry.direction}'"
+                )
+                continue
+            }
+            if (BingeCatFavoritesQueueRules.isSpent(entry)) {
+                Log.w(
+                    TAG,
+                    "giving up on a favorites ${direction.name.lowercase()} for " +
+                        "${entry.title.ifBlank { entry.key }} after ${entry.attempts} attempts " +
+                        "(${entry.lastError ?: "no detail"})"
+                )
+                BingeCatFavoritesQueue.markAttempt(
+                    context ?: break,
+                    entry,
+                    now,
+                    entry.lastError ?: "gave up after ${entry.attempts} attempts"
+                )
+                continue
+            }
+            if (!BingeCatFavoritesQueueRules.isDue(entry, now)) {
+                wakeAtMs = minOf(wakeAtMs, BingeCatFavoritesQueueRules.dueAt(entry))
+                continue
+            }
+
+            val membership = favoritesMembership(entry.mediaType, entry.imdbId, entry.tmdbId)
+            when {
+                direction == BingeCatFavoriteDirection.ADD && membership == true -> {
+                    // Already on Favorites: the account has what the press asked
+                    // for, so the entry has done its job.
+                    BingeCatFavoritesQueue.removeEntry(context ?: break, entry)
+                    continue
+                }
+
+                direction == BingeCatFavoriteDirection.REMOVE && membership == false -> {
+                    // Already gone: this is the rule that makes a replayed remove
+                    // safe.
+                    BingeCatFavoritesQueue.removeEntry(context ?: break, entry)
+                    continue
+                }
+            }
+
+            val label = "favorites replay ${entry.title.ifBlank { entry.key }}"
+            val sent = try {
+                if (direction == BingeCatFavoriteDirection.ADD) {
+                    addToFavorites(
+                        isMovie = entry.isMovie,
+                        imdbId = entry.imdbId,
+                        tmdbId = entry.tmdbId,
+                        title = entry.title.ifBlank { null }
+                    )
+                } else {
+                    removeFromFavorites(
+                        isMovie = entry.isMovie,
+                        imdbId = entry.imdbId,
+                        tmdbId = entry.tmdbId,
+                        title = entry.title.ifBlank { null }
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "favorites replay error ($label): ${error.message}", error)
+                false
+            }
+
+            val app = context ?: break
+            if (sent) {
+                BingeCatFavoritesQueue.removeEntry(app, entry)
+                landed++
+                continue
+            }
+
+            // `false` cannot distinguish a park from a failure, so ask the park
+            // which one it was (spec 2026-11-29, G11): a parked leg spends no
+            // attempt and gets a wake for the remaining park instead.
+            val parkMs = bingeCatWriteParkMs()
+            if (parkMs > 0L) {
+                wakeAtMs = minOf(wakeAtMs, now + parkMs)
+                break
+            }
+
+            val retry = BingeCatFavoritesQueue.markAttempt(
+                app,
+                entry,
+                now,
+                "${direction.name.lowercase()} did not land"
+            )
+            if (!retry) {
+                Log.w(
+                    TAG,
+                    "dropping a favorites ${direction.name.lowercase()} for " +
+                        "${entry.title.ifBlank { entry.key }}: " +
+                        "${BingeCatFavoritesQueueRules.MAX_ATTEMPTS} attempts spent"
+                )
+            }
+            // One failure ends the pass: the rest wait for the next door rather
+            // than hammering a leg that just failed.
+            break
+        }
+
+        if (wakeAtMs != Long.MAX_VALUE) {
+            val delayMs = (wakeAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            runCatching {
+                com.kennyb1201.kbstream.work.BingeCatFavoritesDrainWorker
+                    .enqueue(context ?: return landed, delayMs)
+            }
+        }
+        Log.i(TAG, "replayed $landed of ${pending.size} pending favorites write(s)")
+        return landed
+    }
+
+    /** The doors' entry point for the favorites queue: app start, Home, a press. */
+    fun schedulePendingFavoritesFlush() {
+        if (context == null) return
+        if (BingeCatFavoritesQueue.depth(context) == 0) return
+        BackgroundWork.launch {
+            runCatchingCancellable { flushPendingFavorites() }
         }
     }
 
