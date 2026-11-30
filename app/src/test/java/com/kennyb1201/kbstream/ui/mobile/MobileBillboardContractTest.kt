@@ -546,9 +546,13 @@ class MobileBillboardContractTest {
         // Per-page atomic publish: one object carries art AND copy.
         assertTrue(vm.contains("_billboardPages.update { pages -> pages.map { page -> if (page.key == key) resolved else page } }"))
         assertTrue(vm.contains("settled = true"))
-        // Seeded in the DEALT order, so the pager's order is the pool's order and
-        // a settled page replaces its own slot by key.
-        assertTrue(vm.contains("_billboardPages.value = dealt.map { item -> BillboardPage("))
+        // Seeded from the deal's own plan, in its DEALT order, so the pager's
+        // order is the pool's order and a settled page replaces its own slot by
+        // key.
+        assertTrue(
+            "the dealt plan is published whole, in the order it was dealt in",
+            vm.contains("_billboardPages.value = plan.pages")
+        )
         // The default feed is the day pair, interleaved by rank - fetched by
         // PAGE, because one page is not always a pool (see the walk test), and
         // WITH its raw count since 2026-11-16: the ceiling's yield is what the
