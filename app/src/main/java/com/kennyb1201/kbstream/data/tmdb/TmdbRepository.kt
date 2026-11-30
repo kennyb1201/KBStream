@@ -2610,13 +2610,19 @@ class TmdbRepository private constructor(context: Context) :
      * stale answer to the one question the blend asks it. A failure (no key,
      * offline, an API error) reads as "no fill", never as an error surface.
      */
-    suspend fun getSimilar(tmdbId: Int, type: String): TmdbRecommendations? {
-        if (apiKey.isBlank() || tmdbId <= 0) return null
+    suspend fun getSimilar(
+        tmdbId: Int,
+        type: String,
+        // Page 2+ is for the screensaver's pool widening (spec 2026-11-30, F5);
+        // the recommendation blend still asks for page 1 alone.
+        page: Int = 1
+    ): TmdbRecommendations? {
+        if (apiKey.isBlank() || tmdbId <= 0 || page < 1) return null
         return runCatchingCancellable {
             if (normalizeType(type) == "series") {
-                api.getTvSimilar(tmdbId, apiKey)
+                api.getTvSimilar(tmdbId, apiKey, page)
             } else {
-                api.getMovieSimilar(tmdbId, apiKey)
+                api.getMovieSimilar(tmdbId, apiKey, page)
             }
         }.getOrNull()
     }

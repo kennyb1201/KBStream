@@ -63,7 +63,9 @@ internal class ScreensaverController(
  *   can warm is a picture the moment the timer arms instead of a spinner.
  * @param resolveSlides the arm-time pass: the pool's candidates with the clean
  *   backdrop + clearlogo actually resolved, in pool order. An empty answer
- *   leaves the screen alone rather than arming an empty show.
+ *   leaves the screen alone rather than arming an empty show. What it returns
+ *   is warmed, not yet chosen: the host shuffles it and then draws only the
+ *   titles the rotation has not shown since its last full cycle.
  * @param captureFocus the control holding focus at arm time.
  * @param restoreFocus puts focus back there on dismiss.
  */
@@ -203,7 +205,22 @@ internal fun rememberScreensaver(
         // titles in the same sequence every time it arms. The SHOWN snapshot is
         // what shuffles, not the pool, so the next arming deals a fresh order
         // from whatever has resolved by then.
-        slidesShown = arming.shuffled()
+        //
+        // Rotation, on top of that shuffle (spec 2026-11-30, screensaver
+        // rotation F2): the shuffle only re-ordered the same set, so every show
+        // of an evening drew the same ~30 titles. The draw now excludes what
+        // has been shown since the last full cycle and records what it draws,
+        // so consecutive shows are different titles until the warmed set is
+        // exhausted. Read fresh from disk at every arming - another screen may
+        // have shown a cycle while this one was not composed, and one small
+        // prefs read per show is nothing against a five-minute wait.
+        val rotation = screensaverRotation(
+            arming = arming.shuffled(),
+            shown = AppPreferences.getScreensaverShown(context),
+            limit = SCREENSAVER_SHOW_LIMIT
+        )
+        slidesShown = rotation.slides
+        AppPreferences.setScreensaverShown(context, rotation.shown)
         visible = true
     }
 

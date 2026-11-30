@@ -279,7 +279,10 @@ class ScreensaverWiringContractTest {
             "and what the overlay shows is built at arm time from the clean art",
             squash(host).contains("val arming = latestResolveSlides(latestPool)") &&
                 squash(host).contains("if (arming.isEmpty()) return@LaunchedEffect") &&
-                squash(host).contains("slidesShown = arming.shuffled()")
+                squash(host).contains("val arming = latestResolveSlides(latestPool)") &&
+                // Superseded by the rotation (spec 2026-11-30, F2): the
+                // snapshot is the draw, not the whole warmed set.
+                squash(host).contains("slidesShown = rotation.slides")
         )
     }
 
@@ -288,8 +291,8 @@ class ScreensaverWiringContractTest {
         assertTrue(
             "the pool is built from the page's own state, current title first",
             squash(detail).contains(
-                "val screensaverPool = remember(tmdbDetail?.id, normalizedType, recommendations) " +
-                    "{ detailScreensaverCandidates("
+                "val screensaverPool = remember( tmdbDetail?.id, normalizedType, " +
+                    "recommendations, screensaverSimilar ) { detailScreensaverCandidates("
             ) &&
                 squash(detail).contains("title = tmdbDetail?.title ?: tmdbDetail?.name ?: m.name,")
         )
@@ -297,6 +300,12 @@ class ScreensaverWiringContractTest {
             "the related titles are the page's filtered recommendations, in rail order",
             squash(pool).contains("related.asSequence()") &&
                 squash(detail).contains("related = recommendations.map { rec ->")
+        )
+        assertTrue(
+            "and the /similar fallback rung is appended after the rail, not before it " +
+                "(spec 2026-11-30, F5): rotation cannot rotate through a fixed 31",
+            squash(pool).contains("moreRelated.asSequence()") &&
+                squash(detail).contains("moreRelated = screensaverSimilar.map { rec ->")
         )
         assertTrue(
             "the current title is only added when the page has one to show",
@@ -324,7 +333,8 @@ class ScreensaverWiringContractTest {
         assertTrue(
             "the resolved slides are dealt a fresh order at the one place a show " +
                 "is armed, or every idle evening is the same tour in rail order",
-            squash(host).contains("slidesShown = arming.shuffled()")
+            squash(host).contains("arming = arming.shuffled(),") &&
+                squash(host).contains("slidesShown = rotation.slides")
         )
         assertTrue(
             "the shuffle is of the SHOWN snapshot, after the clean-art filter, so " +
@@ -403,7 +413,10 @@ class ScreensaverWiringContractTest {
         assertTrue(
             "the pass is a suspend function over the pool, capped by the rules' bound",
             homeVm.contains("internal suspend fun warmScreensaverPool(items: List<MetaPreview>)") &&
-                squash(homeVm).contains("screensaverPreresolveItems(items.shuffled()).forEach")
+                // Superseded by the rotation's F1: the budget is spent through
+                // the candidates rule, on titles that are not warm yet.
+                squash(homeVm).contains("screensaverWarmCandidates(") &&
+                squash(homeVm).contains("items = items.shuffled(),")
         )
         assertTrue(
             "the sample is taken here, not in the rules: the take-30 stays the pure " +
@@ -517,7 +530,7 @@ class ScreensaverWiringContractTest {
         )
         assertTrue(
             "what it shows is the snapshot it armed with, not the live rails",
-            squash(host).contains("slidesShown = arming.shuffled()")
+            squash(host).contains("slidesShown = rotation.slides")
         )
         assertTrue(
             "Back exits the overlay instead of leaving Home",
@@ -869,7 +882,8 @@ class ScreensaverWiringContractTest {
         assertTrue(
             "the wait warms a sampled prefix of a SHUFFLED pool, so successive waits " +
                 "warm different titles and the resolved set grows across an evening",
-            art.contains("screensaverPreresolveItems(items.shuffled())")
+            art.contains("screensaverWarmCandidates(") &&
+                art.contains("items = items.shuffled(),")
         )
         assertTrue(
             "and arming reads only the memo - a title that never warmed is dropped " +
@@ -878,7 +892,13 @@ class ScreensaverWiringContractTest {
         )
         assertTrue(
             "TMDB or nothing: a page's own art is a poster, and a poster is not a backdrop",
-            art.split("tmdbOnly = true").size - 1 == 2
+            // The warm pass's requests, named structurally: the rotation's
+            // warm-check lookup is a third `tmdbOnly = true` in this file, so
+            // counting occurrences no longer means "both passes".
+            art.contains(
+                "batch.map { item -> LandscapeArtRequest(id = item.id, type = item.type, " +
+                    "tmdbOnly = true) }"
+            )
         )
     }
 

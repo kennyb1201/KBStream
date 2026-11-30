@@ -2019,6 +2019,63 @@ object AppPreferences {
             .apply()
     }
 
+    // ── Screensaver resolved backdrops ─────────────────────────────────
+    //
+    // The clean (textless-first) backdrop each title resolved, keyed
+    // "<id>:<type>", per PROFILE like the genre map above and for the same
+    // reason: a kids profile's Home resolves different titles. Purely a cache
+    // - no row reads it - written by the idle wait and read at startup to seed
+    // the in-memory memo, so a cold start's first show is not limited to what
+    // this evening happened to warm (spec 2026-11-30, F3).
+    private const val KEY_SCREENSAVER_BACKDROPS = "screensaver_backdrops"
+
+    /** Every clean backdrop this profile has resolved, keyed "<id>:<type>". */
+    fun getScreensaverBackdrops(context: Context): Map<String, String> =
+        decodeScreensaverBackdrops(prefs(context).getString(KEY_SCREENSAVER_BACKDROPS, null))
+
+    /**
+     * Records one resolved clean backdrop, write-through, bounded to
+     * [SCREENSAVER_BACKDROP_CACHE_LIMIT] entries.
+     *
+     * A read-modify-write for the same reason as the genre cache: the eviction
+     * order has to be defined, and a StringSet has none. One small string read
+     * and write per resolved title, in the idle wait - never on a slide's draw.
+     */
+    fun setScreensaverBackdrop(context: Context, key: String, url: String) {
+        val next = putScreensaverBackdrop(getScreensaverBackdrops(context), key, url)
+        prefs(context).edit()
+            .putString(KEY_SCREENSAVER_BACKDROPS, encodeScreensaverBackdrops(next))
+            .apply()
+    }
+
+    // ── Screensaver rotation's shown set ───────────────────────────────
+    //
+    // The "<id>:<type>" keys the overlay has shown since its last full cycle,
+    // oldest first, per PROFILE. The next show draws only the titles that are
+    // not here (see `screensaverRotation`), so a cold start resumes the cycle
+    // instead of restarting it with the same first thirty titles (spec
+    // 2026-11-30, F2). Not a setting: no row reads it.
+    private const val KEY_SCREENSAVER_SHOWN = "screensaver_shown"
+
+    /** The rotation's shown keys, oldest first. */
+    fun getScreensaverShown(context: Context): LinkedHashSet<String> =
+        decodeScreensaverShown(prefs(context).getString(KEY_SCREENSAVER_SHOWN, null))
+
+    /**
+     * Publishes the rotation's shown set, oldest first, bounded to
+     * [SCREENSAVER_SHOWN_CACHE_LIMIT] entries.
+     *
+     * One write per show (not per slide): the whole drawn set lands at arm
+     * time, because a show that is interrupted has still shown what it drew.
+     */
+    fun setScreensaverShown(context: Context, shown: Collection<String>) {
+        var bounded = LinkedHashSet<String>()
+        shown.forEach { key -> bounded = putScreensaverShown(bounded, key) }
+        prefs(context).edit()
+            .putString(KEY_SCREENSAVER_SHOWN, encodeScreensaverShown(bounded))
+            .apply()
+    }
+
     /** The chip's caption for a stored wait. */
     fun screensaverTimeoutLabel(minutes: Int): String = "$minutes min"
 

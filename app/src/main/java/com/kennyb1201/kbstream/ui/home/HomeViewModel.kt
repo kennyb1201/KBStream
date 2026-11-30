@@ -1855,7 +1855,15 @@ class HomeViewModel @Inject constructor(
      * own build reads a consistent map rather than a half-written one.
      */
     private val screensaverCleanBackdrops =
-        androidx.compose.runtime.mutableStateMapOf<String, String>()
+        androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+            // SEEDED FROM DISK, per profile - the genre map's pattern, one line
+            // of artwork later (spec 2026-11-30, screensaver rotation F3). This
+            // memo used to start empty on every process, so a television that
+            // had been off for weeks could only show what the current evening's
+            // idle wait warmed: thirty titles, in a new order. A backdrop
+            // resolved once is now known on every later launch.
+            putAll(AppPreferences.getScreensaverBackdrops(getApplication()))
+        }
 
     /**
      * The genre the hero resolved for this title, or null when it has not.
@@ -1950,10 +1958,12 @@ class HomeViewModel @Inject constructor(
      * the overlay reads ([screensaverCleanBackdrops] for the picture and
      * [resolvedHeroGenres] for the corner label).
      *
-     * Bounded to [screensaverPreresolveItems]: artwork goes through the hero
+     * Bounded to [screensaverWarmCandidates]: artwork goes through the hero
      * repository's own cache and semaphore (a rail-warmed title is a cache hit,
      * not a request), and the detail lookups are cache-first too, so a page costs
-     * the network the titles it has not already resolved and nothing else.
+     * the network the titles it has not already resolved and nothing else. The
+     * budget buys only titles that are NOT warm yet (spec 2026-11-30, screensaver
+     * rotation F1), which is what lets the resolved set actually grow each wait.
      *
      * Deliberately independent of the focused hero: this never cancels, replaces
      * or delays a focus resolve, and a focus resolving during the wait is
@@ -1969,17 +1979,25 @@ class HomeViewModel @Inject constructor(
         // show, which can only draw what warmed, cycled those same titles. A
         // shuffle here (this is already an impure suspend function; the rules'
         // take-30 stays the pure function its tests pin) makes successive waits
-        // warm different titles, so the resolved set grows across the evening.
-        // Titles already warm are cache hits inside the loop, so re-sampling
-        // costs nothing for them and the per-wait budget is unchanged.
-        screensaverPreresolveItems(items.shuffled()).forEach { item ->
-            val key = "${item.id}:${item.type}"
-            if (screensaverCleanBackdrops[key] != null && resolvedHeroGenres[key] != null) {
-                // Already warm (the rails prefetch or the hero got there first):
-                // no request, and the count says so.
-                resolved++
-                return@forEach
+        // warm different titles.
+        //
+        // And the budget is spent on unwarm titles only (spec 2026-11-30,
+        // screensaver rotation F1). A warm title in the sample used to be a
+        // cache hit that still consumed a slot, so once the memo held ~30
+        // titles the wait warmed nothing new and the set stopped growing. Warm
+        // titles are now skipped by the same rule that counts the budget, so a
+        // wait buys up to thirty NEW slides every time, until the pool is
+        // exhausted.
+        val batch = screensaverWarmCandidates(
+            items = items.shuffled(),
+            isWarm = { item ->
+                val key = "${item.id}:${item.type}"
+                screensaverCleanBackdrops[key] != null && resolvedHeroGenres[key] != null
             }
+        )
+
+        batch.forEach { item ->
+            val key = "${item.id}:${item.type}"
 
             // The detail answers both questions: the TMDB id the images route
             // needs (for ids that carry none of their own) and the genre list.
@@ -2000,6 +2018,11 @@ class HomeViewModel @Inject constructor(
 
             if (cleanBackdrop != null) {
                 screensaverCleanBackdrops[key] = cleanBackdrop
+                // Write-through, per profile (spec 2026-11-30, screensaver
+                // rotation F3): a backdrop resolved once is known on every later
+                // launch, so a cold start does not reset the show to whatever
+                // this evening happened to warm.
+                AppPreferences.setScreensaverBackdrop(getApplication(), key, cleanBackdrop)
                 resolved++
             } else {
                 skipped++
@@ -2018,7 +2041,7 @@ class HomeViewModel @Inject constructor(
         Log.d(
             "HOME_SAVER",
             "Screensaver pre-resolve: $resolved resolved, $skipped skipped, " +
-                "${items.size} candidates"
+                "${batch.size} of ${items.size} candidates unwarm"
         )
     }
 

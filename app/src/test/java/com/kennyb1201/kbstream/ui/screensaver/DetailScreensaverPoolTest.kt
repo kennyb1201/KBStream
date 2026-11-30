@@ -9,8 +9,11 @@ import org.junit.Test
  * related titles the page's own rail shows - and nothing the page itself would
  * not draw.
  *
- * The rules a device can only show: which slide comes first, and that the pool
- * never widens past the rail (no second filter, no extra titles).
+ * The rules a device can only show: which slide comes first, that the rail's own
+ * titles never exceed what the rail draws, and - since the rotation spec
+ * (2026-11-30, F5) - that a `/similar` fallback rung follows the rail without
+ * displacing it. A 31-title pool could not rotate: every show on a Detail page
+ * was the same titles in a new order.
  */
 class DetailScreensaverPoolTest {
 
@@ -62,6 +65,58 @@ class DetailScreensaverPoolTest {
         )
         assertEquals(DETAIL_SCREENSAVER_RELATED_LIMIT + 1, pool.size)
         assertEquals(30, DETAIL_SCREENSAVER_RELATED_LIMIT)
+    }
+
+    @Test
+    fun `the fallback rung follows the rail, and the page's title is still first`() {
+        val pool = detailScreensaverCandidates(
+            tmdbId = 1,
+            title = "Seed",
+            type = "movie",
+            related = (100..129).map { related(it) },
+            moreRelated = (200..259).map { related(it) }
+        )
+
+        assertEquals(
+            "the viewer's own title opens the show",
+            "tmdb:1",
+            pool.first().id
+        )
+        assertEquals(
+            "the rail's thirty come before any fallback title",
+            (100..129).map { "tmdb:$it" },
+            pool.drop(1).take(30).map { it.id }
+        )
+        assertEquals(
+            "and up to forty /similar titles follow it: a typical page doubles",
+            DETAIL_SCREENSAVER_SIMILAR_LIMIT,
+            pool.size - 1 - DETAIL_SCREENSAVER_RELATED_LIMIT
+        )
+        assertEquals(40, DETAIL_SCREENSAVER_SIMILAR_LIMIT)
+        assertEquals(2, DETAIL_SCREENSAVER_SIMILAR_PAGES)
+        assertEquals(
+            "the fallback rung is the next forty, in its own order",
+            (200..239).map { "tmdb:$it" },
+            pool.drop(31).map { it.id }
+        )
+    }
+
+    @Test
+    fun `a title on both rungs is one slide, and the rail's place wins`() {
+        val pool = detailScreensaverCandidates(
+            tmdbId = 1,
+            title = "Seed",
+            type = "movie",
+            related = (100..101).map { related(it) },
+            moreRelated = listOf(related(101), related(1), related(300))
+        )
+
+        assertEquals(
+            "the duplicate keeps the rail's position and the self-listing is " +
+                "dropped, as on the rail itself",
+            listOf("tmdb:1", "tmdb:100", "tmdb:101", "tmdb:300"),
+            pool.map { it.id }
+        )
     }
 
     @Test

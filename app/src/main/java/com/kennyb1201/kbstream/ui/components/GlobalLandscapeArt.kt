@@ -45,14 +45,22 @@ import kotlinx.coroutines.sync.withPermit
 internal object GlobalLandscapeArtCache {
 
     /**
-     * Same order of magnitude as Home's own memo. A memo that fills is simply
-     * cleared: the worst case is one repeated lookup, which is the cost before
-     * the memo existed, and the repository's own caches still absorb the network.
+     * Same order of magnitude as Home's own memo. A memo that fills drops its
+     * OLDEST entry, one out per one in (spec 2026-11-30, screensaver rotation
+     * F4): clearing it whole used to collapse the screensaver's warmed set
+     * mid-evening, and this memo is shared by every landscape card in the app.
+     * A dropped entry costs one repeated lookup, which the repository's own
+     * caches absorb.
      */
     private const val MAX_KEYS = 512
 
+    // Insertion-ordered so eviction can name the oldest (see
+    // putLandscapeArtMemo); synchronized because the grid and the screensaver's
+    // idle pass write it from different threads.
     private val memo =
-        java.util.concurrent.ConcurrentHashMap<String, Pair<String?, String?>>()
+        java.util.Collections.synchronizedMap(
+            LinkedHashMap<String, Pair<String?, String?>>()
+        )
 
     /**
      * Six at a time, like the rails. A grid can compose a screenful of cards in
@@ -189,8 +197,9 @@ internal object GlobalLandscapeArtCache {
             )
         }
 
-        if (memo.size >= MAX_KEYS) memo.clear()
-        memo[request.key] = art
+        synchronized(memo) {
+            putLandscapeArtMemo(memo, request.key, art, MAX_KEYS)
+        }
         return art
     }
 

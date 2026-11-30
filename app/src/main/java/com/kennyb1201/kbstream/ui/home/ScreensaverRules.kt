@@ -155,6 +155,34 @@ internal fun screensaverPreresolveItems(items: List<MetaPreview>): List<MetaPrev
     items.take(SCREENSAVER_PRERESOLVE_LIMIT)
 
 /**
+ * The titles one idle wait should spend its resolve budget on: the ones that are
+ * NOT warm yet, bounded by [limit] (spec 2026-11-30, screensaver rotation F1).
+ *
+ * The budget used to be a prefix of a shuffled pool, which mixed warm and cold
+ * titles: every already-warm title in the sample was a cache hit that still
+ * consumed one of the thirty slots, so once the memo held ~30 titles a wait
+ * warmed few or no new ones. The pool could then never grow past what the first
+ * evenings happened to warm - and the show, which can only draw what warmed, had
+ * the same ~30 titles forever. Filtering first is what makes the budget buy NEW
+ * titles: thirty unwarm candidates means thirty new slides, until the pool is
+ * exhausted.
+ *
+ * Still a bound, not a target: a wait with nothing unwarm left warms nothing and
+ * costs nothing. The caller samples the pool (shuffles) before handing it here,
+ * so the unwarm titles warmed are a different random slice each wait rather than
+ * the rail's own order.
+ *
+ * [isWarm] is the caller's answer - Home asks its backdrop + genre memo, the
+ * Browse-shaped pages ask the landscape memo - because "warm" is whatever that
+ * surface's arm-time read can actually see.
+ */
+internal fun screensaverWarmCandidates(
+    items: List<MetaPreview>,
+    isWarm: (MetaPreview) -> Boolean,
+    limit: Int = SCREENSAVER_PRERESOLVE_LIMIT
+): List<MetaPreview> = items.asSequence().filterNot(isWarm).take(limit).toList()
+
+/**
  * The slides the overlay shows: [items] whose CLEAN backdrop has resolved, in
  * the same order, with that backdrop in place of the rail item's raw one.
  *

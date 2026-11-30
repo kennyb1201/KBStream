@@ -144,6 +144,47 @@ class ScreensaverRulesTest {
     }
 
     @Test
+    fun `the warm budget is spent on titles that are not warm yet`() {
+        val pool = (1..45).map { item("t$it") }
+        val warm = pool.take(10).map { it.id }.toSet()
+
+        val batch = screensaverWarmCandidates(
+            items = pool,
+            isWarm = { candidate -> candidate.id in warm }
+        )
+
+        assertEquals(
+            "spec 2026-11-30, F1: warm titles do not consume the thirty slots - " +
+                "the first thirty UNWARM titles do, so a wait buys thirty new slides",
+            30,
+            batch.size
+        )
+        assertFalse(
+            "and not one of them is already warm",
+            batch.any { it.id in warm }
+        )
+        assertEquals(
+            "the sample is walked in the order it was handed (the caller shuffles)",
+            (11..40).map { "t$it" },
+            batch.map { it.id }
+        )
+
+        assertEquals(
+            "a pool with nothing unwarm left warms nothing and costs nothing",
+            emptyList<MetaPreview>(),
+            screensaverWarmCandidates(items = pool, isWarm = { true })
+        )
+        assertEquals(
+            "and a short unwarm tail is walked whole",
+            3,
+            screensaverWarmCandidates(
+                items = pool,
+                isWarm = { candidate -> candidate.id !in setOf("t43", "t44", "t45") }
+            ).size
+        )
+    }
+
+    @Test
     fun `the idle wait resolves at most the first thirty of what it is given`() {
         val pool = (1..45).map { item("t$it") }
         assertEquals(30, SCREENSAVER_PRERESOLVE_LIMIT)

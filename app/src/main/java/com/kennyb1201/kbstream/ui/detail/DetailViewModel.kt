@@ -43,7 +43,9 @@ import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.tmdb.BlendParams
 import com.kennyb1201.kbstream.data.tmdb.BlendWatchedMode
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendationItem
+import com.kennyb1201.kbstream.ui.screensaver.DETAIL_SCREENSAVER_SIMILAR_PAGES
 import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendations
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.tmdb.buildRecommendationBlend
@@ -379,6 +381,24 @@ class DetailViewModel @Inject constructor(
      * cached detail that never went through this flow still draws its own list.
      */
     val recommendations: StateFlow<TmdbRecommendations?> = _recommendations.asStateFlow()
+
+    /**
+     * The screensaver's FALLBACK rung: TMDB's `/similar` list, filtered by the
+     * same three rules the rail gets (spec 2026-11-30, screensaver rotation F5).
+     *
+     * The page's screensaver pool used to be fixed at the current title plus at
+     * most thirty recommendations, so every show on a Detail page was the same
+     * <=31 titles reshuffled. Rotation needs a pool to rotate through; this is
+     * it. The rail itself never reads this list - it stays "More Like This" -
+     * and the pool appends it AFTER the rail, never before.
+     *
+     * Loaded only when the screensaver pref is on: two uncached `/similar`
+     * requests are not something a phone or a viewer who switched the overlay
+     * off should pay for. Empty until it answers (or forever, when it does not).
+     */
+    private val _screensaverSimilar = MutableStateFlow<List<TmdbRecommendationItem>>(emptyList())
+    val screensaverSimilar: StateFlow<List<TmdbRecommendationItem>> =
+        _screensaverSimilar.asStateFlow()
 
     // Full review list = the page bundled with the detail payload plus every
     // additional page from the standalone paginated reviews endpoint. Kept
@@ -1931,6 +1951,7 @@ class DetailViewModel @Inject constructor(
         _tmdbDetail.value = null
         // The rail belongs to the title being left, like the detail itself.
         _recommendations.value = null
+        _screensaverSimilar.value = emptyList()
         _isSyntheticDetail.value = false
         _airDateCorrections.value = AirDateCorrections.NONE
         _episodes.value = emptyList()
@@ -2209,6 +2230,7 @@ class DetailViewModel @Inject constructor(
                         _meta.value = null
                         _tmdbDetail.value = null
                         _recommendations.value = null
+                        _screensaverSimilar.value = emptyList()
                         _error.value =
                             "This title isn't available on this profile."
                         Log.i(
@@ -2616,6 +2638,7 @@ for ((metaAddon, response, error) in probeResults) {
             // A synthetic detail has no recommendations at all: clear the rail
             // so the previous title's list cannot stand in for this one.
             _recommendations.value = null
+            _screensaverSimilar.value = emptyList()
             _tmdbDetail.value = TmdbDetail(
                 id = -1,
                 name = _meta.value?.name,
@@ -2653,41 +2676,21 @@ for ((metaAddon, response, error) in probeResults) {
                     // then the app-wide digital-release filter trims movies
                     // not yet available at home when the Settings toggle is
                     // on. Recs inherit this screen's media type.
+                    val parentIsUnscripted =
+                        detail?.genres?.any { it.id in UNSCRIPTED_TV_GENRES } == true
+
                     val shownRecommendations =
                         if (
                             detail != null &&
                             detail.recommendations?.results.orEmpty().isNotEmpty()
                         ) {
-                            val parentIsUnscripted =
-                                detail.genres.any { it.id in UNSCRIPTED_TV_GENRES }
-
-                            var recs =
-                                detail.recommendations?.results.orEmpty()
-                                    .filter {
-                                        keepRecommendedGenre(
-                                            it.genreIds,
-                                            parentIsUnscripted
-                                        )
-                                    }
-
-                            // Kids Mode first (cached certification
-                            // lookups); kidsFilter no-ops when the active
-                            // profile has no ceiling.
-                            if (tmdbRepository.kidsMaxAge() != null) {
-                                recs =
-                                    tmdbRepository.kidsFilter(
-                                        recs
-                                    ) { it.id to normalizedType }
-                            }
-
-                            if (tmdbRepository.isDigitalFilterEnabled()) {
-                                recs =
-                                    tmdbRepository.filterByHomeAvailability(
-                                        recs
-                                    ) { it.id to normalizedType }
-                            }
-
-                            detail.recommendations?.copy(results = recs)
+                            detail.recommendations?.copy(
+                                results = trimRecommendations(
+                                    items = detail.recommendations?.results.orEmpty(),
+                                    parentIsUnscripted = parentIsUnscripted,
+                                    type = normalizedType
+                                )
+                            )
                         } else {
                             detail?.recommendations
                         }
@@ -2823,6 +2826,25 @@ for ((metaAddon, response, error) in probeResults) {
                             "recs blend type=$normalizedType id=${blendSeed.id} " +
                                 "picks=${items.size} franchise=off"
                         )
+                    }
+
+                    // The screensaver's fallback rung, after the page is up and
+                    // only with the overlay switched on (spec 2026-11-30,
+                    // screensaver rotation F5). A late answer for a title the
+                    // viewer has left is dropped by the same key guard the
+                    // blend uses, so it cannot repaint another page's pool.
+                    viewModelScope.launch {
+                        if (!AppPreferences.getScreensaverEnabled(app)) return@launch
+                        val seed = detail ?: return@launch
+                        val similar = loadScreensaverSimilar(
+                            tmdbId = seed.id,
+                            parentIsUnscripted = parentIsUnscripted,
+                            type = normalizedType
+                        )
+                        if (similar.isEmpty()) return@launch
+                        if (detailKey != loadedDetailKey) return@launch
+                        if (_tmdbDetail.value?.id != seed.id) return@launch
+                        _screensaverSimilar.value = similar
                     }
 
                     val collectionId = detail?.belongsToCollection?.id
@@ -3174,6 +3196,57 @@ for ((metaAddon, response, error) in probeResults) {
      * show while its answers are cached. A failure leaves the picker empty and
      * the screens exactly as they were.
      */
+    /**
+     * The three filters "More Like This" composes, in the order the rail has
+     * always applied them: genre (unscripted formats), the active profile's
+     * kids ceiling (cached certification lookups; a no-op with no ceiling), and
+     * the digital-release filter when the Settings toggle is on.
+     *
+     * Shared with the screensaver's fallback rung (spec 2026-11-30, F5): a pool
+     * built from `/similar` must obey exactly what the rail obeys, or a kids
+     * profile could be shown a slide the rail would never draw.
+     */
+    private suspend fun trimRecommendations(
+        items: List<TmdbRecommendationItem>,
+        parentIsUnscripted: Boolean,
+        type: String
+    ): List<TmdbRecommendationItem> {
+        var recs = items.filter { keepRecommendedGenre(it.genreIds, parentIsUnscripted) }
+        if (tmdbRepository.kidsMaxAge() != null) {
+            recs = tmdbRepository.kidsFilter(recs) { it.id to type }
+        }
+        if (tmdbRepository.isDigitalFilterEnabled()) {
+            recs = tmdbRepository.filterByHomeAvailability(recs) { it.id to type }
+        }
+        return recs
+    }
+
+    /**
+     * TMDB's `/similar` list over [DETAIL_SCREENSAVER_SIMILAR_PAGES] pages, as
+     * the screensaver pool's fallback rung (spec 2026-11-30, screensaver
+     * rotation F5).
+     *
+     * Deliberately a different list from the rail's `recommendations`: on titles
+     * whose recommendation blob is thin it is what still fills the row (the
+     * blend's own fill-only tier), so it is a genuine second rung rather than a
+     * copy of the same titles. Deduped by TMDB id; a failed or empty page ends
+     * the read rather than costing another request.
+     */
+    private suspend fun loadScreensaverSimilar(
+        tmdbId: Int,
+        parentIsUnscripted: Boolean,
+        type: String
+    ): List<TmdbRecommendationItem> {
+        val seen = LinkedHashMap<Int, TmdbRecommendationItem>()
+        for (page in 1..DETAIL_SCREENSAVER_SIMILAR_PAGES) {
+            val answer = tmdbRepository.getSimilar(tmdbId, type, page) ?: break
+            if (answer.results.isEmpty()) break
+            answer.results.forEach { item -> seen.putIfAbsent(item.id, item) }
+        }
+        if (seen.isEmpty()) return emptyList()
+        return trimRecommendations(seen.values.toList(), parentIsUnscripted, type)
+    }
+
     private fun loadEpisodeOrders() {
         if (!TvdbConfig.isConfigured) return
         // Movies have no episodes; a synthetic (addon-videos) detail has no TMDB

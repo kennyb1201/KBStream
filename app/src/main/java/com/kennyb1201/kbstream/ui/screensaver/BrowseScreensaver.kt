@@ -5,7 +5,7 @@ import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
-import com.kennyb1201.kbstream.ui.home.screensaverPreresolveItems
+import com.kennyb1201.kbstream.ui.home.screensaverWarmCandidates
 
 /*
  * The art pass the Browse-shaped TV screens share (spec 2026-11-29, F1/F3).
@@ -17,13 +17,14 @@ import com.kennyb1201.kbstream.ui.home.screensaverPreresolveItems
  * landscape resolver, TMDB or nothing - rather than drawn from what the page
  * already holds.
  *
- * What is NOT Detail's is the cost. Detail's pool is capped at 31 by
- * construction, so it can afford to resolve every item during the wait; a
- * Library list or a studio page can hold hundreds. These two follow HOME's
- * split instead: the wait warms a sampled [screensaverPreresolveItems] prefix of
- * a shuffled pool (so successive waits warm different titles and the resolved
- * set grows across an evening), and arming reads only the memo, dropping
- * anything that never warmed. Arming therefore never waits on the network.
+ * What is NOT Detail's is the cost. Detail's pool is capped by construction, so
+ * it can afford to resolve every item during the wait; a Library list or a
+ * studio page can hold hundreds. These two follow HOME's split instead: the wait
+ * warms a sampled prefix of a shuffled pool, and arming reads only the memo,
+ * dropping anything that never warmed. Arming therefore never waits on the
+ * network. The sample is drawn from what is NOT already warm (spec 2026-11-30,
+ * screensaver rotation F1), so the thirty-slot budget buys new titles every wait
+ * instead of re-hitting the same warm thirty and never growing the set.
  *
  * The `tmdbOnly` flag is load-bearing: a title's own art on these pages is a
  * poster, and a poster framed as a backdrop is exactly the shape the overlay
@@ -74,9 +75,20 @@ internal suspend fun screensaverWarmBrowseTitles(
     context: Context,
     items: List<MetaPreview>
 ) {
+    // "Warm" here is the same gate the arm-time read applies: a memo pair with
+    // both a backdrop and a clearlogo. A title with half a pair is not drawable
+    // and not finished either, so the budget may spend a slot finishing it.
+    val batch = screensaverWarmCandidates(
+        items = items.shuffled(),
+        isWarm = { item ->
+            val request = LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
+            val art = GlobalLandscapeArtCache.peek(request.key)
+            art?.first?.isNotBlank() == true && art.second?.isNotBlank() == true
+        }
+    )
     GlobalLandscapeArtCache.prefetch(
         context,
-        screensaverPreresolveItems(items.shuffled()).map { item ->
+        batch.map { item ->
             LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
         }
     )

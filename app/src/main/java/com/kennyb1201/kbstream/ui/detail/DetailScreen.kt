@@ -2497,6 +2497,24 @@ fun DetailScreen(
     // never ran the flow still draws its own list through the fallback.
     val recommendationsFlow by viewModel.recommendations.collectAsStateWithLifecycle()
     val recommendationSource = recommendationsFlow ?: tmdbDetail?.recommendations
+    // The screensaver's fallback rung (spec 2026-11-30, screensaver rotation F5):
+    // TMDB's /similar list, already through the rail's three filters in the
+    // ViewModel. Hidden titles still apply here, the same filter the rail gets.
+    val screensaverSimilarFlow by viewModel.screensaverSimilar.collectAsStateWithLifecycle()
+    val screensaverSimilar =
+        remember(screensaverSimilarFlow, hiddenTitleKeys, normalizedType) {
+            screensaverSimilarFlow.filterNot { rec ->
+                HiddenTitles.hides(
+                    hiddenTitleKeys,
+                    normalizedType,
+                    rec.title ?: rec.name,
+                    rec.releaseDate?.take(4)?.toIntOrNull()
+                        ?: rec.firstAirDate
+                            ?.take(4)?.toIntOrNull(),
+                    "tmdb:${rec.id}"
+                )
+            }
+        }
     val recommendations =
         remember(recommendationSource, hiddenTitleKeys, normalizedType) {
         recommendationSource
@@ -6296,7 +6314,12 @@ fun DetailScreen(
             // surface on this page, so there is never one on screen here to
             // hold the gate: leaving for the player pauses Detail, which is the
             // host's resumed gate, and coming back restarts the full wait.
-            val screensaverPool = remember(tmdbDetail?.id, normalizedType, recommendations) {
+            val screensaverPool = remember(
+                tmdbDetail?.id,
+                normalizedType,
+                recommendations,
+                screensaverSimilar
+            ) {
                 detailScreensaverCandidates(
                     tmdbId = tmdbDetail?.id,
                     title = tmdbDetail?.title ?: tmdbDetail?.name ?: m.name,
@@ -6309,6 +6332,16 @@ fun DetailScreen(
                             tmdbId = rec.id,
                             name = rec.title ?: rec.name,
                             // The same field the rail's own rows read.
+                            series = rec.title.isNullOrBlank()
+                        )
+                    },
+                    // The fallback rung, after the rail (F5): rotation cannot
+                    // rotate through a fixed 31-title pool, so a page's own
+                    // /similar list widens it to roughly 70.
+                    moreRelated = screensaverSimilar.map { rec ->
+                        ScreensaverRelated(
+                            tmdbId = rec.id,
+                            name = rec.title ?: rec.name,
                             series = rec.title.isNullOrBlank()
                         )
                     }
