@@ -38,6 +38,13 @@ class PlayerOverlayInputContractTest {
     /** The real Application starts work nothing here needs. */
     class NoopApplication : Application()
 
+    /**
+     * `View.hasOnClickListener()` is @hide: present at runtime, absent from the
+     * SDK stub these tests compile against, so ask for it reflectively.
+     */
+    private fun View.hasOnClickListener(): Boolean =
+        javaClass.getMethod("hasOnClickListener").invoke(this) as Boolean
+
     private val context
         get() = ApplicationProvider.getApplicationContext<Application>()
 

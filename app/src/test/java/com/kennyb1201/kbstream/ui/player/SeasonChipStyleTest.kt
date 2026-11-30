@@ -123,11 +123,16 @@ class SeasonChipStyleTest {
             "and the drawable the chip wears is that inset wrapper, not the bare stroke",
             ring is android.graphics.drawable.InsetDrawable
         )
+        // InsetDrawable exposes no public inset getters, so assert the geometry
+        // it actually lays out: the outline it wraps is drawn at the inset rect.
         val section = ring as android.graphics.drawable.InsetDrawable
-        assertEquals(expectedInset, section.insetLeft)
-        assertEquals(expectedInset, section.insetTop)
-        assertEquals(expectedInset, section.insetRight)
-        assertEquals(expectedInset, section.insetBottom)
+        val size = 100
+        section.setBounds(0, 0, size, size)
+        val outline = requireNotNull(section.drawable) { "the wrapper lost its outline" }
+        assertEquals(expectedInset, outline.bounds.left)
+        assertEquals(expectedInset, outline.bounds.top)
+        assertEquals(size - expectedInset, outline.bounds.right)
+        assertEquals(size - expectedInset, outline.bounds.bottom)
     }
 
     @Test

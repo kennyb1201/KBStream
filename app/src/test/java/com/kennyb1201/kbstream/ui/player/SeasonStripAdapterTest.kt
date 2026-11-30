@@ -90,7 +90,11 @@ class SeasonStripAdapterTest {
     @Test
     fun `a chip draws whatever the adapter's state says, not what its own focus flag says`() {
         val (stripView, adapter) = strip()
-        val holder = requireNotNull(stripView.findViewHolderForAdapterPosition(3))
+        // RecyclerView hands back the base ViewHolder type; the adapter bound
+        // this row, so it is the adapter's own.
+        val holder = requireNotNull(
+            stripView.findViewHolderForAdapterPosition(3)
+        ) as SeasonStripAdapter.ViewHolder
         val view = holder.itemView.findViewById<TextView>(R.id.picker_season_chip)
 
         // The state says nothing: a chip rebound here must draw unfocused even
