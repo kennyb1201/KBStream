@@ -106,9 +106,13 @@ class ScrubPreviewsRemovedContractTest {
         // libmpv: the same two, on its own surface.
         val mpv = source(MPV)
         assertTrue("a D-pad step must still seek the surface", mpv.contains("surface?.seekBy(deltaMs)"))
+        // Superseded by spec 2026-11-30, audit P5: the engine's answer grew a
+        // second line - the release's landing repaints the chapter label - so
+        // what this pins is that the bar's seek still reaches the surface.
         assertTrue(
             "and the engine still exposes the seek the bar asks for",
-            mpv.contains("override fun onChromeSeekTo(positionMs: Long) = seekTo(positionMs)")
+            mpv.contains("override fun onChromeSeekTo(positionMs: Long) {") &&
+                mpv.contains("seekTo(positionMs)")
         )
         // The bar's release-seek moved into the shared chrome (PlayerChrome),
         // which hands the position back through PlayerChromeHost.

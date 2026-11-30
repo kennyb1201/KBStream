@@ -124,12 +124,25 @@ class BillboardKidsSafePoolContractTest {
             "Up Next already went through kidsFilterMetas",
             vm.contains("tmdbRepository.kidsFilterMetas(")
         )
-        val unrated = source(TMDB)
+        // Superseded by spec 2026-11-30 (the US-only gate): the unrated branch
+        // moved out of the repository and into KidsMode.allowed, which owns what
+        // an unknown rating means for a ceiling. The repository now only decides
+        // WHICH rating to hand that rule - the US entry, never a foreign
+        // fallback - so the "one spelling" this test defends is still one, just
+        // in the module that defines the ceilings.
+        val unrated = source(KIDS_MODE)
         assertTrue(
             "and the unrated rule lives there once: kept on PG-13, dropped on the " +
                 "stricter ceilings",
-            unrated.contains("val allowed = if (detail == null) {") &&
-                unrated.contains("ceiling == KidsMode.CEIL_PG13")
+            unrated.contains("fun allowed(kidsMaxAge: Int?, rating: String?)") &&
+                unrated.contains("?: return ceiling == CEIL_PG13")
+        )
+        assertTrue(
+            "the catalog's ceiling asks that one rule, fed by the US-only rating",
+            source(TMDB).contains("KidsMode.allowed(") &&
+                source(TMDB).contains(
+                    "gateCertification(meta.id, meta.type, isSeries, detail)"
+                )
         )
         assertFalse(
             "nothing in the billboard's own path restates it",
@@ -373,6 +386,7 @@ class BillboardKidsSafePoolContractTest {
         const val PHONE = "com/kennyb1201/kbstream/ui/mobile/HomeScreenMobile.kt"
         const val SPOTLIGHT = "com/kennyb1201/kbstream/ui/home/SpotlightHome.kt"
         const val TMDB = "com/kennyb1201/kbstream/data/tmdb/TmdbRepository.kt"
+        const val KIDS_MODE = "com/kennyb1201/kbstream/data/sync/KidsMode.kt"
         const val HOME_SCREEN = "com/kennyb1201/kbstream/ui/home/HomeScreen.kt"
         const val PREFS = "com/kennyb1201/kbstream/data/settings/AppPreferences.kt"
         const val DIAG = "com/kennyb1201/kbstream/data/reporting/SpotlightDiagTrace.kt"
