@@ -350,6 +350,15 @@ internal fun SpotlightHeroSection(
         firstPillFocusRequester = firstPillFocus,
         pages = pages,
         cycleMs = billboardCycleMs,
+        // 2026-11-30 (Kenny): the TV cycles under its pills, as the phone has
+        // since 2026-11-17. F5 held the page still under focus because a page
+        // change replaced the node being stepped onto - but the hero is only on
+        // screen while focus is ON it, so the hold made the cycle invisible: the
+        // timer ran only once the hero had scrolled away. The fight F5 avoided is
+        // answered where the phone answers it: the pills resolve their press
+        // against the page in front, and a page change hands focus to the new
+        // page's equivalent pill, with Play as the fallback.
+        holdCycleWhilePillsFocused = false,
         // The single trailer surface rule: while a card is expanded the card owns
         // the pooled player and the hero shows its still; when it collapses the
         // viewer's mode comes back and the billboard's cycle restarts.

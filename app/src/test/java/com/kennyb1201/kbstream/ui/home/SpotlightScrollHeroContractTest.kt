@@ -332,11 +332,12 @@ class SpotlightScrollHeroContractTest {
         )
     }
 
-    // ── (j) F5 (2026-11-13): the hero holds still under its own pills, and
-    //        (2026-11-15) only the PAGE half of that hold survives ──────────
+    // ── (j) F5 (2026-11-13): the SWEEP still holds off the pills, and the page
+    //        hold is the caller's flag - the TV lifts it on 2026-11-30, because
+    //        the hero is only on screen while the pills hold focus ───────────
 
     @Test
-    fun `the TV hero holds its cycle and its sweep under a focused pill, the phone's billboard does neither`() {
+    fun `the TV hero's sweep holds off the pills, and neither surface holds its cycle`() {
         val mobile = flat(source(MOBILE))
         assertTrue(
             "the pill group reports its own focus as one node, so three pills cannot " +
@@ -347,8 +348,8 @@ class SpotlightScrollHeroContractTest {
         )
         assertTrue(
             "the hold refuses to advance while that is true",
-            // The hold is a derived value since 2026-11-17: the TV asks for it, and
-            // the phone's billboard passes it off.
+            // The hold is a derived value since 2026-11-17: a caller asks for it,
+            // and the billboard passes it off.
             mobile.contains("if (pillsHoldCycle) return@LaunchedEffect") &&
                 mobile.contains("holdCycleWhilePillsFocused && pillsFocused")
         )
@@ -358,14 +359,17 @@ class SpotlightScrollHeroContractTest {
             // after the last key.
             mobile.contains("pillsHoldCycle ) {")
         )
-        // The split that matters now is between SURFACES, not halves: the TV hero
-        // still holds under its pills, the phone cycles under them (Kenny,
-        // 2026-11-17) - and the phone answers F5's fight with press-time page
-        // resolution and a focus hand-off instead of a pause.
+        // Every surface that draws pills now cycles under them: the phone since
+        // 2026-11-17 (Kenny: "let it cycle under focus too"), the TV since
+        // 2026-11-30 - on the TV the hold hid the cycle entirely, because the hero
+        // is only on screen while the pills hold focus. Both answer F5's fight the
+        // same way: a press resolves against the page in front and a page change
+        // hands focus to the equivalent pill.
         assertTrue(
-            "the phone's billboard opts out of the pill hold, and the default keeps " +
-                "the TV's",
+            "both billboards opt out of the pill hold, and the default keeps it for " +
+                "any surface that does not",
             mobile.contains("holdCycleWhilePillsFocused = false") &&
+                flat(source(SECTION)).contains("holdCycleWhilePillsFocused = false") &&
                 mobile.contains("holdCycleWhilePillsFocused: Boolean = true")
         )
         // The sweep gained a focus input of its own (2026-11-25, F1: "Pause it

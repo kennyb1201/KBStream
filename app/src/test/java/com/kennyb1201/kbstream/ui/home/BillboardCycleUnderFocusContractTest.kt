@@ -7,19 +7,26 @@ import org.junit.Test
 
 /**
  * 2026-11-17: the phone billboard keeps cycling while a pill holds focus.
+ * 2026-11-30: the TV follows — its hold made the cycle invisible.
  *
- * Kenny picked this from the fork — "Let it cycle under focus too" — and the
- * requirement that comes with it is F2: removing the hold re-opens the fight F5
- * was written to avoid, so the press has to resolve against the page in front and
- * focus has to travel to the new page's equivalent pill.
+ * Kenny picked the phone behaviour from the fork — "Let it cycle under focus
+ * too" — and the requirement that comes with it is F2: removing the hold
+ * re-opens the fight F5 was written to avoid, so the press has to resolve against
+ * the page in front and focus has to travel to the new page's equivalent pill.
  *
- * What is pinned here is that wiring, and that nothing else moved: the TV hero
- * still holds (it passes a non-null entry requester and takes the default), the
- * other pauses are still in the cycle effect, and the sweep's own focus input
- * (added 2026-11-25) is the D-pad surface's - never the cycle's hold. The
- * interactive half — S1–S3, a page change forced under a focused pill —
- * needs the device; the press rule's arithmetic is covered in
- * BillboardPressPageTest, and this class claims no frame.
+ * The TV kept F5's hold until 2026-11-30, and on the TV it was self-defeating:
+ * the hero is drawn only while focus is ON it, so the cycle ran only once the
+ * hero had scrolled away and was held in the one window where it could be seen.
+ * `ui/home/SpotlightHome.kt` now passes the phone's flag, taking the same
+ * press/focus answers.
+ *
+ * What is pinned here is that wiring, and that nothing else moved: the default
+ * is still the hold (a surface that has not opted out keeps it), the other
+ * pauses are still in the cycle effect, and the sweep's own focus input (added
+ * 2026-11-25) is the D-pad surface's - never the cycle's hold. The interactive
+ * half — F2.1–F2.3, a page change forced under a focused pill — needs the
+ * device; the press rule's arithmetic is covered in BillboardPressPageTest, and
+ * this class claims no frame.
  */
 class BillboardCycleUnderFocusContractTest {
 
@@ -125,8 +132,95 @@ class BillboardCycleUnderFocusContractTest {
                 mobile.contains("awaitFrame()")
         )
         assertFalse(
-            "the hand-off is the phone's; the TV surface is untouched",
-            spotlight.contains("pillFocusFollowsPage")
+            "the hand-off is the billboard's, not each call site's: the TV gets it " +
+                "from the flag, and re-implements no focus move of its own",
+            spotlight.contains("pillFocusFollowsPage") ||
+                spotlight.contains("landFocusOn")
+        )
+        assertTrue(
+            "one definition of the follow, enabled by the flag",
+            mobile.contains("val pillFocusFollowsPage = !holdCycleWhilePillsFocused")
+        )
+    }
+
+    // ── F0 (2026-11-30): the TV passes the phone's flag ───────────────────
+
+    /** The TV's billboard call, from its first argument to its last. */
+    private fun spotlightCall(): String =
+        spotlight.substringAfter("MobileBillboard(")
+            .substringBefore("onPillUpPressed")
+
+    @Test
+    fun `the TV hero asks for no pill hold`() {
+        val call = spotlightCall()
+        assertTrue("the TV call site exists", call.isNotEmpty())
+        assertTrue(
+            "it passes the phone's flag, so a focused pill no longer freezes the page",
+            call.contains("holdCycleWhilePillsFocused = false")
+        )
+        assertFalse(
+            "and it does not ask for the hold back",
+            call.contains("holdCycleWhilePillsFocused = true")
+        )
+        assertTrue(
+            "nothing else in the call moved: the cycle is still the profile's own read",
+            call.contains("cycleMs = billboardCycleMs") &&
+                call.contains("pages = pages")
+        )
+        assertTrue(
+            "the default is still the hold, for a surface that has not opted out",
+            mobile.contains("holdCycleWhilePillsFocused: Boolean = true")
+        )
+    }
+
+    @Test
+    fun `with the flag off no pill can hold the TV's cycle`() {
+        val cycle = cycleEffect()
+        assertTrue(
+            "the hold is the flag AND the focus - false && x is constant false, so a " +
+                "pill cannot reach the early return on the TV",
+            mobile.contains("val pillsHoldCycle = holdCycleWhilePillsFocused && pillsFocused") &&
+                cycle.contains("if (pillsHoldCycle) return@LaunchedEffect")
+        )
+        assertFalse(
+            "and the early return reads nothing else: no second focus gate sneaks in",
+            cycle.contains("if (pillsFocused) return@LaunchedEffect") ||
+                cycle.contains("if (holdCycleWhilePillsFocused") ||
+                cycle.contains("if (pillsHoldCycle) { return@LaunchedEffect")
+        )
+        assertTrue(
+            "the derived value is a key of the effect, so on a surface that holds it " +
+                "re-arms - and on the TV (constant false) focus changes change nothing",
+            cycle.contains("pillsHoldCycle") &&
+                mobile.contains("LaunchedEffect(\n        pagerState,\n        cycleMs,")
+        )
+        assertTrue(
+            "the TV's press still resolves against the page in front, which is the " +
+                "promise that replaces F5's hold",
+            mobile.contains("billboardPressPage(") &&
+                spotlightCall().contains("onPlay = { page ->")
+        )
+    }
+
+    @Test
+    fun `a TV page change hands focus to the new page's equivalent pill`() {
+        assertTrue(
+            "the follow is enabled by the flag the TV now passes",
+            spotlightCall().contains("holdCycleWhilePillsFocused = false") &&
+                mobile.contains("val pillFocusFollowsPage = !holdCycleWhilePillsFocused")
+        )
+        val effect = mobile.substringAfter("LaunchedEffect(pagerState.currentPage) {")
+            .substringBefore("fun stopTrailer()")
+        assertTrue(
+            "and it lands on the equivalent pill of the page now in front",
+            effect.contains("pillFocusFollowsPage && pill != null") &&
+                effect.contains("BillboardPill.PLAY -> playPillRequester") &&
+                effect.contains("BillboardPill.DETAILS -> detailsPillRequester") &&
+                effect.contains("BillboardPill.TRAILER -> trailerPillRequester")
+        )
+        assertTrue(
+            "a page that draws no Trailer pill falls back to Play, which every page has",
+            effect.contains("if (!restored && pill != BillboardPill.PLAY) landFocusOn(playPillRequester)")
         )
     }
 

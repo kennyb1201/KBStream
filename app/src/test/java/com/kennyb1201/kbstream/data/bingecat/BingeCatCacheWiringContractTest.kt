@@ -88,8 +88,9 @@ class BingeCatCacheWiringContractTest {
                 snapshotFn().split("failedRecently(nowMs)").size == 3
         )
         assertTrue(
-            "and it is minutes, not the park's seconds",
-            repository.contains("const val FAILURE_BACKOFF_MS = 5L * 60L * 1_000L")
+            "and it is one cache window now (spec 2026-11-30, F3), not the " +
+                "park's seconds and not the old five minutes",
+            repository.contains("const val FAILURE_BACKOFF_MS = CACHE_TTL_MS")
         )
     }
 

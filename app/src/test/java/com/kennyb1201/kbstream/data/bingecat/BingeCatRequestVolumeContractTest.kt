@@ -63,8 +63,9 @@ class BingeCatRequestVolumeContractTest {
             repository.contains("const val CACHE_TTL_MS = 30L * 60L * 1_000L")
         )
         assertTrue(
-            "F1.3: and the snapshot's 5-minute failure backoff",
-            repository.contains("const val FAILURE_BACKOFF_MS = 5L * 60L * 1_000L")
+            "F3: the failure backoff is one cache window now - five minutes " +
+                "scheduled up to twelve doomed walks an hour on a 429-prone account",
+            repository.contains("const val FAILURE_BACKOFF_MS = CACHE_TTL_MS")
         )
         assertTrue(
             "the page ceiling is untouched",
@@ -102,9 +103,9 @@ class BingeCatRequestVolumeContractTest {
             squashed(walk).contains(cached)
         )
         assertTrue(
-            "zero network calls on that path: the answer is above the first walk " +
-                "record and the first authorizedBody",
-            walk.indexOf("return fresh?.snapshot") < walk.indexOf("HISTORY_WALK") &&
+            "zero network calls on that path: the answer is above the call that " +
+                "runs the walk and above the first authorizedBody",
+            walk.indexOf("return fresh?.snapshot") < walk.indexOf("watchedHistoryWalk.walk(") &&
                 walk.indexOf("return fresh?.snapshot") < walk.indexOf("authorizedBody")
         )
         assertTrue(
@@ -122,19 +123,60 @@ class BingeCatRequestVolumeContractTest {
             "F1.6/m24: a walk stopped by a stuck cursor or the page ceiling is " +
                 "refused as null - a cached partial timeline would hide cards the " +
                 "evidence supports",
-            walk.contains("if (truncated) return@withLock null")
+            walk.contains("BingeCatHistoryWalk.Outcome.Truncated -> null")
+        )
+        val completeBranch = walk
+            .substringAfter("is BingeCatHistoryWalk.Outcome.Complete ->")
+            .substringBefore("BingeCatHistoryWalk.Outcome.Failed ->")
+        assertTrue(
+            "only a complete walk replaces the stored one, and the write is inside " +
+                "that branch and no other",
+            completeBranch.contains("cachedWatchedHistory = walked") &&
+                completeBranch.contains("token?.let { diskCache.writeWatchedHistory(it, walked) }")
         )
         assertTrue(
-            "and the refusal happens BEFORE the walk is cached or written to disk",
-            walk.indexOf("if (truncated) return@withLock null") <
-                walk.indexOf("cachedWatchedHistory = walked") &&
-                walk.indexOf("if (truncated) return@withLock null") <
-                walk.indexOf("diskCache.writeWatchedHistory(")
+            "and the failed and truncated branches answer from memory only",
+            walk.substringAfter("BingeCatHistoryWalk.Outcome.Failed ->")
+                .substringBefore("Outcome.Truncated").contains("kept?.snapshot") &&
+                !walk.substringAfter("BingeCatHistoryWalk.Outcome.Failed ->")
+                    .contains("diskCache.writeFailureAtMs(0L)")
+        )
+    }
+
+    // ── F1-F3: the walk's retry and resume live in the extracted policy ───
+
+    @Test
+    fun `the walk is retried and resumed through the extracted policy`() {
+        val policy = normalized(read("data/bingecat/BingeCatHistoryWalk.kt"))
+
+        assertTrue(
+            "one policy instance per repository, on the same ceiling",
+            repository.contains(
+                "private val watchedHistoryWalk = BingeCatHistoryWalk(maxPages = MAX_PAGES)"
+            )
         )
         assertTrue(
-            "only a complete walk replaces the stored one",
-            walk.contains("cachedWatchedHistory = walked") &&
-                walk.contains("cacheToken()?.let { diskCache.writeWatchedHistory(it, walked) }")
+            "the walk supplies the fetch, the park and the cancellable delay",
+            walk.contains("watchedHistoryWalk.walk(") &&
+                walk.contains("cacheTtlMs = CACHE_TTL_MS") &&
+                walk.contains("isParked = { bingeCatReadParkMs() > 0L }") &&
+                walk.contains("delayFor = { delay(it) }")
+        )
+        assertTrue(
+            "F1: a failed page is retried twice, 1s then 2s, and never into a park",
+            policy.contains("DEFAULT_RETRY_DELAYS_MS = listOf(1_000L, 2_000L)") &&
+                policy.contains("if (isParked()) return null")
+        )
+        assertTrue(
+            "F2: the partial carries the guards, the cursor and its first landing",
+            policy.contains("val cursor: String?") &&
+                policy.contains("val pagesFetched: Int") &&
+                policy.contains("val firstLandedAtMs: Long") &&
+                policy.contains("fun matches(mapped: Long, profile: String?, token: String?)")
+        )
+        assertTrue(
+            "F2: a landed write drops the partial beside the completed walk",
+            repository.contains("watchedHistoryWalk.forget()")
         )
     }
 
@@ -170,7 +212,7 @@ class BingeCatRequestVolumeContractTest {
                 "walk while the other's walk is in flight - the lock is taken " +
                 "before any page is read",
             walk.indexOf("watchedHistoryMutex.withLock") <
-                walk.indexOf("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_WALK)")
+                walk.indexOf("watchedHistoryWalk.walk(")
         )
     }
 
@@ -238,9 +280,12 @@ class BingeCatRequestVolumeContractTest {
             rateLimited.contains("forgetWatchedHistory")
         )
         assertTrue(
-            "and the drop clears memory AND disk, or the 12-hour-lived record " +
-                "would serve the pre-write timeline",
-            repository.contains("cachedWatchedHistory = null diskCache.clearWatchedHistory()")
+            "and the drop clears memory, the partial and disk, or the 12-hour-lived " +
+                "record would serve the pre-write timeline",
+            repository.contains(
+                "cachedWatchedHistory = null watchedHistoryWalk.forget() " +
+                    "diskCache.clearWatchedHistory()"
+            )
         )
     }
 
@@ -300,7 +345,7 @@ class BingeCatRequestVolumeContractTest {
                 "parked performs zero requests",
             walk.contains("if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs)))") &&
                 walk.indexOf("if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs)))") <
-                walk.indexOf("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_WALK)")
+                walk.indexOf("watchedHistoryWalk.walk(")
         )
         assertTrue(
             "the snapshot's own gate keeps the same shape",
@@ -384,16 +429,18 @@ class BingeCatRequestVolumeContractTest {
 
     @Test
     fun `the leg counter is incremented at the call sites and rendered`() {
+        val policy = normalized(read("data/bingecat/BingeCatHistoryWalk.kt"))
         assertTrue(
             "F0.1: a walk records itself and each page inside it, at the call site " +
                 "rather than at the interceptor - the distinction IS the measurement",
-            walk.contains("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_WALK)") &&
-                walk.contains("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_PAGES)")
+            policy.contains("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_WALK)") &&
+                policy.contains("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_PAGES)")
         )
         assertTrue(
-            "and historyPages is counted once per page that actually answered",
-            walk.indexOf("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_PAGES)") <
-                walk.indexOf("items += body.items")
+            "and historyPages is counted once per page that actually answered, " +
+                "after the fetch and before its items are added",
+            policy.indexOf("BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_PAGES)") <
+                policy.indexOf("items += body.items")
         )
         assertTrue(
             "the other legs the audit named are counted too, each at its own site",

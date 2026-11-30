@@ -350,6 +350,33 @@ class UpcomingCaughtUpGateTest {
         assertEquals("no duplicate cards for one show", 1, rows.size)
     }
 
+    // ── MAL joins the in-progress half (2026-11-30) ──────────────────────
+
+    @Test
+    fun `a show completed on AniList and in progress on MAL merges to one candidate`() {
+        // The merge is unchanged; 2026-11-30 is just the first time a MAL
+        // candidate can arrive on the in-progress side and meet it.
+        val completed = candidate("tt42", setOf(1 to 12), "anilist", title = "The Show")
+        val inProgress = candidate("tt42", setOf(1 to 5), "mal", title = "The Show")
+            .copy(inProgress = true)
+
+        val merged =
+            mergeCaughtUpCandidates(local = emptyList(), trackers = listOf(completed, inProgress))
+
+        assertEquals("one card for one show, not two", 1, merged.size)
+        assertEquals("the first leg still wins the card", "anilist", merged.single().source)
+        assertEquals(
+            "and both legs' pairs are evidence on it",
+            setOf("anilist", "mal"),
+            merged.single().evidenceSources
+        )
+        assertEquals(setOf(1 to 12, 1 to 5), merged.single().watchedEpisodes)
+        assertTrue(
+            "with the winner's flag: a show completed elsewhere is not gated as in-progress",
+            !merged.single().inProgress
+        )
+    }
+
     // ── T3/T5/T6: the union is the rail ────────────────────────────────────
 
     @Test

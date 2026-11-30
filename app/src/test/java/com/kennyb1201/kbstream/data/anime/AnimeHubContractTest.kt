@@ -414,17 +414,27 @@ class AnimeHubContractTest {
                 legStart,
                 home.indexOf("\n    private suspend fun loadBingeCatUpNextItems(", legStart)
             )
-        val guardAt = leg.indexOf("if (source != \"mal\") {")
+        val malReadAt = leg.indexOf("\"mal\" to suspend {")
         val inProgressAt = leg.indexOf("AnimeTrackerRail.inProgressCandidates(")
         assertTrue(
             "Home derives both lists from one read, not a second HTTP call per service",
-            inProgressAt > guardAt && guardAt >= 0
+            malReadAt >= 0 && inProgressAt > malReadAt &&
+                Regex("\"mal\" to suspend").findAll(leg).count() == 1
         )
         assertFalse(
-            "and MAL stays COMPLETED-only: its watching entries read as IN_PROGRESS",
-            leg
-                .substring(leg.indexOf("\"mal\" to suspend {"), guardAt)
-                .contains("inProgressCandidates")
+            "and no source is held back from the in-progress fold (2026-11-30: the MAL " +
+                "guard is lifted - its watching entries are IN_PROGRESS, and its writes " +
+                "were already wired when the guard was written)",
+            leg.contains("if (source != \"mal\")") ||
+                leg.contains("if (source == \"mal\")")
+        )
+        assertTrue(
+            "so every leg's entries reach it, tagged with the loop's own source",
+            leg.indexOf("AnimeTrackerRail.inProgressCandidates(") in 0 until
+                leg.indexOf("return candidates") &&
+                leg.substringAfter("AnimeTrackerRail.inProgressCandidates(")
+                    .substringBefore(")")
+                    .contains("source = source,")
         )
 
         val cardStart = home.indexOf("private suspend fun buildCaughtUpUpcomingCard(")
@@ -463,13 +473,15 @@ class AnimeHubContractTest {
                 calendar.substring(calendarReadStart)
             }
         assertTrue(
-            "reading the two read-only legs",
+            "reading all three anime legs",
             calendarRead.contains("\"anilist\" to suspend {") &&
-                calendarRead.contains("\"kitsu\" to suspend {")
+                calendarRead.contains("\"kitsu\" to suspend {") &&
+                calendarRead.contains("\"mal\" to suspend {")
         )
-        assertFalse(
-            "and never MAL, which is out of this spec's scope",
-            calendarRead.contains("\"mal\" to suspend {")
+        assertTrue(
+            "and the MAL read is the same account-gated list read Home folds - no new " +
+                "endpoint, no new field (2026-11-30)",
+            calendarRead.contains("MalLegs.readMyList(getApplication())")
         )
 
         val priorityStart = calendar.indexOf("val caughtUp = caughtUpPriorityShows(")
@@ -479,6 +491,67 @@ class AnimeHubContractTest {
             "the priority set carries in-progress anime beside the caught-up half",
             priority.contains("animeInProgressCandidates() +") &&
                 priority.contains("animeCaughtUp +")
+        )
+    }
+
+    // ── MAL joins the in-progress fold (2026-11-30) ──────────────────────
+
+    /**
+     * The 2026-11-29 G1 spec wrote `source != "mal"` around the in-progress
+     * fold, on the belief that MAL's writes were unwired. That was already wrong
+     * at its own tip, and G1's revision note said lifting it was an open decision.
+     * This pins the decision: MAL's watching entries are IN_PROGRESS like AniList's
+     * and Kitsu's, so they fold in on Home and on the calendar.
+     */
+    @Test
+    fun `MAL's watching entries join the in-progress fold on both surfaces`() {
+        val home = source(HOME + "HomeViewModel.kt")
+        val calendar = source(LIBRARY + "LibraryCalendarViewModel.kt")
+
+        assertFalse(
+            "F1: the guard is gone from Home, not merely renamed",
+            home.contains("if (source != \"mal\")") ||
+                home.contains("// Not for MAL")
+        )
+        assertTrue(
+            "F3: the calendar's in-progress half reads MAL beside the other two",
+            calendar.contains("\"mal\" to suspend {") &&
+                calendar.contains("MalLegs.readMyList(getApplication())")
+        )
+        assertTrue(
+            "the fold names all three sources in its own doc, so the scope is not " +
+                "re-litigated by the next reader",
+            rail.contains("A CURRENT AniList / Kitsu / MAL entry means")
+        )
+        assertTrue(
+            "and the status doc stays source-neutral - it never named a service",
+            source(ANIME + "AnimeTrackerModel.kt")
+                .contains("Being watched now: a Continue Watching candidate")
+        )
+
+        val inProgressStart = rail.indexOf("suspend fun inProgressCandidates(")
+        assertTrue("the in-progress fold is missing", inProgressStart >= 0)
+        // This function's own text: the test hook's doc is the next thing after it.
+        val inProgress = rail.substring(inProgressStart).substringBefore("/** Test hook")
+        assertTrue(
+            "the cheap gate runs before any I/O and before any source is considered: " +
+                "a MAL watching entry at progress 0 proves nothing, like any other",
+            inProgress.indexOf(
+                "entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0"
+            ) in 0 until inProgress.indexOf("parentIdFor(tmdb, entry.titles)")
+        )
+        assertTrue(
+            "and the two halves stay disjoint by status, so a MAL completed entry can " +
+                "only reach the caught-up half",
+            rail.contains("entry.status == AnimeTrackerStatus.COMPLETED && entry.progress > 0") &&
+                !inProgress.contains("AnimeTrackerStatus.COMPLETED")
+        )
+        assertTrue(
+            "the shared cap and the join-side admission count are unchanged: MAL joins " +
+                "the same budget, it does not get one",
+            inProgress.contains("if (out.size >= max || attempts >= attemptBudget) break") &&
+                inProgress.contains("val attemptBudget = max * 2") &&
+                inProgress.contains("watchedPairs(tmdb, parentId, entry.progress)")
         )
     }
 

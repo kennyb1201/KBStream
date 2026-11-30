@@ -175,7 +175,8 @@ class BingeCatRepository private constructor(private val context: Context?) {
         const val CACHE_TTL_MS = 30L * 60L * 1_000L
 
         /**
-         * How long a FAILED refresh keeps the next caller away (2026-11-21, rule 3).
+         * How long a FAILED refresh keeps the next caller away (2026-11-21,
+         * rule 3; widened to one cache window by spec 2026-11-30, F3).
          *
          * The park is the server's instruction and lives in seconds; this is
          * ours, and it exists for the failures that carry no park at all - a
@@ -183,11 +184,23 @@ class BingeCatRepository private constructor(private val context: Context?) {
          * stopped a re-fire was the read park, so a refresh that failed for any
          * OTHER reason was retried by the very next caller: Home's rails, then
          * Library, then the picker, then the next rail, each paying the whole
-         * four-leg fan-out to learn the same thing. Five minutes is longer than
-         * the park and far shorter than the TTL, so a transient fault costs one
-         * refresh rather than one per screen.
+         * four-leg fan-out to learn the same thing.
+         *
+         * Five minutes was set when a failed walk was rare. On a 429-prone
+         * account it scheduled up to twelve doomed ~30-page walks an hour; the
+         * 07:24 field paste counted ten walks / 297 pages in 39 minutes with
+         * `historyCached=0`. One cache window cuts that to two attempts, and
+         * each of those now resumes its predecessor's pages instead of starting
+         * over, so the burn falls twice over.
+         *
+         * The cost, stated plainly: automatic recovery after the rate limit
+         * clears is delayed up to 30 minutes - the next caller inside the
+         * window gets the last complete walk or null. The viewer's explicit
+         * refresh still bypasses this - a forced read skips `failedRecently` - so
+         * there is always a manual override; only the automatic path stops
+         * re-spending pages into a limit the server already named.
          */
-        const val FAILURE_BACKOFF_MS = 5L * 60L * 1_000L
+        const val FAILURE_BACKOFF_MS = CACHE_TTL_MS
 
         private const val PAGE_SIZE = 100
 
@@ -307,6 +320,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
     private val watchedHistoryMutex = Mutex()
 
     /**
+     * The watched-history walk's paging policy and its in-memory place (F1-F3).
+     *
+     * One instance per repository, so the Home build's two legs and every other
+     * screen share the partial walk as well as the completed one.
+     */
+    private val watchedHistoryWalk = BingeCatHistoryWalk(maxPages = MAX_PAGES)
+
+    /**
      * The snapshot and per-list rows that survive a launch (2026-11-21).
      *
      * Lazy for the same reason [pendingHistory] is: a profile that never reads
@@ -391,7 +412,12 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * the snapshot and the list rows stay, because a play changes neither.
      */
     private fun forgetWatchedHistory() {
+        // The partial walk is the same account's timeline, so a landed write
+        // invalidates its place for the same reason it invalidates the completed
+        // one: the resumed walk must re-read the pages the write moved. All three
+        // go together, or a resume would serve the pre-write pages.
         cachedWatchedHistory = null
+        watchedHistoryWalk.forget()
         diskCache.clearWatchedHistory()
     }
 
@@ -2466,6 +2492,15 @@ class BingeCatRepository private constructor(private val context: Context?) {
      *
      * m24 is untouched: a truncated walk is still refused as null and is never
      * cached - a cached partial timeline would hide cards the evidence supports.
+     *
+     * Since 2026-11-30 ([BingeCatHistoryWalk]) a walk also retries a failed page
+     * twice and keeps its place in memory when it still cannot finish, so a 429
+     * near the end of a ~30-page walk costs one page instead of the whole
+     * attempt; and the failure backoff is one cache window (F3), not five
+     * minutes, so a rate-limited account attempts twice an hour instead of
+     * twelve times. The kept place is a starting point only - it is never
+     * served, and the last COMPLETE walk (or null) is still the answer during
+     * the backoff.
      */
     suspend fun watchedHistorySnapshot(
         force: Boolean = false,
@@ -2511,65 +2546,63 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 return@withLock kept?.snapshot
             }
 
-            BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_WALK)
-            val items = mutableListOf<BingeCatHistoryItem>()
-            var cursor: String? = null
-            var pages = 0
-            // m24: true until the API says there is no next page. A cursor that
-            // stopped moving, or the MAX_PAGES ceiling, both leave the tail unread
-            // - and this snapshot decides which cards show as watched.
-            var truncated = true
-
-            while (pages < MAX_PAGES) {
-                val body = authorizedBody { auth ->
-                    service.history(
-                        authorization = auth,
-                        profileId = mapped,
-                        cursor = cursor,
-                        limit = PAGE_SIZE
-                    )
-                }
-                if (body == null) {
-                    // A page that did not answer is not the walk: abandon it, arm
-                    // the backoff so the next caller does not spend the same pages
-                    // into the same failure, and serve the last good walk (F1.3).
-                    diskCache.writeFailureAtMs(nowMs)
-                    return@withLock kept?.snapshot
-                }
-                BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_PAGES)
-
-                items += body.items
-
-                val next = body.nextCursor?.takeIf { it.isNotBlank() }
-                if (next == null) {
-                    truncated = false
-                    break
-                }
-                // A cursor that does not move would spin the loop on the same page;
-                // MAX_PAGES bounds it either way, but stopping is the honest answer.
-                if (next == cursor) break
-                cursor = next
-                pages++
-            }
-
-            // m24: the same rule as the other walks - a truncated history is not
-            // the history, so it is refused rather than served as complete. It is
-            // deliberately NOT cached: a stored partial walk would answer every
-            // later caller as if it were the whole timeline.
-            if (truncated) return@withLock null
-
-            val walked = BingeCatCache.CachedWatchedHistory(
-                snapshot = bingeCatWatchedSnapshot(items),
+            // The paging loop, its per-page retry and its in-memory resume live
+            // in [BingeCatHistoryWalk] (spec 2026-11-30, F1-F3): a failed page no
+            // longer voids the pages already landed, and the next attempt starts
+            // where this one stopped instead of at page 0.
+            val token = cacheToken()
+            val outcome = watchedHistoryWalk.walk(
                 mappedId = mapped,
                 profileId = activeProfile,
-                fetchedAtMs = nowMs
+                tokenFingerprint = token,
+                nowMs = nowMs,
+                cacheTtlMs = CACHE_TTL_MS,
+                fetchPage = { pageCursor ->
+                    authorizedBody { auth ->
+                        service.history(
+                            authorization = auth,
+                            profileId = mapped,
+                            cursor = pageCursor,
+                            limit = PAGE_SIZE
+                        )
+                    }
+                },
+                isParked = { bingeCatReadParkMs() > 0L },
+                delayFor = { delay(it) }
             )
-            cachedWatchedHistory = walked
-            // Rule 1: the walk that just answered is the next launch's first
-            // paint, and the failure clock starts over with it.
-            cacheToken()?.let { diskCache.writeWatchedHistory(it, walked) }
-            diskCache.writeFailureAtMs(0L)
-            walked.snapshot
+
+            when (outcome) {
+                is BingeCatHistoryWalk.Outcome.Complete -> {
+                    val walked = BingeCatCache.CachedWatchedHistory(
+                        snapshot = bingeCatWatchedSnapshot(outcome.items),
+                        mappedId = mapped,
+                        profileId = activeProfile,
+                        fetchedAtMs = nowMs
+                    )
+                    cachedWatchedHistory = walked
+                    // Rule 1: the walk that just answered is the next launch's first
+                    // paint, and the failure clock starts over with it.
+                    token?.let { diskCache.writeWatchedHistory(it, walked) }
+                    diskCache.writeFailureAtMs(0L)
+                    walked.snapshot
+                }
+
+                BingeCatHistoryWalk.Outcome.Failed -> {
+                    // A page that did not answer is not the walk: its place is held
+                    // for the next attempt, the backoff is armed so the next caller
+                    // does not spend the same pages into the same failure, and the
+                    // last good walk answers (F1.3).
+                    diskCache.writeFailureAtMs(nowMs)
+                    kept?.snapshot
+                }
+
+                // m24: a truncated history is not the history - a cursor stall or
+                // the ceiling leaves the tail unread. It is refused rather than
+                // served as complete, and deliberately NOT cached: a stored
+                // partial would answer every later caller as if it were the whole
+                // timeline. Its place is still held, so the next attempt resumes.
+                BingeCatHistoryWalk.Outcome.Truncated -> null
+            }
         }
     }
 

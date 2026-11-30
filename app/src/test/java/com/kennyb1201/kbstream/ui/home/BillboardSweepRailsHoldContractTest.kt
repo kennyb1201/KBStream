@@ -159,7 +159,8 @@ class BillboardSweepRailsHoldContractTest {
         val cycle = cycleEffect()
         assertTrue("the cycle effect exists", cycle.isNotEmpty())
         assertTrue(
-            "the page still does not advance under a focused pill on the TV",
+            "the pill hold is still there for a caller that asks for it (no call site " +
+                "does now, but it is the mechanism, not the surface)",
             cycle.contains("if (pillsHoldCycle) return@LaunchedEffect")
         )
         assertTrue(

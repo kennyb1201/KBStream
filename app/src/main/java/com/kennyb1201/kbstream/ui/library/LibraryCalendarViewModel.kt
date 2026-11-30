@@ -191,12 +191,17 @@ class LibraryCalendarViewModel @Inject constructor(
     /**
      * The read-only anime legs' IN-PROGRESS candidates (spec 2026-11-29, F3).
      *
-     * A CURRENT AniList/Kitsu show is still airing, so the calendar must carry
-     * the month of its next episode even though the viewer has a backlog there -
-     * the same exception Home's Upcoming rail makes. AniList and Kitsu only: the
-     * MAL leg's `watching` entries also read as IN_PROGRESS, and MAL is
-     * deliberately out of this spec's scope. Both reads fail soft, exactly as
+     * A CURRENT AniList / Kitsu / MAL show is still airing, so the calendar must
+     * carry the month of its next episode even though the viewer has a backlog
+     * there - the same exception Home's Upcoming rail makes. MAL's `watching`
+     * entries read as IN_PROGRESS and joined this list on 2026-11-30, the same
+     * lift Home's fold got. Every read fails soft, exactly as
      * [animeCaughtUpCandidates] does.
+     *
+     * Cost, stated plainly: this function and [animeCaughtUpCandidates] read
+     * independently, so the calendar now makes one MAL list read per load for
+     * this half (the caught-up half already made one). Home pays nothing extra -
+     * it derives both lists from one set of reads.
      */
     private suspend fun animeInProgressCandidates(): List<CaughtUpShowCandidate> {
         val reads =
@@ -210,6 +215,9 @@ class LibraryCalendarViewModel @Inject constructor(
                         KitsuSlice.CURRENT,
                         KitsuSliceRules.COMPLETE_MAX_PAGES
                     )
+                },
+                "mal" to suspend {
+                    com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
                 }
             )
 

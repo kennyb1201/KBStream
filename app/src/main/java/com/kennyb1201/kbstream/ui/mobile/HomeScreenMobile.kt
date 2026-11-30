@@ -825,8 +825,8 @@ fun HomeScreenMobile(
                             // 2026-11-17 (Kenny): the phone's page keeps cycling
                             // under a focused pill. The press resolves against
                             // the page in front and focus follows the page, so
-                            // the fight F5 avoided cannot happen here - the TV
-                            // hero keeps its hold (the default).
+                            // the fight F5 avoided cannot happen here. The TV
+                            // took the same flag on 2026-11-30.
                             holdCycleWhilePillsFocused = false,
                             // Play asks the Detail page to press its own Play:
                             // the route carries the intent, and Detail's own
@@ -2702,18 +2702,24 @@ internal fun MobileBillboard(
      * Whether the auto-advance holds still while one of the hero's pills holds
      * focus.
      *
-     * True is the TV hero's rule (F5, 2026-11-15): the pills are a D-pad stop, and
-     * a page change under the viewer's Left/Right replaced the very node they were
-     * stepping onto.
+     * True was the TV hero's rule (F5, 2026-11-15): the pills are a D-pad stop,
+     * and a page change under the viewer's Left/Right replaced the very node they
+     * were stepping onto.
      *
-     * The phone passes FALSE (Kenny, 2026-11-17: "Let it cycle under focus too").
-     * A focused pill is a viewer looking at THIS page, not a reason to stop
-     * showing the others - and F5's fight is answered rather than avoided: a
-     * pill's press resolves against the page in front when it is pressed (see
-     * [billboardPressPage]), and a page change under a focused pill hands focus to
-     * the equivalent pill of the new page. The two behaviours share one flag on
-     * purpose: a surface that lets the page move under the pills is exactly a
-     * surface that has to move the focus with it.
+     * The phone passed FALSE first (Kenny, 2026-11-17: "Let it cycle under focus
+     * too"), and the TV followed (2026-11-30): the hero is on screen only while
+     * focus is on it, so holding the cycle under the focused pills meant the
+     * page could never be seen advancing. A focused pill is a viewer looking at
+     * THIS page, not a reason to stop showing the others - and F5's fight is
+     * answered rather than avoided: a pill's press resolves against the page in
+     * front when it is pressed (see [billboardPressPage]), and a page change
+     * under a focused pill hands focus to the equivalent pill of the new page.
+     * The two behaviours share one flag on purpose: a surface that lets the page
+     * move under the pills is exactly a surface that has to move the focus with
+     * it.
+     *
+     * The default stays true: it is the hold's own mechanism, and a surface that
+     * has not opted out keeps it.
      */
     holdCycleWhilePillsFocused: Boolean = true,
     /**
@@ -2993,11 +2999,11 @@ internal fun MobileBillboard(
     val detailsPillRequester = remember { FocusRequester() }
     val trailerPillRequester = remember { FocusRequester() }
     // A surface that cycles under the pills must move the focus with the page;
-    // one that holds the cycle (the TV) never needs to.
+    // one that holds the cycle never needs to.
     val pillFocusFollowsPage = !holdCycleWhilePillsFocused
     // The hold, as the cycle effect keys and returns on it: constant false on a
-    // surface that cycles under the pills (the phone), so focus changes there
-    // never re-enter or re-arm the timer (F1).
+    // surface that cycles under the pills (both of them now), so focus changes
+    // there never re-enter or re-arm the timer (F1).
     val pillsHoldCycle = holdCycleWhilePillsFocused && pillsFocused
     // A page change draws a NEW set of pills and disposes the old ones, so any
     // focus they held went with them. Cleared here as well as by the focus
@@ -3445,11 +3451,10 @@ internal fun MobileBillboard(
         // on the page it stopped (the landing intent, now the behaviour).
         trailerSuppressed,
         // A pill holding focus is a pause only where the caller asks for one
-        // (F5), and lifting it re-arms the delay: on the TV the viewer's
-        // Left/Right move between Play, Details and Trailer, and a page change
-        // under them replaced the very node they were stepping onto. The PHONE no
-        // longer holds here (F1, 2026-11-17) - so this derived value is constant
-        // false there and a focus change never re-enters or re-arms the timer.
+        // (F5's mechanism), and lifting it re-arms the delay. No surface asks any
+        // more - the phone opted out on 2026-11-17 (F1), the TV on 2026-11-30 -
+        // so this derived value is constant false there and a focus change never
+        // re-enters or re-arms the timer.
         pillsHoldCycle
     ) {
         if (cycleMs <= 0L || pages.size <= 1) return@LaunchedEffect
@@ -3463,9 +3468,10 @@ internal fun MobileBillboard(
         // had moved to on its own. Keyed on trailerSuppressed above, so lifting
         // it re-enters here and restarts the delay (the landing intent).
         if (trailerSuppressed) return@LaunchedEffect
-        // F5, still the TV hero's rule: it holds still under its own pills. The
-        // phone does not (F1) - it keeps cycling, and the press/focus answers live
-        // in the pill row below.
+        // F5's rule, kept for any caller that still asks for it: a surface with
+        // this flag off has a constant-false value here, so a focused pill never
+        // held it - neither the phone (F1, 2026-11-17) nor the TV (2026-11-30).
+        // The press/focus answers for a cycling surface live in the pill row.
         if (pillsHoldCycle) return@LaunchedEffect
         // The dwell STARTS when the page can be seen (spec audit 2026-11-18,
         // Home L4). The flow used to carry only (page, scrolling), so the timer

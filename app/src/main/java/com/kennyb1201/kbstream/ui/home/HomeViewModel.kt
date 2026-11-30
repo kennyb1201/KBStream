@@ -12407,26 +12407,20 @@ Log.d(
             candidates += knownEvidence
             admitted += upNextIdentities(caughtUp)
 
-            // A CURRENT AniList/Kitsu entry advertises its next UNAIRED episode
-            // (spec 2026-11-29, F1/F2) - the Continue Watching card beside it
-            // keeps offering the next unwatched AIRED one. Derived from the SAME
-            // read above: one HTTP read per service per rebuild, never a second
-            // one for this list.
-            //
-            // Not for MAL: its leg maps watching/current/rewatching to
-            // IN_PROGRESS, so an unguarded call would fold MAL in-progress anime
-            // into this spec, which deliberately leaves MAL out (see the leg's
-            // note above and the spec's out-of-scope list). MAL stays
-            // COMPLETED-only here.
-            if (source != "mal") {
-                candidates +=
-                    AnimeTrackerRail.inProgressCandidates(
-                        tmdb = tmdbRepository,
-                        entries = entries,
-                        source = source,
-                        max = MAX_ANIME_IN_PROGRESS_CANDIDATES
-                    )
-            }
+            // A CURRENT entry advertises its next UNAIRED episode (spec
+            // 2026-11-29, F1/F2) - the Continue Watching card beside it keeps
+            // offering the next unwatched AIRED one. Derived from the SAME read
+            // above: one HTTP read per service per rebuild, never a second one
+            // for this list. MAL joins the fold too (spec 2026-11-30): the guard
+            // that kept it COMPLETED-only here was scoped on the belief that MAL's
+            // writes were unwired, which was already false at that tip.
+            candidates +=
+                AnimeTrackerRail.inProgressCandidates(
+                    tmdb = tmdbRepository,
+                    entries = entries,
+                    source = source,
+                    max = MAX_ANIME_IN_PROGRESS_CANDIDATES
+                )
         }
 
         return candidates

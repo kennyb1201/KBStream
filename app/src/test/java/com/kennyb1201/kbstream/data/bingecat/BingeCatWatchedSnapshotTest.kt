@@ -1,8 +1,11 @@
 package com.kennyb1201.kbstream.data.bingecat
 
+import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -183,5 +186,343 @@ class BingeCatWatchedSnapshotTest {
             setOf(1 to 1, 1 to 2),
             snapshot.watchedEpisodesFor(listOf("tmdb:777", "tt777"))
         )
+    }
+
+    // ── the WALK that feeds the fold (spec 2026-11-30, F0-F3) ──────────────
+
+    @Before
+    fun resetMeter() {
+        BingeCatLegMeter.resetForTest()
+    }
+
+    @After
+    fun clearMeter() {
+        BingeCatLegMeter.resetForTest()
+    }
+
+    private fun historyItem(id: String) = BingeCatHistoryItem(id = id, kind = "episodes", type = "show")
+
+    private fun page(ids: List<String>, next: String?) =
+        BingeCatHistoryFeed(activated = true, nextCursor = next, items = ids.map(::historyItem))
+
+    private fun walk(maxPages: Int = 50) = BingeCatHistoryWalk(maxPages = maxPages)
+
+    private fun meter(leg: String) = BingeCatLegMeter.countOf(leg)
+
+    /**
+     * Drives one walk, recording every cursor asked for and every delay waited.
+     *
+     * The field evidence these tests replay: two pastes 29 minutes apart on
+     * 0.9.603 read `historyWalk=10 historyPages=297 historyCached=0` with
+     * `last_error=429`. Every attempt walked ~30 pages, died on the rate limit,
+     * stored nothing, and the next caller past the backoff started over from
+     * page 0.
+     */
+    private fun BingeCatHistoryWalk.run(
+        answers: List<BingeCatHistoryFeed?>,
+        fetched: MutableList<String?> = mutableListOf(),
+        delays: MutableList<Long> = mutableListOf(),
+        parked: () -> Boolean = { false },
+        onNullPage: () -> Unit = {},
+        nowMs: Long = 1_000L,
+        mappedId: Long = 7L,
+        profileId: String? = "profile-1",
+        token: String? = "token-a",
+        ttlMs: Long = CACHE_TTL_MS
+    ): BingeCatHistoryWalk.Outcome {
+        val queue = ArrayDeque(answers)
+        return runBlocking {
+            walk(
+                mappedId = mappedId,
+                profileId = profileId,
+                tokenFingerprint = token,
+                nowMs = nowMs,
+                cacheTtlMs = ttlMs,
+                fetchPage = { cursor ->
+                    fetched += cursor
+                    queue.removeFirstOrNull().also { answer ->
+                        if (answer == null) onNullPage()
+                    }
+                },
+                isParked = parked,
+                delayFor = { delays += it }
+            )
+        }
+    }
+
+    // F1: a failed page is retried before the walk is abandoned
+
+    @Test
+    fun `a failed page is retried with the named delays and the walk completes`() {
+        val walk = walk()
+        val fetched = mutableListOf<String?>()
+        val delays = mutableListOf<Long>()
+        val outcome = walk.run(
+            answers = listOf(
+                page(listOf("a"), next = "c1"),
+                null,
+                page(listOf("b"), next = "c2"),
+                page(listOf("c"), next = null)
+            ),
+            fetched = fetched,
+            delays = delays
+        )
+
+        assertTrue("a flake must not void the walk", outcome is BingeCatHistoryWalk.Outcome.Complete)
+        assertEquals(
+            "one retry spent exactly one second, and the same cursor was asked again",
+            listOf(null, "c1", "c1", "c2"),
+            fetched
+        )
+        assertEquals(listOf(1_000L), delays)
+        assertEquals(
+            "one walk, four page requests, three landings",
+            1,
+            meter(BingeCatLegMeter.HISTORY_WALK)
+        )
+        assertEquals("only the pages that answered count", 3, meter(BingeCatLegMeter.HISTORY_PAGES))
+        assertNull("a completed walk leaves no partial", walk.resume)
+    }
+
+    @Test
+    fun `two retries then the page is abandoned, and the place is kept`() {
+        val walk = walk()
+        val fetched = mutableListOf<String?>()
+        val delays = mutableListOf<Long>()
+        val outcome = walk.run(
+            answers = listOf(page(listOf("a"), next = "c1"), null, null, null),
+            fetched = fetched,
+            delays = delays
+        )
+
+        assertTrue(
+            "three attempts and then the walk stops",
+            outcome is BingeCatHistoryWalk.Outcome.Failed
+        )
+        assertEquals("1s then 2s, then stop", listOf(1_000L, 2_000L), delays)
+        assertEquals(listOf(null, "c1", "c1", "c1"), fetched)
+        assertEquals(1, meter(BingeCatLegMeter.HISTORY_WALK))
+        assertEquals(1, meter(BingeCatLegMeter.HISTORY_PAGES))
+        assertEquals("the partial holds the page that landed", 1, walk.resume?.items?.size)
+        assertEquals("and the page that failed", "c1", walk.resume?.cursor)
+    }
+
+    @Test
+    fun `no retry is spent into an armed read park`() {
+        val walk = walk()
+        val fetched = mutableListOf<String?>()
+        val delays = mutableListOf<Long>()
+        var parked = false
+        val outcome = walk.run(
+            answers = listOf(page(listOf("a"), next = "c1"), null, page(listOf("unused"), next = null)),
+            fetched = fetched,
+            delays = delays,
+            parked = { parked },
+            onNullPage = { parked = true }
+        )
+
+        assertTrue("a 429 stops the attempt", outcome is BingeCatHistoryWalk.Outcome.Failed)
+        assertEquals("the failed page is asked once, never retried", listOf(null, "c1"), fetched)
+        assertEquals(emptyList<Long>(), delays)
+    }
+
+    // F2: a failed walk keeps its place
+
+    @Test
+    fun `the next attempt fetches only the pages it had not landed`() {
+        val walk = walk()
+        val first = walk.run(
+            answers = listOf(page(listOf("a"), next = "c1"), page(listOf("b"), next = "c2"), null),
+            parked = { true },
+            nowMs = 1_000L
+        )
+        assertTrue(first is BingeCatHistoryWalk.Outcome.Failed)
+        assertEquals(2, walk.resume?.items?.size)
+        assertEquals("c2", walk.resume?.cursor)
+
+        val fetched = mutableListOf<String?>()
+        val second = walk.run(
+            answers = listOf(page(listOf("c"), next = "c3"), page(listOf("d"), next = null)),
+            fetched = fetched,
+            nowMs = 2_000L
+        )
+
+        assertTrue(second is BingeCatHistoryWalk.Outcome.Complete)
+        assertEquals(
+            "the resumed walk starts at the page that did not answer, not page 0",
+            listOf("c2", "c3"),
+            fetched
+        )
+        assertEquals(
+            "and its answer is the union of both attempts",
+            listOf("a", "b", "c", "d"),
+            (second as BingeCatHistoryWalk.Outcome.Complete).items.map { it.id }
+        )
+        assertEquals("two attempts, one walk each", 2, meter(BingeCatLegMeter.HISTORY_WALK))
+        assertEquals("four pages landed across them", 4, meter(BingeCatLegMeter.HISTORY_PAGES))
+        assertNull("the completed walk drops the partial", walk.resume)
+    }
+
+    @Test
+    fun `a partial older than one cache window starts clean`() {
+        val walk = walk()
+        walk.run(
+            answers = listOf(page(listOf("a"), next = "c1"), null),
+            parked = { true },
+            nowMs = 1_000L
+        )
+        assertEquals("c1", walk.resume?.cursor)
+
+        val fetched = mutableListOf<String?>()
+        val outcome = walk.run(
+            answers = listOf(page(listOf("b"), next = null)),
+            fetched = fetched,
+            nowMs = 1_000L + CACHE_TTL_MS
+        )
+
+        assertTrue(outcome is BingeCatHistoryWalk.Outcome.Complete)
+        assertEquals("a stale partial is not a place to start", listOf(null), fetched)
+        assertEquals(
+            listOf("b"),
+            (outcome as BingeCatHistoryWalk.Outcome.Complete).items.map { it.id }
+        )
+    }
+
+    @Test
+    fun `a partial from another mapping, profile or token is not resumed`() {
+        val walk = walk()
+
+        fun prime() {
+            walk.forget()
+            walk.run(answers = listOf(page(listOf("a"), next = "c1"), null), parked = { true })
+            assertEquals("c1", walk.resume?.cursor)
+        }
+
+        fun assertStartsClean(
+            guard: String,
+            run: (MutableList<String?>) -> BingeCatHistoryWalk.Outcome
+        ) {
+            prime()
+            val fetched = mutableListOf<String?>()
+            assertTrue(
+                "$guard: the walk still completes",
+                run(fetched) is BingeCatHistoryWalk.Outcome.Complete
+            )
+            assertEquals("$guard: from page 0, not the other record's cursor", listOf(null), fetched)
+        }
+
+        assertStartsClean("mapping") { fetched ->
+            walk.run(
+                answers = listOf(page(listOf("b"), next = null)),
+                fetched = fetched,
+                mappedId = 8L
+            )
+        }
+        assertStartsClean("profile") { fetched ->
+            walk.run(
+                answers = listOf(page(listOf("b"), next = null)),
+                fetched = fetched,
+                profileId = "profile-2"
+            )
+        }
+        assertStartsClean("token") { fetched ->
+            walk.run(
+                answers = listOf(page(listOf("b"), next = null)),
+                fetched = fetched,
+                token = "token-b"
+            )
+        }
+    }
+
+    @Test
+    fun `a complete walk drops its place, so the next window starts from page one`() {
+        val walk = walk()
+        val first = walk.run(answers = listOf(page(listOf("a"), next = null)))
+        assertTrue(first is BingeCatHistoryWalk.Outcome.Complete)
+        assertNull(walk.resume)
+
+        val fetched = mutableListOf<String?>()
+        val second = walk.run(
+            answers = listOf(page(listOf("a"), next = null)),
+            fetched = fetched,
+            nowMs = 2_000L
+        )
+        assertTrue(second is BingeCatHistoryWalk.Outcome.Complete)
+        assertEquals(listOf(null), fetched)
+    }
+
+    // the ceiling and the stall: refused, never cached, still resumable
+
+    @Test
+    fun `the page ceiling is the logical walk's, so a resume cannot exceed it`() {
+        val walk = walk(maxPages = 3)
+        val first = walk.run(
+            answers = listOf(
+                page(listOf("a"), next = "c1"),
+                page(listOf("b"), next = "c2"),
+                page(listOf("c"), next = "c3")
+            )
+        )
+
+        assertTrue(
+            "a walk that never saw the end is refused",
+            first is BingeCatHistoryWalk.Outcome.Truncated
+        )
+        assertEquals(3, walk.resume?.pagesFetched)
+        assertEquals("c3", walk.resume?.cursor)
+
+        val fetched = mutableListOf<String?>()
+        val second = walk.run(
+            answers = listOf(page(listOf("d"), next = null)),
+            fetched = fetched,
+            nowMs = 2_000L
+        )
+        assertTrue(second is BingeCatHistoryWalk.Outcome.Truncated)
+        assertEquals("the budget carried over: no request is made", emptyList<String?>(), fetched)
+        assertEquals("and the meter did not count a walk", 1, meter(BingeCatLegMeter.HISTORY_WALK))
+        assertEquals(3, meter(BingeCatLegMeter.HISTORY_PAGES))
+    }
+
+    @Test
+    fun `a stalled cursor keeps its pages and the next attempt re-asks that page`() {
+        val walk = walk()
+        val first = walk.run(
+            answers = listOf(page(listOf("a"), next = "c1"), page(listOf("b"), next = "c1"))
+        )
+
+        assertTrue(first is BingeCatHistoryWalk.Outcome.Truncated)
+        assertEquals(2, walk.resume?.items?.size)
+        assertEquals("the cursor that did not move is the place", "c1", walk.resume?.cursor)
+
+        val fetched = mutableListOf<String?>()
+        val second = walk.run(
+            answers = listOf(page(listOf("c"), next = null)),
+            fetched = fetched,
+            nowMs = 2_000L
+        )
+        assertTrue(second is BingeCatHistoryWalk.Outcome.Complete)
+        assertEquals(listOf("c1"), fetched)
+        assertEquals(
+            "the re-asked page repeats its items, which the snapshot fold unions",
+            3,
+            (second as BingeCatHistoryWalk.Outcome.Complete).items.size
+        )
+    }
+
+    // F3: one cache window
+
+    @Test
+    fun `the failure backoff is exactly one cache window`() {
+        assertEquals(
+            "a failed walk suppresses re-attempts for one cache window (F3)",
+            30L * 60L * 1_000L,
+            BingeCatRepository.FAILURE_BACKOFF_MS
+        )
+        assertEquals(BingeCatRepository.CACHE_TTL_MS, BingeCatRepository.FAILURE_BACKOFF_MS)
+    }
+
+    private companion object {
+        /** One cache window, kept local so these tests need no Android class at runtime. */
+        const val CACHE_TTL_MS = 30L * 60L * 1_000L
     }
 }

@@ -1,0 +1,232 @@
+package com.kennyb1201.kbstream.data.bingecat
+
+/**
+ * The watched-history walk's paging policy (spec 2026-11-30, F1-F3).
+ *
+ * The walk used to be a loop inside
+ * [BingeCatRepository.watchedHistorySnapshot]: one page fetch per iteration,
+ * and a page that did not answer abandoned the whole walk. The pages that had
+ * already landed were thrown away and nothing was stored, so on a 429-prone
+ * account every caller past the failure backoff paid the first pages again and
+ * died on the same rate limit. The 07:24 field paste measured it: ten walks and
+ * 297 pages in 39 minutes with `historyCached=0`, and a snapshot 39 minutes
+ * stale.
+ *
+ * Two rules fix that, in this order:
+ *
+ * - [walk] retries a failed page (two retries, 1s then 2s) so a network flake
+ *   on page 2 of 30 no longer voids 29 landed pages (F1);
+ * - when the walk still cannot finish, its place is kept in memory - the items
+ *   it landed, the cursor of the page that did not answer, the page count, and
+ *   the guards (mapping, profile, token) plus the time its first page landed.
+ *   The next attempt for the same guards starts there instead of at page 0
+ *   (F2).
+ *
+ * The partial is NEVER served as the timeline: a call during the backoff still
+ * gets the last COMPLETE walk or null (m24). It is only a starting point for
+ * the next attempt.
+ *
+ * The loop lives here rather than in the repository so it can be driven by a
+ * JVM test: everything Android-shaped is a lambda ([fetchPage], [isParked],
+ * [delayFor]), and the leg counters it spends are the same
+ * [BingeCatLegMeter] lines the diagnostics paste reads.
+ */
+internal class BingeCatHistoryWalk(
+    /** The ceiling on a logical walk, across its attempts ([BingeCatRepository] passes its own). */
+    private val maxPages: Int,
+    /**
+     * The delay before each retry of a page that did not answer. The list's
+     * size is the number of retries allowed: two, 1s then 2s, so a walk a
+     * caller is waiting on gains at most three seconds from a flake.
+     */
+    private val retryDelaysMs: List<Long> = DEFAULT_RETRY_DELAYS_MS
+) {
+
+    /**
+     * Where an interrupted walk stopped (F2).
+     *
+     * Held in memory only: a process restart drops it and the next process
+     * starts from page 0. Cold start already pays a walk, and persisting up to
+     * ~5,000 items on every failed attempt would be a large write for a rare
+     * case.
+     */
+    internal data class Resume(
+        /** The items landed so far, in page order. */
+        val items: List<BingeCatHistoryItem>,
+        /**
+         * The page to request next: the one that did not answer, or (on a
+         * stalled cursor) the page whose cursor did not move.
+         */
+        val cursor: String?,
+        /** Pages this logical walk has landed, across its attempts. */
+        val pagesFetched: Int,
+        /**
+         * When the walk's FIRST page landed. The staleness window and the
+         * completion stamp both run from real events, not from this attempt.
+         */
+        val firstLandedAtMs: Long,
+        val mappedId: Long,
+        val profileId: String?,
+        val tokenFingerprint: String?
+    ) {
+        /** Whether this partial belongs to the walk [walk] is about to run. */
+        fun matches(mapped: Long, profile: String?, token: String?): Boolean =
+            mappedId == mapped && profileId == profile && tokenFingerprint == token
+    }
+
+    internal sealed interface Outcome {
+        /** The API said there is no next page: [items] is the whole timeline. */
+        data class Complete(val items: List<BingeCatHistoryItem>) : Outcome
+
+        /** A page did not answer, after the retries or because the read park is armed. */
+        data object Failed : Outcome
+
+        /** Every page answered, but the walk could not reach its end (stall or ceiling). */
+        data object Truncated : Outcome
+    }
+
+    /** The partial walk the next attempt may resume from; null when there is none. */
+    @Volatile
+    internal var resume: Resume? = null
+        private set
+
+    /** Drops the partial walk - a landed local write, or a session/profile change. */
+    fun forget() {
+        resume = null
+    }
+
+    /**
+     * Walks the profile's watched timeline, resuming this walk's own partial
+     * when its guards match and it is younger than [cacheTtlMs].
+     *
+     * The leg counters are recorded here rather than by the caller: they are
+     * the measurement this fix is judged by, so a page is counted once, when it
+     * answers - never per attempt and never per retry.
+     */
+    suspend fun walk(
+        mappedId: Long,
+        profileId: String?,
+        tokenFingerprint: String?,
+        nowMs: Long,
+        cacheTtlMs: Long,
+        fetchPage: suspend (cursor: String?) -> BingeCatHistoryFeed?,
+        isParked: () -> Boolean,
+        delayFor: suspend (Long) -> Unit
+    ): Outcome {
+        val carried = resume?.takeIf { held ->
+            held.matches(mappedId, profileId, tokenFingerprint) &&
+                nowMs - held.firstLandedAtMs < cacheTtlMs
+        }
+        // A partial that is somebody else's, or older than one cache window, is
+        // not a place to start from: its items would be a mix across windows.
+        if (carried == null) resume = null
+
+        val items = carried?.items.orEmpty().toMutableList()
+        var cursor = carried?.cursor
+        var pages = carried?.pagesFetched ?: 0
+        val firstLandedAt = carried?.firstLandedAtMs ?: nowMs
+        var walked = false
+        // m24: true until the API says there is no next page. A cursor that
+        // stopped moving, or the ceiling, both leave the tail unread - and this
+        // snapshot decides which cards show as watched.
+        var truncated = true
+
+        fun hold() {
+            // A walk that landed nothing has no place to keep: its next attempt
+            // is a fresh start anyway, so the staleness clock does not begin.
+            resume = if (pages == 0) {
+                null
+            } else {
+                Resume(
+                    items = items.toList(),
+                    cursor = cursor,
+                    pagesFetched = pages,
+                    firstLandedAtMs = firstLandedAt,
+                    mappedId = mappedId,
+                    profileId = profileId,
+                    tokenFingerprint = tokenFingerprint
+                )
+            }
+        }
+
+        while (pages < maxPages) {
+            if (!walked) {
+                // Counted once per attempt that reaches the network, not once
+                // per retry, and not at all when a full resume hits the ceiling.
+                BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_WALK)
+                walked = true
+            }
+            val body = fetchWithRetry(cursor, fetchPage, isParked, delayFor)
+            if (body == null) {
+                // Not the walk: keep its place, and let the caller arm the
+                // backoff so the next caller does not spend the same pages into
+                // the same failure.
+                hold()
+                return Outcome.Failed
+            }
+            // Only a page that answered counts; a retried page counts once.
+            BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_PAGES)
+            items += body.items
+            pages += 1
+
+            val next = body.nextCursor?.takeIf { it.isNotBlank() }
+            if (next == null) {
+                truncated = false
+                break
+            }
+            // A cursor that does not move would spin the loop on the same page.
+            // The landed pages are kept, and the next attempt re-requests this
+            // cursor: if it moves then, the walk completes. Do not "fix" this
+            // by looping - a server that repeats a cursor is not a page.
+            if (next == cursor) {
+                hold()
+                return Outcome.Truncated
+            }
+            cursor = next
+        }
+
+        if (truncated) {
+            // The page ceiling, or the stall above. m24: the same rule as the
+            // other walks - a truncated history is not the history, so it is
+            // refused rather than served as complete, and never cached.
+            hold()
+            return Outcome.Truncated
+        }
+
+        // Complete: the existing save path takes it, and this walk's place goes.
+        resume = null
+        return Outcome.Complete(items)
+    }
+
+    /**
+     * One page, retried twice on a failure the read park did not cause.
+     *
+     * A null with the park armed is a 429 the server already asked us to
+     * honour: the attempt stops without spending the retry's request. A null
+     * with the park at 0 is the transient case (network flake, timeout, 5xx,
+     * no token) and is the only one the retry serves. The park is re-checked
+     * after the wait, because another leg can arm it while this one sleeps.
+     */
+    private suspend fun fetchWithRetry(
+        cursor: String?,
+        fetchPage: suspend (String?) -> BingeCatHistoryFeed?,
+        isParked: () -> Boolean,
+        delayFor: suspend (Long) -> Unit
+    ): BingeCatHistoryFeed? {
+        var retry = 0
+        while (true) {
+            val body = fetchPage(cursor)
+            if (body != null) return body
+            if (isParked()) return null
+            val waitMs = retryDelaysMs.getOrNull(retry) ?: return null
+            retry += 1
+            delayFor(waitMs)
+            if (isParked()) return null
+        }
+    }
+
+    private companion object {
+        /** Two retries: 1s, then 2s (F1). */
+        val DEFAULT_RETRY_DELAYS_MS = listOf(1_000L, 2_000L)
+    }
+}

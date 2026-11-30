@@ -204,10 +204,12 @@ internal object AnimeTrackerRail {
      * The Upcoming candidates an anime leg's IN-PROGRESS entries prove (spec
      * 2026-11-29, F1).
      *
-     * A CURRENT AniList / Kitsu entry means "actively following a show that is
-     * still airing", and the 2026-11-13 spec promised such a show's next unaired
-     * episode to Upcoming and the calendar. The Continue Watching card keeps
-     * offering the next unwatched AIRED episode; this is the complementary
+     * A CURRENT AniList / Kitsu / MAL entry means "actively following a show
+     * that is still airing" (MAL maps watching/current/rewatching to
+     * IN_PROGRESS, and joined this fold on 2026-11-30), and the 2026-11-13 spec
+     * promised such a show's next unaired episode to Upcoming and the calendar.
+     * The Continue Watching card keeps offering the next unwatched AIRED
+     * episode; this is the complementary
      * unaired one - a different episode, not a duplicate card, and
      * `selectUpcomingPerShow` collapses a show that arrives through both legs.
      *

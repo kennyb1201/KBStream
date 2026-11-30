@@ -162,6 +162,32 @@ class CalendarAnimeWatchedTintContractTest {
     }
 
     @Test
+    fun `the in-progress show list reads MAL too`() {
+        val inProgress = region(
+            calendar,
+            "private suspend fun animeInProgressCandidates(",
+            "private suspend fun animeWatchedPairs("
+        )
+        assertTrue(
+            "F3 (2026-11-30): a MAL watching show is airing, so the month carries its " +
+                "next episode - the list reads the same account-gated read Home folds",
+            inProgress.contains("\"anilist\" to suspend {") &&
+                inProgress.contains("\"kitsu\" to suspend {") &&
+                inProgress.contains("\"mal\" to suspend {") &&
+                inProgress.contains("MalLegs.readMyList(getApplication())")
+        )
+        assertTrue(
+            "read once, and every leg's entries go through the same generic fold",
+            occurrences(inProgress, "readMyList(") == 1 &&
+                inProgress.contains("source = source,")
+        )
+        assertFalse(
+            "and no source is filtered out of the priority list any more",
+            inProgress.contains("source != \"mal\"") || inProgress.contains("source == \"mal\"")
+        )
+    }
+
+    @Test
     fun `the show set and the calendar's other rules are untouched`() {
         val caughtUp = region(calendar, "private suspend fun animeCaughtUpCandidates(", "private suspend fun animeInProgressCandidates(")
         assertFalse(
