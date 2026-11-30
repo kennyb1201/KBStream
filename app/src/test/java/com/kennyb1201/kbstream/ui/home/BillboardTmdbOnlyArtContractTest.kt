@@ -96,7 +96,7 @@ class BillboardTmdbOnlyArtContractTest {
         assertTrue(
             "the dealer and the resolver both take it",
             model.contains("publishBillboardPool(available, forProfile, tmdbOnlyIds)") &&
-                model.contains("resolveBillboardPage(item, tmdbOnly = item.id in tmdbOnlyIds)")
+                model.contains("tmdbOnly = page.preview.id in tmdbOnlyIds")
         )
     }
 

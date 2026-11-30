@@ -121,8 +121,10 @@ class PartTwoWatchedKeyWiringContractTest {
             Regex("WatchedStatusKeys\\.watchedKeysOf\\(").findAll(vm).count()
         )
         assertTrue(
-            "the rail items' tmdb flavor is preloaded",
-            vm.contains("WatchedStatusKeys.tmdbKeyId(it) to normalized")
+            "the rail items' tmdb flavor is preloaded - the item's own id, or " +
+                "the one the badge pass resolved for it",
+            vm.contains("WatchedStatusKeys.tmdbKeyId(tmdbId) to normalized") &&
+                vm.contains("resolvedTmdbIds[kbBadgeItemKey(item.id, normalized)]")
         )
         assertTrue(
             "the resolution pass keeps its own cap",

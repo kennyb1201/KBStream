@@ -541,7 +541,7 @@ class MobileBillboardContractTest {
             "each page resolves under the semaphore, and is told which titles may " +
                 "not use rail art (Home M2)",
             vm.contains("billboardResolveSemaphore") &&
-                vm.contains("resolveBillboardPage(item, tmdbOnly = item.id in tmdbOnlyIds)")
+                vm.contains("tmdbOnly = page.preview.id in tmdbOnlyIds")
         )
         // Per-page atomic publish: one object carries art AND copy.
         assertTrue(vm.contains("_billboardPages.update { pages -> pages.map { page -> if (page.key == key) resolved else page } }"))

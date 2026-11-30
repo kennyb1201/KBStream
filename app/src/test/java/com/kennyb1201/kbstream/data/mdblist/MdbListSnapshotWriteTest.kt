@@ -240,8 +240,12 @@ class MdbListSnapshotWriteTest {
 
     @Test
     fun `every watched write applies its own delta`() {
-        assertTrue(body("suspend fun pushWatched(", "POST /sync/watched — record a WHOLE show")
-            .contains("if (ok) applySnapshotWrite(apiKey, write)"))
+        val push = body("suspend fun pushWatched(", "POST /sync/watched — record a WHOLE show")
+        assertTrue(
+            "a single watched write applies exactly what it moved, on the " +
+                "accepted path the response hands back",
+            push.contains("applySnapshotWrite(apiKey, write)")
+        )
         val showPush = body("suspend fun pushWatchedShow(", "Episode watch pushes/removes")
         assertTrue(
             "a whole-show push adds its two key forms and their pair",

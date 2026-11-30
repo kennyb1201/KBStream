@@ -271,6 +271,19 @@ class KitsuPagingContractTest {
         const val HOME = "app/src/main/java/com/kennyb1201/kbstream/ui/home/"
         const val LIBRARY = "app/src/main/java/com/kennyb1201/kbstream/ui/library/"
 
-        fun source(path: String): String = File(path).readText()
+        /**
+         * Reads [path] from the repository root, wherever Gradle runs the test:
+         * the module's working directory is `app/`, so a bare relative path
+         * resolved against it and every read here threw FileNotFoundException.
+         */
+        fun source(path: String): String {
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            while (dir != null) {
+                val candidate = File(dir, path)
+                if (candidate.isFile) return candidate.readText()
+                dir = dir.parentFile
+            }
+            throw AssertionError("source missing: $path")
+        }
     }
 }

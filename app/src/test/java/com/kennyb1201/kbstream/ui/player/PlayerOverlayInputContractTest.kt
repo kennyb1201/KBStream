@@ -38,12 +38,6 @@ class PlayerOverlayInputContractTest {
     /** The real Application starts work nothing here needs. */
     class NoopApplication : Application()
 
-    /**
-     * `View.hasOnClickListener()` is @hide: present at runtime, absent from the
-     * SDK stub these tests compile against, so ask for it reflectively.
-     */
-    private fun View.hasOnClickListener(): Boolean =
-        javaClass.getMethod("hasOnClickListener").invoke(this) as Boolean
 
     private val context
         get() = ApplicationProvider.getApplicationContext<Application>()
@@ -72,12 +66,13 @@ class PlayerOverlayInputContractTest {
         assertEquals("the repaints still paint one tile per member", cast.size, row.childCount)
         val tiles = (0 until row.childCount).map { row.getChildAt(it) }
         tiles.forEachIndexed { index, tile ->
+            // performClick() answers true exactly when a click listener handled
+            // it, which is the fact the repaint used to lose.
             assertTrue(
                 "tile $index must carry a tap listener after every repaint - a band that " +
                     "draws without one is the Fix A bug",
-                tile.hasOnClickListener()
+                tile.performClick()
             )
-            tile.performClick()
         }
         assertEquals(
             "and the taps reach the host, in band order",
@@ -104,7 +99,7 @@ class PlayerOverlayInputContractTest {
         )
         assertTrue(
             "and its tiles are pressable from that first paint",
-            (0 until row.childCount).all { row.getChildAt(it).hasOnClickListener() }
+            (0 until row.childCount).all { row.getChildAt(it).performClick() }
         )
     }
 

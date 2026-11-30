@@ -55,9 +55,15 @@ class ContinueWatchingFreshEntryLandingContractTest {
             .substringBefore("private fun BuiltinUpcomingRail(")
     }
 
-    /** The landing effect's own body, from its key list to the Column it heads. */
+    /**
+     * The landing effect's own body, from its key list to the Column it heads.
+     *
+     * The key list is the head RAIL key, not the head id: the effect re-runs on
+     * the update that matters - the head appearing - and a D-pad press must not
+     * run a landing that then has to decide it is not one.
+     */
     private val landing by lazy {
-        rail.substringAfter("LaunchedEffect(headId, railHasFocus, landOnHeadSignal")
+        rail.substringAfter("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal")
             .substringBefore("Column(")
     }
 
@@ -388,8 +394,8 @@ class ContinueWatchingFreshEntryLandingContractTest {
             "the rail's effect still re-runs on the head, focus being in the rail " +
                 "and the remove signal - the fresh branch lives inside it rather " +
                 "than adding a key of its own",
-            rail.contains("LaunchedEffect(headId, railHasFocus, landOnHeadSignal)") &&
-                !rail.contains("LaunchedEffect(headId, railHasFocus, landOnHeadSignal,")
+            rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal)") &&
+                !rail.contains("LaunchedEffect(headRailKey, railHasFocus, landOnHeadSignal,")
         )
         assertTrue(
             "and the fresh branch passes the latch through from the rail's own " +

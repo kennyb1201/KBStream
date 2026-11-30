@@ -148,6 +148,9 @@ class SeasonStripAdapterTest {
         // re-submitted - submit() detaches every chip.
         adapter.submit(items(count = 6, selected = 2))
         adapter.focusSeason(4, stripView)
+        // notifyDataSetChanged() detaches every chip: lay the strip out again,
+        // the way the panel does after a re-submit, before reading the chips.
+        relayout(stripView)
 
         assertEquals(
             "the browsed season keeps the D-pad - the loaded one does not take it",
@@ -194,12 +197,17 @@ class SeasonStripAdapterTest {
             layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
             this.adapter = adapter
         }
-        view.measure(
+        relayout(view)
+        return view to adapter
+    }
+
+    /** Lays the strip out at its panel size, creating (or rebinding) the chips. */
+    private fun relayout(stripView: RecyclerView) {
+        stripView.measure(
             View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY)
         )
-        view.layout(0, 0, 1600, 200)
-        return view to adapter
+        stripView.layout(0, 0, 1600, 200)
     }
 
     private fun chip(stripView: RecyclerView, position: Int): TextView =
