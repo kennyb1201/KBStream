@@ -274,7 +274,10 @@ class ScreensaverGenrePersistenceContractTest {
         assertTrue(
             "the host still owns the wait: Settings keeps no timer of its own",
             !squash(settings).contains("LaunchedEffect(screensaverArmed") &&
-                squash(host).contains("slidesShown = arming.shuffled()")
+                // Superseded by the rotation (spec 2026-11-30, F2): the host
+                // still snapshots what it armed with, now as a draw of the
+                // rotation rather than the whole warmed set.
+                squash(host).contains("slidesShown = rotation.slides")
         )
     }
 
