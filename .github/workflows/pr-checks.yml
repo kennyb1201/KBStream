@@ -79,16 +79,24 @@ jobs:
       - name: Fetch MPV engine AAR
         run: bash scripts/fetch_mpv_aar.sh
 
-      # `lintRelease` and not `lintDebug` beside it: the release variant is the
-      # one that ships, and lint's findings are not identical between variants
-      # (the release-only `lintVitalRelease` that assembleRelease runs is the
-      # FATAL subset alone, so everything below fatal had no gate at all). The
-      # debug pass is the same analysis over the same inputs - src/debug does
-      # not exist and src/release holds only the baseline profile - and it cost
-      # a second ~39-minute analysis. Same choice as build.yml's tag gate.
-      - name: Lint (Android Lint, release variant) and unit tests
+      # `lintDebug`, not `lintRelease` (2026-12-01). The release variant is the
+      # one that ships, so this used to run `lintRelease` - and that task's
+      # `preReleaseBuild` refuses to configure without the libass/libdovi jniLibs,
+      # which only scripts/build_libass.sh and scripts/build_dovi.sh produce. This
+      # job does not build them (the FFmpeg extension is excluded for the same
+      # reason), so every PR red-checked on packaging rather than on its diff:
+      # the five Dependabot PRs of 2026-12-01 all failed in ~90 s at
+      # `preReleaseBuild`, before lint or a single test ran.
+      #
+      # Nothing is lost by the variant swap. src/debug does not exist and
+      # src/release holds only the baseline profile, so the debug pass is the same
+      # analysis over the same inputs. What DOES differ is the FATAL-only
+      # `lintVitalRelease` that assembleRelease runs, and that gate stays where it
+      # can work: build.yml builds the jniLibs, then runs `lintRelease` and
+      # assembleRelease on every push to main and every tag.
+      - name: Lint (Android Lint, debug variant) and unit tests
         run: >-
-          ./gradlew ktlintCheck lintRelease testDebugUnitTest
+          ./gradlew ktlintCheck lintDebug testDebugUnitTest
           --console=plain --no-daemon
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
