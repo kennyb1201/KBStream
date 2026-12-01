@@ -67,9 +67,21 @@ class PlaybackMinorsContractTest {
                 body.contains(".mapNotNull { normalizedHash(it.infoHash) }") &&
                 body.contains(".distinct()")
         )
+        // SUPERSEDED (spec 2026-12-01, the splash's Back press): the prefetch is
+        // still best-effort for a FAILURE - logged, never thrown into the walk -
+        // but a CANCELLATION is rethrown now. The viewer backing out of the
+        // "Finding sources" splash must end the resolve, and a plain runCatching
+        // converts that cancel into "this check failed" (see
+        // RunCatchingCancellable and AutoPlaySplashBackContractTest).
         assertTrue(
             "F1: best-effort - a failed prefetch is logged, not thrown into the walk",
-            body.contains("runCatching {") && body.contains("cached prefetch failed:")
+            body.contains("runCatchingCancellable {") &&
+                body.contains("cached prefetch failed:")
+        )
+        assertFalse(
+            "and a cancel is not swallowed as a failure: the splash's Back press " +
+                "has to stop the walk here",
+            body.contains("runCatching {")
         )
     }
 

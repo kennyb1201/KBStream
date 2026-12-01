@@ -88,13 +88,31 @@ class BackHandlerOrderingContractTest {
     @Test
     fun `the shell keeps only the handlers that are not a destination's`() {
         val shell = stripComments(source(MAIN_ACTIVITY))
+        // SUPERSEDED (spec 2026-12-01, one-press splash): the fourth handler is
+        // the pre-playback "Finding sources" splash's. It is not a destination's
+        // Back living in a parent composition - the splash is not a destination
+        // at all - so the reason the count exists still holds: every OTHER
+        // pressure belongs to the destination that owns its landing.
         assertEquals(
-            "MainActivity registers three: the exit gate, the Kids Time Lock veil, " +
-                "and the player overlay's own way out. Anything else is a " +
-                "destination's Back living in a parent composition, which the host " +
-                "out-orders",
-            3,
+            "MainActivity registers four: the exit gate, the Kids Time Lock veil, " +
+                "the player overlay's own way out, and the pre-playback splash's " +
+                "- which is only enabled while that splash is painted. Anything " +
+                "else is a destination's Back living in a parent composition, " +
+                "which the host out-orders",
+            4,
             HANDLER_CALL.findAll(shell).count()
+        )
+        assertTrue(
+            "the splash's handler is the one Back that is not a destination's, " +
+                "and it is enabled only by the pure decision - clearing the state " +
+                "cancels the resolve and drops the splash",
+            shell.contains("BackHandler(") &&
+                shell.contains(
+                    "enabled = splashBackConsumes(pending != null, detailAutoPlay != null)"
+                ) &&
+                shell.substringAfter("enabled = splashBackConsumes(pending != null, " +
+                    "detailAutoPlay != null)").substringBefore("}")
+                    .contains("pendingAutoPlay = null")
         )
         assertTrue(
             "the exit gate is Home's and the entry picker's - the rest of the old " +

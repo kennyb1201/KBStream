@@ -77,10 +77,15 @@ class PartTwoWatchedKeyWiringContractTest {
     @Test
     fun `detail poster rails badge every poster, resolved or not`() {
         val vm = code(DETAIL_VM)
+        // SUPERSEDED (spec 2026-12-01, the sibling-ownership gates): this used to
+        // be 3 - the third call built the poster set for a title owned by another
+        // profile, which is exactly the gate that hid the active profile's own
+        // signed-in state. The two below are the watched and the partially-
+        // watched sets over EVERY poster, resolved or not.
         assertEquals(
             "the collection parts and the recommendation rail both go through the rule, " +
-                "once for each watched set, and once more for the explicit-mark exemption",
-            3,
+                "once for each watched set (the sibling-owned poster set is gone)",
+            2,
             Regex("WatchedStatusKeys\\.watchedKeysOf\\(").findAll(vm).count()
         )
         assertTrue(
