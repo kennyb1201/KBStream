@@ -44,7 +44,7 @@ class UpcomingCaughtUpExemptionContractTest {
     @Test
     fun `the publish gate takes an upcoming flag, and only the completion drop honours it`() {
         val gate = home.substringAfter("private suspend fun applyContinueWatchingDismissals(")
-            .substringBefore("\n    /**\n     * The items whose title is positively owned")
+            .substringBefore("\n    /**\n     * Records what this profile's own cards prove")
 
         assertTrue(
             "the gate needs to be told which rail it is filtering",
@@ -61,7 +61,8 @@ class UpcomingCaughtUpExemptionContractTest {
             gate.contains("kidsFilterUpNext(items)")
         )
         assertTrue(
-            "and so does profile ownership",
+            "and the ownership RECORDING still runs on the way out (its DROP half is " +
+                "gone, spec 2026-12-01: the TorBox sync still reads the claims)",
             gate.contains("applyTrackerTitleOwnership(kidsSafe)")
         )
         assertTrue(

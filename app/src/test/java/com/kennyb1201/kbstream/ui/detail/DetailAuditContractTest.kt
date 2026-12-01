@@ -167,28 +167,46 @@ class DetailAuditContractTest {
         )
     }
 
-    // ── S2: sibling-profile ownership reaches Detail's badges ───────────────
+    // ── S2: Detail's badges are per-profile, not ownership-filtered ────────
+    //
+    // SUPERSEDED (spec 2026-12-01). This audit pinned the ownership gate that
+    // existed at the 2026-10-26 tip: a title a sibling owned published the
+    // local slice only, and the poster rows filtered by owner. Every tracker
+    // leg behind Detail turned out to resolve per ACTIVE profile, so the gate
+    // only hid the viewer's own signed-in data - the eye showed and the episode
+    // cards did not (History's Greatest Warriors on Dad). The gate is gone; what
+    // this pin now protects is that it stays gone, on BOTH badge paths.
 
     @Test
-    fun `Detail applies the Home ownership rule to its badge sets`() {
+    fun `Detail badges from the profile's own state, with no ownership gate`() {
         val src = normalized(viewModel)
-        assertTrue(src.contains("private fun detailOwnedByAnotherProfile()"))
-        assertTrue(
-            "the TRACKER-derived episode ticks are still withheld from a profile " +
-                "that does not own the title",
-            src.contains("if (detailOwnedByAnotherProfile()) {") &&
-                src.contains("simklCompletedEpisodes = emptySet()")
+        assertFalse(
+            "the predicate itself is gone",
+            src.contains("private fun detailOwnedByAnotherProfile()")
+        )
+        assertFalse(
+            "and so is the branch that published the local slice alone",
+            src.contains("if (detailOwnedByAnotherProfile()) {")
+        )
+        assertFalse(
+            "and nothing on the page consults the ownership map any more",
+            src.contains("titleOwnedByAnotherProfile(") ||
+                src.contains("TitleProfileOwnership")
         )
         assertTrue(
-            "while this profile's own rows publish - a per-episode mark made here " +
-                "is local history and belongs to this profile",
-            src.contains("_completedEpisodeIds.value = completedEntries.map { it.id }.toSet()")
+            "the episode publish is the full merged build",
+            src.contains("simklCompletedEpisodes = _simklWatchedEpisodes.value") &&
+                src.contains("_completedEpisodeIds.value = completedEntries.map { it.id }.toSet()")
         )
-        assertTrue(
-            "and the poster rows filter per poster title, narrowing the owned set " +
-                "by what this profile marked explicitly first",
-            src.contains("val withheldElsewhere =") &&
-                count(src, "filterNot { item -> item.tmdbId in withheldElsewhere }") == 2
+        assertFalse(
+            "no poster row is withheld, and no exemption loop survives",
+            src.contains("val withheldElsewhere =") ||
+                src.contains("filterNot { item -> item.tmdbId in withheldElsewhere }")
+        )
+        assertEquals(
+            "both badge sets resolve from the repository directly",
+            2,
+            count(src, "matches = watchedStatusRepository::is")
         )
     }
 

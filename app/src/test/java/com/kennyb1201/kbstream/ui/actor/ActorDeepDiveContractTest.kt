@@ -133,38 +133,38 @@ class ActorDeepDiveContractTest {
         )
     }
 
-    // ── C6: the sibling-profile filter on both badge sets ────────────────
+    // ── C6: both badge sets carry this profile's own state (spec 2026-12-01) ──
 
     @Test
-    fun `both badge sets drop titles another profile owns`() {
+    fun `both badge sets publish without a sibling-ownership filter`() {
         val vm = viewModel()
-        assertEquals(
-            "the checkmark AND the eye sets read the same account-scoped cache the " +
-                "ownership filter exists for",
-            2,
-            occurrences(vm, "val siblingOwned = siblingOwnedMarkerIdsFor(personDetail, resolvedMap)")
-        )
-        // Collapsed to one line: the predicate is split over three lines in the
-        // source, and the shape being pinned is the conjunction, not the wrap.
-        val flattened = vm.replace(Regex("\\s+"), " ")
-        assertEquals(
-            "and both apply the filter at publication, as Home does - exempting only " +
-                "a key this profile marked itself (spec 'explicit mark wins')",
-            2,
-            occurrences(
-                flattened,
-                ".filterNot { key -> keyOwnedByAnotherProfile(key, siblingOwned) && " +
-                    "key !in explicitWatched }"
+
+        // SUPERSEDED: C6 pinned the filter that dropped a credit whose title
+        // another profile owned. Every tracker leg behind the watched cache
+        // resolves per ACTIVE profile, so the filter had nothing foreign left
+        // to withhold - it only stripped this profile's own signed-in badges.
+        // The gate and its explicit-mark exemption are gone from both sets.
+        listOf(
+            "siblingOwnedMarkerIdsFor",
+            "keyOwnedByAnotherProfile",
+            "explicitWatchedKeys",
+            "explicitWatchedOverrideKeys",
+            "titleOwnedByAnotherProfile"
+        ).forEach { term ->
+            assertEquals(
+                "the actor page must not carry $term any more",
+                0,
+                occurrences(vm, term)
             )
+        }
+        assertTrue(
+            "both sets still ask the cache through the shared key math",
+            vm.contains("matches = watchedStatusRepository::isWatchedCached") &&
+                vm.contains("matches = watchedStatusRepository::isPartiallyWatchedCached")
         )
         assertTrue(
-            "and that exemption is the live override set, read for this publication",
-            vm.contains("watchedStatusRepository.explicitWatchedOverrideKeys()")
-        )
-        assertTrue(
-            "the ownership map and profile id are what the filter is built from",
-            vm.contains("private fun siblingOwnedMarkerIdsFor(") &&
-                vm.contains("TitleProfileOwnership.snapshot(getApplication())")
+            "and the eye set still subtracts the completed one, as a Set",
+            vm.contains(".toSet() - watchedKeys.value")
         )
     }
 

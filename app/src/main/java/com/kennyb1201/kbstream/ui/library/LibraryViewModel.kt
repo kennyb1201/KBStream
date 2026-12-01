@@ -5,7 +5,6 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.kennyb1201.kbstream.data.history.titleOwnedByAnotherProfile
 import com.kennyb1201.kbstream.data.anime.AnimeLists
 import com.kennyb1201.kbstream.data.library.LibraryHomeRailLiveList
 import com.kennyb1201.kbstream.data.library.LibraryHomeRails
@@ -2261,8 +2260,6 @@ class LibraryViewModel @Inject constructor(
     ) {
         if (items.isEmpty()) return
         viewModelScope.launch {
-            val appContext = getApplication<Application>()
-
             // Warm the watched cache for THIS batch before the per-row lookup:
             // isWatchedCached reads memory only, so a first Library open - before
             // Home or a detail screen had warmed it - reported every row as
@@ -2298,31 +2295,6 @@ class LibraryViewModel @Inject constructor(
                  */
                 val badgeKeys: List<String>
             )
-
-            // The eye is a claim about THIS profile, so a title another profile
-            // positively owns does not get one - the same rule the Home rails
-            // apply to their own markers (see HomeViewModel.siblingOwnedRailItemIds)
-            // and the tracker cards have always applied. The resolver behind the
-            // badge is not per profile all the way down: the tracker feeds hold
-            // one library per ACCOUNT, and the first profile adopts the pre-profile
-            // history store. A kids title the kids profile started was therefore
-            // drawing the eye on profile 1, which had never watched it.
-            val badgeActiveProfileId =
-                com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
-                    ?.takeIf { it.isNotBlank() }
-            val badgeTitleOwners =
-                com.kennyb1201.kbstream.data.history.TitleProfileOwnership
-                    .snapshot(appContext)
-
-            // Once per batch, not per row: the badges an EXPLICIT mark on this
-            // profile wins the ownership rule below with (see
-            // WatchedStatusRepository.explicitWatchedOverrideKeys). Read live,
-            // so an unmark stops exempting immediately and a profile switch
-            // re-scopes the set.
-            val explicitWatchedKeys =
-                runCatchingCancellable {
-                    watchedRepository.explicitWatchedOverrideKeys()
-                }.getOrDefault(emptySet())
 
             suspend fun resolve(item: LibraryItem): Resolved {
                 val normalizedType = when (item.mediaType.lowercase()) {
@@ -2442,45 +2414,13 @@ class LibraryViewModel @Inject constructor(
                     partiallyWatched = remotePartial
                 }
 
-                // BOTH badges are claims about THIS profile, so both take the
-                // same ownership rule - dropped only on POSITIVE ownership: an
-                // unattributed title, a device with no profiles or a title with
-                // no name all keep their badge, so the cross-device marker a
-                // profile earned on another device survives (see
-                // [titleOwnedByAnotherProfile]).
-                //
-                // The checkmark used to have no filter at all, and its cache
-                // cannot supply one: WatchedStatusRepository keys watched state
-                // by type and id with no profile component, so the account-wide
-                // tracker answer painted profile 1's Library with a title the
-                // kids profile had finished - and the UNWATCHED toggle then hid
-                // that row on profile 1. The eye was filtered here and the
-                // completed twin was not, which is the same half-fix in the one
-                // direction that matters most: a CHECKMARK is the stronger
-                // claim. One rule for the pair, so they cannot drift again.
-                //
-                // With one exception: a key the viewer marked EXPLICITLY on
-                // this profile outranks the rule. Ownership is name+type, so a
-                // title is "owned elsewhere" even after the viewer marked it
-                // here, and their own mark was being swallowed with the tracker
-                // leak this gate exists for. Either badge key qualifies - both
-                // id flavors are the row's own.
-                val explicitBadgeKeys =
-                    listOfNotNull(watched, partiallyWatched)
-                val explicitlyMarked =
-                    explicitBadgeKeys.any { key -> key in explicitWatchedKeys }
-                if (explicitBadgeKeys.isNotEmpty() &&
-                    !explicitlyMarked &&
-                    titleOwnedByAnotherProfile(
-                        ownerByTitleKey = badgeTitleOwners,
-                        type = normalizedType,
-                        title = item.title,
-                        activeProfileId = badgeActiveProfileId
-                    )
-                ) {
-                    watched = null
-                    partiallyWatched = null
-                }
+                // No ownership filter (spec 2026-12-01): both badges are
+                // claims about THIS profile's own state - the watched cache is
+                // profile-scoped and every tracker leg behind it resolves per
+                // ACTIVE profile - so a row can only carry the account signed
+                // in here. Nulling a sibling-owned row's badge withheld this
+                // profile's own state (the Detail episode-card bug, one screen
+                // over), and it also hid the row from the UNWATCHED toggle.
 
                 // Ratings come from the shared TMDB detail cache
                 // (disk + memory), so a title already enriched on

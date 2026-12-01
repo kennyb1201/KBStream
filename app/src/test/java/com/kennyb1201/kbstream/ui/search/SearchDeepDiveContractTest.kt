@@ -125,39 +125,41 @@ class SearchDeepDiveContractTest {
         )
     }
 
-    // ── C2: sibling-profile ownership at badge publication ───────────────
+    // ── C2: badge publication is this profile's own state (spec 2026-12-01) ──
 
     @Test
-    fun `both badge sets drop titles another profile owns at publication`() {
+    fun `both badge sets publish without a sibling-ownership filter`() {
         val vm = viewModel()
-        assertEquals(
-            "the checkmark AND the eye read the same account-scoped cache the " +
-                "ownership filter exists for - with the one exception an explicit " +
-                "mark on this profile earns (see ExplicitMarkBeatsOwnershipContractTest)",
-            2,
-            occurrences(vm, "keyOwnedByAnotherProfile(key) && key !in explicitWatched")
+
+        // SUPERSEDED: C2 pinned the filter that dropped a result whose title
+        // another profile owned, plus the explicit-mark exemption it needed.
+        // Every tracker leg resolves per ACTIVE profile now, so the filter had
+        // nothing foreign left to withhold - it only stripped this profile's
+        // own signed-in badges. Filter, exemption and their rebuild hook are
+        // all gone.
+        listOf(
+            "keyOwnedByAnotherProfile",
+            "siblingOwnedMarkerIds",
+            "siblingOwnedMarkerIdsFor",
+            "refreshSiblingOwnedMarkers",
+            "explicitWatchedKeys"
+        ).forEach { term ->
+            assertEquals(
+                "Search must not carry $term any more",
+                0,
+                occurrences(vm, term)
+            )
+        }
+        assertTrue(
+            "the preload merges both sets and subtracts the checkmark from the eye",
+            vm.contains("_watchedKeys.value = (_watchedKeys.value + watched).toSet()") &&
+                vm.contains("((_partialWatchedKeys.value + partial) - watched).toSet()")
         )
         assertTrue(
-            "the ownership answers come from the published results, by title",
-            vm.contains("private fun siblingOwnedMarkerIdsFor(results: List<SearchTitleResult>)") &&
-                vm.contains("TitleProfileOwnership.snapshot(getApplication())") &&
-                vm.contains("titleOwnedByAnotherProfile(")
-        )
-        assertEquals(
-            "and a live sibling write is filtered too, as Home's collector does - " +
-                "inside each branch, so an explicitly marked key is still added",
-            2,
-            occurrences(vm, "keyOwnedByAnotherProfile(update.key) &&")
-        )
-        assertEquals(
-            "both branches carry the exemption",
-            2,
-            occurrences(vm, "update.key !in explicitWatched")
-        )
-        assertTrue(
-            "ownership is recomputed whenever a wave publishes (titles, add-ons, " +
-                "and after IMDb resolution)",
-            occurrences(vm, "refreshSiblingOwnedMarkers()") >= 4
+            "and the live branches add or remove as the write resolved"
+                + " (the eye still yields to the checkmark)",
+            vm.contains("current.add(update.key)") &&
+                vm.contains("partial.add(update.key)")
         )
     }
 
@@ -183,8 +185,9 @@ class SearchDeepDiveContractTest {
             reset.contains("_resolvedIds.value = emptyMap()")
         )
         assertTrue(
-            "and the ownership answers go with them",
-            reset.contains("siblingOwnedMarkerIds = emptySet()")
+            "and no ownership cache survives to be carried over (spec 2026-12-01: " +
+                "the filter is gone, so there is nothing to reset there either)",
+            !reset.contains("siblingOwnedMarkerIds")
         )
     }
 

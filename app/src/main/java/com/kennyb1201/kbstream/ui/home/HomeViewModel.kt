@@ -34,7 +34,6 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.home.PinnedRailsSpec
-import com.kennyb1201.kbstream.data.history.titleOwnedByAnotherProfile
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.widget.CwWidgetPublisher
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -833,44 +832,6 @@ class HomeViewModel @Inject constructor(
 
     val partialWatchedKeys: StateFlow<Set<String>> =
         _partialWatchedKeys.asStateFlow()
-
-    /**
-     * Ids (IMDb or `tmdb:<n>`) of titles another profile positively owns, so
-     * their eye is never painted here however the marker was resolved.
-     *
-     * Written by the marker refresh, which is the only pass that holds both the
-     * rail items and the ownership map, and read by the watch-state collector
-     * too: a live write from a sibling's session would otherwise put the eye
-     * straight back on this profile until the next refresh.
-     */
-    @Volatile
-    private var siblingOwnedMarkerIds: Set<String> = emptySet()
-
-    /** True when [key] (`type::id`) is a title another profile owns. */
-    private fun keyOwnedByAnotherProfile(key: String): Boolean =
-        siblingOwnedMarkerIds.any { id -> key.endsWith("::$id") }
-
-    /**
-     * The keys an EXPLICIT mark on the ACTIVE profile wins the ownership filter
-     * with (see [WatchedStatusRepository.explicitWatchedOverrideKeys]).
-     *
-     * The filter's whole job is to keep ANOTHER profile's watched state off
-     * this profile's rails, and its evidence is name+type ownership - which a
-     * title the viewer marks with their own thumb also carries once a sibling
-     * has watched it. That is how a manual mark vanished: the write landed in
-     * this profile's override store, and the publish stripped its key because
-     * the kids profile owned the title. An explicit mark is the viewer saying
-     * it directly, so it outranks the filter; tracker-derived state (the leak
-     * the filter was built for) still does not.
-     *
-     * Read LIVE on every publish, never cached in a field: an unmark takes the
-     * key out of the set, so filtering resumes on the next publish by itself,
-     * and a profile switch cannot carry one profile's exemption into another.
-     */
-    private suspend fun explicitWatchedKeys(): Set<String> =
-        runCatchingCancellable {
-            watchedStatusRepository.explicitWatchedOverrideKeys()
-        }.getOrDefault(emptySet())
 
     private val _upNext =
         MutableStateFlow<List<UpNextItem>>(
@@ -4606,9 +4567,6 @@ Log.d(
 
                     _watchedKeys.value = emptySet()
                     _partialWatchedKeys.value = emptySet()
-                    // The incoming profile owns its own titles: the previous
-                    // profile's ownership answers nothing about this one.
-                    siblingOwnedMarkerIds = emptySet()
 
                     // The tracker cards are about to be dropped, so the
                     // profile they were built for is no longer the rail's:
@@ -5559,66 +5517,30 @@ Log.d(
     }
 
     /**
-     * The items whose title is positively owned by ANOTHER profile, by id.
-     *
-     * [items] is every title the marker pass covers - catalog rails, Top Picks
-     * and the pinned Library rails - not the catalog rails alone: the ownership
-     * set must cover the same titles as the preload, or a title that exists
-     * only on a pinned list could carry a sibling's eye with nothing to strip
-     * it (see [watchedMarkerMetas]).
-     *
-     * The ids are what the watched-marker sets are keyed by (`type::id`), so
-     * this is the shape a badge filter needs: a title this profile never
-     * watched must not wear this profile's eye however it reached the set. No
-     * owner, no live profile or no title key all answer "not owned", which is
-     * why an unattributed title keeps its badge (see
-     * [titleOwnedByAnotherProfile]).
-     */
-    private fun siblingOwnedRailItemIds(items: List<MetaPreview>): Set<String> {
-
-        val activeProfileId =
-            com.kennyb1201.kbstream.data.sync.ProfileManager
-                .activeProfile.value?.id
-                ?.takeIf { it.isNotBlank() }
-                ?: return emptySet()
-
-        val owners =
-            com.kennyb1201.kbstream.data.history.TitleProfileOwnership
-                .snapshot(getApplication())
-
-        if (owners.isEmpty()) return emptySet()
-
-        return items
-            .asSequence()
-            .filter { meta ->
-                titleOwnedByAnotherProfile(
-                    ownerByTitleKey = owners,
-                    type = meta.type,
-                    title = meta.name,
-                    activeProfileId = activeProfileId
-                )
-            }
-            .map { meta -> meta.id.trim() }
-            .filter { id -> id.isNotEmpty() }
-            .toSet()
-    }
-
-    /**
-     * Keeps the tracker feeds out of profiles they do not belong to.
+     * Records what this profile's own cards prove about title ownership.
      *
      * Reported: "there's a kids show in my continue watching on profile 1
      * that's supposed to be in profile 3". Profile 1 had no history for it -
      * local history is per profile - but the card came from Simkl, whose
-     * library is one per ACCOUNT, so a show watched on any profile came back
-     * on every one of them.
+     * library was one per ACCOUNT, so a show watched on any profile came back
+     * on every one of them. The device knows the missing half: a local card
+     * only exists for a title the ACTIVE profile watched, so every local card
+     * in this list is recorded as that profile's.
      *
-     * The device knows the missing half: a local card only exists for a title
-     * the ACTIVE profile watched, so every local card in this list is recorded
-     * as that profile's (TitleProfileOwnership), and a tracker card whose
-     * title is owned by a different profile is dropped. Nothing else is: a
-     * title with no owner was watched on another device (or before this TV had
-     * profiles) and hiding it would break the cross-device Continue Watching
-     * the tracker feeds exist for, and a local card is never in question.
+     * NO DROP HALF (spec 2026-12-01). This used to also DROP a tracker card
+     * whose title a sibling owned, which assumed the tracker libraries are
+     * shared. They are not any more: Simkl and Trakt tokens, MDBList's key and
+     * BingeCat's mapping all resolve per ACTIVE profile, and the fetch that
+     * outlived a profile switch - the leak that actually bit - was fixed by
+     * owner-stamping the CW snapshot, not by an ownership filter. A tracker
+     * card here can only come from this profile's own accounts (or from an
+     * account signed in on both profiles, which is the intended model), so
+     * dropping it only hid this profile's own Continue Watching.
+     *
+     * The RECORD half stays on purpose: [TitleProfileOwnership] is still the
+     * evidence the TorBox cloud-to-Library sync reads, and starving it would
+     * silently un-gate that write (a shared household account, a different
+     * product call - spec §11).
      */
     private fun applyTrackerTitleOwnership(
         items: List<UpNextItem>
@@ -5649,21 +5571,7 @@ Log.d(
                     )
             }
 
-        if (activeProfileId == null) return items
-
-        val owners =
-            com.kennyb1201.kbstream.data.history.TitleProfileOwnership
-                .snapshot(getApplication())
-
-        if (owners.isEmpty()) return items
-
-        return items.filterNot { item ->
-            trackerCardOwnedByAnotherProfile(
-                item = item,
-                ownerByTitleKey = owners,
-                activeProfileId = activeProfileId
-            )
-        }
+        return items
     }
 
     /**
@@ -5942,10 +5850,10 @@ Log.d(
      * are handed straight to the schedule builder and never published to
      * [upNext], which is what keeps a caught-up show off Continue Watching.
      *
-     * Kids Mode and the rail's dismissals apply here too (one shared gate), and
-     * an MDBList card whose title another profile owns is dropped: that
-     * tracker's library is one per ACCOUNT, the same leak the tracker cards
-     * have always been subject to (see [trackerCardOwnedByAnotherProfile]).
+     * Kids Mode and the rail's dismissals apply here too (one shared gate). No
+     * sibling-ownership filter applies (spec 2026-12-01): MDBList's key is
+     * profile-scoped, so a card built here can only come from the account
+     * signed in on this profile.
      */
     private suspend fun loadLocalCaughtUpUpcomingItems(): List<UpNextItem> {
 
@@ -18472,51 +18380,17 @@ private suspend fun calculateEpisodesRemaining(
                 }
 
                 // The completed checkmark wins over the eye badge when a
-                // show resolves to both - and neither badge is drawn for a
-                // title another profile positively owns. The sources behind
-                // these sets are not all per profile: the tracker feeds hold
-                // one library per ACCOUNT, and a TV's history can still carry
-                // rows from before the profiles existed (the first profile
-                // adopts the pre-profile store). So a kids title the kids
-                // profile watched was drawing the eye over profile 1, where it
-                // has never been watched at all - reported as a Paw Patrol eye
-                // on profile 1 that nobody there had started. Same rule and the
-                // same evidence as the tracker cards above: drop only on
-                // POSITIVE ownership (see [titleOwnedByAnotherProfile]).
-                val siblingOwnedIds =
-                    siblingOwnedRailItemIds(markerMetas)
-
-                siblingOwnedMarkerIds = siblingOwnedIds
-
-                // Fetched once for this publish pass, and only here: the
-                // exemption below is per KEY, so asking per key would re-read
-                // prefs (and the twin memo) hundreds of times per refresh.
-                val explicitWatched =
-                    explicitWatchedKeys()
-
-                // BOTH sets obey the rule above, not just the eye. The
-                // completed set used to be published straight from the
-                // preload cache - the same cache, fed by the same
-                // non-per-profile sources the eye leak came from - so a title
-                // finished on the kids profile could wear profile 1's
-                // checkmark. The ownership ids are already resolved here; the
-                // filter is the one the eye has used all along.
-                // The exemption is the same at both sites and in the live
-                // collector below: an explicitly marked key publishes even when
-                // a sibling owns the title, and everything else stays filtered.
-                _watchedKeys.value =
-                    resolvedWatchedKeys
-                        .filterNot { key ->
-                            keyOwnedByAnotherProfile(key) && key !in explicitWatched
-                        }
-                        .toSet()
+                // show resolves to both. NO ownership filter (spec
+                // 2026-12-01): the watched cache is profile-scoped and every
+                // tracker leg behind it resolves per ACTIVE profile, so these
+                // keys can only come from the account signed in here. The
+                // filter used to strip a sibling-owned title's badge, which
+                // hid this profile's OWN state - the Paw Patrol eye report was
+                // a stale premise, not a leak.
+                _watchedKeys.value = resolvedWatchedKeys
 
                 _partialWatchedKeys.value =
-                    (resolvedPartialWatchedKeys - resolvedWatchedKeys)
-                        .filterNot { key ->
-                            keyOwnedByAnotherProfile(key) && key !in explicitWatched
-                        }
-                        .toSet()
+                    resolvedPartialWatchedKeys - resolvedWatchedKeys
 
                 Log.d(
                     "HOME_WATCHED",
@@ -18698,13 +18572,6 @@ private suspend fun calculateEpisodesRemaining(
 
             WatchStateBus.updates.collect { update ->
 
-                // The exemption, re-read per event rather than remembered: this
-                // event may BE the mark (a key that just entered the set) or the
-                // unmark that removes it, and a cached set would answer with the
-                // state before either.
-                val explicitWatched =
-                    explicitWatchedKeys()
-
                 val current =
                     _watchedKeys.value
                         .toMutableSet()
@@ -18715,16 +18582,10 @@ private suspend fun calculateEpisodesRemaining(
                     current.remove(update.key)
                 }
 
-                // The same ownership rule the refresh's publish applies: a
-                // live write must not put a sibling-owned checkmark back
-                // between refreshes (the eye right below has done this since
-                // the leak was fixed).
-                _watchedKeys.value =
-                    current
-                        .filterNot { key ->
-                            keyOwnedByAnotherProfile(key) && key !in explicitWatched
-                        }
-                        .toSet()
+                // Applied as it arrived: no ownership filter (spec
+                // 2026-12-01) - the write and the badge both belong to the
+                // ACTIVE profile's own state.
+                _watchedKeys.value = current
 
                 // The badge state as the write resolved it - not "anything
                 // that is not watched is bare". A manual whole-title mark
@@ -18742,12 +18603,7 @@ private suspend fun calculateEpisodesRemaining(
                     partial.remove(update.key)
                 }
 
-                _partialWatchedKeys.value =
-                    partial
-                        .filterNot { key ->
-                            keyOwnedByAnotherProfile(key) && key !in explicitWatched
-                        }
-                        .toSet()
+                _partialWatchedKeys.value = partial
 
                 // Dynamic addon catalogs (BingeCat "Because you watched …",
                 // collections that grow as you watch) are computed from the

@@ -1,7 +1,9 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.data.history.titleOwnedByAnotherProfile
 import com.kennyb1201.kbstream.data.history.titleProfileKey
 import com.kennyb1201.kbstream.data.history.titleProfileMediaType
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,20 +11,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The gate that keeps a tracker card off profiles it does not belong to, and
- * the subtitle rule that goes with a card whose episode pair is unknown.
+ * The ownership map's card rule, after the cards stopped obeying it.
  *
- * Reported: "there's a kids show in my continue watching on profile 1 that's
- * supposed to be in profile 3". Local watch history is profile-scoped, but the
- * tracker accounts behind Continue Watching (Simkl, MDBList) hold one library
- * per ACCOUNT, so a show watched on one profile came back as a card on every
- * one of them. A local card only exists for a title the active profile
- * watched, so every local card claims its title for that profile, and a
- * tracker card whose title is owned by a different profile is dropped.
+ * Reported, in the map's first life: "there's a kids show in my continue
+ * watching on profile 1 that's supposed to be in profile 3". Local watch
+ * history is profile-scoped, but the tracker accounts behind Continue Watching
+ * used to be shared per ACCOUNT, so a show watched on one profile came back as
+ * a card on every one of them. A local card only exists for a title the active
+ * profile watched, so every local card claims its title for that profile, and a
+ * tracker card whose title was owned elsewhere was dropped.
  *
- * Both rules are pure and live in HomeUpNext.kt / TitleProfileOwnership.kt
- * because the failure is invisible in tests that can only exercise the builder
- * through a Context.
+ * SUPERSEDED (spec 2026-12-01). Every tracker leg now resolves per ACTIVE
+ * profile (per-profile Simkl and Trakt tokens, a profile-scoped MDBList key, a
+ * BingeCat mapping resolved from the active profile), and the fetch that
+ * outlived a profile switch - the leak that actually bit - was fixed by
+ * owner-stamping the CW snapshot. So the DROP half is gone; the RECORD half
+ * stays, because the TorBox cloud-to-Library sync still reads the map and
+ * starving it would un-gate a genuinely shared household account (§11).
+ *
+ * What is exercised here: the provenance predicate the kept rules still use,
+ * the ownership predicate's multi-owner semantics (still consumed by the
+ * TorBox sync), the key the two title vocabularies share, and the card's
+ * subtitle rule. The Home drop-half's absence is pinned from the source at the
+ * end, because the ViewModel needs a device and two profiles.
  */
 class TrackerProfileOwnershipTest {
 
@@ -47,8 +58,7 @@ class TrackerProfileOwnershipTest {
         assertTrue(isTrackerSourcedCard(item("MDBList:abc")))
 
         // The anime legs (spec 2026-11-29, audit G13): their lists are
-        // account-wide per username, the same shape as Simkl's and MDBList's,
-        // so the ownership rule has to see them.
+        // account-wide per username, the same shape as Simkl's and MDBList's.
         assertTrue(isTrackerSourcedCard(item("anilist:next:tmdb:97546")))
         assertTrue(isTrackerSourcedCard(item("kitsu:next:tmdb:97546")))
         // MAL's own CW leg (spec 2026-11-29, G4) is the same shape again, so
@@ -60,95 +70,67 @@ class TrackerProfileOwnershipTest {
         assertFalse(isTrackerSourcedCard(item("nextup:tt123")))
     }
 
+    // ── the predicate the TorBox sync still consumes ────────────────────
+
     @Test
-    fun `an anime card owned by another profile is hidden`() {
-        // The reported shape, one leg further out: the anime list is per
-        // USERNAME, so a show watched on a sibling profile is in the same feed
-        // this profile reads.
+    fun `a title owned only by another profile answers true`() {
+        // The predicate's surviving consumer is the TorBox cloud-to-Library
+        // sync: one shared household account holds every profile's titles, and
+        // mirroring all of it into the ambient profile is the content-mixing
+        // bug. The wording is `titleOwnedByAnotherProfile`, not a card rule -
+        // the card rule was deleted (spec 2026-12-01).
         assertTrue(
-            trackerCardOwnedByAnotherProfile(
-                item = item("anilist:next:tmdb:97546"),
+            titleOwnedByAnotherProfile(
                 ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-3")),
+                type = "series",
+                title = "Bluey",
                 activeProfileId = "profile-1"
             )
         )
+    }
+
+    @Test
+    fun `a title the active profile also watched answers false`() {
         assertFalse(
-            "and an anime this profile watched keeps its card",
-            trackerCardOwnedByAnotherProfile(
-                item = item("kitsu:next:tmdb:97546"),
+            titleOwnedByAnotherProfile(
                 ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-1")),
-                activeProfileId = "profile-1"
-            )
-        )
-    }
-
-    // ── the profile rule ────────────────────────────────────────────────
-
-    @Test
-    fun `a tracker card owned by another profile is hidden`() {
-        // The reported case: profile 1 (active) is showing a tracker card for
-        // a show this device has only ever watched on profile 3.
-        assertTrue(
-            trackerCardOwnedByAnotherProfile(
-                item = item("simkl:22773"),
-                ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-3")),
+                type = "series",
+                title = "Bluey",
                 activeProfileId = "profile-1"
             )
         )
     }
 
     @Test
-    fun `a tracker card owned by the active profile is kept`() {
-        assertFalse(
-            trackerCardOwnedByAnotherProfile(
-                item = item("simkl:22773"),
-                ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-1")),
-                activeProfileId = "profile-1"
-            )
-        )
-    }
-
-    @Test
-    fun `a title no profile on this device has watched is kept everywhere`() {
+    fun `a title no profile on this device has watched is nobody's`() {
         // Cross-device Continue Watching: the tracker feed is the only reason
-        // this card exists, and hiding it would take the feature with it.
+        // this title is known, and no local claim can be made about it.
         assertFalse(
-            trackerCardOwnedByAnotherProfile(
-                item = item("simkl:22773"),
+            titleOwnedByAnotherProfile(
                 ownerByTitleKey = emptyMap(),
+                type = "series",
+                title = "Bluey",
                 activeProfileId = "profile-1"
             )
         )
     }
 
     @Test
-    fun `a local card is never dropped, whatever the owner map says`() {
-        // Local history is already profile-scoped, and two profiles can both
-        // watch one show: the second one to watch it must not unseat the
-        // first one's own card.
-        assertFalse(
-            trackerCardOwnedByAnotherProfile(
-                item = item("history:tt123:2:5"),
-                ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-3")),
-                activeProfileId = "profile-1"
-            )
-        )
-    }
-
-    @Test
-    fun `no active profile keeps every card`() {
+    fun `no active profile answers false on every owner set`() {
         // Before the first profile is picked there is nothing to attribute to.
         assertFalse(
-            trackerCardOwnedByAnotherProfile(
-                item = item("simkl:22773"),
+            titleOwnedByAnotherProfile(
                 ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-3")),
+                type = "series",
+                title = "Bluey",
                 activeProfileId = null
             )
         )
         assertFalse(
-            trackerCardOwnedByAnotherProfile(
-                item = item("simkl:22773"),
+            titleOwnedByAnotherProfile(
                 ownerByTitleKey = mapOf("title:series:bluey" to setOf("profile-3")),
+                type = "series",
+                title = "Bluey",
                 activeProfileId = "  "
             )
         )
@@ -156,8 +138,9 @@ class TrackerProfileOwnershipTest {
 
     @Test
     fun `the ownership key is the rail's own card key`() {
-        // Drift between these two would silently stop the filter from ever
-        // matching, which is exactly how the leak would come back.
+        // Drift between these two would silently stop the TorBox sync's
+        // predicate from ever matching, which is how the mirrored-library
+        // regression would come back.
         val card = item("simkl:22773", title = "  Bluey  ", parentType = "tv")
 
         assertEquals(upNextTitleKey(card), titleProfileKey("tv", "  Bluey  "))
@@ -190,23 +173,24 @@ class TrackerProfileOwnershipTest {
     // ── multi-owner (spec C10/D4, §5.4) ─────────────────────────────────
 
     @Test
-    fun `a title two profiles watched keeps its card on both`() {
+    fun `a title two profiles watched is not another profile's`() {
         // The household case: the same cartoon is watched on the kids profile
         // AND on profile 1. Single-owner made that a fight - whoever was
-        // recorded last took the card away from the other.
+        // recorded last took the title away from the other. The predicate keeps
+        // the set semantics for the sync that still reads it.
         val owners = mapOf("title:series:bluey" to setOf("profile-1", "kids"))
 
         assertFalse(
             "profile 1 watched it too, so it is not somebody else's",
-            trackerCardOwnedByAnotherProfile(item("simkl:22773"), owners, "profile-1")
+            titleOwnedByAnotherProfile(owners, "series", "Bluey", "profile-1")
         )
         assertFalse(
-            "and the kids profile keeps its own card",
-            trackerCardOwnedByAnotherProfile(item("simkl:22773"), owners, "kids")
+            "and the kids profile owns its own viewing",
+            titleOwnedByAnotherProfile(owners, "series", "Bluey", "kids")
         )
         assertTrue(
-            "a profile that has never watched it still does not get the card",
-            trackerCardOwnedByAnotherProfile(item("simkl:22773"), owners, "profile-2")
+            "a profile that has never watched it still does not own it",
+            titleOwnedByAnotherProfile(owners, "series", "Bluey", "profile-2")
         )
     }
 
@@ -214,11 +198,43 @@ class TrackerProfileOwnershipTest {
     fun `an empty owner set suppresses nothing`() {
         // What a purge leaves behind for a title nobody here owns any more.
         assertFalse(
-            trackerCardOwnedByAnotherProfile(
-                item = item("simkl:22773"),
+            titleOwnedByAnotherProfile(
                 ownerByTitleKey = mapOf("title:series:bluey" to emptySet()),
+                type = "series",
+                title = "Bluey",
                 activeProfileId = "profile-1"
             )
+        )
+    }
+
+    // ── the card sites: the drop half is gone (spec 2026-12-01) ─────────
+
+    @Test
+    fun `Home keeps a tracker card whatever the owner map says`() {
+        val home = source(HOME_VM)
+        assertFalse(
+            "the card filter was deleted, so nothing can drop a tracker card for " +
+                "a sibling's ownership",
+            home.contains("trackerCardOwnedByAnotherProfile")
+        )
+        val rules = source(HOME_UP_NEXT)
+        assertFalse(
+            "and its rule is gone from the shared card vocabulary too",
+            rules.contains("internal fun trackerCardOwnedByAnotherProfile(")
+        )
+        assertTrue(
+            "the RECORD half stays: the ownership map is still TorBox's evidence",
+            home.contains(
+                "items\n" +
+                    "            .filterNot { item -> isTrackerSourcedCard(item) }"
+            ) && home.contains("profileId = activeProfileId")
+        )
+        val apply = home.substringAfter("private fun applyTrackerTitleOwnership(")
+            .substringBefore("/**")
+        assertTrue(
+            "and every card is returned - nothing is filtered off the rail",
+            apply.contains("return items") &&
+                !apply.contains("filterNot { item ->\n            trackerCard")
         )
     }
 
@@ -284,5 +300,24 @@ class TrackerProfileOwnershipTest {
                 fallback = "   "
             )
         )
+    }
+
+    private fun source(path: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, prefix + "src/main/java/" + path)
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
+
+    private companion object {
+        const val HOME_VM = "com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"
+        const val HOME_UP_NEXT = "com/kennyb1201/kbstream/ui/home/HomeUpNext.kt"
     }
 }

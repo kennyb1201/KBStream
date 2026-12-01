@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,7 +72,7 @@ class LibraryRailWatchMarkersContractTest {
     }
 
     @Test
-    fun `one combined set feeds the preload and the ownership filter`() {
+    fun `one combined set feeds the preload and the badges`() {
         val body = functionBody(HOME_VM, "private fun refreshWatchedStatus(")
         val flat = body.flatten()
 
@@ -94,23 +95,21 @@ class LibraryRailWatchMarkersContractTest {
             flat.contains("preloadAndGetWatchedAndPartialKeys( preloadItems )")
         )
 
-        // T3: the ownership set must cover the same titles as the preload, or a
-        // title that exists only on a pinned list has no id to be stripped by -
-        // the PAW Patrol eye on the wrong profile.
-        assertTrue(
-            "the ownership pass must be given the SAME combined set, not the " +
-                "catalog rails: a sibling-owned title that exists only on a " +
-                "pinned list was outside it and kept its marker",
-            flat.contains("siblingOwnedRailItemIds(markerMetas)")
+        // T3 (spec 2026-12-01): there is no ownership pass to feed any more.
+        // The combined set exists for ONE reason now - the preload covers every
+        // title Home badges, pinned rails included - and nothing narrows the
+        // result afterwards.
+        assertFalse(
+            "no sibling-ownership pass may read the combined set: every leg behind " +
+                "the badges resolves per ACTIVE profile, so the old filter could " +
+                "only strip this profile's own pinned-rail markers",
+            flat.contains("siblingOwnedRailItemIds(") ||
+                flat.contains("siblingOwnedMarkerIds")
         )
-
-        val helperSource = source(HOME_VM)
-        val helper = functionBody(HOME_VM, "private fun siblingOwnedRailItemIds(")
         assertTrue(
-            "and the helper must take those items rather than walking Rails itself",
-            helperSource.contains(
-                "private fun siblingOwnedRailItemIds(items: List<MetaPreview>): Set<String> {"
-            ) && helper.contains("return items")
+            "both badge sets publish the preload's answer directly",
+            flat.contains("_watchedKeys.value = resolvedWatchedKeys") &&
+                flat.contains("resolvedPartialWatchedKeys - resolvedWatchedKeys")
         )
     }
 

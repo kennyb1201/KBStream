@@ -130,29 +130,36 @@ class LibraryDeepDiveContractTest {
         )
     }
 
-    // ── C2: the checkmark takes the eye's rule ───────────────────────────
+    // ── C2: the badges are this profile's own state (spec 2026-12-01) ───
 
     @Test
-    fun `both badges are filtered by title ownership`() {
+    fun `neither badge is filtered by title ownership`() {
         val enrich = functionBody(VIEW_MODEL, "private fun enrich(")
 
-        assertTrue(
-            "one ownership test for the pair - exempting a badge key this profile " +
-                "marked itself, which outranks the rule",
-            enrich.contains("val explicitBadgeKeys =") &&
-                enrich.contains("explicitBadgeKeys.any { key -> key in explicitWatchedKeys }") &&
-                enrich.contains("titleOwnedByAnotherProfile(")
+        // SUPERSEDED: C2 pinned the ownership gate that cleared both badges for
+        // a sibling-owned title. Every tracker leg behind the watched cache
+        // resolves per ACTIVE profile (and the cache itself is profile-scoped
+        // Room), so the gate had no foreign data left to withhold - it only
+        // blanked this profile's own badges, and it also hid the row from the
+        // UNWATCHED toggle. The gate is gone; what remains is the badge ladder.
+        assertFalse(
+            "no ownership test survives in the enrichment",
+            enrich.contains("titleOwnedByAnotherProfile(") ||
+                enrich.contains("explicitWatchedKeys")
         )
-        assertTrue(
-            "and both are cleared, so a completion on a sibling profile paints " +
-                "nothing here - the checkmark is the stronger claim of the two",
-            enrich.contains("watched = null") &&
+        assertFalse(
+            "and nothing clears a badge it did not earn",
+            enrich.contains("watched = null") ||
                 enrich.contains("partiallyWatched = null")
         )
         assertTrue(
-            "the UNWATCHED toggle then cannot hide a row under a foreign key",
-            enrich.indexOf("watched = null") <
-                enrich.indexOf("partiallyWatched = null")
+            "the checkmark is still tried first, from this profile's cache",
+            enrich.contains("isWatchedCached(")
+        )
+        assertTrue(
+            "and the eye only when the checkmark is not drawn",
+            enrich.contains("if (imdbId != null && watched == null") &&
+                enrich.contains("watchedRepository.isPartiallyWatchedCached")
         )
     }
 

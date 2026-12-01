@@ -11,15 +11,12 @@ import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.data.addon.ManifestCatalog
-import com.kennyb1201.kbstream.data.history.TitleProfileOwnership
-import com.kennyb1201.kbstream.data.history.titleOwnedByAnotherProfile
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
 import com.kennyb1201.kbstream.data.library.TastePlacement
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.library.placementOf
 import com.kennyb1201.kbstream.data.reporting.SearchRunTrace
-import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbTitlePage
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchCollectionResult
@@ -483,98 +480,6 @@ class SearchViewModel @Inject constructor(
     val resolvedIds: StateFlow<Map<String, String>> =
         _resolvedIds.asStateFlow()
 
-    /**
-     * Ids (IMDb or `tmdb:<n>`) of the results currently on screen that ANOTHER
-     * profile positively owns, so neither badge is painted for them here.
-     *
-     * The watched cache key is `"type::id"` with no profile component (see
-     * WatchedStatusRepository.cacheKey), and the tracker feeds behind it are
-     * per ACCOUNT - so a kids-profile completion can badge a search tile on
-     * Profile 1, the same leak shape Home's C2 and the Actor page's C6 closed.
-     * Home filters both of its sets at publication; this screen filtered
-     * neither. Rebuilt whenever the published results change, and cleared with
-     * the sets themselves on a profile switch (see [resetSearchState]).
-     */
-    @Volatile
-    private var siblingOwnedMarkerIds: Set<String> = emptySet()
-
-    /** True when [key] (`type::id`) is a title another profile owns. */
-    private fun keyOwnedByAnotherProfile(key: String): Boolean =
-        siblingOwnedMarkerIds.any { id -> key.endsWith("::$id") }
-
-    /**
-     * The keys an EXPLICIT mark on the ACTIVE profile wins the ownership filter
-     * with (see [WatchedStatusRepository.explicitWatchedOverrideKeys]).
-     *
-     * A mark the viewer made on this profile outranks the sibling-ownership
-     * filter - its evidence is name+type ownership, which an explicitly marked
-     * title also carries once a sibling has watched it. Tracker-derived state
-     * keeps being filtered, which is the leak this filter exists for.
-     *
-     * Read live per publish and never cached in a field: an unmark stops
-     * exempting the title on the next publish, and a profile switch re-scopes it
-     * by construction (the prefs handle is per profile).
-     */
-    private suspend fun explicitWatchedKeys(): Set<String> =
-        runCatchingCancellable {
-            watchedStatusRepository.explicitWatchedOverrideKeys()
-        }.getOrDefault(emptySet())
-
-    /**
-     * Rebuilds [siblingOwnedMarkerIds] from EVERY result currently published:
-     * the TMDB titles rails and the add-on rails share one badge cache, so a
-     * wave that recomputed from its own half alone would drop the other
-     * half's ownership answers.
-     */
-    private fun refreshSiblingOwnedMarkers() {
-        siblingOwnedMarkerIds = siblingOwnedMarkerIdsFor(
-            _results.value + _addonResultGroups.value.flatMap { it.results }
-        )
-    }
-
-    /**
-     * The marker ids (both id flavors where known) of [results] whose title is
-     * positively owned by another profile. The name is the only key ownership
-     * has (see [titleOwnedByAnotherProfile]); the ids are what the badge sets
-     * are keyed by, so both flavors are collected - the raw `tmdb:<n>` a
-     * result always carries, and the IMDb id it resolved to when that
-     * resolution has landed.
-     */
-    private fun siblingOwnedMarkerIdsFor(results: List<SearchTitleResult>): Set<String> {
-        if (results.isEmpty()) return emptySet()
-
-        val activeProfileId = ProfileManager.activeProfile.value?.id
-            ?.takeIf { it.isNotBlank() }
-            ?: return emptySet()
-
-        val owners = TitleProfileOwnership.snapshot(getApplication())
-        if (owners.isEmpty()) return emptySet()
-
-        return results
-            .filter { result ->
-                titleOwnedByAnotherProfile(
-                    ownerByTitleKey = owners,
-                    type = result.type,
-                    title = result.name,
-                    activeProfileId = activeProfileId
-                )
-            }
-            .flatMap { result ->
-                val mediaType = normalizedType(result.type) ?: return@flatMap emptyList()
-                buildList {
-                    add(result.id)
-                    result.meta.id.takeIf { it.isNotBlank() }?.let { id -> add(id) }
-                    result.id.removePrefix("tmdb:").toIntOrNull()?.let { tmdbId ->
-                        _resolvedIds.value[lookupKey(tmdbId, mediaType)]
-                            ?.let { imdbId -> add(imdbId) }
-                    }
-                }
-            }
-            .map { id -> id.trim() }
-            .filter { id -> id.isNotEmpty() }
-            .toSet()
-    }
-
 
     private val _isLoading =
         MutableStateFlow(false)
@@ -781,11 +686,6 @@ class SearchViewModel @Inject constructor(
                 imdbId?.let { lookupKey(tmdbId, mediaType) to it }
             }.toMap()
 
-            // The resolved IMDb ids are badge keys too, so a title another
-            // profile owns has to name both flavors before the preload below
-            // merges its keys in.
-            refreshSiblingOwnedMarkers()
-
             // Fill the IMDB flavor too, for the freshly resolved tiles, from
             // the same cached state every other screen preloads.
             preloadWatchedKeysFor(
@@ -815,29 +715,15 @@ class SearchViewModel @Inject constructor(
 
                 val partial = partialAll - watched
 
-                // BOTH sets obey the ownership rule, not just the eye: the
-                // completed set reads the same account-scoped cache the eye
-                // does, so a title finished on the kids profile could wear
-                // Profile 1's checkmark. Dropping only on POSITIVE ownership
-                // is the shared rule (see [keyOwnedByAnotherProfile]).
-                //
-                // An EXPLICIT mark on this profile is the one thing that
-                // survives: the viewer said so here, and the filter's evidence
-                // (name+type ownership) is also what a title carries once a
-                // sibling watches it.
-                val explicitWatched =
-                    explicitWatchedKeys()
-                _watchedKeys.value = (_watchedKeys.value + watched)
-                    .filterNot { key ->
-                        keyOwnedByAnotherProfile(key) && key !in explicitWatched
-                    }
-                    .toSet()
+                // No ownership filter (spec 2026-12-01): the watched state
+                // behind these keys is profile-scoped, and every tracker leg
+                // that fills it resolves per ACTIVE profile, so a tile can only
+                // carry the account signed in here. (The checkmark still wins
+                // over the eye when a key is in both, which is why the partial
+                // half subtracts [watched].)
+                _watchedKeys.value = (_watchedKeys.value + watched).toSet()
                 _partialWatchedKeys.value =
-                    ((_partialWatchedKeys.value + partial) - watched)
-                        .filterNot { key ->
-                            keyOwnedByAnotherProfile(key) && key !in explicitWatched
-                        }
-                        .toSet()
+                    ((_partialWatchedKeys.value + partial) - watched).toSet()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1356,10 +1242,6 @@ class SearchViewModel @Inject constructor(
                 // The suggestions row may only quote THIS query's results
                 // from here (see [updateSuggestions]).
                 resultsQuery = normalized.lowercase()
-                // Ownership is computed from what is actually published, and
-                // before the badge preload, so a sibling-owned title is
-                // filtered on its FIRST merge rather than after a repaint.
-                refreshSiblingOwnedMarkers()
 
                 // Resolve the visible TMDB ids -> IMDB in the background so
                 // badges/marks can key off the IMDB id.
@@ -1583,7 +1465,6 @@ class SearchViewModel @Inject constructor(
                 // cards already on screen were resolved when they arrived.
                 val added = titlesPaging.results.drop(alreadyShown)
                 if (added.isNotEmpty()) {
-                    refreshSiblingOwnedMarkers()
                     resolveTmdbTitles(added)
                 }
             } finally {
@@ -1673,7 +1554,6 @@ class SearchViewModel @Inject constructor(
         _keywordResults.value = snapshot.keywords
         resultsQuery = query.lowercase()
         _isLoading.value = false
-        refreshSiblingOwnedMarkers()
         // Badges and marks are profile state, not search results: resolve them
         // again from the ids the cached titles carry (disk+memory cached, so
         // this is not a fresh round of TMDB work).
@@ -1763,11 +1643,6 @@ class SearchViewModel @Inject constructor(
             SearchRunTrace.onAddonsPublished(
                 publishedGroups.size
             )
-            // These rails are part of the badge picture now: recompute the
-            // ownership answers over the TMDB titles AND these add-on hits
-            // before the preload below merges their keys.
-            refreshSiblingOwnedMarkers()
-
             // Add-on results already carry IMDB ids: preload their watched /
             // eye-badge state so those rails read like every other screen.
             preloadWatchedKeysFor(
@@ -2041,7 +1916,6 @@ class SearchViewModel @Inject constructor(
         // unvetted intermediate snapshot would show adult hits until the
         // consolidated wave replaced them.
         _addonResultGroups.value = withKidsCeiling(snapshot)
-        refreshSiblingOwnedMarkers()
     }
 
     /**
@@ -2958,25 +2832,12 @@ class SearchViewModel @Inject constructor(
 
         WatchStateBus.updates
             .onEach { update ->
-                // Re-read per event: this event may be the mark that puts the
-                // key in the set, or the unmark that takes it out.
-                val explicitWatched =
-                    explicitWatchedKeys()
-
+                // No ownership filter (spec 2026-12-01): the write and the badge
+                // both belong to the ACTIVE profile's own state, so the event
+                // is applied as it arrived.
                 val current = _watchedKeys.value.toMutableSet()
                 if (update.isWatched) {
-                    // A live write from a sibling's session must not put a
-                    // badge back on a title this profile does not own (see
-                    // siblingOwnedMarkerIds) - unless this profile marked it
-                    // explicitly, which outranks the filter.
-                    if (
-                        keyOwnedByAnotherProfile(update.key) &&
-                        update.key !in explicitWatched
-                    ) {
-                        current.remove(update.key)
-                    } else {
-                        current.add(update.key)
-                    }
+                    current.add(update.key)
                 } else {
                     current.remove(update.key)
                 }
@@ -2989,14 +2850,7 @@ class SearchViewModel @Inject constructor(
                 // marker preload.
                 val partial = _partialWatchedKeys.value.toMutableSet()
                 if (update.isPartiallyWatched) {
-                    if (
-                        keyOwnedByAnotherProfile(update.key) &&
-                        update.key !in explicitWatched
-                    ) {
-                        partial.remove(update.key)
-                    } else {
-                        partial.add(update.key)
-                    }
+                    partial.add(update.key)
                 } else {
                     partial.remove(update.key)
                 }
@@ -3564,11 +3418,10 @@ class SearchViewModel @Inject constructor(
         // searches until an unrelated watch update happened to remove them -
         // and nothing on a switch triggers one. Cleared here, so every
         // switch starts badge-clean and the next preload rebuilds from the
-        // new profile's data through the ownership filter.
+        // new profile's own data.
         _watchedKeys.value = emptySet()
         _partialWatchedKeys.value = emptySet()
         _resolvedIds.value = emptyMap()
-        siblingOwnedMarkerIds = emptySet()
         // The cached answers were shaped by the outgoing profile's ceiling and
         // badges, so another profile must not be served them.
         searchCache.clear()

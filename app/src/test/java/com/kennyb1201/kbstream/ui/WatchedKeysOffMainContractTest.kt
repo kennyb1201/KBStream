@@ -6,9 +6,9 @@ import java.io.File
 
 /**
  * The browse surfaces' watched-key sets are computed in a `combine` whose
- * transform is not free: it walks every visible part, asks the watched cache
- * per part, and reads the explicit-override table once per publish (see
- * `explicitWatchedKeys`).
+ * transform is not free: it walks every visible part and asks the watched cache
+ * per part (it used to read the explicit-override table once per publish too -
+ * that filter and its exemption are gone, spec 2026-12-01).
  *
  * `stateIn(viewModelScope, ...)` collects on the ViewModel's own dispatcher,
  * which is Main, and `flowOn` is what moves the TRANSFORM off it. Without this
@@ -81,18 +81,31 @@ class WatchedKeysOffMainContractTest {
     }
 
     @Test
-    fun `the flows that read an override table really do read it per publish`() {
+    fun `the transforms stay per-part cache reads, with no ownership table`() {
         // Why the dispatcher matters: the transform is not a set operation on
-        // already-built keys, it asks the repository for the explicit marks on
-        // every emission. If that ever becomes a cached field the hop is still
-        // harmless, but the test above would be pinning a rule nobody needs.
+        // already-built keys - it asks the repository per part on every
+        // emission. What it must NOT do any more (spec 2026-12-01) is consult a
+        // sibling-ownership answer, cached or live: the legs behind the cache
+        // resolve per active profile, so such a filter could only strip this
+        // profile's own badges.
         browseViewModels.forEach { path ->
             val text = source(path)
-            if (!text.contains("fun explicitWatchedKeys(")) return@forEach
+            listOf(
+                "explicitWatchedKeys",
+                "explicitWatchedOverrideKeys",
+                "siblingOwnedMarkerIds",
+                "keyOwnedByAnotherProfile"
+            ).forEach { term ->
+                assertTrue(
+                    "$path: the badge transform must not read $term",
+                    !text.contains(term)
+                )
+            }
             assertTrue(
-                "$path: explicitWatchedKeys() must stay a live read - a cached field " +
-                    "would stop an unmark (or a profile switch) from re-scoping the badges",
-                text.contains("explicitWatchedOverrideKeys()")
+                "$path: the per-part preload is still live, not a cached field",
+                text.contains("preloadAndGetWatchedAndPartialKeys") ||
+                    text.contains("isWatchedCached") ||
+                    text.contains("preload(")
             )
         }
     }

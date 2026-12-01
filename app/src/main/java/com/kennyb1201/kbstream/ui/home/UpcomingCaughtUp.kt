@@ -135,9 +135,11 @@ internal data class CaughtUpShowCandidate(
     val evidenceSources: Set<String> = emptySet(),
     /**
      * True when the candidate came from a tracker ACCOUNT rather than this
-     * profile's own history. The card is then built as a tracker card, so the
-     * account-wide-feed rules apply to it - a title another profile owns must
-     * not surface here either (see [trackerCardOwnedByAnotherProfile]).
+     * profile's own history. The card is then built as a tracker card, which
+     * decides its badge and chip. No sibling-ownership filter applies to it
+     * (spec 2026-12-01): Simkl, Trakt, MDBList and BingeCat all resolve per
+     * ACTIVE profile, so a tracker candidate can only come from the account
+     * signed in here.
      */
     val fromTracker: Boolean = false,
     /**

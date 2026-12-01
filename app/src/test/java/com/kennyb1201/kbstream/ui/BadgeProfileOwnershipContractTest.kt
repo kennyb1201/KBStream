@@ -1,117 +1,97 @@
 package com.kennyb1201.kbstream.ui
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The eye badge is a claim about ONE profile, and the state behind it is not
- * per profile all the way down.
+ * Badge sites carry no sibling-ownership filter (spec 2026-12-01).
  *
- * Reported: "paw patrol has an eye marker on profil 1 but ive never watched it
- * on this profile 1 only on the kids profile" - and no tracker held the title,
- * so the marker came from this device's own stores: the tracker feeds hold one
- * library per ACCOUNT, and the FIRST profile adopts the pre-profile history
- * store when the profile system arrives (ProfileManager.createAndMigrateLegacy),
- * so viewing that predates the profiles lands in profile 1 and paints its eye.
+ * The filter's field report was "paw patrol has an eye marker on profil 1 but
+ * ive never watched it on this profile 1 only on the kids profile". Its premise
+ * was that the watched state behind a badge is not per profile all the way
+ * down: the tracker feeds were said to hold one library per ACCOUNT, and the
+ * FIRST profile adopts the pre-profile history store. The rule was therefore "a
+ * title another profile positively owns gets no badge", recorded from every
+ * local card ([TitleProfileOwnership]).
  *
- * The device already knows the missing half - which profile a title belongs to
- * (TitleProfileOwnership, recorded from every local card and from the account's
- * own history rows). The rules that consume it are pinned here: a title
- * positively owned by ANOTHER profile gets no eye, while an unattributed title
- * keeps its badge, because hiding that would break the cross-device badge a
- * profile earned elsewhere.
+ * That premise is gone. Simkl and Trakt tokens live in `<profileId>.…` stores,
+ * MDBList's key is profile-scoped, BingeCat's mapping is resolved through the
+ * active profile, and the watched cache itself is profile-scoped Room. A badge
+ * site can only resolve the account signed in on the active profile, so the
+ * filter withheld nothing but that profile's OWN state - which is exactly the
+ * reported Detail bug (the eye on Dad, bare episode cards beside it) one level
+ * up. The filters went, on every surface; what stays is the predicate itself,
+ * because the TorBox cloud-to-Library sync is a WRITE gate on a genuinely
+ * shared household account (§11).
  */
 class BadgeProfileOwnershipContractTest {
 
     @Test
-    fun `home drops the eye for a title another profile owns`() {
+    fun `home publishes both badge sets without an ownership pass`() {
         val body = functionBody(HOME_VM, "private fun refreshWatchedStatus(")
 
-        assertTrue(
-            "the marker pass must resolve EVERY title it preloads for ownership: " +
-                "the catalog rails, Top Picks and the pinned Library rails. A " +
-                "title that exists only on a pinned list had no id in this set, " +
-                "so the filter below could not strip a sibling's eye from it",
-            body.contains("siblingOwnedRailItemIds(markerMetas)") &&
-                body.contains("libraryItems = _libraryRailItems.value")
+        assertFalse(
+            "the marker pass must not resolve a sibling-owned id set",
+            body.contains("siblingOwnedRailItemIds") ||
+                body.contains("siblingOwnedMarkerIds")
         )
         assertTrue(
-            "and the eye set - never the checkmark set - is what it filters",
-            body.contains(
-                "_partialWatchedKeys.value =\n" +
-                    "                    (resolvedPartialWatchedKeys - resolvedWatchedKeys)\n" +
-                    "                        .filterNot { key ->\n" +
-                    "                            keyOwnedByAnotherProfile(key) && " +
-                    "key !in explicitWatched\n" +
-                    "                        }\n" +
-                    "                        .toSet()"
-            )
+            "the completed set is published as the preload resolved it",
+            body.contains("_watchedKeys.value = resolvedWatchedKeys")
         )
         assertTrue(
-            "the set it filters against is the one the refresh just resolved",
-            body.contains("siblingOwnedMarkerIds = siblingOwnedIds")
+            "and the eye set only subtracts the completed one",
+            body.contains("resolvedPartialWatchedKeys - resolvedWatchedKeys")
+        )
+        assertFalse(
+            "with no key filter on either half",
+            body.contains("filterNot { key ->") || body.contains("explicitWatched")
         )
 
-        // A live write from a sibling's session must not put the eye back
-        // between refreshes - the collector applies the same filter.
+        // A live write from any session is applied as it arrived.
         val collector = functionBody(HOME_VM, "WatchStateBus.updates.collect {")
-        assertTrue(
-            "the watch-state collector must apply the ownership filter too",
-            collector.contains("keyOwnedByAnotherProfile(key) && key !in explicitWatched")
+        assertFalse(
+            "the live collector must not re-apply an ownership filter",
+            collector.contains("keyOwnedByAnotherProfile") ||
+                collector.contains("explicitWatched")
         )
         assertTrue(
-            "and the checkmark set gets the same rule: the completed twin of the " +
-                "PAW Patrol eye resolves out of the same non-per-profile cache, " +
-                "so a title finished on the kids profile must not wear this " +
-                "profile's checkmark either",
-            body.contains(
-                "_watchedKeys.value =\n" +
-                    "                    resolvedWatchedKeys\n" +
-                    "                        .filterNot { key ->\n" +
-                    "                            keyOwnedByAnotherProfile(key) && " +
-                    "key !in explicitWatched\n" +
-                    "                        }\n" +
-                    "                        .toSet()"
-            )
-        )
-
-        val helper = functionBody(HOME_VM, "private fun siblingOwnedRailItemIds(")
-        assertTrue(
-            "the helper must ask the one ownership rule the tracker cards use",
-            helper.contains("titleOwnedByAnotherProfile(")
-        )
-        assertTrue(
-            "and key what it returns by the id the marker sets carry",
-            helper.contains(".map { meta -> meta.id.trim() }")
+            "it just moves the key into the published set",
+            collector.contains("_watchedKeys.value = current") &&
+                collector.contains("_partialWatchedKeys.value = partial")
         )
     }
 
     @Test
-    fun `the library enrichment drops the eye for a title another profile owns`() {
+    fun `the library enrichment keeps every row's badge`() {
         val body = functionBody(LIBRARY_VM, "private fun enrich(")
 
-        assertTrue(
-            "the eye the enrichment resolves must be checked against the owner map",
-            body.contains("titleOwnedByAnotherProfile(")
+        assertFalse(
+            "the eye and the checkmark are this profile's own claims - no owner " +
+                "map is consulted",
+            body.contains("titleOwnedByAnotherProfile") ||
+                body.contains("explicitWatchedKeys")
+        )
+        assertFalse(
+            "and no branch clears them",
+            body.contains("watched = null") || body.contains("partiallyWatched = null")
         )
         assertTrue(
-            "and an explicit mark on this profile outranks that map (see " +
-                "ExplicitMarkBeatsOwnershipContractTest)",
-            body.contains("!explicitlyMarked &&")
-        )
-        assertTrue(
-            "and cleared, so the grid draws nothing for it",
-            body.contains("partiallyWatched = null")
+            "the eye is still only drawn when the checkmark is not, so a row " +
+                "never carries both",
+            body.contains("if (imdbId != null && watched == null") &&
+                body.contains("isPartiallyWatchedCached(imdbId, normalizedType)")
         )
     }
 
     @Test
-    fun `the drop is positive-evidence only`() {
-        // The rule itself is TitleProfileOwnership's: no owner recorded, no
-        // live profile or no title key all answer false. Pinned at the source
-        // so a future "hide anything not provably mine" edit cannot slip in
-        // and strip the cross-device badge.
+    fun `the predicate survives for the TorBox write gate`() {
+        // The rule is still real, and still positive-evidence only: no owner
+        // recorded, no live profile or no title key all answer false. It is
+        // pinned at the source so that its one remaining consumer - the shared
+        // household TorBox account - keeps the exact semantics it was built on.
         val rule = source(OWNERSHIP)
         assertTrue(
             "an unnamed title owns nothing",
@@ -124,6 +104,10 @@ class BadgeProfileOwnershipContractTest {
         assertTrue(
             "and a missing live profile means no rule applies",
             rule.contains("activeProfileId?.takeIf { it.isNotBlank() } ?: return false")
+        )
+        assertTrue(
+            "the TorBox sync is the consumer that keeps it",
+            source(TORBOX_SYNC).contains("titleOwnedByAnotherProfile(")
         )
     }
 
@@ -164,5 +148,6 @@ class BadgeProfileOwnershipContractTest {
         const val HOME_VM = "com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"
         const val LIBRARY_VM = "com/kennyb1201/kbstream/ui/library/LibraryViewModel.kt"
         const val OWNERSHIP = "com/kennyb1201/kbstream/data/history/TitleProfileOwnership.kt"
+        const val TORBOX_SYNC = "com/kennyb1201/kbstream/data/debrid/TorBoxLibrarySync.kt"
     }
 }

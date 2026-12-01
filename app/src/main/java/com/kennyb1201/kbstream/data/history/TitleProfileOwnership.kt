@@ -18,10 +18,15 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  *
  * The missing half is attribution, and this device already knows it: a local
  * continue-watching card only exists for a title the ACTIVE profile has
- * history for. Every such card therefore names one of its title's owners, and
- * the tracker cards whose title is owned ONLY by OTHER profiles are dropped
- * from the rails (see
- * [com.kennyb1201.kbstream.ui.home.trackerCardOwnedByAnotherProfile]).
+ * history for, so every such card names one of its title's owners.
+ *
+ * WHAT STILL READS THE MAP (spec 2026-12-01). Not the badge and card sites:
+ * Detail, Home's rails, Continue Watching, Library, Search, Actor, Collection,
+ * Decade, Studio and Tag all dropped their filters once every tracker leg
+ * turned out to resolve per ACTIVE profile - the account-wide-feed premise the
+ * filters were built on was no longer true, so they only hid the viewer's own
+ * state. The TorBox cloud-to-Library sync still uses it, because THAT account
+ * is genuinely shared in one household.
  *
  * MULTI-OWNER (spec C10/D4). A title watched by two profiles is owned by both,
  * so both profiles keep their tracker card. The map used to hold exactly one
@@ -291,12 +296,16 @@ internal object TitleProfileOwnership {
 /**
  * Whether [title] is owned ONLY by profiles other than [activeProfileId].
  *
- * The rule Continue Watching's tracker filter applies
- * ([com.kennyb1201.kbstream.ui.home.trackerCardOwnedByAnotherProfile]), stated
- * once over the pieces any caller has: the ownership map, a type and a name.
- * The TorBox cloud→Library sync is the second consumer - one shared household
+ * Stated once over the pieces any caller has: the ownership map, a type and a
+ * name. The TorBox cloud→Library sync is its consumer - one shared household
  * TorBox account holds the kids' titles as well, and a round used to mirror all
  * of it into whichever profile was ambient.
+ *
+ * The badge and card sites that used to read it (Detail's episode keys and
+ * poster badges, Home's rails and tracker cards, Library, Search, Actor,
+ * Collection, Decade, Studio, Tag) stopped on 2026-12-01: every tracker leg
+ * resolves per ACTIVE profile, so the filter had nothing left to withhold but
+ * the viewer's own signed-in state.
  *
  * MULTI-OWNER (spec C10/D4): a title this profile has watched TOO is not
  * "owned by another profile", whatever a sibling also did with it. Only a set

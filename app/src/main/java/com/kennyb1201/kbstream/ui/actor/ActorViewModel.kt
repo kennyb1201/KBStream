@@ -4,10 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.kennyb1201.kbstream.data.history.TitleProfileOwnership
-import com.kennyb1201.kbstream.data.history.titleOwnedByAnotherProfile
 import com.kennyb1201.kbstream.data.runCatchingCancellable
-import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -96,11 +93,12 @@ class ActorViewModel @Inject constructor(
         if (personDetail == null) {
             emptySet()
         } else {
-            val siblingOwned = siblingOwnedMarkerIdsFor(personDetail, resolvedMap)
-            // An explicit mark on THIS profile wins the filter below (see
-            // [explicitWatchedKeys]): the viewer said so here, and name+type
-            // ownership is also what a title carries once a sibling watches it.
-            val explicitWatched = explicitWatchedKeys()
+            // No ownership filter (spec 2026-12-01). The watched cache is
+            // profile-scoped and every tracker leg behind it resolves per
+            // ACTIVE profile, so a credit here can only carry the account
+            // signed in on this profile; withholding a sibling-owned credit's
+            // badge withheld this profile's OWN state (the Detail episode-card
+            // bug, one screen over).
             drawnCredits(personDetail)
                 .flatMap { credit ->
                     val mediaType = normalizeMediaType(credit.mediaType) ?: return@flatMap emptyList()
@@ -112,15 +110,6 @@ class ActorViewModel @Inject constructor(
                         resolvedImdbId = resolvedMap[creditLookupKey(credit.id, mediaType)],
                         matches = watchedStatusRepository::isWatchedCached
                     )
-                }
-                .toSet()
-                // A title another profile positively owns draws no checkmark
-                // here, however the marker resolved (see
-                // [siblingOwnedMarkerIdsFor]). Back to a SET after the filter:
-                // filterNot on a Set answers a List, and this flow is typed
-                // StateFlow<Set<String>> (the v0.9.74 build failure).
-                .filterNot { key ->
-                    keyOwnedByAnotherProfile(key, siblingOwned) && key !in explicitWatched
                 }
                 .toSet()
         }
@@ -143,11 +132,8 @@ class ActorViewModel @Inject constructor(
         if (personDetail == null) {
             emptySet()
         } else {
-            val siblingOwned = siblingOwnedMarkerIdsFor(personDetail, resolvedMap)
-            // An explicit mark on THIS profile wins the filter below (see
-            // [explicitWatchedKeys]): the viewer said so here, and name+type
-            // ownership is also what a title carries once a sibling watches it.
-            val explicitWatched = explicitWatchedKeys()
+            // Same rule as the checkmark set above: no ownership filter, and
+            // the subtraction stays a SET on both sides.
             drawnCredits(personDetail)
                 .flatMap { credit ->
                     val mediaType = normalizeMediaType(credit.mediaType) ?: return@flatMap emptyList()
@@ -157,12 +143,6 @@ class ActorViewModel @Inject constructor(
                         resolvedImdbId = resolvedMap[creditLookupKey(credit.id, mediaType)],
                         matches = watchedStatusRepository::isPartiallyWatchedCached
                     )
-                }
-                .toSet()
-                // Same sibling-ownership filter as the checkmark set above,
-                // and the same return to a Set before the subtraction.
-                .filterNot { key ->
-                    keyOwnedByAnotherProfile(key, siblingOwned) && key !in explicitWatched
                 }
                 .toSet() - watchedKeys.value
         }
@@ -303,10 +283,10 @@ class ActorViewModel @Inject constructor(
     /**
      * The cast+crew rail order, sorted once per person payload.
      *
-     * Both watched-key combines ask for this list, and each also asks inside
-     * [siblingOwnedMarkerIdsFor] - four full sorts of a prolific actor's
-     * filmography per emission before this memo. The payload is immutable and
-     * replaced whole when it changes, so identity is the right key.
+     * Both watched-key combines ask for this list - two full sorts of a
+     * prolific actor's filmography per emission before this memo. The payload
+     * is immutable and replaced whole when it changes, so identity is the
+     * right key.
      */
     @Synchronized
     private fun drawnCredits(person: TmdbPersonDetail?): List<TmdbPersonCredit> {
@@ -329,71 +309,6 @@ class ActorViewModel @Inject constructor(
      * (see [BrowseReturnFocus]).
      */
     fun creditItemId(credit: TmdbPersonCredit): String = actorCreditItemId(credit)
-
-    /**
-     * Ids (IMDb or `tmdb:<n>`) of this person's credits that ANOTHER profile
-     * positively owns, so their badge is never painted here however the marker
-     * resolved.
-     *
-     * The watched cache key is `"type::id"` with no profile component (see
-     * WatchedStatusRepository.cacheKey), and the tracker feeds behind it are per
-     * ACCOUNT - so a kids-profile completion can badge a title on this profile's
-     * actor page, the same leak shape as the PAW Patrol eye Home's fix closed.
-     * Home's watched/eye sets are filtered at publication for exactly this
-     * reason (HomeViewModel.keyOwnedByAnotherProfile); these actor sets read the
-     * same cache family through the same methods and skipped that filter.
-     */
-    private fun siblingOwnedMarkerIdsFor(
-        person: TmdbPersonDetail,
-        resolvedMap: Map<String, String>
-    ): Set<String> {
-        val activeProfileId = ProfileManager.activeProfile.value?.id
-            ?.takeIf { it.isNotBlank() }
-            ?: return emptySet()
-
-        val owners = TitleProfileOwnership.snapshot(getApplication())
-        if (owners.isEmpty()) return emptySet()
-
-        return drawnCredits(person)
-            .filter { credit ->
-                titleOwnedByAnotherProfile(
-                    ownerByTitleKey = owners,
-                    type = credit.mediaType,
-                    title = credit.filmographyTitle(),
-                    activeProfileId = activeProfileId
-                )
-            }
-            .flatMap { credit ->
-                val mediaType = normalizeMediaType(credit.mediaType)
-                listOfNotNull(
-                    WatchedStatusKeys.tmdbKeyId(credit.id),
-                    mediaType?.let { resolvedMap[creditLookupKey(credit.id, it)] }
-                )
-            }
-            .toSet()
-    }
-
-    /** True when [key] (`type::id`) names a title another profile owns. */
-    private fun keyOwnedByAnotherProfile(key: String, siblingOwned: Set<String>): Boolean =
-        siblingOwned.any { id -> key.endsWith("::$id") }
-
-    /**
-     * The keys an EXPLICIT mark on the ACTIVE profile wins the ownership filter
-     * with (see [WatchedStatusRepository.explicitWatchedOverrideKeys]).
-     *
-     * Ownership is keyed by name+type, so a title the kids profile has watched
-     * is "owned elsewhere" even after the viewer marks it here - and their own
-     * mark was stripped off this page along with the tracker leak the filter is
-     * meant to stop. A mark made here outranks the filter; tracker-derived state
-     * still does not.
-     *
-     * Read live per publish, never cached in a field: an unmark resumes
-     * filtering by itself, and a profile switch re-scopes the set.
-     */
-    private suspend fun explicitWatchedKeys(): Set<String> =
-        runCatchingCancellable {
-            watchedStatusRepository.explicitWatchedOverrideKeys()
-        }.getOrDefault(emptySet())
 
     /**
      * Resolves the IMDb ids behind this page's credit badges and preloads them.

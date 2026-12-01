@@ -96,12 +96,11 @@ class BingeCatRemoteWatchedBadgeContractTest {
     }
 
     @Test
-    fun `the merge sits after the local checks and before the ownership gate`() {
+    fun `the merge sits after the local checks and before the eye cascade`() {
         val localImdb = enrich.indexOf("isWatchedCached(imdbId, normalizedType)")
         val localTmdb = enrich.indexOf("isWatchedCached(tmdbWatchedId, normalizedType)")
         val remote = enrich.indexOf("key in bingeCatWatched")
         val eye = enrich.indexOf("var partiallyWatched")
-        val gate = enrich.indexOf("titleOwnedByAnotherProfile(")
         assertTrue("the local IMDB check is missing", localImdb >= 0)
         assertTrue("the local tmdb: check is missing", localTmdb >= 0)
         assertTrue("the remote merge is missing", remote >= 0)
@@ -111,9 +110,10 @@ class BingeCatRemoteWatchedBadgeContractTest {
             remote > localTmdb && remote < eye
         )
         assertTrue(
-            "and the remote key has to reach the gate with the local ones, " +
-                "or it would badge a title another profile owns",
-            gate > remote
+            "and there is no ownership gate for the remote key to cross any more " +
+                "(spec 2026-12-01): the BingeCat mapping is resolved from the " +
+                "ACTIVE profile, so this row can only carry this profile's viewing",
+            enrich.indexOf("titleOwnedByAnotherProfile(") < 0
         )
         assertTrue(
             "G9 replaces the old absolute: a remote title CAN now take the eye, " +

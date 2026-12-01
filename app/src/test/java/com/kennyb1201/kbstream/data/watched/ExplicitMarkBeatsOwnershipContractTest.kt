@@ -7,24 +7,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * An EXPLICIT mark on the active profile wins the sibling-ownership filter.
+ * An EXPLICIT mark on the active profile is never swallowed - and after spec
+ * 2026-12-01 there is nothing left for it to be exempted FROM.
  *
  * The filter's evidence is name+type ownership (`TitleProfileOwnership`), so a
- * title the kids profile has watched counts as owned elsewhere even after the
- * viewer marks it here - and the publish stripped their own mark off every
+ * title the kids profile has watched counted as owned elsewhere even after the
+ * viewer marked it here - and the publish stripped their own mark off every
  * surface while the write sat intact in this profile's override store. Field
  * report: Spider-Man: Brand New Day did not badge after Mark as watched, while
- * Ali G (owned by nobody) did. Tracker-derived state keeps being filtered: that
- * is the kids-leak the filter exists for.
+ * Ali G (owned by nobody) did. The fix then was an exemption: explicit local
+ * override > ownership filter > tracker-derived state.
  *
- * Precedence, which every site below has to express: explicit local override >
- * ownership filter > tracker-derived / merged watched state.
+ * SUPERSEDED (spec 2026-12-01). The filter is gone from every badge and card
+ * site - Detail first, then Home, Continue Watching, Library, Search, Actor,
+ * Collection, Decade, Studio and Tag - because every tracker leg resolves per
+ * ACTIVE profile, so the filter only withheld the viewer's own signed-in state.
+ * There is no precedence question left: the mark writes this profile's own rows
+ * and override, and every surface publishes them directly.
  *
- * The predicate is the override set the BADGES already resolve with, twin
- * expanded, read live per publish ([WatchedStatusRepository.
- * explicitWatchedOverrideKeys]) - no new store, no new key, no cached exemption.
- * These pins are source-text because each site is a lambda inside an Android
- * view model; [ExplicitMarkExemptionTest] exercises the set itself.
+ * What this file still protects: (1) the override store the badges OR in is one
+ * accessor over the marks the viewer actually made, twin expanded and read live
+ * ([WatchedStatusRepository.explicitWatchedOverrideKeys]) - no new store, no new
+ * key; (2) no badge/card site carries an ownership filter any more, pinned over
+ * the whole tree so a new screen cannot reintroduce the gate; (3) the
+ * ownership predicate itself survives only for its write-side consumer. These
+ * pins are source-text because each site is a lambda inside an Android view
+ * model; [ExplicitMarkExemptionTest] exercises the set itself.
  */
 class ExplicitMarkBeatsOwnershipContractTest {
 
@@ -84,135 +92,146 @@ class ExplicitMarkBeatsOwnershipContractTest {
     }
 
     @Test
-    fun `home exempts at both publish sites and in the live collector`() {
+    fun `home's badge sites and live collector carry no ownership filter`() {
+        // The four filtered sites and the three exemption reads that served them
+        // are gone; a mark made here now needs no exemption because nothing
+        // subtracts it.
+        listOf("keyOwnedByAnotherProfile", "explicitWatchedKeys", "filterNot { key ->")
+            .forEach { term ->
+                assertFalse("Home must not carry $term", home.contains(term))
+            }
         assertTrue(
-            "the refresh's watched set",
-            home.contains("keyOwnedByAnotherProfile(key) && key !in explicitWatched")
+            "both badge sets publish as the preload resolved them",
+            home.contains("_watchedKeys.value = resolvedWatchedKeys") &&
+                home.contains("resolvedPartialWatchedKeys - resolvedWatchedKeys")
         )
         assertTrue(
-            "four sites: refresh's watched + partial, and the live collector's pair",
-            count(home, "keyOwnedByAnotherProfile(key) && key !in explicitWatched") == 4
-        )
-        assertTrue(
-            "fetched once for the refresh pass, plus once per live event",
-            count(home, "explicitWatchedKeys()") == 3
-        )
-        assertFalse(
-            "and no site left with the bare filter",
-            home.contains("filterNot { key -> keyOwnedByAnotherProfile(key) }")
+            "and a live event is applied as it arrived, in both sets",
+            home.contains("_watchedKeys.value = current") &&
+                home.contains("_partialWatchedKeys.value = partial")
         )
     }
 
     @Test
-    fun `search exempts in the refresh and inside BOTH live branches`() {
+    fun `search's preload and both live branches carry no ownership filter`() {
+        listOf("keyOwnedByAnotherProfile", "explicitWatchedKeys", "filterNot { key ->")
+            .forEach { term ->
+                assertFalse("Search must not carry $term", search.contains(term))
+            }
         assertTrue(
-            "the preload publish",
-            search.contains("keyOwnedByAnotherProfile(key) && key !in explicitWatched")
+            "the preload publishes both sets directly",
+            search.contains("_watchedKeys.value = (_watchedKeys.value + watched).toSet()") &&
+                search.contains(
+                    "((_partialWatchedKeys.value + partial) - watched).toSet()"
+                )
         )
         assertTrue(
-            "the bus branches remove an owned update instead of adding it, so the " +
-                "exemption has to be inside each branch",
-            count(search, "update.key !in explicitWatched") == 2
-        )
-        assertTrue(
-            "and a sibling-owned update with no exemption is still REMOVED",
-            search.contains("current.remove(update.key)") &&
-                search.contains("partial.remove(update.key)")
+            "and the live branches add or remove without a second opinion",
+            search.contains("current.add(update.key)") &&
+                search.contains("partial.add(update.key)")
         )
         assertFalse(
-            "the bare branch shape is what swallowed an explicit mark",
+            "the old gate shape must not come back",
             search.contains("if (keyOwnedByAnotherProfile(update.key)) {")
         )
     }
 
     @Test
-    fun `the five browse pages carry the same predicate`() {
+    fun `the five browse pages carry no ownership predicate`() {
         browsePages.forEach { (name, path) ->
             val src = source(path)
+            listOf(
+                "siblingOwnedMarkerIdsFor",
+                "keyOwnedByAnotherProfile",
+                "explicitWatchedKeys",
+                "explicitWatchedOverrideKeys"
+            ).forEach { term ->
+                assertFalse("$name must not carry $term", src.contains(term))
+            }
             assertTrue(
-                "$name must fetch the exemption in its publish pass",
-                src.contains("val explicitWatched = explicitWatchedKeys()")
-            )
-            assertTrue(
-                "$name must exempt both its watched and partial sets",
-                count(
-                    src,
-                    "keyOwnedByAnotherProfile(key, siblingOwned) && key !in explicitWatched"
-                ) == 2
-            )
-            assertFalse(
-                "$name must not keep the bare filter",
-                src.contains("filterNot { key -> keyOwnedByAnotherProfile(key, siblingOwned) }")
-            )
-            assertTrue(
-                "$name reads the live set out of the repository",
-                src.contains("watchedStatusRepository.explicitWatchedOverrideKeys()")
+                "$name publishes its eye set as a plain Set subtraction",
+                src.contains(".toSet() - watchedKeys.value")
             )
         }
     }
 
+    /**
+     * SUPERSEDED (spec 2026-12-01): Detail has no ownership filter left to
+     * exempt, because the gate it exempted is gone. The explicit mark still
+     * wins - it writes this profile's own rows and override, and both surfaces
+     * publish them unconditionally now - so what this pin has to protect is
+     * that the poster pass is NOT re-narrowed by a sibling's ownership.
+     */
     @Test
-    fun `detail exempts a poster by its own badge keys`() {
-        assertTrue(
-            "the owned set is narrowed before the two filters run",
-            detail.contains("val withheldElsewhere =") &&
-                detail.contains("if (explicitlyMarked) withheldElsewhere -= item.tmdbId")
-        )
-        assertTrue(
-            "the check reuses the badges' key math, both id flavors included",
-            detail.contains("matches = { id, type ->") &&
-                detail.contains("WatchedStatusKeys.key(id, type) in explicitWatched")
-        )
-        assertTrue(
-            "both sets (checkmark and eye) filter on the narrowed set",
-            count(detail, "filterNot { item -> item.tmdbId in withheldElsewhere }") == 2
-        )
+    fun `detail's poster badges are not narrowed by a sibling's ownership`() {
+        listOf("ownedElsewhere", "withheldElsewhere", "explicitWatched")
+            .forEach { term ->
+                assertFalse(
+                    "no ownership bookkeeping survives on the poster pass: $term",
+                    detail.contains(term)
+                )
+            }
         assertFalse(
-            "and no poster site still filters on the raw owned set",
-            detail.contains("filterNot { item -> item.tmdbId in ownedElsewhere }")
+            "and no poster site filters on a TMDB id set",
+            detail.contains("filterNot { item -> item.tmdbId in")
+        )
+        assertTrue(
+            "both badge sets ask the repository directly",
+            count(detail, "matches = watchedStatusRepository::isWatchedCached") == 1 &&
+                count(
+                    detail,
+                    "matches = watchedStatusRepository::isPartiallyWatchedCached"
+                ) == 1
         )
     }
 
+    /**
+     * SUPERSEDED (spec 2026-12-01): there is no "who owns this title" branch on
+     * the episode publish any more. A mark made here is a local row, and local
+     * rows ride the same merged build as every tracker leg - which is per active
+     * profile - so the mark needs no exemption: it simply publishes.
+     */
     @Test
-    fun `detail publishes this profile's own episode rows whatever a sibling owns`() {
+    fun `detail publishes this profile's own episode rows beside every tracker leg`() {
         assertTrue(
             "local completed ids are per-profile by construction, so they always publish",
             detail.contains("_completedEpisodeIds.value = completedEntries.map { it.id }.toSet()")
         )
         val publish = detail.substringAfter("private fun publishWatchedEpisodeKeys(")
-            .substringBefore("fun load(")
+            .substringBefore("/**")
         assertTrue(
-            "the sibling-owned branch publishes the LOCAL slice, not an empty set",
-            publish.contains("simklCompletedEpisodes = emptySet()")
-        )
-        assertTrue(
-            "and it is the local keys the branch publishes",
+            "the local rows are part of the ONE merged build",
             publish.contains("localCompletedEntries = localCompletedEntries") &&
                 publish.contains("_watchedEpisodeKeys.value =")
         )
         assertTrue(
-            "the tracker portion stays withheld: the MDBList and Trakt keys are " +
-                "only added on the un-owned path",
-            publish.indexOf("detailOwnedByAnotherProfile()") <
-                publish.indexOf("mdbListWatchedEpisodes")
+            "and the tracker slices are unioned beside them, not behind a gate",
+            publish.contains("mdbListWatchedEpisodes") &&
+                !publish.contains("detailOwnedByAnotherProfile")
+        )
+        assertFalse(
+            "no publish of the local slice alone",
+            publish.contains("_watchedEpisodeKeys.value = localSlice")
         )
     }
 
     @Test
-    fun `library exempts a row whose own badge key was marked here`() {
+    fun `library has no badge gate left to exempt`() {
+        // The row's badge is this profile's own state; with no ownership filter
+        // in the enrichment there is nothing to exempt a mark from - it simply
+        // resolves into the badge like every other key.
+        listOf(
+            "explicitBadgeKeys",
+            "explicitlyMarked",
+            "explicitWatchedOverrideKeys",
+            "titleOwnedByAnotherProfile"
+        ).forEach { term ->
+            assertFalse("Library must not carry $term", library.contains(term))
+        }
         assertTrue(
-            "either badge key qualifies",
-            library.contains("val explicitBadgeKeys =") &&
-                library.contains("listOfNotNull(watched, partiallyWatched)")
-        )
-        assertTrue(
-            "and the gate stands for everything else",
-            library.contains("val explicitlyMarked =") &&
-                library.contains("!explicitlyMarked &&")
-        )
-        assertTrue(
-            "the exemption comes from the shared accessor, once per batch",
-            count(library, "explicitWatchedOverrideKeys()") == 1
+            "and the eye still yields to the checkmark",
+            library.contains("watched == null") &&
+                library.contains("imdbId != null")
         )
     }
 
@@ -260,15 +279,18 @@ class ExplicitMarkBeatsOwnershipContractTest {
             }
 
         assertEquals(
-            "a bare ownership filter strips the viewer's own mark - this is the " +
-                "reported bug, and there must be none left anywhere",
+            "no badge or card site filters on sibling ownership any more (spec " +
+                "2026-12-01): the legs resolve per active profile, so such a filter " +
+                "can only strip the viewer's own signed-in state",
             emptyList<String>(),
             offenders
         )
-        assertTrue(
-            "the sweep must actually be looking at the filter sites, not at zero " +
-                "files (18 at this tip: Home x4, Search x4, five browse pages x2)",
-            sites >= 18
+        assertEquals(
+            "and the sweep must be looking at the tree at all - zero filter sites " +
+                "is the assertion, not a broken walk (it found 18 at the pre-spec tip: " +
+                "Home x4, Search x4, five browse pages x2)",
+            0,
+            sites
         )
     }
 
@@ -286,7 +308,8 @@ class ExplicitMarkBeatsOwnershipContractTest {
                 screen.contains("preloadAndGetWatchedKeys")
         )
         assertTrue(
-            "both badge sets come from the ViewModel that applies the predicate",
+            "both badge sets come from the ViewModel that publishes them (and no " +
+                "longer filters them)",
             screen.contains("viewModel.watchedKeys.collectAsStateWithLifecycle()") &&
                 screen.contains("viewModel.partialWatchedKeys.collectAsStateWithLifecycle()")
         )
@@ -306,19 +329,23 @@ class ExplicitMarkBeatsOwnershipContractTest {
     }
 
     @Test
-    fun `no view model caches the exemption`() {
-        // §5.4: the predicate reads the live set, so an unmark resumes filtering
-        // on the next publish and a profile switch cannot carry one profile's
-        // exemption into another. A field would do both wrong.
+    fun `no view model caches a sibling-ownership answer`() {
+        // The filter is gone, so nothing needs an exemption cache - and nothing
+        // may smuggle the filter back in through a field either. A cached owner
+        // set would also outlive a profile switch, which is the bug class the
+        // CW snapshot fixed with owner-stamping rather than a gate.
         val files = listOf(HOME, SEARCH, DETAIL, LIBRARY) + browsePages.map { it.second }
         files.forEach { path ->
             val src = source(path)
-            assertFalse(
-                "$path must read the set per publish, not hold it",
-                src.contains("private val explicitWatchedKeys") ||
-                    src.contains("private var explicitWatchedKeys") ||
-                    src.contains("private val explicitWatched =")
-            )
+            listOf(
+                "private val explicitWatchedKeys",
+                "private var explicitWatchedKeys",
+                "private val explicitWatched =",
+                "private var siblingOwnedMarkerIds",
+                "private val siblingOwnedMarkerIds"
+            ).forEach { field ->
+                assertFalse("$path must not hold $field", src.contains(field))
+            }
         }
     }
 

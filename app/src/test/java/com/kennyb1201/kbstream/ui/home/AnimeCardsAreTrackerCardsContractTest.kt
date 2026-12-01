@@ -104,11 +104,15 @@ class AnimeCardsAreTrackerCardsContractTest {
 
     @Test
     fun `every rule that weighs tracker cards stays behind the predicate`() {
+        // `trackerCardOwnedByAnotherProfile` is gone (spec 2026-12-01): every
+        // tracker leg resolves per ACTIVE profile, so a card on this rail can
+        // only come from the account signed in here - the ownership drop had
+        // nothing foreign left to withhold. The rules that remain all still
+        // weigh PROVENANCE, so each stays behind the predicate.
         listOf(
             "upNextOwnEpisodeAirEpochDay",
             "trackerCardLocallyFinished",
-            "trackerCardJustCompletedByProfile",
-            "trackerCardOwnedByAnotherProfile"
+            "trackerCardJustCompletedByProfile"
         ).forEach { rule ->
             val body =
                 rules.substringAfter("internal fun $rule(")

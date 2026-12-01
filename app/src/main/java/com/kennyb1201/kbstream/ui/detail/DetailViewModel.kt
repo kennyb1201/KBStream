@@ -18,9 +18,7 @@ import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrections
 import com.kennyb1201.kbstream.data.airdates.TvmazeAirDateRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
-import com.kennyb1201.kbstream.data.history.TitleProfileOwnership
 import com.kennyb1201.kbstream.data.history.WatchHistoryDao
-import com.kennyb1201.kbstream.data.history.titleOwnedByAnotherProfile
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
@@ -916,45 +914,6 @@ class DetailViewModel @Inject constructor(
     }
 
     /**
-     * True when this page's title is positively owned by ANOTHER profile.
-     *
-     * Detail's badge sets are fed by the same non-per-profile sources the
-     * Home rails are (tracker episode libraries, the pre-profile history
-     * store), so the same rule applies here: no owner means no badge is
-     * withheld - only positive ownership by someone else hides this
-     * profile's ticks. See [titleOwnedByAnotherProfile].
-     */
-    private fun detailOwnedByAnotherProfile(): Boolean {
-        val title = _meta.value?.name
-            ?: _tmdbDetail.value?.name
-            ?: _tmdbDetail.value?.title
-        return titleOwnedByAnotherProfile(
-            ownerByTitleKey = TitleProfileOwnership.snapshot(app),
-            type = mediaType.ifBlank { _meta.value?.type.orEmpty() },
-            title = title,
-            activeProfileId = ProfileManager.activeProfile.value?.id
-        )
-    }
-
-    /**
-     * The keys an EXPLICIT mark on the ACTIVE profile wins the ownership filter
-     * with (see [WatchedStatusRepository.explicitWatchedOverrideKeys]).
-     *
-     * Ownership is keyed by name+type, so a title the kids profile has watched
-     * counts as owned elsewhere even when the viewer marks it here - and that
-     * mark used to be swallowed with the tracker leak the filter exists for. A
-     * mark made here outranks the filter; tracker-derived state does not.
-     *
-     * Read live per publish, never cached in a field: an unmark stops exempting
-     * the title on the next publish by itself, and a profile switch re-scopes the
-     * set (the prefs handle is per profile).
-     */
-    private suspend fun explicitWatchedKeys(): Set<String> =
-        runCatchingCancellable {
-            watchedStatusRepository.explicitWatchedOverrideKeys()
-        }.getOrDefault(emptySet())
-
-    /**
      * Every poster this page can badge, in draw order: the collection's parts
      * and the More Like This rail's current list.
      *
@@ -966,13 +925,13 @@ class DetailViewModel @Inject constructor(
     private fun posterWatchItems(normalizedType: String): List<PosterWatchItem> =
         buildList {
             _collection.value?.parts.orEmpty().forEach { part ->
-                add(PosterWatchItem(part.id, "movie", part.title))
+                add(PosterWatchItem(part.id, "movie"))
             }
             // The rail's current list, from its own flow when it has one: the
             // blend publishes there, not into the detail (perf spec item 7a).
             val rail = _recommendations.value ?: _tmdbDetail.value?.recommendations
             rail?.results.orEmpty().forEach { rec ->
-                add(PosterWatchItem(rec.id, normalizedType, rec.title ?: rec.name))
+                add(PosterWatchItem(rec.id, normalizedType))
             }
         }.distinct()
 
@@ -981,29 +940,16 @@ class DetailViewModel @Inject constructor(
             try {
                 val normalizedType = type.lowercase()
 
-                // The title travels with each poster because the ownership
-                // filter below is keyed by title: a poster's watched badge
-                // must obey the same sibling-profile rule the Home rails now
-                // do (see [titleOwnedByAnotherProfile]).
+                // Every poster this page draws, in draw order. There is no
+                // ownership filter on this pass any more (spec 2026-12-01):
+                // every leg behind the watched state resolves per ACTIVE
+                // profile (per-profile Simkl and Trakt tokens, a profile-scoped
+                // MDBList key, a BingeCat mapping resolved from the active
+                // profile), so a poster can only carry the account signed in
+                // here. Withholding a sibling-owned poster's badge therefore
+                // withheld this profile's OWN state - the episode-card bug one
+                // level up.
                 val rawItems = posterWatchItems(normalizedType)
-
-                val owners = TitleProfileOwnership.snapshot(app)
-                val activeProfileId = ProfileManager.activeProfile.value?.id
-                val ownedElsewhere = rawItems
-                    .filter { item ->
-                        titleOwnedByAnotherProfile(
-                            ownerByTitleKey = owners,
-                            type = item.mediaType,
-                            title = item.title,
-                            activeProfileId = activeProfileId
-                        )
-                    }
-                    .map { item -> item.tmdbId }
-                    .toSet()
-
-                // Fetched once for this pass: the exemption is per item, and
-                // reading prefs per poster would re-read them for every tile.
-                val explicitWatched = explicitWatchedKeys()
 
                 if (rawItems.isEmpty()) {
                     _watchedKeys.value = emptySet()
@@ -1032,32 +978,9 @@ class DetailViewModel @Inject constructor(
 
                 val resolvedMap = _resolvedPosterIds.value
 
-                // An OWNED poster is withheld - unless THIS profile marked it
-                // explicitly. The check is the badges' own key math
-                // ([WatchedStatusKeys.watchedKeysOf]) with the override set as
-                // its matcher, so both id flavors count and the exemption
-                // cannot describe a title differently from its badge.
-                val withheldElsewhere =
-                    ownedElsewhere
-                        .toMutableSet()
-                for (item in rawItems) {
-                    if (item.tmdbId !in withheldElsewhere) continue
-                    val explicitlyMarked =
-                        WatchedStatusKeys.watchedKeysOf(
-                            tmdbId = item.tmdbId,
-                            mediaType = item.mediaType,
-                            resolvedImdbId =
-                                resolvedMap[posterLookupKey(item.tmdbId, item.mediaType)],
-                            matches = { id, type ->
-                                WatchedStatusKeys.key(id, type) in explicitWatched
-                            }
-                        ).isNotEmpty()
-                    if (explicitlyMarked) withheldElsewhere -= item.tmdbId
-                }
-
-                // The badges, though, come from EVERY poster, through both id
-                // flavors: the IMDB one when resolution produced it, and the
-                // poster's own raw `tmdb:<n>` one always. That flavor needs no
+                // The badges come from EVERY poster, through both id flavors:
+                // the IMDB one when resolution produced it, and the poster's
+                // own raw `tmdb:<n>` one always. That flavor needs no
                 // network, and it is the only key a poster TMDB has no
                 // `imdb_id` for will ever have - which is why those posters
                 // used to stay bare (see [WatchedStatusKeys]). The tmdb preload
@@ -1079,7 +1002,6 @@ class DetailViewModel @Inject constructor(
                 watchedStatusRepository.preload(preloadItems)
 
                 val watchedKeys = rawItems
-                    .filterNot { item -> item.tmdbId in withheldElsewhere }
                     .flatMap { item ->
                         WatchedStatusKeys.watchedKeysOf(
                             tmdbId = item.tmdbId,
@@ -1105,7 +1027,6 @@ class DetailViewModel @Inject constructor(
                 _watchedKeys.value = watchedKeys
 
                 _partialWatchedKeys.value = rawItems
-                    .filterNot { item -> item.tmdbId in withheldElsewhere }
                     .flatMap { item ->
                         WatchedStatusKeys.watchedKeysOf(
                             tmdbId = item.tmdbId,
@@ -1611,10 +1532,9 @@ class DetailViewModel @Inject constructor(
         completedEntries: List<WatchHistoryEntity>
     ) {
         // These ids are LOCAL rows of this profile's own history database -
-        // per profile by construction - so they publish whatever another
-        // profile owns. Withholding them because a sibling owns the TITLE is
-        // the badge bug one level down: a per-episode mark made here vanished
-        // from here.
+        // per profile by construction - and they publish beside the tracker
+        // legs, which are per active profile too (see
+        // [publishWatchedEpisodeKeys] for why nothing is withheld any more).
         _completedEpisodeIds.value = completedEntries.map { it.id }.toSet()
 
         publishWatchedEpisodeKeys(parentId, completedEntries)
@@ -1622,37 +1542,45 @@ class DetailViewModel @Inject constructor(
 
     /**
      * The merged watched-episode key set (local history + Simkl + MDBList +
-     * Trakt) for [parentId]. Shared by the full load and the freshness gate's
-     * fast path so both publish the same keys from the same inputs.
+     * Trakt + BingeCat) for [parentId]. Shared by the full load and the
+     * freshness gate's fast path so both publish the same keys from the same
+     * inputs.
+     *
+     * NO ownership gate (spec 2026-12-01). There used to be one: a title
+     * another profile owned published this page's local rows only, on the
+     * theory that the tracker legs were shared and a show finished on the kids
+     * profile would tick its episodes here. That premise is gone - every leg
+     * resolves per ACTIVE profile (Simkl and Trakt tokens live in
+     * `<profileId>.…` stores, MDBList's key is profile-scoped, BingeCat's
+     * mapping is resolved through the active profile), and the cross-profile
+     * leak that actually bit was a fetch outliving a profile switch, fixed by
+     * owner-stamping the CW snapshot, not by an ownership filter here.
+     *
+     * What the gate did do was withhold the active profile's own signed-in
+     * tracker state. Field report: History's Greatest Warriors showed the eye
+     * on Dad (fed by Dad's own Simkl blob, never gated) with bare episode cards
+     * beside it (the same account's episode keys, gated), while the phone on
+     * main ticked them. A gate cannot tell "another profile's data" from "this
+     * profile's own account" when the account itself is per profile.
+     *
+     * If the SAME account is signed in on two profiles the keys tick on both,
+     * which is the intended model - the account is signed in there. Kids
+     * isolation holds by sign-in: Willow's own Simkl/Trakt/MDBList accounts
+     * cannot return Dad's watches, so her page cannot borrow them.
      */
     private fun publishWatchedEpisodeKeys(
         parentId: String,
         localCompletedEntries: List<WatchHistoryEntity>
     ) {
-        // The local slice on its own: every key this profile's own history
-        // rows derive. It is the whole answer for a title another profile
-        // owns, and the part that keeps moving while a rebuild is in flight.
+        // The local slice on its own: every key this profile's own history rows
+        // derive. It is the part that keeps moving while a rebuild is in
+        // flight, so the HOLD below can take its new keys without waiting for
+        // every tracker leg to answer.
         val localSlice = WatchedEpisodeState.buildMergedWatchedKeys(
             parentId = parentId,
             localCompletedEntries = localCompletedEntries,
             simklCompletedEpisodes = emptySet()
         )
-
-        if (detailOwnedByAnotherProfile()) {
-            // The merged set has non-per-profile members (Simkl, MDBList,
-            // Trakt), so a title finished on the kids profile was ticking its
-            // episodes on profile 1's Detail page. Those tracker-derived keys
-            // stay withheld - but the LOCAL slice does not: it is built from
-            // this profile's own history rows, the same rows
-            // markEpisodeWatchedLocal writes, so withholding it hid the
-            // episodes the viewer ticked by hand here. Publish exactly what
-            // the local entries derive (empty Simkl set), nothing from the
-            // tracker feeds.
-            _watchedEpisodeKeys.value = localSlice
-            watchedKeysParentId = parentId
-            watchedKeysComplete = true
-            return
-        }
 
         val sameTitle = watchedKeysParentId == parentId
         if (!sameTitle) {
@@ -5301,11 +5229,13 @@ for ((metaAddon, response, error) in probeResults) {
 }
 
 /**
- * One poster row this page resolves watched state for, with the title its
- * sibling-profile ownership is keyed by (see [titleOwnedByAnotherProfile]).
+ * One poster row this page resolves watched state for.
+ *
+ * Identity is the TMDB id plus the media type - the same pair the badge key
+ * math resolves ([WatchedStatusKeys]) - which is all the pass needs to
+ * de-duplicate its list and compare it before publishing.
  */
 private data class PosterWatchItem(
     val tmdbId: Int,
-    val mediaType: String,
-    val title: String?
+    val mediaType: String
 )

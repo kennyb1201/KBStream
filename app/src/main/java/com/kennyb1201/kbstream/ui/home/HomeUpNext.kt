@@ -1672,42 +1672,6 @@ internal fun dropTrackerCardsForCompletedTargets(
 }
 
 /**
- * Whether a tracker card must stay off the active profile's rails because the
- * title belongs to a sibling profile.
- *
- * Local history is profile-scoped, so a local card is never in question here:
- * it exists only for a title the ACTIVE profile watched. The tracker feeds are
- * account-wide (Simkl and MDBList hold one library per account, not per
- * profile), which is how a kids show watched on profile 3 resurfaced on
- * profile 1 - a profile with no history for it at all. The owner a local card
- * recorded decides it.
- *
- * A title with no recorded owner is kept everywhere on purpose: a show watched
- * on another device, or before this TV had profiles, cannot be attributed, and
- * hiding it would break the cross-device Continue Watching the tracker feeds
- * exist for.
- *
- * MULTI-OWNER (spec C10/D4): the map holds an owner SET per title, so a show
- * BOTH this profile and a sibling watched - a household cartoon, the reported
- * case - keeps its card on both profiles. Only a set that excludes the viewing
- * profile suppresses the card, and an empty set is "no local owner", which
- * suppresses nothing.
- */
-internal fun trackerCardOwnedByAnotherProfile(
-    item: UpNextItem,
-    ownerByTitleKey: Map<String, Set<String>>,
-    activeProfileId: String?
-): Boolean {
-    if (!isTrackerSourcedCard(item)) return false
-
-    val active = activeProfileId?.takeIf { it.isNotBlank() } ?: return false
-    val owners = ownerByTitleKey[upNextTitleKey(item)] ?: return false
-    if (owners.isEmpty()) return false
-
-    return active !in owners
-}
-
-/**
  * The chip a Continue Watching card draws - the ONE rule for every surface that
  * draws one (spec 2026-11-16).
  *
