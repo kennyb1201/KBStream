@@ -1,6 +1,5 @@
 package com.kennyb1201.kbstream.data.history
 
-import com.kennyb1201.kbstream.ui.home.YearInReviewCard
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -326,23 +325,5 @@ class YearInReviewTest {
         assertEquals(at(2026, 1, 1, 0, 0), start)
         assertEquals(at(2027, 1, 1, 0, 0), end)
         assertTrue(start < end)
-    }
-
-    @Test
-    fun `the home card is offered in December and January only`() {
-        assertTrue(YearInReviewCard.inSeason(LocalDate.of(2026, 12, 1)))
-        assertTrue(YearInReviewCard.inSeason(LocalDate.of(2026, 12, 31)))
-        assertTrue(YearInReviewCard.inSeason(LocalDate.of(2027, 1, 1)))
-        assertTrue(YearInReviewCard.inSeason(LocalDate.of(2027, 1, 31)))
-        assertFalse(YearInReviewCard.inSeason(LocalDate.of(2027, 2, 1)))
-        assertFalse(YearInReviewCard.inSeason(LocalDate.of(2026, 11, 30)))
-        assertFalse(YearInReviewCard.inSeason(LocalDate.of(2026, 6, 1)))
-    }
-
-    @Test
-    fun `the home card names the year that ended in January`() {
-        assertEquals(2026, YearInReviewCard.yearFor(LocalDate.of(2026, 12, 14)))
-        assertEquals(2026, YearInReviewCard.yearFor(LocalDate.of(2027, 1, 5)))
-        assertEquals("Your 2026 in review", YearInReviewCard.title(2026))
     }
 }

@@ -10,10 +10,9 @@ import com.kennyb1201.kbstream.ui.kb.HomeEntry
  *
  * The bug this closes: the request scrolled the column to item 0, on the belief
  * that the Continue Watching rail is the first section under the billboard. Item
- * 0 is the top bar, the billboard follows it, the seasonal year-review card
- * follows that in December and January, and only then do the arranged entries
- * begin - so with the billboard drawn (the default) the request landed the viewer
- * on the hero, not on the rail they asked for.
+ * 0 is the top bar, the billboard follows it, and only then do the arranged
+ * entries begin - so with the billboard drawn (the default) the request landed
+ * the viewer on the hero, not on the rail they asked for.
  *
  * The index is therefore WALKED from the same data the column draws, in the
  * column's order, with each entry's own guard mirrored (a rail with no cards
@@ -31,7 +30,6 @@ import com.kennyb1201.kbstream.ui.kb.HomeEntry
  */
 internal fun mobileHomeContinueWatchingIndex(
     billboardVisible: Boolean,
-    yearReviewVisible: Boolean,
     homeEntries: List<HomeEntry>,
     upNextEmpty: Boolean,
     upcomingVisible: Boolean,
@@ -42,7 +40,6 @@ internal fun mobileHomeContinueWatchingIndex(
     // (see MobileHomeScreen's column).
     var index = 1
     if (billboardVisible) index += 1
-    if (yearReviewVisible) index += 1
 
     // One LazyColumn item per drawn entry, so entry count and item count are the
     // same walk - each branch below is that entry's guard in the column.

@@ -11,14 +11,14 @@ import org.junit.Test
  * [YearInReviewTest] pins the arithmetic; this pins the properties that only
  * exist across files, and the ones the spec names as constraints: the reads stay
  * local and profile-scoped, marked-watched rows are excluded in SQL as well as
- * in Kotlin, the hours figure is never presented as exact, the two entry points
- * are Home's seasonal card and the Settings row, and the share card carries no
- * profile name.
+ * in Kotlin, the hours figure is never presented as exact, the one entry point is
+ * the Settings row, and the share card carries no profile name.
  *
  * The Library's year-round door was removed on 2026-11-29 (Kenny: "can we take
- * the year in review out of library"); the screen, the route and both other
- * doors stay, so the pins here are about which doors exist, not about the
- * feature going away.
+ * the year in review out of library"), and Home's seasonal card on 2026-12-01
+ * (Kenny: "remove this year in review thing that popped up on home"); the screen,
+ * the route and the Settings row stay, so the pins here are about which doors
+ * exist, not about the feature going away.
  */
 class YearInReviewWiringContractTest {
 
@@ -27,7 +27,6 @@ class YearInReviewWiringContractTest {
     private val screen by lazy { source(YEAR_REVIEW_SCREEN) }
     private val viewModel by lazy { source(YEAR_REVIEW_VIEW_MODEL) }
     private val share by lazy { source(YEAR_REVIEW_SHARE) }
-    private val homeCard by lazy { source(YEAR_IN_REVIEW_CARD) }
     private val home by lazy { source(HOME_SCREEN) }
     private val phoneHome by lazy { source(PHONE_HOME) }
     private val library by lazy { source(LIBRARY_SCREEN) }
@@ -107,17 +106,34 @@ class YearInReviewWiringContractTest {
     // ── The entries ──────────────────────────────────────────────────────
 
     @Test
-    fun `the seasonal card is offered from December to January, and named for the year`() {
-        assertTrue(homeCard.contains("today.monthValue == 12"))
-        assertTrue(homeCard.contains("if (today.monthValue == 1) today.year - 1 else today.year"))
-        assertTrue("TV Home draws it", home.contains("YearInReviewHomeCard("))
-        assertTrue("and so does the phone", phoneHome.contains("YearInReviewHomeCard("))
+    fun `home has no year in review entry for December to trigger`() {
+        // Spec 2026-12-01 (Kenny: "remove this year in review thing that popped up
+        // on home"). The Home card's only trigger was a pure date gate, and the
+        // gate object is deleted with the card - so the pin is structural: no
+        // clock, Dec 1 included, can produce an entry from what these files
+        // contain any more. There is deliberately nothing left to inject a date
+        // into.
+        listOf("TV" to home, "phone" to phoneHome).forEach { (surface, source) ->
+            assertFalse(
+                "$surface Home must not draw the card",
+                source.contains("YearInReviewHomeCard(")
+            )
+            assertFalse(
+                "$surface Home must not keep the season gate it called",
+                source.contains("inSeason")
+            )
+            assertFalse(
+                "$surface Home must not keep the callback only the card used",
+                source.contains("onOpenYearReview")
+            )
+        }
     }
 
     @Test
-    fun `the seasonal card and the Settings rows are the only doors`() {
-        // Spec 2026-11-29: Library's chip was the third door and is gone. Home's
-        // card is still seasonal (pinned above) and Settings is still year-round.
+    fun `the Settings row is the only door`() {
+        // Spec 2026-11-29: Library's chip was the third door and is gone. Spec
+        // 2026-12-01: Home's seasonal card was the second one and is gone too, so
+        // Settings is the year-round door and the only one left.
         assertFalse(
             "the TV library header must not offer it any more",
             library.contains("YEAR IN REVIEW")
@@ -186,7 +202,6 @@ class YearInReviewWiringContractTest {
         const val YEAR_REVIEW_SCREEN = "${UI}settings/YearReviewScreen.kt"
         const val YEAR_REVIEW_VIEW_MODEL = "${UI}settings/YearReviewViewModel.kt"
         const val YEAR_REVIEW_SHARE = "${UI}settings/YearReviewShareCard.kt"
-        const val YEAR_IN_REVIEW_CARD = "${UI}home/YearInReviewCard.kt"
         const val HOME_SCREEN = "${UI}home/HomeScreen.kt"
         const val PHONE_HOME = "${UI}mobile/HomeScreenMobile.kt"
         const val LIBRARY_SCREEN = "${UI}library/LibraryScreen.kt"

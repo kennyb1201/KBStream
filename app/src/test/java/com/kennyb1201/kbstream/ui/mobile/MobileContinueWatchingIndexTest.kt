@@ -17,9 +17,8 @@ import org.junit.Test
  *
  * The bug these pin: the phone scrolled the column to item 0, assuming the rail
  * is the first section under the billboard. Item 0 is the top bar, the billboard
- * follows, the seasonal year-review card follows that, and the arranged entries
- * come after - so a hardcoded 0 was right only when the billboard was off, the
- * card was out of season and Continue Watching was arranged first.
+ * follows, and the arranged entries come after - so a hardcoded 0 was right only
+ * when the billboard was off and Continue Watching was arranged first.
  *
  * The matrix is the point: every case below is one of the ways that assumption
  * broke, plus the guards the walk has to mirror (a rail with no cards draws no
@@ -57,7 +56,6 @@ class MobileContinueWatchingIndexTest {
     private fun index(
         entries: List<HomeEntry>,
         billboard: Boolean = false,
-        yearReview: Boolean = false,
         upNextEmpty: Boolean = false,
         upcomingVisible: Boolean = false,
         topPicksEmpty: Boolean = true,
@@ -65,7 +63,6 @@ class MobileContinueWatchingIndexTest {
     ): Int? =
         mobileHomeContinueWatchingIndex(
             billboardVisible = billboard,
-            yearReviewVisible = yearReview,
             homeEntries = entries,
             upNextEmpty = upNextEmpty,
             upcomingVisible = upcomingVisible,
@@ -79,17 +76,11 @@ class MobileContinueWatchingIndexTest {
     }
 
     @Test
-    fun `the billboard and the seasonal card each shift the rail by one`() {
+    fun `the billboard shifts the rail by one`() {
         val entries = listOf(continueWatching())
 
         assertEquals("neither drawn", 1, index(entries))
-        assertEquals("billboard only - the default layout", 2, index(entries, billboard = true))
-        assertEquals("year card only", 2, index(entries, yearReview = true))
-        assertEquals(
-            "December/January with the billboard on",
-            3,
-            index(entries, billboard = true, yearReview = true)
-        )
+        assertEquals("billboard drawn - the default layout", 2, index(entries, billboard = true))
     }
 
     @Test
@@ -187,14 +178,13 @@ class MobileContinueWatchingIndexTest {
             )
 
         assertEquals(
-            "top bar + billboard + year card (3), Upcoming (1), Top Picks empty (0), " +
+            "top bar + billboard (2), Upcoming (1), Top Picks empty (0), " +
                 "collection (1), loaded watchlist (1), unloaded mdblist (0), catalog (1), " +
-                "browse (1) = 8",
-            8,
+                "browse (1) = 7",
+            7,
             index(
                 entries,
                 billboard = true,
-                yearReview = true,
                 upcomingVisible = true,
                 topPicksEmpty = true,
                 pinned = setOf(watchlist.key)

@@ -200,8 +200,6 @@ import com.kennyb1201.kbstream.ui.home.HeroInlineTrailerPlayer
 import com.kennyb1201.kbstream.ui.home.HeroTrailerPlayback
 import com.kennyb1201.kbstream.ui.home.HomeViewModel
 import com.kennyb1201.kbstream.ui.home.Rail
-import com.kennyb1201.kbstream.ui.home.YearInReviewCard
-import com.kennyb1201.kbstream.ui.home.YearInReviewHomeCard
 import com.kennyb1201.kbstream.ui.home.billboardChosenFeed
 import com.kennyb1201.kbstream.ui.home.billboardSegmentFill
 import com.kennyb1201.kbstream.ui.home.billboardSweep
@@ -307,8 +305,6 @@ fun HomeScreenMobile(
     // callback the TV rail's header gets (see the shell's wiring). Nullable so
     // a host that cannot navigate leaves the heading a plain caption.
     onOpenCalendar: (() -> Unit)? = null,
-    /** Opens the year in review for one year (the seasonal card's own year). */
-    onOpenYearReview: (Int?) -> Unit = {},
     viewModel: HomeViewModel
 ) {
     MobileTheme {
@@ -724,20 +720,13 @@ fun HomeScreenMobile(
 
         // Where "Open Continue Watching" lands (spec 2026-11-30, audit H2): the
         // column index of the Continue Watching item, read from the layout this
-        // composition draws. Item 0 is the top bar, the billboard and the
-        // seasonal card follow it, and the arranged entries come after them - so
-        // the rail's position moves with every one of those, and the hardcoded 0
-        // this request used to scroll to landed on the hero whenever the
-        // billboard was drawn (the default).
-        //
-        // Computed ONCE here and shared with the card's own branch below, so the
-        // seasonal guard and this index cannot disagree about whether the card is
-        // drawn.
-        val yearReviewVisible = YearInReviewCard.inSeason(LocalDate.now())
+        // composition draws. Item 0 is the top bar, the billboard follows it, and
+        // the arranged entries come after them - so the rail's position moves with
+        // every one of those, and the hardcoded 0 this request used to scroll to
+        // landed on the hero whenever the billboard was drawn (the default).
         val continueWatchingIndex =
             remember(
                 billboardVisible,
-                yearReviewVisible,
                 homeEntries,
                 upNext.isEmpty(),
                 upcomingVisible,
@@ -746,7 +735,6 @@ fun HomeScreenMobile(
             ) {
                 mobileHomeContinueWatchingIndex(
                     billboardVisible = billboardVisible,
-                    yearReviewVisible = yearReviewVisible,
                     homeEntries = homeEntries,
                     upNextEmpty = upNext.isEmpty(),
                     upcomingVisible = upcomingVisible,
@@ -762,7 +750,7 @@ fun HomeScreenMobile(
         //
         // The phone has no focus-landing pipeline to hand a rail to: Continue
         // Watching is a plain item of this one column, and where it sits depends
-        // on the billboard, the seasonal card and the arrangement - which is why
+        // on the billboard and the arrangement - which is why
         // the scroll target is computed from the column's own layout rather than
         // assumed to be the top of Home. Read as state so a request that arrives
         // while the app is already on Home still moves this screen - `singleTop`
@@ -879,22 +867,6 @@ fun HomeScreenMobile(
                             // (spec 2026-11-18, Billboard Warm F2).
                             onWarmNextPageArt = viewModel::warmBillboardArt
                         )
-                    }
-                }
-
-                // The seasonal door (spec 2026-11-13, F1): December and
-                // January only, the same window and the same card as the TV.
-                if (yearReviewVisible) {
-                    item(key = "year_review", contentType = "status") {
-                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            YearInReviewHomeCard(
-                                year = YearInReviewCard.yearFor(LocalDate.now()),
-                                onClick = {
-                                    onOpenYearReview(YearInReviewCard.yearFor(LocalDate.now()))
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
                     }
                 }
 

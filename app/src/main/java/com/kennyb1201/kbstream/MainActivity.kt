@@ -3105,12 +3105,6 @@ fun AppRoot(
         is Screen.Home -> {
 
             HomeScreen(
-                // The seasonal card (December-January) opens the review for the
-                // year it names; the screen resolves a null year itself, so a
-                // restored route never pins December's year in June.
-                onOpenYearReview = { year ->
-                    screen = Screen.YearReview(year = year, returnTo = Screen.Home)
-                },
                 // The Upcoming rail's header: Library, on the Calendar pane,
                 // with the pane (not the chip) taking the D-pad. The request
                 // is a one-shot hand-off, so a later ordinary visit to
