@@ -289,7 +289,14 @@ android {
     namespace = "com.kennyb1201.kbstream"
     // 37, not 35: the androidx 1.19 / Compose 1.12 generation requires it,
     // and AGP 9.4 is the first AGP that supports it.
+    //
+    // ...and 37.1 as the minor (2026-12-01, Compose BOM 2026.11.01): Compose
+    // 1.13's AAR metadata declares a compileSdk of 37.1, and
+    // checkDebugAarMetadata fails the build against android-37.0. The minor is
+    // a separate property rather than a dotted int, so the major stays the
+    // literal `compileSdk = 37` every pin and comment in this tree reads.
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.kennyb1201.kbstream"
