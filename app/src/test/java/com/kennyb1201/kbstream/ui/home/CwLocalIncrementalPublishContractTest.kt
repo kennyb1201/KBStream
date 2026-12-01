@@ -1064,7 +1064,7 @@ class CwLocalIncrementalPublishContractTest {
     // ── A cold TV start must not load tracker snapshots (F5g) ──────────────
 
     @Test
-    fun `the row reads tracker state from memory and leaves a cold cache alone`() {
+    fun `the row reads tracker state from memory and a cold cache keeps the local rows`() {
         val viewModel = source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
 
         // The row's preload, and the resolver's own (which would otherwise put
@@ -1106,19 +1106,30 @@ class CwLocalIncrementalPublishContractTest {
             preload.contains("getWatchedEpisodesForShowByImdb(") &&
                 preload.contains("watchedEpisodesForShow(")
         )
+        // Re-pinned by the CW-counts spec (2026-12-01, F2): a cold leg is now
+        // recorded PER LEG and the local rows it sat beside are kept. The show
+        // still stays incomplete, so the resolver's guard answers no counts and
+        // the walk still cannot reach an invented S1E1.
         assertTrue(
-            "a cold snapshot is recorded as cold, not as a failed read only",
-            preload.contains("trackerCacheCold = true")
+            "a cold snapshot is recorded per leg, not as a failed read only",
+            listOf("\"simkl\"", "\"mdblist\"", "\"trakt\"").all { leg ->
+                preload.contains("coldTrackerLegs += $leg")
+            }
         )
         assertTrue(
-            "and its state is not written under the show's key",
-            preload.contains("if (trackerCacheCold) {") &&
+            "and the show is marked incomplete, so no count is computed from the partial state",
+            preload.contains("if (coldTrackerLegs.isNotEmpty()) {") &&
                 preload.contains("watchedStateIncompleteShows.add(parentId)")
         )
         assertTrue(
+            "the cold branch writes the local rows but the show is never treated as loaded",
+            preload.contains("if (hasEvidence) {") &&
+                preload.contains("watchedStateColdTrackerLegs[parentId] =")
+        )
+        assertTrue(
             "so the resolver cannot walk an empty map to an invented S1E1",
-            preload.indexOf("if (trackerCacheCold) {") <
-                preload.indexOf("trackerWatchedEpisodesByShow[")
+            preload.indexOf("if (coldTrackerLegs.isNotEmpty()) {") <
+                preload.indexOf("watchedStateColdTrackerLegs.remove(parentId)")
         )
 
         // The three sources have to offer that read for it to exist at all.

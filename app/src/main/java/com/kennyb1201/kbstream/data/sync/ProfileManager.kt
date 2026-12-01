@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.sync
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
+import com.kennyb1201.kbstream.data.simkl.SimklDailyBudget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -1059,6 +1060,19 @@ object ProfileManager {
                                         put("mdblistSpend", count)
                                     }
                             }
+                            // The Simkl daily budget (spec 2026-12-01, F4): the
+                            // same shape and the same rule - only the running
+                            // profile has a live count, and the account hash is
+                            // what keeps two different Simkl accounts' ledgers
+                            // apart when a pull applies this.
+                            if (p.id == _activeProfile.value?.id) {
+                                SimklDailyBudget.sharedSpendForPublish()
+                                    ?.let { share ->
+                                        put("simklSpendDay", share.day)
+                                        put("simklSpend", share.spent)
+                                        put("simklSpendAccount", share.accountHash)
+                                    }
+                            }
                             put("guest", p.guest)
                             put("createdAt", p.createdAt)
                         }
@@ -1226,6 +1240,17 @@ object ProfileManager {
             val count = str("mdblistSpend")?.toIntOrNull() ?: return@mapNotNull null
             Triple(id, day, count)
         }
+        // The Simkl daily spend each blob carried (spec 2026-12-01, F4). The
+        // account hash rides with it so one Simkl account's spend is never
+        // applied to another's ledger.
+        val simklSpend = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val day = str("simklSpendDay")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val count = str("simklSpend")?.toIntOrNull() ?: return@mapNotNull null
+            val accountHash = str("simklSpendAccount").orEmpty()
+            Triple(day, count, accountHash)
+        }
         val remoteDeleted = (payload["deletedProfiles"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.content }
             ?.filter { it.isNotBlank() }
@@ -1278,6 +1303,13 @@ object ProfileManager {
         spend.forEach { (id, day, count) ->
             if (id in deleted) return@forEach
             runCatching { MdbListClient.applySharedSpend(context, id, day, count) }
+        }
+        // And the Simkl daily spend, MAX-merged the same way (spec 2026-12-01,
+        // F4): a device that learns a sibling has already spent 500 stops
+        // spending itself. The account hash filter is inside the budget: a
+        // figure for a different Simkl account cannot touch this one's ledger.
+        simklSpend.forEach { (day, count, accountHash) ->
+            runCatching { SimklDailyBudget.applySharedSpend(day, count, accountHash) }
         }
 
         val activeBefore = _activeProfile.value?.id

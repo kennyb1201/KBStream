@@ -1,0 +1,637 @@
+package com.kennyb1201.kbstream.data.simkl
+
+import com.kennyb1201.kbstream.data.format.DateFormats
+import java.time.Instant
+import java.time.ZoneOffset
+
+/**
+ * Simkl's daily quota, as a budget (spec 2026-12-01, the daily budget).
+ *
+ * The quota is per USER account and shared by every device on it, but until this
+ * file nothing in the app counted total daily volume: `SimklParkGuard` says so
+ * twice, the CW TTL comment says so, and the Nov 30 paste proved the
+ * consequence - one process spent 64 Simkl requests in an evening (32 movies
+ * pair refreshes, ~8x its TTL allowance), Simkl answered 429 with an hours-long
+ * `Retry-After`, and every read leg parked through a spent quota while the CW
+ * counts corrupted to confident zeroes.
+ *
+ * A park is a safety net, not a budget: it engages after Simkl has already said
+ * no, and a spent daily quota parks reads for the header's ~16 hours. This
+ * object is what stops the account from spending itself into that park.
+ *
+ * ## The three numbers, and honesty about them
+ *
+ * [SIMKL_DAILY_ENVELOPE_REQUESTS] is a CALIBRATION VALUE, not a documented
+ * limit. No documented Simkl daily limit exists in-tree, and none is asserted
+ * here; the only ground truth is the 429 body, which is still owed (the V7
+ * field check). The starting value is derived from the post-cut TTLs: ~2 CW
+ * reads/hour of Home use per device, four devices x 8 h ~= 130/day; library +
+ * movies at their TTLs ~= 100-200/day; writes ~= 50-100 on a heavy day. 600
+ * covers a heavy normal day. The learning rule below corrects it within one
+ * daily 429; a clean week creeps it up. Neither is a guess dressed as a fact.
+ *
+ * ## What counts
+ *
+ * REQUESTS, not `SimklLegMeter` events. The leg meter counts a movies pair as 1
+ * and a CW fetch as 1 - that is what makes it readable in a paste. The budget
+ * counts the pair as 2 and the CW fetch as 2 + pages + deletes, because those
+ * are the requests Simkl actually charges for. The two numbers differ by
+ * design; the diagnostics comment beside the spend line says so.
+ *
+ * Counting happens AFTER the request has left the app
+ * ([charge] is called from the interceptor's success path, mirroring MDBList's
+ * LS-P2-19 rule: a request that never reached the server must not burn budget).
+ * `tryAcquire` only CHECKS - it never counts - so the interceptor's charge and
+ * the call-site gate can never double-count the same request.
+ *
+ * ## Persistence, and why this departs from `TraktRateGuard`
+ *
+ * Trakt's sliding window is in memory on purpose: a 5-minute window forgotten
+ * on a restart is harmless. A DAILY envelope forgotten on a restart re-opens
+ * the whole day's spend - the Nov 30 update install at 22:46 started a fresh
+ * process, and a memory-only count would have read 0 at 22:47 with the quota
+ * already spent. The count (and the learned envelope, and an observed reset)
+ * therefore persists per Simkl account through [SimklBudgetStore], written
+ * every [SIMKL_BUDGET_PERSIST_EVERY] requests rather than per call.
+ *
+ * ## Cross-device
+ *
+ * The quota is the account's, so each device enforces the full envelope on its
+ * own count, and best-effort shares that count through the profiles blob
+ * ([sharedSpendForPublish] / [applySharedSpend], MAX semantics). Exact
+ * accounting would need a server-side ledger; this spec does not invent one.
+ * A device that never publishes (sync off) enforces only its own envelope and
+ * can burn the day before anyone knows - the parks and the learning rule are
+ * the fallback, and no code change fixes it. The overshoot bound is stated in
+ * the spec: envelope + (publish interval + sync lag) x devices.
+ *
+ * Android-free and clock-injectable, like `TraktRateGuard`, so the whole of it
+ * is pinned by a plain JVM test.
+ */
+internal object SimklDailyBudget {
+
+    /**
+     * The day's envelope: CALIBRATION, not a documented limit. See the class
+     * comment for the derivation and for the learning rule that replaces it.
+     */
+    const val ENVELOPE_REQUESTS = 600
+
+    /** Refetchable reads stop here, keeping the rest of the day for writes. */
+    const val READ_BUDGET = 480
+
+    /** Even essential writes queue here, short of the envelope, so a 429 is
+     * never what stops us (the MDBList 980-vs-1000 rule). */
+    const val TOTAL_CEILING = 580
+
+    /** A learned envelope never drops below this (a daily 429 is evidence, but
+     * one freak 429 must not freeze a device forever). */
+    const val ENVELOPE_FLOOR = 200
+
+    /** A clean week never pushes the envelope past this. */
+    const val ENVELOPE_CAP = 1200
+
+    /** Persist every N requests - a kill loses at most N-1, far cheaper than an
+     * `apply()` per call. */
+    const val PERSIST_EVERY = 5
+
+    /** Publish this device's spend with the next profiles-blob push every N. */
+    const val PUBLISH_EVERY = 50
+
+    /** A clean day at or above this share of the envelope steps it up 10%. */
+    const val CLEAN_DAY_SHARE_PERCENT = 80
+
+    private var store: SimklBudgetStore = NoSimklBudgetStore
+    private var clock: () -> Long = System::currentTimeMillis
+    private var accountKey: () -> String = { DEFAULT_ACCOUNT }
+
+    private const val DEFAULT_ACCOUNT = "default"
+
+    // ── The day's state. Everything below is guarded by [this]. ─────────
+
+    private var loadedAccount: String? = null
+    private var day: String = ""
+    private var spent: Int = 0
+    private var envelope: Int = ENVELOPE_REQUESTS
+    private var observedResetMs: Long = 0L
+    private var hadDailyQuota429: Boolean = false
+    private var persistBucket: Int = 0
+    private var publishDue: Boolean = false
+    private var publishedBucket: Int = 0
+
+    /** The day's per-leg request counts, for the spend line's breakdown. In
+     * memory only: the line is a paste diagnostic, and a per-leg tally is not
+     * worth another persisted key. */
+    private val legRequests = LinkedHashMap<SimklBudgetLeg, Int>()
+
+    // ── Install / test hooks ───────────────────────────────────────────
+
+    /** Points the budget at its persisted count and its account. App start. */
+    fun install(
+        store: SimklBudgetStore,
+        clock: () -> Long = System::currentTimeMillis,
+        accountKey: () -> String = { DEFAULT_ACCOUNT }
+    ) {
+        synchronized(this) {
+            this.store = store
+            this.clock = clock
+            this.accountKey = accountKey
+            loadedAccount = null
+            day = ""
+            spent = 0
+            envelope = ENVELOPE_REQUESTS
+            observedResetMs = 0L
+            hadDailyQuota429 = false
+            persistBucket = 0
+            publishDue = false
+            publishedBucket = 0
+            legRequests.clear()
+            ensureDayLocked(clock())
+        }
+    }
+
+    /** A fresh process's view, with no persistence: JVM tests only. */
+    fun resetForTest() {
+        synchronized(this) {
+            store = NoSimklBudgetStore
+            clock = System::currentTimeMillis
+            accountKey = { DEFAULT_ACCOUNT }
+            loadedAccount = null
+            day = ""
+            spent = 0
+            envelope = ENVELOPE_REQUESTS
+            observedResetMs = 0L
+            hadDailyQuota429 = false
+            persistBucket = 0
+            publishDue = false
+            publishedBucket = 0
+            legRequests.clear()
+        }
+    }
+
+    // ── The gate ───────────────────────────────────────────────────────
+
+    /**
+     * Whether [leg] may issue its calls now.
+     *
+     * A REFETCHABLE leg stops at its own soft threshold (a fraction of the read
+     * budget: movies at 65%, library at 75%, the CW tallies at 85% - the rail is
+     * the last read to go). An essential WRITE stops at the total ceiling. The
+     * CW core keeps flowing to the full read budget.
+     *
+     * Check only: the request that is actually sent is counted by [charge] after
+     * it leaves the app, so a gate that says yes and a caller that changes its
+     * mind cannot leave phantom spend behind.
+     *
+     * Auth calls are never refused: a user mid-connect must not be blocked by
+     * the budget.
+     */
+    @Synchronized
+    fun tryAcquire(
+        leg: SimklBudgetLeg,
+        expectedRequests: Int = leg.requestsPerTrigger,
+        essential: Boolean = leg.essential
+    ): Boolean {
+        val now = clock()
+        ensureDayLocked(now)
+        if (leg == SimklBudgetLeg.AUTH) return true
+        // A daily 429 named the server's reset. Resuming at UTC midnight when the
+        // server resets at 02:00 would earn an immediate second 429, so the day
+        // stays shut until the later of the two.
+        if (now < observedResetMs) return false
+        val limit = if (essential) TOTAL_CEILING else readLimitFor(leg)
+        return spent + expectedRequests.coerceAtLeast(0) <= limit
+    }
+
+    /** Convenience for call sites that only need "may this leg run now". */
+    @Synchronized
+    fun allows(leg: SimklBudgetLeg): Boolean = tryAcquire(leg)
+
+    /** The absolute threshold a refetchable leg stops at. */
+    fun readLimitFor(leg: SimklBudgetLeg): Int =
+        if (leg == SimklBudgetLeg.CW_CORE || leg.readFraction >= 1.0) {
+            READ_BUDGET
+        } else {
+            (READ_BUDGET * leg.readFraction).toInt()
+        }
+
+    // ── The count ──────────────────────────────────────────────────────
+
+    /**
+     * Records [requests] Simkl requests that actually reached the server.
+     *
+     * Called from `SimklBudgetInterceptor` AFTER `chain.proceed` returns - a
+     * request that threw before reaching Simkl (DNS, IOException) counts 0.
+     *
+     * Persists every [PERSIST_EVERY] requests and marks a publish every
+     * [PUBLISH_EVERY]. One critical section with [tryAcquire], so a check and
+     * the count that follows it cannot straddle a UTC-day rollover (the m28
+     * rule MDBList learned the hard way).
+     */
+    @Synchronized
+    fun charge(requests: Int = 1, leg: SimklBudgetLeg? = null) {
+        if (requests <= 0) return
+        val now = clock()
+        ensureDayLocked(now)
+        spent += requests
+        if (leg != null) {
+            legRequests[leg] = (legRequests[leg] ?: 0) + requests
+        }
+        if (spent / PERSIST_EVERY != persistBucket) persistLocked()
+        if (spent / PUBLISH_EVERY != publishedBucket) {
+            publishedBucket = spent / PUBLISH_EVERY
+            publishDue = true
+        }
+    }
+
+    // ── The learning rule ──────────────────────────────────────────────
+
+    /**
+     * Simkl answered 429. [kind] is the class its body named.
+     *
+     *  - USER_DAILY: this account's spend AT FIRE TIME is the measurement of the
+     *    quota. The envelope becomes 90% of it (floor [ENVELOPE_FLOOR]), and the
+     *    `Retry-After` is recorded as the day's reset. No code change is needed
+     *    to learn the number - the spend at the 429 IS the number.
+     *  - APP_DAILY: the V1 app's pool, spent by every user. This account's
+     *    volume did not cause it, so the envelope does not move; only the reset
+     *    is recorded (waiting is the whole response).
+     *  - BURST / NONE: nothing. A burst is not a daily quota.
+     */
+    @Synchronized
+    fun noteRateLimit(
+        kind: SimklAuthV2Rules.RateLimit,
+        retryAfterSeconds: Long? = null
+    ) {
+        val now = clock()
+        ensureDayLocked(now)
+        when (kind) {
+            SimklAuthV2Rules.RateLimit.USER_DAILY -> {
+                hadDailyQuota429 = true
+                envelope = maxOf(
+                    ENVELOPE_FLOOR,
+                    spent - spent / 10
+                )
+                observeResetLocked(now, retryAfterSeconds)
+            }
+            SimklAuthV2Rules.RateLimit.APP_DAILY -> {
+                observeResetLocked(now, retryAfterSeconds)
+            }
+            SimklAuthV2Rules.RateLimit.BURST,
+            SimklAuthV2Rules.RateLimit.NONE -> return
+        }
+        persistLocked()
+    }
+
+    private fun observeResetLocked(nowMs: Long, retryAfterSeconds: Long?) {
+        val seconds = retryAfterSeconds ?: 0L
+        if (seconds <= 0L) return
+        observedResetMs = maxOf(observedResetMs, nowMs + seconds * 1_000L)
+    }
+
+    // ── The day ────────────────────────────────────────────────────────
+
+    /**
+     * Rolls the persisted day over when it is stale, adopting the store's record
+     * for today on a fresh process.
+     *
+     * A finished day is scored here: no daily-class 429 and at least 80% of the
+     * envelope spent means the envelope was too conservative, so it steps up
+     * 10% (capped at [ENVELOPE_CAP]). A day with a USER_DAILY 429 never steps
+     * up - the envelope was already pulled down to the observed spend.
+     */
+    private fun ensureDayLocked(nowMs: Long) {
+        val today = utcDay(nowMs)
+        val account = accountKey()
+        if (loadedAccount != account) {
+            loadedAccount = account
+            day = ""
+            spent = 0
+            envelope = ENVELOPE_REQUESTS
+            observedResetMs = 0L
+            hadDailyQuota429 = false
+            persistBucket = 0
+            publishedBucket = 0
+            legRequests.clear()
+        }
+        if (day.isBlank()) {
+            val record = runCatching { store.load(account) }.getOrNull()
+            if (record != null && record.day == today) {
+                day = today
+                spent = record.spent.coerceAtLeast(0)
+                envelope = record.envelope.coerceIn(ENVELOPE_FLOOR, ENVELOPE_CAP)
+                observedResetMs = record.observedResetMs
+                hadDailyQuota429 = record.hadDailyQuota429
+                persistBucket = spent / PERSIST_EVERY
+                publishedBucket = spent / PUBLISH_EVERY
+                return
+            }
+            startDayLocked(today, runCatching { store.loadShared(account) }.getOrNull(), nowMs)
+            return
+        }
+        if (today == day) return
+        // The day changed: score it, then start the new one.
+        if (!hadDailyQuota429 &&
+            envelope > 0 &&
+            spent.toLong() * 100L >= envelope.toLong() * CLEAN_DAY_SHARE_PERCENT
+        ) {
+            envelope = minOf(ENVELOPE_CAP, envelope + envelope / 10)
+        }
+        startDayLocked(today, runCatching { store.loadShared(account) }.getOrNull(), nowMs)
+    }
+
+    private fun startDayLocked(today: String, shared: SimklSharedSpend?, nowMs: Long) {
+        day = today
+        spent = shared
+            ?.takeIf { it.day == today && it.accountHash == accountHash() }
+            ?.spent
+            ?: 0
+        // An observed reset outlives the UTC day it was seen in: a 429 at 23:00
+        // naming a 02:00 reset would otherwise be forgotten at midnight and earn
+        // an immediate second 429. Only a reset already in the past is dropped -
+        // the MDBList `ensureBudget` rule. The envelope is kept either way: it is
+        // the learned value.
+        observedResetMs = if (observedResetMs > nowMs) observedResetMs else 0L
+        hadDailyQuota429 = false
+        persistBucket = spent / PERSIST_EVERY
+        publishedBucket = spent / PUBLISH_EVERY
+        legRequests.clear()
+        persistLocked()
+    }
+
+    private fun persistLocked() {
+        persistBucket = spent / PERSIST_EVERY
+        val account = loadedAccount ?: return
+        runCatching {
+            store.save(
+                account,
+                SimklBudgetRecord(
+                    day = day,
+                    spent = spent,
+                    envelope = envelope,
+                    observedResetMs = observedResetMs,
+                    hadDailyQuota429 = hadDailyQuota429
+                )
+            )
+        }
+    }
+
+    private fun utcDay(nowMs: Long): String =
+        Instant.ofEpochMilli(nowMs)
+            .atOffset(ZoneOffset.UTC)
+            .toLocalDate()
+            .toString()
+
+    private fun nextUtcMidnight(nowMs: Long): Long =
+        Instant.ofEpochMilli(nowMs)
+            .atOffset(ZoneOffset.UTC)
+            .toLocalDate()
+            .plusDays(1)
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+
+    // ── Cross-device ───────────────────────────────────────────────────
+
+    /**
+     * A non-reversible tag for the account, so a sibling's published spend is
+     * applied only to the same account. Two profiles can hold two Simkl
+     * accounts; MAX-merging one account's spend into the other's ledger would
+     * hold back a leg that is not spending.
+     *
+     * A string hash, not the account name: the blob is a sync document.
+     */
+    fun accountHash(): String =
+        Integer.toHexString((loadedAccount ?: accountKey()).hashCode())
+
+    /** This device's spend today, for the profiles blob. Null when nothing. */
+    @Synchronized
+    fun sharedSpendForPublish(): SimklSharedSpend? {
+        val now = clock()
+        ensureDayLocked(now)
+        if (spent <= 0) return null
+        return SimklSharedSpend(day = day, spent = spent, accountHash = accountHash())
+    }
+
+    /**
+     * A sibling device's published spend for this account.
+     *
+     * MAX, never MIN: spend only grows inside a UTC day, so a lower figure
+     * arriving late must not hand the household its allowance back. A stale
+     * day's figure is ignored outright.
+     */
+    @Synchronized
+    fun applySharedSpend(day: String, spent: Int, accountHash: String) {
+        if (day.isBlank() || spent <= 0) return
+        val now = clock()
+        ensureDayLocked(now)
+        if (day != this.day) return
+        if (accountHash != accountHash()) return
+        if (spent <= this.spent) return
+        this.spent = spent
+        persistBucket = this.spent / PERSIST_EVERY
+        publishedBucket = this.spent / PUBLISH_EVERY
+        persistLocked()
+        runCatching {
+            store.saveShared(
+                loadedAccount ?: accountKey(),
+                SimklSharedSpend(day = day, spent = spent, accountHash = accountHash)
+            )
+        }
+    }
+
+    /** True once per [PUBLISH_EVERY] requests: the caller pushes the blob. */
+    @Synchronized
+    fun takePublishDue(): SimklSharedSpend? {
+        if (!publishDue) return null
+        publishDue = false
+        return sharedSpendForPublish()
+    }
+
+    // ── Diagnostics ────────────────────────────────────────────────────
+
+    /** The spend, as requests, for the diagnostics line. */
+    @Synchronized
+    fun spentToday(): Int {
+        ensureDayLocked(clock())
+        return spent
+    }
+
+    @Synchronized
+    fun envelopeToday(): Int {
+        ensureDayLocked(clock())
+        return envelope
+    }
+
+    /** When the day re-opens: the later of UTC midnight and an observed reset. */
+    @Synchronized
+    fun resetAtMs(): Long {
+        val now = clock()
+        ensureDayLocked(now)
+        return maxOf(nextUtcMidnight(now), observedResetMs)
+    }
+
+    /**
+     * The spend line, printed immediately after `SimklLegMeter.line()`.
+     *
+     * [spent] is REQUESTS (the F0 weights); the leg line beside it is EVENTS. A
+     * `movies=32` leg line is 64 budget requests on the same paste, and that is
+     * not a leak - the two lines answer different questions by design.
+     *
+     * The per-leg breakdown attributes the total to the leg that spent it, so a
+     * 429 can be read against `mov=` instead of against a number.
+     */
+    @Synchronized
+    fun line(use24Hour: Boolean): String {
+        val now = clock()
+        ensureDayLocked(now)
+        return buildString {
+            append("simkl budget: spent=")
+            append(spent)
+            append("/")
+            append(envelope)
+            append(" (reads stop ")
+            append(READ_BUDGET)
+            append(", writes stop ")
+            append(TOTAL_CEILING)
+            append(") day=")
+            append(day)
+            append(" learned=")
+            append(envelope)
+            append(" ")
+            append(breakdownLocked())
+            if (observedResetMs > now) {
+                append(", limited until ")
+                append(DateFormats.time(observedResetMs, DateFormats.monthDayClock(use24Hour)))
+            }
+        }
+    }
+
+    private fun breakdownLocked(): String =
+        SimklBudgetLeg.displayOrder.joinToString(" ") { leg ->
+            "${leg.token}=${legRequests[leg] ?: 0}"
+        }
+}
+
+/**
+ * One Simkl request leg, and what it costs.
+ *
+ * [requestsPerTrigger] is the cost of one cold trigger in REQUESTS: a CW fetch
+ * is playback + watching (2) before its walk, a movies pair is 2, everything
+ * else is one per request. [readFraction] is where a refetchable leg stops, as
+ * a share of [SimklDailyBudget.READ_BUDGET]; essential writes ignore it and
+ * stop at [SimklDailyBudget.TOTAL_CEILING] instead.
+ */
+internal enum class SimklBudgetLeg(
+    val token: String,
+    val requestsPerTrigger: Int,
+    val essential: Boolean,
+    val readFraction: Double
+) {
+    /** Continuation Watching's playback + watching-shows reads. The last read
+     * to defer: the rail is what the app is for. */
+    CW_CORE("cw", 2, false, 1.0),
+
+    /** The completed-shows walk inside a CW fetch. First CW read to go (85%). */
+    CW_TALLIES("cwp", 1, false, 0.85),
+
+    LIBRARY("lib", 1, false, 0.75),
+    MOVIES("mov", 2, false, 0.65),
+    COUNTS("cnt", 0, false, 0.55),
+    DETAIL_PLAYBACK("det", 1, false, 0.55),
+    WATCHLIST("wl", 2, false, 0.40),
+    SETTINGS("set", 1, false, 0.40),
+    ACTIVITIES("act", 1, false, 0.40),
+
+    /** Best-effort playback events: skipped at the ceiling (the next playback
+     * event retries; the completion carries the durable state). */
+    SCROBBLE("scr", 1, true, 1.0),
+    RATINGS("rat", 1, true, 1.0),
+    COMPLETIONS("wri", 1, true, 1.0),
+    DELETES("del", 1, true, 1.0),
+
+    /** Device code / poll / revoke: counted, never refused. */
+    AUTH("auth", 1, false, 1.0);
+
+    companion object {
+
+        /** Printed in this order, so two pastes line up. */
+        val displayOrder: List<SimklBudgetLeg> = listOf(
+            CW_CORE,
+            CW_TALLIES,
+            LIBRARY,
+            MOVIES,
+            COUNTS,
+            DETAIL_PLAYBACK,
+            SCROBBLE,
+            RATINGS,
+            COMPLETIONS,
+            DELETES,
+            WATCHLIST,
+            SETTINGS,
+            ACTIVITIES,
+            AUTH
+        )
+
+        /**
+         * The leg a request belongs to, from its path - the interceptor's
+         * backstop classification. The precise per-leg gates live at the call
+         * sites, where the leg and its expected cost are known; this is only
+         * what a leg that forgot to ask gets refused as.
+         *
+         * `method` matters for `sync/playback`: a GET is a read, a DELETE is the
+         * per-session delete the repository queues at 32.
+         */
+        fun forPath(path: String, method: String = "GET"): SimklBudgetLeg {
+            val p = path.lowercase()
+            return when {
+                p.contains("oauth") -> AUTH
+                p.contains("scrobble") -> SCROBBLE
+                p.contains("ratings") -> RATINGS
+                p.contains("playback") && method.equals("DELETE", ignoreCase = true) -> DELETES
+                p.contains("playback") -> CW_CORE
+                p.contains("movies") -> MOVIES
+                p.contains("all-items") -> LIBRARY
+                p.contains("history") || p.contains("add-to-list") -> COMPLETIONS
+                p.contains("settings") -> SETTINGS
+                p.contains("activities") -> ACTIVITIES
+                else -> LIBRARY
+            }
+        }
+    }
+}
+
+/** The persisted day's state: one row per Simkl account. */
+internal data class SimklBudgetRecord(
+    val day: String,
+    val spent: Int,
+    val envelope: Int,
+    val observedResetMs: Long,
+    val hadDailyQuota429: Boolean
+)
+
+/** A spend figure as it travels through the profiles blob. */
+internal data class SimklSharedSpend(
+    val day: String,
+    val spent: Int,
+    val accountHash: String
+)
+
+/**
+ * Where the day survives a restart. The app installs a `SharedPreferences`
+ * implementation (`kbstream_simkl_daily_budget`); the tests install an
+ * in-memory one, which is why this object has no Android types.
+ */
+internal interface SimklBudgetStore {
+    fun load(account: String): SimklBudgetRecord?
+    fun save(account: String, record: SimklBudgetRecord)
+    fun loadShared(account: String): SimklSharedSpend?
+    fun saveShared(account: String, spend: SimklSharedSpend)
+}
+
+/** Before app start (and in tests): nothing persists. */
+internal object NoSimklBudgetStore : SimklBudgetStore {
+    override fun load(account: String): SimklBudgetRecord? = null
+    override fun save(account: String, record: SimklBudgetRecord) = Unit
+    override fun loadShared(account: String): SimklSharedSpend? = null
+    override fun saveShared(account: String, spend: SimklSharedSpend) = Unit
+}

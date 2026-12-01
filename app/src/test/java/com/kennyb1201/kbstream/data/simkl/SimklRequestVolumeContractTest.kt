@@ -94,11 +94,18 @@ class SimklRequestVolumeContractTest {
                 "if (!forceRefresh && cachedContinueWatching != null"
             )
         )
+        // Rewritten for the disk serve (spec 2026-12-01): the parked branch is
+        // still skipped wholesale by an explicit refresh - what changed is that
+        // the branch itself now answers memory OR the 6 h disk blob instead of
+        // an empty list. The forceRefresh contract is unchanged; the gate is the
+        // same one it always was.
         assertTrue(
-            "nor from the park answer - that gate is the same one it always was",
-            norm.contains(
-                "if (!forceRefresh && readsAreParked()) return cachedContinueWatching.orEmpty()"
-            )
+            "nor from the park answer - a forced caller still skips the parked branch",
+            norm.contains("if (!forceRefresh && readsAreParked()) {")
+        )
+        assertTrue(
+            "and that branch serves the disk blob while parked",
+            norm.contains("continueWatchingFromDisk(")
         )
         assertTrue(
             "nor from the disk blob",

@@ -197,7 +197,16 @@ internal fun encodeScreen(
             }
         }
         is Screen.Detail -> {
-            put("type", screen.type)
+            // The MEDIA type, under its own key (spec 2026-11-30, production-chip
+            // Back, F0). This used to be written as "type" - the very key the
+            // codec uses for the SCREEN KIND (`SCREEN_TYPE_KEY`) - so this line
+            // overwrote the `"type": "detail"` written above with
+            // "movie"/"tv", and `decodeScreen` could never match its own
+            // "detail" arm: every encoded Detail decoded to Home. That is what
+            // made Back from a studio / actor / tag page land on Home (their
+            // returnTo is this Detail), and it silently broke a Detail's own
+            // restore as well.
+            put("mediaType", screen.type)
             put("id", screen.id)
             // pendingTarget is deliberately NOT persisted: it is a one-shot
             // "play this now" instruction, and restoring it made a recreated
@@ -263,7 +272,10 @@ internal fun encodeScreen(
             // decode back to null, which is the name-pair lookup an older
             // saved state (or a nameless catalog) needs.
             screen.catalogId?.let { put("catalogId", it) }
-            screen.type?.let { put("type", it) }
+            // Same collision as Detail's: a rail's media type must not
+            // overwrite the screen kind (spec 2026-11-30, production-chip
+            // Back).
+            screen.type?.let { put("mediaType", it) }
             if (depth < MAX_RETURN_DEPTH) {
                 put("returnTo", encodeScreen(screen.returnTo, depth + 1))
             }
@@ -375,7 +387,7 @@ internal fun decodeScreen(
                 returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1)
             )
             "detail" -> Screen.Detail(
-                type = json.optString("type", "movie"),
+                type = json.optString("mediaType", "movie"),
                 id = json.optString("id"),
                 pendingTarget = json.optJSONObject("pendingTarget")
                     ?.let { decodeTarget(it) },
@@ -419,7 +431,7 @@ internal fun decodeScreen(
                 title = json.optString("title"),
                 addonName = json.optString("addonName"),
                 catalogId = json.optNullableString("catalogId"),
-                type = json.optNullableString("type"),
+                type = json.optNullableString("mediaType"),
                 returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1)
             )
             "profilePicker" -> Screen.ProfilePicker(

@@ -166,6 +166,12 @@ suspend fun SimklRepository.getWatchedCountsImpl(
     // licence to ignore a 429.
     if (readsAreParked()) return null
 
+    // F2 (spec 2026-12-01, the daily budget): at 55% of the read budget the
+    // counters hide themselves - the existing null answer, which the screen
+    // already omits. No park is written: the budget already holds the leg until
+    // the reset.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)) return null
+
     // F0: one counts read that got past the park. Its cache hits still count:
     // the leg line is how a paste tells "the screen asked and paid nothing"
     // from "the screen was never opened".
@@ -236,6 +242,12 @@ suspend fun SimklRepository.accountDisplayNameImpl(): String? {
 }
 
 suspend fun SimklRepository.getAccountInfoImpl(): SimklUser? {
+    // F2 (spec 2026-12-01, the daily budget): at 40% of the read budget the
+    // settings read stops - null is the existing "could not ask" answer, and
+    // the Settings row falls back to the disk-cached name (or its plain
+    // "Simkl").
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.SETTINGS)) return null
+
     val accessToken =
         runCatching { trackedAccessToken() }.getOrNull()
             ?: return null

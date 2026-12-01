@@ -843,7 +843,44 @@ class WatchedStatusRepository(
             items
         )
 
-        return cacheMutex.withLock {
+        return partialWatchedKeysFromCache(
+            items
+        )
+    }
+
+    /**
+     * Both halves from ONE preload (spec 2026-12-01, the movies-pair gate, F2).
+     *
+     * Home called [preloadAndGetWatchedKeys] and
+     * [preloadAndGetPartiallyWatchedKeys] back to back, and each of those runs a
+     * full `preload()`: two evaluations of the remote-set decision, two
+     * activities polls, and - on a THROWING tracker failure, where the stamp is
+     * not advanced - two movies pairs for one Home pass. One preload, then both
+     * reads from the cache it just filled.
+     *
+     * The order is the callers' contract: watched first, partial second, exactly
+     * the two sets the two calls returned, so a checkmark still wins the corner.
+     */
+    suspend fun preloadAndGetWatchedAndPartialKeys(
+        items: List<Pair<String, String>>
+    ): Pair<Set<String>, Set<String>> {
+
+        preload(
+            items
+        )
+
+        return watchedKeysFromCache(
+            items
+        ) to partialWatchedKeysFromCache(
+            items
+        )
+    }
+
+    /** The eye-badge half, read from the cache a preload has already filled. */
+    private suspend fun partialWatchedKeysFromCache(
+        items: List<Pair<String, String>>
+    ): Set<String> =
+        cacheMutex.withLock {
             items
                 .asSequence()
                 .mapNotNull { (id, type) ->
@@ -878,7 +915,6 @@ class WatchedStatusRepository(
                 }
                 .toSet()
         }
-    }
 
     /**
      * Marks this device's cached Simkl marker sets as stale so the next

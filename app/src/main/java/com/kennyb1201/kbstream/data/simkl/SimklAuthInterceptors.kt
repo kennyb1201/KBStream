@@ -74,6 +74,17 @@ class SimklRateLimitInterceptor : Interceptor {
                 .takeIf { it.isNotBlank() }
         }.getOrNull()
         val limit = SimklAuthV2Rules.rateLimit(response.code, error)
+        // F1.3 (spec 2026-12-01, the daily budget): a daily-class 429 IS the
+        // measurement of the quota - the spend at fire time sets the learned
+        // envelope, and the header names the reset. An app-daily 429 leaves the
+        // envelope alone (every user spent the V1 app's pool); a burst moves
+        // nothing. A local budget refusal never reaches this interceptor (the
+        // budget sits outside it), so its synthetic body can never be classified
+        // as a limit.
+        SimklDailyBudget.noteRateLimit(
+            kind = limit,
+            retryAfterSeconds = response.header("Retry-After")?.toLongOrNull()
+        )
         if (SimklAuthV2Rules.isDailyQuota(limit)) return response
 
         val delayMs = SimklAuthV2Rules.retryDelayMs(

@@ -3,10 +3,12 @@ package com.kennyb1201.kbstream.ui.navigation
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
+import com.kennyb1201.kbstream.SCREEN_TYPE_KEY
 import com.kennyb1201.kbstream.Screen
 import com.kennyb1201.kbstream.decodeScreen
 import com.kennyb1201.kbstream.encodeScreen
 import com.kennyb1201.kbstream.stableBackDestination
+import java.util.UUID
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.json.JSONObject
@@ -275,6 +277,90 @@ internal data class StreamsRoute(
     val payloadJson: String? = null
 )
 
+// ── The actor page's live return ──────────────────────────────────────────
+
+/** Sentinel `type` for a `returnRoute` that names a live session, not a screen. */
+private const val PLAYER_RETURN_TYPE = "player-return"
+
+/** Sentinel field naming the session in [ActorReturnRegistry]. */
+private const val PLAYER_RETURN_KEY = "key"
+
+/**
+ * The player an actor page was opened from, held in memory while that page is
+ * on screen.
+ *
+ * Back from the actor page has to reopen the SESSION the cast tap left behind -
+ * a [Screen.Player] carrying a URL, headers, sources and the playhead the tap
+ * saved - and a route argument cannot carry any of that. The persistence codec
+ * deliberately refuses to encode a player (`encodeScreen`'s Player branch is
+ * `Unit`), because a restore must never relaunch a URL that may be dead.
+ *
+ * The precedent is `NavSeam`'s `detailArrival`: live, one-shot data rides in a
+ * plain field instead of in the route or the restore codec. The Actor's
+ * `returnTo` is read from the ROUTE at two static sites ([NavRoutes.screenOf]
+ * for the render and [NavRoutes.landingOf] for Back), and those are object
+ * functions with no seam to read, so the live value is held here and the route
+ * carries only a token that names it. A process death loses the registry, the
+ * token resolves to nothing, and Back falls back to Home exactly as the saver
+ * has always promised.
+ *
+ * Bounded on purpose: an entry holds a stream URL and its headers, so at most
+ * [CAP] sessions are ever held, and registering a session again replaces its
+ * entry rather than adding one.
+ */
+internal object ActorReturnRegistry {
+
+    /** How many actor-return sessions one process may hold. */
+    private const val CAP = 4
+
+    private val entries = LinkedHashMap<String, Screen.Player>()
+
+    /** Registers [player] under a fresh token, evicting the oldest past [CAP]. */
+    @Synchronized
+    fun put(player: Screen.Player): String {
+        // One page per session: re-entering the same session's actor page
+        // replaces its entry instead of letting a dead one count against the
+        // cap. Two DIFFERENT sessions are both kept - a second actor page is
+        // not a leak while its first page is still reachable.
+        entries.entries.removeAll { it.value == player }
+        val key = UUID.randomUUID().toString()
+        entries[key] = player
+        while (entries.size > CAP) {
+            val oldest = entries.keys.firstOrNull() ?: break
+            entries.remove(oldest)
+        }
+        return key
+    }
+
+    /** The session [key] names, or null after a process death or an eviction. */
+    @Synchronized
+    fun get(key: String): Screen.Player? = entries[key]
+
+    /** Drops one entry by token. */
+    @Synchronized
+    fun remove(key: String) {
+        entries.remove(key)
+    }
+
+    /**
+     * Drops the entry naming [player]: it has just been LAUNCHED from the actor
+     * page, so the return it carried is spent. Reading is deliberately NOT
+     * consuming - [NavRoutes.screenOf] reads on every render and
+     * [NavRoutes.landingOf] reads again on Back - so the launch is the one event
+     * that ends the hand-off.
+     */
+    @Synchronized
+    fun consume(player: Screen.Player) {
+        entries.entries.removeAll { it.value == player }
+    }
+
+    /** Forgets every entry. Used by tests, and by nothing that survives a death. */
+    @Synchronized
+    fun clear() {
+        entries.clear()
+    }
+}
+
 // ── The translation ───────────────────────────────────────────────────────
 
 internal object NavRoutes {
@@ -467,8 +553,23 @@ internal object NavRoutes {
      * A return destination as a route argument: the one codec that already
      * survives process death, so the return chain keeps its depth cap and Back
      * can decode it and run `stableBackDestination` over it.
+     *
+     * The exception is the one live session a return may name: a player the
+     * actor page was opened from (`fromActorReturn`). It cannot be encoded - the
+     * codec refuses players so a restore cannot relaunch a dead URL - so the
+     * argument carries a token instead and the session itself waits in
+     * [ActorReturnRegistry]. Every other screen, and an ordinary player, is
+     * encoded exactly as before.
      */
-    private fun returnOf(screen: Screen): String = encodeScreen(screen).toString()
+    private fun returnOf(screen: Screen): String =
+        if (screen is Screen.Player && screen.fromActorReturn) {
+            JSONObject()
+                .put(SCREEN_TYPE_KEY, PLAYER_RETURN_TYPE)
+                .put(PLAYER_RETURN_KEY, ActorReturnRegistry.put(screen))
+                .toString()
+        } else {
+            encodeScreen(screen).toString()
+        }
 
     /**
      * The landing a route's [returnRoute] argument names, for a destination's
@@ -478,13 +579,7 @@ internal object NavRoutes {
      * they do on the arm it replaced.
      */
     fun landingOf(returnRoute: String?): Screen =
-        stableBackDestination(
-            if (returnRoute == null) {
-                Screen.Home
-            } else {
-                runCatching { decodeScreen(JSONObject(returnRoute)) }.getOrDefault(Screen.Home)
-            }
-        )
+        stableBackDestination(decodeReturnRoute(returnRoute) ?: Screen.Home)
 
     /**
      * The screen a route's [returnRoute] names, decoded but NOT sanitized.
@@ -496,10 +591,29 @@ internal object NavRoutes {
      * read, and the caller then uses that screen's own default - which is what
      * encoding the default would have produced anyway.
      */
-    fun decoded(returnRoute: String?): Screen? =
-        returnRoute?.let { encoded ->
-            runCatching { decodeScreen(JSONObject(encoded)) }.getOrNull()
-        }
+    fun decoded(returnRoute: String?): Screen? = decodeReturnRoute(returnRoute)
+
+    /**
+     * The one reader of a `returnRoute` argument, shared by [landingOf] and
+     * [decoded] so the two cannot drift.
+     *
+     * A plain return decodes through [decodeScreen] as it always has. The
+     * actor-return sentinel is resolved in [ActorReturnRegistry] instead: a hit
+     * is the live session, and a miss (process death, eviction, a stale token
+     * in a saved route) is null - which both callers already answer with Home,
+     * the exact fallback the saver has always had.
+     */
+    private fun decodeReturnRoute(encoded: String?): Screen? {
+        if (encoded == null) return null
+        return runCatching {
+            val json = JSONObject(encoded)
+            if (json.optString(SCREEN_TYPE_KEY) == PLAYER_RETURN_TYPE) {
+                ActorReturnRegistry.get(json.optString(PLAYER_RETURN_KEY))
+            } else {
+                decodeScreen(json)
+            }
+        }.getOrNull()
+    }
 
     /**
      * The [Screen] a route stands for: the inverse of [of].
@@ -508,8 +622,10 @@ internal object NavRoutes {
      * shell-level "current screen" - that is what lets one host own every
      * destination and the shell stop holding navigation state at all. It is
      * also what makes the graph testable: `screenOf(of(x))` is `x` for every
-     * destination, so a route that loses a field is a wrong screen rather than a
-     * subtle one.
+     * destination - including the one live session the codec cannot encode, an
+     * Actor whose `returnTo` is the `fromActorReturn` player it was opened from
+     * (that one rides the route as a token into [ActorReturnRegistry]) - so a
+     * route that loses a field is a wrong screen rather than a subtle one.
      *
      * `returnTo` decodes through [decoded], not [landingOf]: a screen's own
      * `returnTo` is DATA that a child screen is handed verbatim, and sanitizing

@@ -1,0 +1,434 @@
+package com.kennyb1201.kbstream.data.simkl
+
+import java.time.Instant
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * The Simkl daily budget, on the object itself (spec 2026-12-01, F1).
+ *
+ * No Android types and a replaceable clock, the `TraktRateGuard` shape, so the
+ * arithmetic that decides whether a leg may spend - and how large the envelope
+ * is after a 429 - is pinned by a test rather than read off source text. The
+ * source pins (interceptor order, gate call sites) live in
+ * `SimklDailyBudgetContractTest`.
+ *
+ * Every test names the field behaviour it stands for: a wrong number here is a
+ * leg that either burns a spent quota or holds a rail back for no reason, and
+ * neither is visible until it is too late in the day to matter.
+ */
+class SimklDailyBudgetTest {
+
+    private var nowMs: Long = DAY_1_NOON
+    private lateinit var store: MemoryBudgetStore
+
+    @Before
+    fun setUp() {
+        store = MemoryBudgetStore()
+        nowMs = DAY_1_NOON
+        SimklDailyBudget.resetForTest()
+        SimklDailyBudget.install(store, clock = { nowMs })
+    }
+
+    @After
+    fun tearDown() {
+        SimklDailyBudget.resetForTest()
+    }
+
+    // ── Constants ──────────────────────────────────────────────────────
+
+    @Test
+    fun `the three numbers are ordered read-under-total-under-envelope`() {
+        assertEquals(600, SimklDailyBudget.ENVELOPE_REQUESTS)
+        assertEquals(480, SimklDailyBudget.READ_BUDGET)
+        assertEquals(580, SimklDailyBudget.TOTAL_CEILING)
+        assertTrue(
+            "a ceiling at or above the envelope leaves a 429 to be the thing that stops us",
+            SimklDailyBudget.READ_BUDGET < SimklDailyBudget.TOTAL_CEILING &&
+                SimklDailyBudget.TOTAL_CEILING < SimklDailyBudget.ENVELOPE_REQUESTS
+        )
+    }
+
+    @Test
+    fun `the soft thresholds are the spec's fractions of the read budget`() {
+        assertEquals(192, SimklDailyBudget.readLimitFor(SimklBudgetLeg.WATCHLIST))
+        assertEquals(264, SimklDailyBudget.readLimitFor(SimklBudgetLeg.COUNTS))
+        assertEquals(264, SimklDailyBudget.readLimitFor(SimklBudgetLeg.DETAIL_PLAYBACK))
+        assertEquals(312, SimklDailyBudget.readLimitFor(SimklBudgetLeg.MOVIES))
+        assertEquals(360, SimklDailyBudget.readLimitFor(SimklBudgetLeg.LIBRARY))
+        assertEquals(408, SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_TALLIES))
+        assertEquals(
+            "the CW core runs to the whole read budget - it is the last read to go",
+            SimklDailyBudget.READ_BUDGET,
+            SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_CORE)
+        )
+    }
+
+    // ── tryAcquire ─────────────────────────────────────────────────────
+
+    @Test
+    fun `a refetchable leg is refused at its soft threshold, not at the read budget`() {
+        // The pair is TWO requests, so 310 is the last spend at which it fits
+        // under the 312 threshold - 311 already needs one request more than the
+        // leg has left, and the gate is inclusive of the cost it is asked about.
+        SimklDailyBudget.charge(310, SimklBudgetLeg.LIBRARY)
+        assertTrue(
+            "310 + the pair's 2 fits exactly at the movies 65% threshold",
+            SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
+        )
+        SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
+        assertFalse(
+            "311 + 2 would cross 312: an un-nulled pair must stop before it burns the day",
+            SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
+        )
+        assertTrue(
+            "the library's own threshold is later; it must not be stopped by the movies'",
+            SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)
+        )
+    }
+
+    @Test
+    fun `the CW core keeps acquiring at 90 percent of the read budget`() {
+        SimklDailyBudget.charge(432, SimklBudgetLeg.CW_CORE)
+        assertTrue(
+            "the rail is the last read to go: 432 + 2 is inside 480",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+        assertFalse(
+            "the same spend has passed every soft threshold, movies included",
+            SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
+        )
+        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY))
+        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES))
+    }
+
+    @Test
+    fun `an essential write is allowed past the read budget and refused past the ceiling`() {
+        SimklDailyBudget.charge(SimklDailyBudget.READ_BUDGET, SimklBudgetLeg.CW_CORE)
+        assertFalse(
+            "reads stop at the read budget",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+        assertTrue(
+            "writes keep the rest of the day - a completion must not be refused at 480",
+            SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)
+        )
+        SimklDailyBudget.charge(SimklDailyBudget.TOTAL_CEILING - SimklDailyBudget.READ_BUDGET, SimklBudgetLeg.COMPLETIONS)
+        assertFalse(
+            "past the ceiling even an essential write queues for the reset",
+            SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)
+        )
+        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.RATINGS))
+        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.SCROBBLE))
+    }
+
+    @Test
+    fun `auth is never refused, even past the ceiling`() {
+        SimklDailyBudget.charge(SimklDailyBudget.ENVELOPE_REQUESTS + 10, SimklBudgetLeg.LIBRARY)
+        assertTrue(
+            "a user mid-connect must not be blocked by a budget that is already blown",
+            SimklDailyBudget.allows(SimklBudgetLeg.AUTH)
+        )
+    }
+
+    @Test
+    fun `a cold CW fetch costs two plus its walk and its deletes`() {
+        // The repository's fetch: playback + watching (the core), then pages,
+        // then any deletes. The budget charges each request once, so the leg's
+        // weight is the sum - not the leg meter's 1 per fetch.
+        SimklDailyBudget.charge(SimklBudgetLeg.CW_CORE.requestsPerTrigger, SimklBudgetLeg.CW_CORE)
+        SimklDailyBudget.charge(3, SimklBudgetLeg.CW_TALLIES)
+        SimklDailyBudget.charge(2, SimklBudgetLeg.DELETES)
+        assertEquals(7, SimklDailyBudget.spentToday())
+        assertEquals(
+            "one movies pair is two requests, not the leg meter's one event",
+            2,
+            SimklBudgetLeg.MOVIES.requestsPerTrigger
+        )
+        assertEquals(1, SimklBudgetLeg.LIBRARY.requestsPerTrigger)
+    }
+
+    // ── Persistence ────────────────────────────────────────────────────
+
+    @Test
+    fun `the count survives a process death on the same UTC day - the Trakt rule would fail this`() {
+        // The deliberate departure from TraktRateGuard's in-memory window: a
+        // forgotten daily envelope re-opens the whole day's spend, which is
+        // exactly what the 22:46 Nov 30 update install would have done.
+        SimklDailyBudget.charge(120, SimklBudgetLeg.MOVIES)
+        assertNotNull("a charge past a persist bucket must have been written", store.record)
+
+        // A new process: same store, same day, fresh object.
+        SimklDailyBudget.resetForTest()
+        SimklDailyBudget.install(store, clock = { nowMs })
+        assertEquals(
+            "a restart must resume the count, not read 0",
+            120,
+            SimklDailyBudget.spentToday()
+        )
+    }
+
+    @Test
+    fun `a new UTC day resets the count`() {
+        SimklDailyBudget.charge(120, SimklBudgetLeg.MOVIES)
+        nowMs = DAY_2_NOON
+        assertEquals(0, SimklDailyBudget.spentToday())
+    }
+
+    @Test
+    fun `an observed daily reset holds the budget out past UTC midnight`() {
+        // 23:00 on day 1, the server says the quota resets in 3 hours (02:00 on
+        // day 2). Resuming at 00:00 would earn an immediate second 429.
+        nowMs = Instant.parse("2026-12-01T23:00:00Z").toEpochMilli()
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3 * 3600L)
+
+        nowMs = Instant.parse("2026-12-02T00:30:00Z").toEpochMilli()
+        assertFalse(
+            "past midnight but before the server's own reset: nothing may spend",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+        nowMs = Instant.parse("2026-12-02T02:01:00Z").toEpochMilli()
+        assertTrue(
+            "after the observed reset the day is open again",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+    }
+
+    // ── The learning rule ─────────────────────────────────────────────
+
+    @Test
+    fun `a user-daily 429 sets the envelope to 90 percent of the spend that earned it`() {
+        SimklDailyBudget.charge(600, SimklBudgetLeg.MOVIES)
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3600L)
+        assertEquals(
+            "600 spent at fire time is the measurement: 90% of it is the new envelope",
+            540,
+            SimklDailyBudget.envelopeToday()
+        )
+    }
+
+    @Test
+    fun `a user-daily 429 never drops the envelope below its floor`() {
+        SimklDailyBudget.charge(40, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3600L)
+        assertEquals(SimklDailyBudget.ENVELOPE_FLOOR, SimklDailyBudget.envelopeToday())
+    }
+
+    @Test
+    fun `an app-daily 429 leaves the envelope untouched`() {
+        SimklDailyBudget.charge(300, SimklBudgetLeg.LIBRARY)
+        val before = SimklDailyBudget.envelopeToday()
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.APP_DAILY, 3600L)
+        assertEquals(
+            "the V1 app's pool is spent by every user; this account did not cause it",
+            before,
+            SimklDailyBudget.envelopeToday()
+        )
+    }
+
+    @Test
+    fun `a burst 429 never moves the envelope`() {
+        SimklDailyBudget.charge(300, SimklBudgetLeg.LIBRARY)
+        val before = SimklDailyBudget.envelopeToday()
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.BURST, 1L)
+        assertEquals(before, SimklDailyBudget.envelopeToday())
+    }
+
+    @Test
+    fun `a clean day at 80 percent steps the envelope up ten percent`() {
+        SimklDailyBudget.charge(480, SimklBudgetLeg.LIBRARY)
+        nowMs = DAY_2_NOON
+        assertEquals(
+            "480 of 600 is a clean 80% day: the starting value was too conservative",
+            660,
+            SimklDailyBudget.envelopeToday()
+        )
+    }
+
+    @Test
+    fun `a clean day under 80 percent does not step the envelope`() {
+        SimklDailyBudget.charge(400, SimklBudgetLeg.LIBRARY)
+        nowMs = DAY_2_NOON
+        assertEquals(600, SimklDailyBudget.envelopeToday())
+    }
+
+    @Test
+    fun `the envelope never steps past its cap`() {
+        SimklDailyBudget.charge(480, SimklBudgetLeg.LIBRARY)
+        var day = 2L
+        repeat(10) {
+            nowMs = DAY_1_NOON + day * DAY_MS
+            day++
+            SimklDailyBudget.charge(SimklDailyBudget.envelopeToday(), SimklBudgetLeg.LIBRARY)
+        }
+        assertEquals(SimklDailyBudget.ENVELOPE_CAP, SimklDailyBudget.envelopeToday())
+    }
+
+    // ── Cross-device ───────────────────────────────────────────────────
+
+    @Test
+    fun `a sibling's higher spend raises the local count`() {
+        SimklDailyBudget.charge(40, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.applySharedSpend(
+            day = "2026-12-01",
+            spent = 500,
+            accountHash = SimklDailyBudget.accountHash()
+        )
+        assertEquals(
+            "the household shares one quota: a sibling's 500 is this device's 500",
+            500,
+            SimklDailyBudget.spentToday()
+        )
+    }
+
+    @Test
+    fun `a sibling's lower spend never lowers the local count`() {
+        SimklDailyBudget.charge(500, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.applySharedSpend(
+            day = "2026-12-01",
+            spent = 40,
+            accountHash = SimklDailyBudget.accountHash()
+        )
+        assertEquals(
+            "spend only grows inside a day; a late lower figure must not buy quota back",
+            500,
+            SimklDailyBudget.spentToday()
+        )
+    }
+
+    @Test
+    fun `a stale day's published spend is ignored`() {
+        SimklDailyBudget.charge(10, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.applySharedSpend(
+            day = "2026-11-30",
+            spent = 500,
+            accountHash = SimklDailyBudget.accountHash()
+        )
+        assertEquals(10, SimklDailyBudget.spentToday())
+    }
+
+    @Test
+    fun `another account's published spend is ignored`() {
+        SimklDailyBudget.charge(10, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.applySharedSpend(
+            day = "2026-12-01",
+            spent = 500,
+            accountHash = "not-this-account"
+        )
+        assertEquals(
+            "two profiles can hold two Simkl accounts; one account's spend is not the other's",
+            10,
+            SimklDailyBudget.spentToday()
+        )
+    }
+
+    @Test
+    fun `a publish is due every fifty requests`() {
+        assertNull(SimklDailyBudget.takePublishDue())
+        SimklDailyBudget.charge(49, SimklBudgetLeg.LIBRARY)
+        assertNull("49 requests is not a publish interval", SimklDailyBudget.takePublishDue())
+        SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
+        val published = SimklDailyBudget.takePublishDue()
+        assertNotNull("50 requests is", published)
+        assertEquals(50, published?.spent)
+        assertEquals("2026-12-01", published?.day)
+        assertNull("the due flag clears once taken", SimklDailyBudget.takePublishDue())
+    }
+
+    // ── The line ───────────────────────────────────────────────────────
+
+    @Test
+    fun `the spend line carries the total, the envelope, the day and the per-leg breakdown`() {
+        SimklDailyBudget.charge(18, SimklBudgetLeg.CW_CORE)
+        SimklDailyBudget.charge(128, SimklBudgetLeg.MOVIES)
+        val line = SimklDailyBudget.line(use24Hour = true)
+        assertTrue("total and envelope: $line", line.contains("spent=146/600"))
+        assertTrue("the thresholds: $line", line.contains("(reads stop 480, writes stop 580)"))
+        assertTrue("the day: $line", line.contains("day=2026-12-01"))
+        assertTrue("the breakdown attributes the burn: $line", line.contains("cw=18"))
+        assertTrue(line.contains("mov=128"))
+        assertFalse("a day inside its budget is not limited", line.contains("limited until"))
+    }
+
+    @Test
+    fun `the spend line names the observed reset when one is in force`() {
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3600L)
+        assertTrue(
+            "a park in the future is what 'the day is gone' looks like",
+            SimklDailyBudget.line(use24Hour = true).contains("limited until")
+        )
+    }
+
+    // ── The refusal shape ──────────────────────────────────────────────
+
+    @Test
+    fun `the local refusal is a 429 with its own message and a body no classifier can learn from`() {
+        assertEquals(429, SIMKL_LOCAL_BUDGET_CODE)
+        assertTrue(isLocalBudgetRefusal(SIMKL_LOCAL_BUDGET_CODE, SIMKL_LOCAL_BUDGET_MESSAGE))
+        assertFalse(
+            "a real server 429 must keep the park path",
+            isLocalBudgetRefusal(429, "Too Many Requests")
+        )
+        assertEquals(
+            "the body error must classify as a burst at worst, never as a daily class",
+            SimklAuthV2Rules.RateLimit.BURST,
+            SimklAuthV2Rules.rateLimit(429, SIMKL_LOCAL_BUDGET_ERROR)
+        )
+        assertTrue(isLocalBudgetErrorBody("{\"error\":\"budget_exceeded\"}"))
+    }
+
+    // ── Path classification (the interceptor's backstop) ───────────────
+
+    @Test
+    fun `a request is classified to its leg by path and method`() {
+        assertEquals(
+            SimklBudgetLeg.CW_CORE,
+            SimklBudgetLeg.forPath("/sync/playback", "GET")
+        )
+        assertEquals(
+            SimklBudgetLeg.DELETES,
+            SimklBudgetLeg.forPath("/sync/playback/123", "DELETE")
+        )
+        assertEquals(SimklBudgetLeg.LIBRARY, SimklBudgetLeg.forPath("/sync/all-items/shows"))
+        assertEquals(
+            SimklBudgetLeg.MOVIES,
+            SimklBudgetLeg.forPath("/sync/all-items/movies/completed")
+        )
+        assertEquals(SimklBudgetLeg.AUTH, SimklBudgetLeg.forPath("/oauth2/token"))
+        assertEquals(SimklBudgetLeg.SCROBBLE, SimklBudgetLeg.forPath("/scrobble/stop"))
+        assertEquals(SimklBudgetLeg.SETTINGS, SimklBudgetLeg.forPath("/users/settings"))
+        assertEquals(SimklBudgetLeg.ACTIVITIES, SimklBudgetLeg.forPath("/sync/activities"))
+    }
+
+    // ── Store ──────────────────────────────────────────────────────────
+
+    private class MemoryBudgetStore : SimklBudgetStore {
+        var record: SimklBudgetRecord? = null
+        private val shared = mutableMapOf<String, SimklSharedSpend>()
+
+        override fun load(account: String): SimklBudgetRecord? = record
+
+        override fun save(account: String, record: SimklBudgetRecord) {
+            this.record = record
+        }
+
+        override fun loadShared(account: String): SimklSharedSpend? = shared[account]
+
+        override fun saveShared(account: String, spend: SimklSharedSpend) {
+            shared[account] = spend
+        }
+    }
+
+    private companion object {
+        /** 2026-12-01T12:00:00Z, midday so a day boundary is unambiguous. */
+        val DAY_1_NOON: Long = Instant.parse("2026-12-01T12:00:00Z").toEpochMilli()
+        val DAY_2_NOON: Long = Instant.parse("2026-12-02T12:00:00Z").toEpochMilli()
+        const val DAY_MS: Long = 24L * 60L * 60L * 1000L
+    }
+}

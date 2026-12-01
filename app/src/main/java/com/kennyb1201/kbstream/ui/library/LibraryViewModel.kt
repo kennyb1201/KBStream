@@ -2278,11 +2278,9 @@ class LibraryViewModel @Inject constructor(
                 }
                 .distinct()
             if (watchedPreload.isNotEmpty()) {
+                // F2 (spec 2026-12-01): one preload for both halves instead of two.
                 runCatchingCancellable {
-                    watchedRepository.preloadAndGetWatchedKeys(watchedPreload)
-                }
-                runCatchingCancellable {
-                    watchedRepository.preloadAndGetPartiallyWatchedKeys(watchedPreload)
+                    watchedRepository.preloadAndGetWatchedAndPartialKeys(watchedPreload)
                 }
             }
 

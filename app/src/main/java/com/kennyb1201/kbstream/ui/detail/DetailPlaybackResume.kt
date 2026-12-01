@@ -77,6 +77,19 @@ internal object DetailPlaybackResume {
                 .orEmpty()
         }
 
+        // F2 (spec 2026-12-01, the daily budget): at 55% of the read budget the
+        // resume lookup answers its memo (or nothing) exactly as a parked read
+        // does. No park is written; the budget already holds the leg until the
+        // reset.
+        if (!com.kennyb1201.kbstream.data.simkl.SimklDailyBudget.allows(
+                com.kennyb1201.kbstream.data.simkl.SimklBudgetLeg.DETAIL_PLAYBACK
+            )
+        ) {
+            return cached
+                ?.takeIf { cachedSimklPlaybackToken == token }
+                .orEmpty()
+        }
+
         // F0 (spec 2026-11-30): the only live playback read left on a screen
         // path (the CW feed and the deletes count their own).
         com.kennyb1201.kbstream.data.simkl.SimklLegMeter.record(

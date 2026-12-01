@@ -51,6 +51,22 @@ suspend fun SimklRepository.pushWatchedMovieImpl(
     // the players' latch re-posts the completion on the next tick, so one parked
     // episode produced a stream of them. F2 is the other half: the write is
     // QUEUED rather than lost, and true tells the latch it was accepted.
+    // F2/F3 (spec 2026-12-01, the daily budget): past the total ceiling the
+    // write queues instead of spending the rest of a spent day. The durable
+    // queue is what "nothing is dropped" means, and true tells the caller's latch
+    // the write was accepted.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
+        Log.i("SIMKL_REPO", "pushWatchedMovie skipped: local Simkl budget spent")
+        return queueWhenParked && queueSimklCompletion(
+            simklCompletionEntry(
+                kind = SimklCompletionKind.PUSH_MOVIE,
+                imdbId = imdbId,
+                tmdbId = tmdbId,
+                title = title
+            )
+        )
+    }
+
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i("SIMKL_REPO", "pushWatchedMovie skipped: parked for ${parkedMs}ms after a 429")
@@ -95,9 +111,13 @@ suspend fun SimklRepository.pushWatchedMovieImpl(
             // earning the same bare 429, and say which happened in the log
             // (spec C14). The caller still sees a plain false - the completion
             // latch releases on it and retries in-session.
+            // F3.2 (spec 2026-12-01): the error body this leg already read, so
+            // the park records WHICH quota tripped. Read once into errorText -
+            // never by re-reading the response body.
             val rateLimited = noteSimklPlaybackRateLimit(
                 response.code(),
-                response.headers()["Retry-After"]
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
             )
             Log.e(
                 "SIMKL_REPO",
@@ -180,6 +200,20 @@ suspend fun SimklRepository.pushWatchedShowImpl(
     }
 
     // F1: pre-fire park gate, as in pushWatchedMovie.
+    // F2/F3 (spec 2026-12-01): a spent budget queues the write, exactly as a
+    // park does - never dropped, and true tells the latch it was accepted.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
+        Log.i("SIMKL_REPO", "pushWatchedShow skipped: local Simkl budget spent")
+        return queueWhenParked && queueSimklCompletion(
+            simklCompletionEntry(
+                kind = SimklCompletionKind.PUSH_SHOW,
+                imdbId = showImdbId,
+                tmdbId = tmdbId,
+                title = title
+            )
+        )
+    }
+
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i("SIMKL_REPO", "pushWatchedShow skipped: parked for ${parkedMs}ms after a 429")
@@ -220,9 +254,13 @@ suspend fun SimklRepository.pushWatchedShowImpl(
             } catch (e: Exception) {
                 "unreadable: ${e.message}"
             }
+            // F3.2 (spec 2026-12-01): the error body this leg already read, so
+            // the park records WHICH quota tripped. Read once into errorText -
+            // never by re-reading the response body.
             val rateLimited = noteSimklPlaybackRateLimit(
                 response.code(),
-                response.headers()["Retry-After"]
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
             )
             Log.e(
                 "SIMKL_REPO",
@@ -304,6 +342,14 @@ suspend fun SimklRepository.removeWatchedMovieImpl(
 
     // F1: removals are gated too. Fired into a park they earn the same bare 429,
     // and a removal is never queued - a failed one is visible and user-retryable.
+    // F2 (spec 2026-12-01, the daily budget): past the total ceiling the unmark
+    // is held exactly as a park holds it. Removals are fire-and-report (only
+    // pushes are queued), so the answer is the same plain false the park gives.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
+        Log.i("SIMKL_REPO", "removeWatchedMovie skipped: local Simkl budget spent")
+        return false
+    }
+
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i("SIMKL_REPO", "removeWatchedMovie skipped: parked for ${parkedMs}ms after a 429")
@@ -335,9 +381,13 @@ suspend fun SimklRepository.removeWatchedMovieImpl(
             } catch (e: Exception) {
                 "unreadable: ${e.message}"
             }
+            // F3.2 (spec 2026-12-01): the error body this leg already read, so
+            // the park records WHICH quota tripped. Read once into errorText -
+            // never by re-reading the response body.
             val rateLimited = noteSimklPlaybackRateLimit(
                 response.code(),
-                response.headers()["Retry-After"]
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
             )
             Log.e(
                 "SIMKL_REPO",
@@ -387,6 +437,13 @@ suspend fun SimklRepository.removeWatchedShowImpl(
     cancelQueuedSimklCompletions(showImdbId, SimklCompletionKind.PUSH_SHOW)
 
     // F1: removals are gated too, and never queued.
+    // F2 (spec 2026-12-01, the daily budget): the same plain false a park gives;
+    // removals are not queued.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
+        Log.i("SIMKL_REPO", "removeWatchedShow skipped: local Simkl budget spent")
+        return false
+    }
+
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i("SIMKL_REPO", "removeWatchedShow skipped: parked for ${parkedMs}ms after a 429")
@@ -419,9 +476,13 @@ suspend fun SimklRepository.removeWatchedShowImpl(
             } catch (e: Exception) {
                 "unreadable: ${e.message}"
             }
+            // F3.2 (spec 2026-12-01): the error body this leg already read, so
+            // the park records WHICH quota tripped. Read once into errorText -
+            // never by re-reading the response body.
             val rateLimited = noteSimklPlaybackRateLimit(
                 response.code(),
-                response.headers()["Retry-After"]
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
             )
             Log.e(
                 "SIMKL_REPO",
@@ -471,6 +532,26 @@ suspend fun SimklRepository.pushWatchedEpisodeImpl(
     // is queued (and answered true, which releases the player's latch); a 429
     // below queues it too. The episode is identified by (parent, season,
     // episode) so a re-queue collapses and an unmark can cancel it.
+    // F2/F3 (spec 2026-12-01): a spent budget queues the episode write, exactly
+    // as a park does - the durable queue carries it to the reset.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
+        Log.i(
+            "SIMKL_REPO",
+            "pushWatchedEpisode skipped: local Simkl budget spent " +
+                "show=$showImdbId s=$season e=$episode"
+        )
+        return queueWhenParked && queueSimklCompletion(
+            simklCompletionEntry(
+                kind = SimklCompletionKind.PUSH_EPISODE,
+                imdbId = showImdbId,
+                tmdbId = tmdbId,
+                title = title,
+                season = season,
+                episodes = listOf(episode)
+            )
+        )
+    }
+
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i(
@@ -522,9 +603,13 @@ suspend fun SimklRepository.pushWatchedEpisodeImpl(
             } catch (e: Exception) {
                 "unreadable: ${e.message}"
             }
+            // F3.2 (spec 2026-12-01): the error body this leg already read, so
+            // the park records WHICH quota tripped. Read once into errorText -
+            // never by re-reading the response body.
             val rateLimited = noteSimklPlaybackRateLimit(
                 response.code(),
-                response.headers()["Retry-After"]
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
             )
             Log.e(
                 "SIMKL_REPO",
@@ -612,6 +697,27 @@ suspend fun SimklRepository.pushWatchedSeasonImpl(
         return false
     }
 
+    // F2/F3 (spec 2026-12-01, the daily budget): a spent budget queues the
+    // season mark, exactly as a park does - one queued write, carrying its
+    // episode list, drained after the reset.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
+        Log.i(
+            "SIMKL_REPO",
+            "pushWatchedSeason skipped: local Simkl budget spent " +
+                "show=$showImdbId s=$season eps=${validEpisodes.size}"
+        )
+        return queueWhenParked && queueSimklCompletion(
+            simklCompletionEntry(
+                kind = SimklCompletionKind.PUSH_SEASON,
+                imdbId = showImdbId,
+                tmdbId = tmdbId,
+                title = title,
+                season = season,
+                episodes = validEpisodes
+            )
+        )
+    }
+
     // F1 + F2: one season mark is one queued write, carrying its episode list.
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
@@ -666,9 +772,13 @@ suspend fun SimklRepository.pushWatchedSeasonImpl(
             } catch (e: Exception) {
                 "unreadable: ${e.message}"
             }
+            // F3.2 (spec 2026-12-01): the error body this leg already read, so
+            // the park records WHICH quota tripped. Read once into errorText -
+            // never by re-reading the response body.
             val rateLimited = noteSimklPlaybackRateLimit(
                 response.code(),
-                response.headers()["Retry-After"]
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
             )
             Log.e(
                 "SIMKL_REPO",
@@ -809,9 +919,13 @@ suspend fun SimklRepository.removeWatchedSeasonImpl(
             } catch (e: Exception) {
                 "unreadable: ${e.message}"
             }
+            // F3.2 (spec 2026-12-01): the error body this leg already read, so
+            // the park records WHICH quota tripped. Read once into errorText -
+            // never by re-reading the response body.
             val rateLimited = noteSimklPlaybackRateLimit(
                 response.code(),
-                response.headers()["Retry-After"]
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
             )
             Log.e(
                 "SIMKL_REPO",

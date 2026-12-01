@@ -153,6 +153,29 @@ object SimklCompletionQueue {
     }
 
     /**
+     * Holds [entry] until the daily budget's reset (spec 2026-12-01, F3).
+     *
+     * Not a failed attempt: the attempt count is untouched, only the due time
+     * moves. True when the entry was there to hold.
+     */
+    @Synchronized
+    fun holdForBudget(context: Context, entry: SimklCompletionEntry, resetAtMs: Long): Boolean {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return false
+        if (current.pending.none { it.targetKey == entry.targetKey }) return false
+        val held = SimklCompletionQueueRules.heldForBudget(entry, resetAtMs)
+        write(
+            app,
+            current.copy(
+                pending = current.pending.map {
+                    if (it.targetKey == entry.targetKey) held else it
+                }
+            )
+        )
+        return true
+    }
+
+    /**
      * Drops an entry Simkl will never accept, leaving the reason behind for the
      * diagnostics line.
      */

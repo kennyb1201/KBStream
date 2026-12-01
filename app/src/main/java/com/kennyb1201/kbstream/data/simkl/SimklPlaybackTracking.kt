@@ -705,6 +705,14 @@ suspend fun SimklRepository.scrobbleImpl(
     // bare 429 - the ratings leg's rule, now applied to playback (spec C14).
     // The caller gets a plain false, which is what a failed scrobble already
     // means: the next event tries again.
+    // F2 (spec 2026-12-01, the daily budget): scrobbles are best-effort events,
+    // so past the total ceiling they are skipped exactly as while parked - the
+    // next playback event retries and the completion carries the durable state.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.SCROBBLE)) {
+        Log.i("SIMKL_REPO", "scrobble/$action skipped: local Simkl budget spent")
+        return false
+    }
+
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i(
@@ -826,10 +834,6 @@ suspend fun SimklRepository.scrobbleImpl(
             // its Retry-After (default a minute) and say so in the log, so the
             // next playback write is held back instead of earning the same
             // 429 again within the same second (spec C14).
-            val rateLimited = noteSimklPlaybackRateLimit(
-                response.code(),
-                response.headers()["Retry-After"]
-            )
             val errorText =
                 try {
                     response
@@ -839,6 +843,15 @@ suspend fun SimklRepository.scrobbleImpl(
                     "unreadable: " +
                         e.message
                 }
+
+            // F3.2 (spec 2026-12-01): the park call now follows the body read
+            // (it used to precede it), so the class the body named can travel
+            // with the park. The body is read once - never twice.
+            val rateLimited = noteSimklPlaybackRateLimit(
+                response.code(),
+                response.headers()["Retry-After"],
+                errorFieldOf(errorText)
+            )
 
             Log.e(
                 "SIMKL_REPO",

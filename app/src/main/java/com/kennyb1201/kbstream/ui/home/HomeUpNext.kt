@@ -2757,6 +2757,26 @@ internal data class ResolvedHomeSeriesTarget(
     val episodesWatched: Int? = null,
     val episodesTotal: Int? = null,
     val episodesRemaining: Int? = null,
+
+    /**
+     * The counts are UNKNOWN, not zero (spec 2026-12-01, CW counts).
+     *
+     * Set only by the incomplete-state guard in
+     * `resolveSeriesTargetFromSharedWatchedState`, whose answer is a non-null
+     * target carrying no counts: the watched state could not be read
+     * completely, so nothing may be counted from it. The Continue Watching row
+     * build withholds its own local fallbacks when this is set - a whole-show
+     * completion count paired with one season's stored total would print a
+     * clamped lie ("22 of 22") where the confident wrong zero used to be.
+     *
+     * Cached totals are still trusted: under the new code the totals cache is
+     * complete-derived by construction - only a target with BOTH counts, or a
+     * prior entry that was itself complete-derived, can write it - so a
+     * [com.kennyb1201.kbstream.ui.home.ShowEpisodeTotals] read from the cache
+     * on a cold resolve is still a real answer.
+     */
+    val countsUnknown: Boolean = false,
+
     val episodeThumbnail: String? = null,
     val episodeRating: Double? = null,
 

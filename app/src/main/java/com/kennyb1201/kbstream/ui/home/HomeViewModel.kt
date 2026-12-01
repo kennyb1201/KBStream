@@ -506,6 +506,24 @@ class HomeViewModel @Inject constructor(
     private val watchedStateIncompleteShows =
         mutableSetOf<String>()
 
+    // The tracker legs that did NOT answer for a show on its latest cache-only
+    // preload (spec 2026-12-01, CW counts): "simkl" / "mdblist" / "trakt".
+    //
+    // A cold leg is not a failed one: the read never left memory, so the state
+    // written for that pass holds the local rows and the legs that DID answer -
+    // real evidence, never an invented empty union - and the resolver's guard
+    // keeps the counts null, because a cold leg may hold watches the local rows
+    // do not. This record is what stops that partial write from counting as
+    // "loaded": the loaded check requires no cold leg pending, so the next
+    // preload re-enters and rebuilds the union from a fresh local read once the
+    // leg warms, instead of the show sitting on a half state for the session.
+    //
+    // Rebuilt by each preload (a leg that answers is not in it any more) and
+    // cleared with the maps in clearWatchedStateCaches(). In-memory only, same
+    // lifetime as the maps it describes.
+    private val watchedStateColdTrackerLegs =
+        mutableMapOf<String, Set<String>>()
+
     private var upNextRequestVersion = 0L
 
     /**
@@ -8912,6 +8930,8 @@ Log.d(
 
             watchedStateIncompleteShows.clear()
 
+            watchedStateColdTrackerLegs.clear()
+
             showEpisodeTotalsCache.clear()
             // showSeasonEpisodesCache is deliberately NOT cleared here: it is
             // TMDB season listings, independent of watched state, and keeping
@@ -10469,19 +10489,53 @@ Log.d(
         // watched counts and builds its card.
         rowStepAt(rowClock, CwRowStep.WATCHED)
 
-        val localWatchedCount =
+        // F1b (spec 2026-12-01, CW counts): a target whose counts are UNKNOWN
+        // must never be backfilled from this row's own numbers.
+        //
+        // `localCompletedForParent` is a whole-SHOW completion set read
+        // straight from the history DAO, while `entry.totalEpisodesInSeason` is
+        // ONE season's stored total: paired, they print a clamped lie ("22 of
+        // 22" - hundreds watched against the resume season's count) in place of
+        // the confident wrong zero. Before the guard moved ahead of the resume
+        // branch these fallbacks could not fire for a resolved row, because the
+        // resolver always answered totals; now they would fire for every cold
+        // one. Withheld, the card carries no counts and records itself for the
+        // deferred pass, exactly like a row that resolved none.
+        //
+        // Cached totals stay trusted (see [ResolvedHomeSeriesTarget.countsUnknown]):
+        // the cache is complete-derived by construction, so it is a real answer
+        // even while this show's live state is cold.
+        val countsWithheld =
+            resolvedSeriesTarget?.countsUnknown == true &&
+                tmdbEpisodeTotals == null
+
+        val localWatchedCount: Int? =
             tmdbEpisodeTotals?.watched
-                ?: localCompletedForParent.size
+                ?: if (countsWithheld) {
+                    null
+                } else {
+                    localCompletedForParent.size
+                }
 
         // Whole-show total from the shared SIMKL-style TMDB count; fall back to the
         // stored per-season total only when that isn't resolvable.
         val localEpisodesTotal: Int? =
             tmdbEpisodeTotals?.total
-                ?: entry.totalEpisodesInSeason
+                ?: if (countsWithheld) {
+                    null
+                } else {
+                    entry.totalEpisodesInSeason
+                }
 
         val localEpisodesRemaining: Int? =
             tmdbEpisodesRemaining
-                ?: localEpisodesTotal?.let { (it - localWatchedCount).coerceAtLeast(0) }
+                ?: if (countsWithheld) {
+                    null
+                } else {
+                    localEpisodesTotal?.let { total ->
+                        (total - (localWatchedCount ?: 0)).coerceAtLeast(0)
+                    }
+                }
 
         // The pair the card prints: the row's own season/episode, with the
         // episode filled from the show's resolved continue point when the row
@@ -10568,7 +10622,7 @@ Log.d(
 
             episodeTitle = cardEpisodeTitle,
             episodeDescription = cardEpisodeDescription,
-            episodesWatched = localWatchedCount.takeIf { it > 0 },
+            episodesWatched = localWatchedCount?.takeIf { it > 0 },
             episodesTotal = localEpisodesTotal,
             episodesRemaining = localEpisodesRemaining,
 
@@ -13528,11 +13582,18 @@ episodesTotal =
             val shouldLoad =
                 watchedStateMutex.withLock {
 
+                    // ...and no tracker leg was cold on the pass that wrote
+                    // them (spec 2026-12-01, CW counts): a partial state (the
+                    // local rows plus the legs that answered) is never
+                    // "loaded", so the show stays re-enterable until every
+                    // leg it asks has answered.
                     val alreadyLoaded =
                         watchedEpisodeKeysByShow
                             .containsKey(parentId) &&
                             trackerWatchedEpisodesByShow
-                                .containsKey(parentId)
+                                .containsKey(parentId) &&
+                            watchedStateColdTrackerLegs[parentId]
+                                .isNullOrEmpty()
 
                     val alreadyLoading =
                         parentId in
@@ -13593,11 +13654,15 @@ episodesTotal =
             var localReadFailed = false
             var trackerReadFailed = false
 
-            // F5g: a tracker snapshot this path refused to load. The state is
-            // NOT written (below), so the show stays unloaded and the next pass
-            // - by then warmed by the arrival legs - reads it properly, instead
-            // of caching "no evidence" under the show's key for the session.
-            var trackerCacheCold = false
+            // F5g / F2 (spec 2026-12-01, CW counts): the tracker legs this
+            // cache-only pass could not read. A cold leg is NO ANSWER, not an
+            // empty history - but it is also not a reason to throw the LOCAL
+            // rows away with it (see the cold path below).
+            //
+            // Named per leg so the retry can be scoped: the loaded check below
+            // treats a show with a pending cold leg as not loaded, and a leg
+            // that answers on the next pass simply stops being in this set.
+            val coldTrackerLegs = mutableSetOf<String>()
 
             val localCompletedEntries =
                 try {
@@ -13638,7 +13703,7 @@ episodesTotal =
                             // failed read, rather than as an empty history.
                             ?: run {
                                 trackerReadFailed = true
-                                if (cacheOnlyTrackers) trackerCacheCold = true
+                                if (cacheOnlyTrackers) coldTrackerLegs += "simkl"
                                 emptySet()
                             }
 
@@ -13681,7 +13746,7 @@ episodesTotal =
                         })
                             ?: run {
                                 trackerReadFailed = true
-                                if (cacheOnlyTrackers) trackerCacheCold = true
+                                if (cacheOnlyTrackers) coldTrackerLegs += "mdblist"
                                 emptySet()
                             }
 
@@ -13722,7 +13787,7 @@ episodesTotal =
                         })
                             ?: run {
                                 trackerReadFailed = true
-                                if (cacheOnlyTrackers) trackerCacheCold = true
+                                if (cacheOnlyTrackers) coldTrackerLegs += "trakt"
                                 emptySet()
                             }
 
@@ -13781,16 +13846,50 @@ episodesTotal =
                             trackerCompletedEpisodes
                     )
 
-            // F5g: a cold tracker cache is not a watched state. Writing the
-            // partial union now would cache "no evidence" under this show for
-            // the rest of the session (the loaded check below skips the retry),
-            // so the state stays unwritten and the show is marked incomplete:
-            // the resolver then answers only the pair it actually knows instead
-            // of walking an empty map to an invented S1E1.
-            if (trackerCacheCold) {
+            // F5g, rewritten by F2 (spec 2026-12-01, CW counts): a cold tracker
+            // leg is not a watched state, but the LOCAL rows just read are real
+            // evidence - Detail markers prove them - and the old early return
+            // threw that evidence away with the miss. The rule now:
+            //
+            //   a PARTIAL state is written, never an EMPTY one, and a partial
+            //   show is never treated as loaded.
+            //
+            // So this pass writes the local rows merged with the legs that did
+            // answer, marks the show incomplete (so the resolver's guard
+            // answers no counts - a cold leg may hold watches the local rows do
+            // not, and F2 preserves evidence, it does not upgrade it), and
+            // records WHICH legs were cold. That record is what keeps the show
+            // re-enterable: the loaded check requires no pending cold leg, so
+            // the next preload re-reads the legs (memory lookups while they are
+            // warm) and rebuilds the union from a fresh local read. A leg that
+            // still does not answer stays cold and the show stays partial.
+            // Nothing is upgraded to counts here - only the resolver's guard
+            // and the deferred totals pass can do that, once the state warms.
+            if (coldTrackerLegs.isNotEmpty()) {
+
+                // Never cache a state with no evidence at all: that is the F5g
+                // trap ("no evidence" filed as "nothing watched"). An empty
+                // union has nothing to preserve, so the maps stay unwritten and
+                // only the retry record is kept.
+                val hasEvidence =
+                    trackerCompletedEpisodes.isNotEmpty() ||
+                        mergedWatchedKeys.isNotEmpty()
 
                 watchedStateMutex.withLock {
+
+                    if (hasEvidence) {
+
+                        trackerWatchedEpisodesByShow[parentId] =
+                            trackerCompletedEpisodes
+
+                        watchedEpisodeKeysByShow[parentId] =
+                            mergedWatchedKeys
+                    }
+
                     watchedStateIncompleteShows.add(parentId)
+
+                    watchedStateColdTrackerLegs[parentId] =
+                        coldTrackerLegs.toSet()
                 }
 
                 return
@@ -13807,6 +13906,10 @@ episodesTotal =
                     parentId
                 ] =
                     mergedWatchedKeys
+
+                // This pass asked every leg it has and none came back cold
+                // (spec 2026-12-01): the partial-state retry no longer applies.
+                watchedStateColdTrackerLegs.remove(parentId)
 
                 // Three ways this can be "no evidence" rather than "nothing
                 // watched": a local read that threw, a configured tracker
@@ -14432,6 +14535,89 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                 episodesTotal != null
             }
 
+    // ── the incomplete-state guard goes FIRST (spec 2026-12-01, CW counts) ──
+    //
+    // This block - the known continue point and the guard on it - used to sit
+    // AFTER the resume branch below, and that ordering WAS the defect: a cold
+    // watched state (the preload could not read a tracker leg, so the maps
+    // were empty) reached the resume branch, which returned the counts it had
+    // computed from those empty maps. The hero and the card then printed a
+    // confident "0 of 810" for a show with hundreds watched; a show with no
+    // resume row at all answered nulls by accident instead of the guard's
+    // non-null, counts-unknown target.
+    //
+    // The pair is IDENTICAL in the moved position: knownSeason is the
+    // tracker's own season or the furthest one the counts loop above already
+    // found, and knownEpisode derives from the same two sources - nothing here
+    // reads the resume row. What the guard now deliberately skips is the
+    // resume branch's TMDB season fetch and its finale calls: a cold card
+    // carries the pair and no counts, and the deferred totals pass fills the
+    // counts in once the state warms. Any return path added later is below
+    // this point, so it can only be reached with a state complete enough to
+    // count - the guard kills the class, not one instance of it.
+    //
+    // Null is still forbidden here (see this function's opening comment):
+    // buildLocalNextUpItem reads null as "the profile finished the show" and
+    // drops the card. The guard answers a non-null target whose counts are
+    // null, flagged [ResolvedHomeSeriesTarget.countsUnknown].
+
+    // The continue point, when one is actually KNOWN: the tracker's own
+    // episode, or the furthest episode this profile has watched. With no
+    // tracker-provided point that is the furthest watched episode rather than
+    // S1E1 - Continue Watching is "continue", not "backfill every gap", and
+    // it must not snap back to an abandoned episode. Both are real data;
+    // neither is a guess.
+    //
+    // Null matters. The pair used to fall back to season 1 / episode 1 so the
+    // walks below always had a floor, and the fall-through at the end of this
+    // function then handed that invented floor back as the show's continue
+    // point. For a show whose season walk resolved NOTHING - an episode list
+    // that never answered, a tracker id TMDB has no show for - the card read
+    // "season 1 episode 1" for a show the viewer was part-way through, which
+    // is what was reported. A pair this function cannot know is now null.
+    val knownSeason =
+        simklSeason ?: furthestWatchedSeason
+
+    // A tracker episode number of 0 is "no episode": see
+    // EpisodeNumbering. Kept as one, it was returned verbatim below - the
+    // card read "S02 · E00", the player "Season 2 Episode 00", for a
+    // show whose next episode TMDB knows perfectly well. Dropping it here
+    // lets the furthest-watched walk pick the right one.
+    val knownEpisode =
+        namedEpisodeNumber(
+            simklEpisode
+        )
+            ?: if (
+                knownSeason != null &&
+                knownSeason == furthestWatchedSeason &&
+                furthestWatchedEpisode > 0
+            ) {
+                furthestWatchedEpisode
+            } else {
+                null
+            }
+
+    // The state could not be read completely, so it must not be walked: every
+    // candidate passes the not-watched test against an empty map, and the S1
+    // floor the walk starts from would come back as the answer - the "S1E1
+    // card for a show I am part-way through" this set exists to prevent. Hand
+    // back only the pair actually known (the tracker's own episode or the
+    // furthest one watched), which is null when nothing is; the caller prints
+    // the card from its own numbers then, rather than a fabricated S1E1. The
+    // counts stay null for the same reason - unknown, not zero - and
+    // [ResolvedHomeSeriesTarget.countsUnknown] tells the row build to withhold
+    // its own local fallbacks too.
+    if (watchedStateIsIncomplete) {
+        return ResolvedHomeSeriesTarget(
+            season = knownSeason,
+            episode = knownEpisode,
+            episodesWatched = null,
+            episodesTotal = null,
+            episodesRemaining = null,
+            countsUnknown = true
+        )
+    }
+
     /*
      * First preference:
      * an actual local playback resume.
@@ -14598,60 +14784,6 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     /*
      * Find the next unwatched episode in the current season.
      */
-    // The continue point, when one is actually KNOWN: the tracker's own
-    // episode, or the furthest episode this profile has watched. With no
-    // tracker-provided point that is the furthest watched episode rather than
-    // S1E1 - Continue Watching is "continue", not "backfill every gap", and
-    // it must not snap back to an abandoned episode. Both are real data;
-    // neither is a guess.
-    //
-    // Null matters. The pair used to fall back to season 1 / episode 1 so the
-    // walks below always had a floor, and the fall-through at the end of this
-    // function then handed that invented floor back as the show's continue
-    // point. For a show whose season walk resolved NOTHING - an episode list
-    // that never answered, a tracker id TMDB has no show for - the card read
-    // "season 1 episode 1" for a show the viewer was part-way through, which
-    // is what was reported. A pair this function cannot know is now null.
-    val knownSeason =
-        simklSeason ?: furthestWatchedSeason
-
-    // A tracker episode number of 0 is "no episode": see
-    // EpisodeNumbering. Kept as one, it was returned verbatim below - the
-    // card read "S02 · E00", the player "Season 2 Episode 00", for a
-    // show whose next episode TMDB knows perfectly well. Dropping it here
-    // lets the furthest-watched walk pick the right one.
-    val knownEpisode =
-        namedEpisodeNumber(
-            simklEpisode
-        )
-            ?: if (
-                knownSeason != null &&
-                knownSeason == furthestWatchedSeason &&
-                furthestWatchedEpisode > 0
-            ) {
-                furthestWatchedEpisode
-            } else {
-                null
-            }
-
-    // The state could not be read completely, so it must not be walked: every
-    // candidate passes the not-watched test against an empty map, and the S1
-    // floor the walk starts from would come back as the answer - the "S1E1
-    // card for a show I am part-way through" this set exists to prevent. Hand
-    // back only the pair actually known (the tracker's own episode or the
-    // furthest one watched), which is null when nothing is; the caller prints
-    // the card from its own numbers then, rather than a fabricated S1E1. The
-    // counts stay null for the same reason - unknown, not zero.
-    if (watchedStateIsIncomplete) {
-        return ResolvedHomeSeriesTarget(
-            season = knownSeason,
-            episode = knownEpisode,
-            episodesWatched = null,
-            episodesTotal = null,
-            episodesRemaining = null
-        )
-    }
-
     // Where the walks below START. A missing pair still needs a floor - season
     // 1, episode 1 is "search from the beginning" - but a floor is not a
     // finding: it never leaves this function as an answer.
@@ -18315,15 +18447,13 @@ private suspend fun calculateEpisodesRemaining(
                     return@launch
                 }
 
-                val resolvedWatchedKeys =
+                // F2 (spec 2026-12-01, the movies-pair gate): ONE preload for
+                // both badge halves. The two sequential calls each ran a full
+                // preload - two remote-set decisions, two activities polls, and
+                // on a throwing failure two movies pairs for one Home pass.
+                val (resolvedWatchedKeys, resolvedPartialWatchedKeys) =
                     watchedStatusRepository
-                        .preloadAndGetWatchedKeys(
-                            preloadItems
-                        )
-
-                val resolvedPartialWatchedKeys =
-                    watchedStatusRepository
-                        .preloadAndGetPartiallyWatchedKeys(
+                        .preloadAndGetWatchedAndPartialKeys(
                             preloadItems
                         )
 
@@ -18530,6 +18660,19 @@ private suspend fun calculateEpisodesRemaining(
                         for (retryAtMs in COMPLETION_REFRESH_RETRY_MS) {
                             delay(retryAtMs - retriedAtMs)
                             retriedAtMs = retryAtMs
+                            // F3 (spec 2026-12-01, the daily budget): a retry past
+                            // the read budget does not fire - the re-merge is a CW
+                            // read, and spending a refused quota to look for a
+                            // feed that cannot answer only burns the reset. It
+                            // also takes no retry slot: the schedule is absolute,
+                            // so the next offset still tries.
+                            if (
+                                !com.kennyb1201.kbstream.data.simkl.SimklDailyBudget.allows(
+                                    com.kennyb1201.kbstream.data.simkl.SimklBudgetLeg.CW_CORE
+                                )
+                            ) {
+                                continue
+                            }
                             runCatchingCancellable {
                                 simklRepository.clearContinueWatchingCache()
                             }

@@ -92,6 +92,19 @@ object SimklCompletionSubmission {
             return
         }
 
+        // F3 (spec 2026-12-01, the daily budget): past the total ceiling nothing
+        // is sent and NOTHING is walked down the backoff. Each entry's due time
+        // moves to the budget's reset and its attempt count stays put - the same
+        // rule the park above applies, for the same reason: a spent day says
+        // nothing about the completion.
+        if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
+            val resetAt = SimklDailyBudget.resetAtMs()
+            entries.forEach { SimklCompletionQueue.holdForBudget(app, it, resetAt) }
+            Log.i(TAG, "drain held: local Simkl budget spent until $resetAt")
+            scheduleWake(app, resetAt - System.currentTimeMillis())
+            return
+        }
+
         for (entry in entries) {
             // Departing profile: the entries belong to the profile that queued
             // them, and Simkl auth is per profile.

@@ -116,11 +116,22 @@ class NavRouteTableContractTest {
                 body.contains("returnRoute")
             )
         }
+        // Superseded pin (spec 2026-11-30, actor-Back): the one-liner became a
+        // two-arm `returnOf`, because the actor page's returnTo is the one LIVE
+        // value a route may name and the codec deliberately refuses a player.
+        // What this test owns is unchanged - a plain return is still the
+        // process-death codec, never a second serialization - so the assertion
+        // follows the arm rather than the function's old shape.
         assertTrue(
-            "and the return destination is encoded with the codec that already " +
-                "survives process death, not a second serialization",
-            navRoutes.contains("private fun returnOf(screen: Screen): String = " +
-                "encodeScreen(screen).toString()")
+            "and a plain return destination is still encoded with the codec that " +
+                "already survives process death, not a second serialization",
+            navRoutes.contains("encodeScreen(screen).toString()")
+        )
+        assertTrue(
+            "the one exception is the actor page's live session: a fromActorReturn " +
+                "player rides a registry token, and no other player is special-cased",
+            navRoutes.contains("if (screen is Screen.Player && screen.fromActorReturn) {") &&
+                navRoutes.contains("ActorReturnRegistry.put(screen)")
         )
     }
 

@@ -923,12 +923,13 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
     // Vars, not vals: the post-gate `/similar` fill below brings ids this
     // preload never named, and asking the repository about them is what keeps
     // its tracker read a gate on those picks too.
-    var repoWatchedKeys = runCatchingCancellable {
-        watchedRepository.preloadAndGetWatchedKeys(watchedPairs)
-    }.getOrNull().orEmpty()
-    var repoPartialKeys = runCatchingCancellable {
-        watchedRepository.preloadAndGetPartiallyWatchedKeys(watchedPairs)
-    }.getOrNull().orEmpty()
+    // F2 (spec 2026-12-01): one preload for both halves - the two calls used to
+    // run two remote-set decisions and two activities polls for one blend.
+    val (repoWatchedFromPreload, repoPartialFromPreload) = runCatchingCancellable {
+        watchedRepository.preloadAndGetWatchedAndPartialKeys(watchedPairs)
+    }.getOrNull() ?: (emptySet<String>() to emptySet<String>())
+    var repoWatchedKeys = repoWatchedFromPreload
+    var repoPartialKeys = repoPartialFromPreload
 
     fun watched(candidate: BlendCandidate, imdbId: String?): Boolean = blendWatched(
         candidateTmdbId = candidate.pick.tmdbId,
@@ -1073,12 +1074,11 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
             val latePairs = late.map { candidate ->
                 "tmdb:${candidate.pick.tmdbId}" to mediaType
             }
-            repoWatchedKeys = repoWatchedKeys + runCatchingCancellable {
-                watchedRepository.preloadAndGetWatchedKeys(latePairs)
-            }.getOrNull().orEmpty()
-            repoPartialKeys = repoPartialKeys + runCatchingCancellable {
-                watchedRepository.preloadAndGetPartiallyWatchedKeys(latePairs)
-            }.getOrNull().orEmpty()
+            val (lateWatched, latePartial) = runCatchingCancellable {
+                watchedRepository.preloadAndGetWatchedAndPartialKeys(latePairs)
+            }.getOrNull() ?: (emptySet<String>() to emptySet<String>())
+            repoWatchedKeys = repoWatchedKeys + lateWatched
+            repoPartialKeys = repoPartialKeys + latePartial
             gated = gated + blendWalkWithBackfill(
                 ranked = blendRank(late, seedGenreIds, affinity),
                 // One TMDB page, walked whole: the depth bound belongs to the

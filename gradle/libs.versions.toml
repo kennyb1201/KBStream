@@ -175,6 +175,11 @@ androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-room-testing = { module = "androidx.room:room-testing", version.ref = "room" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation-compose" }
+# TestNavHostController (spec 2026-11-30, production-chip Back): the drill-down
+# returnTo contract test drives a REAL NavController through the REAL route
+# string, which is the one link navigation-compose's type-safe routes add and
+# that no source pin can exercise. Test scope only.
+androidx-navigation-testing = { module = "androidx.navigation:navigation-testing", version.ref = "navigation-compose" }
 androidx-datastore-tink = { module = "androidx.datastore:datastore-tink", version.ref = "datastore" }
 tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }

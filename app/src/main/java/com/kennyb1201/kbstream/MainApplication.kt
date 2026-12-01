@@ -90,6 +90,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
         // (spec 2026-11-19, Simkl quota F1): a TV that updates or reboots during
         // a 16-hour park must not spend a quota call re-learning it.
         com.kennyb1201.kbstream.data.simkl.installSimklParkStores(this)
+        // The account's DAILY budget (spec 2026-12-01): the persisted spend and
+        // learned envelope, read back before any leg can spend. A restart on the
+        // same UTC day must resume the count - the Nov 30 evening update started
+        // a fresh process with the quota already spent, and a memory-only count
+        // would have read 0 a minute later.
+        com.kennyb1201.kbstream.data.simkl.installSimklDailyBudget(this)
         // The same for every other rate-limited leg (spec 2026-11-20): BingeCat's
         // reads and writes, Kitsu's reads and writes, AniList, MAL and Trakt.
         // A restart must not re-learn a 429 by firing the fan-out that earned

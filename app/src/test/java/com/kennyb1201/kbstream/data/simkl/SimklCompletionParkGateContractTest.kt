@@ -91,9 +91,12 @@ class SimklCompletionParkGateContractTest {
     fun `a parked push is queued and answered true, a parked removal is not queued`() {
         val writes = source(WRITES)
 
+        // Rewritten for the daily budget (spec 2026-12-01, F3): each of the four
+        // pushes now has TWO queue-shaped gates - the park and the spent budget -
+        // and both must hand the write to the durable queue rather than drop it.
         assertEquals(
-            "the four pushes hand the parked write to the queue",
-            4,
+            "the four pushes hand a parked or budget-held write to the queue",
+            8,
             occurrences(writes, "return queueWhenParked && queueSimklCompletion(")
         )
         assertEquals(
@@ -101,11 +104,14 @@ class SimklCompletionParkGateContractTest {
             4,
             occurrences(writes, "if (rateLimited && queueWhenParked) {")
         )
+        // Rewritten for the daily budget (spec 2026-12-01): the movie push now
+        // builds its entry at three sites - the park gate, the budget gate and
+        // the 429 requeue - and no removal is queued anywhere, so a failed
+        // removal stays visible and user-retryable.
         assertEquals(
-            "only pushes reach the queue: the movie push queues from its gate and from " +
-                "its 429, and no removal is queued anywhere - a failed removal is visible " +
-                "and user-retryable",
-            2,
+            "only pushes reach the queue: the movie push queues from both gates " +
+                "and from its 429, and no removal is queued anywhere",
+            3,
             occurrences(writes, "kind = SimklCompletionKind.PUSH_MOVIE")
         )
         assertTrue(

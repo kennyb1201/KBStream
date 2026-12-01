@@ -99,6 +99,11 @@ internal class NavSeam(
         // The player is an overlay, so it is not translated: it is published and
         // the destination underneath stays exactly where it was.
         if (value is Screen.Player) {
+            // Launching this session takes the actor page's return: the entry
+            // that named it in the route has been consumed (see
+            // ActorReturnRegistry). Anything else in the registry - a second
+            // actor page's session - is left for its own Back.
+            ActorReturnRegistry.consume(value)
             playerLaunch = value
             return
         }

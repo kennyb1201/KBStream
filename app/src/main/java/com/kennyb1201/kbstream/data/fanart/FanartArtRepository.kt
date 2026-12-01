@@ -10,6 +10,7 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -161,8 +162,25 @@ class FanartArtRepository private constructor(context: Context) {
         shared?.let { return it.await() }
         val deferred = own ?: return Lookup(null, answered = false)
 
-        val result = withContext(Dispatchers.IO) {
-            FanartTv.fetch(kind, resolvedId, personalKey.ifBlank { null })
+        // The fetch is the ONE cancellable step, and the release below has to
+        // survive a cancellation of it (spec 2026-11-30, season posters). It
+        // used to be a bare remove/complete pair after the `when`, which a
+        // cancelled lookup skipped: the title's slot stayed in [inFlight] with
+        // a deferred nobody would ever complete, and EVERY later lookup for
+        // that show - every season, its clearlogo, its backdrop - awaited it
+        // forever. Process-wide, so re-entering Detail changed nothing and only
+        // a force-stop cleared it. Same shape as
+        // `TmdbHeroArtworkRepository.abandonFetch`.
+        val result = try {
+            withContext(Dispatchers.IO) {
+                FanartTv.fetch(kind, resolvedId, personalKey.ifBlank { null })
+            }
+        } catch (failure: Throwable) {
+            // Cancellation included: anyone sharing this fetch is told "nothing
+            // came back" and the slot is freed for the next lookup to retry,
+            // instead of both being orphaned.
+            releaseLookup(key, deferred, answer = null)
+            throw failure
         }
         val answer: Lookup = when (result) {
             is FanartResult.Found -> {
@@ -209,9 +227,34 @@ class FanartArtRepository private constructor(context: Context) {
             }
         }
 
-        mutex.withLock { inFlight.remove(key) }
-        deferred.complete(answer)
+        releaseLookup(key, deferred, answer)
         return answer
+    }
+
+    /**
+     * Frees this lookup's slot and hands its answer to everyone sharing it.
+     *
+     * Un-cancellable on purpose: the release itself suspends on [mutex], and it
+     * runs on the cancellation path too, where a plain `withLock` would throw
+     * at once and leave the map entry and its deferred exactly as they were -
+     * the orphaned-deferred hang this exists to prevent (see [lookup], and
+     * `TmdbHeroArtworkRepository.abandonFetch` for the same fix in the hero
+     * cache).
+     *
+     * A null [answer] is an owner that never got one: the waiters are completed
+     * with a fail-soft "did not answer" rather than being cancelled with it (a
+     * cancellation in this scope must not cancel theirs), and nothing is filed
+     * - so the next lookup for the title is free to ask fanart again.
+     */
+    private suspend fun releaseLookup(
+        key: String,
+        deferred: CompletableDeferred<Lookup>,
+        answer: Lookup?
+    ) {
+        withContext(NonCancellable) {
+            mutex.withLock { inFlight.remove(key) }
+            deferred.complete(answer ?: Lookup(art = null, answered = false))
+        }
     }
 
     /**

@@ -1014,6 +1014,11 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.androidx.test.core.ktx)
+    // TestNavHostController (spec 2026-11-30, production-chip Back): the
+    // drill-down returnTo contract test navigates a real graph through the
+    // real type-safe route string, so the route carriage itself is exercised
+    // rather than only the JSON codec's two halves.
+    testImplementation(libs.androidx.navigation.testing)
 
     debugImplementation(libs.androidx.compose.ui.tooling.debug)
 

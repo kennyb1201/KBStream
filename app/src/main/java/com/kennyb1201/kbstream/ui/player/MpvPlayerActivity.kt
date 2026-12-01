@@ -1115,6 +1115,26 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * flag that must also stop the watch-history resume (see PlaybackResume).
      */
     private var startFromBeginning = false
+
+    /**
+     * True when the actor page was opened from THIS session and Back is
+     * returning to it (spec 2026-11-30, F3).
+     *
+     * The reopened session must come up PAUSED at the position the cast tap
+     * saved, over its controls - never auto-play - exactly as the Exo engine's
+     * actor return does (`playWhenReady = !fromActorReturn`). MainActivity
+     * already sends `from_actor_return` on every player launch; this engine
+     * simply never read it until now.
+     */
+    private var fromActorReturn = false
+
+    /**
+     * True once the actor-return overlay arm has run for this session.
+     *
+     * One-shot per SESSION, not per file: the arm fires at the first picture and
+     * source switches / reconnects are later loads that must never pause.
+     */
+    private var actorReturnOverlayShown = false
     private var historyId = ""
 
     /** The speed a handoff launched this session at, or null for a fresh start. */
@@ -1391,6 +1411,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )
             }
             armStallWatchdog()
+            // The actor page's return comes up paused over its controls (spec
+            // 2026-11-30, F3), the same two halves the Exo engine's arm does:
+            // the pause was already set for the session's first load (see
+            // loadStream), and this raises the chrome so the session looks like
+            // one the viewer had just paused. The arm is what guarantees the
+            // overlay; the load-time pause is what guarantees the pause itself.
+            // One-shot per session: a source switch or reconnect is a later
+            // load, and re-arming here would pause it.
+            if (fromActorReturn && !actorReturnOverlayShown) {
+                actorReturnOverlayShown = true
+                surface?.setPaused(true)
+                showControls()
+            }
             // The splash follows the PICTURE, not the file open (spec C21).
             // "Ready" in the engine's own terms (FILE_LOADED, or even a playing
             // clock) is not "visible pixels": on a slow Dolby Vision open mpv
@@ -1688,6 +1721,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         fun loadStream() {
             startFrameRateProbe()
+            // An actor-return session must OPEN paused at the position the cast
+            // tap saved (spec 2026-11-30, F3): mpv auto-plays on `loadfile`, so
+            // the pause is set before the file is opened. This is the session's
+            // FIRST load only - a source switch or reconnect loads through its
+            // own path and plays as it always has.
+            if (fromActorReturn) view.setPaused(true)
             view.load(
                 MpvPlayerView.LoadRequest(
                     url = currentUrl,
@@ -1716,7 +1755,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // splash is already up, so the read happens behind it and the file is
         // only opened once the position is known - nothing starts at 0 and
         // jumps. A failed or empty read leaves the launch as it was.
+        //
+        // NOT for an actor return (spec 2026-11-30, F3): that launch carries the
+        // position the cast tap saved, and it is authoritative - including when
+        // it is 0 (the tap landed in the opening seconds), where the history
+        // read would otherwise substitute the last save and return the viewer
+        // somewhere they were not.
         if (
+            !fromActorReturn &&
             PlaybackResume.mayResumeFromHistory(
                 startPositionMs = startPositionMs,
                 startFromBeginning = startFromBeginning,
@@ -2077,6 +2123,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         } else {
             intent.getLongExtra("start_position_ms", 0L)
         }
+        // The actor page's Back relaunches this session paused (spec 2026-11-30,
+        // F3). The same extra the Exo engine reads, sent by MainActivity on
+        // every launch.
+        fromActorReturn = intent.getBooleanExtra("from_actor_return", false)
         val restored = savedInstanceState?.getLong(STATE_POSITION_MS, 0L) ?: 0L
         if (restored > startPositionMs) startPositionMs = restored
     }

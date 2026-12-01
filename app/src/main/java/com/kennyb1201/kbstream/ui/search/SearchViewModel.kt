@@ -809,13 +809,11 @@ class SearchViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val watched =
-                    watchedStatusRepository.preloadAndGetWatchedKeys(items)
+                // F2 (spec 2026-12-01): one preload for both halves instead of two.
+                val (watched, partialAll) =
+                    watchedStatusRepository.preloadAndGetWatchedAndPartialKeys(items)
 
-                val partial =
-                    watchedStatusRepository
-                        .preloadAndGetPartiallyWatchedKeys(items) -
-                        watched
+                val partial = partialAll - watched
 
                 // BOTH sets obey the ownership rule, not just the eye: the
                 // completed set reads the same account-scoped cache the eye

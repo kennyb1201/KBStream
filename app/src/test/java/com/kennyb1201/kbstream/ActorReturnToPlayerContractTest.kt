@@ -1,6 +1,9 @@
 package com.kennyb1201.kbstream
 
 import com.kennyb1201.kbstream.ui.detail.StreamsTarget
+import com.kennyb1201.kbstream.ui.navigation.ActorReturnRegistry
+import com.kennyb1201.kbstream.ui.navigation.ActorRoute
+import com.kennyb1201.kbstream.ui.navigation.NavRoutes
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +39,7 @@ class ActorReturnToPlayerContractTest {
 
     private val main: String by lazy { source(MAIN).replace(Regex("\\s+"), " ") }
     private val native: String by lazy { source(NATIVE).replace(Regex("\\s+"), " ") }
+    private val mpv: String by lazy { source(MPV).replace(Regex("\\s+"), " ") }
     private val navState: String by lazy { source(NAV_STATE).replace(Regex("\\s+"), " ") }
 
     /** The playback a cast tap in the player overlay leaves behind. */
@@ -235,8 +239,124 @@ class ActorReturnToPlayerContractTest {
         )
     }
 
-    // ── what is not persisted ──────────────────────────────────────────────
+    // ── the route layer ────────────────────────────────────────────────────
+    //
+    // The in-memory half above was always right; what destroyed it was the
+    // write into the navigation graph. `NavRoutes.of` encoded the Actor's
+    // returnTo through `encodeScreen`, whose Player branch is `Unit`, so the
+    // route said `{"type":"player"}` and both Back paths decoded that as Home.
+    // These pin the round trip now that the player rides a live token.
 
+    @Test
+    fun `the actor page's player survives the route codec intact`() {
+        val page = actorPage(session())
+
+        val route = NavRoutes.of(page)
+        assertTrue(
+            "the actor page is still a destination, and its returnTo rides as a token",
+            route is ActorRoute
+        )
+        assertEquals(
+            "the route rebuilds the page with the session exactly as it was: URL, playhead, " +
+                "the actor-return flag and the player's own returnTo",
+            page,
+            NavRoutes.screenOf(route as ActorRoute)
+        )
+    }
+
+    @Test
+    fun `remote Back decodes the actor route's return to the player, not Home`() {
+        val route = NavRoutes.of(actorPage(session())) as ActorRoute
+
+        assertEquals(
+            "landingOf runs the shared back rule over the live session, which keeps it",
+            session(),
+            NavRoutes.landingOf(route.returnRoute)
+        )
+    }
+
+    @Test
+    fun `a stale token lands on Home instead of relaunching anything`() {
+        val route = NavRoutes.of(actorPage(session())) as ActorRoute
+
+        // Process death: the registry dies with the process, and the saved
+        // route only carries the token.
+        ActorReturnRegistry.clear()
+
+        assertEquals(
+            "the page renders Home when its token resolves to nothing",
+            Screen.Actor(personId = 287, returnTo = Screen.Home),
+            NavRoutes.screenOf(route)
+        )
+        assertEquals(
+            "and Back lands on Home, the exact fallback the saver has always had",
+            Screen.Home,
+            NavRoutes.landingOf(route.returnRoute)
+        )
+    }
+
+    @Test
+    fun `an ordinary player's return is still not encodable`() {
+        val route = NavRoutes.of(actorPage(session(fromActorReturn = false))) as ActorRoute
+
+        assertEquals(
+            "only a fromActorReturn player rides the live registry; every other player still " +
+                "decodes to Home so a route can never relaunch a stream",
+            Screen.Actor(personId = 287, returnTo = Screen.Home),
+            NavRoutes.screenOf(route)
+        )
+    }
+
+    @Test
+    fun `launching the returned-to player consumes its registry entry`() {
+        assertTrue(
+            "the seam's player arm takes the actor page's live return when that session is " +
+                "launched - reading it is not consuming it, so the launch is the one event " +
+                "that ends the hand-off (mirrors detailArrival)",
+            source("com/kennyb1201/kbstream/ui/navigation/NavSeam.kt")
+                .replace(Regex("\\s+"), " ")
+                .contains("ActorReturnRegistry.consume(value)")
+        )
+    }
+
+    // ── the MPV half of the paused return (spec 2026-11-30, F3) ─────────────
+
+    @Test
+    fun `the returned-to MPV session comes up paused over its overlay`() {
+        assertTrue(
+            "the same flag MainActivity sends reaches the MPV engine",
+            main.contains("putExtra(\"from_actor_return\", current.fromActorReturn)")
+        )
+        assertTrue(
+            "which reads it, exactly as the Exo engine does",
+            mpv.contains("fromActorReturn = intent.getBooleanExtra(\"from_actor_return\", false)")
+        )
+        assertTrue(
+            "and pauses the surface before the session's first load - mpv auto-plays on " +
+                "loadfile, so a pause set after it would let the file start",
+            mpv.contains("if (fromActorReturn) view.setPaused(true) view.load(")
+        )
+        val actorReturnArm = mpv
+            .substringAfter("if (fromActorReturn && !actorReturnOverlayShown) {")
+            .substringBefore("// The splash follows")
+        assertTrue(
+            "and raises the controls once per session, the way a manual pause does",
+            actorReturnArm.contains("actorReturnOverlayShown = true") &&
+                actorReturnArm.contains("surface?.setPaused(true)") &&
+                actorReturnArm.contains("showControls()")
+        )
+    }
+
+    @Test
+    fun `an actor return never asks the watch history where to start`() {
+        assertTrue(
+            "the position the cast tap saved is authoritative, including 0 - the history " +
+                "read would otherwise resume somewhere the viewer was not",
+            mpv.contains("!fromActorReturn && PlaybackResume.mayResumeFromHistory(")
+        )
+    }
+
+    // ── what is not persisted ──────────────────────────────────────────────
     @Test
     fun `a restored actor page still refuses to relaunch the saved player`() {
         val saved = encodeScreen(actorPage(session()))
@@ -277,5 +397,6 @@ class ActorReturnToPlayerContractTest {
         const val MAIN = "com/kennyb1201/kbstream/MainActivity.kt"
         const val NAV_STATE = "com/kennyb1201/kbstream/NavStateSerialization.kt"
         const val NATIVE = "com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt"
+        const val MPV = "com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt"
     }
 }

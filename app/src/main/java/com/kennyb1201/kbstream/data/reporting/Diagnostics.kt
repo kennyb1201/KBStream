@@ -119,6 +119,11 @@ object Diagnostics {
         val app = context.applicationContext
         val report = StringBuilder()
         val generatedAt = System.currentTimeMillis()
+        // The PERSISTED read park, read once for the line further down (F1.3,
+        // spec 2026-12-01): the same value `restoreReadParkOnce` trusts, so a
+        // paste taken in any process agrees with what the next one restores.
+        val (readParkUntilMs, readParkLimitName) =
+            com.kennyb1201.kbstream.data.simkl.SimklRepository.readParkStatus(app)
 
         report.appendLine("KBStream diagnostics")
         report.appendLine("generated: ${DateFormats.time(generatedAt, DateFormats.DATE_TIME_SECONDS)}")
@@ -256,6 +261,17 @@ object Diagnostics {
         // line above it.
         report.appendLine(
             com.kennyb1201.kbstream.data.simkl.SimklLegMeter.line()
+        )
+        // ...and the DAY's spend in REQUESTS against the account envelope (F5,
+        // spec 2026-12-01, the daily budget). The line above is events and resets
+        // with the process; this one is requests, persists per Simkl account and
+        // survives a restart, so the two differ by design: a `mov=32` leg line is
+        // 64 requests on the budget line on the same paste. The breakdown beside
+        // the total attributes a 429 to a leg instead of to a number.
+        report.appendLine(
+            com.kennyb1201.kbstream.data.simkl.SimklDailyBudget.line(
+                use24Hour = AppPreferences.getUse24HourClock(app)
+            )
         )
         // The launch breakdown, printed explicitly: it is the one set of samples
         // the perf summary's ranking below is most likely to crowd out.
@@ -467,6 +483,19 @@ object Diagnostics {
         // broken write.
         report.appendLine(
             com.kennyb1201.kbstream.data.simkl.SimklCompletionSubmission.statusLine(app)
+        )
+        // ...and the READ park, which had no line at all (F1, spec 2026-12-01).
+        // On 2026-11-30 the playback line's 23:59 expiry was handed out as the
+        // time the counts would recover - but the counts read the READ leg, a
+        // different park on a different clock, and nothing in a paste could show
+        // it. The two parks are independent on purpose: if these lines disagree
+        // about when the app is usable, that is true information.
+        report.appendLine(
+            com.kennyb1201.kbstream.data.simkl.SimklReadParkLine.format(
+                untilMs = readParkUntilMs,
+                limitName = readParkLimitName,
+                nowMs = generatedAt
+            )
         )
         // The two legs that had no completion queue before the G10 audit (spec
         // 2026-11-29): their park and their depth on the same paste, so a

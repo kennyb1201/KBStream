@@ -156,15 +156,32 @@ private const val KEY_PARK_PLAYBACK = "playback_until"
  * a generic failure and the very next event re-sent immediately, producing the
  * bare repeated 429s the ratings leg was taught to avoid (spec C14).
  */
-internal fun noteSimklPlaybackRateLimit(code: Int, retryAfterHeader: String?): Boolean {
+internal fun noteSimklPlaybackRateLimit(
+    code: Int,
+    retryAfterHeader: String?,
+    bodyError: String? = null
+): Boolean {
     if (code != 429) return false
     val seconds = retryAfterHeader?.trim()?.toLongOrNull()
-    simklPlaybackGuard.noteRetryAfter(seconds)
+
+    // F3 (spec 2026-12-01): the class the body named travels with the park, so
+    // the `simkl playback:` line can say WHICH quota tripped instead of a bare
+    // 429 - it never printed a class before, because the callers that park
+    // playback never passed one. Same classifier and same words as the ratings
+    // leg below. No body (or an unreadable one) means NO label: the guard's KDoc
+    // is explicit that a label is not invented when no source names the limit,
+    // and the line then prints the time without a name.
+    val limit = SimklAuthV2Rules.rateLimit(code, bodyError)
+    val label =
+        bodyError
+            ?.takeIf { it.isNotBlank() }
+            ?.let { parkLabel(limit, it) }
+    simklPlaybackGuard.noteRetryAfter(seconds, limitLabel = label)
     Log.w(
         TAG,
         "playback write parked: 429 retry-after=" +
             (seconds?.toString() ?: SimklRatingGuard.DEFAULT_RETRY_AFTER_SECONDS.toString()) +
-            "s"
+            "s limit=" + (label ?: "unknown")
     )
     return true
 }
@@ -191,6 +208,15 @@ internal suspend fun SimklRepository.submitRatingImpl(
     if (ids == null) {
         Log.i(TAG, "rating ${verb(removal)} skipped: unparseable id=$parentId")
         return SimklRatingOutcome.NO_IDS
+    }
+
+    // F2 (spec 2026-12-01, the daily budget): past the total ceiling the rating
+    // is not sent. PAUSED is the answer the rating guard already gives for "not
+    // now", and the caller's queue keeps the rating for its next attempt - the
+    // write is delayed, never dropped.
+    if (!SimklDailyBudget.allows(SimklBudgetLeg.RATINGS)) {
+        Log.i(TAG, "rating ${verb(removal)} held: local Simkl budget spent")
+        return SimklRatingOutcome.PAUSED
     }
 
     if (!simklRatingGuard.tryAcquire()) return SimklRatingOutcome.PAUSED

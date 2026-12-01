@@ -137,6 +137,14 @@ class SimklRepository(
                     appVersion = SimklConfig.APP_VERSION
                 )
             )
+            // F1.2 (spec 2026-12-01, the daily budget): the account's daily
+            // spend, counted after a request actually reaches Simkl and the last
+            // check before one leaves the app. OUTSIDE the rate limiter on
+            // purpose: a refusal has nothing to classify and must never be
+            // retried, and a burst retry inside the limiter re-proceeds INWARD,
+            // so it does not pass this interceptor twice (the one named
+            // uncounted request per burst 429).
+            addInterceptor(SimklBudgetInterceptor())
             // F2: a 429 is read before it is retried (burst vs a spent quota).
             addInterceptor(SimklRateLimitInterceptor())
             // F2: refresh-on-401, single-flight, exactly one retry. This is the
@@ -434,6 +442,17 @@ class SimklRepository(
                     return watchlistItemsFrom(parsed)
                 }
             }
+        }
+
+        // F2 (spec 2026-12-01, the daily budget): the watchlist pair is the
+        // first read to go (40% of the read budget). The memory and disk
+        // answers above have already run; with none, the list is simply short
+        // this pass - the same fail-soft shape a failed leg has.
+        if (!SimklDailyBudget.allows(SimklBudgetLeg.WATCHLIST)) {
+            return cachedWatchlistSnapshot
+                ?.takeIf { cachedWatchlistToken == token }
+                ?.let { watchlistItemsFrom(it) }
+                .orEmpty()
         }
 
         val moviesResponse =
@@ -1207,7 +1226,11 @@ class SimklRepository(
      * the cheap mistake is a short park and the expensive one is sleeping
      * through an afternoon on a bad guess.
      */
-    private fun errorFieldOf(body: String?): String? =
+    // internal for the write-leg extensions in SimklHistoryWrites/
+    // SimklPlaybackTracking: the playback park now records the class its body
+    // named (spec 2026-12-01, F3), and this is the one place the field is
+    // parsed.
+    internal fun errorFieldOf(body: String?): String? =
         runCatching {
             val raw = body?.takeIf { it.isNotBlank() } ?: return@runCatching null
             org.json.JSONObject(raw).optString("error").takeIf { it.isNotBlank() }
@@ -1306,6 +1329,12 @@ class SimklRepository(
         // F2 (2026-11-19): the activities poll answers "unchanged" from the park
         // instead of spending the call - the same gate the other read paths use.
         if (readsAreParked()) return false
+
+        // F2 (spec 2026-12-01, the daily budget): at 40% of the read budget the
+        // worker tick skips its Simkl call entirely. "Unchanged" is the answer
+        // the park already gives, and a skipped tick costs nothing: the next
+        // scheduled one asks again after the reset.
+        if (!SimklDailyBudget.allows(SimklBudgetLeg.ACTIVITIES)) return false
 
         val activities =
             runCatchingCancellable {
@@ -2093,6 +2122,47 @@ class SimklRepository(
         // coherent, fresh snapshot; it is not a licence to ignore a 429, the same
         // reading [getWatchedCountsImpl] already states.
         if (readsAreParked()) {
+            // The hot path stays a field read: a populated, token-matched
+            // snapshot answers without the mutex (F1.3).
+            cachedAllShowItems
+                ?.takeIf { cachedAllShowItemsToken == accessToken }
+                ?.let { return it }
+
+            // F1.2 (spec 2026-12-01, disk serve while parked): a cold start
+            // during a park used to answer NOTHING - memory was empty and the
+            // disk consult below sat behind this return, so the 22:46:54
+            // update install restarted the process mid-park while the
+            // morning's blobs were on disk, inside their TTL, the whole time.
+            // A disk read spends zero calls, so the F4 rationale (a parked read
+            // must be incapable of SPENDING) does not forbid it: the network
+            // stays untouchable, and the token check, the 12 h TTL and the
+            // blob's own mint time are exactly the ones a cold start applies.
+            val served =
+                allShowItemsMutex.withLock {
+                    libraryBlobFromDiskLocked(
+                        accessToken = accessToken,
+                        nowMs = System.currentTimeMillis()
+                    )
+                }
+                    ?: return null
+
+            // F1.4: logcat proof that this path ran. No leg-meter tick - a disk
+            // serve is not a fetch, and the paste's leg line is the proof the
+            // fix spends nothing.
+            Log.i(
+                "SIMKL_REPO",
+                "all-shows served from disk while parked: " +
+                    "age=${served.ageMs / 60_000L}min"
+            )
+            return served.value
+        }
+
+        // F2 (spec 2026-12-01): at 75% of the read budget the library stops
+        // refetching and serves its 12 h disk blob (the fallback below).
+        // `forceRefresh` does not bypass this either - it is a caller's wish for
+        // fresh data, not a licence to spend a spent quota, the same reading the
+        // park gate above states.
+        if (!SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)) {
             return cachedAllShowItems?.takeIf { cachedAllShowItemsToken == accessToken }
         }
 
@@ -2146,60 +2216,18 @@ class SimklRepository(
 
             // Disk fallback so a cold start doesn't re-download the entire
             // library (hundreds of shows with full episode data) before the
-            // Continue Watching rail can resolve anything.
+            // Continue Watching rail can resolve anything. The consult is
+            // shared with the parked branch (F1.1): one implementation, so the
+            // two paths cannot drift.
             if (
                 !forceRefresh &&
                 cached == null
             ) {
-                val diskCached =
-                    readSimklJsonFromDisk(
-                        tokenScopedDiskKey(
-                            ALL_SHOW_ITEMS_DISK_KEY_BASE,
-                            accessToken
-                        )
-                    )
-
-                if (
-                    diskCached != null &&
-                    now - diskCached.updatedAt <
-                        ALL_SHOW_ITEMS_DISK_TTL_MS
-                ) {
-                    val parsed =
-                        runCatching {
-                            allShowsJsonAdapter
-                                .fromJson(
-                                    diskCached.json
-                                )
-                        }
-                            .getOrNull()
-
-                    if (parsed != null) {
-                        cachedAllShowItems =
-                            parsed
-
-                        // The blob's OWN mint time, not this read's (spec audit
-                        // 2026-11-18, Data M4). Stamping it with `now` made an
-                        // eleven-hour-old library read as freshly fetched and
-                        // then held the in-memory window for another fifteen
-                        // minutes - so a cold start could badge episodes from
-                        // yesterday's tally and not revalidate until something
-                        // else forced a fetch. With the mint time here, the disk
-                        // blob still paints the first frame (its whole purpose)
-                        // and the very next read sees it as old and fetches.
-                        cachedAllShowItemsFetchedAt =
-                            diskCached.updatedAt
-
-                        // The blob's OWN mint time, not this read's: see
-                        // [cachedAllShowItemsBlobUpdatedAt].
-                        cachedAllShowItemsBlobUpdatedAt =
-                            diskCached.updatedAt
-
-                        cachedAllShowItemsToken =
-                            accessToken
-
-                        return@withLock parsed
-                    }
-                }
+                libraryBlobFromDiskLocked(
+                    accessToken = accessToken,
+                    nowMs = now
+                )
+                    ?.let { return@withLock it.value }
             }
 
             // F0 (spec 2026-11-30): the shared library blob's own fetch, counted
@@ -2374,6 +2402,152 @@ class SimklRepository(
         return keys
     }
 
+    /** A blob served from disk, with its age for the serve log (F1.4/F2.3). */
+    private class DiskServe<T>(
+        val value: T,
+        val ageMs: Long
+    )
+
+    /**
+     * The shared library blob from disk, mint-time stamped (spec 2026-12-01,
+     * F1.1 - disk serve while parked).
+     *
+     * ONE implementation, used by the unparked cold start and by the parked
+     * read, so the two cannot drift: same token-scoped key, same 12 h TTL, same
+     * parse, same mint-time stamping of memory.
+     *
+     * The caller holds [allShowItemsMutex] - it writes the memory snapshot.
+     * Null means no blob, one past the disk TTL, or one that fails to parse.
+     * `forceRefresh` is the caller's business: the disk answer itself is the
+     * same either way.
+     *
+     * The blob's OWN mint time, not the read's (spec audit 2026-11-18, Data M4):
+     * stamping with `now` made an eleven-hour-old library look freshly fetched
+     * and held the in-memory window for another fifteen minutes, so a cold start
+     * could badge episodes from yesterday's tally and not revalidate. With the
+     * mint time the blob still paints the first frame and the very next read
+     * sees it as old and fetches.
+     */
+    private suspend fun libraryBlobFromDiskLocked(
+        accessToken: String,
+        nowMs: Long
+    ): DiskServe<SimklAllShowsResponse>? {
+        val diskCached =
+            readSimklJsonFromDisk(
+                tokenScopedDiskKey(
+                    ALL_SHOW_ITEMS_DISK_KEY_BASE,
+                    accessToken
+                )
+            )
+                ?: return null
+
+        if (
+            nowMs - diskCached.updatedAt >=
+            ALL_SHOW_ITEMS_DISK_TTL_MS
+        ) {
+            return null
+        }
+
+        val parsed =
+            runCatching {
+                allShowsJsonAdapter
+                    .fromJson(
+                        diskCached.json
+                    )
+            }
+                .getOrNull()
+                ?: return null
+
+        cachedAllShowItems =
+            parsed
+
+        cachedAllShowItemsFetchedAt =
+            diskCached.updatedAt
+
+        // The blob's OWN mint time, not this read's: see
+        // [cachedAllShowItemsBlobUpdatedAt].
+        cachedAllShowItemsBlobUpdatedAt =
+            diskCached.updatedAt
+
+        cachedAllShowItemsToken =
+            accessToken
+
+        return DiskServe(
+            value = parsed,
+            ageMs = nowMs - diskCached.updatedAt
+        )
+    }
+
+    /**
+     * The Continue Watching feed blob from disk (spec 2026-12-01, F2.1 - disk
+     * serve while parked).
+     *
+     * ONE implementation for the unparked cold start and the parked read: same
+     * 6 h disk TTL, same parse, same memory population. Null for no blob, a
+     * stale one, an unparseable one, or one the owner/epoch check refuses.
+     *
+     * The owner + epoch check is load-bearing, not boilerplate: the feed is the
+     * one Simkl cache keyed by PROFILE while its contents belong to an ACCOUNT
+     * ([clearContinueWatchingDiskBlob]), and [clearContinueWatchingCache] bumps
+     * the epoch - so a blob a clear invalidated (a removal, a completion retry)
+     * is refused here exactly as it is on the unparked path.
+     */
+    private suspend fun continueWatchingFromDisk(
+        ownerAtStart: String,
+        epochAtStart: Long,
+        nowMs: Long
+    ): DiskServe<List<SimklContinueWatchingItem>>? {
+        val diskCached =
+            readSimklJsonFromDisk(
+                diskKey(CONTINUE_WATCHING_DISK_KEY_BASE)
+            )
+                ?: return null
+
+        if (
+            nowMs - diskCached.updatedAt >=
+            CONTINUE_WATCHING_DISK_TTL_MS
+        ) {
+            return null
+        }
+
+        val parsed =
+            runCatching {
+                continueWatchingJsonAdapter
+                    .fromJson(
+                        diskCached.json
+                    )
+            }
+                .getOrNull()
+                ?: return null
+
+        if (
+            !SimklCacheKeys.mayPublishContinueWatchingFetch(
+                fetchedOwner = ownerAtStart,
+                currentOwner = activeOwner(),
+                fetchedEpoch = epochAtStart,
+                currentEpoch = continueWatchingEpoch
+            )
+        ) {
+            return null
+        }
+
+        cachedContinueWatching =
+            parsed
+
+        // `now`, exactly as the unparked cold start stamps it: the memory TTL
+        // is the feed's own 60 min window, not the blob's age.
+        cachedContinueWatchingFetchedAt =
+            System.currentTimeMillis()
+
+        cachedContinueWatchingOwner =
+            ownerAtStart
+
+        return DiskServe(
+            value = parsed,
+            ageMs = nowMs - diskCached.updatedAt
+        )
+    }
+
     private suspend fun readSimklJsonFromDisk(
         key: String
     ): TmdbJsonCacheEntity? {
@@ -2496,10 +2670,26 @@ class SimklRepository(
 
         if (imdbId.isBlank()) return null
 
-        val body =
+        var body =
             cachedAllShowItems
                 ?.takeIf { cachedAllShowItemsToken == accessToken }
-                ?: return null
+
+        // F3 (spec 2026-12-01, disk serve while parked): the preload is the
+        // reader that matters during a park, and no Home caller is guaranteed to
+        // have called [getAllShowItemsCached] first - the caught-up leg races
+        // this build. PARKED-ONLY and unconditional: while parked that call can
+        // only serve memory or the disk blob (F1), it cannot touch the network,
+        // so the first row pays one disk parse and every later row is a map
+        // lookup. Unparked, the F5g contract stands exactly as written: null is
+        // "no answer yet", nothing is fetched or parsed here, and the 8.1 s
+        // cold-TV wait it was written against cannot recur.
+        if (body == null && readsAreParked()) {
+            body = getAllShowItemsCached(
+                accessToken = accessToken
+            )
+        }
+
+        if (body == null) return null
 
         return watchedEpisodesFromAllShows(
             body = body,
@@ -2817,6 +3007,39 @@ class SimklRepository(
             val cached =
                 cachedCompletedMovieKeys
 
+            // F1.1 (spec 2026-12-01, the movies-pair park gate): the pair was
+            // the ONE Simkl read with no park gate, so while the quota was spent
+            // every preload paid it again - 32 pair refreshes / 64 calls in one
+            // 63-minute process, every one of them a 429. Unconditional,
+            // `forceRefresh` included, for the all-shows reason: an explicit
+            // refresh is a caller's wish for fresh data, not a licence to ignore
+            // a 429. The token check mirrors that gate too - a snapshot minted
+            // for another Simkl account must never answer this one's read.
+            //
+            // F1.2: a gated return records NOTHING - no network, no stamp, and
+            // no SimklLegMeter tick (the meter sits after this and after the
+            // TTL/disk checks; do not move it above this gate). The leg line
+            // counts network fetches, and a parked answer is not one.
+            if (readsAreParked()) {
+                return@withLock cached
+                    ?.takeIf { cachedCompletedMovieKeysToken == accessToken }
+            }
+
+            // F3 (spec 2026-12-01): a pair that FAILED inside the window answers
+            // the snapshot (or null) with no network and no meter tick. The park
+            // covers a 429; a throw (timeout, offline, 500) does not park, so
+            // without this every preload would re-attempt it - the same storm
+            // one size smaller.
+            if (
+                SimklMoviesPairGate.isHeldAfterFailure(
+                    failedAtMs = lastMoviesPairFailedAtMs,
+                    nowMs = now
+                )
+            ) {
+                return@withLock cached
+                    ?.takeIf { cachedCompletedMovieKeysToken == accessToken }
+            }
+
             if (
                 !forceRefresh &&
                 cached != null &&
@@ -2871,40 +3094,66 @@ class SimklRepository(
                 }
             }
 
+            // F2 (spec 2026-12-01): at 65% of the read budget the pair stops
+            // refreshing - the burn lead's cap. 32 refreshes an hour becomes 0
+            // until the reset, and the badges keep resolving against the 12 h
+            // disk keys the fallback above already served.
+            if (!SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)) {
+                return@withLock cached
+            }
+
             // F0 (spec 2026-11-30): one leg per pair refresh, counted here so
             // the leg line shows the pair's cost without counting its two
-            // requests separately.
+            // requests separately. The BUDGET counts them as two requests (F1.2)
+            // - events and requests differ by design.
             SimklLegMeter.record(
                 SimklLegMeter.MOVIES
             )
 
+            // F3 (spec 2026-12-01): a pair that THROWS is stamped failed HERE,
+            // then re-thrown unchanged - the caller's keepPreviousOnFailure path
+            // still sees the exception it always did, but the next preloads
+            // inside the window answer the snapshot instead of stacking attempts
+            // on the outage.
             val completedResponse =
-            api.getCompletedMovies(
-                authorization =
-                    bearer(
-                        accessToken
-                    ),
+            try {
+                api.getCompletedMovies(
+                    authorization =
+                        bearer(
+                            accessToken
+                        ),
 
-                dateFrom =
-                    null,
+                    dateFrom =
+                        null,
 
-                extended =
-                    "full"
-            )
+                    extended =
+                        "full"
+                )
+            } catch (e: Exception) {
+                lastMoviesPairFailedAtMs =
+                    System.currentTimeMillis()
+                throw e
+            }
 
         val allItemsResponse =
-            api.getAllMovieItems(
-                authorization =
-                    bearer(
-                        accessToken
-                    ),
+            try {
+                api.getAllMovieItems(
+                    authorization =
+                        bearer(
+                            accessToken
+                        ),
 
-                dateFrom =
-                    null,
+                    dateFrom =
+                        null,
 
-                extended =
-                    "full"
-            )
+                    extended =
+                        "full"
+                )
+            } catch (e: Exception) {
+                lastMoviesPairFailedAtMs =
+                    System.currentTimeMillis()
+                throw e
+            }
 
         // A failed leg is not an empty account. Both calls return a Retrofit
         // Response, and a non-2xx leg used to contribute emptySet() with no
@@ -2920,6 +3169,37 @@ class SimklRepository(
                 "completed-movies refresh failed (completed=${completedResponse.code()}, " +
                     "all=${allItemsResponse.code()}); serving the previous snapshot"
             )
+
+            // F1.4 (spec 2026-12-01): the pair was a SILENT 429 consumer - a
+            // refusal neither gated nor parked the reads, so the park was
+            // established only when some other leg happened to 429 first, and
+            // every preload between paid the pair again. Park here, on the
+            // failing response's code and Retry-After: the next preload (this
+            // pass's second half included) hits the F1.1 gate instead of the
+            // network, and the other read legs learn the same park.
+            val failedResponse =
+                if (!completedResponse.isSuccessful) {
+                    completedResponse
+                } else {
+                    allItemsResponse
+                }
+            parkReads(
+                code = failedResponse.code(),
+                retryAfter = failedResponse.headers()["Retry-After"],
+                bodyError = errorFieldOf(
+                    runCatching {
+                        failedResponse.errorBody()?.string()
+                    }.getOrNull()
+                )
+            )
+
+            // F3: with no snapshot to serve, the pair could not be read at all.
+            // Stamp it so the next five minutes answer null instead of stacking
+            // attempts, and the counts screen keeps hiding its counters.
+            if (cached == null) {
+                lastMoviesPairFailedAtMs =
+                    System.currentTimeMillis()
+            }
             return@withLock cached
         }
 
@@ -3020,6 +3300,11 @@ class SimklRepository(
             cachedCompletedMovieKeysToken =
                 accessToken
 
+            // F3 (spec 2026-12-01): a success re-engages both TTLs, so the
+            // failed-at window is cleared with them.
+            lastMoviesPairFailedAtMs =
+                0L
+
             runCatchingCancellable {
                 tmdbJsonCacheDao?.upsert(
                     TmdbJsonCacheEntity(
@@ -3059,6 +3344,26 @@ class SimklRepository(
     @Volatile
     private var readsParkedUntilMs: Long = 0L
 
+    /**
+     * The class the park in force was set by (spec 2026-12-01, F2):
+     * `USER_DAILY` / `APP_DAILY` / `BURST`, restored from the same prefs file as
+     * the deadline. Null for a park recorded before this was persisted - the
+     * diagnostics line then prints `(429)` and invents nothing.
+     */
+    @Volatile
+    private var readsParkedLimit: String? = null
+
+    /**
+     * When the movies pair last failed (spec 2026-12-01, F3), 0 when it has not.
+     *
+     * In memory only, deliberately: the park covers the 429 case across restarts
+     * (it is persisted), and a persisted failed-at would let a stale failure
+     * outlive the outage it measured. A restart re-asking once costs one pair.
+     * Read and written by [getCompletedMovieKeysOrNull] only.
+     */
+    @Volatile
+    private var lastMoviesPairFailedAtMs: Long = 0L
+
     /** Whether the persisted park has been read once (F3, 2026-11-19). */
     @Volatile
     private var readParkRestored: Boolean = false
@@ -3096,6 +3401,13 @@ class SimklRepository(
         val prefs = readParkPrefs ?: return
         val persisted = prefs.getLong(KEY_READ_PARK_UNTIL_MS, 0L)
         if (persisted > readsParkedUntilMs) readsParkedUntilMs = persisted
+        // The class travels with the deadline it describes (F2.3): absent on an
+        // install that parked before this shipped, and never backfilled - a
+        // name invented for an old park would be a guess about a 429 nobody
+        // recorded.
+        readsParkedLimit =
+            prefs.getString(KEY_READ_PARK_LIMIT, null)
+                ?.takeIf { it.isNotBlank() }
 
         val waiting = decodePendingPlaybackDeletes(prefs.getString(KEY_PENDING_PLAYBACK_DELETES, null))
         if (waiting.isNotEmpty()) {
@@ -3184,12 +3496,46 @@ class SimklRepository(
      * spent daily quota answers again after its reset and not before - or is
      * clamped like a burst. See [SimklReadPark], which owns that arithmetic.
      */
+    /**
+     * F4 (spec 2026-12-01): publishes this device's Simkl spend for the active
+     * account with the next profiles-blob push, every
+     * [SimklDailyBudget.PUBLISH_EVERY] requests.
+     *
+     * The blob is built fresh here rather than at push time because the number
+     * has to be in the document the outbox already holds - the same shape
+     * `MdbListClient.publishSpend` uses. A local-only install pays nothing:
+     * `enqueuePrefs` returns when the account is not signed in.
+     */
+    private fun publishBudgetSpendIfDue() {
+        val share = SimklDailyBudget.takePublishDue() ?: return
+        val ctx = context?.applicationContext ?: return
+        runCatching {
+            com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
+                ctx,
+                com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_PROFILES,
+                com.kennyb1201.kbstream.data.sync.ProfileManager.profilesSyncBlob(ctx)
+            )
+        }
+        Log.i(
+            "SIMKL_REPO",
+            "budget spend published day=${share.day} spent=${share.spent}"
+        )
+    }
+
     @Synchronized
     internal fun parkReads(
         code: Int?,
         retryAfter: String?,
         bodyError: String? = null
     ) {
+        // A budget refusal is not a 429 (spec 2026-12-01, F3). The budget
+        // interceptor answers locally with its own 429 and that body's error is
+        // deliberately not one of Simkl's classes, so a caller that classified
+        // the response can be told apart here. The budget already holds the leg
+        // until the reset; parking on top would be redundant and would mislabel
+        // a local refusal as the server's.
+        if (bodyError == SIMKL_LOCAL_BUDGET_ERROR) return
+
         restoreReadParkOnce()
 
         val quota =
@@ -3204,9 +3550,17 @@ class SimklRepository(
         // the long one short.
         if (until > readsParkedUntilMs) {
             readsParkedUntilMs = until
+            // F2.2 (spec 2026-12-01): the class is persisted with the deadline
+            // it describes, in the same write - one source of truth. It is what
+            // COPY DIAGNOSTICS prints and what answers the still-owed question
+            // (which quota: this account's or the app's) without logcat. BURST
+            // is stored the same way: the name says what tripped it, the
+            // duration is what the park is.
+            readsParkedLimit = quota.name
             readParkPrefs
                 ?.edit()
                 ?.putLong(KEY_READ_PARK_UNTIL_MS, until)
+                ?.putString(KEY_READ_PARK_LIMIT, quota.name)
                 ?.apply()
             Log.i(
                 "SIMKL_REPO",
@@ -3252,55 +3606,63 @@ class SimklRepository(
         // set (playback + watching + up to ten pages of completed shows) because
         // nothing recorded that the last attempt failed. The TTLs above only gate
         // SUCCESSFUL fetches. A parked read answers the cache it has.
-        if (!forceRefresh && readsAreParked()) return cachedContinueWatching.orEmpty()
+        if (!forceRefresh && readsAreParked()) {
+            // The hot path stays a field read; only a cold start enters here.
+            cachedContinueWatching
+                ?.takeIf { cachedContinueWatchingOwner == ownerAtStart }
+                ?.let { return it }
+
+            // F2.1 (spec 2026-12-01, disk serve while parked): the parked read
+            // used to answer an EMPTY rail even though the 6 h feed blob was on
+            // disk and a normal cold start serves it happily. Zero calls, so the
+            // network gate stands untouched; the disk TTL, the owner check and
+            // the epoch check are the unparked path's own (F2.2).
+            val served =
+                continueWatchingFromDisk(
+                    ownerAtStart = ownerAtStart,
+                    epochAtStart = epochAtStart,
+                    nowMs = System.currentTimeMillis()
+                )
+                    ?: return emptyList()
+
+            // F2.3: logcat proof, and no CW_FETCH tick - a disk serve is not a
+            // fetch.
+            Log.i(
+                "SIMKL_REPO",
+                "continue-watching served from disk while parked: " +
+                    "age=${served.ageMs / 60_000L}min"
+            )
+            return served.value
+        }
+
+        // F2 (spec 2026-12-01): the CW core (playback + watching) is the LAST
+        // read to defer - it runs to the full read budget - but past it the
+        // fetch is not attempted at all: the rail answers its cache and the day
+        // stays shut until the reset. A gate, not a park: nothing here writes
+        // readsParkedUntilMs, and `forceRefresh` does not bypass it (a wish for
+        // fresh data is not a licence to spend a spent quota).
+        if (!SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)) {
+            return cachedContinueWatching.orEmpty()
+        }
+
+        // F4 (spec 2026-12-01): every 50 requests this device's spend rides the
+        // next profiles-blob push. No new channel; the outbox already holds it.
+        publishBudgetSpendIfDue()
 
         // Disk fallback so the rail renders immediately on a cold start
-        // instead of waiting for playback + watching-shows network calls.
+        // instead of waiting for playback + watching-shows network calls. The
+        // consult is shared with the parked branch (F2.1), so the two paths
+        // cannot drift.
         if (
             !forceRefresh &&
             cachedContinueWatching == null
         ) {
-            val diskCached =
-                readSimklJsonFromDisk(
-                    diskKey(CONTINUE_WATCHING_DISK_KEY_BASE)
-                )
-
-            if (
-                diskCached != null &&
-                System.currentTimeMillis() -
-                    diskCached.updatedAt <
-                    CONTINUE_WATCHING_DISK_TTL_MS
-            ) {
-                val parsed =
-                    runCatching {
-                        continueWatchingJsonAdapter
-                            .fromJson(
-                                diskCached.json
-                            )
-                    }
-                        .getOrNull()
-
-                if (
-                    parsed != null &&
-                    SimklCacheKeys.mayPublishContinueWatchingFetch(
-                        fetchedOwner = ownerAtStart,
-                        currentOwner = activeOwner(),
-                        fetchedEpoch = epochAtStart,
-                        currentEpoch = continueWatchingEpoch
-                    )
-                ) {
-                    cachedContinueWatching =
-                        parsed
-
-                    cachedContinueWatchingFetchedAt =
-                        System.currentTimeMillis()
-
-                    cachedContinueWatchingOwner =
-                        ownerAtStart
-
-                    return parsed
-                }
-            }
+            continueWatchingFromDisk(
+                ownerAtStart = ownerAtStart,
+                epochAtStart = epochAtStart,
+                nowMs = System.currentTimeMillis()
+            )
+                ?.let { return it.value }
         }
 
         // F0 (spec 2026-11-30): one fetch, counted HERE - after every cache,
@@ -3943,6 +4305,14 @@ class SimklRepository(
                     return parsed
                 }
             }
+        }
+
+        // F2 (spec 2026-12-01): the tallies walk is the first CW read to go
+        // (85% of the read budget). The feed still runs as playback + watching,
+        // and this answers the memory/disk tallies above - or empty, which the
+        // existing candidate rule treats exactly as it does a failed walk.
+        if (!SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)) {
+            return cachedCompletedShowTallies.orEmpty()
         }
 
         val walked =
@@ -4748,6 +5118,10 @@ class SimklRepository(
         val granted = executeTokenRequest(
             body = SimklRefreshRequest(refreshToken = refresh, clientId = id)
         ) ?: return null
+        // F1.2: the refresh travels on its own client (no budget interceptor), so
+        // it is counted here - one request per refresh, and auth is never
+        // refused.
+        SimklDailyBudget.charge(1, SimklBudgetLeg.AUTH)
         val access = granted.accessToken?.takeIf { it.isNotBlank() }
         if (access == null ||
             (granted.tokenType != null && !SimklAuthV2Rules.isBearerTokenType(granted.tokenType))
@@ -4980,6 +5354,27 @@ class SimklRepository(
          */
         private const val READ_PARK_PREFS = "kbstream_simkl_read_park"
         private const val KEY_READ_PARK_UNTIL_MS = "read_park_until_ms"
+
+        /**
+         * The class the read park was set by (spec 2026-12-01, F2.1), beside
+         * the deadline in the same file. `USER_DAILY` / `APP_DAILY` / `BURST`.
+         */
+        private const val KEY_READ_PARK_LIMIT = "read_park_limit"
+
+        /**
+         * The PERSISTED read park, for COPY DIAGNOSTICS (F1.3).
+         *
+         * Reads the prefs file directly rather than a repository instance: this
+         * is the value `restoreReadParkOnce` trusts, so a paste taken in any
+         * process agrees with what the next process will restore, and no repo
+         * has to be built to print a line.
+         */
+        internal fun readParkStatus(context: Context): Pair<Long, String?> {
+            val prefs = Prefs.file(context.applicationContext, READ_PARK_PREFS)
+            return prefs.getLong(KEY_READ_PARK_UNTIL_MS, 0L) to
+                prefs.getString(KEY_READ_PARK_LIMIT, null)
+                    ?.takeIf { it.isNotBlank() }
+        }
         private const val KEY_PENDING_PLAYBACK_DELETES = "pending_playback_deletes"
 
         /** Cap on [pendingPlaybackDeletes]: see the field for why it is bounded. */

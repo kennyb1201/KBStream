@@ -57,7 +57,17 @@ data class SimklCompletionEntry(
     val enqueuedAt: Long = 0L,
     val attempts: Int = 0,
     val lastAttemptAt: Long = 0L,
-    val lastError: String? = null
+    val lastError: String? = null,
+    /**
+     * A local hold: no attempt may be made before this instant (spec
+     * 2026-12-01, the daily budget, F3).
+     *
+     * Set when the spend ceiling is reached, to the budget's reset. It is NOT an
+     * attempt - the attempt count is untouched - for the same reason a 429 is
+     * not one: the hold says when the leg may ask, not that the write is bad.
+     * A default of 0 keeps every older blob readable.
+     */
+    val holdUntil: Long = 0L
 ) {
 
     /** The kind this entry names, or null when the blob outlived a rename. */
@@ -99,9 +109,28 @@ internal object SimklCompletionQueueRules {
     fun backoffFor(attempts: Int): Long =
         BACKOFF_MS[(attempts - 1).coerceIn(0, BACKOFF_MS.lastIndex)]
 
-    /** When [entry] may be tried again: immediately while it has never been tried. */
-    fun dueAt(entry: SimklCompletionEntry): Long =
-        if (entry.attempts <= 0) 0L else entry.lastAttemptAt + backoffFor(entry.attempts)
+    /**
+     * When [entry] may be tried again: immediately while it has never been tried,
+     * otherwise after its backoff - and never before a local budget hold lifts.
+     */
+    fun dueAt(entry: SimklCompletionEntry): Long {
+        val retryAt =
+            if (entry.attempts <= 0) 0L else entry.lastAttemptAt + backoffFor(entry.attempts)
+        return maxOf(retryAt, entry.holdUntil)
+    }
+
+    /**
+     * [entry] held by the daily budget until [resetAtMs]: attempts unchanged,
+     * the due time moved to the reset (F3).
+     *
+     * The write is not dropped and nothing is walked down the backoff - a spent
+     * day says nothing about the completion.
+     */
+    fun heldForBudget(entry: SimklCompletionEntry, resetAtMs: Long): SimklCompletionEntry =
+        entry.copy(
+            holdUntil = maxOf(entry.holdUntil, resetAtMs),
+            lastError = "budget_exceeded"
+        )
 
     /** True when [entry] is due at [nowMs]. */
     fun isDue(entry: SimklCompletionEntry, nowMs: Long): Boolean = nowMs >= dueAt(entry)
