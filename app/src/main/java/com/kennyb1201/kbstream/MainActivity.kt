@@ -107,6 +107,7 @@ import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.addons.AddonsScreen
 import com.kennyb1201.kbstream.ui.collection.CollectionScreen
 import com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash
+import com.kennyb1201.kbstream.ui.components.splashBackConsumes
 import com.kennyb1201.kbstream.ui.components.TvTopBarOverlay
 import com.kennyb1201.kbstream.ui.components.KBFeedbackHost
 import com.kennyb1201.kbstream.ui.components.KBHeroTransition
@@ -221,7 +222,9 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.screenTransitionMs
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -1848,6 +1851,13 @@ fun AppRoot(
             // 45-minute encode and a bloated one.
             pending.target.runtimeMinutes
         )
+        // A Back press cancels this effect - the splash's own BackHandler clears
+        // `pendingAutoPlay`, which is this LaunchedEffect's key - but the
+        // fail-soft catches below and inside the resolve can swallow the
+        // CancellationException and let this body run on. Re-check here, before
+        // the walk spends its budget, and again before anything is handed over
+        // (spec 2026-12-01, V4: a cancelled resolve must not launch a player).
+        currentCoroutineContext().ensureActive()
         // Binge continuation: when this auto-play is the next episode of a
         // show whose previous stream carried a Stremio bingeGroup, reorder
         // the sources so group/addon matches win (see BingeGroupResolver).
@@ -2000,6 +2010,12 @@ fun AppRoot(
             }
         )
         val walkSpentMs = System.currentTimeMillis() - walkStartedAt
+        // The walk's own attempt boundary is `withTimeoutOrNull`, and a preparer
+        // that caught a cancellation answers null - which reads exactly like an
+        // unplayable source. So the walk can finish AFTER the viewer backed out;
+        // acting on it would pull a player over the screen they went back to.
+        // Nothing below this line runs for a cancelled press.
+        currentCoroutineContext().ensureActive()
         // Spec F3.6: what became of the tapped file, in the words the rank
         // block and the session ring both use.
         val tappedNote = if (tappedRow == null) "" else when {
@@ -5223,6 +5239,32 @@ fun AppRoot(
             tmdbId = splashTmdbId(playerSplash.parentType, playerSplash.parentId)
         )
     } // closes the splash picker's `when`
+
+    // Back belongs to the splash while it is up (spec 2026-12-01).
+    //
+    // The splash is painted by this function, not pushed as a destination, so
+    // before this handler the press fell through to the screen UNDERNEATH: on
+    // Detail that is the drill-down handler, which navigated away and never
+    // touched `pendingAutoPlay`. The splash stayed up over Home, the resolve kept
+    // running, and the first press looked like it did nothing; only the second
+    // press reached Home's handler and cancelled the resolve, which is what
+    // finally dropped the splash ("have to hit back twice to exit it").
+    //
+    // Composed here, after the destination's own handler, so LIFO dispatch hands
+    // it the press first. Clearing the state is the whole action: it is both the
+    // splash's dismissal and the resolve's cancellation (the effect that does the
+    // work is keyed on `pendingAutoPlay`), and it does NOT navigate - the screen
+    // underneath is where the viewer already was.
+    //
+    // The deep-link arm (`detailAutoPlay`) is deliberately excluded: popping
+    // Detail already clears it, and its press must keep falling through to
+    // Detail's handler, which exits splash and screen in one press (V3). See
+    // [splashBackConsumes] for both halves.
+    BackHandler(
+        enabled = splashBackConsumes(pending != null, detailAutoPlay != null)
+    ) {
+        pendingAutoPlay = null
+    }
     } // closes renderScreen( current ) - the arm table
 
     // The one host in the window, above the arms' tree. Every destination renders

@@ -9,6 +9,7 @@ import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import com.kennyb1201.kbstream.data.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -163,7 +164,12 @@ internal object TorBoxResolve {
                 return@withContext null
             }
 
-            runCatching { resolve(apiKey, stream, hash, allowCreate) }
+            // Cancellable, not plain runCatching: a cancel is not a failed
+            // source (see RunCatchingCancellable). Swallowed, this answers null
+            // and the walk moves on to the next candidate after the viewer
+            // pressed Back on the "Finding sources" splash, spending the
+            // budget for a result nobody will see (spec 2026-12-01, V4).
+            runCatchingCancellable { resolve(apiKey, stream, hash, allowCreate) }
                 .onFailure {
                     // Never the key or the hash, and never the exception message:
                     // both are user data, and a download URL carries the key.
@@ -208,7 +214,10 @@ internal object TorBoxResolve {
             .toList()
         // One hash is what the row itself asks for; batching it buys nothing.
         if (hashes.size < 2) return
-        runCatching {
+        // Cancellable: best-effort never at the cost of the cancel - a Back
+        // press on the splash must end the resolve here, not after this request
+        // (spec 2026-12-01, F1.2).
+        runCatchingCancellable {
             TorBoxClient.checkCached(context, hashes)
         }.onFailure {
             Log.w(TAG, "cached prefetch failed: ${it.javaClass.simpleName}")
@@ -234,7 +243,9 @@ internal object TorBoxResolve {
             TorBoxTrace.note("cloud · no key, the file is unplayable")
             return null
         }
-        return runCatching {
+        // Same rule as the hash path above: a cancelled mint is a cancel, not an
+        // unplayable file (spec 2026-12-01, F1.2).
+        return runCatchingCancellable {
             val url = requestDownloadUrl(apiKey, ref.torrentId, ref.fileId)
             TorBoxTrace.note("cloud · playing file ${ref.fileId} of torrent ${ref.torrentId}")
             playable(stream, url)
