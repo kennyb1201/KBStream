@@ -11,6 +11,7 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
@@ -32,6 +33,7 @@ import com.kennyb1201.kbstream.ui.components.logoRequest
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.clipToPosterEdge
+import com.kennyb1201.kbstream.ui.components.posterEdgeRadiusPx
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -644,6 +646,45 @@ internal fun creditsPanelDrawable(
 )
 
 /**
+ * The stroke width of the poster's focus ring, in dp.
+ *
+ * The pills' own focused stroke: a focused pill is `playerPanelRaisedColor`
+ * with a 2dp ring (see `pillChipBackground` in PillPanelUi), so the poster
+ * echoes the pill's weight rather than inventing a second focus style beside
+ * it.
+ */
+internal const val BYW_POSTER_OUTLINE_DP = 2
+
+/**
+ * The ring a focused card's POSTER wears (spec 2026-11-30, BYW panel).
+ *
+ * One focus language: the accent the pills' focused stroke uses, at the pills'
+ * own 2dp weight, following the poster's saved corner radius so the ring sits on
+ * the artwork's edge rather than on a second, invented shape. Painted as a
+ * FOREGROUND - never as the frame's background, which the theme pass re-tints,
+ * and never as a size, margin or scale change - so the credits fit pass and the
+ * card widths cannot move when it appears.
+ *
+ * Inset by half the stroke, the season chip's rule (see SeasonChipStyle.ring):
+ * a `GradientDrawable` centres its stroke on the shape's outline, so half of it
+ * would sit outside the poster and be read as a thinner ring - the field has
+ * called that "no ring" before. The chip's own ring is NOT reused: it is 3dp at
+ * a chip's 10dp corners in a contrast-picked colour, which is a chip's language,
+ * not the pills' this panel is echoing.
+ */
+internal fun bywPosterFocusOutline(context: Context): Drawable {
+    val density = context.resources.displayMetrics.density
+    val strokePx = (BYW_POSTER_OUTLINE_DP * density).toInt().coerceAtLeast(1)
+    val ring = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setColor(android.graphics.Color.TRANSPARENT)
+        cornerRadius = posterEdgeRadiusPx(context)
+        setStroke(strokePx, themeAccentColor(context))
+    }
+    return InsetDrawable(ring, strokePx / 2)
+}
+
+/**
  * The credits recommendation panel: the pick row, the featured strip under it,
  * and the focus rules that tie the two together.
  *
@@ -654,6 +695,12 @@ internal fun creditsPanelDrawable(
  * focus, and OK on a card opened DETAILS no matter which half of the card the
  * user thought they were on. Only the two pills take focus now, and both of them
  * drive the strip.
+ *
+ * What the cards DO carry is paint: while either pill of a card holds focus,
+ * that card's poster wears the pills' own accent ring as a foreground
+ * (spec 2026-11-30, [bywPosterFocusOutline]), so a row of posters says which
+ * one the focused pill belongs to. The ring is per card, it is a foreground
+ * rather than a size or a margin, and nothing about it is focusable.
  *
  * The header carries the second thing a viewer can press: the Like / Dislike pair
  * for the JUST-FINISHED title (see [FinishedTitle]), directly under the title and
@@ -1558,6 +1605,15 @@ internal class BecauseYouWatchedUi(
         // pure-black toggles.
         cards.values.forEach { refs ->
             (refs.cardView as? ViewGroup)?.getChildAt(0)?.setBackgroundColor(surfaceColor())
+            // A focused card's poster ring follows the accent with the pills
+            // beside it: it is built from themeAccentColor at focus time, so an
+            // accent change while it is up would otherwise leave brass behind
+            // (the same trap the pill backgrounds were rebuilt to close).
+            (refs.posterFrame as? FrameLayout)?.let { frame ->
+                if (frame.foreground != null) {
+                    frame.foreground = bywPosterFocusOutline(host)
+                }
+            }
         }
         panel.findViewWithTag<View>(TAG_FEATURED_BACKDROP)
             ?.setBackgroundColor(surfaceColor())
@@ -1754,13 +1810,27 @@ internal class BecauseYouWatchedUi(
             play.setOnClickListener { playPick(pick) }
             details.setOnClickListener { onDetails(pick, imdbFor(pick)) }
 
+            // The poster's echo of pill focus (spec 2026-11-30). Not a second
+            // focusable and not a button: the pills keep the D-pad and the OK
+            // semantics, and this only paints WHICH card the focused pill
+            // belongs to on the artwork beside it. Per CARD, not per pill -
+            // either pill focused keeps the ring up, so Play -> Details inside
+            // one card never flickers it off and back on.
+            val posterOutline = bywPosterFocusOutline(host)
+            fun paintPosterOutline() {
+                posterFrame.foreground =
+                    if (play.isFocused || details.isFocused) posterOutline else null
+            }
+
             play.setOnFocusChangeListener { v, hasFocus ->
                 applyPill(v as TextView, true, hasFocus)
                 if (hasFocus) feature(pick)
+                paintPosterOutline()
             }
             details.setOnFocusChangeListener { v, hasFocus ->
                 applyPill(v as TextView, false, hasFocus)
                 if (hasFocus) feature(pick)
+                paintPosterOutline()
             }
 
             row.addView(card)
