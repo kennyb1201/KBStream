@@ -151,8 +151,10 @@ class DiagnosticsCopyContractTest {
         )
         assertTrue(
             "and it travels back with the text",
-            diagnostics.contains("data class Report(val text: String, val generatedAt: Long)") &&
-                diagnostics.contains("return Report(text, generatedAt)")
+            diagnostics.contains("data class Report(") &&
+                diagnostics.contains("val text: String,") &&
+                diagnostics.contains("val generatedAt: Long,") &&
+                diagnostics.contains("return Report(text, generatedAt, report.sections())")
         )
     }
 
@@ -173,16 +175,20 @@ class DiagnosticsCopyContractTest {
         val press = diagnostics.substringAfter("suspend fun press(")
             .substringBefore("private fun deviceLine(")
         val saved = press.indexOf("saveReport(context, report)")
-        val copied = press.indexOf("copyToClipboard(context, report.text)")
+        // SUPERSEDED (spec 2026-12-01, the clipboard budget): the clipboard no
+        // longer receives `report.text`. It receives the BOUNDED rendering, and
+        // the file keeps the full one - see DiagnosticsClipboardBudgetContractTest
+        // for why. The ordering this pin exists for is unchanged.
+        val copied = press.indexOf("copyToClipboard(context, clipped.text)")
         assertTrue("the file is written on EVERY press", saved > 0)
         assertTrue(
             "the file is written before the clipboard, so a clipboard failure " +
-                "still names a fresh file",
+                "still names a fresh file - and so a trimmed copy can name it",
             copied > saved
         )
         assertTrue(
             "the status comes from the outcome, never from having survived to the next line",
-            press.contains("when (val outcome = copyToClipboard(context, report.text))")
+            press.contains("when (val outcome = copyToClipboard(context, clipped.text))")
         )
         assertTrue(
             "logcat stays untouched: it is written inside build(), on every press",

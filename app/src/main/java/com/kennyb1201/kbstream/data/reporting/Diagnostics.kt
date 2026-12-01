@@ -100,7 +100,17 @@ object Diagnostics {
      * the whole point of printing it (spec 2026-11-12) is that the row and the
      * pasted text can never disagree about how fresh the report is.
      */
-    data class Report(val text: String, val generatedAt: Long)
+    internal data class Report(
+        val text: String,
+        val generatedAt: Long,
+        /**
+         * The same report, split into the named blocks the clipboard budget
+         * trims by (spec 2026-12-01). [text] is always these joined in order -
+         * the file and logcat take it verbatim, the clipboard takes
+         * [DiagnosticsClipboard.clip] of it.
+         */
+        val sections: List<DiagnosticsSection> = emptyList()
+    )
 
     /**
      * What the clipboard actually did.
@@ -115,9 +125,14 @@ object Diagnostics {
         data class Failed(val reason: String) : CopyResult
     }
 
-    suspend fun build(context: Context): Report {
+    internal suspend fun build(context: Context): Report {
         val app = context.applicationContext
-        val report = StringBuilder()
+        // Sectioned, not a plain StringBuilder: the clipboard budget trims by
+        // block, and the FILE still takes the whole of it (spec 2026-12-01).
+        val report = DiagnosticsSections()
+        // The header is never trimmed: build identity, profile, time and the
+        // meters below are the first thing a paste is read for.
+        report.begin("header", protected = true)
         val generatedAt = System.currentTimeMillis()
         // The PERSISTED read park, read once for the line further down (F1.3,
         // spec 2026-12-01): the same value `restoreReadParkOnce` trusts, so a
@@ -175,6 +190,7 @@ object Diagnostics {
         // whether the push never queued or the guard rejected the pull. This is
         // the one line that tells the two legs apart.
         report.appendLine(homeOrderLine(app))
+        report.begin("local")
         report.appendLine(localLine(app))
         report.appendLine(storageLine(app))
         markerLines(app).forEach { report.appendLine(it) }
@@ -184,6 +200,7 @@ object Diagnostics {
         // with no programs" and "validators hiding the import" are the two
         // states a "No program data" report could not be told apart from a
         // healthy guide without this line (see IptvRepository.guideStateRows).
+        report.begin("guide")
         guideLine(app)?.let { report.appendLine(it) }
         // ...and WHY the last refresh left it in that state. The guide line
         // above proves the programs are gone; it cannot say whether the
@@ -201,10 +218,15 @@ object Diagnostics {
         // channel, and every channel nothing resolved. It reads the cached
         // lineup and the guide snapshots only - a diagnostics capture must
         // never change the state it reports.
+        // The one section that can grow without a ring cap: every unmatched
+        // playlist channel is listed. On a big playlist it is this block that
+        // made the report 1.5 MB, so it is also the first the clipboard trims.
+        report.begin("guide-match")
         guideMatchLines(app).forEach { report.appendLine(it) }
         // ...and how the guide's hot reads are planned. The state line says what
         // is stored; a plan saying SCAN epg_programs says the reads that find it
         // are paying for a missing index. Plans only - never a row read.
+        report.begin("guide-plan")
         guideQueryPlanLine(app)?.let { report.appendLine(it) }
         // ...and what the guide's FOCUS did on the way in: whether the entry grab
         // was armed at all, whether it landed or exhausted, which guard stood it
@@ -214,6 +236,7 @@ object Diagnostics {
         // and "never armed" could not be told apart from the paste (see
         // [GuideTrace]). Absent until the guide has been opened, so a report from
         // a session that never entered it keeps the length it had.
+        report.begin("events")
         GuideTrace.lines().forEach { report.appendLine("guide: $it") }
         report.appendLine(addonLine(app))
         // How the last source fetch ordered its results, and why the head of the
@@ -238,6 +261,9 @@ object Diagnostics {
         // start with nothing changed on the trackers should read one activities
         // call each and no section fetches, and any regression lands here before
         // it lands in a quota. Counters are per process.
+        // The meters are header: how many calls each service got, which leg
+        // spent them, and the day's Simkl envelope. Never trimmed.
+        report.begin("meters", protected = true)
         report.appendLine(ApiCallMeter.line())
         // ...and WHICH TMDB leg spent its 77% (F0, spec 2026-11-30). The line
         // above says how many calls TMDB got; this one says whether they were
@@ -275,6 +301,7 @@ object Diagnostics {
         )
         // The launch breakdown, printed explicitly: it is the one set of samples
         // the perf summary's ranking below is most likely to crowd out.
+        report.begin("launch")
         startupLine()?.let { report.appendLine(it) }
         playbackLine()?.let { report.appendLine(it) }
         searchLine()?.let { report.appendLine(it) }
@@ -304,6 +331,7 @@ object Diagnostics {
         // identified without them, and every one of them is already in logcat
         // under the same tag. Last pass only, capped.
         SportsTier1Trace.block()?.lines()?.forEach { line -> report.appendLine(line) }
+        report.begin("surfaces")
         artLine()?.let { report.appendLine(it) }
         heroArtLine()?.let { report.appendLine(it) }
         // ...and what the hero's clear-logo DRAWS did with what those resolves
@@ -387,6 +415,7 @@ object Diagnostics {
         // answered nothing. A thin rail was a publish race between the two, and
         // nothing in the paste could tell that from a leg that never fired.
         // Absent until a Detail page has loaded.
+        report.begin("loads")
         ReviewsTrace.summary()?.let { report.appendLine(it) }
         // F1 (spec 2026-11-15): the detail load's legs in ONE line - first paint,
         // the TMDB fetch, the addons list, the Simkl round-trip, and the tail
@@ -445,16 +474,19 @@ object Diagnostics {
         // the URL was set / kept / cleared, and what the header image's request
         // did on its last draw (spec 2026-11-14, F1). One paste after a scroll-back
         // then says whether the URL went null or the image failed to redraw.
+        report.begin("poster")
         SeasonPosterTrace.lines().forEach { report.appendLine("poster: $it") }
         // Episode identity per playback session and per handoff between them:
         // the bookkeeping behind "the binge offered an episode I had already
         // watched". Absent until something has played (see
         // PlaybackSessionTrace).
+        report.begin("session")
         PlaybackSessionTrace.lines().forEach { report.appendLine("session: $it") }
         // The last outcome of each outbound write leg (spec C11). The outbox
         // summary above says what is QUEUED; this says whether the last attempt
         // to write it anywhere actually landed, which is the half a "my
         // scrobbles stopped" report could never be answered from.
+        report.begin("tracker")
         TrackerHealth.lines().forEach { report.appendLine(it) }
         // The tail of the last Trakt device-flow attempt: HTTP status, elapsed
         // seconds, code lifetime and resolved state. The release APK carries no
@@ -481,6 +513,10 @@ object Diagnostics {
         // waiting on it. The field paste that prompted this had six
         // `completion leg failed` lines and no way to tell a spent quota from a
         // broken write.
+        // The park/queue block is header too (spec 2026-12-01): the read-park
+        // line is what says when the app is usable again, and a trimmed paste
+        // without it would answer the wrong question.
+        report.begin("parks", protected = true)
         report.appendLine(
             com.kennyb1201.kbstream.data.simkl.SimklCompletionSubmission.statusLine(app)
         )
@@ -518,6 +554,7 @@ object Diagnostics {
         )
         // Where the time goes: startup + per-service HTTP + home refresh, with
         // the slowest samples named. Empty on a session that recorded nothing.
+        report.begin("perf")
         PerfTrace.summary().takeIf { it.isNotEmpty() }?.let { perf ->
             perf.lineSequence().forEach { report.appendLine(it) }
         }
@@ -526,13 +563,16 @@ object Diagnostics {
         // Empty until something scrolls, so a short report stays as short as it
         // was - and named by surface, because a screen that stutters is the one
         // question a session-wide average cannot answer.
+        report.begin("frames")
         UiFrameTrace.lines().forEach { report.appendLine(it) }
         // What the Detail page's season-row reveal decided, per ask: the neighbour
         // row's key, the branch that fired (fit / dont-fit-neighbour /
         // settled-zero / unmeasured) and the delta applied. Empty until a row
         // asks, so a short paste stays short - and the reason the next report of a
         // cut row can be answered from the field instead of from source.
+        report.begin("reveal")
         SeasonRowRevealTrace.lines().forEach { report.appendLine(it) }
+        report.begin("errors")
         appendRecentErrors(report)
 
         val text = report.toString()
@@ -540,7 +580,7 @@ object Diagnostics {
         // Unchanged by the copy spec: logcat is written on every press whatever
         // the clipboard does.
         text.trimEnd().chunked(LOGCAT_CHUNK).forEach { Log.i(LOGCAT_TAG, it) }
-        return Report(text, generatedAt)
+        return Report(text, generatedAt, report.sections())
     }
 
     /**
@@ -566,7 +606,7 @@ object Diagnostics {
      * Writes the report to the app's own files dir (no permission, survives a
      * force-stop) and returns the file to name. Null when the write failed.
      */
-    fun saveReport(context: Context, report: Report): File? =
+    internal fun saveReport(context: Context, report: Report): File? =
         DiagnosticsCapture.save(
             dir = File(context.filesDir, DiagnosticsCapture.DIR_NAME),
             text = report.text,
@@ -579,6 +619,13 @@ object Diagnostics {
      * Both Settings pages go through here so neither can drift back to a status
      * that claims a copy it did not make. A `build()` failure still throws, and
      * the caller's existing `failed: <reason>` path handles it.
+     *
+     * The clipboard takes a BOUNDED rendering (spec 2026-12-01): Android's
+     * Binder buffer is ~1 MB, and a 1.5 MB report made every press fail with
+     * `TransactionTooLargeException`. The file still gets [Report.text] - the
+     * complete report - so the marker a trimmed copy carries names a file that
+     * really holds what the paste does not. The file is saved FIRST for that
+     * reason: the clipboard rendering needs its name.
      */
     suspend fun press(context: Context): String {
         val report = build(context)
@@ -587,8 +634,19 @@ object Diagnostics {
         val file = saveReport(context, report)
         // Named, not `build`: that is the report builder's own name.
         val buildLabel = BuildConfig.VERSION_NAME
-        return when (val outcome = copyToClipboard(context, report.text)) {
-            is CopyResult.Copied -> DiagnosticsCapture.copiedStatus(report.generatedAt, buildLabel)
+        val clipped = DiagnosticsClipboard.clip(report.sections, file?.name)
+        return when (val outcome = copyToClipboard(context, clipped.text)) {
+            is CopyResult.Copied ->
+                if (clipped.trimmed) {
+                    DiagnosticsCapture.trimmedStatus(
+                        clipboardKb = clipped.trimmedKb,
+                        at = report.generatedAt,
+                        build = buildLabel,
+                        file = file
+                    )
+                } else {
+                    DiagnosticsCapture.copiedStatus(report.generatedAt, buildLabel)
+                }
             is CopyResult.Failed ->
                 DiagnosticsCapture.failedStatus(outcome.reason, report.generatedAt, buildLabel, file)
         }
@@ -1566,7 +1624,7 @@ object Diagnostics {
         return "addons: $count installed"
     }
 
-    private fun appendRecentErrors(report: StringBuilder) {
+    private fun appendRecentErrors(report: DiagnosticsSections) {
         val errors = CrashReporter.recentErrors()
         if (errors.isEmpty()) {
             report.appendLine("recent errors: none this session")

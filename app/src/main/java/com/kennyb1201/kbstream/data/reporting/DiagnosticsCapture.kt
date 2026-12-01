@@ -110,6 +110,21 @@ internal object DiagnosticsCapture {
         "copied \u00b7 ${timeOfDay(at)} \u00b7 build $build \u00b7 also logged as DIAGNOSTICS"
 
     /**
+     * The success line for a copy that had to be TRIMMED to fit the clipboard.
+     *
+     * It says `copied` because the clipboard took it, and says how much of the
+     * report it took: Android's Binder buffer is ~1 MB, so a 1.5 MB capture
+     * could never be pasted whole (spec 2026-12-01). The file named here is the
+     * complete report - the marker in the pasted text names the same file, so
+     * the row and the paste can never point at different things.
+     */
+    fun trimmedStatus(clipboardKb: Int, at: Long, build: String, file: File?): String {
+        val where = file?.name ?: "not saved"
+        return "copied (trimmed to $clipboardKb KB \u00b7 full report in $where) " +
+            "\u00b7 ${timeOfDay(at)} \u00b7 build $build"
+    }
+
+    /**
      * The failure line. Never says "copied": the clipboard was not updated, so
      * the sentence says that, why, and where the fresh report actually is.
      */

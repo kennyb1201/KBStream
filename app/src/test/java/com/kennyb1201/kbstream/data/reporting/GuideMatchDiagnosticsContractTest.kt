@@ -37,7 +37,7 @@ class GuideMatchDiagnosticsContractTest {
             .drop(1)
             // Past the explanation comments: the first code lines after them.
             .filter { it.isNotBlank() && !it.trim().startsWith("//") }
-            .take(2)
+            .take(3)
             .toList()
         assertTrue(
             "the guide REFRESH outcome comes first: the state line and the match " +
@@ -46,10 +46,15 @@ class GuideMatchDiagnosticsContractTest {
             after.isNotEmpty() &&
                 after[0].trim() == "guideRefreshLine(app)?.let { report.appendLine(it) }"
         )
+        // The section boundary is new (spec 2026-12-01, the clipboard budget):
+        // guide-match is the one uncapped, unbounded block in the report, so it
+        // is declared as its own section for the clip to trim. It still follows
+        // the refresh outcome directly.
         assertTrue(
-            "the match section must follow, got: $after",
-            after.size == 2 &&
-                after[1].trim() == "guideMatchLines(app).forEach { report.appendLine(it) }"
+            "the match section must follow its own boundary, got: $after",
+            after.size == 3 &&
+                after[1].trim() == "report.begin(\"guide-match\")" &&
+                after[2].trim() == "guideMatchLines(app).forEach { report.appendLine(it) }"
         )
     }
 
