@@ -22,8 +22,27 @@ import org.junit.Test
 class SimklMoviesPairGateContractTest {
 
     private fun source(path: String): String =
-        File(File(System.getProperty("user.dir")), "app/src/main/java/com/kennyb1201/kbstream/$path")
-            .readText()
+        File(findMainSourceRoot(), "com/kennyb1201/kbstream/$path").readText()
+
+    /**
+     * The main source root, walked up to from the test's working directory: the
+     * Gradle test task runs with the MODULE directory as `user.dir`, a bare
+     * JUnit run at the repo root. Same walker as `SimklRequestVolumeContractTest`.
+     */
+    private fun findMainSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
 
     private fun repo() = source("data/simkl/SimklRepository.kt")
 

@@ -294,7 +294,13 @@ class CatalogGridDeepDiveContractTest {
         assertTrue(
             "and the route persists both, so a restore reopens the same rail",
             navState.contains("screen.catalogId?.let { put(\"catalogId\", it) }") &&
-                navState.contains("type = json.optNullableString(\"type\"),")
+                // Under its own key since spec 2026-11-30 (production-chip
+                // Back): "type" is the SCREEN KIND (SCREEN_TYPE_KEY), so a
+                // rail's media type written there overwrote "catalogGrid" and
+                // decodeScreen could not match its own arm - the grid decoded
+                // to Home. Detail's media type was the same collision.
+                navState.contains("screen.type?.let { put(\"mediaType\", it) }") &&
+                navState.contains("type = json.optNullableString(\"mediaType\"),")
         )
     }
 

@@ -94,8 +94,10 @@ class UpcomingCaughtUpFreshnessContractTest {
             repo.contains("!forceRefresh && cached != null && cachedAllShowItemsToken == accessToken && now - cachedAllShowItemsFetchedAt < ALL_SHOW_ITEMS_TTL_MS")
         )
         assertTrue(
-            "and so is the disk one",
-            repo.contains("now - diskCached.updatedAt < ALL_SHOW_ITEMS_DISK_TTL_MS")
+            "and so is the disk one - now in the helper the parked branch shares " +
+                "(spec 2026-12-01, F1.1), with the same 12 h limit on the blob's " +
+                "own mint time",
+            repo.contains("nowMs - diskCached.updatedAt >= ALL_SHOW_ITEMS_DISK_TTL_MS")
         )
         assertTrue(
             "the TTLs themselves are unchanged: 15 minutes, 12 hours",
@@ -246,12 +248,23 @@ class UpcomingCaughtUpFreshnessContractTest {
         assertTrue("the fetch that follows it is gone?", branchEnd > branchStart)
         val diskRead = flat(raw.substring(branchStart, branchEnd))
         assertTrue(
+            "the cold-start branch serves the shared helper, so the parked branch " +
+                "and this one cannot drift (spec 2026-12-01, F1.1)",
+            diskRead.contains("libraryBlobFromDiskLocked(")
+        )
+        // The stamping moved into that helper with the read; pin it there, and
+        // nowhere else the network fetch would legitimately stamp `now`.
+        val helper = flat(
+            raw.substringAfter("private suspend fun libraryBlobFromDiskLocked(")
+                .substringBefore("return DiskServe(")
+        )
+        assertTrue(
             "the disk blob's mint time is what the freshness window runs on",
-            diskRead.contains("cachedAllShowItemsFetchedAt = diskCached.updatedAt")
+            helper.contains("cachedAllShowItemsFetchedAt = diskCached.updatedAt")
         )
         assertFalse(
             "and never the moment it happened to be read",
-            diskRead.contains("cachedAllShowItemsFetchedAt = now")
+            helper.contains("cachedAllShowItemsFetchedAt = now")
         )
     }
 

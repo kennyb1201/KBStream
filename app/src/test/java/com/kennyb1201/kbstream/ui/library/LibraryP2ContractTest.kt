@@ -179,7 +179,10 @@ class LibraryP2ContractTest {
     @Test
     fun `the enrichment warms the watched cache before it reads it`() {
         val body = functionBody(LIBRARY_VM, "private fun enrich(")
-        val preload = body.indexOf("preloadAndGetWatchedKeys(")
+        // One preload for both halves since spec 2026-12-01 (the movies-pair
+        // gate, F2): the two sequential half-calls each ran a full preload, and
+        // this batch is the library's whole grid.
+        val preload = body.indexOf("preloadAndGetWatchedAndPartialKeys(")
         val read = body.indexOf("isWatchedCached(")
         assertTrue("enrich must preload the watched cache", preload >= 0)
         assertTrue("and the preload must precede the per-row read", preload in 0 until read)
@@ -192,7 +195,10 @@ class LibraryP2ContractTest {
         // enrichment only ever resolved the finished flag, so the grid had
         // nothing to draw even though every other screen shows both.
         val body = functionBody(LIBRARY_VM, "private fun enrich(")
-        val preload = body.indexOf("preloadAndGetPartiallyWatchedKeys(")
+        // The eye's flag rides the SAME preload as the checkmark's since spec
+        // 2026-12-01 (the movies-pair gate, F2) - one remote-set decision for
+        // the whole batch instead of two.
+        val preload = body.indexOf("preloadAndGetWatchedAndPartialKeys(")
         val read = body.indexOf("isPartiallyWatchedCached(")
         assertTrue("enrich must preload the partial-watch flag too", preload >= 0)
         assertTrue("and the preload must precede the per-row read", preload in 0 until read)

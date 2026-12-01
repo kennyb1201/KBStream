@@ -22,10 +22,33 @@ import org.junit.Test
  */
 class SimklDailyBudgetContractTest {
 
-    private fun repo() = File(BASE, "app/src/main/java/com/kennyb1201/kbstream")
+    private fun repo() = File(findMainSourceRoot(), "com/kennyb1201/kbstream")
 
     private fun source(path: String): String =
         File(repo(), path).readText()
+
+    /**
+     * The main source root, walked up to from the test's working directory.
+     *
+     * The Gradle test task runs with the MODULE directory as `user.dir` (so
+     * `<repo>/app`), while a bare JUnit run may start at the repo root - and
+     * assuming either one put `app/app/...` on the first and nothing on the
+     * second. Same walker as `SimklRequestVolumeContractTest`.
+     */
+    private fun findMainSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
 
     // ── The interceptor's place in the chain ───────────────────────────
 
@@ -265,11 +288,4 @@ class SimklDailyBudgetContractTest {
         )
     }
 
-    private companion object {
-        /**
-         * The repository root, resolved from the test's working directory. The
-         * Gradle test task runs with the project directory as `user.dir`.
-         */
-        val BASE: File = File(System.getProperty("user.dir"))
-    }
 }

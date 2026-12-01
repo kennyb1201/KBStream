@@ -87,9 +87,11 @@ class LibraryRailWatchMarkersContractTest {
             flat.contains("val preloadItems = watchedMarkerPreload(markerMetas)")
         )
         assertTrue(
-            "both badge sets resolve from the one input (eye and checkmark share it)",
-            flat.contains("preloadAndGetWatchedKeys( preloadItems )") &&
-                flat.contains("preloadAndGetPartiallyWatchedKeys( preloadItems )")
+            "both badge sets resolve from the one input (eye and checkmark share it), " +
+                "and from ONE preload since spec 2026-12-01: the two sequential " +
+                "half-calls ran the remote-set decision and the activities poll " +
+                "twice for every Home pass",
+            flat.contains("preloadAndGetWatchedAndPartialKeys( preloadItems )")
         )
 
         // T3: the ownership set must cover the same titles as the preload, or a
