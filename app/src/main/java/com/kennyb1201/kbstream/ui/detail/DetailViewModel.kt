@@ -773,11 +773,15 @@ class DetailViewModel @Inject constructor(
     private var bingecatKeysReadFor: String? = null
 
     /**
-     * True when the BingeCat set just applied came from [WatchedTickFallback]
-     * rather than from a live read, so the trace says `cached` instead of
-     * claiming the leg answered (2026-12-02).
+     * Where the BingeCat set just applied came from, when it was not a live
+     * walk, so the trace says how the leg answered instead of claiming a read
+     * it did not make (2026-12-02).
+     *
+     * `cached` is [WatchedTickFallback]'s last good set; `partial` is the pages
+     * an unfinished walk landed ([BingeCatRepository.watchedHistoryPartial]);
+     * null is a live walk.
      */
-    private var bingecatAnsweredFromFallback = false
+    private var bingecatAnswerOrigin: String? = null
 
     /**
      * The per-title tick cache this page reads when the leg cannot answer.
@@ -1389,7 +1393,7 @@ class DetailViewModel @Inject constructor(
             parentId,
             episodes,
             cause,
-            cached = episodes != null && bingecatAnsweredFromFallback
+            origin = if (episodes != null) bingecatAnswerOrigin else null
         )
         publishHistoryPresence(parentId)
     }
@@ -1398,15 +1402,19 @@ class DetailViewModel @Inject constructor(
      * BingeCat's watched pairs for ONE title, from the walked timeline.
      *
      * Null is the leg's no-answer (not ready, no `history:read` scope, a failed
-     * or truncated page), which keeps whatever set is already held - the same
-     * posture the other tracker legs take. The key spellings are the ones the
-     * snapshot's own `watchedEpisodesFor` canonicalises (`tt…`, `tmdb:<n>`, an
-     * `imdb:` prefix), so [localHistoryParentIds] feeds it unchanged.
+     * or truncated walk with nothing to draw on), which keeps whatever set is
+     * already held - the same posture the other tracker legs take. An answer
+     * that did not come from a live walk is labelled by [bingecatAnswerOrigin]:
+     * `cached` for this title's last good set, `partial` for the pages an
+     * unfinished walk landed. The key spellings are the ones the snapshot's own
+     * `watchedEpisodesFor` canonicalises (`tt…`, `tmdb:<n>`, an `imdb:`
+     * prefix), so [localHistoryParentIds] feeds it unchanged.
      */
     private suspend fun readBingeCatWatchedEpisodes(
         parentId: String
     ): Set<Pair<Int, Int>>? {
         val fallback = bingecatTickFallback()
+        val ids = localHistoryParentIds(parentId)
         val snapshot = bingecatRepository.watchedHistorySnapshot()
         if (snapshot == null) {
             // The leg could not answer - a 429 park, no walked timeline cached
@@ -1417,13 +1425,36 @@ class DetailViewModel @Inject constructor(
             // exact title is a real answer, and it is the one the eye's own
             // cache already trusts for the poster.
             val held = runCatching { fallback.load(parentId) }.getOrNull()
-            bingecatAnsweredFromFallback = held != null
-            return held
+            if (held != null) {
+                bingecatAnswerOrigin = "cached"
+                return held
+            }
+            // The other answer, added by the 13:10 paste: on this account the
+            // walk never finishes (`historyWalk=5 historyPages=52
+            // historyCached=0`) so nothing was ever cached and the store above
+            // stayed empty. The pages the unfinished walk DID land are a
+            // newest-first prefix - a title found in it has genuinely watched
+            // episodes - and saving that per title means the next open answers
+            // without asking the walk at all.
+            val landed = runCatching { bingecatRepository.watchedHistoryPartial() }
+                .getOrNull()
+                ?.let { partial ->
+                    if (partial.shows.isEmpty()) emptySet()
+                    else partial.watchedEpisodesFor(ids)
+                }
+                .orEmpty()
+            if (landed.isEmpty()) {
+                bingecatAnswerOrigin = null
+                return null
+            }
+            bingecatAnswerOrigin = "partial"
+            runCatching { fallback.save(parentId, landed) }
+            return landed
         }
         val episodes =
             if (snapshot.shows.isEmpty()) emptySet()
-            else snapshot.watchedEpisodesFor(localHistoryParentIds(parentId))
-        bingecatAnsweredFromFallback = false
+            else snapshot.watchedEpisodesFor(ids)
+        bingecatAnswerOrigin = null
         // Only an ANSWERED read writes: a failed walk must not stamp its
         // emptiness over a set this title already has.
         runCatching { fallback.save(parentId, episodes) }
@@ -1441,17 +1472,18 @@ class DetailViewModel @Inject constructor(
         parentId: String,
         episodes: Set<Pair<Int, Int>>?,
         cause: Throwable?,
-        cached: Boolean = false
+        origin: String? = null
     ) {
         // The paste's copy (spec 2026-12-02). These lines used to stop at
         // logcat, which a release APK does not carry - so a report of "the eye
         // is lit but the cards are bare" could not say whether a leg answered,
         // and the merge's own line (see [publishWatchedEpisodeKeys]) could not
         // say what it published.
-        WatchedKeysTrace.noteLeg(leg, episodes, cause, detail = if (cached) "cached" else null)
+        WatchedKeysTrace.noteLeg(leg, episodes, cause, detail = origin)
 
         val line = when {
-            episodes != null -> "watched leg $leg answered=${episodes.size} parent=$parentId"
+            episodes != null -> "watched leg $leg answered=${episodes.size}" +
+                (origin?.let { " ($it)" } ?: "") + " parent=$parentId"
             cause != null ->
                 "watched leg $leg no-answer (${cause.javaClass.simpleName}) parent=$parentId"
             else -> "watched leg $leg no-answer parent=$parentId"

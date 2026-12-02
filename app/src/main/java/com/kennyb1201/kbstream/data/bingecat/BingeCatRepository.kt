@@ -2606,6 +2606,45 @@ class BingeCatRepository private constructor(private val context: Context?) {
         }
     }
 
+    /**
+     * The pages a walk landed before it could not finish, folded for a badge.
+     *
+     * The 2026-12-02 13:10 field paste reads `bingecat ... cached=watchlist 3,
+     * saved 66, lists 46, watched 18` beside `historyWalk=5 historyPages=52
+     * historyCached=0` and `last_error=429`. The one-page badge read answered
+     * every time, so this account was never cold - but the WALK kept dying
+     * around its tenth page, and a walk that does not finish is refused as a
+     * timeline (m24), so nothing was cached and every Detail open asked a leg
+     * that could not answer. The per-title store added for that same report
+     * fills only from ANSWERED reads, so on this account it stayed empty too.
+     *
+     * This is the missing input: the pages the unfinished walk DID land. Its
+     * answer is deliberately not a timeline - it is a newest-first PREFIX, so a
+     * title found in it has genuinely watched episodes, while a title it does
+     * not mention proves nothing. Callers therefore ask it about ONE title and
+     * never feed it to the Upcoming rail, and a set it yields is worth keeping:
+     * "episode 3 was watched" does not become false because page 11 of 30 was
+     * rate limited.
+     *
+     * Null when there is no partial, when it belongs to another mapping,
+     * profile or token, or when it is older than one cache window - the same
+     * guards [BingeCatHistoryWalk.Resume.matches] applies to the resume, so a
+     * partial is never attributed to somebody else's history.
+     */
+    fun watchedHistoryPartial(
+        nowMs: Long = System.currentTimeMillis()
+    ): BingeCatWatchedSnapshot? {
+        if (!isReady()) return null
+        if (!BingeCatWriteRules.hasHistoryReadScope(store.scope())) return null
+        val mapped = mappedProfileId() ?: return null
+        val activeProfile = context?.let { ProfileStorage.activeProfileId(it) }
+        val held = watchedHistoryWalk.resume ?: return null
+        if (!held.matches(mapped, activeProfile, cacheToken())) return null
+        if (nowMs - held.firstLandedAtMs >= CACHE_TTL_MS) return null
+        if (held.items.isEmpty()) return null
+        return bingeCatWatchedSnapshot(held.items)
+    }
+
     /** Whether [record] is this mapping's and profile's, and still inside the TTL. */
     private fun servesWatchedHistory(
         record: BingeCatCache.CachedWatchedHistory?,

@@ -40,7 +40,41 @@ class DetailBingeCatTickFallbackContractTest {
         assertTrue(
             "and the answer must be marked as replayed, so the trace does not " +
                 "claim the leg read it",
-            nullBranch.contains("bingecatAnsweredFromFallback = held != null")
+            nullBranch.contains("bingecatAnswerOrigin = \"cached\"")
+        )
+    }
+
+    @Test
+    fun `a walk that cannot finish still answers from the pages it landed`() {
+        // The 2026-12-02 13:10 paste: `cached=... watched 18` beside
+        // `historyWalk=5 historyPages=52 historyCached=0`. The badge read
+        // answered, the WALK never finished, and because the store above only
+        // fills from ANSWERED reads it was still empty - so the leg still said
+        // no-answer. The landed prefix is the third answer.
+        val read = functionBody("private suspend fun readBingeCatWatchedEpisodes(")
+        val nullBranch = read.substringAfter("if (snapshot == null)", "")
+            .substringBefore("val episodes")
+
+        val heldAt = nullBranch.indexOf("fallback.load(parentId)")
+        val partialAt = nullBranch.indexOf("watchedHistoryPartial()")
+        assertTrue(
+            "the per-title store is tried first: it costs nothing",
+            heldAt >= 0 && partialAt > heldAt
+        )
+        assertTrue(
+            "then the pages the unfinished walk landed answer this one title",
+            nullBranch.contains("bingecatRepository.watchedHistoryPartial()") &&
+                nullBranch.contains("partial.watchedEpisodesFor(ids)")
+        )
+        assertTrue(
+            "and that answer is marked `partial`, never passed off as a walk",
+            nullBranch.contains("bingecatAnswerOrigin = \"partial\"")
+        )
+        assertTrue(
+            "nothing landed is still a no-answer, not an empty set: an empty " +
+                "set would overwrite the title's real ticks",
+            nullBranch.contains("if (landed.isEmpty())") &&
+                nullBranch.substringAfter("if (landed.isEmpty())").contains("return null")
         )
     }
 
@@ -53,12 +87,20 @@ class DetailBingeCatTickFallbackContractTest {
             "the answered set is what survives a later park",
             answered.contains("fallback.save(parentId, episodes)")
         )
+        // The landed pages ARE an answer (a newest-first prefix), so the null
+        // branch may save one - but only after the empty case has returned.
+        // Emptiness still never writes: that would stamp over this title's set.
+        val nullBranch = read.substringAfter("if (snapshot == null)", "")
+            .substringBefore("val episodes")
         assertTrue(
-            "the failed branch has no save in it: a walk that could not read " +
-                "must not record emptiness over a set this title already has",
-            read.substringAfter("if (snapshot == null)", "")
-                .substringBefore("val episodes")
-                .let { !it.contains("fallback.save(") }
+            "a failed branch with nothing landed must not record emptiness over " +
+                "a set this title already has",
+            nullBranch.substringBefore("if (landed.isEmpty())").let { !it.contains("fallback.save(") }
+        )
+        assertTrue(
+            "and a salvaged prefix is saved, so the next open costs no walk",
+            nullBranch.substringAfter("if (landed.isEmpty())")
+                .contains("fallback.save(parentId, landed)")
         )
     }
 

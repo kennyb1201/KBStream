@@ -70,11 +70,12 @@ class DetailBingeCatWatchedUnionContractTest {
             apply.substringBefore("logWatchedLeg").contains("if (episodes != null)")
         )
         assertTrue(
-            "and the leg reports itself in the diagnostics line - now with the " +
-                "fallback marker, so a replayed set is not read as a live answer",
+            "and the leg reports itself in the diagnostics line - now with how " +
+                "the set was obtained, so a replayed or salvaged set is not read " +
+                "as a live answer",
             apply.contains("logWatchedLeg(") &&
                 apply.contains("\"bingecat\",") &&
-                apply.contains("cached = episodes != null && bingecatAnsweredFromFallback")
+                apply.contains("origin = if (episodes != null) bingecatAnswerOrigin else null")
         )
     }
 
@@ -109,15 +110,17 @@ class DetailBingeCatWatchedUnionContractTest {
         )
         assertTrue(
             "and it is folded by the show keys the snapshot canonicalises",
-            read.contains("snapshot.watchedEpisodesFor(localHistoryParentIds(parentId))")
+            read.contains("val ids = localHistoryParentIds(parentId)") &&
+                read.contains("snapshot.watchedEpisodesFor(ids)")
         )
         assertTrue(
             "a null snapshot is the leg's no-answer, not an empty set - since " +
-                "2026-12-02 it first asks the per-title fallback, and only then " +
-                "answers null",
+                "2026-12-02 it first asks the per-title fallback, then the pages " +
+                "an unfinished walk landed, and only then answers null",
             read.contains("if (snapshot == null)") &&
                 read.contains("val held = runCatching { fallback.load(parentId) }.getOrNull()") &&
-                read.contains("return held")
+                read.contains("return held") &&
+                read.contains("bingecatRepository.watchedHistoryPartial()")
         )
     }
 
