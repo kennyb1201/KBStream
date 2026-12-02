@@ -244,10 +244,14 @@ class CompletionFiledWiringContractTest {
 
     @Test
     fun `a filed completion clears the episode's superseded resume rows`() {
+        // Both call sites pass the context since the flavor lookup moved to the
+        // GLOBAL resolution cache (2026-12-02): the writer's own `dao` is the
+        // session profile's file, whose copy of that table is empty, so the
+        // twin this cleanup exists to find resolved to nothing there.
         assertTrue(
             "the writer is the one place a playback row is written, so the cleanup " +
                 "belongs here and reaches every engine",
-            writer.contains("supersededResumeIds(row, dao)")
+            writer.contains("supersededResumeIds(row, dao, context)")
         )
         assertTrue(
             "and the cleanup must find the rows by the episode's identity",
@@ -281,7 +285,9 @@ class CompletionFiledWiringContractTest {
 
     @Test
     fun `the cleanup runs only for a completion and only once per save`() {
-        val helper = body(writer, "private suspend fun supersededResumeIds(", 1_800)
+        // The window covers the helper's own comment as well as its code: the
+        // provenance of the global-cache read sits between the two needles.
+        val helper = body(writer, "private suspend fun supersededResumeIds(", 2_600)
         assertTrue(
             "an in-progress save must not touch resume rows at all",
             helper.contains("if (!entry.isCompleted) return emptyList()")
