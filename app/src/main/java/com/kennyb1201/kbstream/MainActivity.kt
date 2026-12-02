@@ -1077,12 +1077,20 @@ class MainActivity : ComponentActivity() {
         // manifest). The 13:10 paste read 42525ms for the whole window with every
         // Application step under 6s, so the next paste has to say which of the
         // two halves those seconds are in rather than assume it.
+        //
+        // recordLaunch, never record: this runs on EVERY MainActivity create, and
+        // the figure is elapsed-PROCESS time. Recorded plainly it lands from a
+        // return-from-player or a recreate too, where it is the whole session - the
+        // 15:41 paste read `startup.launchGap=162753ms` beside `mainCreate=3764ms`
+        // for exactly that reason, and put the artifact at the head of the slowest
+        // list. Same guard as mainCreate above, which is why the two can be read
+        // against each other.
         com.kennyb1201.kbstream.data.reporting.PerfTrace
             .sinceAppCreateDoneMs()
             .takeIf { gap -> gap >= 0L }
             ?.let { gap ->
                 com.kennyb1201.kbstream.data.reporting.PerfTrace
-                    .record("startup.launchGap", gap)
+                    .recordLaunch("startup.launchGap", gap)
             }
 
         WindowCompat.setDecorFitsSystemWindows(

@@ -91,6 +91,17 @@ class StartupLaunchWindowContractTest {
             activity.contains("sinceAppCreateDoneMs()") &&
                 activity.contains("\"startup.launchGap\"")
         )
+        // The 15:41 paste read `startup.launchGap=162753ms` beside
+        // `mainCreate=3764ms` and `firstFrame=279ms`: the gap had been recorded
+        // from a LATER Activity create, where it is the session's elapsed time,
+        // not the launch. A figure read against mainCreate has to be pinned to
+        // the same create mainCreate is pinned to.
+        assertTrue(
+            "the gap is recordLaunch's, not record's: it is elapsed-PROCESS " +
+                "time and this runs on every Activity create",
+            activity.contains("recordLaunch(\"startup.launchGap\"") &&
+                !activity.contains(".record(\"startup.launchGap\"")
+        )
     }
 
     private fun source(path: String): String {
