@@ -157,6 +157,55 @@ class GuideImportCheckpointTest {
         )
     }
 
+    // ── did the stopped attempt advance the import? ──────────────────────────
+
+    @Test
+    fun `a continued attempt that staged more rows made progress`() {
+        assertTrue(
+            stagedProgress(
+                started = feed.copy(stagedPrograms = 12_000),
+                stopped = feed.copy(stagedPrograms = 41_200)
+            )
+        )
+        assertFalse(
+            "and one cut before its first new flush did not",
+            stagedProgress(started = feed, stopped = feed.copy(stagedPrograms = 12_000))
+        )
+    }
+
+    @Test
+    fun `a start-over counts the rows it staged, however stale the old count was`() {
+        // The first attempt after a dead chain begins against an EXPIRED
+        // checkpoint, so the importer sweeps the staging table and starts from
+        // zero. Its 10k rows are real progress even though 40k were claimed a
+        // moment ago by an attempt whose rows were just deleted.
+        assertTrue(
+            stagedProgress(
+                started = feed.copy(stagedPrograms = 40_000),
+                stopped = feed.copy(createdAtMs = feed.createdAtMs + 60_000L, stagedPrograms = 10_000)
+            )
+        )
+        assertTrue(
+            "and a first attempt, with no checkpoint at all, made progress as soon as it staged",
+            stagedProgress(started = null, stopped = feed)
+        )
+    }
+
+    @Test
+    fun `a stop that staged nothing is not progress`() {
+        assertFalse(
+            "a window spent downloading writes no checkpoint",
+            stagedProgress(started = null, stopped = null)
+        )
+        assertFalse(
+            "and an empty staging table is nothing however it is stamped",
+            stagedProgress(
+                started = null,
+                stopped = feed.copy(stagedChannels = 0, stagedPrograms = 0)
+            )
+        )
+    }
+
     // ── which rows the continued parse inserts ─────────────────────────────
 
     @Test

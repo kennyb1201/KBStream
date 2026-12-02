@@ -208,6 +208,40 @@ class EpgRefreshDiagnosticsTest {
     }
 
     @Test
+    fun `a stop that staged new rows keeps its continuation past the bound`() {
+        // Field 2026-12-01: `outcome=stopped mid-import aborts=8 failing=yes`,
+        // a guide 19h46m old, and the same import landing whenever it was run
+        // from the app. Each of those stops had staged rows - the import was
+        // advancing - but the bound counted them all as no-import passes and cut
+        // the chain at five, after which only a 6h tick could try again, from
+        // byte 0.
+        assertTrue(
+            "a guide too big for one window is the case the continuation exists for",
+            EpgRefreshDiagnostics.stopContinuationAllowed(
+                streak = 8,
+                bound = 5,
+                stagedProgress = true
+            )
+        )
+        assertTrue(
+            "below the bound every stopped pass continues, exactly as it always did",
+            EpgRefreshDiagnostics.stopContinuationAllowed(
+                streak = 4,
+                bound = 5,
+                stagedProgress = false
+            )
+        )
+        assertFalse(
+            "and a stop that stored nothing new is the wedged source the bound is for",
+            EpgRefreshDiagnostics.stopContinuationAllowed(
+                streak = 5,
+                bound = 5,
+                stagedProgress = false
+            )
+        )
+    }
+
+    @Test
     fun `the trillion-hour sentinel prints none, not a countdown`() {
         val now = 1_700_000_000_000L
         assertEquals("none", EpgRefreshDiagnostics.countdown(now, Long.MAX_VALUE))

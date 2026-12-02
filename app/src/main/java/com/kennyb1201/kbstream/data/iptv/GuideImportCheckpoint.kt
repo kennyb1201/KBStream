@@ -91,6 +91,35 @@ internal fun resumeCheckpoint(
 }
 
 /**
+ * Whether a stopped attempt MOVED the import forward, from the checkpoint it
+ * began with and the one it left behind.
+ *
+ * The question the stop-retry bound asks before cutting a chain (see
+ * `EpgRefreshDiagnostics.stopContinuationAllowed`). Two shapes count, and they
+ * are different questions:
+ *
+ *  - **It began again** ([stop]'s stamp differs from [started]'s, or there was
+ *    no checkpoint at the start). The importer swept the staging table before
+ *    inserting - an expired checkpoint, a regenerated feed, a playlist edit - so
+ *    every row staged now is this attempt's own work, however small the count
+ *    looks next to a stale one that described rows it just deleted.
+ *  - **It continued** (same stamp). The importer kept the staged rows and
+ *    skipped them, so a bigger count is the new frontier it reached past them.
+ *
+ * The distinction matters in the field: the first attempt after a chain died is
+ * a start-over against a 6h-old checkpoint, and comparing raw counts would call
+ * its fresh 10k rows "no progress" against the 40k the dead attempt had staged.
+ */
+internal fun stagedProgress(
+    started: GuideImportCheckpoint?,
+    stopped: GuideImportCheckpoint?
+): Boolean {
+    if (stopped == null || stopped.stagedRows <= 0) return false
+    if (started == null || started.createdAtMs != stopped.createdAtMs) return true
+    return stopped.stagedRows > started.stagedRows
+}
+
+/**
  * Which rows of the document a resumed parse already has, in document order.
  *
  * The re-parse walks the whole file, so this decides row by row: the first

@@ -81,7 +81,13 @@ class EpgImportResumeContractTest {
         assertTrue(
             "the same abort streak that drives `failing` bounds the retries",
             bounded.contains("EpgRefreshDiagnostics.KEY_ABORT_STREAK") &&
-                bounded.contains("if (streak >= MAX_EMPTY_RUNS)")
+                bounded.contains("bound = MAX_EMPTY_RUNS")
+        )
+        assertTrue(
+            "but a stop that staged NEW rows is exempt: that is a guide too big for " +
+                "one WorkManager window, and the continuation is the only way it lands",
+            bounded.contains("EpgRefreshDiagnostics.stopContinuationAllowed(") &&
+                bounded.contains("stagedProgress = stoppedWithProgress")
         )
         assertTrue(
             "and the last word is the manual one, exactly as the empty-run branch says",
@@ -90,6 +96,30 @@ class EpgImportResumeContractTest {
         assertTrue(
             "below the bound a continuation is queued",
             bounded.contains("EpgRefreshScheduler.enqueueStopRetry(applicationContext)")
+        )
+    }
+
+    @Test
+    fun `a stop compares the checkpoint to know whether the import advanced`() {
+        val stopped = worker.substringAfter("private fun recordStoppedPass()")
+            .substringBefore("private fun iptvPrefs")
+        assertTrue(
+            "the checkpoint this attempt started with is compared with the one it left, " +
+                "so rows staged past its frontier - or a start-over against an expired " +
+                "checkpoint - both read as progress",
+            stopped.contains("stagedProgress(inFlightCheckpoint, checkpointFor(url))")
+        )
+        assertTrue(
+            "and each source takes that baseline before its own import begins",
+            worker.contains("inFlightIndex = sourceIndex\n            inFlightUrl = url\n") &&
+                worker.contains("inFlightCheckpoint = checkpointFor(url)")
+        )
+        assertTrue(
+            "the in-flight source and its baseline are cleared with its index, so the " +
+                "next source cannot inherit them",
+            worker.contains(
+                "inFlightIndex = 0\n            inFlightUrl = null\n            inFlightCheckpoint = null"
+            )
         )
     }
 

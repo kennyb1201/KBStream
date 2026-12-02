@@ -223,6 +223,37 @@ internal object EpgRefreshDiagnostics {
     }
 
     /**
+     * Whether a pass WorkManager stopped may be CONTINUED, given the no-import
+     * streak and whether the stopped attempt moved the import forward.
+     *
+     * [bound] is the same consecutive no-import bound the empty-run branch uses
+     * (`MAX_EMPTY_RUNS`): a source that can never land must not be re-attempted
+     * forever, because every attempt is a multi-minute download, a parse and a
+     * batch of writes against the decoder's CPU.
+     *
+     * A stop that STAGED NEW ROWS is not that kind of source. It is a guide too
+     * large for one WorkManager window, and the continuation is the only thing
+     * that can finish it: the checkpoint keeps the rows, and each attempt reads
+     * the document again and continues past them ([GuideImportCheckpoint]).
+     * Counting such a stop against the bound cut the chain off after five
+     * windows no matter how far it had got - and because the next chance is a
+     * 6h tick whose own checkpoint has expired, every later tick restarted from
+     * byte 0 and was stopped again. The field report of 2026-12-01 is exactly
+     * that loop: `outcome=stopped mid-import aborts=8 failing=yes`, a guide that
+     * had not landed in 19h46m, and the import landing whenever it was run by
+     * hand from the app (where no window applies).
+     *
+     * Progress is the only exemption. A stop that stored nothing new - a
+     * download wandering, a swap that cannot commit inside the window - is a
+     * source the bound is for, and it still ends the chain.
+     */
+    fun stopContinuationAllowed(
+        streak: Int,
+        bound: Int,
+        stagedProgress: Boolean
+    ): Boolean = stagedProgress || streak < bound
+
+    /**
      * A future stamp as a countdown, and `none` when there is no meaningful one.
      *
      * WorkManager reports `Long.MAX_VALUE` for "no next run is scheduled" (and

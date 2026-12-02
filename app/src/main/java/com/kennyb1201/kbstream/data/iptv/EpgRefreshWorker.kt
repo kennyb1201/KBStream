@@ -45,6 +45,34 @@ class EpgRefreshWorker(
     @Volatile
     private var inFlightIndex: Int = 0
 
+    /**
+     * The source [inFlightIndex] is importing.
+     *
+     * Needed beside the index because the progress question is about ONE
+     * source's checkpoint, and the checkpoint store is keyed by URL. Cleared
+     * with [inFlightIndex].
+     */
+    @Volatile
+    private var inFlightUrl: String? = null
+
+    /**
+     * What [inFlightUrl]'s checkpoint held when this attempt's import began.
+     *
+     * The baseline a stop compares against (see [recordStoppedPass] and
+     * [stagedProgress]): rows staged past it, or a checkpoint stamped by THIS
+     * attempt where the start had an older one, means the import advanced - which
+     * is what tells a guide too big for one window apart from a source that is
+     * simply not landing. Without it, every stop read as "imported nothing", and
+     * the continuation chain was bounded by the stop count rather than by
+     * progress (field 2026-12-01: `aborts=8`, guide 19h stale).
+     */
+    @Volatile
+    private var inFlightCheckpoint: GuideImportCheckpoint? = null
+
+    /** Whether the pass WorkManager just stopped advanced its import (see [recordStoppedPass]). */
+    @Volatile
+    private var stoppedWithProgress: Boolean = false
+
     /** Whether any source of this pass continued a stopped import (see `Imported.resumed`). */
     @Volatile
     private var resumedThisPass: Boolean = false
@@ -84,6 +112,15 @@ class EpgRefreshWorker(
      */
     private fun recordStoppedPass() {
         val decision = stoppedDecision ?: return
+        // Rows this attempt stored, read from the checkpoint the importer writes
+        // AFTER each flush returns. An import that re-walked the document and
+        // continued past the previous attempt's rows shows a bigger count here;
+        // one that spent the window downloading or waiting shows the same one.
+        // [enqueueStopRetryIfBounded] uses exactly this to tell a long import
+        // from a wedged one.
+        stoppedWithProgress = inFlightUrl?.let { url ->
+            stagedProgress(inFlightCheckpoint, checkpointFor(url))
+        } == true
         // The source that was mid-import when the job died, named with where its
         // cut landed (`reading,41200 rows,63MB`) - the detail a TIMEOUT already
         // carries. It is not in [stoppedSources] because that list only grows
@@ -157,31 +194,58 @@ class EpgRefreshWorker(
 
     /**
      * Asks for the one-time run that continues this pass, unless the abort
-     * streak has reached the manual-recovery bound.
+     * streak has reached the manual-recovery bound and the stopped attempt
+     * staged nothing new.
      *
      * `Result.retry()` is NOT the mechanism: WorkManager discards the result of
      * a worker it has already stopped, so a stop can only be answered by
      * enqueueing work. The bound is [MAX_EMPTY_RUNS] consecutive no-import
      * passes - the same rule that ends the empty-run case at "schedule kept,
      * manual IMPORT GUIDE is the recovery" - so a source that can never land is
-     * not retried forever, while a long import that makes progress on each
-     * continuation keeps going.
+     * not retried forever.
+     *
+     * Progress is the exception (see [EpgRefreshDiagnostics.stopContinuationAllowed]):
+     * a stop that staged new rows is a guide too big for one window, not a
+     * wedged source, and the continuation is the only way that import ever
+     * lands. Counting it against the bound is how a 19-hour-stale guide with
+     * `aborts=8` became permanent.
      */
     private fun enqueueStopRetryIfBounded() {
         runCatching {
             val streak = iptvPrefs().getInt(EpgRefreshDiagnostics.KEY_ABORT_STREAK, 0)
-            if (streak >= MAX_EMPTY_RUNS) {
+            if (
+                !EpgRefreshDiagnostics.stopContinuationAllowed(
+                    streak = streak,
+                    bound = MAX_EMPTY_RUNS,
+                    stagedProgress = stoppedWithProgress
+                )
+            ) {
                 Log.w(
                     TAG,
-                    "GUIDE REFRESH STOPPED repeatedly ($streak passes); no retry queued, " +
-                        "manual IMPORT GUIDE is the recovery"
+                    "GUIDE REFRESH STOPPED repeatedly ($streak passes, nothing new staged); " +
+                        "no retry queued, manual IMPORT GUIDE is the recovery"
                 )
                 return
             }
             EpgRefreshScheduler.enqueueStopRetry(applicationContext)
-            Log.i(TAG, "GUIDE REFRESH STOPPED; retry queued (abortStreak=$streak)")
+            Log.i(
+                TAG,
+                "GUIDE REFRESH STOPPED; retry queued " +
+                    "(abortStreak=$streak, stagedProgress=$stoppedWithProgress)"
+            )
         }
     }
+
+    /**
+     * [url]'s checkpoint, or null when it has none this build can read.
+     *
+     * The store publishes after each flush RETURNS (see [GuideImportCheckpoint]),
+     * so at a stop this describes rows that are actually in the staging table. A
+     * read failure is "nothing staged": it can only make the worker more
+     * conservative about continuing, never less.
+     */
+    private fun checkpointFor(url: String): GuideImportCheckpoint? =
+        runCatching { GuideImportCheckpointStore.get(applicationContext, url) }.getOrNull()
 
     /** One guide-refresh pass; [doWork] is its cancellation-safe shell. */
     private suspend fun runPass(): Result {
@@ -332,6 +396,8 @@ class EpgRefreshWorker(
                 return@forEachIndexed
             }
             inFlightIndex = sourceIndex
+            inFlightUrl = url
+            inFlightCheckpoint = checkpointFor(url)
             // Bounded per source, so one wedged source cannot spend the pass's
             // whole window on its own (see
             // WorkPolicies.GUIDE_SOURCE_BUDGET_MS). A source that runs out of
@@ -416,6 +482,8 @@ class EpgRefreshWorker(
             stoppedSources = results.toList()
             stoppedImported = imported
             inFlightIndex = 0
+            inFlightUrl = null
+            inFlightCheckpoint = null
         }
 
         recordPass(
