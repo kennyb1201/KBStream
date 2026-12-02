@@ -9817,6 +9817,29 @@ Log.d(
                     val seedCards =
                         previousSimklUpNextItems(passProfileId)
 
+                    // The last launch's advance cards (spec 2026-12-02).
+                    //
+                    // A cold process has no rail to carry, so the 45 cards the
+                    // last walk built were unreachable and `walk=+12646ms` held
+                    // the full rail back on every launch (13:10 paste: 12 cards
+                    // at 1.3s, 54 at 15.4s). The stored set is the same carry
+                    // the slot already does within one process, across the
+                    // process death a cold start is: seeded here, painted with
+                    // the first local publish, replaced wholesale when this
+                    // pass's walk answers.
+                    //
+                    // Only when the rail itself has no advance cards - a warm
+                    // pass's own (newer) cards win over the file.
+                    val snapshotAdvance =
+                        if (seedCards.none { card -> isLocalAdvanceCard(card) }) {
+                            LocalNextUpSnapshot.load(
+                                getApplication(),
+                                passProfileId ?: "legacy"
+                            )
+                        } else {
+                            emptyList()
+                        }
+
                     // ONE publisher for the whole rail: the local cards
                     // first, then each tracker feed the moment it answers
                     // (see ContinueWatchingArrivals). Every publish runs the
@@ -9827,7 +9850,7 @@ Log.d(
                         ContinueWatchingArrivals(
                             localCards = emptyList(),
                             resumeAuthority = resumeAuthority,
-                            previousTrackerCards = seedCards,
+                            previousTrackerCards = seedCards + snapshotAdvance,
                             locallyFinished = ::withoutLocallyFinishedTrackerCards,
                             dismiss = { items -> applyContinueWatchingDismissals(items) },
                             publish = { items ->
@@ -9843,7 +9866,7 @@ Log.d(
                     // empty" from "seeded empty because the profile changed" -
                     // and a non-zero count on a switched pass is F2 not taking
                     // effect.
-                    noteCwSeed(seedCards, passProfileId)
+                    noteCwSeed(seedCards + snapshotAdvance, passProfileId)
 
                     // F5 (spec 2026-11-26): the local slice starts as the seed
                     // - every history row's instant card, in history order - and
@@ -10674,6 +10697,19 @@ Log.d(
                             )
                         val walkMs = cwClockMs() - walkStartedMs
 
+                        // The answer becomes the NEXT launch's first paint
+                        // (spec 2026-12-02). Written only when the walk
+                        // answered: a failed walk is not an empty answer, and
+                        // storing it would drop cards the viewer still has.
+                        // The store clears itself on an empty answer.
+                        if (freshNextUp != null) {
+                            LocalNextUpSnapshot.save(
+                                getApplication(),
+                                passProfileId ?: "legacy",
+                                freshNextUp
+                            )
+                        }
+
                         val localCards =
                             localProgress.cards() + (freshNextUp ?: emptyList())
 
@@ -10745,9 +10781,11 @@ Log.d(
                             cwClockMs(),
                             if (freshNextUp != null) {
                                 "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
+                                    "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
                                     "replaced=${freshNextUp.size}"
                             } else {
                                 "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
+                                    "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
                                     "kept (step failed)"
                             }
                         )

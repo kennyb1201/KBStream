@@ -188,8 +188,10 @@ class CwProfileSwitchSeedContractTest {
             )
         )
         assertTrue(
-            "the arrivals must be handed that gated list",
-            viewModel.contains("previousTrackerCards = seedCards,")
+            "the arrivals must be handed that gated list - plus the last " +
+                "launch's stored advance cards (2026-12-02), which are the same " +
+                "profile's by construction (the store is keyed by it)",
+            viewModel.contains("previousTrackerCards = seedCards + snapshotAdvance,")
         )
         assertTrue(
             "the publisher must stamp the pass's profile, not a fresh manager read",
@@ -227,7 +229,9 @@ class CwProfileSwitchSeedContractTest {
 
         val seedCards = viewModel.indexOf("val seedCards =")
         val arrivals = viewModel.indexOf("val arrivals =\n                        ContinueWatchingArrivals(")
-        val emitted = viewModel.indexOf("noteCwSeed(seedCards, passProfileId)")
+        // Rewritten 2026-12-02: the line now counts what the arrivals were
+        // actually handed, which includes the stored advance cards.
+        val emitted = viewModel.indexOf("noteCwSeed(seedCards + snapshotAdvance, passProfileId)")
 
         assertTrue("the seed list must be captured before the arrivals", seedCards in 0 until arrivals)
         assertTrue(
