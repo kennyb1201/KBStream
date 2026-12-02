@@ -91,7 +91,7 @@ navigation-compose = "2.10.2"
 # receiver (CC1AD845), so this is the sender half only: media is loaded onto the
 # remote player and the phone keeps driving it. It brings mediarouter, which is
 # what the phone's own device chooser enumerates.
-play-cast = "21.5.0"
+play-cast = "23.0.0"
 # mediarouter is the discovery half of that sender: the device list the phone's
 # chooser enumerates. Declared explicitly rather than relied on from cast's own
 # POM, because the app's code names its types (MediaRouter, MediaRouteSelector).
