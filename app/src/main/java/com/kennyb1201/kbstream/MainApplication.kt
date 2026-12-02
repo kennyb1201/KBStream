@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.util.Log
+import androidx.work.Configuration
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -57,7 +58,7 @@ import kotlinx.coroutines.launch
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 
 @HiltAndroidApp
-class MainApplication : Application(), SingletonImageLoader.Factory {
+class MainApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
     // ── The graph's singletons ───────────────────────────────────────────────
     // Spec 2026-11-22, item 3. The application hosts the graph and is an
@@ -153,53 +154,6 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
             // field capture has to be able to name (Fire OS hides debug logs).
             Log.w("APP_START", "YouTube PO token provider not installed", it)
         }
-        // A taste queue parked by an earlier session gets its retry here (spec
-        // audit 2026-11-18, Data H1): a grant adopted from account sync or a
-        // token refreshed in the background never goes through the connect
-        // screen, so nothing ever drained what the profile had queued. Off the
-        // launch path - the work is a background job.
-        runCatching {
-            com.kennyb1201.kbstream.data.library.TasteRatingSubmission
-                .requestDrain(applicationContext)
-        }
-        // And the same door for Simkl's COMPLETIONS (spec 2026-11-20, F2): a
-        // completion queued during a playback park outlives the session that
-        // watched the episode, and app start is the one place the app can see
-        // that a park recorded before the last exit may now be over. Silent when
-        // nothing is queued.
-        runCatching {
-            com.kennyb1201.kbstream.data.simkl.SimklCompletionSubmission
-                .requestDrain(applicationContext)
-        }
-        // The same door for BingeCat's completions (spec audit 2026-11-18, Data
-        // M2): a play that failed offline / during a 429 in the last session is
-        // replayed here instead of dying with that player. Silent when the queue
-        // is empty, when the profile is unmapped, or while the leg is parked.
-        runCatching {
-            bingecatRepository
-                .schedulePendingHistoryFlush()
-        }
-        // ...and the thumbs' favorites queue (spec 2026-11-29, audit G11): a
-        // thumb pressed offline queued its write, and app start is where a queue
-        // written by a dead process is picked up. Silent when empty, unmapped,
-        // unapproved or parked.
-        runCatching {
-            bingecatRepository
-                .schedulePendingFavoritesFlush()
-        }
-        // And the same door for the two queues that made Trakt and MDBList the
-        // odd ones out (spec 2026-11-29, audit G10 F1/F2): a completion written
-        // while that leg was failing is delivered at the next start with network,
-        // instead of being lost with the session that watched it. Each is silent
-        // when its queue is empty, its leg unconfigured, or its leg parked.
-        runCatching {
-            com.kennyb1201.kbstream.data.trakt.TraktCompletionQueue
-                .requestDrain(applicationContext)
-        }
-        runCatching {
-            com.kennyb1201.kbstream.data.mdblist.MdbListCompletionQueue
-                .requestDrain(applicationContext)
-        }
         // Startup isolation: an exception thrown from Application.onCreate
         // kills the process before any Activity exists — on a TV that is a
         // black screen for ~2s, then the launcher. Each step is independent
@@ -243,12 +197,6 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
                     it, mapOf("source" to "app_create_supabase_init")
                 )
             }
-        // Notification channels must exist before anything posts; created here
-        // (not in the worker) so a tap target is never missing on first alert.
-        runCatching {
-            com.kennyb1201.kbstream.data.notifications.NotificationCenter
-                .ensureChannels(applicationContext)
-        }
         // Everything below this point is scheduling and bookkeeping:
         // WorkManager enqueues (each a write into WorkManager's own database),
         // four SharedPreferences files read for their throttles, and two
@@ -259,6 +207,59 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
         // is timed into PerfTrace so the cost stays visible (see Diagnostics)
         // rather than assumed.
         startupScope.launch {
+            // The queues a dead process left behind (spec 2026-12-02). All six
+            // used to run in the SYNCHRONOUS body above, which is the one place
+            // a launch must not spend time: each is a preferences read per queue
+            // at best, and the first one of them also drags WorkManager's own
+            // initialisation onto the launch path. Nothing on the first frame
+            // reads a drained queue, so they belong beside the other disk work -
+            // one hop to IO, timed as one step so the paste still names the cost.
+            //
+            // A taste queue parked by an earlier session gets its retry here (spec
+            // audit 2026-11-18, Data H1): a grant adopted from account sync or a
+            // token refreshed in the background never goes through the connect
+            // screen, so nothing ever drained what the profile had queued.
+            //
+            // Simkl's COMPLETIONS (spec 2026-11-20, F2) and BingeCat's (spec audit
+            // 2026-11-18, Data M2) follow: a completion queued during a playback
+            // park outlives the session that watched the episode, and app start is
+            // the one place the app can see that a park recorded before the last
+            // exit may now be over. Then the BingeCat favorites (spec 2026-11-29,
+            // audit G11) and the two queues that made Trakt and MDBList the odd
+            // ones out (audit G10 F1/F2). Every one of them is silent when its
+            // queue is empty, unmapped, unapproved or parked.
+            startupStep("startup.drains", "app_create_queue_drains") {
+                runCatching {
+                    com.kennyb1201.kbstream.data.library.TasteRatingSubmission
+                        .requestDrain(applicationContext)
+                }
+                runCatching {
+                    com.kennyb1201.kbstream.data.simkl.SimklCompletionSubmission
+                        .requestDrain(applicationContext)
+                }
+                runCatching {
+                    bingecatRepository.schedulePendingHistoryFlush()
+                }
+                runCatching {
+                    bingecatRepository.schedulePendingFavoritesFlush()
+                }
+                runCatching {
+                    com.kennyb1201.kbstream.data.trakt.TraktCompletionQueue
+                        .requestDrain(applicationContext)
+                }
+                runCatching {
+                    com.kennyb1201.kbstream.data.mdblist.MdbListCompletionQueue
+                        .requestDrain(applicationContext)
+                }
+            }
+            // Notification channels must exist before anything posts, and this is
+            // the earliest point that is not the launch path: nothing can post
+            // before the app has been in the foreground, which is long after this
+            // IO hop. Same reason as the drains above.
+            startupStep("startup.notificationChannels", "app_create_notification_channels") {
+                com.kennyb1201.kbstream.data.notifications.NotificationCenter
+                    .ensureChannels(applicationContext)
+            }
             // A detail row cached from wrong upstream data outlives its TTL, and a
             // parked bucket answers from its caches however old they are - so
             // correcting TMDB's data needs this side too: drop any known-poisoned
@@ -570,7 +571,43 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
                     .begin(this@MainApplication)
             }
         }
+
+        // The launch window, split (spec 2026-12-02). `startup.mainCreate`
+        // measures this method's first line to the first Activity's onCreate,
+        // and the 13:10 paste read 42525ms there while every step recorded above
+        // was under 6s.
+        //
+        // The residue is in two places this file cannot see: the synchronous
+        // body just finished (this figure), and the platform's work between this
+        // method returning and the Activity being created - which is where every
+        // ContentProvider initialiser runs, always AFTER Application.onCreate,
+        // once more for WorkManager's SQLite open unless its initialiser is
+        // removed (it is - see the manifest). MainActivity records the second
+        // half as `startup.launchGap`.
+        PerfTrace.markAppCreateDone()
+        PerfTrace.sinceAppStartMs().takeIf { spent -> spent >= 0L }?.let { spent ->
+            PerfTrace.record("startup.appCreate", spent)
+        }
     }
+
+    /**
+     * WorkManager's configuration, supplied ON DEMAND instead of by its
+     * ContentProvider initialiser (spec 2026-12-02).
+     *
+     * `androidx.startup`'s `WorkManagerInitializer` runs during the
+     * ContentProvider phase, which is after `Application.onCreate` and before
+     * the first Activity - the same window `startup.mainCreate` measures - and
+     * it opens `androidx.work.workdb` on the calling thread. On this class of
+     * box that database is the largest thing the launch touches, and every
+     * enqueue below then costs a millisecond because the work is already done.
+     *
+     * With the initialiser removed (see the `tools:node="remove"` in
+     * AndroidManifest) and this property supplied, WorkManager initialises on
+     * the first `getInstance` instead - and every one of those in this app runs
+     * on [startupScope] or inside a worker, i.e. never on the launch path.
+     */
+    override fun getWorkManagerConfiguration(): Configuration =
+        Configuration.Builder().build()
 
     /**
      * Launch-time work that does not have to finish before the first frame.

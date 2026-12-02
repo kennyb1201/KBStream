@@ -129,6 +129,32 @@ internal object PerfTrace {
         return SystemClock.elapsedRealtime() - start
     }
 
+    @Volatile
+    private var appCreateDoneElapsedMs = 0L
+
+    /**
+     * Stamped once, at the end of `MainApplication.onCreate` (spec 2026-12-02).
+     *
+     * `startup.mainCreate` runs from [markAppStart] to the first Activity's
+     * onCreate, and the 13:10 paste read 42525ms there while every Application
+     * step recorded under 6s. That window holds two segments nobody measured:
+     * the Application's own synchronous body, and the platform's work between
+     * this method returning and the Activity being created - above all the
+     * ContentProvider initialisers, which Android runs AFTER
+     * `Application.onCreate`. Marking the boundary is what lets the next paste
+     * say which half the seconds are in instead of guessing at the residue.
+     */
+    fun markAppCreateDone() {
+        appCreateDoneElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    /** Milliseconds since [markAppCreateDone], or -1 when it was never stamped. */
+    fun sinceAppCreateDoneMs(): Long {
+        val done = appCreateDoneElapsedMs
+        if (done <= 0L) return -1L
+        return SystemClock.elapsedRealtime() - done
+    }
+
     /**
      * Labels already recorded through [recordLaunch]. Process-lifetime, and
      * deliberately NOT cleared by [reset]: the launch happens once per process,

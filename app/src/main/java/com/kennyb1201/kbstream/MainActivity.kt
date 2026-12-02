@@ -1068,6 +1068,23 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        // The other half of the launch window (spec 2026-12-02).
+        //
+        // `startup.mainCreate` is Application.onCreate to here; `startup.appCreate`
+        // is the Application's own synchronous body; this is what is left - the
+        // platform's work between the two, which is where the ContentProvider
+        // initialisers run (WorkManager's is no longer one of them, see the
+        // manifest). The 13:10 paste read 42525ms for the whole window with every
+        // Application step under 6s, so the next paste has to say which of the
+        // two halves those seconds are in rather than assume it.
+        com.kennyb1201.kbstream.data.reporting.PerfTrace
+            .sinceAppCreateDoneMs()
+            .takeIf { gap -> gap >= 0L }
+            ?.let { gap ->
+                com.kennyb1201.kbstream.data.reporting.PerfTrace
+                    .record("startup.launchGap", gap)
+            }
+
         WindowCompat.setDecorFitsSystemWindows(
             window,
             false

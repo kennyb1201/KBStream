@@ -199,6 +199,26 @@
             android:name="io.sentry.auto-init"
             android:value="false" />
 
+        <!-- WorkManager is initialised ON DEMAND (spec 2026-12-02).
+
+             androidx.startup's initialiser runs in the ContentProvider phase,
+             which Android performs AFTER Application.onCreate and BEFORE the
+             first Activity - the window `startup.mainCreate` measures, where
+             the 13:10 paste read 42.5s - and it opens androidx.work.workdb on
+             the calling thread. Removing this meta-data hands that work to the
+             first WorkManager.getInstance() instead, and every call site in
+             this app is either a startup step on the IO dispatcher or a worker.
+             The configuration it would have used now comes from
+             MainApplication.workManagerConfiguration. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                tools:node="remove" />
+        </provider>
+
         <!-- Cast sender options (spec: cast-sender v1). The provider names the
              receiver - Play's default media receiver, so no receiver app of
              ours exists - and is what CastContext reads before it will talk to
