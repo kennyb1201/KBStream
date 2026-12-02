@@ -30,6 +30,9 @@ internal object WatchedKeysTrace {
     /** The last publish: what it read, what it published, and how it decided. */
     private var publish: String? = null
 
+    /** The id flavors this load asked the legs with, when the load said. */
+    private var ids: String? = null
+
     /**
      * A new title owns the line. Called from the full load's wipe, never from
      * the freshness gate's fast path - that path is the same title by
@@ -39,6 +42,32 @@ internal object WatchedKeysTrace {
         synchronized(lock) {
             legs.clear()
             publish = null
+            ids = null
+        }
+    }
+
+    /**
+     * The id flavors the legs were asked with, for the same one line.
+     *
+     * The 16:27 paste reads `watched: simkl=no-answer mdblist=0 trakt=0
+     * bingecat=no-answer | local=0 keys=0 swap=yes all-legs=no`, and that line
+     * cannot say whether the page asked with two ids that a tracker knows and
+     * heard nothing, or with one id nothing knows. Those are different faults
+     * with the same symptom, and the next report has to tell them apart instead
+     * of sending one more guess at the tick path.
+     *
+     * Kinds and a count only - never a title, an id or an episode.
+     */
+    fun noteIds(forms: Collection<String>) {
+        val present = forms.filter { it.isNotBlank() }
+        val kinds = buildList {
+            if (present.any { it.startsWith("tt") }) add("tt")
+            if (present.any { it.startsWith("tmdb:") }) add("tmdb")
+            if (present.any { !it.startsWith("tt") && !it.startsWith("tmdb:") }) add("route")
+        }
+        synchronized(lock) {
+            ids = "ids=${present.size}" +
+                (if (kinds.isEmpty()) "" else "(${kinds.joinToString(",")})")
         }
     }
 
@@ -113,8 +142,10 @@ internal object WatchedKeysTrace {
                 } else {
                     legs.entries.joinToString(" ") { (leg, outcome) -> "$leg=$outcome" }
                 }
+            val idText = ids?.let { " | $it" }.orEmpty()
 
-            publish?.let { "watched: $legText | $it" } ?: "watched: $legText"
+            publish?.let { "watched: $legText$idText | $it" }
+                ?: "watched: $legText$idText"
         }
 
     /** Clears the line (tests). */

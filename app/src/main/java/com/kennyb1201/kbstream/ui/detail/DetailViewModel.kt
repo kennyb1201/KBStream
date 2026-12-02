@@ -1155,6 +1155,11 @@ class DetailViewModel @Inject constructor(
          * next to the copy opened from an add-on catalog ("tt...").
          */
         val historyParentIds = localHistoryParentIds(parentId)
+        // What the four legs below are about to be asked with (2026-12-02).
+        // One id and two ids are different faults: with the twin missing, every
+        // tracker leg answers nothing and the line reads the same as a title
+        // nobody has watched. Counts and kinds only.
+        WatchedKeysTrace.noteIds(historyParentIds)
 
         // The per-episode map the cards draw their bars from, and the local
         // RESUME row the hero's bar falls back to. One reader for both, so the

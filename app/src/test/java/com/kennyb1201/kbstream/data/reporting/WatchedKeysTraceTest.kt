@@ -97,6 +97,38 @@ class WatchedKeysTraceTest {
     }
 
     @Test
+    fun `the line says what the legs were asked with`() {
+        // The 16:27 paste: every leg empty and `local=0`, which reads the same
+        // whether the page had two ids no tracker answered for or one id no
+        // tracker knows. Kinds and count only (2026-12-02).
+        WatchedKeysTrace.reset()
+        WatchedKeysTrace.noteIds(listOf("tt0903747", "tmdb:1396"))
+        WatchedKeysTrace.noteLeg("simkl", null)
+        WatchedKeysTrace.noteLeg("trakt", emptySet())
+        WatchedKeysTrace.notePublish(
+            localRows = 0,
+            mergedKeys = 0,
+            replaced = true,
+            complete = false
+        )
+
+        assertEquals(
+            "watched: simkl=no-answer trakt=0 | ids=2(tt,tmdb) | " +
+                "local=0 keys=0 swap=yes all-legs=no",
+            WatchedKeysTrace.summary()
+        )
+    }
+
+    @Test
+    fun `a route id with no twin says so`() {
+        WatchedKeysTrace.reset()
+        WatchedKeysTrace.noteIds(listOf("show-42"))
+        WatchedKeysTrace.noteLeg("trakt", emptySet())
+
+        assertEquals("watched: trakt=0 | ids=1(route)", WatchedKeysTrace.summary())
+    }
+
+    @Test
     fun `a new title clears the previous one's legs`() {
         WatchedKeysTrace.reset()
         WatchedKeysTrace.noteLeg("simkl", setOf(1 to 1))
@@ -107,6 +139,7 @@ class WatchedKeysTraceTest {
             complete = true
         )
 
+        WatchedKeysTrace.noteIds(listOf("tt0903747"))
         WatchedKeysTrace.beginLoad()
 
         assertNull(WatchedKeysTrace.summary())
