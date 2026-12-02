@@ -178,7 +178,7 @@ class SportsMatchSpeedContractTest {
                 index.contains("nameWords.firstOrNull()") &&
                 index.contains("compact(name).length")
         )
-        val scan = slice(index, "private fun networkChannels(network: String)", "companion object {")
+        val scan = slice(index, "private fun networkResolution(network: String)", "companion object {")
         assertTrue(
             "while the per-channel scan compares precomputed strings",
             scan.contains("fact.strength(target)") && scan.contains("fact.length")
@@ -189,7 +189,7 @@ class SportsMatchSpeedContractTest {
         )
         assertTrue(
             "a network family is answered once a pass, not once per card that names it",
-            index.contains("byNetwork.getOrPut(network) { networkChannels(network) }")
+            index.contains("byNetwork.getOrPut(network) { networkResolution(network) }")
         )
     }
 

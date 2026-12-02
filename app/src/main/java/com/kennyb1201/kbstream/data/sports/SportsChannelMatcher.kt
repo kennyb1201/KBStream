@@ -137,6 +137,20 @@ internal object SportsChannelMatcher {
     const val MAX_MATCHES = 4
 
     /**
+     * The weakest [ChannelIndex] resolution strength that still counts as the
+     * feed a broadcast name MEANS: 5 an exact name, 4 the same brand under a
+     * domestic qualifier ("ESPN HD").
+     *
+     * Everything below is the brand's OTHER feeds - a foreign-region variant
+     * (3, "ESPN AU"), a different channel sharing the prefix (2, "ESPN2",
+     * "ESPN+3"), a name that merely contains it (1). Those can air the game and
+     * are worth a backup slot, but they are not what the broadcast name says,
+     * so a guide row on one of them must never be why the plain channel is
+     * absent (see [fillFor]).
+     */
+    private const val PRIMARY_NETWORK_STRENGTH = 4
+
+    /**
      * Known national networks, normalized form -> canonical form.
      *
      * Only the forms that genuinely differ are listed (a broadcast "FS1" against
@@ -343,7 +357,11 @@ internal object SportsChannelMatcher {
      * The channels a broadcast NAME resolves to are the one class that is never
      * ahead of real evidence: they are a backup behind every guide and
      * matchup-name hit, and lead only when there is nothing else (see the
-     * ordering note in the body).
+     * ordering note in the body). The one exception is the feed the name MEANS
+     * when the guide agreed only on a VARIANT of its network (plain ESPN beside
+     * ESPN AU or ESPN+3): that feed leads, because the variant's row must never
+     * be why the channel the game actually names is missing (field report
+     * 2026-12-01, see [fillFor]).
      *
      * [remembered] is the viewer's own correction memory, keyed by a team's
      * [SportsTeam.favoriteKey]. It is a lambda so the matcher stays pure - the
@@ -407,7 +425,12 @@ internal object SportsChannelMatcher {
         // at. The guide cannot know a feed is dark; the channel's own name can
         // say it is carrying the game tonight.
         val named = nameHits(game, variants, channelIndex)
-        if (guide.primary.isNotEmpty() || guide.strangers.isNotEmpty() || guide.fill.isNotEmpty()) {
+        if (
+            guide.primary.isNotEmpty() ||
+            guide.primaryFill.isNotEmpty() ||
+            guide.strangers.isNotEmpty() ||
+            guide.fill.isNotEmpty()
+        ) {
             // Where the names sit depends on what the guide found. Beside strong
             // guide hits they are the same evidence class, and they outrank a
             // STRANGER's guide row deliberately: a per-game generated channel
@@ -434,14 +457,22 @@ internal object SportsChannelMatcher {
             //    name, no strong stranger): fill still leads exactly as it did, so
             //    a game whose only signal is its broadcast name keeps listing its
             //    broadcast channels.
+            //
+            // The one exception is Case B, guide.primaryFill: the guide agreed
+            // with the game only on a VARIANT of its network (ESPN AU or ESPN+3
+            // for a broadcast of "ESPN"). That variant is a corroborated backup,
+            // so the plain channel the game names LEADS it rather than sitting
+            // out the sheet - the 2026-12-01 field report, and the reason the
+            // fill's gate is "no primary agreeing hit" rather than "no agreeing
+            // hit" (see [fillFor]).
             val ordered = if (guide.strong) {
-                guide.primary + named.strong + guide.strangers + guide.fill
+                guide.primaryFill + guide.primary + named.strong + guide.strangers + guide.fill
             } else {
-                // Fill and the agreeing head are mutually exclusive (fill is only
-                // computed when the head is empty), so this reads as "the
-                // agreeing head, else the fill": rule B's own order, untouched for
-                // a guide answer with nothing strong in it.
-                named.strong + guide.primary + guide.fill + guide.strangers
+                // Rule B's own order for a weak-only guide answer, with the same
+                // Case-B prepend inside the agreeing head; fill is otherwise only
+                // computed when that head is empty.
+                named.strong + guide.primaryFill + guide.primary + guide.fill +
+                    guide.strangers
             }
             return leadWith(recalled, cap(ordered))
         }
@@ -694,9 +725,13 @@ internal object SportsChannelMatcher {
      *
      *  1. Agreeing channels - the network the game names, in the order that name
      *     resolved them, so the plain channel leads the variant that merely
-     *     shares its name and both lead a stranger.
-     *  2. The named network itself, when NO guide hit agrees - the network still
-     *     gets its vote in the list, ahead of a stranger's claim.
+     *     shares its name and both lead a stranger. When ONLY variants agree
+     *     (ESPN AU or ESPN+3 for a broadcast of "ESPN"), the plain feed the name
+     *     means is placed ahead of them anyway: the variant's row is a backup,
+     *     and its being on file must not be why the game's own channel is
+     *     missing (field report 2026-12-01 - see [fillFor]).
+     *  2. The named network itself, when NO guide hit agrees with it - the
+     *     network still gets its vote in the list, ahead of a stranger's claim.
      *  3. Everyone else. A TITLE hit beats a DESCRIPTION hit everywhere it can
      *     be seen (a stranger's rows, and two rows for one feed), and rows that
      *     start closest to kick-off come first when nothing else separates them.
@@ -749,12 +784,13 @@ internal object SportsChannelMatcher {
         // not evidence beside a row that names both teams.
         if (strongAgreeing.isNotEmpty() || strongStrangers.isNotEmpty()) {
             val head = strongAgreeing.ordered(agreement)
-            val fill = if (head.isEmpty()) broadcastFillIn(game, channelIndex) else emptyList()
+            val fill = fillFor(game, channelIndex, agreement, head)
             return GuideFeeds(
                 primary = head,
                 strangers = strongStrangers.ordered(emptyMap()),
                 strong = true,
-                fill = fill,
+                fill = fill.rest,
+                primaryFill = fill.primary,
             )
         }
 
@@ -763,12 +799,81 @@ internal object SportsChannelMatcher {
         val weakAgreeing = agreeing.filterNot { it.strong }
         val weakStrangers = strangers.filterNot { it.strong }
         val head = weakAgreeing.ordered(agreement)
-        val fill = if (head.isEmpty()) broadcastFillIn(game, channelIndex) else emptyList()
+        val fill = fillFor(game, channelIndex, agreement, head)
         return GuideFeeds(
             primary = head,
             strangers = weakStrangers.ordered(emptyMap()),
             strong = false,
-            fill = fill,
+            fill = fill.rest,
+            primaryFill = fill.primary,
+        )
+    }
+
+    /** Rule B's fill, split where it ranks. See [fillFor]. */
+    private data class Fill(
+        /** Case B's plain feeds: prepended to the guide's agreeing head. */
+        val primary: List<IptvChannel>,
+        /** The feed's other channels: last, behind every real hit (rule B). */
+        val rest: List<IptvChannel>,
+    ) {
+        companion object {
+            val EMPTY = Fill(emptyList(), emptyList())
+        }
+    }
+
+    /**
+     * Rule B's fill-in for a guide answer whose agreeing head is [head], split
+     * by what that head already proved.
+     *
+     * **Case A - nothing agrees at all.** The head is empty (the guide's hits are
+     * all strangers, or there were none), so the fill is the game's broadcast
+     * channels entire, ranked LAST by [matches] behind every real hit. That is
+     * the 2026-11-03 rule, unchanged: a fill channel's only evidence is that its
+     * name resembles a broadcast name, so it is a backup, never a displacement.
+     *
+     * **Case B - a hit agrees, but none is PRIMARY** (see
+     * [BroadcastAgreement.primary]). The guide named the game on a VARIANT of the
+     * network the game says carries it - ESPN AU, ESPN+3, ESPN2 for a broadcast
+     * of "ESPN". Those rows are real, corroborated carriage evidence, so they
+     * stay; but their agreement must not be read as the named feed having
+     * already answered. The fill's primary feeds are handed back separately so
+     * [matches] can lead with the plain channel and let the variants sit behind
+     * it as backups.
+     *
+     * That is the field report of 2026-12-01: Florida at Duke, broadcast ESPN,
+     * and the sheet offered ESPN AU and ESPN+3 while plain ESPN - the channel the
+     * game was actually on - was missing entirely. ESPN itself resolved on the
+     * broadcast name the whole time; only its guide row was generic ("College
+     * Basketball" with the teams in neither field), so the variant's title hit
+     * was the only agreement and the old `head.isEmpty()` gate refused the fill.
+     * The same hole served ESPN AU for the Lightning game of 2026-10-20 and for
+     * every other game whose plain row sat outside [EPG_WINDOW_MS].
+     *
+     * Channels already in [head] are dropped from both halves, so a variant the
+     * guide found is listed once, by the row it earned. The rest of the family
+     * stays last: a broadcast name resolving to a prefix feed is still only a
+     * name resemblance.
+     */
+    private fun fillFor(
+        game: SportsGame,
+        channelIndex: ChannelIndex,
+        agreement: Map<String, BroadcastAgreement>,
+        head: List<IptvChannel>,
+    ): Fill {
+        val resolved = game.broadcastNames.flatMap { channelIndex.channelsFor(it) }
+        if (resolved.isEmpty()) return Fill.EMPTY
+        val headIds = head.mapTo(HashSet(head.size)) { it.id }
+        val fresh = resolved.filterNot { it.id in headIds }.distinctBy { it.id }
+        // Case A: no agreement anywhere, so the fill is everything, last.
+        if (head.isEmpty()) return Fill(primary = emptyList(), rest = fresh)
+        // Already the feed the broadcast names mean: nothing to add, and nothing
+        // to promote (F3 - plain ESPN keeps its single row).
+        if (head.any { agreement[it.id]?.primary == true }) return Fill.EMPTY
+        // Case B: the plain feeds lead the variant rows that exposed the hole.
+        val primary = fresh.filter { agreement[it.id]?.primary == true }
+        return Fill(
+            primary = primary,
+            rest = fresh.filterNot { agreement[it.id]?.primary == true },
         )
     }
 
@@ -793,20 +898,41 @@ internal object SportsChannelMatcher {
          */
         val strong: Boolean,
         /**
-         * Rule B's fill-in: the game's broadcast names' own channels, kept for a
-         * guide answer that found hits but none of them agreeing with the
-         * broadcast - and never for one that did (so it is always empty beside a
-         * non-empty [primary]).
+         * Rule B's fill-in: the game's broadcast names' own channels, kept as a
+         * BACKUP behind every real hit (Kenny, 2026-11-03) - a fill channel's
+         * only evidence is that its name resembles a broadcast name, so it never
+         * takes a slot a strong guide row or a matchup-named feed needed.
          *
-         * Deliberately OUT of [primary] (Kenny, 2026-11-03): a fill channel's only
-         * evidence is that its name resembles a broadcast name, so [matches] ranks
-         * it behind every real hit rather than letting it occupy slots a strong
-         * guide row or a matchup-named feed needed.
+         * The whole answer when NOTHING agrees with the guide's hits (Case A, so
+         * a game whose only signal is its broadcast name still lists its
+         * channels), and the non-primary remainder when only a variant agreed
+         * (Case B, see [primaryFill]). Always empty beside an agreeing head that
+         * holds the feed the broadcast names mean.
          */
         val fill: List<IptvChannel>,
+        /**
+         * Case B's fill-in: the feeds the broadcast names MEAN - an exact name or
+         * a domestic qualified one (see [BroadcastAgreement.primary]) - when the
+         * guide agrees with the game only on a VARIANT of the network (ESPN AU,
+         * ESPN+3, ESPN2).
+         *
+         * [matches] prepends these ahead of [primary], because the variant rows
+         * are corroborated backups, never the reason the plain channel the game
+         * names is absent (field report 2026-12-01: Florida at Duke on ESPN
+         * served as ESPN AU plus ESPN+3, with plain ESPN missing). Empty unless
+         * Case B holds, and always disjoint from [primary] - a channel the guide
+         * already found is listed once, by the row it earned.
+         */
+        val primaryFill: List<IptvChannel>,
     ) {
         companion object {
-            val EMPTY = GuideFeeds(emptyList(), emptyList(), strong = false, fill = emptyList())
+            val EMPTY = GuideFeeds(
+                emptyList(),
+                emptyList(),
+                strong = false,
+                fill = emptyList(),
+                primaryFill = emptyList(),
+            )
         }
     }
 
@@ -1142,47 +1268,70 @@ internal object SportsChannelMatcher {
      * (empty [agreement]), so the same ordering reads as "title first, then
      * closest", exactly as the old single-tier list did.
      */
-    private fun List<GuideHit>.ordered(agreement: Map<String, Int>): List<IptvChannel> =
+    private fun List<GuideHit>.ordered(
+        agreement: Map<String, BroadcastAgreement>,
+    ): List<IptvChannel> =
         sortedWith(
             compareBy<GuideHit>(
-                { agreement[it.channel.id] ?: Int.MAX_VALUE },
+                { agreement[it.channel.id]?.position ?: Int.MAX_VALUE },
                 { if (it.title) 0 else 1 },
                 { it.distanceMs }
             )
         ).map { it.channel }
 
     /**
+     * One channel a game's broadcast name resolved to, and how it ranked there.
+     *
+     * [position] is the ordering key [ordered] has always read. [strength] is the
+     * same resolution's own grade ([ChannelIndex] band 5-1), and it is what tells
+     * the plain feed apart from its variants: a position is not a strength, since
+     * index 1 means "ESPN AU" for a broadcast of "ESPN" and "ESPN2" for one of
+     * "ESPN2" alike.
+     */
+    private data class BroadcastAgreement(
+        val position: Int,
+        val strength: Int,
+    ) {
+        /**
+         * True when this IS the feed the broadcast name means - an exact name or
+         * the same brand under a domestic qualifier. Everything else is the
+         * brand's other feed: a foreign-region variant, a prefix sibling, a name
+         * that happens to contain it.
+         */
+        val primary: Boolean get() = strength >= PRIMARY_NETWORK_STRENGTH
+    }
+
+    /**
      * The playlist channels the game's own broadcast names resolve to, with the
-     * position each was resolved at (see [ChannelIndex.channelsFor]).
+     * position each was resolved at and the strength it scored (see
+     * [ChannelIndex.rankedChannelsFor]).
      *
      * The SAME path tier 2 takes, so an alias resolves here as it does there and
      * a streaming-exclusive name resolves to nothing here as it does there.
+     *
+     * Ordering keeps the FIRST broadcast name's position, exactly as the map this
+     * replaces did. Primary-ness is the channel's BEST strength across every
+     * name, because which name resolved it first says nothing about whether it is
+     * the feed that name means - a channel that is exact for the game's second
+     * broadcast name is still primary evidence for the game.
      */
     private fun broadcastAgreement(
         game: SportsGame,
         channelIndex: ChannelIndex,
-    ): Map<String, Int> {
+    ): Map<String, BroadcastAgreement> {
         if (game.broadcastNames.isEmpty()) return emptyMap()
-        val rank = HashMap<String, Int>()
+        val rank = HashMap<String, BroadcastAgreement>()
         game.broadcastNames.forEach { name ->
-            channelIndex.channelsFor(name).forEachIndexed { index, channel ->
-                rank.putIfAbsent(channel.id, index)
+            channelIndex.rankedChannelsFor(name).forEachIndexed { index, ranked ->
+                val known = rank[ranked.channel.id]
+                rank[ranked.channel.id] = BroadcastAgreement(
+                    position = known?.position ?: index,
+                    strength = maxOf(known?.strength ?: 0, ranked.strength),
+                )
             }
         }
         return rank
     }
-
-    /**
-     * The named networks' own feeds, for rule B: used only when the guide has
-     * hits but none of them is a channel the game's broadcast names resolve to.
-     *
-     * Broadcast names only - never the RSN map - because this is the game's own
-     * claim about where it is carried, not the matcher's last-resort guess.
-     */
-    private fun broadcastFillIn(
-        game: SportsGame,
-        channelIndex: ChannelIndex,
-    ): List<IptvChannel> = game.broadcastNames.flatMap { channelIndex.channelsFor(it) }
 
     /**
      * The channels whose guide row titles a tournament by name.
@@ -1477,8 +1626,35 @@ internal object SportsChannelMatcher {
             putAll(buckets)
         }
 
+        /**
+         * One channel a broadcast name resolved to, with the grade it scored.
+         *
+         * The grade is what [SportsChannelMatcher.BroadcastAgreement.primary]
+         * reads: a list position cannot say whether index 1 is the same brand
+         * under a domestic qualifier (strength 4) or a foreign-region variant
+         * (strength 3).
+         */
+        class RankedChannel(
+            val strength: Int,
+            /** [compact] length of the name: the tie-break between equals. */
+            val length: Int,
+            val channel: IptvChannel,
+        )
+
+        /**
+         * One name's answer, computed once: the graded channels in rank order,
+         * and the plain channel list most callers want.
+         *
+         * [channels] is built once here rather than mapped per call, so the
+         * network tier keeps its old cost - one list per name per pass, not one
+         * per game that asks.
+         */
+        private class Resolution(val ranked: List<RankedChannel>) {
+            val channels: List<IptvChannel> = ranked.map { it.channel }
+        }
+
         /** Network families resolved so far, by the RAW name they were asked for. */
-        private val byNetwork = HashMap<String, List<IptvChannel>>()
+        private val byNetwork = HashMap<String, Resolution>()
 
         /**
          * Every channel naming [network], best first: by descending strength
@@ -1493,8 +1669,21 @@ internal object SportsChannelMatcher {
          * which is exactly where a game turns up when its main feed goes dark.
          * The same name is answered from [byNetwork] after the first time.
          */
-        fun channelsFor(network: String): List<IptvChannel> =
-            byNetwork.getOrPut(network) { networkChannels(network) }
+        fun channelsFor(network: String): List<IptvChannel> = resolution(network).channels
+
+        /**
+         * [channelsFor] with each channel's strength carried alongside, in the
+         * same order.
+         *
+         * The guide tier reads this instead of [channelsFor] when it has to tell
+         * the feed a broadcast name MEANS from the rest of its family (see
+         * [fillFor]): the ordering already puts the primary first, but only the
+         * grade says where the primary stops.
+         */
+        fun rankedChannelsFor(network: String): List<RankedChannel> = resolution(network).ranked
+
+        private fun resolution(network: String): Resolution =
+            byNetwork.getOrPut(network) { networkResolution(network) }
 
         /**
          * Visits every channel in the pass with the name tokens this index has
@@ -1532,23 +1721,28 @@ internal object SportsChannelMatcher {
             facts.forEach { if (it.channel.id in wanted) visit(it.nameWords, it.channel) }
         }
 
-        private fun networkChannels(network: String): List<IptvChannel> {
+        private fun networkResolution(network: String): Resolution {
             val target = canonicalNetwork(network)
-            if (target.isEmpty()) return emptyList()
+            if (target.isEmpty()) return Resolution(emptyList())
             // A streaming exclusive has no cable equivalent, so there is no tier-2
             // answer to give. Returning nothing here is the point, not a miss: the
             // caller falls through to the EPG and RSN tiers, which find whatever is
             // actually airing the game rather than the cable channel with a similar
             // name.
-            if (target in STREAMING_EXCLUSIVES) return emptyList()
-            data class Ranked(val strength: Int, val length: Int, val channel: IptvChannel)
-            return facts
+            if (target in STREAMING_EXCLUSIVES) return Resolution(emptyList())
+            val ranked = facts
                 .mapNotNull { fact ->
                     val strength = fact.strength(target)
-                    if (strength == 0) null else Ranked(strength, fact.length, fact.channel)
+                    if (strength == 0) {
+                        null
+                    } else {
+                        RankedChannel(strength, fact.length, fact.channel)
+                    }
                 }
-                .sortedWith(compareByDescending<Ranked> { it.strength }.thenBy { it.length })
-                .map { it.channel }
+                .sortedWith(
+                    compareByDescending<RankedChannel> { it.strength }.thenBy { it.length }
+                )
+            return Resolution(ranked)
         }
 
         companion object {

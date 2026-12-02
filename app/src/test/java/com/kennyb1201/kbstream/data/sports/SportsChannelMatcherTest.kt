@@ -190,10 +190,12 @@ class SportsChannelMatcherTest {
     }
 
     @Test
-    fun `a guide hit that agrees with the named network leads its family`() {
+    fun `a variant's agreeing row does not lead the plain channel it shares a brand with`() {
         // The guide says the game is on ESPN2 - a feed the ESPN broadcast name
-        // resolves to - so that row is the head and the rest of the family is
-        // not guessed in ahead of it.
+        // resolves to, but not the feed the name MEANS. The row is corroborated
+        // carriage evidence, so ESPN2 keeps its place as a backup; it must not be
+        // the reason plain ESPN is missing (2026-12-01: Florida at Duke on ESPN
+        // was served as ESPN AU / ESPN+3 with no plain ESPN row at all).
         val espn = channel("espn", "ESPN")
         val espn2 = channel("espn2", "ESPN2")
         val game = game(yankees, redSox, broadcasts = listOf("ESPN"))
@@ -206,7 +208,11 @@ class SportsChannelMatcherTest {
             ),
         )
 
-        assertEquals(listOf(espn2), feeds)
+        assertEquals(
+            "the channel the broadcast names leads; the agreeing variant stays behind it",
+            listOf(espn, espn2),
+            feeds,
+        )
     }
 
     @Test
@@ -1283,6 +1289,148 @@ class SportsChannelMatcherTest {
         )
 
         assertEquals(listOf(rsn), feeds)
+    }
+
+    // ── A variant's row must not hide the plain channel (2026-12-01) ──
+    //
+    // The field report: Florida at Duke is on regular ESPN, and the sheet offered
+    // ESPN AU and ESPN+3. Every variant is a channel the broadcast name "ESPN"
+    // resolves to, and the filler used to fire only when NOTHING agreed - so a
+    // variant's guide row was enough to suppress the feed the game actually
+    // named. The fix gates the fill on an agreeing PRIMARY feed instead, and
+    // leads with the plain channel when only variants agree.
+
+    @Test
+    fun `a variant's title hit cannot hide the plain channel the game names`() {
+        val espn = channel("espn", "ESPN")
+        val espnAu = channel("espnau", "ESPN AU")
+        val espn3 = channel("espn3", "ESPN+3")
+        // ESPN's own college short names, which is what a guide title writes.
+        val florida = team("FLA", "Florida Gators", home = false, shortName = "Florida")
+        val duke = team("DUKE", "Duke Blue Devils", home = true, shortName = "Duke")
+        val game = game(florida, duke, broadcasts = listOf("ESPN"))
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espnAu, espn3, espn),
+            programs = listOf(
+                program("espnau", "Florida vs. Duke", firstPitch, firstPitch + 180 * minute),
+                program("espn3", "Florida vs. Duke", firstPitch, firstPitch + 180 * minute),
+                // The plain channel's own row is generic: the teams are in
+                // neither the title nor a synopsis.
+                program("espn", "College Basketball", firstPitch, firstPitch + 180 * minute),
+            ),
+        )
+
+        assertEquals(
+            "the channel the game names leads; both variants stay behind it as backups",
+            listOf(espn, espnAu, espn3),
+            feeds,
+        )
+    }
+
+    @Test
+    fun `a lone variant's row still leaves the plain channel leading it`() {
+        val espn = channel("espn", "ESPN")
+        val espnAu = channel("espnau", "ESPN AU")
+        val game = game(yankees, redSox, broadcasts = listOf("ESPN"))
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espnAu, espn),
+            programs = listOf(
+                program("espnau", "Yankees vs. Red Sox", firstPitch, firstPitch + 180 * minute)
+            ),
+        )
+
+        assertEquals(listOf(espn, espnAu), feeds)
+    }
+
+    @Test
+    fun `the plus feed and the prefix sibling get the same treatment`() {
+        // The rule is about the network family, not about ESPN: any broadcast name
+        // whose resolution answers with a prefix sibling behaves the same way.
+        listOf("ESPN+3", "ESPN2").forEach { variantName ->
+            val espn = channel("espn", "ESPN")
+            val variant = channel("variant", variantName)
+            val game = game(yankees, redSox, broadcasts = listOf("ESPN"))
+
+            val feeds = SportsChannelMatcher.matches(
+                game = game,
+                channels = listOf(variant, espn),
+                programs = listOf(
+                    program("variant", "Yankees vs. Red Sox", firstPitch, firstPitch + 180 * minute)
+                ),
+            )
+
+            assertEquals(
+                "the channel the broadcast names leads over $variantName too",
+                listOf(espn, variant),
+                feeds,
+            )
+        }
+    }
+
+    @Test
+    fun `an ESPN plus broadcast is not filled in with plain ESPN`() {
+        // The exclusives guard still holds: an ESPN+ name resolves to nothing, so
+        // there is no fill - and the plain ESPN channel a playlist also holds is
+        // never invented as a row (V2 in the field checks).
+        val espn = channel("espn", "ESPN")
+        val espnPlus = channel("espnplus", "ESPN+")
+        val game = game(yankees, redSox, broadcasts = listOf("ESPN+"))
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espn, espnPlus),
+            programs = listOf(
+                program("espnplus", "Yankees vs. Red Sox", firstPitch, firstPitch + 180 * minute)
+            ),
+        )
+
+        assertEquals("only the channel the guide actually names", listOf(espnPlus), feeds)
+    }
+
+    @Test
+    fun `the plain channel its own row names is listed once, in the head`() {
+        val espn = channel("espn", "ESPN")
+        val espnAu = channel("espnau", "ESPN AU")
+        val game = game(yankees, redSox, broadcasts = listOf("ESPN"))
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espnAu, espn),
+            programs = listOf(
+                program("espn", "Yankees vs. Red Sox", firstPitch, firstPitch + 180 * minute),
+                program("espnau", "Yankees vs. Red Sox", firstPitch, firstPitch + 180 * minute),
+            ),
+        )
+
+        assertEquals(listOf(espn, espnAu), feeds)
+        assertEquals("and the fill contributes no second ESPN row", 1, feeds.count { it.id == "espn" })
+    }
+
+    @Test
+    fun `a weak-only agreeing variant still puts the plain channel first`() {
+        // The weak branch keeps its own order (a both-teams channel name, then
+        // the guide's head) with the same Case-B prepend inside that head.
+        val espn = channel("espn", "ESPN")
+        val espnAu = channel("espnau", "ESPN AU")
+        val game = game(
+            team("TB", "Tampa Bay Lightning", home = false),
+            team("FLA", "Florida Panthers", home = true),
+            broadcasts = listOf("ESPN"),
+        )
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espnAu, espn),
+            programs = listOf(
+                program("espnau", "Tampa Bay vs Florida", firstPitch, firstPitch + 180 * minute)
+            ),
+        )
+
+        assertEquals(listOf(espn, espnAu), feeds)
     }
 
     // ── Tier 1b: the description names both teams ───────────────────
