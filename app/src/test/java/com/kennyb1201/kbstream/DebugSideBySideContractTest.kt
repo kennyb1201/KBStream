@@ -106,11 +106,23 @@ class DebugSideBySideContractTest {
 
     @Test
     fun `the search provider authority is per applicationId`() {
+        // Read from the SEARCH provider's own element (2026-12-02). This used to
+        // ask for the manifest's first `android:authorities`, which was the
+        // search provider only because it was the first <provider> in the file;
+        // the launch work added one above it (androidx.startup's initialiser,
+        // removed on demand), so the pin now names the element it is about.
+        val searchProvider = flat(File(mainRoot, "AndroidManifest.xml"))
+            .substringAfter("SearchSuggestionsProvider")
+            .substringBefore('>')
+        val authority = Regex("android:authorities=\"([^\"]*)\"")
+            .find(searchProvider)
+            ?.groupValues
+            ?.get(1)
         assertEquals(
             "a debug install beside the release needs its own authority; two " +
                 "packages cannot publish the same provider",
             "\${packageName}.search",
-            manifestAttribute("android:authorities")
+            authority
         )
         val searchable = flat(File(mainRoot, "res/xml/searchable.xml"))
         assertTrue(

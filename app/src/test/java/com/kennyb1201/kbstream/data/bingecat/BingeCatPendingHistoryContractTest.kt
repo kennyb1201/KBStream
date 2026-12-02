@@ -187,16 +187,21 @@ class BingeCatPendingHistoryContractTest {
 
     @Test
     fun `the doors are app start and the Home load, never a poll`() {
+        // Matched as a call, not as a layout (2026-12-02): app start's doors now
+        // sit inside the IO `startup.drains` step, so the dot no longer starts a
+        // line. What the pin is about is the call site, so whitespace between
+        // the receiver and the call is allowed.
+        val door = Regex("bingecatRepository\\s*\\.schedulePendingHistoryFlush\\(\\)")
         assertTrue(
             "app start replays what the last session could not deliver",
-            app.contains("bingecatRepository .schedulePendingHistoryFlush()")
+            door.containsMatchIn(app)
         )
         // Home's repository comes from the graph now (spec 2026-11-22, item 3),
         // so the door is the injected field rather than an accessor call. The
         // property this pins is unchanged: every Home load replays.
         assertTrue(
             "and every Home load does, on the taste queue's own reasoning",
-            home.contains("bingecatRepository .schedulePendingHistoryFlush()")
+            door.containsMatchIn(home)
         )
         // The REPLAY path is the one that must not wait: a delay there would be
         // a poll by another name. `delay(` exists in this class once, and it is
