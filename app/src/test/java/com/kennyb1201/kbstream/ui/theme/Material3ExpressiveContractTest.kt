@@ -38,7 +38,7 @@ class Material3ExpressiveContractTest {
     // ── F1: the dependency gate ──────────────────────────────────────────
 
     @Test
-    fun `material3 is pinned to 1_5_0 and the BOM is not bumped with it`() {
+    fun `material3 is pinned to 1_5_0 whatever BOM the catalog carries`() {
         assertTrue(
             "1.5.0 is where the expressive theme, the motion scheme and the " +
                 "emphasized type / increased shape slots became public",
@@ -51,10 +51,26 @@ class Material3ExpressiveContractTest {
                     "version.ref = \"material3\" }"
             )
         )
+        // SUPERSEDED (2026-12-01): this used to require the BOM stay at
+        // 2026.09.00, because that was the point of the pin - the BOM's 1.4.0
+        // material3 was where the expressive APIs were still internal. The pin
+        // is what keeps them public, not the BOM's age. Dependabot moved the BOM
+        // to 2026.11.01 (Compose 1.13, compileSdkMinor = 1) and the pin still
+        // holds 1.5.0 over it, so the assertion now follows the catalog's BOM and
+        // checks that it is the version the compileSdk note belongs to - the two
+        // have to move together, or checkDebugAarMetadata fails the build.
+        val bom = Regex("compose-bom = \"([^\"]+)\"").find(catalog)?.groupValues?.get(1)
+        assertTrue("the catalog carries a compose BOM: $bom", bom != null)
         assertTrue(
-            "and the BOM keeps the version the TV is compiled against: 1.5.0 asks " +
-                "compose-ui 1.12.0, which this BOM already resolves past",
-            catalog.contains("compose-bom = \"2026.09.00\"")
+            "and the pin is still the exception: the catalog names material3 " +
+                "1.5.0 beside BOM $bom",
+            catalog.contains("material3 = \"1.5.0\"")
+        )
+        assertTrue(
+            "a BOM past 2026.09.00 asks Compose 1.13, whose AAR metadata needs " +
+                "the compileSdk minor - so the two move together in app/build.gradle.kts",
+            bom == "2026.09.00" ||
+                rootFile("app/build.gradle.kts").readText().contains("compileSdkMinor = 1")
         )
     }
 
