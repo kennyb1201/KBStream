@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.ui.detail
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -142,15 +141,35 @@ class DetailBingeCatWatchedUnionContractTest {
     }
 
     @Test
-    fun `the leg does not hold the page behind its paged walk`() {
-        // The completeness marker decides whether a rebuild may replace a
-        // complete set. BingeCat's read is a paged history walk, so joining it
-        // there would hold Detail's ticks until every page had landed - the
-        // union is additive instead, and a late answer only adds keys.
+    fun `the leg is one of the legs completeness is measured by`() {
+        // This pinned the OPPOSITE until 2026-12-02: the leg was kept out of the
+        // completeness check because its read is a paged walk, on the reasoning
+        // that a late answer only adds keys. The field paste showed what that
+        // costs: `watched: ... bingecat=no-answer | local=0 keys=8 swap=yes
+        // all-legs=yes`. The leg that carries this viewer's own marks answered
+        // nothing, the merge called itself complete, and the set on screen was
+        // SWAPPED for one without its ticks - the trim the hold rule exists to
+        // prevent.
+        //
+        // Including it cannot hold a first paint: both read doors await the leg
+        // before their publish (the cold load's fan-out, and the revisit
+        // refresh, which republishes after its reads). It only stops a COMPLETE
+        // set being replaced by a leg-poor one.
         val complete = functionBody("private fun trackerLegsComplete(")
-        assertFalse(
-            "BingeCat must not gate the rebuild's completeness",
-            complete.contains("bingecat")
+
+        assertTrue(
+            "the fourth leg's answer decides completeness with the other three",
+            complete.contains("bingecatKeysReadFor != parentId")
+        )
+        assertTrue(
+            "and it is only demanded of an install that has the leg at all",
+            complete.contains("bingecatRepository.isReady()")
+        )
+        assertTrue(
+            "a leg that was deliberately not launched for the title (a movie) " +
+                "has nothing to say, so it stamps the marker instead of holding " +
+                "the page incomplete forever",
+            viewModel.contains("bingecatKeysReadFor = id")
         )
     }
 

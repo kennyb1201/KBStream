@@ -1785,10 +1785,32 @@ class DetailViewModel @Inject constructor(
         ) {
             return false
         }
-        return !(
+        if (
             traktRepository.isConfigured() &&
-                traktRepository.hasToken() &&
-                traktKeysReadFor != parentId
+            traktRepository.hasToken() &&
+            traktKeysReadFor != parentId
+        ) {
+            return false
+        }
+        // BingeCat is the fourth leg that feeds this set, and it was the one
+        // leg this check did not ask (2026-12-02). The field paste showed the
+        // cost: `watched: ... bingecat=no-answer | local=0 keys=8 swap=yes
+        // all-legs=yes` - the leg that carries this viewer's own marks could
+        // not read (a 429 park, no snapshot, a profile-scoped cache miss), the
+        // merge declared itself complete, and [WatchedKeysRebuild.shouldReplace]
+        // then swapped the set on screen for the one WITHOUT that leg's ticks.
+        // The hold rule exists for exactly this: a leg that did not answer is
+        // not an answer.
+        //
+        // This cannot hold a first paint: both read doors await this leg
+        // before their publish (the cold load's fan-out and the revisit
+        // refresh, which republishes after its reads), so requiring it only
+        // stops a COMPLETE set being trimmed. The leg stamps the marker when it
+        // was deliberately not launched for a title (a movie), which is the
+        // "nothing to say" case the doc above describes.
+        return !(
+            bingecatRepository.isReady() &&
+                bingecatKeysReadFor != parentId
             )
     }
 
@@ -2484,6 +2506,10 @@ class DetailViewModel @Inject constructor(
                         PerfTrace.record("detail.bingecat", elapsedMs, ok = read.isSuccess)
                     } else {
                         bingecatWatchedEpisodes = emptySet()
+                        // Not launched for this title (a movie, or BingeCat not
+                        // ready), so it has nothing to say and
+                        // [trackerLegsComplete] must not wait on it.
+                        bingecatKeysReadFor = id
                     }
                 }
 
