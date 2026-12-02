@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -52,6 +53,16 @@ internal object ChapterTicks {
  * so a JVM test can assert "a mark at 50% of the duration draws at 50% of the
  * track width" without an Android harness.
  */
+// A platform SeekBar, deliberately. The player chrome is a plain-Framework
+// layout on Fire OS and Android TV, with no appcompat theme to inherit, and this
+// view only paints ticks over the track (see the class doc). Lint's
+// AppCompatCustomView asks for androidx.appcompat.widget.AppCompatSeekBar
+// because appcompat is now a TRANSITIVE dependency of play-services-cast 23.0.0
+// (it was not at 21.5.0); switching the class would drag the appcompat theme and
+// its inflation path onto a TV player that has never used either. Suppressed at
+// the one view this fires on, not project-wide, so the check still guards every
+// other custom view.
+@SuppressLint("AppCompatCustomView")
 class ChapterSeekBar @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
