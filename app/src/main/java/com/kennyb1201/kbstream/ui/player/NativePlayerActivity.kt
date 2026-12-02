@@ -7469,10 +7469,35 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             "Renderer policy audioDecoder=$audioDecoderPriority (video always hardware)"
         )
 
+        // EXO'S OWN PAUSER, OFF ON A TV (2026-12-03, from the 18:13 Stick paste).
+        //
+        // That capture reads `playWhenReady false at READY, no pause traced` and
+        // then `playWhenReady false: unknown`, with the first frame already
+        // painted and the AFR confirm finding "the picture was stopped" - so
+        // the session sat paused until the viewer pressed play, which is the
+        // reported symptom. Every pause this app makes is traced now (round 5),
+        // and nothing was traced, errored or ended. By elimination the pauser is
+        // the engine's own listener: media3 pauses itself on
+        // ACTION_AUDIO_BECOMING_NOISY, and it does that on the ExoPlayer
+        // instance - past the ForwardingPlayer wrapper that names every other
+        // transition, which is why the census said `unknown`.
+        //
+        // Why here and only here: Fire OS re-announces the audio route when the
+        // panel switches mode, and an AFR ask does exactly that, so the stop
+        // arrives with the rate change (this capture: mode 3 -> 11, "taken over
+        // an already-matched panel") and nowhere else. The convention the
+        // listener implements is "headphone unplugged, pause it" - a TV has no
+        // jack, and an audio route change there is the panel, not the viewer
+        // leaving. Phones keep it, where the convention is real.
+        val handleAudioBecomingNoisy = !com.kennyb1201.kbstream.FormFactor.isTv
+        PlaybackSessionTrace.note(
+            "audio becoming noisy: ${if (handleAudioBecomingNoisy) "pauses" else "ignored (tv)"}"
+        )
+
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(handleAudioBecomingNoisy)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setLivePlaybackSpeedControl(
                 androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl.Builder()

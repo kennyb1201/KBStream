@@ -588,6 +588,45 @@ class SpuriousPauseAndFocusResumeContractTest {
         )
     }
 
+    // ── 2026-12-03: the engine's own pauser ───────────────────────────────
+
+    /**
+     * The 18:13 Stick paste: `playWhenReady false at READY, no pause traced`,
+     * then `unknown` again at the AFR confirm, on a load whose first frame had
+     * already painted - so F3's resume, which runs once ahead of the latch, had
+     * already passed - and which the viewer had to start by hand.
+     *
+     * Every pause this app makes is traced (round 5), nothing errored and
+     * nothing ended, so the pauser was the one the ENGINE makes for itself:
+     * media3 pauses on ACTION_AUDIO_BECOMING_NOISY, on the ExoPlayer instance
+     * rather than through the wrapper. The hand-off was unconditional, and Fire
+     * OS re-announces the audio route whenever the panel switches mode.
+     */
+    @Test
+    fun `Exo never pauses itself for a route change on a TV`() {
+        assertTrue(
+            "the hand-off is a computed flag, so a TV can refuse it",
+            native.contains(
+                "val handleAudioBecomingNoisy = !com.kennyb1201.kbstream.FormFactor.isTv"
+            )
+        )
+        assertTrue(
+            "and the builder takes that flag",
+            native.contains(".setHandleAudioBecomingNoisy(handleAudioBecomingNoisy)")
+        )
+        assertFalse(
+            "the unconditional hand-off - which made every AFR panel change a " +
+                "pause - must not come back",
+            native.contains(".setHandleAudioBecomingNoisy(true)")
+        )
+        assertTrue(
+            "the setting is in the session trace, so one paste says which way the " +
+                "build was wired, and the phone keeps the real headphone-unplug case",
+            native.contains("audio becoming noisy: ") &&
+                native.contains("ignored (tv)")
+        )
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────
 
     /** One function's source, by matching its declaration and balancing braces. */
