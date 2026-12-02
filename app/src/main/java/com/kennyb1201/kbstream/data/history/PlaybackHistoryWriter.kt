@@ -144,7 +144,7 @@ internal object PlaybackHistoryWriter {
                     // The completion has landed, so the episode's resume point
                     // goes with it - the rows the upsert above does not reach
                     // (see [supersededResumeIds]).
-                    val cleared = supersededResumeIds(row, dao)
+                    val cleared = supersededResumeIds(row, dao, context)
                     SupabaseSync.enqueueHistory(row, sessionProfileId)
                     // ...and the cloud copies of those rows are TOMBSTONED, not
                     // simply deleted: a row deleted only locally is re-inserted
@@ -232,7 +232,7 @@ internal object PlaybackHistoryWriter {
                 val dao = db.watchHistoryDao()
                 val row = preserveCompletion(context, entry, dao)
                 dao.upsert(row)
-                val cleared = supersededResumeIds(row, dao)
+                val cleared = supersededResumeIds(row, dao, context)
                 // Already session-scoped: the cloud row carries the same
                 // profile the local row landed under.
                 SupabaseSync.enqueueHistory(row, target)
@@ -305,17 +305,27 @@ internal object PlaybackHistoryWriter {
      */
     private suspend fun supersededResumeIds(
         entry: WatchHistoryEntity,
-        dao: WatchHistoryDao
+        dao: WatchHistoryDao,
+        context: Context
     ): List<String> {
         if (!entry.isCompleted) return emptyList()
         // The series' OTHER id flavor too, resolved offline (see
-        // [WatchHistoryDao.parentIdFlavors]): this completion was filed under
-        // whichever flavor launched the session, and a resume row written from a
-        // route that launched the twin ("tt..." vs "tmdb:<n>") is the same
-        // episode's leftover. Scoped to one flavor, that row survived and came
-        // back as a Continue Watching card at 99% - the field report's "it keeps
-        // returning to the ten minutes it has already finished".
-        val parents = runCatchingCancellable { dao.parentIdFlavors(entry.parentId) }
+        // [com.kennyb1201.kbstream.data.cache.ImdbResolutionDao.parentIdFlavors]):
+        // this completion was filed under whichever flavor launched the session,
+        // and a resume row written from a route that launched the twin ("tt..."
+        // vs "tmdb:<n>") is the same episode's leftover. Scoped to one flavor,
+        // that row survived and came back as a Continue Watching card at 99% -
+        // the field report's "it keeps returning to the ten minutes it has
+        // already finished".
+        //
+        // The cache is the GLOBAL one (2026-12-02): `dao` here belongs to the
+        // session's profile file, whose `imdb_resolution_cache` is empty, so
+        // this cleanup resolved no twin at all on every profiled install - the
+        // exact row it exists to delete kept coming back.
+        val parents = runCatchingCancellable {
+            WatchHistoryDatabase.resolutionCacheDao(context)
+                .parentIdFlavors(entry.parentId)
+        }
             .onFailure { e ->
                 Log.w(TAG, "could not resolve the id flavors for ${entry.id}", e)
             }

@@ -312,7 +312,7 @@ class ViewingStatsDaoTest {
 
     /**
      * One resolved flavor twin: `tt100` and `tmdb:100` are the same series.
-     * The key shape is the one [WatchHistoryDao.parentIdFlavors] reads, so the
+     * The key shape is the one `ImdbResolutionDao.parentIdFlavors` reads, so the
      * stats fold exactly the twins the episode checkmarks already fold.
      */
     private suspend fun cacheTwin() {

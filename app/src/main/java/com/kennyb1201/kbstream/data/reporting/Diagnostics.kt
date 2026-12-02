@@ -417,6 +417,16 @@ object Diagnostics {
         // Absent until a Detail page has loaded.
         report.begin("loads")
         ReviewsTrace.summary()?.let { report.appendLine(it) }
+        // ...and the watched-episode half of the same page (spec 2026-12-02):
+        // one line per tracker leg's outcome plus the merge's own publish. The
+        // field report was an eye on the poster with bare episode cards on the
+        // TV while the phone ticked them, and every line needed to answer it -
+        // `watched leg … answered=` and the merge's counts - was logcat-only.
+        // `no-answer` is a leg that could not read the show (a 429 park with no
+        // snapshot, no token, a failed fetch); `swap=held` means a complete set
+        // was kept and only the local slice moved. Absent until Detail has read
+        // a series.
+        WatchedKeysTrace.summary()?.let { report.appendLine(it) }
         // F1 (spec 2026-11-15): the detail load's legs in ONE line - first paint,
         // the TMDB fetch, the addons list, the Simkl round-trip, and the tail
         // that ran after the page was visible. `detail.load` alone cannot say

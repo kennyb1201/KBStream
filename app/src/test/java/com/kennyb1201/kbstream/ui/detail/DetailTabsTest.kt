@@ -364,6 +364,64 @@ class DetailTabsTest {
     }
 
     @Test
+    fun `a parked tracker falls back to the persisted show-level answer`() {
+        // Field report 2026-12-02: Simkl parked on a spent daily quota, and every
+        // series stayed on the first-frame Episodes default - including shows
+        // with no history anywhere - while the poster beside it had no eye.
+        // The cache row is durable evidence and answers in the leg's place.
+        assertEquals(
+            "a title the cache marks watched opens on Episodes even while the leg is dark",
+            DetailHistoryPresence.SOME,
+            detailHistoryPresence(
+                hasHistory = false,
+                localRead = true,
+                trackersComplete = false,
+                cachedHistory = true
+            )
+        )
+        assertEquals(
+            "a cached row that marks neither watched nor partial is a durable NONE",
+            DetailHistoryPresence.NONE,
+            detailHistoryPresence(
+                hasHistory = false,
+                localRead = true,
+                trackersComplete = false,
+                cachedHistory = false
+            )
+        )
+        assertEquals(
+            "a title this profile never statused is still unknown, not empty",
+            DetailHistoryPresence.UNKNOWN,
+            detailHistoryPresence(
+                hasHistory = false,
+                localRead = true,
+                trackersComplete = false,
+                cachedHistory = null
+            )
+        )
+        assertEquals(
+            "the cache cannot answer before the local read has landed either",
+            DetailHistoryPresence.UNKNOWN,
+            detailHistoryPresence(
+                hasHistory = false,
+                localRead = false,
+                trackersComplete = false,
+                cachedHistory = false
+            )
+        )
+        assertEquals(
+            "a live leg still wins: any history on screen says SOME",
+            DetailHistoryPresence.SOME,
+            detailHistoryPresence(
+                hasHistory = true,
+                localRead = true,
+                trackersComplete = true,
+                cachedHistory = false
+            )
+        )
+    }
+
+    @Test
     fun `the history default still names only tabs the strip paints`() {
         // The strip is unchanged (rule 3): the Episodes pill exists for every
         // series, whether or not the page opens on it.

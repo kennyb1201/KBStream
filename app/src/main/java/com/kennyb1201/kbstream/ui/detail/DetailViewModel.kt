@@ -18,12 +18,14 @@ import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrections
 import com.kennyb1201.kbstream.data.airdates.TvmazeAirDateRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
+import com.kennyb1201.kbstream.data.history.LocalHistoryIdForms
 import com.kennyb1201.kbstream.data.history.WatchHistoryDao
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.ReviewsTrace
+import com.kennyb1201.kbstream.data.reporting.WatchedKeysTrace
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.simkl.simklItemUrl
@@ -812,7 +814,7 @@ class DetailViewModel @Inject constructor(
 
     /**
      * Local-history parent ids that describe THIS title: the id the screen was
-     * opened with plus the twin named by the resolved TMDB record.
+     * opened with plus every twin its history can be stored under.
      *
      * The same title arrives under more than one id flavor - TMDB search
      * results and the hardcoded kids rails carry "tmdb:<n>", add-on catalogs
@@ -821,31 +823,53 @@ class DetailViewModel @Inject constructor(
      * route's own flavor is what made a half-watched title look untouched
      * when opened from its other flavor, so every local history lookup goes
      * through this list.
+     *
+     * The twin is resolved OFFLINE first, from the same `imdb_resolution_cache`
+     * the poster badges read (field report 2026-12-02: "shows that ive
+     * previously watched have the eye marker on the posters but the details are
+     * missing watch markers on episodes"). This used to be the live TMDB
+     * lookup ONLY, and that call answers null whenever it fails or its TTL has
+     * run out - so a "tt..." route could read just its own rows while the eye
+     * on the very same title was lit from its `tmdb:<n>` twin's completed rows.
+     * One screen then said "started" and the episode cards had nothing to tick.
+     * The live answer still runs: it reaches a title the offline cache has not
+     * recorded yet, and it is the only source of an IMDb twin on a `tmdb:<n>`
+     * route opened before that twin was ever cached.
      */
     private suspend fun localHistoryParentIds(parentId: String): List<String> {
         if (parentId.isBlank()) return emptyList()
 
-        val ids = linkedSetOf(parentId)
+        // The save path's own rule (the resolution cache's `parentIdFlavors`)
+        // - the query that keeps both flavors of one title together. Offline by
+        // construction, so a flaky network cannot take the ticks with it.
+        //
+        // Read through [WatchHistoryDatabase.resolutionCacheDao], the GLOBAL
+        // cache the writer fills. `historyDao` here belongs to the ACTIVE
+        // PROFILE's file, whose copy of that table is empty, so asking it for
+        // the twin answered "none" on every profiled install (2026-12-02).
+        val cachedFlavors =
+            runCatchingCancellable {
+                WatchHistoryDatabase.resolutionCacheDao(app)
+                    .parentIdFlavors(parentId)
+            }.getOrDefault(emptyList())
 
         // Synthetic addon-videos details carry a -1 sentinel instead of a
         // real TMDB id and must not be turned into a fake "tmdb:-1" key.
         val tmdbId = _tmdbDetail.value?.id?.takeIf { it > 0 }
-        if (tmdbId != null) {
-            ids += "tmdb:$tmdbId"
 
-            // The IMDB twin. The TMDB detail payload carries no external ids,
-            // so this resolves them (memory + disk cached after the first
-            // lookup) - without it a "tmdb:<n>" route could never see history
-            // written under the title's "tt..." id.
-            runCatchingCancellable {
-                tmdbRepository.resolveImdbId(tmdbId, mediaType)
-            }.getOrNull()
-                ?.trim()
-                ?.takeIf { it.startsWith("tt") }
-                ?.let { ids += it }
-        }
+        val liveImdbId =
+            tmdbId?.let { id ->
+                runCatchingCancellable {
+                    tmdbRepository.resolveImdbId(id, mediaType)
+                }.getOrNull()
+            }
 
-        return ids.toList()
+        return LocalHistoryIdForms.of(
+            routeId = parentId,
+            cachedFlavors = cachedFlavors,
+            tmdbId = tmdbId,
+            liveImdbId = liveImdbId
+        )
     }
 
     private fun normalizeMediaType(type: String): String = when (type.lowercase()) {
@@ -1181,6 +1205,24 @@ class DetailViewModel @Inject constructor(
         // a bar behind on an episode that is already done.
         startWatchProgressObserver(parentId, historyParentIds)
 
+        // The persisted show-level answer beside it (2026-12-02): the rows the
+        // poster's eye is drawn from, read for the tab default. A tracker leg
+        // that cannot answer at all - parked on a spent quota, no token, no
+        // network - left presence UNKNOWN forever, so every series kept the
+        // first-frame Episodes default even with no history anywhere, which is
+        // the field report. A typed row answers durably; a failed read is null
+        // (UNKNOWN), never a claim.
+        cachedHistoryEvidence =
+            runCatchingCancellable {
+                watchedStatusRepository.cachedHistoryEvidence(
+                    // Every flavor the poster could have been badged under,
+                    // including the TMDB id the detail just resolved: the eye
+                    // and this answer have to be drawn from the same rows.
+                    ids = historyParentIds + listOfNotNull(tmdbId?.let { "tmdb:$it" }),
+                    type = normalizedType
+                )
+            }.getOrNull()
+
         // F6 (spec 2026-11-27): the local half of the watch history is read, so
         // the Detail tab's default can be decided (see
         // [publishHistoryPresence]).
@@ -1354,6 +1396,13 @@ class DetailViewModel @Inject constructor(
         episodes: Set<Pair<Int, Int>>?,
         cause: Throwable?
     ) {
+        // The paste's copy (spec 2026-12-02). These lines used to stop at
+        // logcat, which a release APK does not carry - so a report of "the eye
+        // is lit but the cards are bare" could not say whether a leg answered,
+        // and the merge's own line (see [publishWatchedEpisodeKeys]) could not
+        // say what it published.
+        WatchedKeysTrace.noteLeg(leg, episodes, cause)
+
         val line = when {
             episodes != null -> "watched leg $leg answered=${episodes.size} parent=$parentId"
             cause != null ->
@@ -1589,6 +1638,8 @@ class DetailViewModel @Inject constructor(
             watchedKeyRemovalsInFlight.clear()
         }
 
+        val rebuildComplete = trackerLegsComplete(parentId)
+
         // HOLD (F1): a rebuild that has not heard from every tracker leg has
         // the local slice and nothing else. Swapping it in is the bug this
         // fixes, so while a complete set is already on screen the only thing
@@ -1598,7 +1649,7 @@ class DetailViewModel @Inject constructor(
             !WatchedKeysRebuild.shouldReplace(
                 sameTitle = sameTitle,
                 holdingComplete = watchedKeysComplete,
-                rebuildComplete = trackerLegsComplete(parentId)
+                rebuildComplete = rebuildComplete
             )
         ) {
             // The local slice's new keys still land (the row the player just
@@ -1606,6 +1657,12 @@ class DetailViewModel @Inject constructor(
             // read that predates the delete.
             _watchedEpisodeKeys.value =
                 _watchedEpisodeKeys.value + localSlice - watchedKeyRemovalsInFlight
+            WatchedKeysTrace.notePublish(
+                localRows = localCompletedEntries.size,
+                mergedKeys = _watchedEpisodeKeys.value.size,
+                replaced = false,
+                complete = rebuildComplete
+            )
             return
         }
 
@@ -1625,7 +1682,16 @@ class DetailViewModel @Inject constructor(
             removedInFlight = watchedKeyRemovalsInFlight
         )
         watchedKeysParentId = parentId
-        watchedKeysComplete = trackerLegsComplete(parentId)
+        watchedKeysComplete = rebuildComplete
+        // The paste's answer to "which leg went quiet": the counts here plus
+        // the legs above are enough to tell a bare card set that came from a
+        // leg that could not read from one the merge held back.
+        WatchedKeysTrace.notePublish(
+            localRows = localCompletedEntries.size,
+            mergedKeys = _watchedEpisodeKeys.value.size,
+            replaced = true,
+            complete = rebuildComplete
+        )
         if (watchedKeysComplete) {
             // The build has taken them in (the local slice is in `built`), so
             // they are no longer "in flight".
@@ -1662,6 +1728,16 @@ class DetailViewModel @Inject constructor(
     private val _watchHistoryRead = MutableStateFlow(false)
 
     /**
+     * The persisted show-level answer for this title (spec 2026-12-02): true
+     * when the cache marks it watched or partially watched, false when it holds
+     * a row that marks neither, null when this profile has never statused it.
+     *
+     * Read beside the local history in [refreshLocalWatchState], and cleared
+     * with the tracker sets when the ViewModel moves to another title.
+     */
+    private var cachedHistoryEvidence: Boolean? = null
+
+    /**
      * Recomputes [historyPresence] for [parentId] after a read that could
      * change it (spec 2026-11-27, the Detail tab default).
      *
@@ -1690,7 +1766,8 @@ class DetailViewModel @Inject constructor(
             detailHistoryPresence(
                 hasHistory = some,
                 localRead = _watchHistoryRead.value,
-                trackersComplete = trackerLegsComplete(parentId)
+                trackersComplete = trackerLegsComplete(parentId),
+                cachedHistory = cachedHistoryEvidence
             )
     }
 
@@ -1732,6 +1809,7 @@ class DetailViewModel @Inject constructor(
         // F6 (spec 2026-11-27): a different title's history is a different
         // answer for the tab default - back to unknown until its own reads
         // land, so the previous show's presence cannot open this one.
+        cachedHistoryEvidence = null
         _watchHistoryRead.value = false
         _historyPresence.value = DetailHistoryPresence.UNKNOWN
     }
@@ -1899,6 +1977,9 @@ class DetailViewModel @Inject constructor(
         tmdbReviewsSource = emptyList()
         traktReviewsSource = emptyList()
         ReviewsTrace.beginLoad()
+        // The watched-episode legs and their merge belong to the title being
+        // loaded for the same reason the review legs do.
+        WatchedKeysTrace.beginLoad()
         _allReviews.value = emptyList()
         _simklSeriesWatched.value = false
         _simklPageUrl.value = null

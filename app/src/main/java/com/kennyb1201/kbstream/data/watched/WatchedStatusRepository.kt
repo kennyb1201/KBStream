@@ -1281,8 +1281,11 @@ class WatchedStatusRepository(
 
         val forms = linkedSetOf(raw)
 
+        // The GLOBAL cache, not this profile's empty copy of it (2026-12-02):
+        // reads used to answer "no twin" on every profiled install while the
+        // writer kept filling the global table.
         val dao = try {
-            WatchHistoryDatabase.getInstanceScoped(context).imdbResolutionDao()
+            WatchHistoryDatabase.resolutionCacheDao(context)
         } catch (e: Exception) {
             null
         } ?: return forms.toList()
@@ -1506,6 +1509,45 @@ class WatchedStatusRepository(
         }
     }
 
+    /**
+     * The PERSISTED show-level answer for one title, in three states.
+     *
+     * `true` - the cache marks it watched or partially watched; `false` - the
+     * cache holds a row and marks it neither; `null` - this profile has never
+     * statused the title, or the read failed.
+     *
+     * [isWatchedCached] and [isPartiallyWatchedCached] both answer `false` for
+     * "no row" and for "a row that says no", which is what a badge wants and
+     * what the Detail tab default cannot use: an unasked title is UNKNOWN, a
+     * negative is an answer. It is also the only show-level evidence that
+     * outlives a parked tracker - the same rows the poster's eye is drawn from
+     * (field report 2026-12-02, "shows with no watch history still open on
+     * Episodes").
+     *
+     * [ids] are every id flavor the title is reachable under (see
+     * [com.kennyb1201.kbstream.ui.detail.DetailViewModel.localHistoryParentIds]),
+     * any of which may carry the row.
+     */
+    suspend fun cachedHistoryEvidence(
+        ids: Collection<String>,
+        type: String
+    ): Boolean? {
+        val keys =
+            ids
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { cacheKey(it, type) }
+                .distinct()
+
+        if (keys.isEmpty()) return null
+
+        val rows = runCatching { watchedStatusDao.getByKeys(keys) }.getOrNull() ?: return null
+
+        if (rows.isEmpty()) return null
+
+        return rows.any { it.isWatched || it.isPartiallyWatched }
+    }
+
     private fun cacheKey(
         id: String,
         type: String
@@ -1711,8 +1753,9 @@ class WatchedStatusRepository(
         }
 
         val expanded = keys.toMutableSet()
+        // Same global cache as [localHistoryIdForms] - see there.
         val dao = try {
-            WatchHistoryDatabase.getInstanceScoped(context).imdbResolutionDao()
+            WatchHistoryDatabase.resolutionCacheDao(context)
         } catch (e: Exception) {
             null
         } ?: return expanded

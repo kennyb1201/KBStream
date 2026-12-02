@@ -53,15 +53,32 @@ internal enum class DetailHistoryPresence {
  * finished AND every configured tracker leg to have answered for this show. A
  * tracker that has not answered is UNKNOWN, not empty, because treating it as
  * empty would open a show the viewer watches elsewhere on Details.
+ *
+ * ## The persisted answer (2026-12-02, field report)
+ *
+ * A leg that cannot answer at all - Simkl parked on a spent daily quota, a
+ * revoked token, no network - left every title UNKNOWN, so the page never
+ * moved off its first-frame Episodes default: "shows with no watch history
+ * still open on Episodes". The poster had no eye on those same titles, so the
+ * page and the poster disagreed about the same show.
+ *
+ * [cachedHistory] is the persisted show-level answer the eye already reads
+ * (`watched_status_cache`, filled by every tracker read and kept across parks
+ * and restarts): `true` when it marks the title watched or partially watched,
+ * `false` when it holds a row that marks neither, `null` when this profile has
+ * never statused the title. A typed row is durable evidence either way, and a
+ * live leg still overrides it the moment it answers ([hasHistory]).
  */
 internal fun detailHistoryPresence(
     hasHistory: Boolean,
     localRead: Boolean,
-    trackersComplete: Boolean
+    trackersComplete: Boolean,
+    cachedHistory: Boolean? = null
 ): DetailHistoryPresence =
     when {
-        hasHistory -> DetailHistoryPresence.SOME
-        localRead && trackersComplete -> DetailHistoryPresence.NONE
+        hasHistory || cachedHistory == true -> DetailHistoryPresence.SOME
+        localRead && (trackersComplete || cachedHistory == false) ->
+            DetailHistoryPresence.NONE
         else -> DetailHistoryPresence.UNKNOWN
     }
 

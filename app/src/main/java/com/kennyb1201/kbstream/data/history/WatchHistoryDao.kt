@@ -196,29 +196,6 @@ interface WatchHistoryDao {
     suspend fun getResumeForParents(parentIds: List<String>): WatchHistoryEntity?
 
     /**
-     * The id flavors [parentId] is stored under: the id itself, plus its
-     * resolved flavor twin from the offline resolution cache ("tt..." vs
-     * "tmdb:<n>"), for a caller that has to read or clean up across BOTH.
-     *
-     * Offline by construction - it never issues a request, because its caller is
-     * a save path. When the twin is not cached the raw id is all it answers,
-     * exactly as before.
-     */
-    @Query(
-        """
-        SELECT :parentId AS parentId
-        UNION
-        SELECT 'tmdb:' || tmdbId FROM imdb_resolution_cache
-          WHERE imdbId = :parentId AND tmdbId > 0
-        UNION
-        SELECT imdbId FROM imdb_resolution_cache
-          WHERE key IN ('series::' || :parentId, 'series::' || REPLACE(:parentId, 'tmdb:', ''))
-            AND imdbId LIKE 'tt%'
-        """
-    )
-    suspend fun parentIdFlavors(parentId: String): List<String>
-
-    /**
      * Every in-progress row for a parent, newest first. The detail screen
      * maps these by episodeStreamId so every episode card can show its own
      * progress bar / time left — [getResumeForParent] only carries the most
@@ -788,7 +765,8 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
      * once resolved - and `COUNT(DISTINCT parentId)` counted that as two: one
      * show finished under both flavors read as two "Titles finished" (stats
      * C3). The canonical id is the flavor rule the checkmark reads already use
-     * ([parentIdFlavors]): the `tt…` id when the row IS one, otherwise the twin
+     * ([com.kennyb1201.kbstream.data.cache.ImdbResolutionDao.parentIdFlavors]):
+     * the `tt…` id when the row IS one, otherwise the twin
      * the offline resolution cache knows, otherwise the row's own id - so a
      * title whose twin was never resolved keeps counting exactly as it did, and
      * the title count agrees with the episode checkmarks about what one show is.

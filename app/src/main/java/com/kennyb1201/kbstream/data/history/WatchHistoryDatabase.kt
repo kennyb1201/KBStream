@@ -66,6 +66,34 @@ abstract class WatchHistoryDatabase : RoomDatabase() {
         private const val TAG = "WATCH_HISTORY_DB"
 
         /**
+         * The GLOBAL id-resolution cache's DAO - the one door every KOTLIN
+         * reader of `imdb_resolution_cache` goes through.
+         *
+         * The table is a GLOBAL cache, owned and written by
+         * [com.kennyb1201.kbstream.data.tmdb.TmdbRepository] through [getInstance]
+         * (see the KDoc there): an IMDb id maps to a TMDB id the same way for
+         * every profile, so resolving it once and sharing it is the point.
+         *
+         * Reading it from `getInstanceScoped(...)` was the bug (reported
+         * 2026-12-02): that opens the ACTIVE PROFILE's file, whose copy of the
+         * table is empty, so every profile-scoped reader - the poster badges'
+         * twin resolution, the save path's superseded-resume cleanup, Detail's
+         * history flavors - answered "no twin" while the writer kept filling
+         * the global table. The badge then lit its eye from one id flavor while
+         * the episode cards, reading the other, had nothing to tick. Keeping
+         * the accessor here means the DB that owns the cache is named once.
+         *
+         * Not covered by this door: the three stats queries that fold id
+         * flavors inside SQL (`finishedTitleCount`, `topShows`, the year-in-
+         * review aggregate). A JOIN cannot cross databases, so those still read
+         * the cache from the scoped file and fold nothing there - a separate,
+         * stats-only follow-up ("Titles finished" counts a show twice on a
+         * profiled install), not a badge or marker bug.
+         */
+        fun resolutionCacheDao(context: Context): ImdbResolutionDao =
+            getInstance(context).imdbResolutionDao()
+
+        /**
          * Every real migration, in one place.
          *
          * Both builders below used to spell the list out separately, so a

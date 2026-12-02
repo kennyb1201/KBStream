@@ -230,6 +230,35 @@ class DetailTabsWiringContractTest {
     }
 
     @Test
+    fun `the view model feeds the persisted answer into the tab default`() {
+        // Field report 2026-12-02: with a tracker leg parked, presence stayed
+        // UNKNOWN and every series kept the first-frame Episodes default, even
+        // with no history anywhere - while the poster beside it showed no eye.
+        // The persisted show-level row (the eye's own table) is what answers,
+        // so it has to reach the rule.
+        val model =
+            normalized(
+                stripComments(
+                    read("com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt")
+                )
+            )
+
+        assertTrue(
+            "the view model reads the persisted answer for this title's flavors",
+            model.contains("watchedStatusRepository.cachedHistoryEvidence(") &&
+                model.contains("ids = historyParentIds + listOfNotNull(")
+        )
+        assertTrue(
+            "and hands it to the rule",
+            model.contains("cachedHistory = cachedHistoryEvidence")
+        )
+        assertTrue(
+            "a different title must not inherit it",
+            model.contains("cachedHistoryEvidence = null")
+        )
+    }
+
+    @Test
     fun `the six labels are the ones the page names`() {
         assertEquals(
             listOf("Details", "Episodes", "Cast", "More Like This", "Reviews", "Media"),
