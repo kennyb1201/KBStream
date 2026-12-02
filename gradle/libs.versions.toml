@@ -27,15 +27,17 @@ lifecycle = "2.11.0"
 paging-compose = "3.5.3"
 compose-bom = "2026.11.01"
 # The one deliberate exception to "the BOM owns Compose versions" (spec
-# 2026-11-22, material3 expressive). The BOM pinned here resolves material3
-# 1.4.0, where MaterialExpressiveTheme, MotionScheme and the emphasized type /
-# increased shape slots exist but are `internal`. 1.5.0 went stable on
-# 2026-11-18 and makes them public, which is the whole phone pass.
+# 2026-11-22, material3 expressive). The BOM this pin was written against
+# resolved material3 1.4.0, where MaterialExpressiveTheme, MotionScheme and the
+# emphasized type / increased shape slots exist but are `internal`. 1.5.0 went
+# stable on 2026-11-18 and makes them public, which is the whole phone pass.
 #
-# The BOM itself is NOT bumped: 1.5.0's POM asks compose-ui/foundation 1.12.0,
-# which this BOM already resolves to 1.12.1, so nothing outside material3 moves
-# and tv-material 1.1.0's 1.10.3 floor stays satisfied. Verified from the
-# published POM before pinning, and re-verified by the build.
+# The BOM moved to 2026.11.01 on 2026-12-01 (Dependabot, Compose 1.13 - it also
+# needs compileSdkMinor = 1 below), and the pin stays: the phone pass is built
+# and tested against material3 1.5.0, and taking whatever the BOM resolves would
+# move the expressive surface under it in a dependency bump nobody reviewed as a
+# theme change. Gradle keeps 1.5.0 even though the BOM asks for the next one, and
+# tv-material 1.1.0's 1.10.3 floor stays satisfied by the BOM's own Compose.
 material3 = "1.5.0"
 tv-material = "1.1.0"
 tv-foundation = "1.0.0"
