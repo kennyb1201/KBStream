@@ -64,6 +64,7 @@ import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.data.watched.WatchedKeysRebuild
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import com.kennyb1201.kbstream.data.watched.WatchedTickFallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -772,6 +773,26 @@ class DetailViewModel @Inject constructor(
     private var bingecatKeysReadFor: String? = null
 
     /**
+     * True when the BingeCat set just applied came from [WatchedTickFallback]
+     * rather than from a live read, so the trace says `cached` instead of
+     * claiming the leg answered (2026-12-02).
+     */
+    private var bingecatAnsweredFromFallback = false
+
+    /**
+     * The per-title tick cache this page reads when the leg cannot answer.
+     *
+     * Built per call, not cached in a field: the store is profile-scoped, and
+     * one object per read is cheaper than defending against a profile switch
+     * that leaves the old file bound to a live ViewModel.
+     */
+    private fun bingecatTickFallback(): WatchedTickFallback =
+        WatchedTickFallback(
+            dir = java.io.File(app.filesDir, "watched_ticks"),
+            profileId = ProfileStorage.activeProfileId(app)
+        )
+
+    /**
      * Collects this title's in-progress rows so the RESUME bar and the episode
      * cards' progress bars follow the watch-history table instead of a snapshot
      * of it. Restarted per load (the ViewModel is shared across titles and
@@ -1363,7 +1384,13 @@ class DetailViewModel @Inject constructor(
             bingecatWatchedEpisodes = episodes
             bingecatKeysReadFor = parentId
         }
-        logWatchedLeg("bingecat", parentId, episodes, cause)
+        logWatchedLeg(
+            "bingecat",
+            parentId,
+            episodes,
+            cause,
+            cached = episodes != null && bingecatAnsweredFromFallback
+        )
         publishHistoryPresence(parentId)
     }
 
@@ -1379,9 +1406,28 @@ class DetailViewModel @Inject constructor(
     private suspend fun readBingeCatWatchedEpisodes(
         parentId: String
     ): Set<Pair<Int, Int>>? {
-        val snapshot = bingecatRepository.watchedHistorySnapshot() ?: return null
-        if (snapshot.shows.isEmpty()) return emptySet()
-        return snapshot.watchedEpisodesFor(localHistoryParentIds(parentId))
+        val fallback = bingecatTickFallback()
+        val snapshot = bingecatRepository.watchedHistorySnapshot()
+        if (snapshot == null) {
+            // The leg could not answer - a 429 park, no walked timeline cached
+            // for this profile, a failed page. Until 2026-12-02 that was the
+            // end of it: the merge got null, kept whatever it held, and a cold
+            // page had nothing to keep, so a show watched only here rendered
+            // with bare cards beside a lit eye. The last ANSWERED set for this
+            // exact title is a real answer, and it is the one the eye's own
+            // cache already trusts for the poster.
+            val held = runCatching { fallback.load(parentId) }.getOrNull()
+            bingecatAnsweredFromFallback = held != null
+            return held
+        }
+        val episodes =
+            if (snapshot.shows.isEmpty()) emptySet()
+            else snapshot.watchedEpisodesFor(localHistoryParentIds(parentId))
+        bingecatAnsweredFromFallback = false
+        // Only an ANSWERED read writes: a failed walk must not stamp its
+        // emptiness over a set this title already has.
+        runCatching { fallback.save(parentId, episodes) }
+        return episodes
     }
 
     /**
@@ -1394,14 +1440,15 @@ class DetailViewModel @Inject constructor(
         leg: String,
         parentId: String,
         episodes: Set<Pair<Int, Int>>?,
-        cause: Throwable?
+        cause: Throwable?,
+        cached: Boolean = false
     ) {
         // The paste's copy (spec 2026-12-02). These lines used to stop at
         // logcat, which a release APK does not carry - so a report of "the eye
         // is lit but the cards are bare" could not say whether a leg answered,
         // and the merge's own line (see [publishWatchedEpisodeKeys]) could not
         // say what it published.
-        WatchedKeysTrace.noteLeg(leg, episodes, cause)
+        WatchedKeysTrace.noteLeg(leg, episodes, cause, detail = if (cached) "cached" else null)
 
         val line = when {
             episodes != null -> "watched leg $leg answered=${episodes.size} parent=$parentId"

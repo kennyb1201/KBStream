@@ -53,11 +53,19 @@ internal object WatchedKeysTrace {
     fun noteLeg(
         leg: String,
         episodes: Set<Pair<Int, Int>>?,
-        cause: Throwable? = null
+        cause: Throwable? = null,
+        /**
+         * Where an answered set came from, when it was not this read - `cached`
+         * is the last good set replayed because the leg could not answer
+         * (2026-12-02). Without it the line claims a live answer for a
+         * parked leg, which is the one thing this trace exists to rule out.
+         */
+        detail: String? = null
     ) {
         val outcome =
             when {
-                episodes != null -> episodes.size.toString()
+                episodes != null -> episodes.size.toString() +
+                    (detail?.takeIf { it.isNotBlank() }?.let { "($it)" } ?: "")
                 cause != null -> "no-answer(${cause.javaClass.simpleName})"
                 else -> "no-answer"
             }

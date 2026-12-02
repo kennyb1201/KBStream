@@ -44,7 +44,13 @@ class WatchedKeysTraceContractTest {
 
         assertTrue(
             "logWatchedLeg must record the leg's outcome for the paste",
-            body.contains("WatchedKeysTrace.noteLeg(leg, episodes, cause)")
+            body.contains("WatchedKeysTrace.noteLeg(leg, episodes, cause, detail =") &&
+                body.contains("if (cached) \"cached\" else null")
+        )
+        assertTrue(
+            "and an answered leg is marked cached when the set was replayed " +
+                "from the parked-leg fallback rather than read (2026-12-02)",
+            body.contains("cached = episodes != null && bingecatAnsweredFromFallback")
         )
         // The logcat copy stays: it is what a debug build and the leg's own
         // narrative use.

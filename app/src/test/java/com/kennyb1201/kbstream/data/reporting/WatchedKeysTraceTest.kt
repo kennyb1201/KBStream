@@ -38,6 +38,17 @@ class WatchedKeysTraceTest {
     }
 
     @Test
+    fun `a set replayed from the fallback says so instead of claiming a live answer`() {
+        // The parked leg answers from [WatchedTickFallback] now, and the line
+        // must not read as if the walk had succeeded: "cached" is the whole
+        // difference between a leg that read and one that could not (2026-12-02).
+        WatchedKeysTrace.reset()
+        WatchedKeysTrace.noteLeg("bingecat", setOf(3 to 13, 3 to 14), detail = "cached")
+
+        assertEquals("watched: bingecat=2(cached)", WatchedKeysTrace.summary())
+    }
+
+    @Test
     fun `the merge prints what it read, what it published and how it decided`() {
         WatchedKeysTrace.reset()
         WatchedKeysTrace.noteLeg("simkl", null)

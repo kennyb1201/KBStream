@@ -70,8 +70,11 @@ class DetailBingeCatWatchedUnionContractTest {
             apply.substringBefore("logWatchedLeg").contains("if (episodes != null)")
         )
         assertTrue(
-            "and the leg reports itself in the diagnostics line",
-            apply.contains("logWatchedLeg(\"bingecat\", parentId, episodes, cause)")
+            "and the leg reports itself in the diagnostics line - now with the " +
+                "fallback marker, so a replayed set is not read as a live answer",
+            apply.contains("logWatchedLeg(") &&
+                apply.contains("\"bingecat\",") &&
+                apply.contains("cached = episodes != null && bingecatAnsweredFromFallback")
         )
     }
 
@@ -109,8 +112,12 @@ class DetailBingeCatWatchedUnionContractTest {
             read.contains("snapshot.watchedEpisodesFor(localHistoryParentIds(parentId))")
         )
         assertTrue(
-            "a null snapshot is the leg's no-answer, not an empty set",
-            read.contains("?: return null")
+            "a null snapshot is the leg's no-answer, not an empty set - since " +
+                "2026-12-02 it first asks the per-title fallback, and only then " +
+                "answers null",
+            read.contains("if (snapshot == null)") &&
+                read.contains("val held = runCatching { fallback.load(parentId) }.getOrNull()") &&
+                read.contains("return held")
         )
     }
 
