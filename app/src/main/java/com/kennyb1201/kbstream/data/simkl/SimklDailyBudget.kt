@@ -87,6 +87,13 @@ internal object SimklDailyBudget {
      * one freak 429 must not freeze a device forever). */
     const val ENVELOPE_FLOOR = 200
 
+    /**
+     * The requests [TOTAL_CEILING] keeps back from the envelope, so an
+     * envelope is honoured at any size rather than only at the calibration
+     * value: 600 - 20 = the 580 above.
+     */
+    const val WRITE_RESERVE_REQUESTS = 20
+
     /** A clean week never pushes the envelope past this. */
     const val ENVELOPE_CAP = 1200
 
@@ -198,7 +205,7 @@ internal object SimklDailyBudget {
         // server resets at 02:00 would earn an immediate second 429, so the day
         // stays shut until the later of the two.
         if (now < observedResetMs) return false
-        val limit = if (essential) TOTAL_CEILING else readLimitFor(leg)
+        val limit = if (essential) totalCeilingFor(envelope) else readLimitForLocked(leg)
         return spent + expectedRequests.coerceAtLeast(0) <= limit
     }
 
@@ -206,13 +213,38 @@ internal object SimklDailyBudget {
     @Synchronized
     fun allows(leg: SimklBudgetLeg): Boolean = tryAcquire(leg)
 
-    /** The absolute threshold a refetchable leg stops at. */
-    fun readLimitFor(leg: SimklBudgetLeg): Int =
-        if (leg == SimklBudgetLeg.CW_CORE || leg.readFraction >= 1.0) {
-            READ_BUDGET
+    /**
+     * The read stop an envelope of this size allows: the same 480/600 split, so
+     * the calibration value answers exactly [READ_BUDGET] and a learned 200
+     * answers 160.
+     *
+     * The gate used to compare against the CONSTANTS, which made the learned
+     * envelope inert: a device that Simkl had already refused at 68 requests
+     * spent reads again the next day until it was refused again. The envelope
+     * is the measurement; the constants are only the value it starts at.
+     */
+    fun readBudgetFor(envelope: Int): Int =
+        (envelope.toLong() * READ_BUDGET / ENVELOPE_REQUESTS).toInt()
+
+    /** The write ceiling an envelope of this size allows (2026-12-02). */
+    fun totalCeilingFor(envelope: Int): Int =
+        (envelope - WRITE_RESERVE_REQUESTS).coerceAtLeast(0)
+
+    /** The absolute threshold a refetchable leg stops at, under today's envelope. */
+    @Synchronized
+    fun readLimitFor(leg: SimklBudgetLeg): Int {
+        ensureDayLocked(clock())
+        return readLimitForLocked(leg)
+    }
+
+    private fun readLimitForLocked(leg: SimklBudgetLeg): Int {
+        val readBudget = readBudgetFor(envelope)
+        return if (leg == SimklBudgetLeg.CW_CORE || leg.readFraction >= 1.0) {
+            readBudget
         } else {
-            (READ_BUDGET * leg.readFraction).toInt()
+            (readBudget * leg.readFraction).toInt()
         }
+    }
 
     // ── The count ──────────────────────────────────────────────────────
 
@@ -267,9 +299,15 @@ internal object SimklDailyBudget {
         when (kind) {
             SimklAuthV2Rules.RateLimit.USER_DAILY -> {
                 hadDailyQuota429 = true
-                envelope = maxOf(
-                    ENVELOPE_FLOOR,
-                    spent - spent / 10
+                // A refusal can only ever LOWER the envelope (2026-12-02):
+                // `spent` is this account's ledger at fire time, and a
+                // shared-spend merge or an envelope already learned lower can
+                // leave it above the current value. Raising the envelope from
+                // a 429 is how the account spent itself into the same park
+                // every evening.
+                envelope = minOf(
+                    envelope,
+                    maxOf(ENVELOPE_FLOOR, spent - spent / 10)
                 )
                 observeResetLocked(now, retryAfterSeconds)
             }
@@ -325,18 +363,57 @@ internal object SimklDailyBudget {
                 publishedBucket = spent / PUBLISH_EVERY
                 return
             }
+            // A PREVIOUS day's record still owns the learned envelope
+            // (2026-12-02). Its COUNT is spent, but the envelope is this
+            // account's own measurement of its quota and outlives the day it
+            // was learned in. Starting the new day from the calibration value
+            // instead is why `learned=` read 600 again every morning after a
+            // 429 had taught 200 the evening before, and why the account was
+            // parked again by the next evening: the day began with 480 reads
+            // allowed against a quota that had already been measured at a
+            // fifth of that.
+            adoptEnvelopeLocked(record)
+            scoreFinishedDayLocked(
+                spent = record?.spent ?: 0,
+                hadDailyQuota429 = record?.hadDailyQuota429 ?: false
+            )
             startDayLocked(today, runCatching { store.loadShared(account) }.getOrNull(), nowMs)
             return
         }
         if (today == day) return
-        // The day changed: score it, then start the new one.
-        if (!hadDailyQuota429 &&
-            envelope > 0 &&
-            spent.toLong() * 100L >= envelope.toLong() * CLEAN_DAY_SHARE_PERCENT
-        ) {
+        // The day changed under this process: score it on the values it holds,
+        // then start the new one.
+        scoreFinishedDayLocked(spent = spent, hadDailyQuota429 = hadDailyQuota429)
+        startDayLocked(today, runCatching { store.loadShared(account) }.getOrNull(), nowMs)
+    }
+
+    /**
+     * Takes [record]'s envelope as this process's own.
+     *
+     * The clamp is the floor/cap the learning rule already enforces, applied
+     * again on the way in: a record written by an older build carries whatever
+     * that build stored.
+     */
+    private fun adoptEnvelopeLocked(record: SimklBudgetRecord?) {
+        if (record == null) return
+        envelope = record.envelope.coerceIn(ENVELOPE_FLOOR, ENVELOPE_CAP)
+    }
+
+    /**
+     * Scores the day that just ended: no daily-class 429 and at least
+     * [CLEAN_DAY_SHARE_PERCENT] of the envelope spent means the envelope was too
+     * conservative, so it steps up 10% (capped at [ENVELOPE_CAP]). A day with a
+     * USER_DAILY 429 never steps up - the envelope had already been pulled down
+     * to the observed spend.
+     *
+     * Takes the day's figures as arguments because a fresh process scores the
+     * record it loaded, not its own empty memory.
+     */
+    private fun scoreFinishedDayLocked(spent: Int, hadDailyQuota429: Boolean) {
+        if (hadDailyQuota429 || envelope <= 0) return
+        if (spent.toLong() * 100L >= envelope.toLong() * CLEAN_DAY_SHARE_PERCENT) {
             envelope = minOf(ENVELOPE_CAP, envelope + envelope / 10)
         }
-        startDayLocked(today, runCatching { store.loadShared(account) }.getOrNull(), nowMs)
     }
 
     private fun startDayLocked(today: String, shared: SimklSharedSpend?, nowMs: Long) {
@@ -489,10 +566,14 @@ internal object SimklDailyBudget {
             append(spent)
             append("/")
             append(envelope)
+            // The EFFECTIVE stops, not the calibration constants (2026-12-02):
+            // once an envelope was learned the line stopped adding up -
+            // `spent=76/200 (reads stop 480)` claimed an allowance the gate no
+            // longer gave. What the paste shows is what the gate does.
             append(" (reads stop ")
-            append(READ_BUDGET)
+            append(readBudgetFor(envelope))
             append(", writes stop ")
-            append(TOTAL_CEILING)
+            append(totalCeilingFor(envelope))
             append(") day=")
             append(day)
             append(" learned=")

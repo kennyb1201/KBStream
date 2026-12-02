@@ -206,6 +206,33 @@ class SimklDailyBudgetContractTest {
     }
 
     @Test
+    fun `the park that stops the reads also teaches the envelope`() {
+        // Field report 2026-12-02: the paste showed `parked 37min (429
+        // USER_DAILY)` beside `learned=600`. The park is decided in the
+        // repository from a classification of its own, and the budget's learning
+        // lived only in the OkHttp interceptor - so the 429 that actually parked
+        // the account taught it nothing.
+        val repo = source("data/simkl/SimklRepository.kt")
+        val park = repo.substringAfter("internal fun parkReads(")
+            .substringBefore("suspend fun getContinueWatching(")
+
+        assertTrue(
+            "parkReads must tell the budget what refused it",
+            park.contains("SimklDailyBudget.noteRateLimit(") &&
+                park.contains("kind = quota,")
+        )
+        assertTrue(
+            "and it must classify before it teaches",
+            park.indexOf("val quota =") < park.indexOf("SimklDailyBudget.noteRateLimit(")
+        )
+        assertTrue(
+            "a locally refused budget must not teach it anything",
+            park.indexOf("SIMKL_LOCAL_BUDGET_ERROR) return") <
+                park.indexOf("SimklDailyBudget.noteRateLimit(")
+        )
+    }
+
+    @Test
     fun `the learning rule runs where the 429 class is read`() {
         val interceptor = source("data/simkl/SimklAuthInterceptors.kt")
         val rateLimit = interceptor.substringAfter("class SimklRateLimitInterceptor")

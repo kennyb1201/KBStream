@@ -3543,6 +3543,20 @@ class SimklRepository(
                 statusCode = code ?: 0,
                 bodyError = bodyError
             )
+
+        // The park and the budget are the SAME fact (field report 2026-12-02):
+        // this is the call that decides how long reads sit out, and it left the
+        // budget's learning to the OkHttp interceptor alone. The paste showed
+        // `parked 37min (429 USER_DAILY)` beside `learned=600` - the account had
+        // been refused at 76 requests, nothing had measured it, and the next day
+        // opened with 480 reads allowed again. Learning here means any leg, on
+        // any client, teaches the envelope from the 429 that parked it. A
+        // non-429 failure classifies as NONE, which moves nothing.
+        SimklDailyBudget.noteRateLimit(
+            kind = quota,
+            retryAfterSeconds = retryAfter?.trim()?.toLongOrNull()
+        )
+
         val now = System.currentTimeMillis()
         val until = now + SimklReadPark.durationMs(code, retryAfter, quota)
 

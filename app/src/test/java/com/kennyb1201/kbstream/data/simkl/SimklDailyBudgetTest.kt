@@ -383,6 +383,72 @@ class SimklDailyBudgetTest {
         assertTrue(isLocalBudgetErrorBody("{\"error\":\"budget_exceeded\"}"))
     }
 
+    // ── The day roll (field report 2026-12-02: parked every evening) ───
+
+    @Test
+    fun `a learned envelope survives the utc day roll`() {
+        SimklDailyBudget.charge(600, SimklBudgetLeg.MOVIES)
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3600L)
+        assertEquals(540, SimklDailyBudget.envelopeToday())
+
+        // A fresh process on the NEXT day, with last night's record still in
+        // the store: the COUNT is yesterday's, the envelope is not. Starting
+        // from the 600 calibration again is what re-parked the account every
+        // evening - the day opened with 480 reads allowed against a quota that
+        // had been measured at 540.
+        nowMs = DAY_2_NOON
+        SimklDailyBudget.install(store, clock = { nowMs })
+
+        assertEquals(
+            "midnight must not wipe the account's own measurement",
+            540,
+            SimklDailyBudget.envelopeToday()
+        )
+        assertEquals("a new day starts with no spend", 0, SimklDailyBudget.spentToday())
+        assertTrue(
+            "and the gate must be the learned one",
+            SimklDailyBudget.line(use24Hour = true)
+                .contains("(reads stop 432, writes stop 520)")
+        )
+    }
+
+    @Test
+    fun `the gate follows a learned envelope instead of the calibration constants`() {
+        SimklDailyBudget.charge(40, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, null)
+
+        assertEquals(SimklDailyBudget.ENVELOPE_FLOOR, SimklDailyBudget.envelopeToday())
+        assertEquals(
+            "480/600 of a 200 envelope is 160, and the CW core runs to that",
+            160,
+            SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_CORE)
+        )
+        assertTrue(
+            "the line must print the stops the gate actually uses",
+            SimklDailyBudget.line(use24Hour = true)
+                .contains("(reads stop 160, writes stop 180)")
+        )
+    }
+
+    @Test
+    fun `a second 429 never raises an envelope already learned lower`() {
+        SimklDailyBudget.charge(40, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, null)
+        assertEquals(SimklDailyBudget.ENVELOPE_FLOOR, SimklDailyBudget.envelopeToday())
+
+        // The ledger now reads far above the envelope it learned (a shared-spend
+        // merge, or spend from before this rule shipped). 90% of 400 is 360, and
+        // adopting it would raise the allowance on the strength of a refusal.
+        SimklDailyBudget.charge(360, SimklBudgetLeg.CW_CORE)
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, null)
+
+        assertEquals(
+            "a refusal is evidence the envelope is too high, never that it is too low",
+            SimklDailyBudget.ENVELOPE_FLOOR,
+            SimklDailyBudget.envelopeToday()
+        )
+    }
+
     // ── Path classification (the interceptor's backstop) ───────────────
 
     @Test
