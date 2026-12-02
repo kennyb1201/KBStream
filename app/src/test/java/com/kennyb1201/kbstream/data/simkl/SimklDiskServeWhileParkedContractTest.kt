@@ -118,12 +118,39 @@ class SimklDiskServeWhileParkedContractTest {
     }
 
     @Test
-    fun `the library disk consult is one helper used by both paths`() {
+    fun `the budget-closed library read serves the disk blob too`() {
+        // F2's own paragraph promises this branch "serves its 12 h disk blob (the
+        // fallback below)" and the code answered memory only. The 16:27 paste
+        // shows the cost: `spent=416/600 (reads stop 480)` - past 0.75 x 480 =
+        // 360 - beside `simkl=no-answer ... | local=0 keys=0`, after the 16:26
+        // install restarted the process and emptied memory.
+        val function = repo().substringAfter("internal suspend fun getAllShowItemsCached(")
+            .substringBefore("private suspend fun libraryBlobFromDiskLocked(")
+        val budgetClosed = function
+            .substringAfter("if (!SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)) {")
+            .substringBefore("val now =")
+        assertTrue(
+            "the closed library must answer its disk blob, as F2 says it does: " +
+                "memory alone goes bare after any restart past the line",
+            budgetClosed.contains("libraryBlobFromDiskLocked(")
+        )
+        assertTrue(
+            "memory stays first and token-checked, so the common case is a field read",
+            budgetClosed.contains("cachedAllShowItemsToken == accessToken")
+        )
+        assertFalse(
+            "and the branch still cannot spend or count a leg - it is a disk read",
+            budgetClosed.contains("api.") || budgetClosed.contains("SimklLegMeter")
+        )
+    }
+
+    @Test
+    fun `the library disk consult is one helper used by every path`() {
         val repository = repo()
         assertEquals(
-            "one definition and two call sites (parked + cold start) - the two paths " +
-                "must not drift (F1.1)",
-            3,
+            "one definition and three call sites (parked + budget-closed + cold " +
+                "start) - they must not drift (F1.1)",
+            4,
             occurrences(repository, "libraryBlobFromDiskLocked(")
         )
         val unparked = repository.substringAfter("// Disk fallback so a cold start doesn't re-download")

@@ -2163,7 +2163,32 @@ class SimklRepository(
         // fresh data, not a licence to spend a spent quota, the same reading the
         // park gate above states.
         if (!SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)) {
-            return cachedAllShowItems?.takeIf { cachedAllShowItemsToken == accessToken }
+            // The paragraph above says this branch "serves its 12 h disk blob (the
+            // fallback below)"; it did not. It answered the MEMORY snapshot only,
+            // so a process that started after the library's 75% line - an update
+            // install, a kill, a low-memory restart - had nothing and answered
+            // null for every show until midnight.
+            //
+            // The 16:27 paste from 0.9.621 is that state: `simkl budget:
+            // spent=416/600 (reads stop 480)` beside `watched: simkl=no-answer
+            // mdblist=0 trakt=0 bingecat=no-answer | local=0 keys=0 swap=yes
+            // all-legs=no`, on a page whose eye was lit from the persisted rows.
+            // 416 is past 0.75 x 480 = 360, the install at 16:26 emptied memory,
+            // and the leg that carries this account's episode marks then said
+            // nothing for every title. It reads as a marker regression in the
+            // build; it is the budget crossing 360 and a restart.
+            //
+            // A disk consult spends zero calls, which is the whole reason F1.2
+            // (2026-12-01) added one to the parked branch above.
+            cachedAllShowItems
+                ?.takeIf { cachedAllShowItemsToken == accessToken }
+                ?.let { return it }
+            return allShowItemsMutex.withLock {
+                libraryBlobFromDiskLocked(
+                    accessToken = accessToken,
+                    nowMs = System.currentTimeMillis()
+                )?.value
+            }
         }
 
         val now =
