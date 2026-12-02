@@ -117,9 +117,22 @@ class SimklDailyBudgetContractTest {
         val blob = repo.substringAfter("internal suspend fun getAllShowItemsCached")
             .substringBefore("private suspend fun")
         assertTrue(
-            "the 75% gate must exist and answer the cached blob",
-            blob.contains("SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)") &&
-                blob.contains("cachedAllShowItems?.takeIf { cachedAllShowItemsToken == accessToken }")
+            "the 75% gate must exist",
+            blob.contains("SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)")
+        )
+        assertTrue(
+            "and answer the snapshot only for the account it was minted for",
+            blob.contains("cachedAllShowItems") &&
+                blob.contains("cachedAllShowItemsToken == accessToken")
+        )
+        // The branch used to answer memory ONLY, so any process that started
+        // after the 75% line (an update install, a kill) had nothing and said
+        // no-answer for every show until midnight - the 16:27 paste. The disk
+        // blob is what F2's own paragraph promised it; a disk read spends zero
+        // calls.
+        assertTrue(
+            "and the disk blob behind it, which memory-only did not have",
+            blob.contains("libraryBlobFromDiskLocked(")
         )
         assertTrue(
             "forceRefresh must not bypass it - it is a wish for fresh data, not a licence",
