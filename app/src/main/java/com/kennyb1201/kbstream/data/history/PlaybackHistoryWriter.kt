@@ -206,6 +206,19 @@ internal object PlaybackHistoryWriter {
         // the device now has one). Resolve the session profile against the
         // live list: a real one gets the row, a deleted one gets the loud
         // refusal instead of a silent drop.
+        //
+        // The redirect is the one case the player's own `filed` line cannot
+        // explain, so it says BOTH ids (2026-12-02). The field report was a TV
+        // whose rows landed in one profile while the diagnostics header named
+        // another, with no switch the viewer remembered, and `local=0` on every
+        // show just played: one id cannot tell a mid-session switch (the row
+        // correctly follows the session) from a session stamped with the wrong
+        // profile at launch (a bug), and those need opposite fixes.
+        PlaybackSessionTrace.note(
+            "redirected profile=${sessionProfileId ?: "legacy"} " +
+                "active=${active ?: "legacy"} s=${entry.season ?: "-"} " +
+                "e=${entry.episode ?: "-"}"
+        )
         val target = sessionProfileId?.takeIf { pid ->
             ProfileManager.profileIds(context).contains(pid)
         }
