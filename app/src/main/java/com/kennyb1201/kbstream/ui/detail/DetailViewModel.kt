@@ -1415,6 +1415,33 @@ class DetailViewModel @Inject constructor(
     ): Set<Pair<Int, Int>>? {
         val fallback = bingecatTickFallback()
         val ids = localHistoryParentIds(parentId)
+        // The pages an unfinished walk landed, asked FIRST - before the snapshot,
+        // which is the call that may run a walk (2026-12-02). A prefix exists only
+        // while there is no complete timeline (`watchedHistorySnapshot` clears it
+        // when one lands), so on this account - where the walk is past its
+        // 5,000-entry ceiling and can never finish - the old order made every
+        // Detail open buy thirteen pages of `last_error=429` before it could tick
+        // anything. The prefix is newer than any complete timeline it could be
+        // read beside, and a title it does not mention falls through unchanged.
+        val landed = runCatching { bingecatRepository.watchedHistoryPartial() }
+            .getOrNull()
+            ?.let { partial ->
+                if (partial.shows.isEmpty()) emptySet()
+                else partial.watchedEpisodesFor(ids)
+            }
+            .orEmpty()
+        if (landed.isNotEmpty()) {
+            // Unioned with this title's last answered set, not replaced by it. A
+            // prefix is newest-first, so what it knows about a long show is the
+            // RECENT episodes: read alone it would drop the older tick this title
+            // already had, which is the barer page this leg exists to avoid. Both
+            // halves are answers about this one title, so the union is the honest
+            // set - absence from either proves nothing.
+            val answer = landed + runCatching { fallback.load(parentId) }.getOrNull().orEmpty()
+            bingecatAnswerOrigin = "partial"
+            runCatching { fallback.save(parentId, answer) }
+            return answer
+        }
         val snapshot = bingecatRepository.watchedHistorySnapshot()
         if (snapshot == null) {
             // The leg could not answer - a 429 park, no walked timeline cached
@@ -1429,27 +1456,8 @@ class DetailViewModel @Inject constructor(
                 bingecatAnswerOrigin = "cached"
                 return held
             }
-            // The other answer, added by the 13:10 paste: on this account the
-            // walk never finishes (`historyWalk=5 historyPages=52
-            // historyCached=0`) so nothing was ever cached and the store above
-            // stayed empty. The pages the unfinished walk DID land are a
-            // newest-first prefix - a title found in it has genuinely watched
-            // episodes - and saving that per title means the next open answers
-            // without asking the walk at all.
-            val landed = runCatching { bingecatRepository.watchedHistoryPartial() }
-                .getOrNull()
-                ?.let { partial ->
-                    if (partial.shows.isEmpty()) emptySet()
-                    else partial.watchedEpisodesFor(ids)
-                }
-                .orEmpty()
-            if (landed.isEmpty()) {
-                bingecatAnswerOrigin = null
-                return null
-            }
-            bingecatAnswerOrigin = "partial"
-            runCatching { fallback.save(parentId, landed) }
-            return landed
+            bingecatAnswerOrigin = null
+            return null
         }
         val episodes =
             if (snapshot.shows.isEmpty()) emptySet()

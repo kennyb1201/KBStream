@@ -119,11 +119,19 @@ class BingeCatRequestVolumeContractTest {
 
     @Test
     fun `a truncated walk is refused and is never stored as the timeline`() {
+        // It answers null and writes no timeline. Since 2026-12-02 the branch also
+        // persists the pages it landed, into the PREFIX record - never into the
+        // walked-history one, which is what m24 forbids.
+        val truncatedAt = walk.indexOf("BingeCatHistoryWalk.Outcome.Truncated ->")
+        val truncatedBranch =
+            if (truncatedAt < 0) "" else walk.substring(truncatedAt, minOf(walk.length, truncatedAt + 400))
         assertTrue(
             "F1.6/m24: a walk stopped by a stuck cursor or the page ceiling is " +
                 "refused as null - a cached partial timeline would hide cards the " +
                 "evidence supports",
-            walk.contains("BingeCatHistoryWalk.Outcome.Truncated -> null")
+            truncatedBranch.contains("null") &&
+                !truncatedBranch.contains("cachedWatchedHistory =") &&
+                !truncatedBranch.contains("writeWatchedHistory")
         )
         val completeBranch = walk
             .substringAfter("is BingeCatHistoryWalk.Outcome.Complete ->")

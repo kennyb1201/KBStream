@@ -115,8 +115,9 @@ class DetailBingeCatWatchedUnionContractTest {
         )
         assertTrue(
             "a null snapshot is the leg's no-answer, not an empty set - since " +
-                "2026-12-02 it first asks the per-title fallback, then the pages " +
-                "an unfinished walk landed, and only then answers null",
+                "2026-12-02 it has already asked the pages an unfinished walk " +
+                "landed, it then asks the per-title fallback, and only then " +
+                "answers null",
             read.contains("if (snapshot == null)") &&
                 read.contains("val held = runCatching { fallback.load(parentId) }.getOrNull()") &&
                 read.contains("return held") &&

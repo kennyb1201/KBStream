@@ -11,9 +11,11 @@ import com.kennyb1201.kbstream.data.library.LibraryListRename
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -328,6 +330,17 @@ class BingeCatRepository private constructor(private val context: Context?) {
     private val watchedHistoryWalk = BingeCatHistoryWalk(maxPages = MAX_PAGES)
 
     /**
+     * The page count of the prefix last written to disk (2026-12-02).
+     *
+     * The prefix is re-written only when a walk lands MORE pages than the record
+     * already has: a walk held at the ceiling keeps its page count, and its
+     * attempts would otherwise re-encode the same five thousand rows on every
+     * caller. Reset with the prefix itself, so a fresh walk starts writing again.
+     */
+    @Volatile
+    private var watchedPrefixPages = 0
+
+    /**
      * The snapshot and per-list rows that survive a launch (2026-11-21).
      *
      * Lazy for the same reason [pendingHistory] is: a profile that never reads
@@ -419,6 +432,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
         cachedWatchedHistory = null
         watchedHistoryWalk.forget()
         diskCache.clearWatchedHistory()
+        // The prefix is the same timeline's newest pages, so the write that makes
+        // the completed walk wrong makes it wrong too: it must not answer a title
+        // with a set that predates the episode just recorded.
+        diskCache.clearWatchedPrefix()
+        watchedPrefixPages = 0
     }
 
     /**
@@ -2584,6 +2602,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // paint, and the failure clock starts over with it.
                     token?.let { diskCache.writeWatchedHistory(it, walked) }
                     diskCache.writeFailureAtMs(0L)
+                    // The timeline covers every title the prefix could answer, so
+                    // the prefix goes with the walk that superseded it.
+                    diskCache.clearWatchedPrefix()
+                    watchedPrefixPages = 0
                     walked.snapshot
                 }
 
@@ -2591,17 +2613,25 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // A page that did not answer is not the walk: its place is held
                     // for the next attempt, the backoff is armed so the next caller
                     // does not spend the same pages into the same failure, and the
-                    // last good walk answers (F1.3).
+                    // last good walk answers (F1.3). The pages it DID land go to
+                    // disk, so the next process answers a Detail page from them
+                    // instead of paying this walk again (2026-12-02).
                     diskCache.writeFailureAtMs(nowMs)
+                    persistWatchedPrefix(mapped, activeProfile, token)
                     kept?.snapshot
                 }
 
                 // m24: a truncated history is not the history - a cursor stall or
                 // the ceiling leaves the tail unread. It is refused rather than
-                // served as complete, and deliberately NOT cached: a stored
-                // partial would answer every later caller as if it were the whole
-                // timeline. Its place is still held, so the next attempt resumes.
-                BingeCatHistoryWalk.Outcome.Truncated -> null
+                // served as complete, and deliberately NOT cached as the timeline:
+                // a stored partial would answer every later caller as if it were
+                // the whole history. Its place is still held, so the next attempt
+                // resumes - and those pages go to the PREFIX record, which only
+                // ever answers one title at a time (2026-12-02).
+                BingeCatHistoryWalk.Outcome.Truncated -> {
+                    persistWatchedPrefix(mapped, activeProfile, token)
+                    null
+                }
             }
         }
     }
@@ -2630,19 +2660,83 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * profile or token, or when it is older than one cache window - the same
      * guards [BingeCatHistoryWalk.Resume.matches] applies to the resume, so a
      * partial is never attributed to somebody else's history.
+     *
+     * Since 2026-12-02 the answer also survives the process. The 15:41 paste is
+     * the reason: `historyPages=52` with `historyCached=0` says this account's
+     * walk has never reached its end (it is past the walk's 5,000-entry ceiling),
+     * so on every cold start the in-memory prefix began empty and a Detail page
+     * had to wait for a walk - the same 13 pages into the same `last_error=429` -
+     * before it could tick anything. The walk now writes the prefix it holds to
+     * its own disk record, under the same three guards and the same window, so
+     * the first Detail open after a restart answers without a request. It is
+     * still never the timeline: [watchedHistorySnapshot] does not read it and
+     * nothing here writes [BingeCatCache.writeWatchedHistory].
      */
-    fun watchedHistoryPartial(
+    suspend fun watchedHistoryPartial(
         nowMs: Long = System.currentTimeMillis()
     ): BingeCatWatchedSnapshot? {
         if (!isReady()) return null
         if (!BingeCatWriteRules.hasHistoryReadScope(store.scope())) return null
         val mapped = mappedProfileId() ?: return null
         val activeProfile = context?.let { ProfileStorage.activeProfileId(it) }
-        val held = watchedHistoryWalk.resume ?: return null
-        if (!held.matches(mapped, activeProfile, cacheToken())) return null
-        if (nowMs - held.firstLandedAtMs >= CACHE_TTL_MS) return null
-        if (held.items.isEmpty()) return null
-        return bingeCatWatchedSnapshot(held.items)
+        // This process's held place first: it is the walk's own, so its guards
+        // and its staleness window are the walk's.
+        val held = watchedHistoryWalk.resume
+        if (
+            held != null &&
+            held.matches(mapped, activeProfile, cacheToken()) &&
+            nowMs - held.firstLandedAtMs < CACHE_TTL_MS &&
+            held.items.isNotEmpty()
+        ) {
+            return bingeCatWatchedSnapshot(held.items)
+        }
+        // Then the last process's, under the same guards and the same window.
+        // Off the main thread: the Detail leg runs on it, and this record is up to
+        // five thousand rows to parse - see [persistWatchedPrefix] for the other
+        // half of that bargain.
+        val token = cacheToken() ?: return null
+        val stored = withContext(Dispatchers.IO) { diskCache.readWatchedPrefix(token) }
+            ?: return null
+        if (stored.mappedId != mapped || stored.profileId != activeProfile) return null
+        if (nowMs - stored.fetchedAtMs >= CACHE_TTL_MS) return null
+        if (stored.snapshot.shows.isEmpty()) return null
+        return stored.snapshot
+    }
+
+    /**
+     * Writes the pages an unfinished walk has landed, so the next process does
+     * not have to buy them again (2026-12-02).
+     *
+     * Called from the walk's own outcome, inside [watchedHistoryMutex], and only
+     * when the walk is holding a place that grew: [watchedPrefixPages] is what
+     * keeps a ceiling-held walk from re-encoding the same rows for every caller.
+     * The stamp is the walk's own `firstLandedAtMs`, so the disk record expires
+     * with the in-memory one instead of after it.
+     */
+    private suspend fun persistWatchedPrefix(
+        mapped: Long,
+        activeProfile: String?,
+        token: String?
+    ) {
+        val held = watchedHistoryWalk.resume ?: return
+        if (held.items.isEmpty()) return
+        if (!held.matches(mapped, activeProfile, token)) return
+        if (held.pagesFetched <= watchedPrefixPages) return
+        if (token == null) return
+        watchedPrefixPages = held.pagesFetched
+        val record = BingeCatCache.CachedWatchedHistory(
+            snapshot = bingeCatWatchedSnapshot(held.items),
+            mappedId = mapped,
+            profileId = activeProfile,
+            fetchedAtMs = held.firstLandedAtMs
+        )
+        // The encode is five thousand rows on a 1.9GB box: off the caller's
+        // thread, and a write that cannot land is not an error - the memory copy
+        // is this process's answer and the next launch pays one walk it would
+        // rather not.
+        withContext(Dispatchers.IO) {
+            runCatching { diskCache.writeWatchedPrefix(token, record) }
+        }
     }
 
     /** Whether [record] is this mapping's and profile's, and still inside the TTL. */

@@ -28,7 +28,8 @@ class DetailBingeCatTickFallbackContractTest {
         val read = functionBody("private suspend fun readBingeCatWatchedEpisodes(")
 
         assertTrue(
-            "the snapshot is still the read; the fallback only answers when it is null",
+            "the snapshot is still the read, and the fallback only answers when " +
+                "it is null",
             read.contains("bingecatRepository.watchedHistorySnapshot()")
         )
         val nullBranch = read.substringAfter("if (snapshot == null)", "")
@@ -51,30 +52,33 @@ class DetailBingeCatTickFallbackContractTest {
         // answered, the WALK never finished, and because the store above only
         // fills from ANSWERED reads it was still empty - so the leg still said
         // no-answer. The landed prefix is the third answer.
+        //
+        // Since the 15:41 paste it is asked FIRST, before the snapshot: that call
+        // is the one that can run a walk, and on this account the walk is past a
+        // ceiling it can never cross, so the old order made every Detail open buy
+        // thirteen pages of `last_error=429` before it could tick anything.
         val read = functionBody("private suspend fun readBingeCatWatchedEpisodes(")
-        val nullBranch = read.substringAfter("if (snapshot == null)", "")
-            .substringBefore("val episodes")
 
-        val heldAt = nullBranch.indexOf("fallback.load(parentId)")
-        val partialAt = nullBranch.indexOf("watchedHistoryPartial()")
+        val partialAt = read.indexOf("bingecatRepository.watchedHistoryPartial()")
+        val snapshotAt = read.indexOf("bingecatRepository.watchedHistorySnapshot()")
         assertTrue(
-            "the per-title store is tried first: it costs nothing",
-            heldAt >= 0 && partialAt > heldAt
+            "the prefix is asked before the call that may walk",
+            partialAt >= 0 && snapshotAt > partialAt
         )
         assertTrue(
-            "then the pages the unfinished walk landed answer this one title",
-            nullBranch.contains("bingecatRepository.watchedHistoryPartial()") &&
-                nullBranch.contains("partial.watchedEpisodesFor(ids)")
+            "and it answers this one title through the caller's own fold",
+            read.contains("partial.watchedEpisodesFor(ids)")
         )
         assertTrue(
-            "and that answer is marked `partial`, never passed off as a walk",
-            nullBranch.contains("bingecatAnswerOrigin = \"partial\"")
+            "marked `partial`, never passed off as a walk",
+            read.contains("bingecatAnswerOrigin = \"partial\"")
         )
         assertTrue(
             "nothing landed is still a no-answer, not an empty set: an empty " +
-                "set would overwrite the title's real ticks",
-            nullBranch.contains("if (landed.isEmpty())") &&
-                nullBranch.substringAfter("if (landed.isEmpty())").contains("return null")
+                "set would overwrite the title's real ticks, so the leg falls " +
+                "through to the snapshot and the per-title store unchanged",
+            read.contains("if (landed.isNotEmpty())") &&
+                read.contains("if (snapshot == null)")
         )
     }
 
@@ -87,20 +91,27 @@ class DetailBingeCatTickFallbackContractTest {
             "the answered set is what survives a later park",
             answered.contains("fallback.save(parentId, episodes)")
         )
-        // The landed pages ARE an answer (a newest-first prefix), so the null
-        // branch may save one - but only after the empty case has returned.
+        // The landed pages ARE an answer (a newest-first prefix), so they are
+        // saved - but only inside the branch that has something to save.
         // Emptiness still never writes: that would stamp over this title's set.
-        val nullBranch = read.substringAfter("if (snapshot == null)", "")
-            .substringBefore("val episodes")
         assertTrue(
-            "a failed branch with nothing landed must not record emptiness over " +
-                "a set this title already has",
-            nullBranch.substringBefore("if (landed.isEmpty())").let { !it.contains("fallback.save(") }
+            "a prefix that says nothing about this title must not record " +
+                "emptiness over a set it already has",
+            !read.substringBefore("if (landed.isNotEmpty())").contains("fallback.save(")
         )
         assertTrue(
             "and a salvaged prefix is saved, so the next open costs no walk",
-            nullBranch.substringAfter("if (landed.isEmpty())")
-                .contains("fallback.save(parentId, landed)")
+            read.substringAfter("if (landed.isNotEmpty())")
+                .substringBefore("return answer")
+                .contains("fallback.save(parentId, answer)")
+        )
+        assertTrue(
+            "it is UNIONED with this title's last set, never substituted for it: " +
+                "a newest-first prefix knows only a long show's recent episodes, " +
+                "and replacing the set would drop the older tick the title had",
+            read.substringAfter("if (landed.isNotEmpty())")
+                .substringBefore("return answer")
+                .contains("landed + runCatching { fallback.load(parentId) }.getOrNull().orEmpty()")
         )
     }
 

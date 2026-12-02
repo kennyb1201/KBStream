@@ -203,4 +203,45 @@ class BingeCatCacheCodecTest {
         )
         assertEquals(setOf(1 to 1, 1 to 2), decoded?.snapshot?.shows?.first()?.episodes)
     }
+
+    @Test
+    fun `the landed prefix round-trips, and is not the timeline's record`() {
+        // 2026-12-02: the pages an unfinished walk landed are written so the next
+        // process can answer a Detail page without walking again. Same lines,
+        // its own tag - a build must never read a prefix as the whole history.
+        val prefix = BingeCatCache.CachedWatchedHistory(
+            snapshot = BingeCatWatchedSnapshot(
+                shows = listOf(
+                    BingeCatWatchedShow(parentId = "tt11280740", episodes = setOf(1 to 1, 1 to 2)),
+                    BingeCatWatchedShow(parentId = "tmdb:95396", episodes = setOf(4 to 10))
+                )
+            ),
+            mappedId = 42L,
+            profileId = "profile-1",
+            fetchedAtMs = 1_700_000_123_000L
+        )
+        val encoded = BingeCatCacheCodec.encodeWatchedPrefix("fp", prefix)
+        val decoded = BingeCatCacheCodec.decodeWatchedPrefix(encoded)
+
+        assertEquals("fp", decoded?.tokenFingerprint)
+        assertEquals(42L, decoded?.mappedId)
+        assertEquals("profile-1", decoded?.profileId)
+        assertEquals(
+            "the stamp is the walk's first landed page, not a write clock",
+            1_700_000_123_000L,
+            decoded?.fetchedAtMs
+        )
+        assertEquals(prefix.snapshot, decoded?.snapshot)
+
+        assertNull(
+            "a prefix is never decoded as the timeline",
+            BingeCatCacheCodec.decodeWatchedHistory(encoded)
+        )
+        assertNull(
+            "and a timeline is never decoded as a prefix",
+            BingeCatCacheCodec.decodeWatchedPrefix(
+                BingeCatCacheCodec.encodeWatchedHistory("fp", prefix)
+            )
+        )
+    }
 }

@@ -152,6 +152,60 @@ internal class BingeCatCache(private val context: Context?) {
         runCatching { prefs()?.edit()?.remove(KEY_WATCHED_HISTORY)?.apply() }
     }
 
+    /**
+     * The newest pages an unfinished walk landed, for [token] (2026-12-02).
+     *
+     * The same record shape as [readWatchedHistory], and deliberately its own
+     * key: this is a PREFIX of the timeline, not the timeline (m24), and the two
+     * must never be confused by a later build reading the file. Its stamp is the
+     * moment the walk's first page landed, which is what the walk's in-memory
+     * resume measures its own staleness window from.
+     *
+     * On the 15:41 paste this account's walk has never reached its end
+     * (`historyWalk=4 historyPages=52 historyCached=0`, i.e. past the walk's
+     * 5,000-entry ceiling), so the prefix is the only BingeCat answer there is -
+     * and until now it died with the process, which is why every cold start
+     * re-bought the same pages before a Detail page could tick.
+     */
+    @Synchronized
+    fun readWatchedPrefix(token: String): CachedWatchedHistory? {
+        val raw = prefs()?.getString(KEY_WATCHED_PREFIX, null) ?: return null
+        val stored = BingeCatCacheCodec.decodeWatchedPrefix(raw) ?: return null
+        if (stored.tokenFingerprint != fingerprint(token)) return null
+        return CachedWatchedHistory(
+            snapshot = stored.snapshot,
+            mappedId = stored.mappedId,
+            profileId = stored.profileId,
+            fetchedAtMs = stored.fetchedAtMs
+        )
+    }
+
+    /**
+     * Stores the prefix an unfinished walk landed. Called only while a walk is
+     * holding its place, and only when it has landed more pages than the record
+     * already has - a ceiling-held walk writes once, not once per caller.
+     */
+    @Synchronized
+    fun writeWatchedPrefix(token: String, record: CachedWatchedHistory) {
+        runCatching {
+            prefs()?.edit()
+                ?.putString(
+                    KEY_WATCHED_PREFIX,
+                    BingeCatCacheCodec.encodeWatchedPrefix(fingerprint(token), record)
+                )
+                ?.apply()
+        }
+    }
+
+    /**
+     * Drops the prefix - a COMPLETE walk has landed and covers everything the
+     * prefix could answer, or a landed local write moved the pages under it.
+     */
+    @Synchronized
+    fun clearWatchedPrefix() {
+        runCatching { prefs()?.edit()?.remove(KEY_WATCHED_PREFIX)?.apply() }
+    }
+
     /** When the last refresh or rows walk failed; 0 when none ever did. */
     @Synchronized
     fun readFailureAtMs(): Long = prefs()?.getLong(KEY_FAILED_AT, 0L) ?: 0L
@@ -190,6 +244,7 @@ internal class BingeCatCache(private val context: Context?) {
         const val PREFS_NAME = "BingeCatCache"
         const val KEY_SNAPSHOT = "snapshot"
         const val KEY_WATCHED_HISTORY = "watchedHistory"
+        const val KEY_WATCHED_PREFIX = "watchedPrefix"
         const val KEY_ROWS = "rows:"
         const val KEY_FAILED_AT = "failedAt"
     }
@@ -217,6 +272,13 @@ internal class BingeCatCache(private val context: Context?) {
  * ...and the walked timeline (F1, 2026-11-30), its own record and its own tag:
  * ```
  * bcw1  <fingerprint>  <mappedId>  <profileId>  <fetchedAtMs>
+ * S  <parentId>  <season:episode[,season:episode…]>        (one per show)
+ * ```
+ *
+ * ...and the PREFIX an unfinished walk landed (2026-12-02), in the same shape
+ * under its own tag, so no build can ever read one as the other:
+ * ```
+ * bcp1  <fingerprint>  <mappedId>  <profileId>  <firstLandedAtMs>
  * S  <parentId>  <season:episode[,season:episode…]>        (one per show)
  * ```
  * Tabs inside a field are escaped as `\t`, newlines as `\n`, and a backslash as
@@ -251,6 +313,7 @@ internal object BingeCatCacheCodec {
     private const val SNAPSHOT_TAG = "bcs1"
     private const val ROWS_TAG = "bcr1"
     private const val WATCHED_HISTORY_TAG = "bcw1"
+    private const val WATCHED_PREFIX_TAG = "bcp1"
 
     fun encodeSnapshot(tokenFingerprint: String, snapshot: BingeCatSnapshot): String =
         buildString {
@@ -368,9 +431,27 @@ internal object BingeCatCacheCodec {
     fun encodeWatchedHistory(
         tokenFingerprint: String,
         record: BingeCatCache.CachedWatchedHistory
+    ): String = encodeWatchedShows(WATCHED_HISTORY_TAG, tokenFingerprint, record)
+
+    /**
+     * The prefix an unfinished walk landed. Same lines as the timeline record,
+     * its own tag - the record a build reads is the record it wrote.
+     */
+    fun encodeWatchedPrefix(
+        tokenFingerprint: String,
+        record: BingeCatCache.CachedWatchedHistory
+    ): String = encodeWatchedShows(WATCHED_PREFIX_TAG, tokenFingerprint, record)
+
+    fun decodeWatchedPrefix(raw: String): StoredWatchedHistory? =
+        decodeWatchedShows(raw, WATCHED_PREFIX_TAG)
+
+    private fun encodeWatchedShows(
+        tag: String,
+        tokenFingerprint: String,
+        record: BingeCatCache.CachedWatchedHistory
     ): String =
         buildString {
-            append(WATCHED_HISTORY_TAG)
+            append(tag)
             append('\t').append(tokenFingerprint)
             append('\t').append(record.mappedId)
             append('\t').append(escape(record.profileId))
@@ -394,10 +475,13 @@ internal object BingeCatCacheCodec {
      * the record whole, because a walk without its profile and token ids is a
      * walk that could paint somebody else's Upcoming cards.
      */
-    fun decodeWatchedHistory(raw: String): StoredWatchedHistory? {
+    fun decodeWatchedHistory(raw: String): StoredWatchedHistory? =
+        decodeWatchedShows(raw, WATCHED_HISTORY_TAG)
+
+    private fun decodeWatchedShows(raw: String, tag: String): StoredWatchedHistory? {
         val lines = raw.split('\n')
         val header = lines.firstOrNull()?.split('\t') ?: return null
-        if (header.size < 5 || header[0] != WATCHED_HISTORY_TAG) return null
+        if (header.size < 5 || header[0] != tag) return null
         val fingerprint = header[1].takeIf { it.isNotBlank() } ?: return null
         val mappedId = header[2].toLongOrNull() ?: return null
         val fetchedAtMs = header[4].toLongOrNull() ?: return null

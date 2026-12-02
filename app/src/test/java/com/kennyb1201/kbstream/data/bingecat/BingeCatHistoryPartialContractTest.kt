@@ -41,7 +41,14 @@ class BingeCatHistoryPartialContractTest {
         assertTrue(
             "a partial past one cache window is not a place to start from, the " +
                 "same rule the walk's resume applies",
-            partial.contains("nowMs - held.firstLandedAtMs >= CACHE_TTL_MS")
+            partial.contains("nowMs - held.firstLandedAtMs < CACHE_TTL_MS")
+        )
+        assertTrue(
+            "and the disk record it falls back to carries the same two ids and " +
+                "the same window, so a prefix is never attributed to another " +
+                "profile by the launch that reads it",
+            partial.contains("stored.mappedId != mapped || stored.profileId != activeProfile") &&
+                partial.contains("nowMs - stored.fetchedAtMs >= CACHE_TTL_MS")
         )
     }
 
@@ -55,21 +62,80 @@ class BingeCatHistoryPartialContractTest {
         )
         assertTrue(
             "and nothing landed is null, not an empty timeline",
-            partial.contains("if (held.items.isEmpty()) return null")
+            partial.contains("held.items.isNotEmpty()") &&
+                partial.contains("if (stored.snapshot.shows.isEmpty()) return null")
         )
         // m24 is the rule this method must not break: a stored partial would
         // answer every later caller as if it were the whole history, hiding
         // cards the evidence supports.
         assertTrue(
-            "a partial is NEVER written to the walked-history cache",
+            "a partial is NEVER written to, or read as, the walked-history cache",
             !partial.contains("cachedWatchedHistory =") &&
                 !partial.contains("diskCache.writeWatchedHistory") &&
+                !partial.contains("diskCache.readWatchedHistory") &&
                 !partial.contains("writeFailureAtMs")
         )
         assertTrue(
             "the complete-walk cache path is untouched beside it",
             repository.contains("cachedWatchedHistory = walked") &&
                 repository.contains("diskCache.writeWatchedHistory(it, walked)")
+        )
+    }
+
+    @Test
+    fun `the prefix outlives the process, in a record of its own`() {
+        // The 15:41 paste: `historyPages=52 historyCached=0` is a walk past its
+        // 5,000-entry ceiling, so there is never a complete timeline to read and
+        // the prefix died with every process - which meant the first Detail open
+        // of every launch re-bought thirteen pages into the same 429.
+        val persist = functionBody("private suspend fun persistWatchedPrefix(")
+
+        assertTrue(
+            "the held walk's pages go to disk under the walk's own guards",
+            persist.contains("held.matches(mapped, activeProfile, token)") &&
+                persist.contains("diskCache.writeWatchedPrefix(")
+        )
+        assertTrue(
+            "stamped with the walk's first landed page, so memory and disk expire " +
+                "together instead of the file outliving its window",
+            persist.contains("fetchedAtMs = held.firstLandedAtMs")
+        )
+        assertTrue(
+            "and written only when the walk grew, so a ceiling-held walk does not " +
+                "re-encode the same rows for every caller",
+            persist.contains("held.pagesFetched <= watchedPrefixPages")
+        )
+        assertTrue(
+            "it is written off the caller's thread: five thousand rows on a 1.9GB box",
+            persist.contains("withContext(Dispatchers.IO)")
+        )
+        // The two outcomes that hold a place are the two that write; a complete
+        // walk SUPERSEDES the prefix, so it must clear it rather than leave an
+        // older prefix answering beside a fresher timeline.
+        assertTrue(
+            "a failed walk keeps what it landed",
+            repository.substringAfter("BingeCatHistoryWalk.Outcome.Failed ->")
+                .substringBefore("// m24")
+                .contains("persistWatchedPrefix(mapped, activeProfile, token)")
+        )
+        assertTrue(
+            "a truncated one does too",
+            repository.substringAfter("BingeCatHistoryWalk.Outcome.Truncated ->")
+                .substringBefore("}")
+                .contains("persistWatchedPrefix(mapped, activeProfile, token)")
+        )
+        assertTrue(
+            "and a complete walk clears it, because the timeline covers every " +
+                "title the prefix could answer",
+            repository.substringAfter("BingeCatHistoryWalk.Outcome.Complete ->")
+                .substringBefore("BingeCatHistoryWalk.Outcome.Failed")
+                .contains("diskCache.clearWatchedPrefix()")
+        )
+        assertTrue(
+            "a landed local write clears it too: a queued replay that lands moves " +
+                "the pages the prefix was read from",
+            functionBody("private fun forgetWatchedHistory(")
+                .contains("diskCache.clearWatchedPrefix()")
         )
     }
 
