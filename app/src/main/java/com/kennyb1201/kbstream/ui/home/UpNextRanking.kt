@@ -18,6 +18,15 @@ internal fun dedupeAndSortUpNext(
     authority: ResumeAuthority = ResumeAuthority.DEFAULT
 ): List<UpNextItem> {
 
+    // The counts index is built from the WHOLE input, before the redundancy
+    // collapse. That collapse drops a twin wholesale - typically the `nextup:`
+    // advance card for a show whose in-progress episode is already on the rail -
+    // so the survivor can be left holding no counts while the card it replaced
+    // had the show's own answer. Indexed by the identity keys the cluster itself
+    // is built from, so a namesake can never donate counts.
+    val countsByShowKey =
+        upNextCountsByShowKey(items)
+
     return mergeTitleTwinClusters(
         clusterByIdentityKeys(
             collapseDuplicateUpNextCards(
@@ -51,10 +60,19 @@ internal fun dedupeAndSortUpNext(
             // with no time at all, so the cluster's newest time is carried
             // onto it: the title the viewer just stopped can then never sort
             // behind every card that merely has a timestamp.
-            winner.copy(
+            val counted =
+                carryClusterEpisodeCounts(
+                    winner = winner,
+                    candidates = candidates,
+                    otherTwins =
+                        upNextGroupingKeys(winner)
+                            .mapNotNull { key -> countsByShowKey[key] }
+                )
+
+            counted.copy(
                 recencyTimestamp =
                     maxOf(
-                        winner.recencyTimestamp,
+                        counted.recencyTimestamp,
                         candidates.maxOf { it.recencyTimestamp }
                     )
             )
@@ -64,6 +82,102 @@ internal fun dedupeAndSortUpNext(
         // for why that order is the rail's whole point, and
         // UpNextRailOrderTest for the rule.
         .sortedWith(upNextRailComparator)
+}
+
+/** Which of two complete answers is the fresher reading of the same show. */
+private val freshestEpisodeCounts =
+    compareBy<UpNextItem> { it.episodesWatched ?: 0 }
+        .thenBy { it.episodesTotal ?: 0 }
+
+/**
+ * The freshest complete count a show has on the rail, keyed by the identity
+ * keys [upNextGroupingKeys] clusters on.
+ *
+ * Read before [collapseDuplicateUpNextCards] removes the redundant twins, so a
+ * card that is about to be dropped can still answer for the show it belongs to
+ * (see [carryClusterEpisodeCounts]'s `otherTwins`). Only a card with BOTH
+ * halves is indexed, and the largest watched count wins - the count only grows,
+ * so it is the freshest reading.
+ */
+private fun upNextCountsByShowKey(
+    items: List<UpNextItem>
+): Map<String, UpNextItem> {
+    val answers = HashMap<String, UpNextItem>()
+
+    items.forEach { item ->
+        if (item.episodesWatched == null || (item.episodesTotal ?: 0) <= 0) {
+            return@forEach
+        }
+
+        upNextGroupingKeys(item).forEach { key ->
+            val held = answers[key]
+
+            if (held == null || freshestEpisodeCounts.compare(item, held) > 0) {
+                answers[key] = item
+            }
+        }
+    }
+
+    return answers
+}
+
+/**
+ * Carries the title's episode counts onto the winning card when the winner
+ * resolved none (spec 2026-12-02, CW counts).
+ *
+ * Counts describe the SHOW, not the source: "9 of 16 aired episodes watched" is
+ * a fact about the title, so any twin that answered it in this build can answer
+ * for a winner that did not. The cluster keeps exactly one card, picked for what
+ * it will RESUME (badge, playhead, stream - see [winnerScore]), and each leg
+ * resolves its counts on its own path: the local resume row asks only for the
+ * continue point, the `nextup:` advance card walks the show, a tracker card
+ * reads its own leg, and the cold-state guard withholds the counts of every
+ * target whose watched state could not be read completely (spec 2026-12-01).
+ * So one twin can hold a real answer while the twin that wins displays nothing,
+ * and which twin wins can change between builds as enrichment and tracker reads
+ * land - the same item printed "9 of 16" on one build and no counts on the
+ * next, and sometimes never got them at all.
+ *
+ * Only a twin holding BOTH halves answers: one card's watched count is never
+ * paired with another's total, because the two may describe different season
+ * lists - the mismatched pairing this rail already refuses to print ("22 of
+ * 22" from a whole-show watched count over one season's stored total). When
+ * several twins answered, the most-watched reading wins: the count only grows,
+ * so the largest one is the freshest, and ties break on the larger total and
+ * then on cluster order, so a merge is deterministic.
+ *
+ * [otherTwins] are the show's other answers that this cluster no longer holds:
+ * the twins the redundancy collapse dropped before it was formed (`nextup:`
+ * advance cards, duplicate sessions for the same episode). A cluster member can
+ * repeat there; only the freshest answer is used. They are matched to the
+ * winner by its own identity keys, so they can only ever be the same title.
+ */
+internal fun carryClusterEpisodeCounts(
+    winner: UpNextItem,
+    candidates: List<UpNextItem>,
+    otherTwins: List<UpNextItem> = emptyList()
+): UpNextItem {
+
+    // The winner's own answer stands, including a known total with no watched
+    // episode: that is a started show, not a missing count.
+    if (winner.episodesTotal != null) return winner
+
+    val answered =
+        (candidates + otherTwins)
+            .filter { item ->
+                item.episodesWatched != null &&
+                    (item.episodesTotal ?: 0) > 0
+            }
+            .maxWithOrNull(freshestEpisodeCounts)
+            ?: return winner
+
+    return winner.copy(
+        episodesWatched = answered.episodesWatched,
+        episodesTotal = answered.episodesTotal,
+        // The chip comes from the same twin as the counts it was derived from,
+        // so "N ep. left" and "X of Y" can never disagree.
+        episodesRemaining = answered.episodesRemaining ?: winner.episodesRemaining
+    )
 }
 
 internal fun winnerScore(
