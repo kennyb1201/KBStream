@@ -2563,6 +2563,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
             if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs))) {
                 return@withLock kept?.snapshot
             }
+            // The WALK's own park, and it outranks [forced] too (2026-12-03).
+            // The 18:13 paste is the argument: `historyWalk=5
+            // historyPages=155 historyCached=0` with `read_park=0s` in a
+            // six-minute session - the server's short park lapsed between
+            // attempts and the next caller began again, on a timeline that is
+            // past this walk's 5,000-entry ceiling and so can never certify
+            // itself. Once a rate-limited walk has pages to answer from, no
+            // further walk runs until the gate lapses; the read leg itself
+            // stays free, so a watchlist refresh that can succeed still does.
+            if (bingeCatWalkParkMs() > 0L) return@withLock kept?.snapshot
 
             // The paging loop, its per-page retry and its in-memory resume live
             // in [BingeCatHistoryWalk] (spec 2026-11-30, F1-F3): a failed page no
@@ -2618,6 +2628,18 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // instead of paying this walk again (2026-12-02).
                     diskCache.writeFailureAtMs(nowMs)
                     persistWatchedPrefix(mapped, activeProfile, token)
+                    // A 429 is read from the read park, which [authorizedBody]
+                    // armed when the page was refused: that park is the only
+                    // evidence of WHY this attempt failed. With pages on disk
+                    // there is an answer for Detail, so the walk buys nothing by
+                    // starting again on the next caller - and on this account it
+                    // can never finish, so "starting again" is all it can do
+                    // (2026-12-02 18:13: five walks, 155 pages, nothing cached).
+                    val rateLimited = bingeCatReadParkMs() > 0L
+                    val holdingPages = watchedHistoryWalk.resume?.items?.isNotEmpty() == true
+                    if (rateLimited && holdingPages) {
+                        bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS)
+                    }
                     kept?.snapshot
                 }
 

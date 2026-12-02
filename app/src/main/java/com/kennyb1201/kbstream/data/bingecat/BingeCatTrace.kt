@@ -247,6 +247,10 @@ object BingeCatTrace {
                 // instead of leaving a reader to infer it from a request count.
                 " read_park=${parkSeconds(bingeCatReadParkMs())}s" +
                 " write_park=${parkSeconds(bingeCatWriteParkMs())}s" +
+                // The walk's own park (2026-12-03): the third number a paste
+                // needs to tell "the account is over its limit again" apart from
+                // "the walk is still grinding through it".
+                " walk_park=${parkSeconds(bingeCatWalkParkMs())}s" +
                 " writes=$writesAttempted/$writesSucceeded " +
                 "last_write_error=$lastWriteError " +
                 "last_write=$lastWriteDetail " +

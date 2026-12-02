@@ -1,0 +1,151 @@
+package com.kennyb1201.kbstream.data.bingecat
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The walk's own park (2026-12-03), from the 2026-12-02 18:13 field paste.
+ *
+ * That paste: `historyWalk=5 historyPages=155 historyCached=0` with
+ * `read_park=0s` and `last_error=429`, in a six-minute session. Five walks is
+ * one per caller that outran the 429's own short park; 155 pages is fifteen
+ * thousand history entries bought and certified as nothing. The failure
+ * backoff already covers the automatic path, so the walk was restarted by the
+ * FORCED path - which is exactly what the park is allowed to outrank, and what
+ * these assertions pin.
+ */
+class BingeCatWalkParkTest {
+
+    private var now = 1_000_000L
+
+    private fun gate() = BingeCatWalkGate(clock = { now })
+
+    // ── the arithmetic ────────────────────────────────────────────────────
+
+    @Test
+    fun `a walk may run until a failure arms the gate, and again once it lapses`() {
+        val gate = gate()
+        assertEquals("nothing is parked before a walk fails", 0L, gate.blockedForMs())
+
+        gate.arm(BINGECAT_WALK_PARK_MS)
+        assertEquals(
+            "one cache window, the window the timeline it serves is trusted for",
+            BINGECAT_WALK_PARK_MS,
+            gate.blockedForMs()
+        )
+
+        now += BINGECAT_WALK_PARK_MS - 1L
+        assertTrue("still parked a millisecond before", gate.blockedForMs() > 0L)
+
+        now += 1L
+        assertEquals(
+            "and free the millisecond after - a limit that cleared is read again",
+            0L,
+            gate.blockedForMs()
+        )
+    }
+
+    @Test
+    fun `a later park always wins, and a zero park never shortens one`() {
+        val gate = gate()
+        gate.arm(BINGECAT_WALK_PARK_MS)
+
+        now += 60_000L
+        gate.arm(5L * 60_000L)
+        assertEquals(
+            "a second, shorter failure must not pull the first one's park in",
+            29L * 60_000L,
+            gate.blockedForMs()
+        )
+
+        gate.arm(0L)
+        assertEquals("and neither must an arm with nothing to wait for", 29L * 60_000L, gate.blockedForMs())
+    }
+
+    // ── the wiring, pinned at the source ──────────────────────────────────
+
+    @Test
+    fun `the walk checks the gate, and it outranks a forced read`() {
+        val walk = repository()
+            .substringAfter("suspend fun watchedHistorySnapshot(")
+            .substringBefore("private fun servesWatchedHistory(")
+
+        assertTrue(
+            "the gate is checked before the walk starts",
+            walk.contains("if (bingeCatWalkParkMs() > 0L) return@withLock kept?.snapshot")
+        )
+        assertTrue(
+            "and that check sits between the read park and the walk itself, so " +
+                "a forced read cannot reach the network past it",
+            walk.indexOf("if (bingeCatWalkParkMs() > 0L)") >
+                walk.indexOf("if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs)))") &&
+                walk.indexOf("if (bingeCatWalkParkMs() > 0L)") < walk.indexOf("watchedHistoryWalk.walk(")
+        )
+        assertTrue(
+            "what it answers is the last complete walk, never a partial",
+            walk.substringAfter("if (bingeCatWalkParkMs() > 0L)").startsWith(" return@withLock kept?.snapshot")
+        )
+    }
+
+    @Test
+    fun `only a rate-limited walk with pages on disk arms it`() {
+        val failed = repository()
+            .substringAfter("BingeCatHistoryWalk.Outcome.Failed ->")
+            .substringBefore("// m24")
+
+        assertTrue(
+            "a 429 is the read park authorisedBody armed when the page was refused",
+            failed.contains("val rateLimited = bingeCatReadParkMs() > 0L")
+        )
+        assertTrue(
+            "and there must be something to answer from, or the arm would just " +
+                "delay the one attempt that could still succeed",
+            failed.contains("val holdingPages = watchedHistoryWalk.resume?.items?.isNotEmpty() == true")
+        )
+        assertTrue(
+            "the arm is conditional on both",
+            failed.contains("if (rateLimited && holdingPages)") &&
+                failed.contains("bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS)")
+        )
+        assertTrue(
+            "the pages still reach disk on the same path - they are what Detail answers from",
+            failed.contains("persistWatchedPrefix(mapped, activeProfile, token)")
+        )
+    }
+
+    @Test
+    fun `the paste shows the gate, beside the other two parks`() {
+        val trace = read("data/bingecat/BingeCatTrace.kt")
+        assertTrue(
+            "one line must say whether the walk is parked, or the next capture " +
+                "cannot tell \"over the limit\" from \"still grinding\"",
+            trace.contains("\" walk_park=\${parkSeconds(bingeCatWalkParkMs())}s\"")
+        )
+        assertTrue(
+            "after read_park and write_park, so the three parks read as one group",
+            trace.indexOf("\" walk_park=") > trace.indexOf("\" write_park=")
+        )
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────
+
+    private fun repository(): String =
+        read("data/bingecat/BingeCatRepository.kt").replace(Regex("\\s+"), " ")
+
+    private fun read(relative: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(
+                    dir,
+                    "${prefix}src/main/java/com/kennyb1201/kbstream/$relative"
+                )
+                if (candidate.isFile) return candidate.readText()
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("source not found: $relative")
+    }
+}
