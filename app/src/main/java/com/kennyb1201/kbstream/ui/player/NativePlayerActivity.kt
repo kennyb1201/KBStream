@@ -17662,8 +17662,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             com.kennyb1201.kbstream.data.reporting.TrackerHealth.note(
                 "completion", "mdblist", mdbListOk
             )
+            // The clause the report never had (2026-12-02): a false here can be
+            // no session, a refused grant, unusable ids, a spent budget or an
+            // HTTP status, and "FAILED" alone named none of them.
             com.kennyb1201.kbstream.data.reporting.TrackerHealth.note(
-                "completion", "trakt", traktOk
+                "completion",
+                "trakt",
+                traktOk,
+                detail = if (traktOk) null else traktRepository.completionFailureDetail()
             )
             com.kennyb1201.kbstream.data.reporting.TrackerHealth.note(
                 "completion", "bingecat", bingecatOk

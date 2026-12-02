@@ -1011,6 +1011,21 @@ class TraktRepository private constructor(private val context: Context?) {
         return true
     }
 
+    /**
+     * Why the last completion push produced false, for the diagnostics line.
+     *
+     * A `false` here can mean five different things - no session, a refused
+     * grant, no usable ids, a spent request budget, or an HTTP status - and the
+     * report printed none of them: `trackers: completion · trakt · FAILED`
+     * with no cause, eight times in one TV paste (2026-12-02), on an account
+     * whose viewer says Trakt is connected. Read by the players' completion
+     * note, so the next paste names the fault instead of the symptom.
+     */
+    @Volatile
+    private var lastCompletionFailure: String? = null
+
+    fun completionFailureDetail(): String? = lastCompletionFailure
+
     /** Marks one episode of a show watched through `/sync/history`. */
     suspend fun pushWatchedEpisode(
         showId: String,
@@ -1019,12 +1034,15 @@ class TraktRepository private constructor(private val context: Context?) {
         tmdbId: Int? = null,
         queueWhenRetryable: Boolean = true
     ): Boolean {
-        if (showId.isBlank()) return false
-        val token = validAccessToken() ?: return false
+        lastCompletionFailure = null
+        if (showId.isBlank()) return failCompletion("no-show-id")
+        val token = validAccessToken()
+            ?: return failCompletion(if (needsReconnect()) "grant-refused" else "no-session")
         val ids = idsFor(showId, tmdbId)
-        if (ids.imdb == null && ids.tmdb == null) return false
+        if (ids.imdb == null && ids.tmdb == null) return failCompletion("no-ids")
         val episodes = listOf(episode)
         if (!guard.tryAcquire()) {
+            lastCompletionFailure = "budget"
             return queueCompletion(
                 ids = ids,
                 kind = TraktCompletionKind.PUSH_EPISODE,
@@ -1052,6 +1070,7 @@ class TraktRepository private constructor(private val context: Context?) {
             )
         }.getOrNull()
         if (response == null) {
+            lastCompletionFailure = "network"
             return queueCompletion(
                 ids = ids,
                 kind = TraktCompletionKind.PUSH_EPISODE,
@@ -1062,6 +1081,9 @@ class TraktRepository private constructor(private val context: Context?) {
         }
         noteRetryAfter(response)
         if (!response.isSuccessful) {
+            // The code is the whole answer when nothing is queued: a 401/404/422
+            // is not retryable, so there is no entry to inspect later.
+            lastCompletionFailure = "http ${response.code()}"
             return if (TraktScrobbleQueueRules.isRetryable(response.code())) {
                 queueCompletion(
                     ids = ids,
@@ -1077,6 +1099,12 @@ class TraktRepository private constructor(private val context: Context?) {
         invalidateWatchedSnapshot()
         requestCompletionDrain()
         return true
+    }
+
+    /** Records why a push could not land, and answers false as it always did. */
+    private fun failCompletion(reason: String): Boolean {
+        lastCompletionFailure = reason
+        return false
     }
 
     // ------------------------------------------------------------------
