@@ -602,12 +602,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
      * enqueue below then costs a millisecond because the work is already done.
      *
      * With the initialiser removed (see the `tools:node="remove"` in
-     * AndroidManifest) and this property supplied, WorkManager initialises on
-     * the first `getInstance` instead - and every one of those in this app runs
-     * on [startupScope] or inside a worker, i.e. never on the launch path.
+     * AndroidManifest) and this configuration supplied, WorkManager initialises
+     * on the first `getInstance` instead - and every one of those in this app
+     * runs on [startupScope] or inside a worker, not on the launch path.
      */
-    override fun getWorkManagerConfiguration(): Configuration =
-        Configuration.Builder().build()
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     /**
      * Launch-time work that does not have to finish before the first frame.
