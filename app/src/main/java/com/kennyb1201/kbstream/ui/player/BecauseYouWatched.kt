@@ -2049,7 +2049,7 @@ internal class BecauseYouWatchedUi(
             ?: run { logo.setImageDrawable(null) }
     }
 
-    /** Clips the pick posters' ARTWORK and the featured backdrop to the poster edge. */
+    /** Clips the pick posters and the featured backdrop to the poster edge. */
     private fun polish() {
         cards.values.forEach { refs ->
             // The frame is deliberately NOT the clipped view: the focus ring
