@@ -540,7 +540,13 @@ object Diagnostics {
             com.kennyb1201.kbstream.data.simkl.SimklReadParkLine.format(
                 untilMs = readParkUntilMs,
                 limitName = readParkLimitName,
-                nowMs = generatedAt
+                nowMs = generatedAt,
+                // Why the all-shows read last failed, when it did: the marker
+                // sets are built from that one response, and a paste that says
+                // `library=16` without saying what the sixteen got back cannot
+                // tell a timeout from a 5xx (2026-12-03).
+                libraryError =
+                    com.kennyb1201.kbstream.data.simkl.SimklRepository.libraryReadErrorOrNull()
             )
         )
         // The two legs that had no completion queue before the G10 audit (spec

@@ -68,8 +68,10 @@ class SimklDiskServeWhileParkedContractTest {
         val parked = function.substringAfter("if (readsAreParked()) {")
             .substringBefore("// F2 (spec 2026-12-01): at 75%")
         assertTrue(
-            "the parked branch must consult the shared disk helper",
-            parked.contains("libraryBlobFromDiskLocked(")
+            "the parked branch must consult the shared fresh-or-last-good helper: " +
+                "a park can outlast the blob's 12 h window, and a stale library is " +
+                "what the checkmarks are built from (2026-12-03)",
+            parked.contains("lastLibraryBlobLocked(")
         )
         assertTrue(
             "and under the library mutex, like every other write of the snapshot",
@@ -131,8 +133,9 @@ class SimklDiskServeWhileParkedContractTest {
             .substringBefore("val now =")
         assertTrue(
             "the closed library must answer its disk blob, as F2 says it does: " +
-                "memory alone goes bare after any restart past the line",
-            budgetClosed.contains("libraryBlobFromDiskLocked(")
+                "memory alone goes bare after any restart past the line - and the " +
+                "fresh-or-last-good helper keeps it answering past the 12 h window",
+            budgetClosed.contains("lastLibraryBlobLocked(")
         )
         assertTrue(
             "memory stays first and token-checked, so the common case is a field read",
@@ -147,16 +150,20 @@ class SimklDiskServeWhileParkedContractTest {
     @Test
     fun `the library disk consult is one helper used by every path`() {
         val repository = repo()
+        // The helper itself is the only thing that serves: one definition, its
+        // own fresh-then-stale pair, and the cold start's fresh-only consult.
         assertEquals(
-            "one definition and three call sites (parked + budget-closed + cold " +
-                "start) - they must not drift (F1.1)",
+            "the raw helper is called from exactly two places - its own " +
+                "fresh-then-stale wrapper and the cold start - so the paths cannot " +
+                "drift (F1.1)",
             4,
             occurrences(repository, "libraryBlobFromDiskLocked(")
         )
         val unparked = repository.substringAfter("// Disk fallback so a cold start doesn't re-download")
             .substringBefore("// F0 (spec 2026-11-30): the shared library blob's own fetch")
         assertTrue(
-            "the unparked cold start calls the same helper",
+            "the unparked cold start calls the raw helper (fresh only: its fetch is " +
+                "right below, so a stale blob must not stand in for it)",
             unparked.contains("libraryBlobFromDiskLocked(")
         )
     }

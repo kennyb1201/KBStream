@@ -30,8 +30,26 @@ internal object SimklReadParkLine {
      * the next process restores. [limitName] is null for a park recorded before
      * the class was stored.
      */
-    fun format(untilMs: Long, limitName: String?, nowMs: Long): String {
-        if (untilMs <= nowMs) return "simkl reads: free"
+    fun format(
+        untilMs: Long,
+        limitName: String?,
+        nowMs: Long,
+        /**
+         * Why the last library read failed, or null when it answered.
+         *
+         * The park line is the one line a paste always carries about Simkl
+         * reads, so the reason travels on it (2026-12-03: sixteen library
+         * attempts in a session, no way to tell a timeout from a 5xx). Nothing
+         * else about the line changes; "free" still prints when it prints.
+         */
+        libraryError: String? = null
+    ): String {
+        val reason =
+            libraryError
+                ?.takeIf { it.isNotBlank() }
+                ?.let { " · library last error=$it" }
+                .orEmpty()
+        if (untilMs <= nowMs) return "simkl reads: free$reason"
 
         // Whole minutes, the playback line's own rounding: a park of 4 min 59 s
         // reads "4min" on both lines.
@@ -41,6 +59,6 @@ internal object SimklReadParkLine {
                 ?.takeIf { it.isNotBlank() }
                 ?.let { " (429 $it)" }
                 ?: " (429)"
-        return "simkl reads: parked ${minutes}min$label"
+        return "simkl reads: parked ${minutes}min$label$reason"
     }
 }

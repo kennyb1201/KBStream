@@ -208,6 +208,39 @@ class SimklRepository(
             )
     }
 
+    /**
+     * The same service on a client with a longer read window, for the one call
+     * that downloads the entire library.
+     *
+     * Derived from [okHttpClient], so it keeps every interceptor (client id,
+     * budget, 429 reading, 401 refresh) and the shared socket pool; only the
+     * idle-read timeout changes. Simkl builds `/sync/all-items/shows` by walking
+     * the account's library before it answers, and the 2026-12-03 paste
+     * (`calls-simkl-legs: ... library=16` beside `cwFetch=33`) is the shape of a
+     * call that keeps timing out while every small read beside it answers.
+     */
+    private val libraryApi: SimklApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(
+                SimklConfig.BASE_URL
+            )
+            .client(
+                okHttpClient
+                    .newBuilder()
+                    .readTimeout(LIBRARY_READ_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+            )
+            .addConverterFactory(
+                MoshiConverterFactory.create(
+                    moshi
+                )
+            )
+            .build()
+            .create(
+                SimklApiService::class.java
+            )
+    }
+
     private val allShowItemsMutex =
         Mutex()
 
@@ -2139,7 +2172,7 @@ class SimklRepository(
             // blob's own mint time are exactly the ones a cold start applies.
             val served =
                 allShowItemsMutex.withLock {
-                    libraryBlobFromDiskLocked(
+                    lastLibraryBlobLocked(
                         accessToken = accessToken,
                         nowMs = System.currentTimeMillis()
                     )
@@ -2184,7 +2217,7 @@ class SimklRepository(
                 ?.takeIf { cachedAllShowItemsToken == accessToken }
                 ?.let { return it }
             return allShowItemsMutex.withLock {
-                libraryBlobFromDiskLocked(
+                lastLibraryBlobLocked(
                     accessToken = accessToken,
                     nowMs = System.currentTimeMillis()
                 )?.value
@@ -2264,7 +2297,15 @@ class SimklRepository(
 
             val response =
                 try {
-                    api.getAllShowItems(
+                    // The library client, not [api]: this is the one response
+                    // that is the WHOLE library (thousands of shows, each with
+                    // its watched episodes), and Simkl assembles it server-side
+                    // before the first byte. The base client's 30 s idle timeout
+                    // is right for every other call and is demonstrably too
+                    // short for this one: the 2026-12-03 paste has
+                    // `library=16` beside `cwFetch=33`, i.e. every small read
+                    // answering while this one never did.
+                    libraryApi.getAllShowItems(
                         authorization =
                             bearer(
                                 accessToken
@@ -2288,8 +2329,17 @@ class SimklRepository(
                     )
 
                     // m23: see readsAreParked().
+                    noteLibraryReadError(
+                        e.javaClass.simpleName +
+                            (e.message?.take(60)?.let { message -> ": $message" } ?: "")
+                    )
                     parkReads(code = null, retryAfter = null)
+                    // A read that could not answer still owes the badges a
+                    // library: the last blob on disk is served even past its
+                    // 12 h TTL here, because a spent read must not empty the
+                    // checkmarks until the next good fetch.
                     return@withLock cachedForThisAccount()
+                        ?: lastLibraryBlobLocked(accessToken, System.currentTimeMillis())?.value
                 }
 
             if (
@@ -2317,12 +2367,14 @@ class SimklRepository(
                 // The body's `error` says which limit the 429 spent (F1,
                 // 2026-11-19): a daily quota parks for the whole header, a burst
                 // for the clamp.
+                noteLibraryReadError("HTTP ${response.code()}")
                 parkReads(
                     code = response.code(),
                     retryAfter = response.headers()["Retry-After"],
                     bodyError = errorFieldOf(errorText)
                 )
                 return@withLock cachedForThisAccount()
+                    ?: lastLibraryBlobLocked(accessToken, System.currentTimeMillis())?.value
             }
 
             val body =
@@ -2351,6 +2403,10 @@ class SimklRepository(
 
                 cachedAllShowItemsToken =
                     accessToken
+
+                // The read answered, so the last failure no longer describes
+                // this account's library.
+                noteLibraryReadError(null)
 
                 runCatchingCancellable {
                     tmdbJsonCacheDao?.upsert(
@@ -2455,7 +2511,18 @@ class SimklRepository(
      */
     private suspend fun libraryBlobFromDiskLocked(
         accessToken: String,
-        nowMs: Long
+        nowMs: Long,
+        /**
+         * Serve the blob even when it is past [ALL_SHOW_ITEMS_DISK_TTL_MS].
+         *
+         * Only [lastLibraryBlobLocked]'s second try asks for this. The cold start
+         * does not: it has a live fetch right below, so a stale blob must not
+         * stand in for it. Every path that CANNOT fetch does ask - parked, past
+         * the library's budget line, and a read that just failed - because the
+         * badges are built from this blob, and stale beats absent for a marker.
+         * It never falsifies one.
+         */
+        allowExpired: Boolean = false
     ): DiskServe<SimklAllShowsResponse>? {
         val diskCached =
             readSimklJsonFromDisk(
@@ -2467,6 +2534,7 @@ class SimklRepository(
                 ?: return null
 
         if (
+            !allowExpired &&
             nowMs - diskCached.updatedAt >=
             ALL_SHOW_ITEMS_DISK_TTL_MS
         ) {
@@ -2502,6 +2570,34 @@ class SimklRepository(
             ageMs = nowMs - diskCached.updatedAt
         )
     }
+
+    /**
+     * The last library blob on disk: the fresh one when there is one, and the
+     * STALE one when there is not.
+     *
+     * This is what every path that cannot fetch answers with - parked, past the
+     * library's budget line, and a read that just failed. The marker sets are
+     * built from this blob, so "nothing fresh" used to mean "no checkmarks until
+     * tomorrow" even though a perfectly good copy of the library was sitting on
+     * disk (2026-12-03). Stale beats absent for a badge; it never falsifies one,
+     * and the cold start still refuses it because that path has a fetch coming.
+     *
+     * Called with [allShowItemsMutex] held, like every other `...Locked` read. The
+     * token-scoped key still refuses another account's blob, which is the one
+     * property a stale serve must keep.
+     */
+    private suspend fun lastLibraryBlobLocked(
+        accessToken: String,
+        nowMs: Long
+    ): DiskServe<SimklAllShowsResponse>? =
+        libraryBlobFromDiskLocked(
+            accessToken = accessToken,
+            nowMs = nowMs
+        ) ?: libraryBlobFromDiskLocked(
+            accessToken = accessToken,
+            nowMs = nowMs,
+            allowExpired = true
+        )
 
     /**
      * The Continue Watching feed blob from disk (spec 2026-12-01, F2.1 - disk
@@ -5531,6 +5627,35 @@ class SimklRepository(
                 prefs.getString(readParkKey(KEY_READ_PARK_LIMIT), null)
                     ?.takeIf { it.isNotBlank() }
         }
+
+        /**
+         * Why the last shared all-shows read failed, or null for one that
+         * answered (2026-12-03).
+         *
+         * The field report behind it: `library=16` in a paste whose markers had
+         * gone, and no line anywhere saying whether the sixteen attempts ended
+         * in a timeout, an HTTP error or a parse failure. The read parks after
+         * each failure, so the attempts are hours apart and a logcat from the
+         * moment is not something a report can carry - this is the reason a
+         * paste CAN carry. Never a token, an id or an email: a class name, a
+         * message prefix and a status code.
+         */
+        @Volatile
+        private var libraryReadError: String? = null
+
+        internal fun noteLibraryReadError(reason: String?) {
+            libraryReadError = reason
+        }
+
+        internal fun libraryReadErrorOrNull(): String? = libraryReadError
+
+        /**
+         * How long the library read may sit silent on the socket.
+         *
+         * Three times the base client's 30 s, because this is the one response
+         * Simkl assembles from the whole account before it sends a byte.
+         */
+        internal const val LIBRARY_READ_TIMEOUT_SECONDS = 90L
         /**
          * How long one `sync/activities` answer serves every leg (2026-12-03).
          *

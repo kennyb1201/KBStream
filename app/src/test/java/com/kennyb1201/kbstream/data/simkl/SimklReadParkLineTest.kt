@@ -89,6 +89,43 @@ class SimklReadParkLineTest {
         )
     }
 
+    @Test
+    fun `a failed library read names its reason on the same line`() {
+        // 2026-12-03: sixteen library attempts and no way to tell a timeout from
+        // a 5xx, because nothing on the paste carried the failure. The class of
+        // the fault rides on the read line instead of a line of its own, so a
+        // trimmed paste still has it.
+        assertEquals(
+            "simkl reads: free · library last error=HTTP 504",
+            SimklReadParkLine.format(
+                untilMs = 0L,
+                limitName = null,
+                nowMs = NOW,
+                libraryError = "HTTP 504"
+            )
+        )
+        assertEquals(
+            "simkl reads: parked 5min (429 USER_DAILY) · " +
+                "library last error=SocketTimeoutException: timeout",
+            SimklReadParkLine.format(
+                untilMs = NOW + 5L * 60_000L,
+                limitName = "USER_DAILY",
+                nowMs = NOW,
+                libraryError = "SocketTimeoutException: timeout"
+            )
+        )
+        assertEquals(
+            "a read that answered adds nothing to the line",
+            "simkl reads: free",
+            SimklReadParkLine.format(
+                untilMs = 0L,
+                limitName = null,
+                nowMs = NOW,
+                libraryError = "  "
+            )
+        )
+    }
+
     private companion object {
         const val NOW = 1_798_000_000_000L
     }
