@@ -166,19 +166,33 @@ suspend fun SimklRepository.getWatchedCountsImpl(
     // licence to ignore a 429.
     if (readsAreParked()) return null
 
-    // F2 (spec 2026-12-01, the daily budget): the counters answer null when
-    // their leg is spent - the existing "could not ask", which the screen
-    // already omits. No park is written: the budget already holds the leg until
-    // the reset. That leg now stops where reads stop (2026-12-03), because a
-    // hidden counter is read as an empty account on the page that verifies it.
-    if (!SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)) return null
-
-    // F0: one counts read that got past the park. Its cache hits still count:
-    // the leg line is how a paste tells "the screen asked and paid nothing"
-    // from "the screen was never opened".
-    SimklLegMeter.record(
-        SimklLegMeter.COUNTS
-    )
+    // F2 (spec 2026-12-01, the daily budget): this used to answer null the
+    // moment its leg was refused. The 2026-12-03 14:48 paste is what that
+    // costs: `simkl reads: free · library spent=178/160 BLOCKED` beside
+    // `counts=0`, on a day the account had spent past its read stop - so the
+    // page whose whole job is to prove the link holds something read as an
+    // empty account, while the 12 h library blob and the completed-movie keys
+    // were on disk the whole time.
+    //
+    // A refusal now falls THROUGH to the two legs rather than returning: both
+    // stop at the same read-budget boundary the counters do (and LIBRARY's one
+    // request is what COUNTS reserves none of), so each answers its own memory
+    // or 12 h disk copy and the pass spends nothing. BOTH legs or nothing
+    // still holds - a leg with no copy at all is `null`, and the screen omits
+    // the pair rather than printing a half-answer.
+    //
+    // The leg meter records only an ALLOWED pass: a cache answer is not a
+    // fetch, and `counts=0` beside a visible pair is the paste's proof that it
+    // was free (the same rule the parked paths state).
+    val countsAllowed = SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)
+    if (countsAllowed) {
+        // F0: one counts read that got past the park. Its cache hits still
+        // count: the leg line is how a paste tells "the screen asked and paid
+        // nothing" from "the screen was never opened".
+        SimklLegMeter.record(
+            SimklLegMeter.COUNTS
+        )
+    }
 
     val watchedShowStatuses = setOf("watching", "completed")
     val shows =

@@ -166,9 +166,16 @@ class SimklDailyBudgetContractTest {
     fun `counts and detail playback answer their fallback instead of spending past it`() {
         val reads = source("data/simkl/SimklReads.kt")
         assertTrue(
-            "the counts read must answer null at its threshold, not park",
-            reads.contains("SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)") &&
-                reads.contains("if (!SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)) return null")
+            "the counts read must answer its caches at its threshold, not park",
+            reads.contains("val countsAllowed = SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)") &&
+                !reads.contains("if (!SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)) return null") &&
+                !reads.contains("readsParkedUntilMs")
+        )
+        assertTrue(
+            "and a cache answer is not metered as a fetch",
+            reads.contains("if (countsAllowed) {") &&
+                reads.indexOf("if (countsAllowed) {") <
+                reads.indexOf("SimklLegMeter.record(")
         )
         val detail = source("ui/detail/DetailPlaybackResume.kt")
         assertTrue(

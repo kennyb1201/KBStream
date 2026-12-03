@@ -3101,6 +3101,46 @@ class SimklRepository(
         )
 
     /**
+     * The completed-movie keys on disk for this account, inside their TTL.
+     *
+     * Zero requests, and the one implementation both read paths use: the
+     * cold-start fallback under the memory check, and the budget refusal that
+     * answers it. They used to be one branch, so a refusal could only ever
+     * answer MEMORY - a process started after the read stop (an update install,
+     * a kill, a low-memory restart) had nothing to answer with.
+     *
+     * Called with [completedMovieKeysMutex] held.
+     */
+    private suspend fun completedMovieKeysFromDiskLocked(
+        accessToken: String,
+        now: Long
+    ): Set<String>? {
+        val diskCached =
+            readSimklJsonFromDisk(
+                tokenScopedDiskKey(
+                    COMPLETED_MOVIES_DISK_KEY_BASE,
+                    accessToken
+                )
+            ) ?: return null
+
+        if (now - diskCached.updatedAt >= COMPLETED_MOVIES_DISK_TTL_MS) return null
+
+        val parsed =
+            runCatching {
+                completedMovieKeysJsonAdapter
+                    .fromJson(
+                        diskCached.json
+                    )
+                    ?.toSet()
+            }.getOrNull() ?: return null
+
+        cachedCompletedMovieKeys = parsed
+        cachedCompletedMovieKeysFetchedAt = now
+        cachedCompletedMovieKeysToken = accessToken
+        return parsed
+    }
+
+    /**
      * The completed-movie key set, or null when neither leg answered and there
      * is no previous snapshot.
      *
@@ -3191,42 +3231,10 @@ class SimklRepository(
                 !forceRefresh &&
                 cached == null
             ) {
-                val diskCached =
-                    readSimklJsonFromDisk(
-                        tokenScopedDiskKey(
-                            COMPLETED_MOVIES_DISK_KEY_BASE,
-                            accessToken
-                        )
-                    )
-
-                if (
-                    diskCached != null &&
-                    now - diskCached.updatedAt <
-                        COMPLETED_MOVIES_DISK_TTL_MS
-                ) {
-                    val parsed =
-                        runCatching {
-                            completedMovieKeysJsonAdapter
-                                .fromJson(
-                                    diskCached.json
-                                )
-                                ?.toSet()
-                        }
-                            .getOrNull()
-
-                    if (parsed != null) {
-                        cachedCompletedMovieKeys =
-                            parsed
-
-                        cachedCompletedMovieKeysFetchedAt =
-                            now
-
-                        cachedCompletedMovieKeysToken =
-                            accessToken
-
-                        return@withLock parsed
-                    }
-                }
+                completedMovieKeysFromDiskLocked(
+                    accessToken = accessToken,
+                    now = now
+                )?.let { return@withLock it }
             }
 
             // F2 (spec 2026-12-01): the pair stops refreshing at its read
@@ -3238,7 +3246,19 @@ class SimklRepository(
             // count that did answer. Past the read budget the badges keep
             // resolving against the 12 h disk keys the fallback above served.
             if (!SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)) {
-                return@withLock cached
+                // Memory first, then the 12 h disk copy (2026-12-03): a refusal
+                // that answered memory only was an empty answer for a process
+                // that started after the read stop - the connect page's
+                // both-legs-or-nothing rule then hid MOVIES WATCHED beside a
+                // series count that did answer. A disk read spends nothing, so
+                // the refusal is still incapable of asking Simkl.
+                return@withLock (
+                    cached
+                        ?: completedMovieKeysFromDiskLocked(
+                            accessToken = accessToken,
+                            now = now
+                        )
+                )
             }
 
             // F0 (spec 2026-11-30): one leg per pair refresh, counted here so

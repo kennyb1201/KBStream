@@ -69,9 +69,14 @@ class SimklMoviesPairGateContractTest {
         val pair = pair()
         val gateAt = pair.indexOf("if (readsAreParked()) {")
         val ttlAt = pair.indexOf("COMPLETED_MOVIES_TTL_MS")
-        val diskAt = pair.indexOf("COMPLETED_MOVIES_DISK_TTL_MS")
+        // The disk copy is a call now (2026-12-03): the budget refusal answers
+        // it too, so the read - constant, TTL and cache writes - lives in one
+        // helper instead of being inlined under the memory check. The ordering
+        // this pins is unchanged: no disk consult may run before the park gate.
+        val diskAt = pair.indexOf("completedMovieKeysFromDiskLocked(")
         assertTrue("the park gate must exist in the pair", gateAt >= 0)
         assertTrue("the memory TTL must still be checked", ttlAt >= 0)
+        assertTrue("the disk copy must still be reachable from the pair", diskAt >= 0)
         assertTrue(
             "the gate must run FIRST - before the memory TTL, the disk copy and the " +
                 "network - or a warm TTL would answer while the quota is spent and a " +
