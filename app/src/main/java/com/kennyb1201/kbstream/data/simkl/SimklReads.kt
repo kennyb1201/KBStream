@@ -166,10 +166,11 @@ suspend fun SimklRepository.getWatchedCountsImpl(
     // licence to ignore a 429.
     if (readsAreParked()) return null
 
-    // F2 (spec 2026-12-01, the daily budget): at 55% of the read budget the
-    // counters hide themselves - the existing null answer, which the screen
+    // F2 (spec 2026-12-01, the daily budget): the counters answer null when
+    // their leg is spent - the existing "could not ask", which the screen
     // already omits. No park is written: the budget already holds the leg until
-    // the reset.
+    // the reset. That leg now stops where reads stop (2026-12-03), because a
+    // hidden counter is read as an empty account on the page that verifies it.
     if (!SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)) return null
 
     // F0: one counts read that got past the park. Its cache hits still count:

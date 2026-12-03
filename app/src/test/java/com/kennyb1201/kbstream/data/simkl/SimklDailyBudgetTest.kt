@@ -58,15 +58,26 @@ class SimklDailyBudgetTest {
     @Test
     fun `the soft thresholds are the spec's fractions of the read budget`() {
         assertEquals(192, SimklDailyBudget.readLimitFor(SimklBudgetLeg.WATCHLIST))
-        assertEquals(264, SimklDailyBudget.readLimitFor(SimklBudgetLeg.COUNTS))
         assertEquals(264, SimklDailyBudget.readLimitFor(SimklBudgetLeg.DETAIL_PLAYBACK))
         assertEquals(312, SimklDailyBudget.readLimitFor(SimklBudgetLeg.MOVIES))
-        assertEquals(360, SimklDailyBudget.readLimitFor(SimklBudgetLeg.LIBRARY))
         assertEquals(408, SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_TALLIES))
         assertEquals(
             "the CW core runs to the whole read budget - it is the last read to go",
             SimklDailyBudget.READ_BUDGET,
             SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_CORE)
+        )
+        // The library and the connect page's counters both stop where reads
+        // stop: each is a surface that makes a connected account look
+        // disconnected when it answers nothing, and both answer a cache first.
+        assertEquals(
+            "the library walk runs to the read budget, not to 75% of it",
+            SimklDailyBudget.READ_BUDGET,
+            SimklDailyBudget.readLimitFor(SimklBudgetLeg.LIBRARY)
+        )
+        assertEquals(
+            "the connect page's counters run to the read budget, not to 55% of it",
+            SimklDailyBudget.READ_BUDGET,
+            SimklDailyBudget.readLimitFor(SimklBudgetLeg.COUNTS)
         )
     }
 
@@ -104,7 +115,14 @@ class SimklDailyBudgetTest {
             "the same spend has passed every soft threshold, movies included",
             SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
         )
-        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY))
+        assertTrue(
+            "the library walk runs to the read budget: 432 + 1 is inside 480",
+            SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)
+        )
+        assertTrue(
+            "so do the connect page's counters - a hidden counter reads as an empty account",
+            SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)
+        )
         assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES))
     }
 

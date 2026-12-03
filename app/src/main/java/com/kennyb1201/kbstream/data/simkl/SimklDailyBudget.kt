@@ -660,7 +660,22 @@ internal enum class SimklBudgetLeg(
      */
     LIBRARY("lib", 1, false, 1.0),
     MOVIES("mov", 2, false, 0.65),
-    COUNTS("cnt", 0, false, 0.55),
+
+    /**
+     * The connect page's library totals, and the only place a viewer can see
+     * that the account they just linked actually holds anything.
+     *
+     * It used to hide at 55% of the read budget - 88 of the learned 160 - and
+     * the 2026-12-03 field report is what that costs: re-signing into Simkl
+     * brought every episode marker back, and the connect page still said
+     * "connected" with no counters under it, on a day that had spent 144. A
+     * refusal here is indistinguishable from "this account is empty", which is
+     * the one thing the page exists to disprove. Its two underlying reads are
+     * the library walk and the movie pair, both of which answer a cache first,
+     * so the leg is nearly free when the markers are lit; it now stops where
+     * reads stop, like [LIBRARY] and [CW_CORE].
+     */
+    COUNTS("cnt", 0, false, 1.0),
     DETAIL_PLAYBACK("det", 1, false, 0.55),
     WATCHLIST("wl", 2, false, 0.40),
     SETTINGS("set", 1, false, 0.40),

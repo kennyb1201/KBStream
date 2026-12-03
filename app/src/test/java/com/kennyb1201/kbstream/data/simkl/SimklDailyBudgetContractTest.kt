@@ -163,7 +163,7 @@ class SimklDailyBudgetContractTest {
     }
 
     @Test
-    fun `counts and detail playback hide at 55 percent instead of spending`() {
+    fun `counts and detail playback answer their fallback instead of spending past it`() {
         val reads = source("data/simkl/SimklReads.kt")
         assertTrue(
             "the counts read must answer null at its threshold, not park",
