@@ -378,7 +378,7 @@ fun SearchScreenMobile(
                             KBTextField(
                                 value = query,
                                 onValueChange = viewModel::onQueryChanged,
-                                placeholder = "Search titles, people, collections…",
+                                placeholder = "Search titles, people, collections, studios, keywords…",
                                 focusRequester = fieldFocus,
                                 modifier = Modifier
                                     .weight(1f)

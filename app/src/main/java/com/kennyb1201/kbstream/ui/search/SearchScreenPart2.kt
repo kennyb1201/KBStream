@@ -280,7 +280,7 @@ internal fun SearchHero(
         KBTextField(
             value = query,
             onValueChange = onQueryChanged,
-            placeholder = "Search titles, people, collections…",
+            placeholder = "Search titles, people, collections, studios, keywords…",
             modifier = Modifier
                 .padding(top = 12.dp)
                 .fillMaxWidth(),
