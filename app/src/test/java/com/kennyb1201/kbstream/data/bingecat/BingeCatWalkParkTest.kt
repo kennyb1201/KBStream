@@ -48,6 +48,25 @@ class BingeCatWalkParkTest {
     }
 
     @Test
+    fun `one account's park does not stop another account's walk`() {
+        // 2026-12-03: every profile can hold its own BingeCat connection, so the
+        // gate is keyed by the token - a single deadline stopped all of them.
+        val gate = gate()
+        gate.arm(BINGECAT_WALK_PARK_MS, "account-one")
+
+        assertTrue("the account that earned the 429 sits out", gate.blockedForMs("account-one") > 0L)
+        assertEquals(
+            "and the other profile's connection is untouched",
+            0L,
+            gate.blockedForMs("account-two")
+        )
+        assertTrue(
+            "while the paste still sees that some account is walking nowhere",
+            gate.blockedForMs() > 0L
+        )
+    }
+
+    @Test
     fun `a later park always wins, and a zero park never shortens one`() {
         val gate = gate()
         gate.arm(BINGECAT_WALK_PARK_MS)
@@ -67,25 +86,28 @@ class BingeCatWalkParkTest {
     // ── the wiring, pinned at the source ──────────────────────────────────
 
     @Test
-    fun `the walk checks the gate, and it outranks a forced read`() {
+    fun `the walk checks the gate for its own account, and it outranks a forced read`() {
         val walk = repository()
             .substringAfter("suspend fun watchedHistorySnapshot(")
             .substringBefore("private fun servesWatchedHistory(")
 
         assertTrue(
-            "the gate is checked before the walk starts",
-            walk.contains("if (bingeCatWalkParkMs() > 0L) return@withLock kept?.snapshot")
+            "the gate is checked against this connection's own tag",
+            walk.contains(
+                "if (bingeCatWalkParkMs(walkParkTag(token)) > 0L) return@withLock kept?.snapshot"
+            )
         )
         assertTrue(
             "and that check sits between the read park and the walk itself, so " +
                 "a forced read cannot reach the network past it",
-            walk.indexOf("if (bingeCatWalkParkMs() > 0L)") >
+            walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") >
                 walk.indexOf("if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs)))") &&
-                walk.indexOf("if (bingeCatWalkParkMs() > 0L)") < walk.indexOf("watchedHistoryWalk.walk(")
+                walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") <
+                walk.indexOf("watchedHistoryWalk.walk(")
         )
         assertTrue(
-            "what it answers is the last complete walk, never a partial",
-            walk.substringAfter("if (bingeCatWalkParkMs() > 0L)").startsWith(" return@withLock kept?.snapshot")
+            "and the tag is a hash of the token, never the token itself",
+            repository().contains("Integer.toHexString(it.hashCode())")
         )
     }
 
@@ -105,9 +127,9 @@ class BingeCatWalkParkTest {
             failed.contains("val holdingPages = watchedHistoryWalk.resume?.items?.isNotEmpty() == true")
         )
         assertTrue(
-            "the arm is conditional on both",
+            "the arm is conditional on both, and lands on this account's key",
             failed.contains("if (rateLimited && holdingPages)") &&
-                failed.contains("bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS)")
+                failed.contains("bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS, walkParkTag(token))")
         )
         assertTrue(
             "the pages still reach disk on the same path - they are what Detail answers from",

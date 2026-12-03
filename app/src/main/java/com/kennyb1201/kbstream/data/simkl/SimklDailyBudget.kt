@@ -480,6 +480,19 @@ internal object SimklDailyBudget {
     fun accountHash(): String =
         Integer.toHexString((loadedAccount ?: accountKey()).hashCode())
 
+    /**
+     * The tag of the account the app is bound to RIGHT NOW (2026-12-03).
+     *
+     * [accountHash] answers the same question, but from `loadedAccount ?:
+     * accountKey()` - which is what the ledger must use, because the record it
+     * writes has to name the account whose spend it counted. A park is read from
+     * repositories that are asked before anything touches the budget under a new
+     * profile, and there `loadedAccount` still names the previous one. So the
+     * parks ask this: a deadline must never be filed under an account that is no
+     * longer on screen.
+     */
+    fun activeAccountTag(): String = Integer.toHexString(accountKey().hashCode())
+
     /** This device's spend today, for the profiles blob. Null when nothing. */
     @Synchronized
     fun sharedSpendForPublish(): SimklSharedSpend? {

@@ -1338,7 +1338,7 @@ class SimklRepository(
 
         val activities =
             runCatchingCancellable {
-                getActivities(
+                activitiesShared(
                     accessToken
                 )
             }
@@ -1418,7 +1418,7 @@ class SimklRepository(
 
         val activities =
             runCatchingCancellable {
-                getActivities(
+                activitiesShared(
                     accessToken
                 )
             }
@@ -1488,7 +1488,7 @@ class SimklRepository(
 
         val activities =
             runCatchingCancellable {
-                getActivities()
+                activitiesShared()
             }
                 .onFailure {
                     Log.e(
@@ -3389,17 +3389,31 @@ class SimklRepository(
     @Volatile
     private var lastMoviesPairFailedAtMs: Long = 0L
 
-    /** Whether the persisted park has been read once (F3, 2026-11-19). */
+    /**
+     * The account whose persisted park is loaded right now (2026-12-03).
+     *
+     * Null before the first read. The park used to be one process-wide value,
+     * which meant the FIRST profile's 429 silenced every other profile on the
+     * device - even though each profile may hold its own Simkl account with its
+     * own untouched allowance, and the budget beside it is already keyed by
+     * account. The 2026-12-02 field report is exactly that: `parked 273min (429
+     * USER_DAILY)` on an account that had spent 2 requests, while the other
+     * profiles' reads were dead too.
+     */
     @Volatile
-    private var readParkRestored: Boolean = false
+    private var readParkRestoredFor: String? = null
+
+    /** Whether the waiting deletes have been read (once per instance). */
+    @Volatile
+    private var pendingDeletesRestored: Boolean = false
 
     /**
-     * The app-private file the read park survives in (F3).
+     * The app-private file the read parks survive in (F3).
      *
-     * Deliberately NOT profile-scoped, unlike the auth store: the park is one
-     * process-wide deadline over reads that are shared, and a rate limit is an
-     * instruction about the account and the app, not about which profile is on
-     * screen. Per-account keying is out of scope for this change.
+     * Not profile-scoped (the file), but every key inside it is account-scoped
+     * (2026-12-03): the auth store is per profile because there are several
+     * tokens, and the park is per account for the same reason. Storing one
+     * deadline for all of them is what let one account's 429 stop the others.
      */
     private val readParkPrefs
         get() = context
@@ -3412,6 +3426,69 @@ class SimklRepository(
     }
 
     /**
+     * The account a park belongs to (2026-12-03).
+     *
+     * The budget's own tag: it is what the profile's Simkl connection is bound
+     * to, it is already non-reversible, and the budget has to know the same
+     * answer for its ledger - one identity, so the two cannot disagree about
+     * whose allowance is being spent or parked.
+     */
+    private fun readParkAccount(): String = SimklDailyBudget.activeAccountTag()
+
+    // ── One `sync/activities` answer, shared ──────────────────────────────
+
+    /**
+     * The last activities answer, and the account it belongs to (2026-12-03).
+     *
+     * The 0.9.625 field paste spent 48 Simkl requests in six minutes with
+     * `act=17`: three legs (`hasWatchedActivityChanged`, `watchedActivityChanges`,
+     * `markWatchedActivitySynced`, and the marker refresh) each asked the
+     * CHEAPEST endpoint independently to decide whether to spend a read, so the
+     * gate was the most expensive leg in the session. One answer, shared for a
+     * short window, is what the endpoint was designed for.
+     */
+    @Volatile
+    private var sharedActivities: SimklActivitiesResponse? = null
+
+    @Volatile
+    private var sharedActivitiesAtMs: Long = 0L
+
+    @Volatile
+    private var sharedActivitiesAccount: String? = null
+
+    /**
+     * `sync/activities`, answered once per [ACTIVITIES_SHARE_TTL_MS] per account.
+     *
+     * The window is short on purpose: the answer is a set of timestamps used to
+     * decide whether a section moved, so a minute and a half of staleness delays
+     * a refresh by at most that much, while the saving is one request per leg
+     * per screen build. A 429 inside the window still parks normally - only a
+     * SUCCESSFUL answer is cached, so a failure is never shared.
+     */
+    internal suspend fun activitiesShared(
+        accessToken: String =
+            requireAccessToken()
+    ): SimklActivitiesResponse {
+        val account = readParkAccount()
+        val now = System.currentTimeMillis()
+        sharedActivities
+            ?.takeIf {
+                sharedActivitiesAccount == account &&
+                    now - sharedActivitiesAtMs < ACTIVITIES_SHARE_TTL_MS
+            }
+            ?.let { return it }
+
+        val fresh =
+            getActivities(
+                accessToken
+            )
+        sharedActivities = fresh
+        sharedActivitiesAtMs = now
+        sharedActivitiesAccount = account
+        return fresh
+    }
+
+    /**
      * Reads the persisted deadline - and the deletes waiting on it - once.
      *
      * A persisted deadline in the past is no park: [readsAreParked] already
@@ -3420,20 +3497,32 @@ class SimklRepository(
      */
     @Synchronized
     private fun restoreReadParkOnce() {
-        if (readParkRestored) return
-        readParkRestored = true
+        // Per ACCOUNT, and re-read when the active account changes (2026-12-03):
+        // a deadline learned for one account says nothing about another's
+        // allowance, and carrying it across a profile switch is the bug this
+        // replaced.
+        val account = readParkAccount()
+        if (readParkRestoredFor != account) {
+            readParkRestoredFor = account
+            readsParkedUntilMs = 0L
+            readsParkedLimit = null
+            val prefs = readParkPrefs
+            if (prefs != null) {
+                val persisted = prefs.getLong(readParkKey(KEY_READ_PARK_UNTIL_MS, account), 0L)
+                if (persisted > readsParkedUntilMs) readsParkedUntilMs = persisted
+                // The class travels with the deadline it describes (F2.3): absent
+                // on an install that parked before this shipped, and never
+                // backfilled - a name invented for an old park would be a guess
+                // about a 429 nobody recorded.
+                readsParkedLimit =
+                    prefs.getString(readParkKey(KEY_READ_PARK_LIMIT, account), null)
+                        ?.takeIf { it.isNotBlank() }
+            }
+        }
+        if (pendingDeletesRestored) return
+        pendingDeletesRestored = true
 
         val prefs = readParkPrefs ?: return
-        val persisted = prefs.getLong(KEY_READ_PARK_UNTIL_MS, 0L)
-        if (persisted > readsParkedUntilMs) readsParkedUntilMs = persisted
-        // The class travels with the deadline it describes (F2.3): absent on an
-        // install that parked before this shipped, and never backfilled - a
-        // name invented for an old park would be a guess about a 429 nobody
-        // recorded.
-        readsParkedLimit =
-            prefs.getString(KEY_READ_PARK_LIMIT, null)
-                ?.takeIf { it.isNotBlank() }
-
         val waiting = decodePendingPlaybackDeletes(prefs.getString(KEY_PENDING_PLAYBACK_DELETES, null))
         if (waiting.isNotEmpty()) {
             // Oldest first, and the bound still applies: a blob written by a
@@ -3596,10 +3685,13 @@ class SimklRepository(
             // is stored the same way: the name says what tripped it, the
             // duration is what the park is.
             readsParkedLimit = quota.name
+            // The account's own key (2026-12-03): this park must never stop
+            // another profile's reads, because that account's 429 was about this
+            // account's allowance.
             readParkPrefs
                 ?.edit()
-                ?.putLong(KEY_READ_PARK_UNTIL_MS, until)
-                ?.putString(KEY_READ_PARK_LIMIT, quota.name)
+                ?.putLong(readParkKey(KEY_READ_PARK_UNTIL_MS), until)
+                ?.putString(readParkKey(KEY_READ_PARK_LIMIT), quota.name)
                 ?.apply()
             Log.i(
                 "SIMKL_REPO",
@@ -4501,7 +4593,7 @@ class SimklRepository(
         return try {
 
             val activities =
-                getActivities()
+                activitiesShared()
 
             val latestActivity =
                 activities.all
@@ -5388,11 +5480,25 @@ class SimklRepository(
          * failure.
          *
          * The keys below are where the park's deadline and its waiting deletes
-         * survive (F3, 2026-11-19): app-private prefs, not the auth store,
-         * because the park is process-wide and not per-profile or per-account.
+         * survive (F3, 2026-11-19): app-private prefs, not the auth store. The
+         * deadline key carries the ACCOUNT (2026-12-03) - see [readParkKey].
          */
         private const val READ_PARK_PREFS = "kbstream_simkl_read_park"
         private const val KEY_READ_PARK_UNTIL_MS = "read_park_until_ms"
+
+        /**
+         * One park key, qualified by the account it belongs to (2026-12-03).
+         *
+         * [SimklDailyBudget.accountHash] rather than anything secret: the same
+         * non-reversible tag the budget publishes to the profiles blob, so one
+         * account's 429 parks that account and no other. An install that parked
+         * before this shipped has only the unqualified key, which is simply not
+         * read - adopting it would re-run the very bug this fixes.
+         */
+        private fun readParkKey(
+            base: String,
+            account: String = SimklDailyBudget.activeAccountTag()
+        ): String = "${base}_$account"
 
         /**
          * The class the read park was set by (spec 2026-12-01, F2.1), beside
@@ -5410,10 +5516,21 @@ class SimklRepository(
          */
         internal fun readParkStatus(context: Context): Pair<Long, String?> {
             val prefs = Prefs.file(context.applicationContext, READ_PARK_PREFS)
-            return prefs.getLong(KEY_READ_PARK_UNTIL_MS, 0L) to
-                prefs.getString(KEY_READ_PARK_LIMIT, null)
+            return prefs.getLong(readParkKey(KEY_READ_PARK_UNTIL_MS), 0L) to
+                prefs.getString(readParkKey(KEY_READ_PARK_LIMIT), null)
                     ?.takeIf { it.isNotBlank() }
         }
+        /**
+         * How long one `sync/activities` answer serves every leg (2026-12-03).
+         *
+         * Short by design: the answer decides whether a section is re-read, and
+         * every consumer compares it against a stamp it saved itself, so a stale
+         * answer can only delay a refresh inside this window - never hide a
+         * change. Long enough to collapse the four legs of one Home build and its
+         * marker refresh into a single request.
+         */
+        private const val ACTIVITIES_SHARE_TTL_MS = 90_000L
+
         private const val KEY_PENDING_PLAYBACK_DELETES = "pending_playback_deletes"
 
         /** Cap on [pendingPlaybackDeletes]: see the field for why it is bounded. */

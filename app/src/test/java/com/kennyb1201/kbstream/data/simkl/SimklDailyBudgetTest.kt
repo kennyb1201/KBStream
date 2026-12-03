@@ -270,6 +270,37 @@ class SimklDailyBudgetTest {
         assertEquals(SimklDailyBudget.ENVELOPE_CAP, SimklDailyBudget.envelopeToday())
     }
 
+    // ── The park's account tag ─────────────────────────────────────────
+
+    @Test
+    fun `the park tag follows the profile, not the ledger's loaded account`() {
+        // 2026-12-03: the parks are keyed by account, and a profile switch must
+        // file/read the deadline under the account that is on screen NOW. The
+        // ledger cannot answer that - it keeps `loadedAccount` until something
+        // spends under the new one - so the parks ask activeAccountTag().
+        var account = "figure"
+        SimklDailyBudget.install(store, clock = { nowMs }, accountKey = { account })
+        SimklDailyBudget.spentToday()
+        val figureTag = SimklDailyBudget.accountHash()
+
+        account = "second-profile"
+        assertEquals(
+            "the ledger still names the account whose spend it counted",
+            figureTag,
+            SimklDailyBudget.accountHash()
+        )
+        assertTrue(
+            "the park tag already names the new one",
+            SimklDailyBudget.activeAccountTag() != figureTag
+        )
+        SimklDailyBudget.spentToday()
+        assertEquals(
+            "and once the ledger is touched, the two agree again",
+            SimklDailyBudget.activeAccountTag(),
+            SimklDailyBudget.accountHash()
+        )
+    }
+
     // ── Cross-device ───────────────────────────────────────────────────
 
     @Test

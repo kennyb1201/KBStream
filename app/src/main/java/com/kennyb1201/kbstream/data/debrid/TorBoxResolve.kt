@@ -171,10 +171,13 @@ internal object TorBoxResolve {
             // budget for a result nobody will see (spec 2026-12-01, V4).
             runCatchingCancellable { resolve(apiKey, stream, hash, allowCreate) }
                 .onFailure {
-                    // Never the key or the hash, and never the exception message:
-                    // both are user data, and a download URL carries the key.
-                    Log.w(TAG, "resolve failed: ${it.javaClass.simpleName}")
-                    TorBoxTrace.note("resolve failed: ${it.javaClass.simpleName}")
+                    // Never the key or the hash, and never a raw exception message:
+                    // both are user data, and a download URL carries the key. A
+                    // [Rejection] is the one exception whose text this file built
+                    // itself, from a status code and TorBox's own error code.
+                    val reason = reasonOf(it)
+                    Log.w(TAG, "resolve failed: $reason")
+                    TorBoxTrace.note("resolve failed: $reason")
                 }
                 .getOrNull()
         }
@@ -250,8 +253,9 @@ internal object TorBoxResolve {
             TorBoxTrace.note("cloud · playing file ${ref.fileId} of torrent ${ref.torrentId}")
             playable(stream, url)
         }.onFailure {
-            Log.w(TAG, "cloud play failed: ${it.javaClass.simpleName}")
-            TorBoxTrace.note("cloud play failed: ${it.javaClass.simpleName}")
+            val reason = reasonOf(it)
+            Log.w(TAG, "cloud play failed: $reason")
+            TorBoxTrace.note("cloud play failed: $reason")
         }.getOrNull()
     }
 
@@ -371,7 +375,12 @@ internal object TorBoxResolve {
         // rather than leave a write running behind the gone screen (spec S3).
         client.newCall(request).awaitResponse().use { response ->
             if (!response.isSuccessful) {
-                Log.w(TAG, "mylist HTTP ${response.code}")
+                // Named, not swallowed (2026-12-03): a refused `mylist` used to
+                // leave the press with nothing to say, and the paste could not
+                // tell a rate limit from a missing torrent.
+                val named = failureName("mylist", response.code, response.body?.string())
+                Log.w(TAG, named)
+                TorBoxTrace.note("resolve · $named")
                 return null
             }
             return parseTorrentList(response.body?.string().orEmpty())
@@ -390,7 +399,9 @@ internal object TorBoxResolve {
             .build()
         client.newCall(request).awaitResponse().use { response ->
             if (!response.isSuccessful) {
-                Log.w(TAG, "mylist?id HTTP ${response.code}")
+                val named = failureName("mylist?id", response.code, response.body?.string())
+                Log.w(TAG, named)
+                TorBoxTrace.note("resolve · $named")
                 return null
             }
             val body = response.body?.string().orEmpty()
@@ -428,8 +439,9 @@ internal object TorBoxResolve {
                 // then fails soft and the row behaves as it did before this
                 // existed, rather than guessing at an id that was never
                 // answered.
-                Log.w(TAG, "createtorrent HTTP ${response.code}")
-                throw IllegalStateException("createtorrent HTTP ${response.code}")
+                val named = failureName("createtorrent", response.code, text)
+                Log.w(TAG, named)
+                throw Rejection(named)
             }
             return parseCreatedTorrentId(text)
                 ?: throw IllegalStateException("createtorrent body had no torrent id")
@@ -466,12 +478,52 @@ internal object TorBoxResolve {
         client.newCall(request).awaitResponse().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("requestdl HTTP ${response.code}")
+                throw Rejection(failureName("requestdl", response.code, text))
             }
             return parseDownloadUrl(text)
-                ?: throw IllegalStateException("requestdl body had no link")
+                ?: throw Rejection("requestdl body had no link")
         }
     }
+
+    /**
+     * A resolve failure whose text this file composed, so it is safe to print
+     * (2026-12-03).
+     *
+     * The second-device report was "spinner, then nothing": the walk gave up and
+     * said so nowhere the viewer could see, because every exception message was
+     * withheld as possibly carrying the API key (a `requestdl` URL does). This
+     * class is the exception to that rule - its message is a route, a status
+     * code and TorBox's own error code, all of which this object wrote itself.
+     */
+    class Rejection(reason: String) : IllegalStateException(reason)
+
+    /** The reason to print for [error]: safe text for a [Rejection], else a type. */
+    private fun reasonOf(error: Throwable): String =
+        (error as? Rejection)?.message ?: error.javaClass.simpleName
+
+    /** `route HTTP 429 ACTIVE_LIMIT`, from values this object owns. */
+    private fun failureName(route: String, code: Int, body: String?): String =
+        "$route HTTP $code" + (errorCodeOf(body)?.let { " $it" } ?: "")
+
+    /**
+     * TorBox's error code from an error body (`ACTIVE_LIMIT`, `COOLDOWN_LIMIT`,
+     * `DOWNLOAD_LIMIT_REACHED`, …), or null.
+     *
+     * Deliberately narrow: only an all-caps, underscore-separated token from the
+     * `error` field is returned, so nothing from the response can reach a log or
+     * the diagnostics report. The `detail` text is never read - it is prose about
+     * the viewer's account.
+     */
+    fun errorCodeOf(body: String?): String? {
+        if (body.isNullOrBlank()) return null
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            ?: return null
+        val field = ((root["error"] ?: root["code"]) as? JsonPrimitive)?.content ?: return null
+        return field.trim().takeIf { ERROR_CODE.matches(it) }
+    }
+
+    /** TorBox's error codes: upper case, digits and underscores, e.g. ACTIVE_LIMIT. */
+    private val ERROR_CODE = Regex("^[A-Z][A-Z0-9_]{2,39}$")
 
     // ── pure rules ───────────────────────────────────────────────────────────
 

@@ -97,9 +97,10 @@ class SimklReadParkDiagnosticsContractTest {
             repo().contains("private const val KEY_READ_PARK_LIMIT = \"read_park_limit\"")
         )
         assertTrue(
-            "one edit() block: the class and the deadline cannot disagree",
-            parkReads.contains("?.putLong(KEY_READ_PARK_UNTIL_MS, until)") &&
-                parkReads.contains("?.putString(KEY_READ_PARK_LIMIT, quota.name)")
+            "one edit() block: the class and the deadline cannot disagree, both under " +
+                "this account's key (2026-12-03)",
+            parkReads.contains("?.putLong(readParkKey(KEY_READ_PARK_UNTIL_MS), until)") &&
+                parkReads.contains("?.putString(readParkKey(KEY_READ_PARK_LIMIT), quota.name)")
         )
         assertTrue(
             "the stored value is the classifier's own name (F2.2), the same word the " +
@@ -113,14 +114,72 @@ class SimklReadParkDiagnosticsContractTest {
         val restore = repo().substringAfter("private fun restoreReadParkOnce()")
             .take(1_200)
         assertTrue(
-            "the class is restored from the same prefs",
+            "the class is restored from the same prefs, for the same account",
             restore.contains("readsParkedLimit =") &&
-                restore.contains("prefs.getString(KEY_READ_PARK_LIMIT, null)")
+                restore.contains("prefs.getString(readParkKey(KEY_READ_PARK_LIMIT, account), null)")
         )
         assertFalse(
             "an install that parked before this shipped has no class - one must not be " +
                 "invented for a 429 nobody recorded",
             restore.contains("?: \"BURST\"") || restore.contains("?: \"USER_DAILY\"")
+        )
+    }
+
+    @Test
+    fun `the park is keyed by the account that earned it`() {
+        // 2026-12-03. The park used to be one process-wide deadline, so the first
+        // profile's 429 silenced every profile on the box - the paste read
+        // `parked 273min` on an account that had spent 2 requests.
+        val repository = repo()
+        assertTrue(
+            "one key per account, from the account the app is bound to now - not " +
+                "the ledger's loaded one, which still names the previous profile " +
+                "until something spends",
+            repository.contains("account: String = SimklDailyBudget.activeAccountTag()") &&
+                repository.contains("private fun readParkAccount(): String = SimklDailyBudget.activeAccountTag()") &&
+                repository.contains("): String = \"\${base}_\$account\"")
+        )
+        assertTrue(
+            "a profile switch re-reads the deadline, zeroed first so the previous " +
+                "account's park cannot leak into this one",
+            repository.contains("private var readParkRestoredFor: String?") &&
+                repository.substringAfter("private fun restoreReadParkOnce()").take(900)
+                    .let {
+                        it.contains("if (readParkRestoredFor != account) {") &&
+                            it.contains("readsParkedUntilMs = 0L")
+                    }
+        )
+        assertTrue(
+            "and both the writer and the reader use the qualified key",
+            repository.contains("readParkKey(KEY_READ_PARK_UNTIL_MS, account)") &&
+                repository.contains("putLong(readParkKey(KEY_READ_PARK_UNTIL_MS), until)")
+        )
+    }
+
+    @Test
+    fun `one activities answer serves every leg inside the window`() {
+        // 2026-12-03: `act=17` of 48 requests in six minutes were the same
+        // question asked by four legs.
+        val repository = repo()
+        val shared = repository.substringAfter("internal suspend fun activitiesShared(")
+            .take(1_600)
+
+        assertTrue(
+            "a successful answer is cached per account, for a bounded window",
+            repository.contains("private const val ACTIVITIES_SHARE_TTL_MS") &&
+                shared.contains("sharedActivitiesAccount == account") &&
+                shared.contains("now - sharedActivitiesAtMs < ACTIVITIES_SHARE_TTL_MS")
+        )
+        assertTrue(
+            "and a cache hit returns before the network call",
+            shared.indexOf("?.let { return it }") in 0 until shared.indexOf("getActivities(")
+        )
+        assertTrue(
+            "every leg goes through it, not the raw call: four call sites plus the " +
+                "declaration for the shared one, and only the declaration, the retrofit " +
+                "call inside it and its own fetch left for getActivities",
+            occurrences(repository, "activitiesShared(") == 5 &&
+                occurrences(repository, "getActivities(") == 3
         )
     }
 

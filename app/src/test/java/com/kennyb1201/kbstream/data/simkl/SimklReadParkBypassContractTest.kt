@@ -133,8 +133,10 @@ class SimklReadParkBypassContractTest {
         ).forEach { (body, name, error) ->
             assertTrue(
                 "$name: the call itself is gated, so the park answers instead of " +
-                    "spending the read - this poll was 41% of the limited traffic",
-                body.indexOf("if (readsAreParked())") in 0 until body.indexOf("getActivities(")
+                    "spending the read - this poll was 41% of the limited traffic. " +
+                    "Since 2026-12-03 it is the SHARED call (activitiesShared), so the " +
+                    "gate also stands in front of a cache hit that costs nothing",
+                body.indexOf("if (readsAreParked())") in 0 until body.indexOf("activitiesShared(")
             )
             assertTrue(
                 "$name: and its 429 is recorded",
@@ -157,9 +159,11 @@ class SimklReadParkBypassContractTest {
         val repo = source(REPOSITORY)
 
         assertTrue(
-            "the deadline is written when it moves forward and read back once",
-            repo.contains("putLong(KEY_READ_PARK_UNTIL_MS, until)") &&
-                repo.contains("getLong(KEY_READ_PARK_UNTIL_MS, 0L)")
+            "the deadline is written when it moves forward and read back once, both " +
+                "under the account's own key (2026-12-03: one deadline for the whole " +
+                "process let one profile's 429 park every profile)",
+            repo.contains("putLong(readParkKey(KEY_READ_PARK_UNTIL_MS), until)") &&
+                repo.contains("getLong(readParkKey(KEY_READ_PARK_UNTIL_MS, account), 0L)")
         )
         assertTrue(
             "a persisted deadline in the past is no park",

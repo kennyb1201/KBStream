@@ -2220,6 +2220,18 @@ class BingeCatRepository private constructor(private val context: Context?) {
     private fun cacheToken(): String? =
         store.read()?.accessToken?.takeIf { it.isNotBlank() }
 
+    /**
+     * A non-reversible tag for the connection a walk park belongs to (2026-12-03).
+     *
+     * The token's hash rather than the account id, because the token is what the
+     * repository already has in hand at this point and a reconnect (which mints a
+     * new one) genuinely starts a new budget. Never persisted and never printed.
+     */
+    private fun walkParkTag(token: String?): String =
+        token?.takeIf { it.isNotBlank() }
+            ?.let { Integer.toHexString(it.hashCode()) }
+            ?: BingeCatWalkGate.NO_ACCOUNT
+
     /** Whether the last refresh or rows walk failed recently (rule 3). */
     private fun failedRecently(nowMs: Long): Boolean {
         val failedAt = diskCache.readFailureAtMs()
@@ -2563,6 +2575,12 @@ class BingeCatRepository private constructor(private val context: Context?) {
             if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs))) {
                 return@withLock kept?.snapshot
             }
+            // The paging loop, its per-page retry and its in-memory resume live
+            // in [BingeCatHistoryWalk] (spec 2026-11-30, F1-F3): a failed page no
+            // longer voids the pages already landed, and the next attempt starts
+            // where this one stopped instead of at page 0.
+            val token = cacheToken()
+
             // The WALK's own park, and it outranks [forced] too (2026-12-03).
             // The 18:13 paste is the argument: `historyWalk=5
             // historyPages=155 historyCached=0` with `read_park=0s` in a
@@ -2572,13 +2590,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // itself. Once a rate-limited walk has pages to answer from, no
             // further walk runs until the gate lapses; the read leg itself
             // stays free, so a watchlist refresh that can succeed still does.
-            if (bingeCatWalkParkMs() > 0L) return@withLock kept?.snapshot
-
-            // The paging loop, its per-page retry and its in-memory resume live
-            // in [BingeCatHistoryWalk] (spec 2026-11-30, F1-F3): a failed page no
-            // longer voids the pages already landed, and the next attempt starts
-            // where this one stopped instead of at page 0.
-            val token = cacheToken()
+            //
+            // Per ACCOUNT, because each profile can hold its own connection: the
+            // first shape of this gate was one process-wide deadline, so one
+            // profile's 429 stopped every profile's walk.
+            if (bingeCatWalkParkMs(walkParkTag(token)) > 0L) return@withLock kept?.snapshot
             val outcome = watchedHistoryWalk.walk(
                 mappedId = mapped,
                 profileId = activeProfile,
@@ -2638,7 +2654,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     val rateLimited = bingeCatReadParkMs() > 0L
                     val holdingPages = watchedHistoryWalk.resume?.items?.isNotEmpty() == true
                     if (rateLimited && holdingPages) {
-                        bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS)
+                        bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS, walkParkTag(token))
                     }
                     kept?.snapshot
                 }

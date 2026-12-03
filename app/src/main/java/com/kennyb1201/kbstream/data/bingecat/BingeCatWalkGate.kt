@@ -26,39 +26,66 @@ package com.kennyb1201.kbstream.data.bingecat
  * picked up by the first caller after it, and a limit that does not stops
  * costing anything.
  *
- * Process-wide, like [bingeCatReadGuard]: the park is a statement about the
- * account's quota, and a repository rebuilt per screen must not carry a fresh
- * one.
+ * One instance, process-wide, like [bingeCatReadGuard] - but keyed per ACCOUNT
+ * inside (2026-12-03): a repository rebuilt per screen must not carry a fresh
+ * gate, and a park earned by one profile's connection must not stop another's
+ * walk. The diagnostics line prints the longest park any account holds, because
+ * it has no account in hand; the walk itself always asks its own.
  */
 internal class BingeCatWalkGate(
     private val clock: () -> Long = System::currentTimeMillis
 ) {
 
-    @Volatile
-    private var blockedUntilMs = 0L
+    /**
+     * One deadline per ACCOUNT (2026-12-03).
+     *
+     * The same field report that commissioned the per-account Simkl park applies
+     * here: every profile can hold its own BingeCat connection, so a 429 earned
+     * by one account's history says nothing about another's allowance. A single
+     * process-wide deadline - the first shape of this gate - stopped the walks of
+     * every profile on the box at once.
+     */
+    private val blockedUntilByAccount = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
-     * Blocks the walk for [waitMs] from now.
+     * Blocks one account's walk for [waitMs] from now.
      *
      * A later deadline always wins: a second failed walk arriving beside the
      * first must not shorten the wait, and an attempt already in flight when
      * the gate lands must not be able to pull it back in.
      */
     @Synchronized
-    fun arm(waitMs: Long) {
+    fun arm(waitMs: Long, account: String = NO_ACCOUNT) {
         if (waitMs <= 0L) return
         val until = clock() + waitMs
-        if (until > blockedUntilMs) blockedUntilMs = until
+        blockedUntilByAccount.merge(account, until) { held, fresh -> maxOf(held, fresh) }
     }
 
-    /** Milliseconds the walk is parked for; 0 when a walk may run now. */
+    /** Milliseconds [account]'s walk is parked for; 0 when it may run now. */
     @Synchronized
-    fun blockedForMs(): Long = (blockedUntilMs - clock()).coerceAtLeast(0L)
+    fun blockedForMs(account: String): Long =
+        (blockedUntilByAccount[account]?.minus(clock()) ?: 0L).coerceAtLeast(0L)
 
-    /** Test hook: forgets the park. */
+    /**
+     * The longest walk park held by any account, for the diagnostics line.
+     *
+     * The paste has no account in hand when it renders `walk_park=`, and the
+     * question that line answers is "is some account still sitting this out?",
+     * so the maximum, not a chosen account's value.
+     */
+    @Synchronized
+    fun blockedForMs(): Long =
+        blockedUntilByAccount.values.maxOrNull()?.let { (it - clock()).coerceAtLeast(0L) } ?: 0L
+
+    /** Test hook: forgets every park. */
     @Synchronized
     internal fun resetForTest() {
-        blockedUntilMs = 0L
+        blockedUntilByAccount.clear()
+    }
+
+    companion object {
+        /** The tag a caller with no account in hand uses (tests, and the JVM). */
+        const val NO_ACCOUNT = ""
     }
 }
 
@@ -78,3 +105,6 @@ internal val bingeCatWalkGate = BingeCatWalkGate()
 
 /** Milliseconds the BingeCat walk is parked for; 0 = a walk may run now. */
 internal fun bingeCatWalkParkMs(): Long = bingeCatWalkGate.blockedForMs()
+
+/** Milliseconds [account]'s walk is parked for; 0 when that account may walk. */
+internal fun bingeCatWalkParkMs(account: String): Long = bingeCatWalkGate.blockedForMs(account)
