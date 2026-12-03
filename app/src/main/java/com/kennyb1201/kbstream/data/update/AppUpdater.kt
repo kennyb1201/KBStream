@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import com.kennyb1201.kbstream.BuildConfig
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.notifications.NotificationCenter
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.settings.NetworkMetering
 import kotlinx.coroutines.CancellationException
@@ -195,13 +196,21 @@ object AppUpdater {
      * Session status callback. PackageInstaller sends EXTRA_STATUS here after
      * commit(): PENDING_USER_ACTION means "show the confirmation dialog whose
      * intent is in EXTRA_INTENT", SUCCESS means the app was replaced (the
-     * process is being killed - so the install-complete prompt is started from
+     * process is being killed - so the install-complete alert is posted from
      * here, which is the last moment anything can be said), anything else is a
      * failure.
-     * Must be a declared receiver (the system targets it explicitly).
+     * Must be a declared receiver (the system targets it explicitly). This is
+     * also the target of the alert's own CLOSE action.
      */
     class InstallStatusReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            // The install-complete alert's own CLOSE action, which targets this
+            // receiver explicitly so one dismissal costs no second component.
+            if (intent.action == NotificationCenter.ACTION_UPDATE_ALERT_CLOSE) {
+                NotificationCenter.cancelUpdateInstalled(context)
+                return
+            }
+
             val status =
                 intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
             when (status) {
@@ -231,21 +240,24 @@ object AppUpdater {
                 }
                 PackageInstaller.STATUS_SUCCESS -> {
                     // The install landed and the process was replaced, so this
-                    // callback is the ONLY notification the viewer gets - and
-                    // until it was acted on here, they were left on the
-                    // launcher with nothing to open (the Installed dialog needs
-                    // a manual launch, which is exactly what did not happen).
+                    // callback is the ONLY thing that can announce it.
                     //
-                    // The callback is delivered through the IntentSender the
-                    // session was committed with, which carries the
-                    // background-activity-start allowance for this delivery -
-                    // that is the basis the prompt is started on. When the
-                    // start is refused (a vendor ROM, a locked screen), the
-                    // notification is the fallback: neither a prompt nor an
-                    // alert is not an option.
-                    if (!startInstalledPrompt(context)) {
-                        com.kennyb1201.kbstream.data.notifications.NotificationCenter
-                            .updateInstalled(context)
+                    // The ALERT comes first, because it is the only one that
+                    // can appear without opening anything: a dialog of ours
+                    // needs one of our windows, so the prompt used to drag the
+                    // app to the front. Android then blocked that start from a
+                    // receiver WITHOUT throwing (API 29+ background starts are
+                    // dropped), which meant `startInstalledPrompt` returned
+                    // true, no alert was posted, and the viewer only met the
+                    // prompt by opening the app later - the exact field report
+                    // of 2026-12-03.
+                    //
+                    // The activity start stays as the fallback for a device
+                    // that has notifications off: a prompt in the app is worse
+                    // than one over Home, and a silent install is worse than
+                    // both.
+                    if (!NotificationCenter.updateInstalled(context)) {
+                        startInstalledPrompt(context)
                     }
                 }
                 // The two ways a user-facing install stops short. Both are
@@ -294,10 +306,13 @@ object AppUpdater {
      * [EXTRA_UPDATE_INSTALLED], which the shell draws as the Open/Close dialog
      * over Home.
      *
-     * Called from the session callback's STATUS_SUCCESS delivery, which is where
-     * the permission to start an activity from a receiver comes from (the
-     * IntentSender the session was committed with). Returns false rather than
-     * throwing when the start is refused, so the caller can fall back.
+     * The FALLBACK now, not the prompt: it is only reached when the alert could
+     * not be posted (notifications off), because a dialog needs one of our
+     * windows and so brings the app to the front - which is what the viewer
+     * reported as "it pops up after the app's been reopened". Its `false` return
+     * cannot be trusted as "nothing was shown" either way: API 29+ drops a
+     * background activity start from a receiver without throwing, which is why
+     * this can no longer be the first arm.
      */
     internal fun startInstalledPrompt(context: Context): Boolean {
         val intent = Intent(context, com.kennyb1201.kbstream.MainActivity::class.java).apply {

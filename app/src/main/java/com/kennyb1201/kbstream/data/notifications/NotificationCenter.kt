@@ -18,6 +18,7 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sports.SportsGame
 import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
+import com.kennyb1201.kbstream.data.update.AppUpdater
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,6 +48,10 @@ internal object NotificationCenter {
 
     /** One notification, so a second install replaces the first rather than stacking. */
     private const val UPDATE_INSTALLED_ID = 4001
+
+    /** CLOSE on the install-complete alert; handled by [AppUpdater.InstallStatusReceiver]. */
+    const val ACTION_UPDATE_ALERT_CLOSE =
+        "com.kennyb1201.kbstream.action.UPDATE_ALERT_CLOSE"
 
     /**
      * Extras on the guide deep link: which channel a reminder tap should tune
@@ -310,18 +315,21 @@ internal object NotificationCenter {
     }
 
     /**
-     * "Update installed - tap to open", the fallback for the sideloaded
-     * updater's install-complete prompt.
+     * "Update installed - Open or Close", the sideloaded updater's install-complete
+     * prompt, raised where the viewer actually is: the launcher.
      *
-     * The prompt is an activity started from the installer's success callback,
-     * and a vendor ROM (or a locked screen) can refuse that start. A notification
-     * is the only other way to tell someone the new build is waiting for them -
-     * without it, the install ends exactly the way this fix exists to end: the
-     * viewer on the launcher, with no idea the update landed.
+     * It used to be an activity started from the installer's success callback, with
+     * this notification as the fallback for a refused start. Android does not refuse
+     * that start - on API 29+ a background activity start from a receiver is DROPPED
+     * silently, so `startActivity` returned normally, the fallback never fired, and
+     * the only way to see the prompt was to open the app later (field 2026-12-03:
+     * "only shows when I open the app later"). A notification cannot be dropped that
+     * way and needs no window of ours, so it is the prompt now.
      *
-     * The tap opens the app itself rather than a review screen: there is nothing
-     * to decide, the install already happened, and the running build will be the
-     * new one the next launch reads.
+     * OPEN opens the app itself: there is nothing to decide, the install already
+     * happened, and the running build will be the new one the next launch reads.
+     * CLOSE dismisses the alert and nothing else - the announcement has been made,
+     * which is the difference between this and the in-app dialog's Close.
      */
     // See programReminder: canPost() gates this, and the runCatching below
     // catches the SecurityException of a grant revoked in the gap.
@@ -342,7 +350,7 @@ internal object NotificationCenter {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val body = "Update installed — tap to open"
+        val body = "Update installed — open it now, or close this."
         val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("KBStream updated")
@@ -351,6 +359,8 @@ internal object NotificationCenter {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(tap)
+            .addAction(R.drawable.ic_notification, "OPEN", tap)
+            .addAction(R.drawable.ic_notification, "CLOSE", closeUpdateAlert(context))
             .build()
 
         return runCatching {
@@ -361,6 +371,32 @@ internal object NotificationCenter {
             Log.w(TAG, "could not post the update alert: ${it.message}")
             false
         }
+    }
+
+    /**
+     * Dismisses the install-complete alert.
+     *
+     * Reached from the alert's own CLOSE action, through the updater's declared
+     * receiver: the intent is explicit, so the manifest filter is not a party to
+     * it and no second component is needed for one dismissal.
+     */
+    fun cancelUpdateInstalled(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(UPDATE_INSTALLED_ID)
+        }
+    }
+
+    /** CLOSE's PendingIntent: a broadcast the updater's receiver handles. */
+    private fun closeUpdateAlert(context: Context): PendingIntent {
+        val intent = Intent(context, AppUpdater.InstallStatusReceiver::class.java).apply {
+            action = ACTION_UPDATE_ALERT_CLOSE
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            UPDATE_INSTALLED_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     /**
