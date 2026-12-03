@@ -66,7 +66,7 @@ class SimklDiskServeWhileParkedContractTest {
         val function = repository.substringAfter("internal suspend fun getAllShowItemsCached(")
             .substringBefore("private suspend fun libraryBlobFromDiskLocked(")
         val parked = function.substringAfter("if (readsAreParked()) {")
-            .substringBefore("// F2 (spec 2026-12-01): at 75%")
+            .substringBefore("// F2 (spec 2026-12-01): the library stops refetching")
         assertTrue(
             "the parked branch must consult the shared fresh-or-last-good helper: " +
                 "a park can outlast the blob's 12 h window, and a stale library is " +
@@ -93,7 +93,7 @@ class SimklDiskServeWhileParkedContractTest {
         val function = repo().substringAfter("internal suspend fun getAllShowItemsCached(")
             .substringBefore("private suspend fun libraryBlobFromDiskLocked(")
         val parked = function.substringAfter("if (readsAreParked()) {")
-            .substringBefore("// F2 (spec 2026-12-01): at 75%")
+            .substringBefore("// F2 (spec 2026-12-01): the library stops refetching")
         assertFalse(
             "a parked read must be incapable of spending: no API call in the branch - $parked",
             parked.contains("api.")
