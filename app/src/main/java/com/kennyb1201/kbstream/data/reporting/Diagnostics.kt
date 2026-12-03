@@ -546,7 +546,13 @@ object Diagnostics {
                 // `library=16` without saying what the sixteen got back cannot
                 // tell a timeout from a 5xx (2026-12-03).
                 libraryError =
-                    com.kennyb1201.kbstream.data.simkl.SimklRepository.libraryReadErrorOrNull()
+                    com.kennyb1201.kbstream.data.simkl.SimklRepository.libraryReadErrorOrNull(),
+                // ...and whether the library leg was allowed to read at all: a
+                // refused leg makes no request, so neither the leg counts nor
+                // the error can show it (2026-12-03).
+                libraryBudget =
+                    com.kennyb1201.kbstream.data.simkl.SimklDailyBudget
+                        .libraryCeilingLine(generatedAt)
             )
         )
         // The two legs that had no completion queue before the G10 audit (spec

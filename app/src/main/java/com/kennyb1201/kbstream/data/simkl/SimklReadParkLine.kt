@@ -42,13 +42,26 @@ internal object SimklReadParkLine {
          * attempts in a session, no way to tell a timeout from a 5xx). Nothing
          * else about the line changes; "free" still prints when it prints.
          */
-        libraryError: String? = null
+        libraryError: String? = null,
+        /**
+         * The library leg's budget state (`SimklDailyBudget.libraryCeilingLine`).
+         *
+         * "Free" is not the same as "allowed": 2026-12-03's paste printed
+         * `simkl reads: free` while the library leg was past its own ceiling and
+         * every Simkl surface - counts, continue watching, checkmarks - was
+         * dark with no line saying why.
+         */
+        libraryBudget: String? = null
     ): String {
         val reason =
             libraryError
                 ?.takeIf { it.isNotBlank() }
                 ?.let { " · library last error=$it" }
-                .orEmpty()
+                .orEmpty() +
+                libraryBudget
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { " · $it" }
+                    .orEmpty()
         if (untilMs <= nowMs) return "simkl reads: free$reason"
 
         // Whole minutes, the playback line's own rounding: a park of 4 min 59 s

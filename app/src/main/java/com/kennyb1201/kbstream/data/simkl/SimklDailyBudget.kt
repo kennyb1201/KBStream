@@ -237,6 +237,21 @@ internal object SimklDailyBudget {
         return readLimitForLocked(leg)
     }
 
+    /**
+     * The library leg's ceiling beside its spend, for the read line.
+     *
+     * A paste could show `lib=0` and `spent=141/200` and still not say that the
+     * leg was BLOCKED (its ceiling is 75%-of-the-read-budget shaped), so the
+     * one line a paste always carries now names it: the budget line's
+     * per-leg counts cannot, because a refused read is never counted.
+     */
+    @Synchronized
+    fun libraryCeilingLine(nowMs: Long = clock()): String {
+        ensureDayLocked(nowMs)
+        val limit = readLimitForLocked(SimklBudgetLeg.LIBRARY)
+        return "library spent=$spent/$limit" + if (spent >= limit) " BLOCKED" else ""
+    }
+
     private fun readLimitForLocked(leg: SimklBudgetLeg): Int {
         val readBudget = readBudgetFor(envelope)
         return if (leg == SimklBudgetLeg.CW_CORE || leg.readFraction >= 1.0) {
@@ -628,7 +643,22 @@ internal enum class SimklBudgetLeg(
     /** The completed-shows walk inside a CW fetch. First CW read to go (85%). */
     CW_TALLIES("cwp", 1, false, 0.85),
 
-    LIBRARY("lib", 1, false, 0.75),
+    /**
+     * The shared all-shows walk: the connect page's counts, Continue
+     * Watching's seeds, and both the completed and the partial show sets.
+     *
+     * It used to stop at 75% of the read budget - 120 of the learned 160 - on
+     * the theory that it should yield to the detail and CW legs. The
+     * 2026-12-03 paste is what that costs: `spent=141/200 (reads stop 160)`
+     * with `simkl reads: free`, `lib=0 counts=0 act=0`, `cwload simkl=0`, and
+     * "simkl says connected but no cw items and doesn't show the counts". One
+     * guard had switched off every Simkl surface at 88% of the day's reads
+     * while the account still had ~19 reads and all of its writes. The rail
+     * and the counts are the app's whole use of the account, and this read is
+     * cached for 12 h, so it now stops where reads stop ([CW_CORE]'s ceiling)
+     * rather than at a fraction of it.
+     */
+    LIBRARY("lib", 1, false, 1.0),
     MOVIES("mov", 2, false, 0.65),
     COUNTS("cnt", 0, false, 0.55),
     DETAIL_PLAYBACK("det", 1, false, 0.55),
