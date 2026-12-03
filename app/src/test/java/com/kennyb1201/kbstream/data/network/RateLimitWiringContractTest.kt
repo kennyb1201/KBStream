@@ -107,12 +107,16 @@ class RateLimitWiringContractTest {
     fun `the BingeCat trace line carries both parks`() {
         val source = source(BINGECAT_TRACE)
 
+        // The MAX across accounts since 2026-12-03: the parks are keyed per
+        // profile now, and the line has no account in hand, so asking for the
+        // active account's park alone would print 0s while another is sitting
+        // out - the exact "is the park engaged?" question this assertion asks.
         assertTrue(
             "R6: one paste must show the park engaged",
-            source.contains("\" read_park=\${parkSeconds(bingeCatReadParkMs())}s\"")
+            source.contains("\" read_park=\${parkSeconds(bingeCatReadParkMaxMs())}s\"")
         )
         assertTrue(
-            source.contains("\" write_park=\${parkSeconds(bingeCatWriteParkMs())}s\"")
+            source.contains("\" write_park=\${parkSeconds(bingeCatWriteParkMaxMs())}s\"")
         )
     }
 
