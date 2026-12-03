@@ -4,11 +4,17 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Path
 import android.util.AttributeSet
-import android.widget.ImageView
+import androidx.appcompat.widget.AppCompatImageView
 import kotlin.math.min
 
 /**
- * An `ImageView` that always draws its content as a circle (field, 2026-12-03).
+ * An `AppCompatImageView` that always draws its content as a circle (field,
+ * 2026-12-03).
+ *
+ * AppCompat's subclass, not the platform one: lint's `AppCompatCustomView` rule
+ * is an error in this build, because a custom view inflated from a layout must
+ * take its tinting and vector support from AppCompat on API levels where the
+ * platform's own does not provide them.
  *
  * The player's cast tiles asked for a circle with `clipToOutline="true"` over an
  * oval `circle_avatar_bg`, and that is the compositor's clip: the outline is
@@ -27,7 +33,7 @@ class CircularImageView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : ImageView(context, attrs, defStyleAttr) {
+) : AppCompatImageView(context, attrs, defStyleAttr) {
 
     private val clip = Path()
 
