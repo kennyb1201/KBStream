@@ -9292,9 +9292,14 @@ Log.d(
     }
 
     /**
-     * Second-source air dates for every show on the rail, keyed by the parent
-     * id the rail's items already carry, in the `"season:episode"` shape
-     * [AirDateCorrection] expects.
+     * Second-source air dates for the shows on the rail that still need one,
+     * keyed by the parent id the rail's items already carry, in the
+     * `"season:episode"` shape [AirDateCorrection] expects.
+     *
+     * "Need one" is [sourceCanStillChange]: TMDB is silent about the next
+     * episode, or its date is close enough to today that the source could prove
+     * it already aired. Asking for the whole rail was the sixteen-second phase
+     * in the 2026-12-03 16:39 paste and mostly a rate-limited no-op.
      *
      * Fails open per show: a show the source doesn't know - or a lookup that
      * fails - simply has no entry, and the rail then uses TMDB's own date. The
@@ -9305,6 +9310,7 @@ Log.d(
         items: List<UpNextItem>
     ): Map<String, Map<String, String>> {
         val targets = LinkedHashMap<String, String>()
+        val today = LocalDate.now(ZoneId.systemDefault())
 
         for (item in items) {
             // F2: a null-air item is a TARGET, not a skip. It cannot be
@@ -9315,6 +9321,16 @@ Log.d(
             // the set it ran on never included the items that needed it.
             val parentId =
                 item.parentId?.takeIf { it.isNotBlank() } ?: continue
+            // F4 (2026-12-03): only the shows whose row this source can still
+            // change. The pass used to ask for EVERY item on the rail - 373 of
+            // them in the 16:39 paste - and the source answers at most about
+            // twenty requests per ten seconds, so a full pass was mostly 429s:
+            // `sourceDates=16005ms` on the home build, `tvmaze=754` calls, and
+            // the failures are not written to disk, so the next session paid
+            // the same sixteen seconds again. The rail only needs a date when
+            // TMDB is silent (the fallback) or when TMDB's date could already
+            // be stale (the correction) - see [sourceCanStillChange].
+            if (!sourceCanStillChange(item, today)) continue
             if (targets.containsKey(parentId)) continue
 
             // The source is looked up by IMDB id; a "tmdb:<n>" parent has to
@@ -9336,6 +9352,15 @@ Log.d(
 
         if (targets.isEmpty()) return emptyMap()
 
+        // The narrowing's own receipt: the next paste says how much of the rail
+        // still needs a second source, which is the number this change is
+        // judged by (`sourceDates=` alone cannot tell a fast pass from a small
+        // one).
+        Log.d(
+            "UPCOMING_DIAG",
+            "source dates: ${targets.size} of ${items.size} shows need the second source"
+        )
+
         val resolved =
             java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
         coroutineScope {
@@ -9350,6 +9375,39 @@ Log.d(
     }
 
 
+
+    /**
+     * Whether [item]'s row can still be changed by the second source.
+     *
+     * The rail uses those dates in exactly two places, and this is both of
+     * them: the builder asks for a date when TMDB names no next episode
+     * ([AirDateCorrection.nextAiring]), and it overrides TMDB's date when the
+     * source says that episode has already aired ([AirDateCorrection.
+     * correctAirDate] - a date TMDB calls future that is really past). So:
+     *
+     *  - no next-episode air at all, or no season/episode number, or no
+     *    parseable date: the source is the only thing that could supply one.
+     *  - a date at or before today: the stale-date correction is live.
+     *  - a date inside [SECOND_SOURCE_WINDOW_DAYS]: the wrong-future correction
+     *    is live. The reported slip (American Horror Story's premiere listed a
+     *    week late) is what this window exists for, and a date that far out is
+     *    simply not a candidate for "it already aired" - which is why the far
+     *    tail of the rail is skipped rather than asked about.
+     *  - anything further out: TMDB's own answer stands, unchanged.
+     *
+     * Skipping costs nothing the rail can see: a show with no entry in the map
+     * is passed to [AirDateCorrection.correctAirDate] with a null secondary,
+     * and that returns TMDB's date unchanged.
+     */
+    private fun sourceCanStillChange(
+        item: UpNextItem,
+        today: LocalDate
+    ): Boolean {
+        val air = item.nextEpisodeAir ?: return true
+        if (air.seasonNumber == null || air.episodeNumber == null) return true
+        val date = AirDateCorrection.parse(air.airDate) ?: return true
+        return !date.isAfter(today.plusDays(SECOND_SOURCE_WINDOW_DAYS))
+    }
 
     /**
      * Instant Continue Watching seed: publish a lightweight snapshot built
@@ -18737,6 +18795,14 @@ private suspend fun calculateEpisodesRemaining(
     }
 
     companion object {
+
+        /**
+         * How far ahead the second source may still correct TMDB (F4,
+         * 2026-12-03): the wrong-future slip it fixes is about a week old (the
+         * reported premiere was listed seven days late), so a rail date beyond
+         * a fortnight is not a candidate for "this already aired".
+         */
+        private const val SECOND_SOURCE_WINDOW_DAYS = 14L
 
         /**
          * Ceiling on the per-build artwork memo (see landscapeLookupMemo),
