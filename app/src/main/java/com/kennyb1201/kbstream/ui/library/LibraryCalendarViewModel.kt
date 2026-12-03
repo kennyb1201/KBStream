@@ -885,10 +885,15 @@ class LibraryCalendarViewModel @Inject constructor(
                 calendarLeg("simkl shows", legs) {
                     runCatchingCancellable {
                         buildList {
-                            addAll(simklRepository.getCompletedShowImdbIds())
-                            addAll(simklRepository.getPartiallyWatchedShowImdbIds())
-                            addAll(simklRepository.getCompletedShowTmdbKeys())
-                            addAll(simklRepository.getPartiallyWatchedShowTmdbKeys())
+                            // Null is "the all-shows read could not answer",
+                            // which for a calendar leg is the same as an empty
+                            // one: the leg contributes nothing and its own
+                            // failure is logged above. Only the badge path has
+                            // to tell the two apart.
+                            addAll(simklRepository.getCompletedShowImdbIds().orEmpty())
+                            addAll(simklRepository.getPartiallyWatchedShowImdbIds().orEmpty())
+                            addAll(simklRepository.getCompletedShowTmdbKeys().orEmpty())
+                            addAll(simklRepository.getPartiallyWatchedShowTmdbKeys().orEmpty())
                         }
                     }.getOrElse { error ->
                         Log.w(TAG, "simkl shows unavailable: ${error.message}")

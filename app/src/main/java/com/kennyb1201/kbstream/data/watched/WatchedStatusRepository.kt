@@ -648,6 +648,13 @@ class WatchedStatusRepository(
         val refreshShowSets =
             forceRemoteRefresh || remoteSetsCold || remoteSetsStale || sectionChanges.shows
 
+        // Hoisted out of the block below: whether the marker sets could be read
+        // also decides what this pass may PERSIST (see persistResolvedEntities).
+        var refreshFailed = false
+        // Only the SHOW sets: a movie failure says nothing about a series, and
+        // withholding series clears for it would keep an unmark on screen.
+        var showSetsUnreadable = false
+
         if (
             shouldRefreshRemoteSets
         ) {
@@ -655,10 +662,14 @@ class WatchedStatusRepository(
             // stamp below is left alone so the next preload tries again — see
             // [SimklMarkerRefreshRules] for the wipe and the refetch storm the
             // old `catch { emptySet() }` pairs caused.
-            var refreshFailed = false
-            fun noteFailure(what: String, attempt: SimklMarkerRefreshRules.Attempt) {
+            fun noteFailure(
+                what: String,
+                attempt: SimklMarkerRefreshRules.Attempt,
+                showSet: Boolean = false
+            ) {
                 val failure = attempt.failure ?: return
                 refreshFailed = true
+                if (showSet) showSetsUnreadable = true
                 Log.e(
                     "WATCHED_REPO",
                     "$what failed: " +
@@ -695,7 +706,7 @@ class WatchedStatusRepository(
                         simklRepository
                             .getCompletedShowImdbIds()
                     }
-                noteFailure("getCompletedShowImdbIds", showAttempt)
+                noteFailure("getCompletedShowImdbIds", showAttempt, showSet = true)
                 refreshedShowImdbIds = showAttempt.keys
 
                 // Same cached all-shows response as the completed set, so this
@@ -707,7 +718,7 @@ class WatchedStatusRepository(
                         simklRepository
                             .getPartiallyWatchedShowImdbIds()
                     }
-                noteFailure("getPartiallyWatchedShowImdbIds", partialAttempt)
+                noteFailure("getPartiallyWatchedShowImdbIds", partialAttempt, showSet = true)
                 refreshedPartialShowImdbIds = partialAttempt.keys
 
                 // TMDB-id twins of the two show sets. Same cached response, so
@@ -720,7 +731,7 @@ class WatchedStatusRepository(
                         simklRepository
                             .getCompletedShowTmdbKeys()
                     }
-                noteFailure("getCompletedShowTmdbKeys", showTmdbAttempt)
+                noteFailure("getCompletedShowTmdbKeys", showTmdbAttempt, showSet = true)
                 refreshedShowTmdbKeys = showTmdbAttempt.keys
 
                 val partialTmdbAttempt =
@@ -730,7 +741,7 @@ class WatchedStatusRepository(
                         simklRepository
                             .getPartiallyWatchedShowTmdbKeys()
                     }
-                noteFailure("getPartiallyWatchedShowTmdbKeys", partialTmdbAttempt)
+                noteFailure("getPartiallyWatchedShowTmdbKeys", partialTmdbAttempt, showSet = true)
                 refreshedPartialShowTmdbKeys = partialTmdbAttempt.keys
             }
 
@@ -786,7 +797,8 @@ class WatchedStatusRepository(
 
         persistResolvedEntities(
             entities = resolvedEntities,
-            now = now
+            now = now,
+            holdUnprovenSeriesClears = showSetsUnreadable
         )
 
         if (
@@ -3706,10 +3718,34 @@ class WatchedStatusRepository(
      */
     private suspend fun persistResolvedEntities(
         entities: List<WatchedStatusEntity>,
-        now: Long
+        now: Long,
+        /**
+         * The Simkl show sets could not be read this pass, so a series that
+         * resolves to "nothing" resolved it against sets that were not there.
+         *
+         * Those clears are DROPPED rather than written: the un-watched answer is
+         * unproven, and writing it is what made a Simkl outage degrade the
+         * persisted rows permanently (2026-12-03, the checkmarks that "keep
+         * missing" - each pass wrote false over the good rows, so the badges
+         * stayed gone even after the next build or restart). A clear proven by
+         * the local rows still writes: only the remote half is withheld, and a
+         * successful read on the next preload re-resolves every held title.
+         */
+        holdUnprovenSeriesClears: Boolean = false
     ) {
+        val writable =
+            if (holdUnprovenSeriesClears) {
+                entities.filterNot { entity ->
+                    entity.mediaType == "series" &&
+                        !entity.isWatched &&
+                        !entity.isPartiallyWatched
+                }
+            } else {
+                entities
+            }
+
         cacheMutex.withLock {
-            entities.forEach { entity ->
+            writable.forEach { entity ->
                 cache[entity.key] =
                     entity.updatedAt to
                         WatchedCacheEntry(
@@ -3723,7 +3759,7 @@ class WatchedStatusRepository(
             // Room's generated INSERT OR REPLACE also binds one "?" per
             // column per row, so a large batch can hit the same 999-limit
             // as the SELECT above. Chunk this write the same way.
-            entities
+            writable
                 .chunked(
                     SQLITE_MAX_UPSERT_ROWS
                 )

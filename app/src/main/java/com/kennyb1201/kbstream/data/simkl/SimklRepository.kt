@@ -2829,17 +2829,28 @@ class SimklRepository(
             ?.maxOrNull()
     }
 
+    /**
+     * IMDb ids of finished shows, or NULL when the all-shows read could not
+     * answer.
+     *
+     * The null is the point (2026-12-03): the badge preload has to tell "this
+     * account has finished nothing" from "I could not read the library", and an
+     * empty set said both. [com.kennyb1201.kbstream.data.watched.SimklMarkerRefreshRules]
+     * adopts an empty answer and keeps the previous set for a null one, so a
+     * failed read can no longer wipe the checkmarks and persist "not watched"
+     * over them.
+     */
     suspend fun getCompletedShowImdbIds(
         accessToken: String =
             requireAccessToken()
-    ): Set<String> {
+    ): Set<String>? {
 
         val body =
             getAllShowItemsCached(
                 accessToken =
                     accessToken
             )
-                ?: return emptySet()
+                ?: return null
 
         return body.shows
             .asSequence()
@@ -2869,13 +2880,13 @@ class SimklRepository(
     suspend fun getPartiallyWatchedShowImdbIds(
         accessToken: String =
             requireAccessToken()
-    ): Set<String> {
+    ): Set<String>? {
 
         val body =
             getAllShowItemsCached(
                 accessToken = accessToken
             )
-                ?: return emptySet()
+                ?: return null
 
         return body.shows
             .asSequence()
@@ -2907,14 +2918,14 @@ class SimklRepository(
     suspend fun getCompletedShowTmdbKeys(
         accessToken: String =
             requireAccessToken()
-    ): Set<String> {
+    ): Set<String>? {
 
         val body =
             getAllShowItemsCached(
                 accessToken =
                     accessToken
             )
-                ?: return emptySet()
+                ?: return null
 
         return body.shows
             .asSequence()
@@ -2941,14 +2952,14 @@ class SimklRepository(
     suspend fun getPartiallyWatchedShowTmdbKeys(
         accessToken: String =
             requireAccessToken()
-    ): Set<String> {
+    ): Set<String>? {
 
         val body =
             getAllShowItemsCached(
                 accessToken =
                     accessToken
             )
-                ?: return emptySet()
+                ?: return null
 
         return body.shows
             .asSequence()
@@ -2973,8 +2984,9 @@ class SimklRepository(
     }
 
     /**
-     * The completed-movie key set, empty when the pair cannot be read (the
-     * badge path's answer: no snapshot, no keys).
+     * The completed-movie key set, or null when the pair cannot be read - which
+     * the badge path books as no answer, keeping the set it already held rather
+     * than reading "nothing watched" into a failed pair.
      *
      * F3 (spec 2026-11-30): the connect screen's movie count now comes from this
      * same cached pair instead of a raw `getAllMovieItems` call on every visit,
@@ -2984,11 +2996,10 @@ class SimklRepository(
     suspend fun getCompletedMovieKeys(
         accessToken: String =
             requireAccessToken()
-    ): Set<String> =
+    ): Set<String>? =
         getCompletedMovieKeysOrNull(
             accessToken = accessToken
         )
-            ?: emptySet()
 
     /**
      * The completed-movie key set, or null when neither leg answered and there

@@ -26,11 +26,34 @@ import kotlinx.coroutines.CancellationException
  * and lets the next preload try again. A genuinely empty account is unaffected:
  * that is a SUCCESSFUL fetch returning nothing, and it is adopted as such.
  *
+ * The second half of that rule is "could not read" versus "read nothing", and
+ * the getters used to answer both with an empty set. A Simkl read that could not
+ * answer at all - the all-shows response absent, no token, a failed fetch the
+ * repository catches into null - therefore arrived here as a successful empty
+ * answer: it replaced every held set with nothing, stamped the TTL as freshly
+ * confirmed, and the resolver then wrote "not watched" over the persisted rows.
+ * That is the 2026-12-03 field report ("the checkmarks are missing, i don't
+ * understand why they keep missing") on a paste whose `watched:` line read
+ * `simkl=no-answer` with no exception beside it, a free budget and working
+ * writes - a null return, not a throw. The marker getters are nullable now, and
+ * null is booked here as [SimklMarkerUnavailable]: the previous set stays and
+ * the next preload retries.
+ *
  * Cancellation is rethrown rather than captured, like
  * [com.kennyb1201.kbstream.data.runCatchingCancellable]: a preload canceled by
  * a profile switch must not be reported as "Simkl is down".
  */
 internal object SimklMarkerRefreshRules {
+
+    /**
+     * A marker read that answered nothing, as opposed to answering "nothing is
+     * watched".
+     *
+     * Carries no message detail on purpose: the allocations that matter are the
+     * badge sets, and the trace prints the class name beside the leg.
+     */
+    internal class SimklMarkerUnavailable :
+        Exception("simkl marker read answered nothing")
 
     /**
      * One set's outcome: the keys to use, and the exception when the fetch
@@ -51,10 +74,13 @@ internal object SimklMarkerRefreshRules {
      */
     suspend fun keepPreviousOnFailure(
         previous: Set<String>,
-        fetch: suspend () -> Set<String>
+        fetch: suspend () -> Set<String>?
     ): Attempt =
         try {
-            Attempt(keys = fetch())
+            when (val answered = fetch()) {
+                null -> Attempt(keys = previous, failure = SimklMarkerUnavailable())
+                else -> Attempt(keys = answered)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {

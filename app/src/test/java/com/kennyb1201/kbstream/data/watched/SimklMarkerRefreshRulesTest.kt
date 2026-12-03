@@ -43,6 +43,23 @@ class SimklMarkerRefreshRulesTest {
     }
 
     @Test
+    fun `an unreadable library keeps the set too, instead of erasing it`() = runBlocking {
+        // 2026-12-03: the getters answered emptySet() when the all-shows read
+        // could not answer at all, so this arrived as a successful empty answer
+        // - the held sets were wiped, the TTL was stamped, and the resolver
+        // persisted "not watched" over the checkmarked rows. Null is how a read
+        // that never happened now reaches this rule.
+        val attempt = SimklMarkerRefreshRules.keepPreviousOnFailure(watched) { null }
+
+        assertEquals(watched, attempt.keys)
+        assertTrue(attempt.failed)
+        assertTrue(
+            "the trace names the fault beside the leg",
+            attempt.failure is SimklMarkerRefreshRules.SimklMarkerUnavailable
+        )
+    }
+
+    @Test
     fun `a failed fetch keeps the set this device already had`() = runBlocking {
         val attempt = SimklMarkerRefreshRules.keepPreviousOnFailure(watched) {
             throw IOException("timeout")
