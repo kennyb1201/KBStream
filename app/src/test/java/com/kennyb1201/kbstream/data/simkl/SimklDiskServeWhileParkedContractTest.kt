@@ -273,15 +273,72 @@ class SimklDiskServeWhileParkedContractTest {
     // ── Deliberately unchanged ───────────────────────────────────────
 
     @Test
-    fun `a watched write still deletes the disk blob`() {
-        val invalidation = repo().substringAfter("internal suspend fun invalidateShowLibraryCache()")
+    fun `a watched write demotes the blob, and the hard invalidation still deletes`() {
+        // Rewritten 2026-12-03. This used to pin the DELETE, on the correctness
+        // half: a pre-write blob must never answer a read after the write. The
+        // 16:39 paste showed the price of deleting instead of demoting - one
+        // finished episode plus a spent read budget left `counts=0 lib=0 mov=0`
+        // and `watched: simkl=no-answer` on every Simkl surface until midnight.
+        // The correctness half moved into the read path
+        // (`blobPostdatesWatchedWrite`), and it is still pinned there.
+        val repository = repo()
+        // The function ENDS at the watchlist helper's comment: slicing to the
+        // next function by name would swallow two unrelated helpers that do
+        // delete their own blobs.
+        val write = repository.substringAfter("internal suspend fun invalidateWatchedSnapshots()")
+            .substringBefore("Drops the plan-to-watch snapshot")
+        assertTrue(
+            "the write clears memory and KEEPS the disk copy for the reads that " +
+                "cannot fetch",
+            write.contains("demoteShowLibraryCache()") &&
+                !write.contains("deleteByKeys(") &&
+                !write.contains("invalidateShowLibraryCache()")
+        )
+        val demote = repository.substringAfter("private fun demoteShowLibraryCache()")
             .substringBefore("internal suspend fun clearContinueWatchingCache()")
         assertTrue(
-            "the delete is the correctness half: a pre-write blob cannot decide caught-up " +
-                "and must never be served after the write",
-            invalidation.contains("cachedAllShowItems = null") &&
-                invalidation.contains("deleteByKeys(") &&
-                invalidation.contains("simklDiskKeys(")
+            "and demoting is the memory half only",
+            demote.contains("cachedAllShowItems = null") &&
+                !demote.contains("deleteByKeys(")
+        )
+        val hard = repository.substringAfter("internal suspend fun invalidateShowLibraryCache()")
+            .substringBefore("private fun demoteShowLibraryCache()")
+        assertTrue(
+            "the HARD invalidation still deletes, for a caller that must leave no copy",
+            hard.contains("demoteShowLibraryCache()") &&
+                hard.contains("deleteByKeys(") &&
+                hard.contains("simklDiskKeys(")
+        )
+    }
+
+    @Test
+    fun `a pre-write blob is refused only where a fetch is still possible`() {
+        val repository = repo()
+        assertTrue(
+            "the fresh memory answer is guarded",
+            repository.contains(
+                "blobPostdatesWatchedWrite(cachedAllShowItemsBlobUpdatedAt)"
+            )
+        )
+        assertTrue(
+            "the fresh DISK answer is guarded too - the age is all the helper " +
+                "hands back, so the mint time is derived from it",
+            repository.contains("if (blobPostdatesWatchedWrite(now - served.ageMs)) {")
+        )
+        assertTrue(
+            "and the movies pair gets the same guard, on memory and on disk",
+            repository.contains("blobPostdatesWatchedWrite(cachedCompletedMovieKeysFetchedAt)") &&
+                repository.contains("notBeforeMs = lastWatchedWriteAt()")
+        )
+        assertTrue(
+            "the budget-refused movie read passes NO floor: it cannot fetch, so a " +
+                "pre-write pair beats no pair",
+            repository.contains(
+                "?: completedMovieKeysFromDiskLocked(\n" +
+                    "                            accessToken = accessToken,\n" +
+                    "                            now = now\n" +
+                    "                        )"
+            )
         )
     }
 

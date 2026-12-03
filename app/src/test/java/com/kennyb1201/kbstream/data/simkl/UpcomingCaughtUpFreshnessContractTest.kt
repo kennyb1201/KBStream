@@ -135,8 +135,11 @@ class UpcomingCaughtUpFreshnessContractTest {
             invalidate.contains("WatchedWriteStamp.record(")
         )
         assertTrue(
-            "and the invalidation it already did is still there (F1d)",
-            invalidate.contains("invalidateShowLibraryCache()")
+            "and the library it already demoted is still demoted (F1d) - the " +
+                "MEMORY copy goes, which is this process's answer, while the 12 h " +
+                "disk blob stays for the reads that cannot fetch (2026-12-03)",
+            invalidate.contains("demoteShowLibraryCache()") &&
+                !invalidate.contains("invalidateShowLibraryCache()")
         )
     }
 
@@ -272,9 +275,13 @@ class UpcomingCaughtUpFreshnessContractTest {
 
     private val repo by lazy { flat(source(REPOSITORY)) }
     private val history by lazy { flat(source(HISTORY)) }
+    // Sliced to the NEXT helper's comment, not to the next function by name:
+    // `demoteShowLibraryCache` was inserted between this function and
+    // `clearContinueWatchingCache`, and a by-name slice would run through the
+    // hard invalidation that still deletes (2026-12-03).
     private val invalidate by lazy {
         repo.substringAfter("internal suspend fun invalidateWatchedSnapshots()")
-            .substringBefore("internal suspend fun clearContinueWatchingCache()")
+            .substringBefore("Drops the plan-to-watch snapshot")
     }
     private val stampBody by lazy {
         repo.substringAfter("internal suspend fun showLibraryStamp(")

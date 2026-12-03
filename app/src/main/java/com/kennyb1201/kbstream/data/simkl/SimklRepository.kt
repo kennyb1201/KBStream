@@ -1638,7 +1638,13 @@ class SimklRepository(
             ?.applicationContext
             ?.let { appContext -> WatchedWriteStamp.record(appContext) }
 
-        invalidateShowLibraryCache()
+        // DEMOTED, not dropped (2026-12-03, F5). The read path refuses a blob
+        // that predates this stamp, so an unmark no longer re-resolves from the
+        // pre-write copy - while a read that CANNOT fetch (parked, past the read
+        // budget, failed) still has a library to answer with. Deleting it is
+        // what turned a spent afternoon into `counts=0 lib=0 mov=0` and
+        // `watched: simkl=no-answer` on every surface until midnight.
+        demoteShowLibraryCache()
 
         cachedCompletedMovieKeys = null
         cachedCompletedMovieKeysFetchedAt = 0L
@@ -1652,14 +1658,6 @@ class SimklRepository(
 
         // Clears the Continue Watching feed in memory and on disk too.
         clearContinueWatchingCache()
-
-        runCatchingCancellable {
-            tmdbJsonCacheDao?.deleteByKeys(
-                simklDiskKeys(
-                    COMPLETED_MOVIES_DISK_KEY_BASE
-                )
-            )
-        }
     }
 
     /**
@@ -1711,12 +1709,13 @@ class SimklRepository(
      * Drops the cached show library - memory AND the 12h disk blob - so the
      * next read re-fetches it instead of answering from the snapshot taken
      * before the write.
+     *
+     * A HARD invalidation, for a caller that must not leave a copy behind. A
+     * watched write uses [demoteShowLibraryCache] instead: the same list of
+     * fields, without the delete.
      */
     internal suspend fun invalidateShowLibraryCache() {
-        cachedAllShowItems = null
-        cachedAllShowItemsFetchedAt = 0L
-        cachedAllShowItemsBlobUpdatedAt = 0L
-        cachedAllShowItemsToken = null
+        demoteShowLibraryCache()
 
         runCatchingCancellable {
             tmdbJsonCacheDao?.deleteByKeys(
@@ -1725,6 +1724,30 @@ class SimklRepository(
                 )
             )
         }
+    }
+
+    /**
+     * Forgets the in-memory library snapshot and leaves the 12 h disk blob.
+     *
+     * The pair the read path reads: memory gone means this process asks again,
+     * and `blobPostdatesWatchedWrite` keeps the DISK copy out of any read that is
+     * still able to fetch. Only the exits that cannot fetch serve it - parked,
+     * past the read budget, or a failed request - which is the difference between
+     * a stale badge and no badge at all.
+     *
+     * Evidence, and why the delete was wrong: the 2026-12-03 16:39 paste was
+     * taken after one episode finished, on a day already at `spent=180/200`
+     * (reads stop 160). `library spent=180/160 BLOCKED`, `counts=0`, `lib=0`,
+     * `mov=0`, `watched: simkl=no-answer`, `cwload ... simkl=0` - every Simkl
+     * surface dark, because the finish had deleted the only copy and the
+     * refetch it would have taken was refused. The blob was an hour old and had
+     * nothing to do with the write's correctness beyond one episode.
+     */
+    private fun demoteShowLibraryCache() {
+        cachedAllShowItems = null
+        cachedAllShowItemsFetchedAt = 0L
+        cachedAllShowItemsBlobUpdatedAt = 0L
+        cachedAllShowItemsToken = null
     }
 
     /**
@@ -2025,6 +2048,36 @@ class SimklRepository(
             ?: 0L
 
     /**
+     * Whether a blob minted at [blobUpdatedAt] may answer a read that is still
+     * ABLE to fetch.
+     *
+     * This is the difference between "stale" and "absent", and it is the whole
+     * of the 2026-12-03 16:39 fix. A Simkl write used to DELETE the library and
+     * completed-movies blobs outright, because an unmark must not keep resolving
+     * from the pre-write copy. The price was paid by a device whose day was
+     * already past its read stop: `simkl reads: free · library spent=180/160
+     * BLOCKED` beside `counts=0 lib=0 mov=0` and `watched: simkl=no-answer`, on
+     * a profile that had a 12 h library blob on disk an hour earlier and had
+     * simply finished an episode since. With the refetch refused, the deleted
+     * blob meant NO Simkl surface at all - no counters, no markers, no Continue
+     * Watching - until UTC midnight.
+     *
+     * So a write now clears the MEMORY copy and leaves the disk blob in place
+     * (see [demoteShowLibraryCache]), and this guard is what keeps the pre-write
+     * copy out of a read that can still ask: only the parked, budget-refused and
+     * failed exits, which cannot fetch, may serve it ("stale beats absent for a
+     * marker", as [lastLibraryBlobLocked] states).
+     *
+     * The settle window of [isShowLibraryBlobTrustworthy] is deliberately NOT
+     * applied here: that window answers "did Simkl apply the write yet", which
+     * only the caught-up decision needs. Here the question is only whether the
+     * blob predates the write at all, and a fetch issued after the write is old
+     * enough to answer it.
+     */
+    private fun blobPostdatesWatchedWrite(blobUpdatedAt: Long): Boolean =
+        blobUpdatedAt >= lastWatchedWriteAt()
+
+    /**
      * What the next [getAllShowItemsCached] would answer from, and when that
      * blob was minted - read WITHOUT refreshing anything, so a caller can decide
      * whether to force the refresh.
@@ -2265,12 +2318,20 @@ class SimklRepository(
             fun cachedForThisAccount(): SimklAllShowsResponse? =
                 cached?.takeIf { cachedAllShowItemsToken == accessToken }
 
+            // F5 (the 2026-12-03 16:39 paste): a blob minted BEFORE this
+            // profile's last watched write is not a fresh answer, however far
+            // inside its 12 h window it is - the writer below removes it for
+            // exactly that reason. It stays TRUSTWORTHY ENOUGH for a read that
+            // cannot fetch (the parked, budget-refused and failed paths), which
+            // is why the blob is no longer deleted: see
+            // [demoteShowLibraryCache].
             if (
                 !forceRefresh &&
                 cached != null &&
                 cachedAllShowItemsToken == accessToken &&
                 now - cachedAllShowItemsFetchedAt <
-                    ALL_SHOW_ITEMS_TTL_MS
+                    ALL_SHOW_ITEMS_TTL_MS &&
+                blobPostdatesWatchedWrite(cachedAllShowItemsBlobUpdatedAt)
             ) {
                 return@withLock cached
             }
@@ -2288,7 +2349,14 @@ class SimklRepository(
                     accessToken = accessToken,
                     nowMs = now
                 )
-                    ?.let { return@withLock it.value }
+                    ?.let { served ->
+                        // A pre-write blob is skipped here and the fetch below
+                        // runs instead; the helper has already put it in
+                        // memory, which the failure exit is entitled to serve.
+                        if (blobPostdatesWatchedWrite(now - served.ageMs)) {
+                            return@withLock served.value
+                        }
+                    }
             }
 
             // F0 (spec 2026-11-30): the shared library blob's own fetch, counted
@@ -3113,7 +3181,15 @@ class SimklRepository(
      */
     private suspend fun completedMovieKeysFromDiskLocked(
         accessToken: String,
-        now: Long
+        now: Long,
+        /**
+         * Refuse a row minted before this instant. A read that can still fetch
+         * passes this profile's last watched write, for the library blob's
+         * reason ([blobPostdatesWatchedWrite]): a pair from before an unmark
+         * must not answer it. The REFUSAL path leaves it 0 - it cannot fetch, so
+         * a pre-write pair beats no pair.
+         */
+        notBeforeMs: Long = 0L
     ): Set<String>? {
         val diskCached =
             readSimklJsonFromDisk(
@@ -3124,6 +3200,8 @@ class SimklRepository(
             ) ?: return null
 
         if (now - diskCached.updatedAt >= COMPLETED_MOVIES_DISK_TTL_MS) return null
+
+        if (diskCached.updatedAt < notBeforeMs) return null
 
         val parsed =
             runCatching {
@@ -3215,12 +3293,19 @@ class SimklRepository(
                     ?.takeIf { cachedCompletedMovieKeysToken == accessToken }
             }
 
+            // F5 (2026-12-03): the same pre-write guard the library blob got.
+            // A pair minted before this profile's last watched write is not a
+            // fresh answer - and, after [demoteShowLibraryCache]'s rule, it is
+            // no longer deleted, so this is what keeps an unmark from being
+            // re-read out of the 12 h copy. The refusal exits above and below
+            // still serve it: they cannot fetch.
             if (
                 !forceRefresh &&
                 cached != null &&
                 cachedCompletedMovieKeysToken == accessToken &&
                 now - cachedCompletedMovieKeysFetchedAt <
-                    COMPLETED_MOVIES_TTL_MS
+                    COMPLETED_MOVIES_TTL_MS &&
+                blobPostdatesWatchedWrite(cachedCompletedMovieKeysFetchedAt)
             ) {
                 return@withLock cached
             }
@@ -3233,7 +3318,8 @@ class SimklRepository(
             ) {
                 completedMovieKeysFromDiskLocked(
                     accessToken = accessToken,
-                    now = now
+                    now = now,
+                    notBeforeMs = lastWatchedWriteAt()
                 )?.let { return@withLock it }
             }
 
