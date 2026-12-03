@@ -738,6 +738,21 @@ class SimklRepository(
             )
         )
 
+    /**
+     * The connect page's last computed totals, as `[series, movies]` (F6,
+     * 2026-12-03). A list of two ints rather than a model because this is the
+     * smallest thing that can hold the answer, and it is written by the one
+     * place that has it.
+     */
+    private val watchedCountsJsonAdapter:
+        JsonAdapter<List<Int>> =
+        moshi.adapter(
+            Types.newParameterizedType(
+                List::class.java,
+                Int::class.javaObjectType
+            )
+        )
+
     /** The merged completed-shows tallies, as one list (F2, spec 2026-11-30). */
     private val completedTalliesJsonAdapter:
         JsonAdapter<List<SimklWatchingShowItem>> =
@@ -986,6 +1001,9 @@ class SimklRepository(
                 CONTINUE_WATCHING_DISK_KEY_BASE,
                 COMPLETED_TALLIES_DISK_KEY_BASE,
                 COMPLETED_MOVIES_DISK_KEY_BASE,
+                // The stored totals belong to the account that is leaving
+                // (F6): a reconnect as someone else must not inherit them.
+                WATCHED_COUNTS_DISK_KEY_BASE,
                 WATCHLIST_DISK_KEY_BASE
             ).flatMap { base ->
                 simklDiskKeys(
@@ -3167,6 +3185,77 @@ class SimklRepository(
         getCompletedMovieKeysOrNull(
             accessToken = accessToken
         )
+
+    /**
+     * The connect page's totals as this account last produced them, or null
+     * when it never has (F6, 2026-12-03).
+     *
+     * The counters' two real legs are the show library and the completed-movie
+     * pair, and each is a heavy read that a spent day refuses. Their own caches
+     * answer most of the time, but a cold process on a blocked day has neither
+     * (the 16:39 paste: `counts=0 lib=0 mov=0`), and the page whose only job is
+     * to prove the link holds something then reads as an empty account. This
+     * row is the third answer, and it costs nothing: the totals this account
+     * last computed, keyed by the same account stamp the blobs use so a
+     * re-link as someone else can never inherit them.
+     *
+     * [WATCHED_COUNTS_DISK_TTL_MS] is deliberately long. The number is a library
+     * TOTAL, not a state machine: it moves by one when something is watched, and
+     * every successful counts read rewrites it. A month-old total is still a
+     * true statement that the account holds hundreds of titles, which is what
+     * the line exists to say; expiry only stops a long-dead account's totals
+     * outliving a year of silence.
+     */
+    internal suspend fun watchedCountsSnapshot(
+        accessToken: String
+    ): SimklWatchedCounts? {
+        val row =
+            readSimklJsonFromDisk(
+                tokenScopedDiskKey(
+                    WATCHED_COUNTS_DISK_KEY_BASE,
+                    accessToken
+                )
+            ) ?: return null
+
+        if (System.currentTimeMillis() - row.updatedAt >= WATCHED_COUNTS_DISK_TTL_MS) return null
+
+        val pair =
+            runCatching {
+                watchedCountsJsonAdapter.fromJson(
+                    row.json
+                )
+            }.getOrNull()
+
+        if (pair == null || pair.size != 2) return null
+        return SimklWatchedCounts(
+            series = pair[0],
+            movies = pair[1]
+        )
+    }
+
+    /** Records the totals a successful counts read just produced (F6). */
+    internal suspend fun saveWatchedCountsSnapshot(
+        accessToken: String,
+        counts: SimklWatchedCounts
+    ) {
+        runCatchingCancellable {
+            tmdbJsonCacheDao?.upsert(
+                TmdbJsonCacheEntity(
+                    key =
+                        tokenScopedDiskKey(
+                            WATCHED_COUNTS_DISK_KEY_BASE,
+                            accessToken
+                        ),
+                    json =
+                        watchedCountsJsonAdapter.toJson(
+                            listOf(counts.series, counts.movies)
+                        ),
+                    updatedAt =
+                        System.currentTimeMillis()
+                )
+            )
+        }
+    }
 
     /**
      * The completed-movie keys on disk for this account, inside their TTL.
@@ -5849,6 +5938,20 @@ class SimklRepository(
 
         private const val COMPLETED_MOVIES_DISK_KEY_BASE =
             "simkl:completed_movies"
+
+        /** The connect page's last totals (F6). Account-scoped at use. */
+        private const val WATCHED_COUNTS_DISK_KEY_BASE =
+            "simkl:watched_counts"
+
+        /**
+         * How long a stored total may answer. A month: the figure is a library
+         * total that moves by one per watch, and every successful counts read
+         * rewrites it, so the only thing expiry protects against is a total
+         * from long before the account went quiet - not against a slightly
+         * old one, which is still the truth about a library of hundreds.
+         */
+        private const val WATCHED_COUNTS_DISK_TTL_MS =
+            30L * 24L * 60L * 60L * 1000L
 
         /**
          * Resolves a disk-cache key against the ACTIVE profile so each

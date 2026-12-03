@@ -220,11 +220,29 @@ suspend fun SimklRepository.getWatchedCountsImpl(
     // so the connect screen could read "0 series watched" over an account with
     // hundreds - the half-answer shape TraktRepository.traktWatchedCounts was
     // written to forbid. Null means "could not ask", which the UI omits.
-    if (shows == null || movies == null) return null
-    return SimklWatchedCounts(
-        series = shows,
-        movies = movies
+    //
+    // F6 (2026-12-03): "could not ask" now has one more answer before it - the
+    // totals this account last produced, from their own tiny row. That is the
+    // page's third source and the only one a spent day cannot refuse: the two
+    // legs above need the 12 h library blob and the movie pair, a cold process
+    // may hold neither, and then the one screen that proves the link works read
+    // as an empty account (the 16:39 paste: `counts=0 lib=0 mov=0`). The
+    // snapshot is account-stamped like those blobs, so a re-link as someone
+    // else cannot inherit it; it is a TOTAL that moves by one per watch, not a
+    // state machine, so an old one is still true about a library of hundreds.
+    if (shows == null || movies == null) {
+        return watchedCountsSnapshot(accessToken)
+    }
+    val counts =
+        SimklWatchedCounts(
+            series = shows,
+            movies = movies
+        )
+    saveWatchedCountsSnapshot(
+        accessToken = accessToken,
+        counts = counts
     )
+    return counts
 }
 
 /**
