@@ -173,7 +173,11 @@ class UpcomingDiagTraceDiagnosticsContractTest {
                 "fallbackLine",
                 // The build's timing line (spec 2026-11-29, F0): the only
                 // measurement the rebuild path has.
-                "buildLine"
+                "buildLine",
+                // How much of the rail still asks the second source (F4,
+                // 2026-12-03): the receipt for the narrowed fan-out, without
+                // which `sourceDates=` cannot tell a fast pass from a small one.
+                "sourceScopeLine"
             )
 
         named.forEach { name ->
@@ -186,14 +190,15 @@ class UpcomingDiagTraceDiagnosticsContractTest {
             )
         }
         assertEquals(
-            "one twin per UPCOMING_DIAG site in Home - eleven of them: the ten this " +
-                "spec pinned and the build's timing line",
-            11,
+            "one twin per UPCOMING_DIAG site in Home - twelve of them: the ten this " +
+                "spec pinned, the build's timing line, and the second-source scope " +
+                "line (2026-12-03)",
+            12,
             home.count("UPCOMING_DIAG\"")
         )
         assertEquals(
-            "and eleven notes, so no site was left logcat-only",
-            11,
+            "and twelve notes, so no site was left logcat-only",
+            12,
             home.count("UpcomingDiagTrace.note(")
         )
     }

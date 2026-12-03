@@ -231,10 +231,10 @@ class UpcomingDiagSummaryStoreContractTest {
             !trace.contains("import android.util.Log")
         )
         assertEquals(
-            "and the emitter sites are unchanged in number: eleven UPCOMING_DIAG " +
-                "sites in Home (the build's timing line is the newest), one in " +
-                "the Simkl repository",
-            11,
+            "and the emitter sites are unchanged in number: twelve UPCOMING_DIAG " +
+                "sites in Home (the second-source scope line is the newest), one " +
+                "in the Simkl repository",
+            12,
             home.count("UPCOMING_DIAG\"")
         )
     }

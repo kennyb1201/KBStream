@@ -9355,11 +9355,14 @@ Log.d(
         // The narrowing's own receipt: the next paste says how much of the rail
         // still needs a second source, which is the number this change is
         // judged by (`sourceDates=` alone cannot tell a fast pass from a small
-        // one).
-        Log.d(
-            "UPCOMING_DIAG",
-            "source dates: ${targets.size} of ${items.size} shows need the second source"
-        )
+        // one). Gated and twinned like every other line here.
+        if (UPCOMING_DIAGNOSTICS) {
+            val sourceScopeLine =
+                "source dates: ${targets.size} of ${items.size} shows need the second source"
+
+            Log.d("UPCOMING_DIAG", sourceScopeLine)
+            UpcomingDiagTrace.note(sourceScopeLine)
+        }
 
         val resolved =
             java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()

@@ -99,6 +99,14 @@ class UpcomingSecondSourceScopeContractTest {
                 "\"source dates: \${targets.size} of \${items.size} shows need the second source\""
             )
         )
+        assertTrue(
+            "that line is gated and twinned like every other UPCOMING_DIAG site, so " +
+                "it reaches the COPY DIAGNOSTICS paste, not just logcat",
+            sources.contains("if (UPCOMING_DIAGNOSTICS) {") &&
+                sources.contains("val sourceScopeLine =") &&
+                sources.contains("Log.d(\"UPCOMING_DIAG\", sourceScopeLine)") &&
+                sources.contains("UpcomingDiagTrace.note(sourceScopeLine)")
+        )
     }
 
     private fun source(relative: String): String {
