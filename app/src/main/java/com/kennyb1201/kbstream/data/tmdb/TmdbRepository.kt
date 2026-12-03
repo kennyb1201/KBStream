@@ -914,7 +914,29 @@ class TmdbRepository private constructor(context: Context) :
      * or from one request.
      */
     private val MAX_DETAIL_ENTRIES = 150
-    private val MAX_SEASON_ENTRIES = 200
+
+    /**
+     * Season payloads, which are small (a list of episode stubs) and are the
+     * busiest cache in the app: Detail's EPISODES section, Continue Watching's
+     * finale walk and the Upcoming repair all resolve through it.
+     *
+     * 200 was a guess made for a 192 MB heap, and the 2026-12-03 16:39 paste
+     * paid for it: `evicted=season:4962` and `seasonSrc mem:1624 disk:4571
+     * net:2434` in a thirteen-minute session - almost three reads went to DISK
+     * and more than one to the NETWORK for every one that hit memory, because
+     * the working set (95 Continue Watching candidates over their seasons, plus
+     * a 373-row Upcoming repair) is several times 200. Those disk reads are
+     * JSON parses behind a rail card and behind every home rebuild, which is
+     * what "moving through the app is laggy" looks like on this device.
+     *
+     * 800 is the measured alternative rather than a blind raise: the same paste
+     * reads `memory: java=66/384MB (17%)`, so the headroom this costs - a few
+     * MB at most, each season being a list of small episode objects - is not
+     * competing with anything. The detail and rail caps are untouched: those
+     * hold whole enriched responses (65-280 KB each by the audit), so the same
+     * multiplier there would be tens of MB.
+     */
+    private val MAX_SEASON_ENTRIES = 800
 
     /**
      * Where this session's DETAIL lookups were answered from (spec 2026-11-15,

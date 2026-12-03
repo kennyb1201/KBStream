@@ -113,15 +113,25 @@ class RailSeasonCacheContractTest {
         )
     }
 
-    // F2: the caps, untouched, in one place
+    // F2: the caps, in one place
 
     @Test
-    fun `neither cap moved, and the shared constant still sizes two caches`() {
+    fun `detail keeps its cap, and the season cap is the measured one`() {
         assertTrue(
-            "no blind raise: the caps exist for the 192MB heap and the spec " +
-                "requires a measured memory cost first, which no paste here carries",
-            repository.contains("private val MAX_DETAIL_ENTRIES = 150") &&
-                repository.contains("private val MAX_SEASON_ENTRIES = 200")
+            "detail and rail still stop at 150: they hold whole enriched " +
+                "responses (65-280 KB each), so the season multiplier must not " +
+                "reach them",
+            repository.contains("private val MAX_DETAIL_ENTRIES = 150")
+        )
+        assertTrue(
+            "season payloads moved to 800 on a MEASURED paste, which is the " +
+                "condition the old 200 was waiting for: the 2026-12-03 16:39 " +
+                "report reads evicted=season:4962 with seasonSrc mem:1624 " +
+                "disk:4571 net:2434 in thirteen minutes, and memory: " +
+                "java=66/384MB (17%). 200 was a guess for a 192 MB heap and was " +
+                "thrashing: nearly three disk parses per memory hit behind every " +
+                "rail card and home rebuild",
+            repository.contains("private val MAX_SEASON_ENTRIES = 800")
         )
         assertTrue(
             "MAX_DETAIL_ENTRIES sizes detail AND rail - a change to it moves both, " +
