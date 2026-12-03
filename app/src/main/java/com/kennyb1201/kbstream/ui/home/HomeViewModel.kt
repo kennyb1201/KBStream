@@ -7409,6 +7409,27 @@ Log.d(
                 tmdbId = tmdbId,
                 simklSeason = null,
                 simklEpisode = null,
+                // F5e, the walk's build phase (2026-12-03): the seasons this
+                // show actually has, from the detail already in hand. This was
+                // the ONE season walk that still received none, so every
+                // candidate probed past the end of its own show - four 404s
+                // per batch, never cached - and the 14:48 paste on 0.9.640
+                // priced it: `tmdb ... season=4334`, `seasonSrc net:3811`,
+                // `evicted=season:4001` in a five-minute process, on a box
+                // whose Home walk then ran at a 33 ms median frame.
+                //
+                // The Continue Watching row has passed these since the F5e
+                // fix; the local next-up build was written a day later and
+                // inherited the null. Same shape, same helper, so the set of
+                // seasons asked for cannot drift between the two paths.
+                declaredSeasons =
+                    cwSeasonsToWalk(
+                        seasons =
+                            detail?.seasons?.map { season ->
+                                CwSeasonDecl(season.seasonNumber, season.episodeCount)
+                            },
+                        nextEpisodeSeason = detail?.nextEpisodeToAir?.seasonNumber
+                    ),
                 // The resolver preloads again inside itself; without this it
                 // would load the very snapshot the preload above declined to
                 // wait for, on this candidate's clock. NOT nearPositionOnly:
@@ -8777,10 +8798,20 @@ Log.d(
     // data it had just thrown away. The TTL matches TmdbRepository's per-season
     // memory cache, so a listing here never outlives the entry the walk would
     // otherwise have read, and the cap bounds how many shows a session holds.
+    //
+    // 128, not 60 (2026-12-03): the local next-up walk builds every candidate
+    // in the completed history, and the 14:48 paste shows that width - 95
+    // candidates over 109 id flavors, with `seasonSrc net:3811` and
+    // `evicted=season:4001`. A cap under the history meant the first shows were
+    // evicted before the pass ended, so the NEXT pass (the paste had four)
+    // re-walked their seasons from the network. The map is TMDB's episode
+    // listings only - no watched state, no per-profile data - and a show's map
+    // is a few hundred small objects, so 128 still bounds a big history well
+    // inside this app's heap budget.
     private val showSeasonEpisodesCache =
         java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, Map<Int, List<ResolvedEpisode>>>>()
     private val showSeasonEpisodesTtlMs = 12L * 60L * 60L * 1000L
-    private val maxShowSeasonEpisodesShows = 60
+    private val maxShowSeasonEpisodesShows = 128
 
     /** Drops the oldest walked shows once the map is over its cap. */
     private fun pruneShowSeasonEpisodesCache() {
