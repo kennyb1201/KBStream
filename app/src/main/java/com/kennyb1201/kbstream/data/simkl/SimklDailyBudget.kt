@@ -181,9 +181,12 @@ internal object SimklDailyBudget {
      * Whether [leg] may issue its calls now.
      *
      * A REFETCHABLE leg stops at its own soft threshold (a fraction of the read
-     * budget: movies at 65%, library at 75%, the CW tallies at 85% - the rail is
-     * the last read to go). An essential WRITE stops at the total ceiling. The
-     * CW core keeps flowing to the full read budget.
+     * budget: the watchlist, the account settings and the activities feed at
+     * 40%, detail playback at 55%, the CW tallies at 85%). An essential WRITE
+     * stops at the total ceiling. The CW core, the library walk, the movies pair
+     * and the connect page's counters flow to the full read budget: each of them
+     * is a surface where a refusal reads as an empty account, and each answers a
+     * cache first.
      *
      * Check only: the request that is actually sent is counted by [charge] after
      * it leaves the app, so a gate that says yes and a caller that changes its
@@ -659,7 +662,22 @@ internal enum class SimklBudgetLeg(
      * rather than at a fraction of it.
      */
     LIBRARY("lib", 1, false, 1.0),
-    MOVIES("mov", 2, false, 0.65),
+
+    /**
+     * The completed-movie pair: two requests per refresh, cached 15 min in
+     * memory and 12 h on disk.
+     *
+     * It used to stop at 65% of the read budget - 104 of the learned 160 - on
+     * the same "yield to the later legs" theory the library walk was written
+     * with, and the 2026-12-03 report is what that costs. The connect page's
+     * counters are BOTH legs or nothing, and the movie half is this pair, so a
+     * refused pair hides "MOVIES WATCHED" beside a series count that did
+     * answer - the empty-account shape the page exists to disprove. A refusal
+     * answers [cached] while a memory or 12 h disk copy exists; once none does,
+     * the refusal IS the empty answer. It now stops where reads stop, like
+     * [LIBRARY] and [COUNTS].
+     */
+    MOVIES("mov", 2, false, 1.0),
 
     /**
      * The connect page's library totals, and the only place a viewer can see

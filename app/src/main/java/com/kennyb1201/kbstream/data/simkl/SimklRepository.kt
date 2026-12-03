@@ -2190,8 +2190,11 @@ class SimklRepository(
             return served.value
         }
 
-        // F2 (spec 2026-12-01): at 75% of the read budget the library stops
-        // refetching and serves its 12 h disk blob (the fallback below).
+        // F2 (spec 2026-12-01): the library stops refetching at its read
+        // threshold and serves its 12 h disk blob (the fallback below). That
+        // threshold is the READ BUDGET (2026-12-03): at 75% of it, one guard
+        // switched the library off for the back half of every day while the
+        // account still had reads left.
         // `forceRefresh` does not bypass this either - it is a caller's wish for
         // fresh data, not a licence to spend a spent quota, the same reading the
         // park gate above states.
@@ -3226,10 +3229,14 @@ class SimklRepository(
                 }
             }
 
-            // F2 (spec 2026-12-01): at 65% of the read budget the pair stops
-            // refreshing - the burn lead's cap. 32 refreshes an hour becomes 0
-            // until the reset, and the badges keep resolving against the 12 h
-            // disk keys the fallback above already served.
+            // F2 (spec 2026-12-01): the pair stops refreshing at its read
+            // threshold - the burn lead's cap, so a preload loop cannot spend a
+            // whole day two requests at a time. That threshold is the read
+            // budget now (2026-12-03): at 65% a refused pair answered `cached`
+            // only while a copy existed, and with none the connect page's
+            // both-legs-or-nothing rule hid MOVIES WATCHED beside a series
+            // count that did answer. Past the read budget the badges keep
+            // resolving against the 12 h disk keys the fallback above served.
             if (!SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)) {
                 return@withLock cached
             }

@@ -59,7 +59,6 @@ class SimklDailyBudgetTest {
     fun `the soft thresholds are the spec's fractions of the read budget`() {
         assertEquals(192, SimklDailyBudget.readLimitFor(SimklBudgetLeg.WATCHLIST))
         assertEquals(264, SimklDailyBudget.readLimitFor(SimklBudgetLeg.DETAIL_PLAYBACK))
-        assertEquals(312, SimklDailyBudget.readLimitFor(SimklBudgetLeg.MOVIES))
         assertEquals(408, SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_TALLIES))
         assertEquals(
             "the CW core runs to the whole read budget - it is the last read to go",
@@ -79,27 +78,59 @@ class SimklDailyBudgetTest {
             SimklDailyBudget.READ_BUDGET,
             SimklDailyBudget.readLimitFor(SimklBudgetLeg.COUNTS)
         )
+        assertEquals(
+            "and so does the movies pair behind them - its half of the counters " +
+                "is otherwise the leg that hides them at 65% of the reads",
+            SimklDailyBudget.READ_BUDGET,
+            SimklDailyBudget.readLimitFor(SimklBudgetLeg.MOVIES)
+        )
     }
 
     // ── tryAcquire ─────────────────────────────────────────────────────
 
     @Test
     fun `a refetchable leg is refused at its soft threshold, not at the read budget`() {
-        // The pair is TWO requests, so 310 is the last spend at which it fits
-        // under the 312 threshold - 311 already needs one request more than the
-        // leg has left, and the gate is inclusive of the cost it is asked about.
-        SimklDailyBudget.charge(310, SimklBudgetLeg.LIBRARY)
+        // Detail playback is ONE request, so 263 is the last spend at which it
+        // fits under the 264 threshold - 264 already needs one request more
+        // than the leg has left, and the gate is inclusive of the cost it is
+        // asked about.
+        SimklDailyBudget.charge(263, SimklBudgetLeg.LIBRARY)
         assertTrue(
-            "310 + the pair's 2 fits exactly at the movies 65% threshold",
+            "263 + detail playback's 1 fits exactly at its 55% threshold",
+            SimklDailyBudget.allows(SimklBudgetLeg.DETAIL_PLAYBACK)
+        )
+        SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
+        assertFalse(
+            "264 + 1 would cross 264: a refetchable leg stops at its own soft stop",
+            SimklDailyBudget.allows(SimklBudgetLeg.DETAIL_PLAYBACK)
+        )
+        assertTrue(
+            "the CW tallies' threshold is later; the detail leg's must not speak for it",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)
+        )
+        assertTrue(
+            "the pair behind the counters is past 65% by design now: it still asks",
+            SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
+        )
+    }
+
+    @Test
+    fun `the movies pair stops at the read budget, like the library and the counters`() {
+        // TWO requests per refresh, so 478 is the last spend at which the pair
+        // fits under the 480 read stop.
+        SimklDailyBudget.charge(478, SimklBudgetLeg.LIBRARY)
+        assertTrue(
+            "478 + the pair's 2 fits exactly at the read stop",
             SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
         )
         SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
         assertFalse(
-            "311 + 2 would cross 312: an un-nulled pair must stop before it burns the day",
+            "479 + 2 would cross the read stop: even the counters' pair yields to it",
             SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
         )
-        assertTrue(
-            "the library's own threshold is later; it must not be stopped by the movies'",
+        SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
+        assertFalse(
+            "and 480 is the read stop for the library walk too",
             SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)
         )
     }
@@ -112,7 +143,11 @@ class SimklDailyBudgetTest {
             SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
         )
         assertFalse(
-            "the same spend has passed every soft threshold, movies included",
+            "the same spend has passed the CW tallies' soft threshold",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)
+        )
+        assertTrue(
+            "the pair behind the counters runs to the read budget: 432 + 2 is inside 480",
             SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
         )
         assertTrue(
@@ -123,7 +158,6 @@ class SimklDailyBudgetTest {
             "so do the connect page's counters - a hidden counter reads as an empty account",
             SimklDailyBudget.allows(SimklBudgetLeg.COUNTS)
         )
-        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES))
     }
 
     @Test

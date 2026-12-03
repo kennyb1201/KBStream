@@ -104,7 +104,7 @@ class SimklDailyBudgetContractTest {
         val repo = source("data/simkl/SimklRepository.kt")
         val gateAt = repo.indexOf("SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)")
         val meterAt = repo.indexOf("SimklLegMeter.record(\n                SimklLegMeter.MOVIES")
-        assertTrue("the 65% gate must exist", gateAt >= 0)
+        assertTrue("the pair's budget gate must exist", gateAt >= 0)
         assertTrue(
             "the gate must run before the pair's requests are counted and sent",
             gateAt < meterAt
@@ -117,7 +117,7 @@ class SimklDailyBudgetContractTest {
         val blob = repo.substringAfter("internal suspend fun getAllShowItemsCached")
             .substringBefore("private suspend fun")
         assertTrue(
-            "the 75% gate must exist",
+            "the library walk's budget gate must exist",
             blob.contains("SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)")
         )
         assertTrue(
