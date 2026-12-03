@@ -825,14 +825,17 @@ class TraktRepository private constructor(private val context: Context?) {
          */
         queueWhenRetryable: Boolean = true
     ): Boolean {
-        if (parentId.isBlank()) return false
-        val token = validAccessToken() ?: return false
+        lastCompletionFailure = null
+        if (parentId.isBlank()) return failCompletion("no-movie-id")
+        val token = validAccessToken()
+            ?: return failCompletion(if (needsReconnect()) "grant-refused" else "no-session")
         // The ids are resolved BEFORE the guard so a guard refusal still has
         // something to queue: a write refused for rate is a write that never
         // happened, not one Trakt rejected.
         val ids = idsFor(parentId, tmdbId)
-        if (ids.imdb == null && ids.tmdb == null) return false
+        if (ids.imdb == null && ids.tmdb == null) return failCompletion("no-ids")
         if (!guard.tryAcquire()) {
+            lastCompletionFailure = "budget"
             return queueCompletion(
                 ids = ids,
                 kind = TraktCompletionKind.PUSH_MOVIE,
@@ -848,10 +851,16 @@ class TraktRepository private constructor(private val context: Context?) {
             )
         }.getOrNull()
         if (response == null) {
+            lastCompletionFailure = "network"
             return queueCompletion(ids, TraktCompletionKind.PUSH_MOVIE, queueWhenRetryable)
         }
         noteRetryAfter(response)
         if (!response.isSuccessful) {
+            // The code is the only thing that separates a refused grant (401)
+            // from a body Trakt will never accept (404/422) from an outage
+            // (5xx) - the queue's lastError used to say "did not answer" for
+            // all of them.
+            lastCompletionFailure = "http ${response.code()}"
             // A 429 or a 5xx is "ask again"; anything else is Trakt saying no to
             // this body, which replaying cannot fix.
             return if (TraktScrobbleQueueRules.isRetryable(response.code())) {
@@ -929,7 +938,9 @@ class TraktRepository private constructor(private val context: Context?) {
         // (F3): the intent - not watched - is what cancels, not whether this
         // request succeeds. A removal itself is never queued.
         if (!add) cancelQueuedCompletion(ids, TraktCompletionKind.PUSH_SHOW)
+        lastCompletionFailure = null
         if (!guard.tryAcquire()) {
+            lastCompletionFailure = "budget"
             return if (add) {
                 queueCompletion(ids, TraktCompletionKind.PUSH_SHOW, queueWhenRetryable)
             } else {
@@ -947,6 +958,7 @@ class TraktRepository private constructor(private val context: Context?) {
             }
         }.getOrNull()
         if (response == null) {
+            lastCompletionFailure = "network"
             return if (add) {
                 queueCompletion(ids, TraktCompletionKind.PUSH_SHOW, queueWhenRetryable)
             } else {
@@ -955,6 +967,8 @@ class TraktRepository private constructor(private val context: Context?) {
         }
         noteRetryAfter(response)
         if (!response.isSuccessful) {
+            // Same reason as the movie push: the code is the answer.
+            lastCompletionFailure = "http ${response.code()}"
             if (!add) return false
             return if (TraktScrobbleQueueRules.isRetryable(response.code())) {
                 queueCompletion(ids, TraktCompletionKind.PUSH_SHOW, queueWhenRetryable)
@@ -1025,6 +1039,21 @@ class TraktRepository private constructor(private val context: Context?) {
     private var lastCompletionFailure: String? = null
 
     fun completionFailureDetail(): String? = lastCompletionFailure
+
+    /**
+     * Why the last RATING write did not land, in the words
+     * [completionFailureDetail] uses.
+     *
+     * The ratings queue had the same blind spot the completion queue did: a
+     * `NO_ANSWER` was filed as `trakt.tv did not answer` whether Trakt answered
+     * 401, 404 or 500, so a paste could not tell a refused grant from a wrong
+     * path or a server fault. `submitRatingImpl` fills this in per attempt and
+     * the queue reads it immediately after the call, one drain at a time.
+     */
+    @Volatile
+    internal var lastRatingFailure: String? = null
+
+    fun ratingFailureDetail(): String? = lastRatingFailure
 
     /** Marks one episode of a show watched through `/sync/history`. */
     suspend fun pushWatchedEpisode(

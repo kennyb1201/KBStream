@@ -515,7 +515,13 @@ object TasteRatingSubmission {
                 app,
                 entry,
                 now,
-                "trakt.tv did not answer"
+                // The write records why it could not answer ("network",
+                // "http 404", ...); filing that beside the attempt is what
+                // lets the paste tell a wrong path from an outage.
+                repo.ratingFailureDetail()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { "trakt.tv did not answer: $it" }
+                    ?: "trakt.tv did not answer"
             )
         }
         return outcome == TraktRatingOutcome.PAUSED

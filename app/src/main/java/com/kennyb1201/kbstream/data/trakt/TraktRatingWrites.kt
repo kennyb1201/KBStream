@@ -97,6 +97,9 @@ internal suspend fun TraktRepository.submitRatingImpl(
     removal: Boolean,
     ratedAtIso: String?
 ): TraktRatingOutcome {
+    // Cleared per attempt: the queue reads it straight after this call, and a
+    // stale code from the previous title would be worse than no code at all.
+    lastRatingFailure = null
     if (!isConfigured()) return TraktRatingOutcome.PAUSED
     val token = validAccessToken() ?: return TraktRatingOutcome.PAUSED
 
@@ -118,7 +121,14 @@ internal suspend fun TraktRepository.submitRatingImpl(
         } else {
             api.addRatings(authorization = "Bearer $token", body = body)
         }
-    }.getOrNull() ?: return TraktRatingOutcome.NO_ANSWER
+    }.getOrNull()
+
+    // A transport failure is the other half of NO_ANSWER, and the queue's line
+    // has to be able to tell it from a status.
+    if (response == null) {
+        lastRatingFailure = "network"
+        return TraktRatingOutcome.NO_ANSWER
+    }
 
     noteRetryAfter(response)
 
@@ -126,6 +136,10 @@ internal suspend fun TraktRepository.submitRatingImpl(
         response.code() == 429 -> TraktRatingOutcome.PAUSED
         response.code() == 401 || response.code() == 403 -> TraktRatingOutcome.AUTH
         !response.isSuccessful -> {
+            // The queue's lastError used to say "did not answer" for every
+            // non-2xx here; the code is what separates a wrong path from an
+            // outage, so it travels with the failure.
+            lastRatingFailure = "http ${response.code()}"
             Log.e(
                 TAG,
                 "rating ${verb(removal)} failed code=${response.code()} body=${errorText(response)}"

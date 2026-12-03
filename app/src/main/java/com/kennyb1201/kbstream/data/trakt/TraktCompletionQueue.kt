@@ -283,7 +283,19 @@ object TraktCompletionQueue {
                 scheduleWake(app, reopenedPark)
                 return
             }
-            if (!markAttempt(app, entry, now, "trakt.tv did not answer")) {
+            // The replay just ran the same push impl, which records WHY it
+            // answered false ("network", "http 401", "budget", ...). Filing
+            // that beside the failure is what lets a paste tell a refused
+            // grant from a 404 or a 5xx; the plain sentence stays as the
+            // fallback for a kind that recorded nothing.
+            val detail = repo.completionFailureDetail()
+            val reason =
+                if (detail.isNullOrBlank()) {
+                    "trakt.tv did not answer"
+                } else {
+                    "trakt.tv did not answer: $detail"
+                }
+            if (!markAttempt(app, entry, now, reason)) {
                 Log.w(TAG, "${entry.kind} dropped for Trakt after ${entry.attempts} attempts")
             }
         }
