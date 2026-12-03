@@ -18,6 +18,20 @@ internal interface ParkUntilStore {
 
     /** Persist a deadline. Called once per 429, never per request. */
     fun writeParkUntilMs(untilMs: Long)
+
+    /**
+     * The deadline for one ACCOUNT (2026-12-03), or 0 when that account has
+     * none.
+     *
+     * A park is the server's instruction about the account that sent the
+     * request, so a leg whose connection is per profile must not hold one
+     * deadline for all of them. Defaults to the keyless value so a store that
+     * only ever had one park (every leg but BingeCat's) needs no change.
+     */
+    fun readParkUntilMs(account: String): Long = readParkUntilMs()
+
+    /** Persist one account's deadline. See [readParkUntilMs]. */
+    fun writeParkUntilMs(untilMs: Long, account: String) = writeParkUntilMs(untilMs)
 }
 
 /** The no-op store: a guard with no installed store simply does not persist. */

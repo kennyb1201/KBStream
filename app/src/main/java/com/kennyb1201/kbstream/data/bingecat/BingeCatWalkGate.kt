@@ -100,6 +100,22 @@ internal class BingeCatWalkGate(
  */
 internal const val BINGECAT_WALK_PARK_MS = 30L * 60L * 1_000L
 
+/**
+ * Which account the BingeCat guards are parking right now (2026-12-03).
+ *
+ * The guards are process-wide singletons but their parks are per connection,
+ * and the connection is per profile. Resolved through a provider rather than
+ * passed at each of the read/write call sites (there are more than twenty, and
+ * a missed one would park the old, wrong bucket), and installed at app start
+ * beside the park stores (see `installRateLimitParkStores`).
+ *
+ * Pure by default: a guard built in a JVM test parks for the one account it is
+ * asked about, and an installation that never happens leaves the old
+ * process-wide behavior rather than breaking a read.
+ */
+@Volatile
+internal var bingeCatParkAccountProvider: () -> String = { BingeCatWalkGate.NO_ACCOUNT }
+
 /** The walk's single gate instance (see [BingeCatWalkGate]). */
 internal val bingeCatWalkGate = BingeCatWalkGate()
 

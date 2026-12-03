@@ -245,8 +245,12 @@ object BingeCatTrace {
                 // R6 (spec 2026-11-20): the two 429 parks, in seconds, 0 when
                 // the leg may fire. One paste then proves the gate engaged
                 // instead of leaving a reader to infer it from a request count.
-                " read_park=${parkSeconds(bingeCatReadParkMs())}s" +
-                " write_park=${parkSeconds(bingeCatWriteParkMs())}s" +
+                // The longest park any account holds, not the active profile's:
+                // the paste has no account in hand, and the question is "is
+                // some account sitting this out?" (2026-12-03, per-account
+                // parks).
+                " read_park=${parkSeconds(bingeCatReadParkMaxMs())}s" +
+                " write_park=${parkSeconds(bingeCatWriteParkMaxMs())}s" +
                 // The walk's own park (2026-12-03): the third number a paste
                 // needs to tell "the account is over its limit again" apart from
                 // "the walk is still grinding through it".

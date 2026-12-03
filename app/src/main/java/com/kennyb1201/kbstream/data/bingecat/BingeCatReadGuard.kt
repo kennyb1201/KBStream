@@ -22,15 +22,25 @@ import com.kennyb1201.kbstream.data.network.retryAfterParkMs
  * persists so a restart does not spend a fan-out re-learning it (R3).
  *
  * Process-wide: a repository is constructed per screen, and a park that reset
- * with each construction would not exist.
+ * with each construction would not exist. Keyed per ACCOUNT inside
+ * (2026-12-03): the connection is per profile, so the deadline is too.
  */
 internal class BingeCatReadGuard(
     private val clock: () -> Long = System::currentTimeMillis,
     private var parkStore: ParkUntilStore = NoParkUntilStore
 ) {
 
-    @Volatile
-    private var blockedUntilMs = parkStore.readParkUntilMs()
+    /**
+     * One deadline per ACCOUNT (2026-12-03).
+     *
+     * Every profile holds its own BingeCat connection, so a 429 earned by one
+     * account's read bucket says nothing about another's - the single
+     * process-wide deadline this guard started as stopped all of them at once.
+     */
+    private val blockedUntilByAccount = HashMap<String, Long>()
+
+    /** Accounts whose persisted deadline has been read (one prefs read each). */
+    private val loadedFromStore = HashSet<String>()
 
     /**
      * Points the running guard at the persisted park.
@@ -43,7 +53,23 @@ internal class BingeCatReadGuard(
     @Synchronized
     fun attachParkStore(store: ParkUntilStore) {
         parkStore = store
-        blockedUntilMs = maxOf(blockedUntilMs, store.readParkUntilMs())
+        loadedFromStore.clear()
+        ensureLoaded(BingeCatWalkGate.NO_ACCOUNT)
+    }
+
+    /**
+     * Reads one account's persisted deadline, once per process.
+     *
+     * Lazy rather than eager because the account is only known when a caller
+     * asks: the process-wide instance is built before any profile is active, and
+     * a profile switch must not be able to read another profile's entry.
+     */
+    private fun ensureLoaded(account: String) {
+        if (!loadedFromStore.add(account)) return
+        val stored = parkStore.readParkUntilMs(account)
+        if (stored > 0L) {
+            blockedUntilByAccount.merge(account, stored) { held, fresh -> maxOf(held, fresh) }
+        }
     }
 
     /**
@@ -55,23 +81,42 @@ internal class BingeCatReadGuard(
      * budget, and clamping that is exactly the polling loop this exists to stop.
      */
     @Synchronized
-    fun noteRetryAfter(seconds: Long?) {
+    fun noteRetryAfter(seconds: Long?, account: String = BingeCatWalkGate.NO_ACCOUNT) {
         val waitMs = (seconds?.takeIf { it > 0L } ?: DEFAULT_RETRY_AFTER_SECONDS) * 1_000L
-        blockedUntilMs = maxOf(blockedUntilMs, clock() + waitMs)
-        parkStore.writeParkUntilMs(blockedUntilMs)
+        val until = maxOf(heldFor(account), clock() + waitMs)
+        blockedUntilByAccount[account] = until
+        parkStore.writeParkUntilMs(until, account)
     }
 
     /** Milliseconds the read leg is parked for; 0 when a read may go now. */
     @Synchronized
-    fun parkedForMs(): Long = (blockedUntilMs - clock()).coerceAtLeast(0L)
+    fun parkedForMs(account: String = BingeCatWalkGate.NO_ACCOUNT): Long =
+        (heldFor(account) - clock()).coerceAtLeast(0L)
+
+    /**
+     * The longest read park held by any account, for the diagnostics line.
+     *
+     * The paste has no account in hand when it renders `read_park=`, and the
+     * question it answers is "is some account sitting this out?".
+     */
+    @Synchronized
+    fun parkedForMsAnyAccount(): Long {
+        val now = clock()
+        return blockedUntilByAccount.values.maxOrNull()?.minus(now)?.coerceAtLeast(0L) ?: 0L
+    }
+
+    private fun heldFor(account: String): Long {
+        ensureLoaded(account)
+        return blockedUntilByAccount[account] ?: 0L
+    }
 
     /** Test hook: forgets the park and stops writing to any store. */
     @Synchronized
     fun resetForTest() {
-        blockedUntilMs = 0L
+        blockedUntilByAccount.clear()
+        loadedFromStore.clear()
         parkStore = NoParkUntilStore
     }
-
     companion object {
         /** What a 429 without a usable `Retry-After` means (the Trakt/Simkl default). */
         const val DEFAULT_RETRY_AFTER_SECONDS = 60L
@@ -82,7 +127,10 @@ internal class BingeCatReadGuard(
 internal val bingeCatReadGuard = BingeCatReadGuard()
 
 /** Milliseconds the BingeCat read leg is parked by a 429; 0 = may read now. */
-internal fun bingeCatReadParkMs(): Long = bingeCatReadGuard.parkedForMs()
+internal fun bingeCatReadParkMs(): Long = bingeCatReadGuard.parkedForMs(bingeCatParkAccountProvider())
+
+/** The longest read park any account holds, for the diagnostics line. */
+internal fun bingeCatReadParkMaxMs(): Long = bingeCatReadGuard.parkedForMsAnyAccount()
 
 /**
  * Parks the read leg from one 429's `Retry-After` header.
@@ -95,6 +143,6 @@ internal fun noteBingeCatReadRateLimit(
     nowMs: Long = System.currentTimeMillis()
 ): Long {
     val parkMs = retryAfterParkMs(retryAfterHeader)
-    bingeCatReadGuard.noteRetryAfter(parkMs / 1_000L)
+    bingeCatReadGuard.noteRetryAfter(parkMs / 1_000L, bingeCatParkAccountProvider())
     return nowMs + parkMs
 }

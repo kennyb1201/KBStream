@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.kennyb1201.kbstream.data.anime.AniListClient
 import com.kennyb1201.kbstream.data.anime.kitsuReadPark
+import com.kennyb1201.kbstream.data.bingecat.bingeCatParkAccountProvider
 import com.kennyb1201.kbstream.data.bingecat.bingeCatReadGuard
 import com.kennyb1201.kbstream.data.bingecat.bingeCatWriteGuard
 import com.kennyb1201.kbstream.data.kitsu.KitsuLibrary
@@ -33,6 +34,15 @@ internal fun installRateLimitParkStores(
 ) {
     val prefs = Prefs.file(context.applicationContext, RATE_LIMIT_PARK_PREFS)
 
+    // BingeCat's two legs are keyed per ACCOUNT (2026-12-03): every profile can
+    // hold its own connection, so one profile's 429 must not silence another's
+    // reads or writes. The provider is the active profile - resolved on each
+    // call, cheap, and no token decryption on a read path.
+    bingeCatParkAccountProvider = {
+        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
+            ?: com.kennyb1201.kbstream.data.bingecat.BingeCatWalkGate.NO_ACCOUNT
+    }
+
     bingeCatReadGuard.attachParkStore(prefsParkUntilStore(prefs, KEY_BINGECAT_READ))
     bingeCatWriteGuard.attachParkStore(prefsParkUntilStore(prefs, KEY_BINGECAT_WRITE))
     kitsuReadPark.attachParkStore(prefsParkUntilStore(prefs, KEY_KITSU_READ))
@@ -57,6 +67,20 @@ internal fun prefsParkUntilStore(prefs: SharedPreferences, key: String): ParkUnt
         // on this value - the next read is the next process's.
         override fun writeParkUntilMs(untilMs: Long) {
             prefs.edit().putLong(key, untilMs).apply()
+        }
+
+        // One entry per account under the leg's own key (2026-12-03), so a
+        // deadline earned by one profile's connection is not handed to the
+        // next profile that opens the app.
+        override fun readParkUntilMs(account: String): Long =
+            if (account.isEmpty()) readParkUntilMs() else prefs.getLong("$key.$account", 0L)
+
+        override fun writeParkUntilMs(untilMs: Long, account: String) {
+            if (account.isEmpty()) {
+                writeParkUntilMs(untilMs)
+            } else {
+                prefs.edit().putLong("$key.$account", untilMs).apply()
+            }
         }
     }
 

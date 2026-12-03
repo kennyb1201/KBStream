@@ -18,7 +18,11 @@
     android:paddingVertical="6dp"
     android:nextFocusDown="@id/chrome_seekbar">
 
-    <ImageView
+    <!-- CircularImageView, not ImageView (field, 2026-12-03): clipToOutline is
+         skipped on the Firestick's render path, so the same tile was square
+         there and round on the onn/TCL boxes. This one clips in onDraw, so the
+         circle does not depend on the compositor. -->
+    <com.kennyb1201.kbstream.ui.player.CircularImageView
         android:id="@+id/cast_member_image"
         android:layout_width="48dp"
         android:layout_height="48dp"
