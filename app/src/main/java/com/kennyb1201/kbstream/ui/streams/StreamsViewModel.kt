@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.streams
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -819,6 +820,17 @@ class StreamsViewModel @Inject constructor(
             }
 
             val collected = mutableListOf<Pair<Int, AddonLoadResult>>()
+            // ONE grace window per press, not one per answer (2026-12-03).
+            //
+            // The grace used to be decided per WAIT, which is right for the
+            // weak-head rule and wrong for its cost: every answer restarted a
+            // full Auto-play Wait, so six add-ons answering a second apart spent
+            // six graces on the path to the first frame. The 19:26 paste
+            // measured it - `playback.resolve=26656ms` on a press whose six
+            // add-ons' own work was 10.8 s of AIOStreams HTTP. The window now
+            // opens once, when the collection first holds a STRONG startable
+            // row, and every later answer is only waited for inside it.
+            var graceOpenedAtMs = 0L
             while (collected.size < streamAddons.size) {
                 // The wait-all case (the picker) keeps waiting for every
                 // add-on, each of which is already bounded by its own 15 s
@@ -841,21 +853,29 @@ class StreamsViewModel @Inject constructor(
                 // something startable is there or everyone has answered. The
                 // picker's own load passes no grace at all, so its wait is the
                 // full window whatever the head is.
-                val graceMs =
-                    if (firstResultGraceMs != null &&
-                        collected.isNotEmpty() &&
-                        hasStartableRow(collected) &&
-                        hasStrongHead(collected, streamId, runtimeMinutes)
-                    ) {
-                        firstResultGraceMs
-                    } else {
-                        null
-                    }
+                val strongNow = firstResultGraceMs != null &&
+                    collected.isNotEmpty() &&
+                    hasStartableRow(collected) &&
+                    hasStrongHead(collected, streamId, runtimeMinutes)
+                if (strongNow && graceOpenedAtMs == 0L) {
+                    graceOpenedAtMs = SystemClock.elapsedRealtime()
+                }
+                val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
+                    graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()
+                } else {
+                    null
+                }
                 val next =
-                    if (graceMs != null) {
-                        withTimeoutOrNull(graceMs) { outcomes.receive() }
-                    } else {
-                        withTimeoutOrNull(ADDON_TIMEOUT_MS + 2_000L) { outcomes.receive() }
+                    when {
+                        // The window this press was given is spent: stop asking
+                        // for more, exactly as a timeout would. Without this the
+                        // leftover would be a zero timeout that reads as a
+                        // straggler and not as the viewer's own limit.
+                        graceLeftMs != null && graceLeftMs <= 0L -> null
+                        graceLeftMs != null ->
+                            withTimeoutOrNull(graceLeftMs) { outcomes.receive() }
+                        else ->
+                            withTimeoutOrNull(ADDON_TIMEOUT_MS + 2_000L) { outcomes.receive() }
                     }
                 if (next == null) {
                     // An empty or weak hand waited the full window (every add-on

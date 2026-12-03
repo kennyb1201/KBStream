@@ -43,24 +43,39 @@ class StreamsDeepDiveContractTest {
     private val exo: String by lazy { read(EXO_PLAYER) }
 
     @Test
-    fun `the grace is re-armed from a startable hand, not held open from a bad first answer`() {
+    fun `the grace is opened once by the first startable hand, and never re-armed`() {
+        // 2026-12-03: the grace used to be decided per WAIT, which restarted a
+        // full Auto-play Wait on every answer - so six add-ons answering a
+        // second apart spent six graces on the path to the first frame. The
+        // 19:26 paste measured it: `playback.resolve=26656ms` on a press whose
+        // add-ons' own work was 10.8 s of AIOStreams HTTP. One window per press
+        // now, opened by the first STRONG startable hand.
         val loop = slice(
             viewModel,
             "while (collected.size < streamAddons.size) {",
             "if (next == null) {"
         )
         assertTrue(
-            "the wait must be decided from the hand in front of it, every time round",
-            loop.contains("val graceMs =") &&
-                loop.contains("hasStartableRow(collected)")
+            "the window is still earned by a startable strong hand, not by any answer",
+            loop.contains("hasStartableRow(collected)") &&
+                loop.contains("hasStrongHead(collected, streamId, runtimeMinutes)")
         )
         assertTrue(
-            "a startable hand waits the short grace",
-            loop.contains("if (graceMs != null)") &&
-                loop.contains("withTimeoutOrNull(graceMs)")
+            "and it OPENS once - the stamp is only written while it is still unset",
+            loop.contains("graceOpenedAtMs == 0L") &&
+                loop.contains("graceOpenedAtMs = SystemClock.elapsedRealtime()")
+        )
+        assertTrue(
+            "what each wait sees is the window's REMAINDER, not a fresh grace",
+            loop.contains("graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()") &&
+                loop.contains("withTimeoutOrNull(graceLeftMs)")
         )
         assertFalse(
-            "and the old one-way hold-open flag must be gone: it never re-armed, so a " +
+            "no per-wait grace value may come back: that is what multiplied the wait",
+            loop.contains("val graceMs =") || loop.contains("withTimeoutOrNull(graceMs)")
+        )
+        assertFalse(
+            "and the old one-way hold-open flag must stay gone: it never re-armed, so a " +
                 "playable second answer arriving at 9 s still paid the rest of a 17 s wait",
             loop.contains("graceHeldOpen")
         )
@@ -111,8 +126,8 @@ class StreamsDeepDiveContractTest {
         )
         assertTrue(
             "and a strong hand still waits the short grace, so the common case is untouched",
-            loop.contains("if (graceMs != null)") &&
-                loop.contains("withTimeoutOrNull(graceMs)")
+            loop.contains("strongNow") &&
+                loop.contains("withTimeoutOrNull(graceLeftMs)")
         )
     }
 

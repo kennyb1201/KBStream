@@ -1038,6 +1038,20 @@ class MainActivity : ComponentActivity() {
         // size on the same background. Swapped back here, before the
         // superclass builds the window, so the splash theme is never inherited
         // by a dialog, a popup or a screen.
+        // The launchGap's own split (2026-12-03), stamped before anything of
+        // ours runs: the 19:26 paste read `launchGap=3642ms` with
+        // `appCreate=594ms` (3.5x its usual 168ms) and a RUNNING_CRITICAL trim
+        // in the same session, so the next capture has to say how much of that
+        // gap is the platform launching this activity and how much is the work
+        // at the top of this method. Entry gap first, then the same window
+        // measured again after super.onCreate - the difference is ours.
+        com.kennyb1201.kbstream.data.reporting.PerfTrace
+            .sinceAppCreateDoneMs()
+            .takeIf { gap -> gap >= 0L }
+            ?.let { gap ->
+                com.kennyb1201.kbstream.data.reporting.PerfTrace
+                    .recordLaunch("startup.activityEntry", gap)
+            }
         setTheme(R.style.Theme_KBStream)
         // A phone clears the manifest's landscape lock before the window exists;
         // on TV this returns without touching the activity. See FormFactor.

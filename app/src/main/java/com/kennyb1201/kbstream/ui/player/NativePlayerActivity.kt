@@ -8330,6 +8330,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 sessionPlayIntent = true
                 PlaybackSessionTrace.note("auto-resumed at first frame")
             }
+            // A rebuilt player is handed a Surface whose frame-rate claim is
+            // gone, while the panel stays in the mode the earlier player asked
+            // for - so the app composes at the fallback rate and the picture
+            // judders under a correct mode. The 19:26 paste is exactly that:
+            // `display claim stale`, `on vsync grid 2%`, released every
+            // 43.61 ms, after an automatic source switch rebuilt the player.
+            // First frame is the point to fix it: the new surface exists, and
+            // the matcher refuses every other re-claim by design (see
+            // [FrameRateMatcher.reclaimSurfaceRate]).
+            lastContentFps?.let { fps -> frameRateMatcher?.reclaimSurfaceRate(fps) }
             markFirstFrameRendered()
         }
 

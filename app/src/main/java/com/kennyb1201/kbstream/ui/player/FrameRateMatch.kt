@@ -1483,6 +1483,40 @@ internal class FrameRateMatcher(
     }
 
     /**
+     * Re-claims the Surface's own rate after the video surface was REPLACED.
+     *
+     * A rebuilt player - an automatic source switch, a sidecar subtitle, a DV
+     * retry - and a reset video surface both hand the session a NEW `Surface`
+     * object, and a frame-rate claim does not survive that: the panel keeps the
+     * mode the earlier player asked for, but the app goes back to composing at
+     * the panel's fallback rate. The 2026-12-02 19:26 paste is that state word
+     * for word: `release 43.61 ms over 550 frames … on vsync grid 2% … display
+     * claim stale — pacing=not-follows`, on a session whose mode had already
+     * moved 3 -> 11 and whose rebuild reported `playWhenReady=true at READY`.
+     *
+     * Deliberately narrower than [askSurfaceIfPossible], because the write it
+     * makes is the one the field captures convict:
+     *
+     *  - nothing is claimed until this session has claimed ONCE. With no claim
+     *    behind it the panel was moved by the MODE request, and a rate on that
+     *    live surface is the 2026-10-18 write (choppy playback plus "no present
+     *    fence");
+     *  - the same surface carrying the same rate is refused by [askSurface]'s
+     *    own idempotence guard, which keeps the 2026-10-22 stutter out.
+     *
+     * So the one case this answers is the one the paste shows: a surface this
+     * session has not claimed, with a claim on record for an earlier one. False
+     * when there is nothing to do.
+     */
+    fun reclaimSurfaceRate(contentFps: Double): Boolean {
+        if (contentFps <= 0.0 || released) return false
+        if (surfaceRateSurface == null) return false
+        val display = displayOf() ?: return false
+        val modeId = runCatching { display.mode.modeId }.getOrNull() ?: return false
+        return askSurfaceIfPossible(contentFps, modeId)
+    }
+
+    /**
      * Asks for a mode by id, then has it confirmed like every other request.
      * Safe to call with any mode the panel reports: the platform is allowed to
      * refuse, and the confirm is what says whether it did.
