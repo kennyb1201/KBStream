@@ -11,7 +11,6 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
@@ -33,6 +32,7 @@ import com.kennyb1201.kbstream.ui.components.logoRequest
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.clipToPosterEdge
+import com.kennyb1201.kbstream.ui.components.posterEdgeBackground
 import com.kennyb1201.kbstream.ui.components.posterEdgeRadiusPx
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
@@ -665,23 +665,28 @@ internal const val BYW_POSTER_OUTLINE_DP = 2
  * and never as a size, margin or scale change - so the credits fit pass and the
  * card widths cannot move when it appears.
  *
- * Inset by half the stroke, the season chip's rule (see SeasonChipStyle.ring):
- * a `GradientDrawable` centres its stroke on the shape's outline, so half of it
- * would sit outside the poster and be read as a thinner ring - the field has
- * called that "no ring" before. The chip's own ring is NOT reused: it is 3dp at
- * a chip's 10dp corners in a contrast-picked colour, which is a chip's language,
- * not the pills' this panel is echoing.
+ * CENTRED on the artwork's edge, and not inset inside it. The `GradientDrawable`
+ * centres its stroke on the shape's outline, so half of the 2dp band lies over
+ * the poster's outermost pixel and half on the frame behind it; the card's frame
+ * therefore no longer clips (the artwork clips itself, see [build]), which is
+ * what lets that outer half paint. The season chip's half-stroke inset (see
+ * SeasonChipStyle.ring) was copied here first, and the field read the result as
+ * the ring not being on the poster at all - "it floats around the poster, it's
+ * smaller than the actual poster" (2026-12-03) - because a ring drawn a stroke
+ * INSIDE the artwork's edge on a bright poster is a line the artwork appears to
+ * extend past on every side. The chip's own ring is still NOT reused: it is 3dp
+ * at a chip's 10dp corners in a contrast-picked colour, which is a chip's
+ * language, not the pills' this panel is echoing.
  */
 internal fun bywPosterFocusOutline(context: Context): Drawable {
     val density = context.resources.displayMetrics.density
     val strokePx = (BYW_POSTER_OUTLINE_DP * density).toInt().coerceAtLeast(1)
-    val ring = GradientDrawable().apply {
+    return GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         setColor(android.graphics.Color.TRANSPARENT)
         cornerRadius = posterEdgeRadiusPx(context)
         setStroke(strokePx, themeAccentColor(context))
     }
-    return InsetDrawable(ring, strokePx / 2)
 }
 
 /**
@@ -1604,7 +1609,7 @@ internal class BecauseYouWatchedUi(
         // @color/kb_surface, which is what made the popup ignore the AMOLED /
         // pure-black toggles.
         cards.values.forEach { refs ->
-            (refs.cardView as? ViewGroup)?.getChildAt(0)?.setBackgroundColor(surfaceColor())
+            refs.posterFrame.background = posterEdgeBackground(host, surfaceColor())
             // A focused card's poster ring follows the accent with the pills
             // beside it: it is built from themeAccentColor at focus time, so an
             // accent change while it is up would otherwise leave brass behind
@@ -1652,14 +1657,18 @@ internal class BecauseYouWatchedUi(
             // clear logo the row used to overlay on each card drew a second title
             // over the first - the doubled logo. The featured backdrop is a 16:9
             // still with no title on it, so its logo stays.
+            // The FRAME does not clip; the artwork inside it does. The focus
+            // ring straddles the poster's edge (see [bywPosterFocusOutline]),
+            // and a frame that clipped to the outline would swallow the half
+            // that lies outside the artwork - which put the original, fully
+            // inset ring back. Its background is the same rounded edge as the
+            // artwork so the corners behind the ring keep the panel's surface.
             val posterFrame = FrameLayout(host).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     dp(POSTER_FULL_WIDTH_DP),
                     dp(POSTER_FULL_HEIGHT_DP)
                 )
-                clipToOutline = true
-                setBackgroundColor(surfaceColor())
-                clipToPosterEdge(this)
+                background = posterEdgeBackground(host, surfaceColor())
             }
             val poster = ImageView(host).apply {
                 layoutParams = FrameLayout.LayoutParams(
@@ -1667,6 +1676,7 @@ internal class BecauseYouWatchedUi(
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToPosterEdge(this)
                 pick.posterUrl?.let { load(it) }
             }
             posterFrame.addView(poster)
@@ -2039,10 +2049,13 @@ internal class BecauseYouWatchedUi(
             ?: run { logo.setImageDrawable(null) }
     }
 
-    /** Clips the pick posters and the featured backdrop to the poster edge. */
+    /** Clips the pick posters' ARTWORK and the featured backdrop to the poster edge. */
     private fun polish() {
         cards.values.forEach { refs ->
-            ((refs.cardView as? ViewGroup)?.getChildAt(0) as? View)
+            // The frame is deliberately NOT the clipped view: the focus ring
+            // straddles the artwork's edge (see [bywPosterFocusOutline]) and a
+            // clipped frame cuts its outer half away.
+            (refs.posterFrame as? ViewGroup)?.getChildAt(0)
                 ?.let { clipToPosterEdge(it) }
         }
         panel.findViewWithTag<View>(TAG_FEATURED_BACKDROP)

@@ -2,6 +2,9 @@ package com.kennyb1201.kbstream.ui.components
 
 import android.content.Context
 import android.graphics.Outline
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.compose.runtime.Composable
@@ -136,5 +139,25 @@ fun clipToPosterEdge(view: View) {
 private class PosterEdgeOutline(val radiusPx: Float) : ViewOutlineProvider() {
     override fun getOutline(view: View, outline: Outline) {
         outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+    }
+}
+
+/**
+ * The colour a poster's frame draws behind its artwork, cut to the saved
+ * [PosterEdge].
+ *
+ * A poster still loading, or one whose image failed, shows the panel's surface
+ * here instead of black - the reason the frame has a background at all. It is a
+ * DRAWABLE rather than `setBackgroundColor` because a focus ring that straddles
+ * the artwork's edge paints its outer pixel onto this background: a square plate
+ * would show a square corner behind a rounded poster.
+ */
+fun posterEdgeBackground(context: Context, color: Int): Drawable {
+    val radiusPx = posterEdgeRadiusPx(context)
+    if (radiusPx <= 0f) return ColorDrawable(color)
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setColor(color)
+        cornerRadius = radiusPx
     }
 }

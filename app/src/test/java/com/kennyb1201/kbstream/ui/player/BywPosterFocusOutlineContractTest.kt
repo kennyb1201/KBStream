@@ -51,11 +51,47 @@ class BywPosterFocusOutlineContractTest {
             outline.contains("cornerRadius = posterEdgeRadiusPx(context)")
         )
         assertTrue(
-            "and it is inset by half its stroke, so the whole ring is INSIDE the " +
-                "poster: a centred stroke would put half of itself outside, which " +
-                "the field has read as a thinner ring (the season chip's lesson)",
-            outline.contains("return InsetDrawable(ring, strokePx / 2)") &&
+            "and its stroke is CENTRED on the artwork's edge, not inset inside it: " +
+                "the first cut copied the season chip's half-stroke inset, and the " +
+                "field read the result as the ring not being on the poster at all " +
+                "- \"it floats around the poster, it's smaller than the actual " +
+                "poster\" (2026-12-03) - because a ring drawn a stroke inside the " +
+                "edge is a line the artwork appears to extend past on every side",
+            !outline.contains("InsetDrawable") &&
+                outline.contains("return GradientDrawable().apply") &&
                 outline.contains("(BYW_POSTER_OUTLINE_DP * density)")
+        )
+    }
+
+    @Test
+    fun `the artwork clips itself, so the ring's outer half can paint`() {
+        val frame = buildBody().substringAfter("val posterFrame = FrameLayout(host).apply {")
+            .substringBefore("val poster = ImageView(host).apply {")
+        val artwork = buildBody().substringAfter("val poster = ImageView(host).apply {")
+            .substringBefore("posterFrame.addView(poster)")
+
+        assertTrue(
+            "the poster's frame no longer clips to the poster edge: a clipped " +
+                "frame cuts away the half of the centred stroke that lies outside " +
+                "the artwork",
+            !frame.contains("clipToOutline") && !frame.contains("clipToPosterEdge")
+        )
+        assertTrue(
+            "the ARTWORK carries the rounded clip instead, at the saved edge",
+            artwork.contains("clipToPosterEdge(this)")
+        )
+        assertTrue(
+            "and the frame behind the ring is cut to the same rounded edge, so the " +
+                "corners the ring crosses show the panel's surface and not a square plate",
+            frame.contains("posterEdgeBackground(host, surfaceColor())")
+        )
+        val polish = src.substringAfter("private fun polish()")
+            .substringBefore("private companion object")
+        assertTrue(
+            "the post-layout polish pass clips the artwork inside the frame, never " +
+                "the frame itself",
+            polish.contains("(refs.posterFrame as? ViewGroup)?.getChildAt(0)") &&
+                !polish.contains("clipToPosterEdge(refs.posterFrame)")
         )
     }
 
