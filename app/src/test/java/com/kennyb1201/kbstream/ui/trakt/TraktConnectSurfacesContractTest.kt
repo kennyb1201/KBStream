@@ -197,6 +197,28 @@ class TraktConnectSurfacesContractTest {
     }
 
     @Test
+    fun `the watched-shows read asks for the episode breakdown`() {
+        val api = source("data/trakt/TraktApiService.kt")
+        val call = api
+            .substringAfter("suspend fun watchedShows(")
+            .substringBefore("): Response<")
+
+        assertTrue(
+            "Trakt's 2026-06-30 change returns NO seasons without extended=progress " +
+                "(live account, July 2026: 100 shows / 0 seasons / 0 episodes without it, " +
+                "1,235 episodes with it), so every per-episode consumer - Continue " +
+                "Watching's union, [TraktShowWatch.episodes], the watched keys - was " +
+                "reading an empty payload from a call that still reported success",
+            call.contains("@Query(\"extended\") extended: String = \"progress\"")
+        )
+        assertFalse(
+            "and full is not a substitute on this route: it no longer carries the " +
+                "breakdown, and it never carries the season rows",
+            call.contains("extended: String = \"full\"")
+        )
+    }
+
+    @Test
     fun `both watched reads carry page and limit`() {
         val api = source("data/trakt/TraktApiService.kt")
         listOf("watchedShows", "watchedMovies").forEach { name ->

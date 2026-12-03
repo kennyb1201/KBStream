@@ -94,7 +94,21 @@ interface TraktApiService {
     suspend fun watchedShows(
         @Header("Authorization") authorization: String,
         @Query("page") page: Int = 1,
-        @Query("limit") limit: Int = 100
+        @Query("limit") limit: Int = 100,
+        /**
+         * `progress` is REQUIRED for the seasons array, since Trakt's
+         * 2026-06-30 change: a live account checked in July 2026 returned 100
+         * shows with 0 seasons and 0 episodes without it, and 1,235 episodes
+         * with it (trakt-api discussion #775, issue #875). This read has always
+         * fed Continue Watching's episode union and [TraktWatchedSnapshot], so
+         * without the parameter those rows arrived empty and the union silently
+         * contributed nothing - the app never lost a call, it lost the payload.
+         *
+         * `progress` is also the only level that serves `aired_episodes` beside
+         * the breakdown; `full` no longer does on this route (issue #837), which
+         * is why the checkmark cannot be proven from here - see [TraktShowWatch].
+         */
+        @Query("extended") extended: String = "progress"
     ): Response<List<TraktWatchedShow>>
 
     /** The account's watched movies, one page at a time (see [watchedShows]). */
