@@ -117,7 +117,14 @@ data class TraktMediaEntry(
     @Json(name = "title") val title: String? = null,
     @Json(name = "year") val year: Int? = null,
     @Json(name = "ids") val ids: TraktIds? = null,
-    @Json(name = "images") val images: TraktImages? = null
+    @Json(name = "images") val images: TraktImages? = null,
+    /**
+     * How many episodes Trakt says have aired. Sent only when the read asks for
+     * `extended=full` (see [TraktApiService.watchedShows]), and the only number
+     * that turns "some episodes watched" into "the show is finished" without a
+     * TMDB season walk.
+     */
+    @Json(name = "aired_episodes") val airedEpisodes: Int? = null
 )
 
 /** Artwork, only present when a list read asks for `extended=images`. */
@@ -174,7 +181,20 @@ data class TraktWatchedShow(
     @Json(name = "plays") val plays: Int? = null,
     @Json(name = "last_watched_at") val lastWatchedAt: String? = null,
     @Json(name = "show") val show: TraktMediaEntry? = null,
-    @Json(name = "seasons") val seasons: List<TraktWatchedSeason> = emptyList()
+    @Json(name = "seasons") val seasons: List<TraktWatchedSeason> = emptyList(),
+    /**
+     * Present because the read asks for `extended=progress`; the same count the
+     * show object carries, in the place `progress` puts it. Read as a fallback
+     * so the checkmark does not depend on which of the two carries it.
+     */
+    @Json(name = "progress") val progress: TraktWatchedProgress? = null
+)
+
+/** The `progress` block of a `sync/watched/shows` row (`extended=progress`). */
+@JsonClass(generateAdapter = true)
+data class TraktWatchedProgress(
+    @Json(name = "aired") val aired: Int? = null,
+    @Json(name = "completed") val completed: Int? = null
 )
 
 @JsonClass(generateAdapter = true)

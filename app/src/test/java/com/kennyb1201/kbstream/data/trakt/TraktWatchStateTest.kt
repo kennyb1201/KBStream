@@ -125,6 +125,105 @@ class TraktWatchStateTest {
     }
 
     @Test
+    fun `a show whose plays cover every aired episode is finished from Trakt alone`() {
+        // 2026-12-03: a finished SERIES used to need Simkl or this profile's own
+        // completed rows, so a Simkl outage took every checkmark with it while
+        // the same history sat here. `extended=progress` carries aired_episodes,
+        // and this is the set the poster checkmark now tests.
+        val snapshot = TraktWatchRules.snapshot(
+            shows = listOf(
+                TraktWatchedShow(
+                    show = TraktMediaEntry(
+                        ids = TraktIds(imdb = "tt1520211", tmdb = 1402),
+                        airedEpisodes = 2
+                    ),
+                    seasons = listOf(
+                        TraktWatchedSeason(
+                            number = 1,
+                            episodes = listOf(
+                                TraktWatchedEpisode(number = 1),
+                                TraktWatchedEpisode(number = 2)
+                            )
+                        )
+                    )
+                )
+            ),
+            movies = null
+        )
+
+        assertTrue("tt1520211" in snapshot.completedShowKeys)
+        assertTrue(
+            "the TMDB form too: a rail may draw the poster from the other id",
+            "tmdb:1402" in snapshot.completedShowKeys
+        )
+    }
+
+    @Test
+    fun `an in-progress show is never finished, and specials do not finish one`() {
+        fun show(aired: Int?, played: List<Pair<Int, Int>>): TraktWatchedSnapshot =
+            TraktWatchRules.snapshot(
+                shows = listOf(
+                    TraktWatchedShow(
+                        show = TraktMediaEntry(
+                            ids = TraktIds(imdb = "tt1520211"),
+                            airedEpisodes = aired
+                        ),
+                        seasons = played.groupBy({ it.first }, { it.second })
+                            .map { (number, episodes) ->
+                                TraktWatchedSeason(
+                                    number = number,
+                                    episodes = episodes.map { TraktWatchedEpisode(it) }
+                                )
+                            }
+                    )
+                ),
+                movies = null
+            )
+
+        assertFalse(
+            "one episode short",
+            "tt1520211" in show(aired = 3, played = listOf(1 to 1, 1 to 2)).completedShowKeys
+        )
+        assertFalse(
+            "season 0 is watched-but-never-aired; counting it would finish the show early",
+            "tt1520211" in show(aired = 2, played = listOf(1 to 1, 0 to 1)).completedShowKeys
+        )
+        assertFalse(
+            "no aired count is unknown, never finished",
+            "tt1520211" in show(aired = null, played = listOf(1 to 1, 1 to 2)).completedShowKeys
+        )
+        assertFalse(
+            "an unaired show is not finished",
+            "tt1520211" in show(aired = 0, played = emptyList()).completedShowKeys
+        )
+        assertTrue(
+            "and the same rows still count as started",
+            "tt1520211" in show(aired = 3, played = listOf(1 to 1)).startedShowKeys
+        )
+    }
+
+    @Test
+    fun `the aired count is read from the progress block when the show object lacks it`() {
+        val snapshot = TraktWatchRules.snapshot(
+            shows = listOf(
+                TraktWatchedShow(
+                    show = TraktMediaEntry(ids = TraktIds(imdb = "tt1520211")),
+                    seasons = listOf(
+                        TraktWatchedSeason(
+                            number = 1,
+                            episodes = listOf(TraktWatchedEpisode(number = 1))
+                        )
+                    ),
+                    progress = TraktWatchedProgress(aired = 1, completed = 1)
+                )
+            ),
+            movies = null
+        )
+
+        assertTrue("tt1520211" in snapshot.completedShowKeys)
+    }
+
+    @Test
     fun `progress is a whole percent inside the scrobble range`() {
         assertEquals(0, TraktScrobbleRules.progressPercent(0.0))
         assertEquals(42, TraktScrobbleRules.progressPercent(42.4))

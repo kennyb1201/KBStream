@@ -76,8 +76,36 @@ object TraktIdKeys {
  */
 data class TraktShowWatch(
     val idKeys: Set<String> = emptySet(),
-    val episodes: Set<Pair<Int, Int>> = emptySet()
-)
+    val episodes: Set<Pair<Int, Int>> = emptySet(),
+    /**
+     * Trakt's `aired_episodes` for this show, or null when the read did not
+     * carry it.
+     *
+     * Present because the watched walk asks for `extended=progress`, the level
+     * that serves the seasons AND this count (see [TraktApiService.watchedShows]).
+     * Cached rows written before it was parsed read back as null, which is
+     * "unknown" and never "finished".
+     */
+    val airedEpisodes: Int? = null
+) {
+
+    /**
+     * Every episode Trakt says has aired has a play, so the show is finished.
+     *
+     * This is the poster checkmark's second witness (2026-12-03): until now a
+     * finished SERIES could only be proven by Simkl's sets or by this profile's
+     * own completed rows, so a Simkl outage took every checkmark with it while
+     * the same history sat in Trakt. Specials are left out of the count: season
+     * 0 is watched-but-never-aired, so counting it would call a show finished
+     * before its last real episode.
+     */
+    val completed: Boolean
+        get() {
+            val aired = airedEpisodes ?: return false
+            if (aired <= 0) return false
+            return episodes.count { (season, _) -> season >= 1 } >= aired
+        }
+}
 
 /**
  * The account's watched history, in the shape this app reads it.
@@ -92,6 +120,18 @@ data class TraktWatchedSnapshot(
 ) {
     val startedShowKeys: Set<String>
         get() = shows.flatMapTo(linkedSetOf()) { it.idKeys }
+
+    /**
+     * Every id form of the shows Trakt calls finished.
+     *
+     * The poster checkmark tests membership against this beside Simkl's sets and
+     * the local rows, so one tracker failing no longer means no checkmarks.
+     */
+    val completedShowKeys: Set<String>
+        get() = shows.asSequence()
+            .filter { it.completed }
+            .flatMap { it.idKeys.asSequence() }
+            .toSet()
 
     val isEmpty: Boolean
         get() = movieKeys.isEmpty() && shows.isEmpty()
@@ -126,7 +166,8 @@ object TraktWatchRules {
 
     fun showRow(
         ids: TraktIds?,
-        seasons: List<TraktWatchedSeason>?
+        seasons: List<TraktWatchedSeason>?,
+        airedEpisodes: Int? = null
     ): TraktShowWatch {
         val episodes = buildSet {
             seasons.orEmpty().forEach { season ->
@@ -137,7 +178,8 @@ object TraktWatchRules {
         }
         return TraktShowWatch(
             idKeys = TraktIdKeys.from(ids),
-            episodes = episodes
+            episodes = episodes,
+            airedEpisodes = airedEpisodes
         )
     }
 
@@ -152,7 +194,12 @@ object TraktWatchRules {
         }
         val rows = shows.orEmpty()
             .map { watched ->
-                showRow(ids = watched.show?.ids, seasons = watched.seasons)
+                showRow(
+                    ids = watched.show?.ids,
+                    seasons = watched.seasons,
+                    airedEpisodes = watched.show?.airedEpisodes
+                        ?: watched.progress?.aired
+                )
             }
             .filter { it.idKeys.isNotEmpty() || it.episodes.isNotEmpty() }
         return TraktWatchedSnapshot(movieKeys = movieKeys, shows = rows)

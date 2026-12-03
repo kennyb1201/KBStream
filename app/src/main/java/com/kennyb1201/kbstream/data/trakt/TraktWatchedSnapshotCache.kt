@@ -83,7 +83,16 @@ internal class TraktWatchedSnapshotCache(private val context: Context?) {
                             add(season to episode)
                         }
                     }
-                    add(TraktShowWatch(idKeys = idKeys, episodes = watched))
+                    // Absent on rows written before the aired count was
+                    // stored: 0 means "unknown", never "finished".
+                    val aired = show.optInt("aired", 0).takeIf { it > 0 }
+                    add(
+                        TraktShowWatch(
+                            idKeys = idKeys,
+                            episodes = watched,
+                            airedEpisodes = aired
+                        )
+                    )
                 }
             }
             Entry(
@@ -110,6 +119,10 @@ internal class TraktWatchedSnapshotCache(private val context: Context?) {
                                 show.episodes.map { (season, episode) -> "$season:$episode" }
                             )
                         )
+                        // The checkmark needs the aired count across a cold
+                        // start: without it a cached snapshot could only ever
+                        // prove the eye.
+                        .put("aired", show.airedEpisodes ?: 0)
                 )
             }
             val obj = JSONObject()

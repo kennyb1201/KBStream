@@ -62,6 +62,11 @@ class WatchedBadgeResolutionContractTest {
             branch.contains("remoteSnapshot.simklShowKeys") &&
                 branch.contains("remoteSnapshot.simklShowTmdbKeys")
         )
+        assertTrue(
+            "and Trakt's own finished set, which is the second witness that keeps " +
+                "the checkmarks up through a Simkl outage (2026-12-03)",
+            branch.contains("remoteSnapshot.traktCompletedShowKeys")
+        )
     }
 
     @Test

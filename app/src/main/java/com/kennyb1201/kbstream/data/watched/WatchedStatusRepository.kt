@@ -174,16 +174,21 @@ class WatchedStatusRepository(
     /*
      * Trakt's watched snapshot (GET /sync/watched), read alongside the other
      * two so a title watched through Trakt shows the same badge here. Movies
-     * are completed; Trakt's show rows list watched episodes but carry no
-     * "every episode watched" flag, so a show lands in the started set exactly
-     * as MDBList's does - the completed checkmark comes from the episode data
-     * the union feeds, not from a show-level guess.
+     * are completed; shows fed the started set exactly as MDBList's do, and
+     * since 2026-12-03 the ones Trakt calls finished (watched episodes >= the
+     * `aired_episodes` the same read carries) feed the completed checkmark too
+     * - the second witness a finished SERIES has, so a Simkl outage no longer
+     * leaves every poster bare.
      */
     private var traktMovieKeys:
         Set<String> =
         emptySet()
 
     private var traktStartedShowKeys:
+        Set<String> =
+        emptySet()
+
+    private var traktCompletedShowKeys:
         Set<String> =
         emptySet()
 
@@ -352,6 +357,9 @@ class WatchedStatusRepository(
                     emptySet()
 
                 traktStartedShowKeys =
+                    emptySet()
+
+                traktCompletedShowKeys =
                     emptySet()
 
                 traktFetchedAt =
@@ -1182,6 +1190,9 @@ class WatchedStatusRepository(
                     emptySet()
 
                 traktStartedShowKeys =
+                    emptySet()
+
+                traktCompletedShowKeys =
                     emptySet()
 
                 traktFetchedAt =
@@ -3535,6 +3546,7 @@ class WatchedStatusRepository(
         cacheMutex.withLock {
             traktMovieKeys = snapshot.movieKeys
             traktStartedShowKeys = snapshot.startedShowKeys
+            traktCompletedShowKeys = snapshot.completedShowKeys
             traktFetchedAt = now
         }
 
@@ -3542,7 +3554,8 @@ class WatchedStatusRepository(
             "WATCHED_REPO",
             "Trakt marker sets refreshed: " +
                 "movies=${snapshot.movieKeys.size}, " +
-                "shows=${snapshot.startedShowKeys.size}"
+                "shows=${snapshot.startedShowKeys.size}, " +
+                "finished=${snapshot.completedShowKeys.size}"
         )
     }
 
@@ -3570,7 +3583,8 @@ class WatchedStatusRepository(
                     mdbListEpisodeKeys,
                     mdbListStartedShowKeys,
                     traktMovieKeys,
-                    traktStartedShowKeys
+                    traktStartedShowKeys,
+                    traktCompletedShowKeys
                 )
             }
 
@@ -3647,6 +3661,13 @@ class WatchedStatusRepository(
                         manuallyWatched ||
                             id in remoteSnapshot.simklShowKeys ||
                             id in remoteSnapshot.simklShowTmdbKeys ||
+                            // Trakt's own answer (2026-12-03): every aired
+                            // episode has a play there. Canonicalised like the
+                            // Trakt movie set, because a rail's id may be the
+                            // bare TMDB number the snapshot does not carry.
+                            id in remoteSnapshot.traktCompletedShowKeys ||
+                            TraktIdKeys.canonical(id)
+                                ?.let { key -> key in remoteSnapshot.traktCompletedShowKeys } == true ||
                             // The local half (spec 2026-11-17): finished per
                             // TMDB and every aired episode in this profile's
                             // completed rows. Short-circuits, so a show a
@@ -3798,7 +3819,10 @@ class WatchedStatusRepository(
         val mdbListEpisodeKeys: Set<String>,
         val mdbListStartedShowKeys: Set<String>,
         val traktMovieKeys: Set<String>,
-        val traktStartedShowKeys: Set<String>
+        val traktStartedShowKeys: Set<String>,
+        /** Shows Trakt calls finished (watched >= aired); the checkmark's second
+         * witness beside Simkl and the local rows. */
+        val traktCompletedShowKeys: Set<String>
     )
 
     companion object {
