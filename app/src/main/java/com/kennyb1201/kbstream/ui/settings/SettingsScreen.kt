@@ -140,6 +140,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
+import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.KBSecretField
@@ -1033,6 +1035,29 @@ fun SettingsScreen(
         restoreFocus = {}
     )
 
+    // Settings' frame lines (F6, 2026-12-04). The field called Settings laggy
+    // and it was the largest surface in the app with no `frame:` line at all:
+    // Home, Library, Guide, Catalog and (as of 0.9.646) Detail write one, and
+    // this screen - the rail, a pane taller than the viewport, and every row a
+    // focusable card - wrote none. Two sessions, the same shapes as the rest:
+    //
+    //  - the railed pane's own scroll (`frame: settings`), and
+    //  - the D-pad steps that move focus through it (`frame: settings-walk`),
+    //    counted at the press, because a step inside a pane that already shows
+    //    the next row is no scroll at all.
+    //
+    // The pane is a plain `Column` inside a `verticalScroll` (see
+    // SettingsContentHost): every row of it is composed and laid out at once,
+    // and a focus step that brings a row into view re-lays out that whole
+    // column. Whether that is what the viewer feels is exactly what the two
+    // lines are for - `uiLayoutP95` on a walk frame names it, `totalP95` with a
+    // small `ui` says it is not ours.
+    var settingsWalkStep by remember { mutableStateOf(0) }
+    TrackFocusSteps(label = "settings", step = { settingsWalkStep })
+    // The pane that opens has no press of its own either: the rail's RIGHT
+    // landed on the row before this pane composed.
+    LaunchedEffect(Unit) { settingsWalkStep++ }
+
     CompositionLocalProvider(LocalSettingsModalGate provides settingsModalGate) {
     BackHandler { onBack() }
 
@@ -1045,6 +1070,11 @@ fun SettingsScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     screensaver.onActivity()
+                    // One step for the `settings-walk` session. Every row here
+                    // takes focus through the framework's own search - there is
+                    // no chain and no per-row publication - so the press is the
+                    // only place a step can be counted from.
+                    if (event.key.isSettingsWalkKey()) settingsWalkStep++
                 }
                 false
             }
@@ -5174,6 +5204,10 @@ private fun SettingsContentHost(
 ) {
     // No focus stealing here: switching panes keeps focus on the rail.
     val scroll = rememberScrollState()
+    // The pane's own scroll (F6, 2026-12-04). On the lazy panes (Integrations,
+    // Hidden, Rated) this state never moves, so the meter simply opens no
+    // session there; on the column panes it is the whole gesture.
+    TrackScrollFrames(label = "settings", state = scroll)
     LaunchedEffect(title) {
         scroll.scrollTo(0)
     }
@@ -7673,6 +7707,19 @@ internal fun ratedMetaLine(entry: TasteSignals.Entry): String {
  * title to the top: the list answers "what did I just say", which is the order
  * a viewer re-checking their own presses wants.
  */
+/**
+ * Whether [this] key is one of the four directions a D-pad walk moves on.
+ *
+ * Only directions count as a step for the `settings-walk` frame session (see
+ * the meter in [SettingsScreen]): SELECT and BACK move no focus, and counting
+ * them would open a session for a press that changes nothing.
+ */
+private fun Key.isSettingsWalkKey(): Boolean =
+    this == Key.DirectionUp ||
+        this == Key.DirectionDown ||
+        this == Key.DirectionLeft ||
+        this == Key.DirectionRight
+
 internal fun ratedList(
     entries: List<TasteSignals.Entry>,
     filter: RatedFilter

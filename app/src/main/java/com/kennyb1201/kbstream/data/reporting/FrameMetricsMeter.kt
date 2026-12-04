@@ -51,7 +51,16 @@ internal object FrameMetricsMeter {
     fun install(window: Window) {
         runCatching {
             window.addOnFrameMetricsAvailableListener(
-                { _, metrics, _ -> record(metrics) },
+                // The session check comes FIRST (2026-12-04): the listener runs
+                // on the main thread for every frame of this window, and
+                // already refused to record without one - but it read six
+                // metrics off the FrameMetrics object before discovering that.
+                // Six `getMetric` calls per frame is a real cost on a 1.9 GB box
+                // (`getMetric` crosses into the platform for each index), and it
+                // was being paid by every screen in the app, idle or not, since
+                // the meter landed. A screen sitting still now pays one null
+                // check.
+                { _, metrics, _ -> if (UiFrameTrace.isRunning()) record(metrics) },
                 Handler(Looper.getMainLooper())
             )
         }
