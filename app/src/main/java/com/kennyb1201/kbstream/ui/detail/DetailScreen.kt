@@ -6786,6 +6786,41 @@ fun DetailScreen(
                         val dislikeColumn = 5
                         val rateColumn = 6
 
+                        // One REMEMBERED key handler per button (0.9.647).
+                        // [headerActionVerticalFocus] builds a new lambda on
+                        // every call, and a new lambda is a different Modifier
+                        // element - so these buttons' modifier chains compared
+                        // unequal on every recomposition of the page and all
+                        // seven card bodies ran again. The 0.9.646 walk measured
+                        // exactly that: 218 `churn kbcard` bodies over 36 frames,
+                        // seven action cards re-run about 31 times each, and the
+                        // cost sat in `uiAnimP50=12ms` with `uiLayout=0ms` and
+                        // `decodeFrames=0` - composition for no new layout, no
+                        // new image and no new data. Remembered on the two values
+                        // the handler closes over, a button Compose skips is a
+                        // button the page's own recomposition no longer pays for.
+                        val playKeys = remember(playColumn, detailRowPresence) {
+                            headerActionVerticalFocus(playColumn, detailRowPresence)
+                        }
+                        val randomKeys = remember(randomColumn, detailRowPresence) {
+                            headerActionVerticalFocus(randomColumn, detailRowPresence)
+                        }
+                        val trailerKeys = remember(trailerColumn, detailRowPresence) {
+                            headerActionVerticalFocus(trailerColumn, detailRowPresence)
+                        }
+                        val libraryKeys = remember(libraryColumn, detailRowPresence) {
+                            headerActionVerticalFocus(libraryColumn, detailRowPresence)
+                        }
+                        val likeKeys = remember(likeColumn, detailRowPresence) {
+                            headerActionVerticalFocus(likeColumn, detailRowPresence)
+                        }
+                        val dislikeKeys = remember(dislikeColumn, detailRowPresence) {
+                            headerActionVerticalFocus(dislikeColumn, detailRowPresence)
+                        }
+                        val rateKeys = remember(rateColumn, detailRowPresence) {
+                            headerActionVerticalFocus(rateColumn, detailRowPresence)
+                        }
+
                         val openStreams: () -> Unit = {
                             // The viewer has taken the play action themselves, so
                             // retire the pending auto-play effect before this
@@ -6846,12 +6881,7 @@ fun DetailScreen(
                                 // DOWN is the genre chips (or the first row
                                 // this page has), in this button's column; UP
                                 // is the top of the page and stays.
-                                .onPreviewKeyEvent(
-                                    headerActionVerticalFocus(
-                                        playColumn,
-                                        detailRowPresence
-                                    )
-                                )
+                                .onPreviewKeyEvent(playKeys)
                         ) {
                             IconButtonBody(
                                 // The logo/icon's ringed brass play button
@@ -6944,12 +6974,7 @@ fun DetailScreen(
                                     .onFocusChanged {
                                         randomFocused = it.isFocused || it.hasFocus
                                     }
-                                    .onPreviewKeyEvent(
-                                        headerActionVerticalFocus(
-                                            randomColumn,
-                                            detailRowPresence
-                                        )
-                                    )
+                                    .onPreviewKeyEvent(randomKeys)
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_shuffle,
@@ -6970,12 +6995,7 @@ fun DetailScreen(
                                     .onFocusChanged {
                                         trailerActionFocused = it.isFocused || it.hasFocus
                                     }
-                                    .onPreviewKeyEvent(
-                                        headerActionVerticalFocus(
-                                            trailerColumn,
-                                            detailRowPresence
-                                        )
-                                    )
+                                    .onPreviewKeyEvent(trailerKeys)
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_trailer,
@@ -7026,12 +7046,7 @@ fun DetailScreen(
                                     libraryFocused = it.isFocused || it.hasFocus
                                 }
                                 .focusRequester(libraryButtonFocusRequester)
-                                .onPreviewKeyEvent(
-                                    headerActionVerticalFocus(
-                                        libraryColumn,
-                                        detailRowPresence
-                                    )
-                                )
+                                .onPreviewKeyEvent(libraryKeys)
                         ) {
                             IconButtonBody(
                                 iconRes = if (inLibrary) {
@@ -7070,12 +7085,7 @@ fun DetailScreen(
                                 .onFocusChanged {
                                     likeFocused = it.isFocused || it.hasFocus
                                 }
-                                .onPreviewKeyEvent(
-                                    headerActionVerticalFocus(
-                                        likeColumn,
-                                        detailRowPresence
-                                    )
-                                )
+                                .onPreviewKeyEvent(likeKeys)
                         ) {
                             IconButtonBody(
                                 iconRes = if (tasteSignal == TasteSignals.LIKE) {
@@ -7104,12 +7114,7 @@ fun DetailScreen(
                                 .onFocusChanged {
                                     dislikeFocused = it.isFocused || it.hasFocus
                                 }
-                                .onPreviewKeyEvent(
-                                    headerActionVerticalFocus(
-                                        dislikeColumn,
-                                        detailRowPresence
-                                    )
-                                )
+                                .onPreviewKeyEvent(dislikeKeys)
                         ) {
                             IconButtonBody(
                                 iconRes = if (tasteSignal == TasteSignals.DISLIKE) {
@@ -7139,12 +7144,7 @@ fun DetailScreen(
                                 .onFocusChanged {
                                     rateFocused = it.isFocused || it.hasFocus
                                 }
-                                .onPreviewKeyEvent(
-                                    headerActionVerticalFocus(
-                                        rateColumn,
-                                        detailRowPresence
-                                    )
-                                )
+                                .onPreviewKeyEvent(rateKeys)
                         ) {
                             Box(
                                 modifier = Modifier
