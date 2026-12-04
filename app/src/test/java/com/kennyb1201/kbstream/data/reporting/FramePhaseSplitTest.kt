@@ -132,6 +132,40 @@ class FramePhaseSplitTest {
         )
     }
 
+    // ── the part of the frame no thread of ours owns ──────────────────────
+
+    @Test
+    fun `the swap and the wait are named separately`() {
+        // The 0.9.647 Home walk, which is why this split exists: uiP50=5ms,
+        // renderP50=4ms, totalP50=32ms. Twenty-three of thirty-two milliseconds
+        // were in neither phase the app owns, and the two candidates - hands the
+        // buffers over, or waits for the display - have opposite fixes.
+        val line = FrameHistogram.unaccountedSplit(
+            swap = FrameStats(frames = 226, p50Ms = 20, p95Ms = 62, maxMs = 70, over16Ms = 120, over33Ms = 30),
+            delay = FrameStats(frames = 226, p50Ms = 3, p95Ms = 8, maxMs = 12, over16Ms = 0, over33Ms = 0),
+            phaseFrames = 216,
+            sessionFrames = 226
+        )
+        assertEquals(
+            " swapP50=20ms swapP95=62ms delayP50=3ms delayP95=8ms",
+            line
+        )
+    }
+
+    @Test
+    fun `a session that sampled no phases adds no second silence`() {
+        assertEquals(
+            "phaseFrames=0 already says the sampler saw nothing",
+            "",
+            FrameHistogram.unaccountedSplit(null, null, phaseFrames = 0, sessionFrames = 31)
+        )
+        assertEquals(
+            "and a session with no frames has nothing to add",
+            "",
+            FrameHistogram.unaccountedSplit(null, null, phaseFrames = 0, sessionFrames = 0)
+        )
+    }
+
     @Test
     fun `an unsampled ui split adds nothing to a line that already says so`() {
         assertEquals(

@@ -226,6 +226,41 @@ object FrameHistogram {
                 " uiDrawP50=${draw.p50Ms}ms uiDrawP95=${draw.p95Ms}ms"
     }
 
+    /**
+     * The fourth half of a walk's line: the frame's time that is in NEITHER
+     * thread the app owns.
+     *
+     * `ui` and `render` are the only phases the app can shorten, and the first
+     * full split (0.9.647 paste, Home walk) left most of the frame outside them:
+     * `uiP50=5ms renderP50=4ms` beside `totalP50=32ms`, `p95=66ms` with 35 of 226
+     * frames over 33 ms. Composition scoping and draw cost were both already
+     * ruled out by that line, so the next question is where those 23 ms went,
+     * and there are exactly two candidates:
+     *
+     *  - `swap` - the drawn buffers handed to the compositor. Large here means
+     *    the picture itself is expensive: full-screen artwork, many layers, a
+     *    software bitmap being uploaded every frame. That is a graphics fix.
+     *  - `delay` - the frame waiting for its turn, i.e. work finished and the
+     *    display was not ready. Large here means the app is not the reason, and
+     *    the honest answer is the compositor, the panel's mode or another
+     *    surface - no amount of Compose work moves it.
+     *
+     * Same rule as the other splits: nothing sampled prints silence, and a
+     * session with no phases at all already says `phaseFrames=0`.
+     */
+    fun unaccountedSplit(
+        swap: FrameStats?,
+        delay: FrameStats?,
+        phaseFrames: Int,
+        sessionFrames: Int
+    ): String = when {
+        sessionFrames <= 0 -> ""
+        swap == null || delay == null -> ""
+        else ->
+            " swapP50=${swap.p50Ms}ms swapP95=${swap.p95Ms}ms" +
+                " delayP50=${delay.p50Ms}ms delayP95=${delay.p95Ms}ms"
+    }
+
     /** Nearest-rank percentile over an ascending list. */
     private fun percentile(sorted: List<Int>, percent: Int): Int {
         val rank = (percent / 100.0 * sorted.size).let { kotlin.math.ceil(it).toInt() }

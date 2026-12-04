@@ -82,6 +82,40 @@ class FramePhaseMeterWiringContractTest {
     }
 
     @Test
+    fun `the rest of the frame is named too, not left as a subtraction`() {
+        // 2026-12-04: the first full paste (0.9.647, Home walk) read uiP50=5ms
+        // and renderP50=4ms beside totalP50=32ms, so the app's own threads were
+        // cleared and the next question was where the other twenty-three
+        // milliseconds went. Swap and delay are the only two answers, and they
+        // are a graphics fix and "not ours" respectively.
+        assertTrue(
+            "the buffers going to the compositor are read",
+            meter.contains("swapMs = metrics.millis(FrameMetrics.SWAP_BUFFERS_DURATION)")
+        )
+        assertTrue(
+            "and the frame waiting for its turn is read separately from it",
+            meter.contains("delayMs = metrics.millis(FrameMetrics.UNKNOWN_DELAY_DURATION)")
+        )
+        assertTrue(
+            "filed on the same index as the frame's other phases",
+            trace.contains("session.phaseSwap[at] = swapMs.coerceAtLeast(0)") &&
+                trace.contains("session.phaseDelay[at] = delayMs.coerceAtLeast(0)")
+        )
+        assertTrue(
+            "and read back through the same summariser on the walk's own line",
+            trace.contains("FrameHistogram.phases(session.phaseSwap, session.phaseCount)") &&
+                trace.contains("FrameHistogram.phases(session.phaseDelay, session.phaseCount)") &&
+                trace.contains("FrameHistogram.unaccountedSplit(")
+        )
+        assertTrue(
+            "a frame whose time was all in the swap is still filed, or the " +
+                "split would go quiet on exactly the frames it exists for",
+            trace.contains("&& swapMs <= 0 && delayMs <= 0") ||
+                trace.contains("totalMs <= 0 && swapMs <= 0 && delayMs <= 0")
+        )
+    }
+
+    @Test
     fun `a frame is only filed while a metered gesture is open`() {
         assertTrue(
             "the listener runs on every frame of the window; the session is the gate",

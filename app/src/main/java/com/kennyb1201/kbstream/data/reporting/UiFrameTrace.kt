@@ -103,6 +103,21 @@ object UiFrameTrace {
         val phaseAnim = IntArray(MAX_FRAMES)
         val phaseLayout = IntArray(MAX_FRAMES)
         val phaseDraw = IntArray(MAX_FRAMES)
+
+        /**
+         * The rest of the frame's TOTAL_DURATION (2026-12-04): `swap` is the
+         * buffers being handed to the compositor and `delay` is the frame
+         * waiting for its turn.
+         *
+         * Naming them became the next question the moment the first full split
+         * arrived: the 0.9.647 paste read `uiP50=5ms renderP50=4ms` beside
+         * `totalP50=32ms`, so twenty-three of every thirty-two milliseconds were
+         * in neither of the two phases the app owns - and those two halves have
+         * opposite fixes (a graphics cost we can cut, or a frame that finished
+         * early and was paced). See [FrameHistogram.unaccountedSplit].
+         */
+        val phaseSwap = IntArray(MAX_FRAMES)
+        val phaseDelay = IntArray(MAX_FRAMES)
         var phaseCount = 0
 
         var lastFrameNs = 0L
@@ -214,12 +229,14 @@ object UiFrameTrace {
         drawMs: Int,
         syncMs: Int,
         commandMs: Int,
-        totalMs: Int
+        totalMs: Int,
+        swapMs: Int = 0,
+        delayMs: Int = 0
     ) {
         val session = active ?: return
         val uiMs = (animMs + layoutMs + drawMs).coerceAtLeast(0)
         val renderMs = (syncMs + commandMs).coerceAtLeast(0)
-        if (uiMs <= 0 && renderMs <= 0 && totalMs <= 0) return
+        if (uiMs <= 0 && renderMs <= 0 && totalMs <= 0 && swapMs <= 0 && delayMs <= 0) return
         if (session.phaseCount >= MAX_FRAMES) return
         val at = session.phaseCount
         session.phaseUi[at] = uiMs
@@ -228,6 +245,8 @@ object UiFrameTrace {
         session.phaseAnim[at] = animMs.coerceAtLeast(0)
         session.phaseLayout[at] = layoutMs.coerceAtLeast(0)
         session.phaseDraw[at] = drawMs.coerceAtLeast(0)
+        session.phaseSwap[at] = swapMs.coerceAtLeast(0)
+        session.phaseDelay[at] = delayMs.coerceAtLeast(0)
         session.phaseCount++
     }
 
@@ -297,6 +316,12 @@ object UiFrameTrace {
                 anim = FrameHistogram.phases(session.phaseAnim, session.phaseCount),
                 layout = FrameHistogram.phases(session.phaseLayout, session.phaseCount),
                 draw = FrameHistogram.phases(session.phaseDraw, session.phaseCount),
+                phaseFrames = session.phaseCount,
+                sessionFrames = stats.frames
+            ) +
+            FrameHistogram.unaccountedSplit(
+                swap = FrameHistogram.phases(session.phaseSwap, session.phaseCount),
+                delay = FrameHistogram.phases(session.phaseDelay, session.phaseCount),
                 phaseFrames = session.phaseCount,
                 sessionFrames = stats.frames
             ) +

@@ -88,7 +88,15 @@ internal object FrameMetricsMeter {
                 drawMs = metrics.millis(FrameMetrics.DRAW_DURATION),
                 syncMs = metrics.millis(FrameMetrics.SYNC_DURATION),
                 commandMs = metrics.millis(FrameMetrics.COMMAND_ISSUE_DURATION),
-                totalMs = metrics.millis(FrameMetrics.TOTAL_DURATION)
+                totalMs = metrics.millis(FrameMetrics.TOTAL_DURATION),
+                // The two halves of `total` that belong to no thread of ours
+                // (2026-12-04): the buffers going to the compositor, and the
+                // frame waiting for its turn. They are what is left after the
+                // 0.9.647 Home walk showed 23 of its 32 median milliseconds in
+                // neither `ui` nor `render` - see FrameHistogram.unaccountedSplit
+                // for which number points at which fix.
+                swapMs = metrics.millis(FrameMetrics.SWAP_BUFFERS_DURATION),
+                delayMs = metrics.millis(FrameMetrics.UNKNOWN_DELAY_DURATION)
             )
         }
     }
