@@ -1009,13 +1009,14 @@ fun GuideScreenMobile(
                             },
                             onRequestWindow = { ids, start, end ->
                                 // F3c: the cap follows the span (4 an hour), so
-                                // the six-hour window asks for 24 programs per
-                                // channel through the same read path.
+                                // Same cap as the television: the READ window's,
+                                // not the drawn span's (2026-12-04, see
+                                // PER_CHANNEL_LIMIT).
                                 viewModel.requestGuideGridWindow(
                                     ids,
                                     start,
                                     end,
-                                    GuideGrid.programsPerWindow(GRID_SPAN_HOURS)
+                                    GuideGrid.PER_CHANNEL_LIMIT
                                 )
                             },
                             modifier = Modifier.fillMaxSize()

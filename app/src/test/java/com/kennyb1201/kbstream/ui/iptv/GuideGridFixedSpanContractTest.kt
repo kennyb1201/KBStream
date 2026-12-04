@@ -171,22 +171,24 @@ class GuideGridFixedSpanContractTest {
     // ── T5: the cap follows the span ──────────────────────────────────────
 
     @Test
-    fun `the per-channel cap covers the shortest slot`() {
+    fun `the per-channel cap covers the shortest slot AND the whole read`() {
         // Spec audit 2026-11-18, Live TV M2: 24 (four an hour) was exactly right
         // for 15-minute slots and truncated every faster channel mid-window.
         assertEquals(96, GuideGrid.programsPerWindow(GRID_SPAN_HOURS))
-        assertEquals(
-            "the read path's own default, unchanged",
-            GuideGrid.PER_CHANNEL_LIMIT,
-            GuideGrid.programsPerWindow(GRID_SPAN_HOURS)
+        // 2026-12-04: the cap also has to reach the far end of what is READ,
+        // because it keeps the earliest programs and drops the rest - a cap of
+        // the drawn span cut the guide's evening off at its 97th program.
+        assertTrue(
+            "the load cap must cover the read window, not the drawn span",
+            GuideGrid.PER_CHANNEL_LIMIT > GuideGrid.programsPerWindow(GRID_SPAN_HOURS)
         )
         assertTrue(
-            "the television asks for the fixed span's cap",
-            tvScreen.contains("GuideGrid.programsPerWindow(GRID_SPAN_HOURS)")
+            "the television asks for the read window's cap",
+            tvScreen.contains("GuideGrid.PER_CHANNEL_LIMIT")
         )
         assertTrue(
             "and so does the phone",
-            phoneScreen.contains("GuideGrid.programsPerWindow(GRID_SPAN_HOURS)")
+            phoneScreen.contains("GuideGrid.PER_CHANNEL_LIMIT")
         )
     }
 

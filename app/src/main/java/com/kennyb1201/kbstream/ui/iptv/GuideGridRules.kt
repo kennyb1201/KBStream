@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.iptv
 
 import com.kennyb1201.kbstream.data.format.DateFormats
+import com.kennyb1201.kbstream.data.iptv.EpgWindow
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import java.time.format.DateTimeFormatter
@@ -176,15 +177,18 @@ internal object GuideGrid {
     const val CHANNEL_COLUMN_WIDTH_DP = 200
 
     /**
-     * Programs per channel per window read when the caller names no span.
+     * Programs per channel the grid is LOADED with.
      *
-     * A 6-hour window of 30-minute programs is 12; this is the same
-     * [PROGRAMS_PER_HOUR] ceiling the grids ask for (Live TV M2), so a call site
-     * that forgets the span does not fall back to the old 24 and truncate the
-     * short-slot channels the grids just stopped truncating. The grids ask
-     * [programsPerWindow] instead, so the cap follows the span (F3c).
+     * It has to cover the whole read window, not the drawn span: the cap keeps
+     * the EARLIEST programs of the window, so a cap sized to six hours silently
+     * dropped the far end of a schedule that is read ten hours deep - the
+     * channel's evening simply stopped existing once its 97th program arrived.
+     * It was 96 (six hours) while the read window was 8.5 hours; the past half
+     * became two hours on 2026-12-04, which makes it ten hours, and this is that
+     * window at [PROGRAMS_PER_HOUR]. `GuideGridRulesTest` pins the arithmetic to
+     * [EpgWindow]'s halves so the two cannot drift.
      */
-    const val PER_CHANNEL_LIMIT = GRID_SPAN_HOURS * PROGRAMS_PER_HOUR
+    const val PER_CHANNEL_LIMIT = 10 * PROGRAMS_PER_HOUR
 
     /**
      * Rows loaded ahead of the viewport. The list's own cap
@@ -202,8 +206,12 @@ internal object GuideGrid {
     val PAGE_MS: Long = PAGE_HOURS * HOUR_MS
 
     /**
-     * How many programs a channel may contribute to a [windowHours] window
-     * (F3c), at [PROGRAMS_PER_HOUR]: 24 for the fixed six-hour span.
+     * How many programs a [windowHours] span of air time can hold at
+     * [PROGRAMS_PER_HOUR]: 96 for the fixed six-hour span.
+     *
+     * The DRAWN span's ceiling, not a load cap - the cap is [PER_CHANNEL_LIMIT],
+     * because the grid is loaded with the whole read window and keeps only the
+     * earliest programs of it.
      */
     fun programsPerWindow(windowHours: Int): Int =
         windowHours.coerceAtLeast(1) * PROGRAMS_PER_HOUR
@@ -276,6 +284,23 @@ internal data class GridWindow(
             val span = windowHours.coerceAtLeast(1) * GuideGrid.HOUR_MS
             return GridWindow(start, start + span)
         }
+
+        /**
+         * The earliest hour [paged] may page back to: the hour the guide's own
+         * past edge falls in, not the clock's hour.
+         *
+         * The floor used to be [opening]'s start, i.e. the current hour, which
+         * made every program that had already started unreachable by paging: the
+         * 2026-12-04 report is a viewer at 7:40pm pressing LEFT to see the start
+         * of the evening and leaving the grid for the channel column instead,
+         * because the axis had nothing behind 7pm to show. The data was there -
+         * [EpgWindow.READ_PAST_MS] is what the grid is loaded with - so the
+         * floor is that edge now, floored to the hour the grid labels.
+         */
+        fun pastFloor(
+            nowUtcMillis: Long,
+            pastMs: Long = EpgWindow.READ_PAST_MS,
+        ): Long = floorToHour(nowUtcMillis - pastMs)
     }
 }
 

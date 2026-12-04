@@ -1828,12 +1828,16 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                                 null
                             },
                             onRequestWindow = { ids, start, end ->
-                                // F3c: the cap follows the span (4 an hour).
+                                // The cap is the READ window's, not the drawn
+                                // span's: it keeps the earliest programs of what
+                                // was read, so a six-hour cap silently dropped
+                                // the guide's tail (2026-12-04, see
+                                // PER_CHANNEL_LIMIT).
                                 viewModel.requestGuideGridWindow(
                                     ids,
                                     start,
                                     end,
-                                    GuideGrid.programsPerWindow(GRID_SPAN_HOURS)
+                                    GuideGrid.PER_CHANNEL_LIMIT
                                 )
                             },
                             modifier = Modifier.fillMaxSize()

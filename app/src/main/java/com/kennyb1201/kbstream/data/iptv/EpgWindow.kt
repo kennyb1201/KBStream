@@ -39,10 +39,21 @@ package com.kennyb1201.kbstream.data.iptv
 internal object EpgWindow {
 
     /**
-     * What the guide RENDERS behind the clock. The "on now" cell and the row
-     * of just-finished programs; see `IptvViewModel.GUIDE_PAST_WINDOW_MS`.
+     * What the guide RENDERS behind the clock, and how far back the timeline's
+     * axis may page; see `IptvViewModel.GUIDE_PAST_WINDOW_MS`.
+     *
+     * It was half an hour - enough for the "on now" cell and the row of
+     * just-finished programs, and nothing else. The 2026-12-04 report is what
+     * that half hour costs: a viewer on the grid at 7:40pm pressing LEFT to look
+     * at the evening's earlier programs could not reach one minute of them, and
+     * the press left the grid for the channel column instead. The import already
+     * keeps [PAST_MS] behind the clock for catch-up TV, so the two hours the
+     * guide can now show were being stored and then thrown away at the read.
+     *
+     * Past rows are ~4% of the stored window, so this does not move the read
+     * budget the future half owns.
      */
-    const val READ_PAST_MS = 30L * 60L * 1000L
+    const val READ_PAST_MS = 2L * 60L * 60L * 1000L // == PAST_MS, pinned by EpgWindowTest
 
     /**
      * What the guide RENDERS ahead of the clock — the grid, the channel

@@ -118,9 +118,17 @@ class GuideGridFieldFixesContractTest {
     @Test
     fun `the two LEFT edges stay distinct`() {
         assertTrue(
-            "LEFT from a program cell is the channel column (F3f, unchanged)",
+            "LEFT inside the window is still a cell, and LEFT before its first one " +
+                "pages the axis back to the hour the guide holds behind the clock " +
+                "(2026-12-04: time before the window was unreachable with the D-pad)",
             cellLeft.contains("handoffFocus(rowIndex, target, \"cell-left\")") &&
-                cellLeft.contains("handoffFocus(rowIndex, null, \"cell-left-to-channel\")")
+                cellLeft.contains("GridWindow.pastFloor(nowMs)") &&
+                cellLeft.contains("cell-left-page") &&
+                cellLeft.contains("landing = GridLanding.LAST")
+        )
+        assertTrue(
+            "and only the axis's own past edge means the channel column",
+            cellLeft.contains("handoffFocus(rowIndex, null, \"cell-left-to-channel\")")
         )
         assertFalse(
             "and never the sidebar, even past the first program",

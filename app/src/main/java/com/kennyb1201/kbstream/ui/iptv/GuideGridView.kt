@@ -481,13 +481,20 @@ internal fun GuideGridView(
         else rowListState.scrollToItem(target.rowIndex)
 
         val row = rows[target.rowIndex]
-        val cell = target.cellId?.let { id -> row.cells.firstOrNull { it.id == id } }
+        val cell =
+            when (target.landing) {
+                GridLanding.FIRST -> row.cells.firstOrNull { !it.isGap }
+                GridLanding.LAST -> row.cells.lastOrNull { !it.isGap }
+                null -> target.cellId?.let { id -> row.cells.firstOrNull { it.id == id } }
+            }
         var attempts = 0
         var requesterSeen = false
         var landed = false
         pendingScrollCellId = cell?.id
         try {
-            if (cell != null) scrollTimeTo(row, cell, animate = !reducedMotion)
+            // A page has already moved the axis; animating the time scroll after
+            // it would draw the old window sliding past on the way to the new one.
+            if (cell != null) scrollTimeTo(row, cell, animate = target.landing == null && !reducedMotion)
 
             // The window composes the handoff's target while this runs, so the
             // retry below has a node to ask from the first frame after the scroll.
@@ -495,6 +502,10 @@ internal fun GuideGridView(
                 val requester = when {
                     target.channelFocus -> channelRequesters[row.channelKey]
                     cell != null -> cellRequesters[cell.id]
+                    // A landing the new window cannot honour (a row with no
+                    // program in it) falls back to the channel column, which is
+                    // always composed, rather than to no focus at all.
+                    target.landing != null -> channelRequesters[row.channelKey]
                     else -> null
                 }
                 if (requester != null) requesterSeen = true
@@ -909,9 +920,39 @@ internal fun GuideGridView(
                 val target = horizontalTarget(row.cells, cell.id, -1)
                 if (target != null) {
                     handoffFocus(rowIndex, target, "cell-left")
-                } else {
-                    handoffFocus(rowIndex, null, "cell-left-to-channel")
+                    return true
                 }
+                // Before the window's first cell: page the axis BACK, the
+                // mirror of `cell-right-page`. Until 2026-12-04 LEFT here went
+                // straight to the channel column, so time behind the window was
+                // unreachable with the D-pad at all - the field report's "it
+                // won't let me scroll the cell back to before 7pm", where the
+                // viewer retried LEFT (into the channel column) and UP (out to
+                // the header) trying to get there.
+                val back = window.paged(
+                    direction = -1,
+                    floorStartUtcMillis = GridWindow.pastFloor(nowMs),
+                    maxEndUtcMillis = scheduleEndMs,
+                )
+                if (back != window) {
+                    window = back
+                    pagedByViewer = true
+                    // Land on the LAST cell the new window produces - the press
+                    // was moving towards earlier time, and the same program has
+                    // a different cell id on the other side of a page, so the
+                    // target is resolved after the rebuild (see GridLanding).
+                    pendingFocus = GridPendingFocus(
+                        rowIndex,
+                        cellId = null,
+                        channelFocus = false,
+                        landing = GridLanding.LAST,
+                    )
+                    GuideTrace.note("grid handoff cell-left-page row=$rowIndex landing=last")
+                    return true
+                }
+                // The window is already at the guide's past edge: the channel
+                // column is what LEFT means there (F1b).
+                handoffFocus(rowIndex, null, "cell-left-to-channel")
                 return true
             }
             Key.DirectionRight -> {
@@ -924,7 +965,7 @@ internal fun GuideGridView(
                 // program of the new one in this row (F3d).
                 val next = window.paged(
                     direction = 1,
-                    floorStartUtcMillis = GridWindow.opening(nowMs).startUtcMillis,
+                    floorStartUtcMillis = GridWindow.pastFloor(nowMs),
                     maxEndUtcMillis = scheduleEndMs,
                 )
                 if (next == window) return true
@@ -932,8 +973,17 @@ internal fun GuideGridView(
                 // The viewer placed this window; the hour rollover must not
                 // drag it back (2026-11-26).
                 pagedByViewer = true
-                val first = rows[rowIndex].cells.firstOrNull { !it.isGap }
-                if (first != null) handoffFocus(rowIndex, first, "cell-right-page")
+                // Same landing rule as the left page, mirrored: the first cell
+                // the NEW window produces, resolved after it is built. A cell id
+                // taken from the old rows is what used to leave this press with
+                // no requester and focus nowhere.
+                pendingFocus = GridPendingFocus(
+                    rowIndex,
+                    cellId = null,
+                    channelFocus = false,
+                    landing = GridLanding.FIRST,
+                )
+                GuideTrace.note("grid handoff cell-right-page row=$rowIndex landing=first")
                 return true
             }
             Key.DirectionUp, Key.DirectionDown -> {
@@ -1324,7 +1374,22 @@ private data class GridPendingFocus(
     val rowIndex: Int,
     val cellId: String?,
     val channelFocus: Boolean,
+    /**
+     * A landing resolved against the rows the window produces AFTER the page,
+     * for a press that paged the axis (2026-12-04).
+     *
+     * A cell id read from the pre-page rows is not the new window's: `rowCells`
+     * clips every program to the window, so the same program has a different id
+     * on the other side of a page. Asking for that id found no requester, the
+     * retry gave up after eight frames, and the press ended with focus nowhere -
+     * the header took the next key. The edge is resolved here instead. See
+     * [GridLanding].
+     */
+    val landing: GridLanding? = null,
 )
+
+/** Which cell of the row a paged press lands on, resolved after the page. */
+private enum class GridLanding { FIRST, LAST }
 
 /**
  * Where focus was last: what the header's Down returns to (F1e). The sidebar

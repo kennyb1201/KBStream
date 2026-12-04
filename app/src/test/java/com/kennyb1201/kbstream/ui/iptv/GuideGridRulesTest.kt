@@ -330,6 +330,58 @@ class GuideGridRulesTest {
     }
 
     @Test
+    fun `the axis pages back to the hour the guide's past edge falls in`() {
+        // 2026-12-04 field report: at 7:40pm the grid could not show anything
+        // before 7pm. The floor was `opening(now)`'s start - the clock's own
+        // hour - so every program that had already started was one page too far
+        // left, and LEFT at the edge went to the channel column instead.
+        val now = at(19, 40)
+        val floor = GridWindow.pastFloor(now)
+
+        assertEquals("the floor is the hour two hours behind the clock", at(17), floor)
+
+        val window = GridWindow.opening(now)
+        val back = window.paged(direction = -1, floorStartUtcMillis = floor, maxEndUtcMillis = null)
+
+        assertEquals("and a page back reaches it", at(17), back.startUtcMillis)
+        assertEquals("keeping the window's own span", 6 * hour, back.durationMs)
+        assertEquals(
+            "at the floor itself another LEFT is a no-op, so the caller can take " +
+                "the channel column instead of scrolling nothing",
+            back,
+            back.paged(direction = -1, floorStartUtcMillis = floor, maxEndUtcMillis = null)
+        )
+    }
+
+    @Test
+    fun `the per-channel cap covers the whole read window, not just the drawn span`() {
+        // The cap keeps the EARLIEST programs, so one sized to the drawn span
+        // truncates the far FUTURE - and a bigger past window makes it truncate
+        // sooner. 2026-12-04: six hours of cap against ten hours of read.
+        val readHours = (com.kennyb1201.kbstream.data.iptv.EpgWindow.READ_PAST_MS +
+            com.kennyb1201.kbstream.data.iptv.EpgWindow.READ_FUTURE_MS) / hour
+
+        assertEquals(
+            "the cap has to be the read window at the ceiling the grids ask for",
+            (readHours * GuideGrid.PROGRAMS_PER_HOUR).toInt(),
+            GuideGrid.PER_CHANNEL_LIMIT
+        )
+    }
+
+    @Test
+    fun `the past floor is the guide's read window, not a second copy of it`() {
+        val now = at(19, 40)
+
+        assertEquals(
+            "the axis may reach exactly what the grid is loaded with - a floor " +
+                "inside the read window would hide loaded programs, and one " +
+                "outside it would page into gaps",
+            floorToHour(now - com.kennyb1201.kbstream.data.iptv.EpgWindow.READ_PAST_MS),
+            GridWindow.pastFloor(now)
+        )
+    }
+
+    @Test
     fun `paging stops at the guide's last program`() {
         val window = windowFrom(at(18))
         val maxEnd = at(20)
@@ -582,12 +634,17 @@ class GuideGridRulesTest {
     }
 
     @Test
-    fun `the per-channel cap is 96 at the fixed span`() {
+    fun `the per-channel cap follows the read window, not the drawn span`() {
         // Six-hour span at sixteen programs an hour (Live TV M2): the five-minute
         // slot case, which 24 truncated by four hours.
         assertEquals(96, GuideGrid.programsPerWindow(GRID_SPAN_HOURS))
-        // The six-hour span is the read path's own default.
-        assertEquals(GuideGrid.PER_CHANNEL_LIMIT, GuideGrid.programsPerWindow(GRID_SPAN_HOURS))
+        // The LOAD cap is a different question: it must reach the far end of what
+        // the grid reads, because it keeps the earliest programs of the window
+        // and drops the rest (see PER_CHANNEL_LIMIT, 2026-12-04).
+        assertTrue(
+            "a cap sized to the drawn span truncates the guide's own tail",
+            GuideGrid.PER_CHANNEL_LIMIT > GuideGrid.programsPerWindow(GRID_SPAN_HOURS)
+        )
     }
 
     // ── Round 3: the top block's meta line ────────────────────────────────
