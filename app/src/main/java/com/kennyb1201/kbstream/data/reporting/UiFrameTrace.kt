@@ -120,6 +120,31 @@ object UiFrameTrace {
         val phaseDelay = IntArray(MAX_FRAMES)
         var phaseCount = 0
 
+        /**
+         * The same frames filed by the gesture that owned them (2026-12-04).
+         *
+         * `glide` is a HOLD - the row slides under a stationary highlight, so
+         * the frame composes the tile scrolling in. `step` is a PRESS - the
+         * highlight moves to the next card and the frame animates the card that
+         * took focus. The two are different fixes, and nothing in the line so
+         * far separates them: the 0.9.653 walk read `p50=16ms` beside
+         * `p95=83ms` and `>33=111` of 456, and that line cannot say which half
+         * owned the tail.
+         *
+         * The deltas are the [deltas] population, split, and the anim values are
+         * the [phaseAnim] readings, split - so each half is a p50/p95 of the
+         * frames the viewer was actually in, and `animP50` says whether that
+         * half was paying for composition or only waiting for vsync.
+         */
+        val glideDeltas = IntArray(MAX_FRAMES)
+        var glideCount = 0
+        val stepDeltas = IntArray(MAX_FRAMES)
+        var stepCount = 0
+        val glideAnim = IntArray(MAX_FRAMES)
+        var glideAnimCount = 0
+        val stepAnim = IntArray(MAX_FRAMES)
+        var stepAnimCount = 0
+
         var lastFrameNs = 0L
         var callback: Choreographer.FrameCallback? = null
     }
@@ -155,6 +180,24 @@ object UiFrameTrace {
     private var lastEndedAtMs = 0L
 
     /**
+     * Whether the Home rail is gliding RIGHT NOW (2026-12-04, the walk split).
+     *
+     * Written by HomeScreen from the same state its cards read through
+     * `LocalGlideActive` - a CompositionLocal cannot be read from a Choreographer
+     * callback, and the tag has to be the gesture that was running when the
+     * frame was drawn, not the one running when the report was read.
+     *
+     * See [FrameHistogram.gestureSplit] for why the line needed the split.
+     */
+    @Volatile
+    private var gliding = false
+
+    /** Publishes the Home rail's glide flag to the frame recorders. */
+    fun noteGlideActive(active: Boolean) {
+        gliding = active
+    }
+
+    /**
      * Starts (or restarts) the session for [label].
      *
      * One session at a time: two scrollables cannot be under one finger, and a
@@ -179,6 +222,15 @@ object UiFrameTrace {
                         val deltaMs = ((frameTimeNanos - previous) / 1_000_000L).toInt()
                         if (deltaMs > 0) {
                             session.deltas[session.count++] = deltaMs
+                            // The same frame, filed under the gesture that drew
+                            // it (see the glide arrays in [Session]).
+                            if (gliding) {
+                                if (session.glideCount < MAX_FRAMES) {
+                                    session.glideDeltas[session.glideCount++] = deltaMs
+                                }
+                            } else if (session.stepCount < MAX_FRAMES) {
+                                session.stepDeltas[session.stepCount++] = deltaMs
+                            }
                             // The same clock ImageLoadTrace stamps with, so this
                             // is not a comparison across two time bases.
                             val decodeEndNs = ImageLoadTrace.lastDecodeEndNanos()
@@ -248,6 +300,16 @@ object UiFrameTrace {
         session.phaseSwap[at] = swapMs.coerceAtLeast(0)
         session.phaseDelay[at] = delayMs.coerceAtLeast(0)
         session.phaseCount++
+        // The same frame's `anim` reading, filed by gesture: whether a slow
+        // frame is composition or pacing is a per-half question.
+        val animMsAtLeastZero = animMs.coerceAtLeast(0)
+        if (gliding) {
+            if (session.glideAnimCount < MAX_FRAMES) {
+                session.glideAnim[session.glideAnimCount++] = animMsAtLeastZero
+            }
+        } else if (session.stepAnimCount < MAX_FRAMES) {
+            session.stepAnim[session.stepAnimCount++] = animMsAtLeastZero
+        }
     }
 
     /**
@@ -324,6 +386,12 @@ object UiFrameTrace {
                 delay = FrameHistogram.phases(session.phaseDelay, session.phaseCount),
                 phaseFrames = session.phaseCount,
                 sessionFrames = stats.frames
+            ) +
+            FrameHistogram.gestureSplit(
+                glide = FrameHistogram.of(session.glideDeltas, session.glideCount),
+                step = FrameHistogram.of(session.stepDeltas, session.stepCount),
+                glideAnim = FrameHistogram.phases(session.glideAnim, session.glideAnimCount),
+                stepAnim = FrameHistogram.phases(session.stepAnim, session.stepAnimCount)
             ) +
             churn
         synchronized(entries) {

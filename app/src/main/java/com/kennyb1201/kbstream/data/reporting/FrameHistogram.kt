@@ -227,6 +227,49 @@ object FrameHistogram {
     }
 
     /**
+     * The walk split by the gesture that owned each frame: a hold or a step.
+     *
+     * [uiParts] prices a walk; it cannot say which half of one a viewer is
+     * complaining about, and the two halves have different fixes. A HOLD glides
+     * the row under a stationary highlight, so the frame composes the tile
+     * scrolling in. A STEP leaves the row where it is and moves the highlight,
+     * so the frame animates the card that took focus - the scale and the ring
+     * settling over `FOCUS_GLOW_SETTLE_MS`.
+     *
+     * The 0.9.653 walk is why this exists: `p50=16ms` (the median frame finally
+     * fits the budget), beside `p95=83ms` and `>33=111` of 456. Choosing the next
+     * fix from that line alone is a guess between the tile's composition and the
+     * focus animation, and on a 1.9 GB box both are plausible.
+     *
+     * Each half carries its own `animP50`, the phase a card's composition lands
+     * in (see [uiParts]), so a slow half can be told from a half that is only
+     * waiting for its turn: `glide(animP50=34ms)` is work, `glide(p50=33ms
+     * animP50=2ms)` is pacing.
+     *
+     * A half that never ran prints `(none)` rather than disappearing, because
+     * "this walk never glided" is itself the answer. Empty only when neither half
+     * has enough frames to say anything - the same rule the other splits follow.
+     */
+    fun gestureSplit(
+        glide: FrameStats?,
+        step: FrameStats?,
+        glideAnim: FrameStats?,
+        stepAnim: FrameStats?
+    ): String {
+        if (glide == null && step == null) return ""
+        return " walkSplit" +
+            gestureHalf("glide", glide, glideAnim) +
+            gestureHalf("step", step, stepAnim)
+    }
+
+    private fun gestureHalf(name: String, frames: FrameStats?, anim: FrameStats?): String {
+        if (frames == null) return " $name(none)"
+        val animPart = if (anim == null) "" else " animP50=${anim.p50Ms}ms"
+        return " $name(frames=${frames.frames} p50=${frames.p50Ms}ms" +
+            " p95=${frames.p95Ms}ms >33=${frames.over33Ms}$animPart)"
+    }
+
+    /**
      * The fourth half of a walk's line: the frame's time that is in NEITHER
      * thread the app owns.
      *

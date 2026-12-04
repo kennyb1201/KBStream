@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material3.Icon
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.ui.components.IdleListCacheWindow
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.ui.components.LocalGlideActive
 import com.kennyb1201.kbstream.ui.components.LocalMarqueeSettled
 import com.kennyb1201.kbstream.ui.components.logoLoadFailureReason
@@ -7562,6 +7563,19 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+                // The frame line's walk split (see UiFrameTrace.noteGlideActive):
+                // each frame is filed under the gesture that owned it, so a slow
+                // walk names the half that owns its tail instead of leaving the
+                // next fix a guess between tile composition and focus animation.
+                // Published from the same state the cards read through
+                // LocalGlideActive, because a CompositionLocal cannot be read
+                // from a Choreographer callback.
+                LaunchedEffect(glideActive.value) {
+                    UiFrameTrace.noteGlideActive(glideActive.value)
+                }
+                DisposableEffect(Unit) {
+                    onDispose { UiFrameTrace.noteGlideActive(false) }
                 }
                 // The cards inside the list read the glide flag here (see
                 // LocalGlideActive): they paint no focus ring / glow / lift while
