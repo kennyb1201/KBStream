@@ -5805,19 +5805,31 @@ class SimklRepository(
          * cache below), or another device marks something (bounded staleness of
          * an hour - the rail already serves a 6 h disk blob on a cold start).
          *
+         * SIX HOURS, matched to that blob (2026-12-04). An hour was still 48
+         * reads a day from ONE device on ONE account (`playback` + `watching`
+         * every hour the app was open), and the allowance is the ACCOUNT's, not
+         * the device's: the 20:12 paste shows one account at
+         * `spent=180/200 (reads stop 160)` by lunchtime while this process had
+         * only counted `scr=14 wri=1` of it - the rest was the account's day
+         * across the household's other devices. Three devices sharing 200
+         * requests cannot each afford an hourly feed. The rail does not need
+         * one either: its inputs are an episode airing (hours) or a watch
+         * elsewhere, and the cold start already serves a blob this old. A
+         * manual refresh still forces, and a local write still clears it.
+         *
          * The disk TTL stays 6 h, [getContinueWatching]'s forceRefresh still
          * bypasses this TTL, the disk answer and the park answer, and the write
          * path still clears the cache - the raise is this number alone.
          *
-         * Per device, deliberately: there is no cross-device coordinator and no
-         * invented daily budget (no documented Simkl limit was verified, so a
-         * guessed threshold would throttle the app on a wrong number). Each
-         * device enforces only its own TTLs and parks, and three devices on one
-         * account is an accepted 3x - scheduling them through sync would cost
-         * more calls than it saves.
+         * Per device, deliberately: there is no cross-device coordinator. Each
+         * device enforces only its own TTLs and parks - but it no longer treats
+         * a 3x from three devices as the price of doing business, because that
+         * 3x is exactly what spends the account's day (see above). The TTL is
+         * the whole of the coordination: a long enough window makes the
+         * uncoordinated case affordable.
          */
         private const val CONTINUE_WATCHING_TTL_MS =
-            60L * 60L * 1000L
+            6L * 60L * 60L * 1000L
 
         /*
          * How long the READ legs hold off after Simkl refuses or fails (m23) now

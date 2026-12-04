@@ -27,14 +27,16 @@ class SimklRequestVolumeContractTest {
     // ── F1: the Continue Watching TTL ───────────────────────────────────────
 
     @Test
-    fun `the feed TTL is an hour and the disk copy is still six`() {
+    fun `the feed TTL matches its disk window, and the disk copy is that window`() {
         val repo = normalized(source(REPOSITORY))
 
         assertTrue(
-            "the 3 min TTL was the refetch driver: every Home build re-spent " +
-                "playback + watching + the completed walk",
+            "the 3 min TTL was the first refetch driver, and an HOUR was still 48 " +
+                "reads a day per device on an allowance the whole ACCOUNT shares " +
+                "(2026-12-04: one account at spent=180/200 by lunchtime, this " +
+                "process accountable for scr=14 wri=1 of it)",
             repo.contains(
-                "private const val CONTINUE_WATCHING_TTL_MS = 60L * 60L * 1000L"
+                "private const val CONTINUE_WATCHING_TTL_MS = 6L * 60L * 60L * 1000L"
             )
         )
         assertTrue(
@@ -50,7 +52,7 @@ class SimklRequestVolumeContractTest {
     }
 
     @Test
-    fun `a second read inside the hour performs no fetch`() {
+    fun `a second read inside the window performs no fetch`() {
         val fetch = section(
             source(REPOSITORY),
             "suspend fun getContinueWatching(",
@@ -89,7 +91,7 @@ class SimklRequestVolumeContractTest {
         val norm = squashed(fetch)
 
         assertTrue(
-            "an explicit refresh is not answered from the hour-old memory copy",
+            "an explicit refresh is not answered from the memory copy",
             norm.contains(
                 "if (!forceRefresh && cachedContinueWatching != null"
             )
