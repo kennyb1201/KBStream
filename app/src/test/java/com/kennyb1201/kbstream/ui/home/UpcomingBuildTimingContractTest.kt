@@ -173,11 +173,16 @@ class UpcomingBuildTimingContractTest {
     }
 
     @Test
-    fun `F0 measures and does not publish a partial rail`() {
+    fun `F0 measures and publishes exactly the early rail and the decided one`() {
+        // 2026-12-04, two-phase publish: the rail is no longer held back until
+        // the second source has answered - it goes up on TMDB's dates alone and
+        // is REPLACED by the decided build. So the rail now has exactly two
+        // publishes, and the pin is that there are not three: any other
+        // assignment is a path back to putting a half-built rail on screen from
+        // somewhere else.
         assertEquals(
-            "one publish in the collector, same as the tip: leg (a) first is " +
-                "F2's and only if F1 says GO",
-            1,
+            "the early rail, then the decided rail",
+            2,
             collector().count("_upcomingSchedule.value =")
         )
     }
@@ -251,7 +256,10 @@ class UpcomingBuildTimingContractTest {
                 "private suspend fun loadSourceAirDates("
             )
 
-        val call = builder.indexOf("val sourceDatesByParent = loadSourceAirDates(items)")
+        // 2026-12-04: the builder can now be HANDED its dates (the early pass,
+        // which must pay no network) instead of always loading them itself - so
+        // the pin is on the load and its bracket, not on the old one-line shape.
+        val call = builder.indexOf("loadSourceAirDates(items)")
         val recorded = builder.indexOf("upcomingBuildStats?.sourceDatesMs")
 
         assertTrue("the phase is still one call", call >= 0)
@@ -259,6 +267,11 @@ class UpcomingBuildTimingContractTest {
             "timed around it, because the rest of `build` is the per-row title " +
                 "backfill - the two want different fixes",
             recorded > call
+        )
+        assertTrue(
+            "and a pass handed its dates never loads them - that is the whole of " +
+                "the early publish's speed",
+            builder.contains("val sourceDatesForItems = sourceDatesByParent")
         )
     }
 
@@ -280,11 +293,24 @@ class UpcomingBuildTimingContractTest {
             gate > failure
         )
         assertTrue("and the rail is assigned only inside that gate", publish > gate)
+        // 2026-12-04: the two-phase publish adds ONE more assignment - the early
+        // TMDB-only rail - so this counts the DECIDING assignment only. Its own
+        // guard is asserted next; what must stay true here is that a failed
+        // build still reaches no assignment of `built`.
         assertEquals(
-            "one assignment to the rail, as before: the fix skips it, it does not " +
-                "add a second one",
+            "one assignment of the built rail, as before: the fix skips it, it " +
+                "does not add a second one",
             1,
-            collector.count("_upcomingSchedule.value =")
+            collector.count("_upcomingSchedule.value = built")
+        )
+        val early =
+            collector.slice("val early = buildUpcomingSchedule(", "val buildStartedAt =")
+        assertTrue(
+            "and the early rail is the epoch's, never a failed build's: it is " +
+                "published before the late pass runs, under the same epoch guard, " +
+                "and an empty one is never put on screen",
+            early.contains("if (epochAtStart == upcomingBuildEpoch && early.isNotEmpty())") &&
+                early.contains("_upcomingSchedule.value = early")
         )
         assertEquals(
             "and the catch assigns nothing itself - an empty list MUST NOT be " +

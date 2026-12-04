@@ -1138,6 +1138,45 @@ class HomeViewModel @Inject constructor(
                             // The builder is timed from outside so its own
                             // final collapse is inside the measurement; it
                             // reports the [loadSourceAirDates] phase itself.
+                            val candidates = repaired + simkl + local
+
+                            // TWO-PHASE PUBLISH (2026-12-04). The second source
+                            // is the whole cost of this build: the 12:39 paste
+                            // reads `upcoming build total=28901ms build=25628ms
+                            // (sourceDates=25550ms titles=78ms)`, and 25.5s is not
+                            // our scheduling - the source allows about twenty
+                            // calls per ten seconds and ~50 shows on this rail want
+                            // one each, so that pass is already at its own
+                            // ceiling. Nothing the rail DRAWS needs it, though: the
+                            // cards on TMDB's dates are all there before it runs,
+                            // and the loop that builds them cost 78ms in that same
+                            // paste. So it builds and publishes those first, and
+                            // the pass below still runs, still corrects, and still
+                            // rescues what only it can - it just no longer stands
+                            // between the viewer and the rail. A rail that appears
+                            // 78ms in and gains its rescued shows a few seconds
+                            // later is the arrangement Continue Watching already
+                            // uses (instant seed, then the settled publish).
+                            val early = buildUpcomingSchedule(
+                                candidates,
+                                sourceDatesByParent = emptyMap(),
+                                diag = false
+                            )
+                            // Same epoch guard as the late publish: a profile
+                            // switch that landed mid-build owns the rail now.
+                            // Empty is NOT published - Home hides the rail while
+                            // the list is empty, and the late pass is the one that
+                            // decides whether there is a rail at all.
+                            if (epochAtStart == upcomingBuildEpoch && early.isNotEmpty()) {
+                                _upcomingSchedule.value = early
+                                if (UPCOMING_DIAGNOSTICS) {
+                                    UpcomingDiagTrace.note(
+                                        "early cards=${early.size} " +
+                                            "at=+${SystemClock.elapsedRealtime() - buildStartedAtMs}ms"
+                                    )
+                                }
+                            }
+
                             val buildStartedAt = SystemClock.elapsedRealtime()
                             val schedule = buildUpcomingSchedule(repaired + simkl + local)
                             stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt
@@ -9133,7 +9172,26 @@ Log.d(
      * episode has aired -> it belongs in Continue Watching, not here).
      */
     private suspend fun buildUpcomingSchedule(
-        items: List<UpNextItem>
+        items: List<UpNextItem>,
+        /**
+         * The second source's dates, already loaded - or null to load them here.
+         *
+         * Non-null is the EARLY pass (see [observeUpcomingSchedule]): an empty
+         * map builds the rail from TMDB alone, which costs no network at all, so
+         * the rail no longer waits 25 seconds for a pass it does not need to
+         * draw its first cards. The late pass still loads them, so nothing the
+         * source can rescue or correct is lost.
+         */
+        sourceDatesByParent: Map<String, Map<String, String>>? = null,
+        /**
+         * Whether this pass writes its per-show verdicts to the diag trace.
+         *
+         * False for the early pass: it drops every show the second source would
+         * rescue, so its `dropped: no next air` lines describe a pass that was
+         * never meant to be the answer - and would double the trace for the
+         * viewer reading the paste.
+         */
+        diag: Boolean = true
     ): List<UpcomingEpisode> {
         val now = System.currentTimeMillis()
         val today = LocalDate.now(ZoneId.systemDefault())
@@ -9152,16 +9210,17 @@ Log.d(
         // F0: the builder's own split - this phase (concurrent, network) from
         // the loop that follows it (the title backfill lives in the rest).
         val sourceDatesStartedAtMs = SystemClock.elapsedRealtime()
-        val sourceDatesByParent = loadSourceAirDates(items)
-        upcomingBuildStats?.sourceDatesMs =
-            SystemClock.elapsedRealtime() - sourceDatesStartedAtMs
+        val sourceDatesForItems = sourceDatesByParent
+            ?: loadSourceAirDates(items).also { upcomingBuildStats?.sourceDatesMs =
+                SystemClock.elapsedRealtime() - sourceDatesStartedAtMs
+            }
 
         for (item in items) {
             val air = item.nextEpisodeAir
             val parentId = item.parentId?.takeIf { it.isNotBlank() } ?: continue
             val parentType = item.parentType?.takeIf { it.isNotBlank() } ?: continue
 
-            val sourceDates = sourceDatesByParent[parentId].orEmpty()
+            val sourceDates = sourceDatesForItems[parentId].orEmpty()
             // F1: TVmaze may SUPPLY the next episode when TMDB has none to
             // name. TMDB lags on shows it has not added the episode to yet
             // (Universal Basic Guys S3: the listing held 6, the declared count
@@ -9190,7 +9249,7 @@ Log.d(
                 // run, so a null air now means the derivation could not run or
                 // found nothing. Its PRESENCE says that; its absence, for a show
                 // the viewer expected, says the show never reached this build.
-                if (UPCOMING_DIAGNOSTICS) {
+                if (UPCOMING_DIAGNOSTICS && diag) {
                     val droppedLine =
                         "dropped: no next air for '${item.parentId}' " +
                             "S${item.season}E${item.episode}"
@@ -9200,7 +9259,7 @@ Log.d(
                 }
                 continue
             }
-            if (fallback != null && UPCOMING_DIAGNOSTICS) {
+            if (fallback != null && UPCOMING_DIAGNOSTICS && diag) {
                 // F3: the fallback fired, and for which episode - the drop line
                 // above stays for the still-undated case, so a paste can tell a
                 // show the source rescued from one it could not date at all.
