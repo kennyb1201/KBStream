@@ -98,6 +98,33 @@ class UpcomingBuildTimingContractTest {
     }
 
     @Test
+    fun `the early rail's time rides the summary line, because the ring eats its own`() {
+        // The 0.9.661 paste is a 38.6 s build with no `early` line anywhere: the
+        // early note was written 24 s before the end, and the late pass spent the
+        // 64-line diag ring on 53 `dropped:` notes, so the one line that proved
+        // the two-phase publish had run was evicted. A summary line is never
+        // evicted, so the proof lives there now.
+        val line = lineBuilder()
+        assertTrue(
+            "the line must carry the early publish: its size and how long after " +
+                "the build started the rail could first be drawn",
+            line.contains("early=\${stats.earlyCards} at=+\${stats.earlyAtMs}ms")
+        )
+        assertTrue(
+            "and a build with no early publish must say so, or an absent field " +
+                "reads as an old build rather than as a phase that published nothing",
+            line.contains("early=none")
+        )
+        assertTrue(
+            "the stamp has to be taken at the early publish itself, from the same " +
+                "clock as `total`",
+            collector().contains(
+                "stats.earlyAtMs = SystemClock.elapsedRealtime() - buildStartedAtMs"
+            ) && collector().contains("stats.earlyCards = early.size")
+        )
+    }
+
+    @Test
     fun `the slowest card keeps its title, because one show is not the shape`() {
         val line = lineBuilder()
 

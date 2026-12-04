@@ -986,6 +986,9 @@ class HomeViewModel @Inject constructor(
         var simklMs = 0L
         var localMs = 0L
         var buildMs = 0L
+        /** The rail's first publish, before the second source runs. */
+        var earlyCards = -1
+        var earlyAtMs = 0L
         var sourceDatesMs = 0L
 
         /** One repaired card: its wall time, and the slowest one keeps its name. */
@@ -1169,6 +1172,8 @@ class HomeViewModel @Inject constructor(
                             // decides whether there is a rail at all.
                             if (epochAtStart == upcomingBuildEpoch && early.isNotEmpty()) {
                                 _upcomingSchedule.value = early
+                                stats.earlyCards = early.size
+                                stats.earlyAtMs = SystemClock.elapsedRealtime() - buildStartedAtMs
                                 if (UPCOMING_DIAGNOSTICS) {
                                     val earlyLine =
                                         "early cards=${early.size} " +
@@ -1268,6 +1273,16 @@ class HomeViewModel @Inject constructor(
                 ?.takeIf { it.isNotBlank() }
                 ?.let { title -> " '$title'" }
                 .orEmpty()
+        // The early publish travels in THIS line, not in its own trace note: the
+        // diag ring keeps 64 lines and the late pass spends most of them on
+        // `dropped:`, so the one line that proves the two-phase publish had run
+        // was the first casualty (0.9.661 paste, 38.6s build, no `early` at all).
+        val early =
+            if (stats.earlyCards >= 0) {
+                " early=${stats.earlyCards} at=+${stats.earlyAtMs}ms"
+            } else {
+                " early=none"
+            }
         return "upcoming build total=${totalMs}ms " +
             "repair=${stats.repairMs}ms(" +
             "n=${stats.repairCards} fast=${stats.repairFast} " +
@@ -1278,7 +1293,7 @@ class HomeViewModel @Inject constructor(
             "build=${stats.buildMs}ms(" +
             "sourceDates=${stats.sourceDatesMs}ms " +
             "titles=${(stats.buildMs - stats.sourceDatesMs).coerceAtLeast(0L)}ms) " +
-            "cards=$cards"
+            "cards=$cards$early"
     }
 
     /**

@@ -150,4 +150,34 @@ class WalkGestureSplitTest {
             trace.contains("FrameHistogram.gestureSplit(")
         )
     }
+
+    @Test
+    fun `a glide opens its own session, because no step opens one in time`() {
+        // The 2026-12-04 hold: `glideHook on V[... arm=2 st=5 nf=0]` beside
+        // `glide(none ons=0)` and 17 frames. The hook had run five glides; the
+        // meter had closed 350 ms after the last step, before the hold armed
+        // them, so the glide - the gesture the split exists for - was sampled by
+        // nothing. The rising edge now opens the session itself.
+        val trace = source("com/kennyb1201/kbstream/data/reporting/UiFrameTrace.kt")
+        assertTrue(
+            "the glide's rising edge must open a session when no other meter " +
+                "is running, or a hold is never sampled at all",
+            trace.contains("if (active == null) begin(GLIDE_LABEL)")
+        )
+        assertTrue(
+            "and the falling edge must close it again, or the next step's walk " +
+                "is filed under a glide that ended",
+            trace.contains("endIf(GLIDE_LABEL)")
+        )
+        assertTrue(
+            "the label has to be a surface-shaped one, so the paste carries " +
+                "`frame: home-glide` beside `frame: home-walk`",
+            trace.contains("const val GLIDE_LABEL = \"home-glide\"")
+        )
+        assertTrue(
+            "a glide that starts inside a walk's session must not steal it: " +
+                "the `ons` count only means something if the walk keeps its line",
+            trace.contains("if (it.glideOns < MAX_FRAMES) it.glideOns++")
+        )
+    }
 }

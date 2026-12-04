@@ -41,6 +41,13 @@ object UiFrameTrace {
     /** Deltas kept per session: ~10 s of 60 Hz frames, a long fling. */
     private const val MAX_FRAMES = 600
 
+    /**
+     * The label a hold's frames are filed under when no other meter owns the
+     * moment - see [noteGlideActive]. Same shape as a surface's line, so a paste
+     * carries `frame: home-glide` beside `frame: home-walk`.
+     */
+    private const val GLIDE_LABEL = "home-glide"
+
     /** Surfaces remembered at once - one line each in the report. */
     private const val MAX_LABELS = 8
 
@@ -203,13 +210,37 @@ object UiFrameTrace {
     @Volatile
     private var gliding = false
 
-    /** Publishes the Home rail's glide flag to the frame recorders. */
+    /**
+     * Publishes the Home rail's glide flag to the frame recorders, and meters the
+     * glide itself.
+     *
+     * A glide moves no focus, so [com.kennyb1201.kbstream.ui.components.TrackFocusSteps]
+     * - which opens its session on a STEP - has nothing to open one on: its settle
+     * is [com.kennyb1201.kbstream.ui.components.WALK_SETTLE_MS] (350 ms) after the
+     * step that preceded the hold, and the hold arms the glide later than that. So
+     * the one gesture the split exists to measure was measured by nothing at all.
+     * The 2026-12-04 five-second-hold paste showed it exactly: `glideHook on
+     * V[ev=82 own=28 d=6 r=3 u=7 arm=2 st=5 nf=0]` beside `glide(none ons=0)` and
+     * 17 frames - five glides that ran, and a sample that was the tail of the step
+     * before them.
+     *
+     * So the rising edge opens a session of its own when nothing else is running,
+     * under [GLIDE_LABEL], and the falling edge closes it. A glide that begins
+     * inside a walk's session files into that session instead (its label is not
+     * ours to end), which is the case the split was built for and the reason the
+     * `ons` count stays.
+     */
     fun noteGlideActive(on: Boolean) {
         val was = gliding
         gliding = on
         // Rising edge only: a stop and a start inside one walk is two glides, a
         // repeated `true` is the same one re-announced.
-        if (on && !was) active?.let { if (it.glideOns < MAX_FRAMES) it.glideOns++ }
+        if (on && !was) {
+            active?.let { if (it.glideOns < MAX_FRAMES) it.glideOns++ }
+            if (active == null) begin(GLIDE_LABEL)
+        } else if (!on && was) {
+            endIf(GLIDE_LABEL)
+        }
     }
 
     /**
