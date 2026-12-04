@@ -151,9 +151,12 @@ class SimklDailyBudgetContractTest {
         val feed = repo.substringAfter("suspend fun getContinueWatching(")
             .substringBefore("private suspend fun completedShowTallies")
         assertTrue(
-            "the CW core has a gate of its own, answering the cached feed",
+            "the CW core has a gate of its own, answering the cached feed - for " +
+                "THIS account: since 2026-12-04 the feed outlives a profile switch, " +
+                "so the refusal is token-guarded too",
             feed.contains("SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)") &&
-                feed.contains("return cachedContinueWatching.orEmpty()")
+                feed.contains("return cachedContinueWatching") &&
+                feed.contains("cachedContinueWatchingToken == accessToken")
         )
         assertFalse(
             "the core gate must not be park-shaped: nothing in the feed may write " +

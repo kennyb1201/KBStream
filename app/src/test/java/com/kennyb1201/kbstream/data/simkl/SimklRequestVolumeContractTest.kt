@@ -61,11 +61,11 @@ class SimklRequestVolumeContractTest {
         val network = fetch.indexOf("getPlaybackItems(")
 
         assertTrue(
-            "the memory answer is keyed on the owner AND the age, and returns " +
+            "the memory answer is keyed on the ACCOUNT and the age, and returns " +
                 "before anything is fetched",
             squashed(fetch).contains(
                 "if (!forceRefresh && cachedContinueWatching != null && " +
-                    "cachedContinueWatchingOwner == ownerAtStart && " +
+                    "cachedContinueWatchingToken == accessToken && " +
                     "System.currentTimeMillis() - cachedContinueWatchingFetchedAt < " +
                     "CONTINUE_WATCHING_TTL_MS) { return cachedContinueWatching.orEmpty() }"
             )
@@ -158,20 +158,48 @@ class SimklRequestVolumeContractTest {
     }
 
     @Test
-    fun `a profile switch never serves the other profile's feed`() {
+    fun `a different account never sees this one's feed, and the same account does not refetch`() {
         val repo = normalized(source(REPOSITORY))
+        val fetch = section(
+            source(REPOSITORY),
+            "suspend fun getContinueWatching(",
+            "private suspend fun completedShowTallies("
+        )
 
+        // 2026-12-04: the key is the ACCOUNT (token), not the local profile. The
+        // old rule - owner-stamp the memory answer and drop both caches on every
+        // switch - was safe but paid a full feed fetch (playback + watching, and
+        // up to ten pages of completed shows) per profile switch. It spent a
+        // 200-request day by 12:39 on a home with three Simkl profiles.
         assertTrue(
-            "the memory answer is owner-stamped, so raising the TTL cannot make " +
-                "it cross accounts",
-            repo.contains("cachedContinueWatchingOwner == ownerAtStart")
+            "every read compares the token, so raising the TTL cannot make it " +
+                "cross ACCOUNTS",
+            repo.contains("cachedContinueWatchingToken == accessToken") &&
+                repo.contains("cachedCompletedShowTalliesToken == accessToken")
+        )
+        val switch = section(
+            source(REPOSITORY),
+            "fun clearTransientCaches() {",
+            "INSTANCE?.let"
         )
         assertTrue(
-            "the switch clears the feed AND the tallies",
-            repo.contains(
-                "fun clearTransientCaches() { cachedContinueWatching = null " +
-                    "cachedContinueWatchingFetchedAt = 0L"
-            ) && repo.contains("cachedCompletedShowTallies = null")
+            "the switch no longer drops the account's data - that was the refetch",
+            !switch.contains("cachedContinueWatching = null") &&
+                !switch.contains("cachedCompletedShowTallies = null")
+        )
+        assertTrue(
+            "but it still bumps the epoch, so a fetch that straddled the switch " +
+                "cannot publish over the incoming read",
+            switch.contains("bumpContinueWatchingEpoch()")
+        )
+        assertTrue(
+            "and the paths that answer a cache WITHOUT a fresh token check are " +
+                "guarded too - a refusal must not hand this account's rows to " +
+                "another",
+            squashed(fetch).contains(
+                "return cachedContinueWatching?.takeIf { " +
+                    "cachedContinueWatchingToken == accessToken }.orEmpty()"
+            )
         )
         assertTrue(
             "a fetch that straddles the switch refuses to publish either",

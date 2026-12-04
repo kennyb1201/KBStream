@@ -30,18 +30,19 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
- * The profile whose Simkl token produced this repository's process-wide
- * Continue Watching snapshot.
+ * The profile whose fetch produced this repository's process-wide Continue
+ * Watching snapshot.
  *
- * Simkl auth is per-PROFILE (scoped simkl_auth prefs), so the feed belongs to
- * exactly one profile. Clearing the cache on a profile switch is not enough
- * on its own: a fetch that STARTED under the profile the user just left
- * finishes afterwards and repopulates both the memory copy and the disk blob
- * (whose key is resolved at write time, i.e. under the NEW profile). The
- * incoming profile then served the previous profile's Continue Watching until
- * the process restarted - the "kids profile's cards leaked onto my rail"
- * report. Stamping the owner lets every read and publish notice that and
- * refuse the entry.
+ * A FETCH stamp, not the cache's identity: since 2026-12-04 the read paths key
+ * on the ACCOUNT ([SimklRepository.Companion.cachedContinueWatchingToken]) - see
+ * that field for why the profile id was the wrong key and what it cost. This one
+ * is kept because the publish guards still ask "did the profile change while this
+ * fetch was in flight?", which is a question about the request, not the data.
+ *
+ * It exists because a fetch that STARTED under the profile the user just left
+ * finishes afterwards and could repopulate both the memory copy and the disk blob
+ * (whose key is resolved at write time, i.e. under the NEW profile) - the "kids
+ * profile's cards leaked onto my rail" report.
  */
 @Volatile
 private var cachedContinueWatchingOwner: String = ""
@@ -948,6 +949,9 @@ class SimklRepository(
         cachedContinueWatchingFetchedAt =
             0L
 
+        cachedContinueWatchingToken =
+            ""
+
         // The tallies belong to the account being signed out of (F2).
         cachedCompletedShowTallies =
             null
@@ -956,6 +960,9 @@ class SimklRepository(
             0L
 
         cachedCompletedShowTalliesOwner =
+            ""
+
+        cachedCompletedShowTalliesToken =
             ""
 
         // A fetch from the signed-out account must not repopulate the feed
@@ -1777,6 +1784,7 @@ class SimklRepository(
     internal suspend fun clearContinueWatchingCache() {
         cachedContinueWatching = null
         cachedContinueWatchingFetchedAt = 0L
+        cachedContinueWatchingToken = ""
         bumpContinueWatchingEpoch()
         runCatchingCancellable {
             tmdbJsonCacheDao?.deleteByKeys(
@@ -2703,6 +2711,7 @@ class SimklRepository(
      * is refused here exactly as it is on the unparked path.
      */
     private suspend fun continueWatchingFromDisk(
+        accessToken: String,
         ownerAtStart: String,
         epochAtStart: Long,
         nowMs: Long
@@ -2751,6 +2760,9 @@ class SimklRepository(
 
         cachedContinueWatchingOwner =
             ownerAtStart
+
+        cachedContinueWatchingToken =
+            accessToken
 
         return DiskServe(
             value = parsed,
@@ -4029,10 +4041,12 @@ class SimklRepository(
         val epochAtStart =
             continueWatchingEpoch
 
+        // 2026-12-04: keyed on the ACCOUNT, not the profile - see
+        // [cachedContinueWatchingToken].
         if (
             !forceRefresh &&
             cachedContinueWatching != null &&
-            cachedContinueWatchingOwner == ownerAtStart &&
+            cachedContinueWatchingToken == accessToken &&
             System.currentTimeMillis() -
                 cachedContinueWatchingFetchedAt <
                 CONTINUE_WATCHING_TTL_MS
@@ -4049,7 +4063,7 @@ class SimklRepository(
         if (!forceRefresh && readsAreParked()) {
             // The hot path stays a field read; only a cold start enters here.
             cachedContinueWatching
-                ?.takeIf { cachedContinueWatchingOwner == ownerAtStart }
+                ?.takeIf { cachedContinueWatchingToken == accessToken }
                 ?.let { return it }
 
             // F2.1 (spec 2026-12-01, disk serve while parked): the parked read
@@ -4059,6 +4073,7 @@ class SimklRepository(
             // the epoch check are the unparked path's own (F2.2).
             val served =
                 continueWatchingFromDisk(
+                    accessToken = accessToken,
                     ownerAtStart = ownerAtStart,
                     epochAtStart = epochAtStart,
                     nowMs = System.currentTimeMillis()
@@ -4082,7 +4097,13 @@ class SimklRepository(
         // readsParkedUntilMs, and `forceRefresh` does not bypass it (a wish for
         // fresh data is not a licence to spend a spent quota).
         if (!SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)) {
-            return cachedContinueWatching.orEmpty()
+            // Token-guarded since 2026-12-04: the feed now survives a switch
+            // (see [cachedContinueWatchingToken]), so this refusal - the one
+            // path that answers the cache without having just checked the
+            // account - must not hand this account's rows to another.
+            return cachedContinueWatching
+                ?.takeIf { cachedContinueWatchingToken == accessToken }
+                .orEmpty()
         }
 
         // F4 (spec 2026-12-01): every 50 requests this device's spend rides the
@@ -4098,6 +4119,7 @@ class SimklRepository(
             cachedContinueWatching == null
         ) {
             continueWatchingFromDisk(
+                accessToken = accessToken,
                 ownerAtStart = ownerAtStart,
                 epochAtStart = epochAtStart,
                 nowMs = System.currentTimeMillis()
@@ -4613,6 +4635,9 @@ class SimklRepository(
             cachedContinueWatchingOwner =
                 ownerAtStart
 
+            cachedContinueWatchingToken =
+                accessToken
+
             runCatchingCancellable {
                 tmdbJsonCacheDao?.upsert(
                     TmdbJsonCacheEntity(
@@ -4694,7 +4719,10 @@ class SimklRepository(
 
         if (
             memory != null &&
-            cachedCompletedShowTalliesOwner == ownerAtStart &&
+            // 2026-12-04: the account, not the profile - a switch to another
+            // profile on the SAME account must not re-walk ten pages of the
+            // completed library. See [cachedContinueWatchingToken].
+            cachedCompletedShowTalliesToken == accessToken &&
             now - cachedCompletedShowTalliesFetchedAt <
                 COMPLETED_TALLIES_TTL_MS
         ) {
@@ -4742,6 +4770,9 @@ class SimklRepository(
                     cachedCompletedShowTalliesOwner =
                         ownerAtStart
 
+                    cachedCompletedShowTalliesToken =
+                        accessToken
+
                     return parsed
                 }
             }
@@ -4752,7 +4783,12 @@ class SimklRepository(
         // and this answers the memory/disk tallies above - or empty, which the
         // existing candidate rule treats exactly as it does a failed walk.
         if (!SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)) {
-            return cachedCompletedShowTallies.orEmpty()
+            // Token-guarded for the same reason the feed's refusal is: the
+            // tallies survive a switch now, so this answer must check the
+            // account it is answering for.
+            return cachedCompletedShowTallies
+                ?.takeIf { cachedCompletedShowTalliesToken == accessToken }
+                .orEmpty()
         }
 
         val walked =
@@ -4799,6 +4835,9 @@ class SimklRepository(
 
         cachedCompletedShowTalliesOwner =
             ownerAtStart
+
+        cachedCompletedShowTalliesToken =
+            accessToken
 
         runCatchingCancellable {
             tmdbJsonCacheDao?.upsert(
@@ -5980,6 +6019,29 @@ class SimklRepository(
             0L
 
         /**
+         * The Simkl ACCOUNT [cachedContinueWatching] was fetched for.
+         *
+         * The feed's contents belong to an account, not to a local profile: the
+         * 2026-12-04 paste has three profiles with Simkl linked
+         * (`marker*profile/1..3: simkl=true`), and the cache used to be keyed by
+         * PROFILE - so every switch threw the feed away and re-fetched playback +
+         * watching-shows (and, for the tallies below, re-walked up to ten pages of
+         * the completed library) for data no profile switch can change. At a 1 h
+         * TTL, three profiles ping-ponged the rail into `spent=180/200 (reads stop
+         * 160)` by 12:39, which is what left the CW counts dark.
+         *
+         * The TOKEN, not the profile id, is the account's identity, and it is a
+         * strictly stronger key than the profile stamp this replaced: two
+         * profiles on one account now share one fetch, while two profiles on
+         * DIFFERENT accounts still cannot see each other's rows - the id said
+         * "different profile", the token says "different account", and only the
+         * second is a reason to miss.
+         */
+        @Volatile
+        private var cachedContinueWatchingToken: String =
+            ""
+
+        /**
          * The merged completed-shows tallies behind the CW feed's completed leg
          * (F2, spec 2026-11-30), in the shape [getCompletedShows] returns one
          * page at a time: the walked pages stored as ONE list, so a warm read is
@@ -6001,6 +6063,16 @@ class SimklRepository(
 
         @Volatile
         private var cachedCompletedShowTalliesOwner: String =
+            ""
+
+        /**
+         * The Simkl account the tallies belong to - see
+         * [cachedContinueWatchingToken] for why the key is the token and not the
+         * profile id. The tallies are the expensive half of a switch: up to ten
+         * pages of the completed library per profile.
+         */
+        @Volatile
+        private var cachedCompletedShowTalliesToken: String =
             ""
 
         /**
@@ -6031,14 +6103,28 @@ class SimklRepository(
          * the singleton [INSTANCE].
          */
         fun clearTransientCaches() {
-            cachedContinueWatching = null
-            cachedContinueWatchingFetchedAt = 0L
-            // F2: the tallies belong to the same account as the feed, so a
-            // switch drops them too - the owner stamp would refuse to serve
-            // them anyway, but nulling is what makes that visible here.
-            cachedCompletedShowTallies = null
-            cachedCompletedShowTalliesFetchedAt = 0L
-            cachedCompletedShowTalliesOwner = ""
+            // 2026-12-04: the feed and the tallies are NO LONGER dropped here.
+            //
+            // They used to be, and that was the volume bug behind
+            // `spent=180/200 (reads stop 160)` on a three-Simkl-profile home:
+            // every switch emptied them, the disk blob is keyed by profile, so
+            // the next read paid playback + watching AND re-walked up to ten
+            // pages of the completed library - for data that belongs to the
+            // ACCOUNT and cannot have changed because a local profile changed.
+            //
+            // Isolation is unchanged in strength and stronger in kind: both
+            // caches now carry the token that minted them
+            // ([cachedContinueWatchingToken], [cachedCompletedShowTalliesToken]),
+            // and every read path compares it, so another account's rows are
+            // refused exactly as the profile stamp used to refuse them - while
+            // another profile on the SAME account reuses one fetch instead of
+            // paying for it again. This comment used to say the owner stamp
+            // "would refuse to serve them anyway"; with the account as the key,
+            // that is now true, and dropping them was the only thing forcing
+            // the refetch.
+            //
+            // The epoch still bumps: a fetch that straddled the switch must not
+            // publish over what the incoming profile is about to read.
             bumpContinueWatchingEpoch()
             INSTANCE?.let { instance ->
                 instance.clearWatchedCachesForProfileSwitch()
