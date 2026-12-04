@@ -28,7 +28,11 @@ class DetailTabsWiringContractTest {
         assertTrue(
             "the strip is composed before the list, so it is pinned above the " +
                 "content rather than scrolling with it",
-            strip < screen.indexOf("state = detailListState")
+            // `state = detailListState,` with the comma is the LazyColumn's own
+            // argument; the frame meter above it names the same state with a
+            // closing paren (`TrackScrollFrames(...)`), so the bare form would
+            // now find the meter and prove nothing about the strip.
+            strip < screen.indexOf("state = detailListState,")
         )
         assertTrue(
             "and it is handed the tab set, the selection and the per-pill " +
