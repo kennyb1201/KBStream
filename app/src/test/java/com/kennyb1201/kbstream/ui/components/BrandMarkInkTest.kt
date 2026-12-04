@@ -292,13 +292,22 @@ class BrandMarkInkTest {
         // rendered correctly, which is the fix this is deliberately not.
         for (card in listOf(TV_CARD, PHONE_CARD)) {
             val source = squash(source(card))
+            // The SYMBOL the width comes from differs by card - the TV card is
+            // handed the rail's own number so it does not have to subcompose for
+            // it (see CardSurface in LandscapeCard.kt), while the phone card still
+            // measures its box. The rule is what is pinned: 13.5% of the card's
+            // width clamped to 22-32dp, and a 68% cap.
             assertTrue(
                 "$card must keep its logo height: 22-32dp off the card's width",
-                source.contains("val logoHeight = (maxWidth * 0.135f).coerceIn(22.dp, 32.dp)")
+                Regex(
+                    "val logoHeight = \\((maxWidth|boxWidth) \\* 0\\.135f\\)" +
+                        "\\.coerceIn\\(22\\.dp, 32\\.dp\\)"
+                ).containsMatchIn(source)
             )
             assertTrue(
                 "$card must keep its 68% width cap - it now measures the ink",
-                source.contains("val logoMaxWidth = maxWidth * 0.68f")
+                Regex("val logoMaxWidth = (maxWidth|boxWidth) \\* 0\\.68f")
+                    .containsMatchIn(source)
             )
         }
     }
