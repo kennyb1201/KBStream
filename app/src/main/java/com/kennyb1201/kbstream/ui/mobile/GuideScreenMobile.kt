@@ -98,7 +98,6 @@ import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBSheetContent
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
-import com.kennyb1201.kbstream.ui.iptv.GRID_SPAN_HOURS
 import com.kennyb1201.kbstream.ui.iptv.GuideGrid
 import com.kennyb1201.kbstream.ui.iptv.GuideViewMode
 import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
@@ -276,7 +275,7 @@ fun GuideScreenMobile(
         LaunchedEffect(Unit) {
             com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry()
         }
-        // F4a: the grid's span is fixed at [GRID_SPAN_HOURS] now, so the old
+        // F4a: the grid's span is fixed at `GRID_SPAN_HOURS` now, so the old
         // per-profile zoom key is cleared once on open rather than left in the
         // store for a future read to find and misread.
         LaunchedEffect(activeProfileId) {
