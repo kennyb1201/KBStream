@@ -4101,9 +4101,9 @@ class SimklRepository(
             // (see [cachedContinueWatchingToken]), so this refusal - the one
             // path that answers the cache without having just checked the
             // account - must not hand this account's rows to another.
-            return cachedContinueWatching
-                ?.takeIf { cachedContinueWatchingToken == accessToken }
-                .orEmpty()
+            return cachedContinueWatching?.takeIf {
+                cachedContinueWatchingToken == accessToken
+            }.orEmpty()
         }
 
         // F4 (spec 2026-12-01): every 50 requests this device's spend rides the
