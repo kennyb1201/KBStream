@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -111,7 +113,24 @@ fun LandscapeCard(
      * old behaviour (Coil resolves the size from the laid-out constraints).
      */
     requestWidthPx: Int = 0,
-    requestHeightPx: Int = 0
+    requestHeightPx: Int = 0,
+    /**
+     * The card's own width, when the caller knows it - the rail that sizes its
+     * cards from [HomeRailMetrics] does.
+     *
+     * Only the corner logo and the rank are sized from it (a fraction of the
+     * card's width), and that used to be measured with `BoxWithConstraints` - a
+     * SubcomposeLayout, so one subcomposition and one extra measure pass per
+     * tile. On the field box a walk composes about a card per frame (the 0.9.651
+     * paste: `frame: home-walk uiAnimP50=13ms` with
+     * `churn landscape=168 ... kbcard=135` over 226 frames), so the per-card
+     * measure is the frame. Given the width, [CardSurface] uses a plain `Box` and
+     * the subcomposition never happens; `null` keeps the old measurement exactly
+     * for the surfaces that size their cards from their own constraints. Null
+     * rather than `Dp.Unspecified`: that value is NaN-backed, and a `!=` against
+     * it is the kind of comparison that reads fine and answers false.
+     */
+    cardWidth: Dp? = null
 ) {
     // Walk diagnostics: the landscape twin of PosterCard's count (see
     // ComposeChurn) - the rail's own card shape.
@@ -221,18 +240,19 @@ fun LandscapeCard(
                 )
             )
         }
-        BoxWithConstraints(
+        CardSurface(
+            knownWidth = cardWidth,
             modifier = Modifier
                 .fillMaxSize()
                 .background(KBSurface)
                 // Same faint poster edge the tiles draw, so the two card
                 // shapes mix cleanly in a rail.
                 .then(posterBorderModifier())
-        ) {
+        ) { boxWidth ->
             // Corner logo scales with the card (210dp-wide rails -> ~28dp
             // logo) instead of the old fixed 20dp that read as tiny.
-            val logoHeight = (maxWidth * 0.135f).coerceIn(22.dp, 32.dp)
-            val logoMaxWidth = maxWidth * 0.68f
+            val logoHeight = (boxWidth * 0.135f).coerceIn(22.dp, 32.dp)
+            val logoMaxWidth = boxWidth * 0.68f
 
             val effectiveUrl =
                 backdropUrl?.takeIf { it.isNotBlank() }
@@ -298,7 +318,7 @@ fun LandscapeCard(
             // the narrowest rail to the widest row.
             if (rank != null) {
                 val rankSize = with(LocalDensity.current) {
-                    (maxWidth * 0.22f).coerceIn(26.dp, 48.dp).toSp()
+                    (boxWidth * 0.22f).coerceIn(26.dp, 48.dp).toSp()
                 }
                 Text(
                     text = rank.toString(),
@@ -382,5 +402,26 @@ fun LandscapeCard(
                 )
             }
         }
+    }
+}
+
+/**
+ * The card's layout box, with the width its corner logo and rank are sized from.
+ *
+ * `BoxWithConstraints` is a SubcomposeLayout: it defers the body into a
+ * subcomposition and measures it again. That is fine once; in a rail it is once
+ * per tile, and in a glide the field box spends its frame on exactly that one
+ * tile (see the `cardWidth` note on [LandscapeCard]).
+ */
+@Composable
+private fun CardSurface(
+    knownWidth: Dp?,
+    modifier: Modifier,
+    content: @Composable BoxScope.(width: Dp) -> Unit
+) {
+    if (knownWidth != null) {
+        Box(modifier) { content(knownWidth) }
+    } else {
+        BoxWithConstraints(modifier) { content(maxWidth) }
     }
 }

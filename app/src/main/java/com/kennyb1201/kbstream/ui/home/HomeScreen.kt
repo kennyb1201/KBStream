@@ -4054,6 +4054,13 @@ private fun LibraryListHomeRail(
                             LandscapeCard(
                                 requestWidthPx = railArtPx.width,
                                 requestHeightPx = railArtPx.height,
+                                // The drawn card's width - the rail's width
+                                // less the gap the wrapper pads off. With it the
+                                // card is a plain Box instead of a SubcomposeLayout
+                                // per tile (see LandscapeCard.cardWidth), and the
+                                // corner logo and rank keep the exact number the
+                                // measured box used to hand them.
+                                cardWidth = cardWidth - HomeRailGap,
                                 // The card's backdrop: the viewer's chosen
                                 // still, else the row's own poster when it has
                                 // one, else the resolved backdrop for a rail
@@ -4308,6 +4315,7 @@ private fun BuiltinTopPicksRail(
                             LandscapeCard(
                                 requestWidthPx = railArtPx.width,
                                 requestHeightPx = railArtPx.height,
+                                cardWidth = cardWidth - HomeRailGap,
                                 // Target: the resolved TMDB art, then the pick's
                                 // own TMDB backdrop, then its poster - the same
                                 // chain a catalog rail's card uses, including the
@@ -8421,6 +8429,8 @@ fun HomeScreen(
                                                         LandscapeCard(
                                                             requestWidthPx = railArtPx.width,
                                                             requestHeightPx = railArtPx.height,
+                                                            cardWidth =
+                                                                cardWidth - HomeRailGap,
                                                             // Resolved TMDB art first, then the
                                                             // add-on's own background - and,
                                                             // last, the add-on's POSTER. Rails
