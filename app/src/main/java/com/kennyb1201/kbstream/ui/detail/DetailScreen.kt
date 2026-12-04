@@ -164,6 +164,8 @@ import com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash
 import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.TmdbTint
+import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
+import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.KBProgressBar
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
@@ -973,6 +975,19 @@ internal fun detailDisplayName(
         }
         ?: UNKNOWN_SHOW_NAME
 
+/**
+ * Whether [this] key is one of the four directions a D-pad walk moves on.
+ *
+ * Only the directions count as a step for the page's `detail-walk` frame
+ * session (see the meter in [DetailScreen]): SELECT and BACK are not walks, and
+ * counting them would open a session for a press that moves nothing.
+ */
+private fun Key.isWalkDirectionKey(): Boolean =
+    this == Key.DirectionUp ||
+        this == Key.DirectionDown ||
+        this == Key.DirectionLeft ||
+        this == Key.DirectionRight
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun DetailScreen(
@@ -1717,6 +1732,31 @@ fun DetailScreen(
         DetailTab.REVIEWS -> reviewsTabListState
         DetailTab.MEDIA -> mediaTabListState
     }
+
+    // The Detail page's frame lines (F5, 2026-12-04). Every surface the field
+    // complained about had a `frame:` line except this one: Home, Library, Guide
+    // and Catalog write theirs, so "opening Detail is laggy" was the one report a
+    // paste could not measure at all - the walk meter sees the rail the viewer
+    // LEFT, not the page arriving. Two sessions, the same shapes as Home's:
+    //
+    //  - the tab's list for a real scroll (`frame: detail`), and
+    //  - the page's D-pad steps (`frame: detail-walk`).
+    //
+    // The step trigger is the PRESS, not a focus callback, and that is a
+    // property of this page rather than a shortcut: Detail's focus moves are
+    // commanded by the chain (`askRow`, `DetailFocusChain`) and no card publishes
+    // "I took focus" to the page the way Home's rails do through
+    // `focusedCardRequester`. Every move that can cost a frame still starts with
+    // a direction key, which the page root already listens to for the
+    // screensaver, so that is where the step is counted.
+    TrackScrollFrames(label = "detail", state = detailListState)
+    var detailWalkStep by remember { mutableStateOf(0) }
+    TrackFocusSteps(label = "detail", step = { detailWalkStep })
+    // The OPEN itself has no press on this screen - the CENTER that opened it
+    // belonged to Home, whose session closed as this page composed - so without
+    // this one step the frames the page's own build spends would land in no
+    // session at all, which is the half of the report this change exists for.
+    LaunchedEffect(Unit) { detailWalkStep++ }
     // F3 of the 2026-11-17 detail spec: the poster row is kept whole from either
     // neighbour, so it can never be seen cut mid-poster at a viewport edge (see
     // [SeasonRowReveal]). Hoisted here because the asking rows are LazyColumn
@@ -6568,6 +6608,11 @@ fun DetailScreen(
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown) {
                             screensaver.onActivity()
+                            // One step for the `detail-walk` frame session (see
+                            // the meter above): the walk is counted here because
+                            // this page has no per-card focus publication, and
+                            // every step begins with one of these presses.
+                            if (event.key.isWalkDirectionKey()) detailWalkStep++
                         }
                         false
                     }
