@@ -81,6 +81,68 @@ class ImagePipelineContractTest {
         )
     }
 
+    /**
+     * The 0.9.650 paste's decode line, as an invariant.
+     *
+     * The loader caps BitmapFactory at four slots, and the two warm paths each
+     * had their own permit count - three rail tiles plus two heroes = FIVE. So
+     * prefetching could hold every slot and the card on screen waited for a warm
+     * it would never use; the same session read `decode: ge33=274 of n=402` with
+     * `duringFrame=90`. The budgets are pinned as a SUM against the loader's cap
+     * rather than as two numbers, because either one can be retuned and only the
+     * sum is the rule: a warm must never be able to own the decoder.
+     */
+    @Test
+    fun `the warms cannot own every decode slot`() {
+        val loader = source(APPLICATION)
+        val home = source(HOME_VIEW_MODEL)
+
+        val cap = Regex("\\.bitmapFactoryMaxParallelism\\((\\d+)\\)")
+            .find(loader)?.groupValues?.get(1)?.toInt()
+            ?: throw AssertionError("the loader no longer pins a decode parallelism")
+        val hero = permits(home, "heroArtPrefetchSemaphore", HOME_VIEW_MODEL)
+        val tiles = permits(home, "railTileWarmSemaphore", HOME_VIEW_MODEL)
+
+        assertTrue(
+            "hero warms ($hero) + rail-tile warms ($tiles) must stay under the " +
+                "$cap decode slots, or a visible draw can queue behind its own prefetch",
+            hero + tiles < cap
+        )
+        assertTrue(
+            "at least one slot has to stay free for what the screen is drawing: " +
+                "$cap - ${hero + tiles}",
+            cap - (hero + tiles) >= 1
+        )
+    }
+
+    private fun permits(source: String, field: String, where: String): Int {
+        val match = Regex("private val $field = Semaphore\\(permits = (\\d+)\\)")
+            .find(source)
+            ?: throw AssertionError("$where no longer declares $field")
+        return match.groupValues[1].toInt()
+    }
+
+    /**
+     * The disk cache is what makes a relaunch fast, and on the field box it was
+     * parked on its 32 MB floor: `image_cache=31MB` beside 273 network loads in
+     * one session. The floor is the half that matters, so it is pinned; the 2%
+     * rule and the ceiling around it are pinned with it, because a device with a
+     * huge cache partition must still not give the whole thing to posters.
+     */
+    @Test
+    fun `the disk cache floor can hold more than one session's rail`() {
+        val loader = source(APPLICATION)
+
+        assertTrue(
+            "the disk floor is 64 MB: 32 MB sat on the floor on the field box",
+            loader.contains("coerceIn(64L * 1024 * 1024, 256L * 1024 * 1024)")
+        )
+        assertTrue(
+            "and it still scales with storage, with the same ceiling",
+            loader.contains("val twoPercent = usable * 2 / 100")
+        )
+    }
+
     @Test
     fun `the art client is wide, IPv4-first, no-delay and short-fused`() {
         val http = source(IMAGE_HTTP)

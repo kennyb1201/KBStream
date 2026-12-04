@@ -3509,12 +3509,21 @@ Log.d(
     private val heroArtPrefetchSemaphore = Semaphore(permits = 2)
 
     // The rail-tile warm's own in-flight set and permits (F3, round three).
-    // Three at a time: enough that a rail's near field is ready by the time the
-    // walk arrives, few enough that a held direction cannot starve the
-    // foreground decode the viewer is looking at.
+    //
+    // ONE at a time, not three (0.9.650 paste, image pipeline). The old three
+    // were counted against the rails alone; the decoder is shared with the hero
+    // warm above, and the two budgets together were 3 + 2 = 5 decodes against
+    // the loader's four slots (`bitmapFactoryMaxParallelism(4)`). Prefetching
+    // could therefore hold EVERY slot, and the card the viewer had just landed
+    // on queued behind warms for cards the walk never reached - which is what
+    // the same paste reads as `decode: ge33=274 of n=402` beside
+    // `duringFrame=90`. One tile permit leaves the hero's two (a 1280x720
+    // decode is ~320ms, so those are the ones worth keeping) and three of the
+    // four slots at most, so a visible draw always finds one. `tileWarms=16` in
+    // that session says the throughput the third permit bought was worth little.
     private val railTileWarmInFlight =
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
-    private val railTileWarmSemaphore = Semaphore(permits = 3)
+    private val railTileWarmSemaphore = Semaphore(permits = 1)
 
     // Upper bound on cards warmed per rails build. The previous 120 covered
     // more rails than a viewer reaches before the rest has resolved anyway,

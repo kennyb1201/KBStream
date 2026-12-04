@@ -798,8 +798,14 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             // Coil 3 ships NO default disk cache — without this every app
             // restart re-downloads every poster/backdrop over the network,
             // which on a TV means slow, half-populated rails after relaunch.
-            // Sized from usable storage: ~2% with a 32 MB floor and a
-            // 256 MB ceiling so small-stick devices stay reasonable.
+            // Sized from usable storage: ~2% with a 64 MB floor and a
+            // 256 MB ceiling so small-stick devices stay reasonable. The floor
+            // was 32 MB until the 0.9.650 paste (image pipeline) read
+            // `storage caches: image_cache=31MB` - i.e. sitting ON the floor -
+            // beside `image: loads: network=273 disk=130` in one 142 s session:
+            // the disk held a couple of hundred pictures, the session wanted
+            // more than that, and everything past it has to be fetched again on
+            // the next launch. See [imageDiskCacheBytes].
             .diskCache(
                 coil3.disk.DiskCache.Builder()
                     .directory(
@@ -968,12 +974,20 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
 
     /**
      * Coil image disk-cache budget: 2% of usable storage, clamped to
-     * [32 MB, 256 MB]. Pure disk math — no Context retained.
+     * [64 MB, 256 MB]. Pure disk math — no Context retained.
+     *
+     * The floor is what a relaunch pays. 32 MB held roughly two hundred of the
+     * sizes this app requests, and the 0.9.650 paste showed the cache parked on
+     * it (`image_cache=31MB`) while the same session pulled 273 images over the
+     * network - so the rail was wider than the cache and the next launch would
+     * fetch it again. 64 MB doubles the resident set for a few minutes of a
+     * television's storage, still bounded by the 2% rule on boxes that can
+     * afford more and by the 256 MB ceiling on boxes that cannot.
      */
     private fun imageDiskCacheBytes(context: android.content.Context): Long {
         val usable = context.cacheDir.usableSpace
         val twoPercent = usable * 2 / 100
-        return twoPercent.coerceIn(32L * 1024 * 1024, 256L * 1024 * 1024)
+        return twoPercent.coerceIn(64L * 1024 * 1024, 256L * 1024 * 1024)
     }
 
     /**
