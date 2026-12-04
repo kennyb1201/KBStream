@@ -379,6 +379,12 @@ internal object SimklDailyBudget {
                 hadDailyQuota429 = record.hadDailyQuota429
                 persistBucket = spent / PERSIST_EVERY
                 publishedBucket = spent / PUBLISH_EVERY
+                // The breakdown, not just the total: see [persistLocked].
+                legRequests.clear()
+                record.legs.forEach { (token, requests) ->
+                    if (requests <= 0) return@forEach
+                    SimklBudgetLeg.fromToken(token)?.let { leg -> legRequests[leg] = requests }
+                }
                 return
             }
             // A PREVIOUS day's record still owns the learned envelope
@@ -464,7 +470,15 @@ internal object SimklDailyBudget {
                     spent = spent,
                     envelope = envelope,
                     observedResetMs = observedResetMs,
-                    hadDailyQuota429 = hadDailyQuota429
+                    hadDailyQuota429 = hadDailyQuota429,
+                    // The day's BREAKDOWN travels with its total (2026-12-04).
+                    // It used to be in-memory only, so a paste taken after a
+                    // restart read `spent=161/200 ... cw=0 cwp=0 lib=0 mov=0
+                    // cnt=0` - a spent day attributed to nothing, which is the
+                    // one question the line exists to answer: whether the
+                    // counts and the rail were starved by the budget or never
+                    // asked for.
+                    legs = legRequests.entries.associate { it.key.token to it.value }
                 )
             )
         }
@@ -592,6 +606,12 @@ internal object SimklDailyBudget {
     fun line(use24Hour: Boolean): String {
         val now = clock()
         ensureDayLocked(now)
+        // Write before printing. The count is persisted every [PERSIST_EVERY]
+        // requests, so the last few of a day can be in memory only - and a
+        // breakdown that does not add up to the `spent=` beside it is worse than
+        // no breakdown: this line is the audit, so the attribution it prints is
+        // the one a restart would read.
+        persistLocked()
         return buildString {
             append("simkl budget: spent=")
             append(spent)
@@ -738,6 +758,18 @@ internal enum class SimklBudgetLeg(
          * `method` matters for `sync/playback`: a GET is a read, a DELETE is the
          * per-session delete the repository queues at 32.
          */
+        /**
+         * The leg a persisted [token] names, or null for a token this build no
+         * longer knows.
+         *
+         * A stored breakdown outlives the build that wrote it: a leg that was
+         * renamed or removed must drop out of the restored map rather than throw
+         * or land on the wrong leg. The spend it named stays in `spent` either
+         * way, which is the number that decides what is allowed.
+         */
+        fun fromToken(token: String): SimklBudgetLeg? =
+            entries.firstOrNull { it.token == token }
+
         fun forPath(path: String, method: String = "GET"): SimklBudgetLeg {
             val p = path.lowercase()
             return when {
@@ -757,13 +789,52 @@ internal enum class SimklBudgetLeg(
     }
 }
 
+/**
+ * The day's per-leg request counts as one compact string: `cw=44,cwp=20,lib=5`.
+ *
+ * A map in prefs would be a key per leg per account; one row keeps the write a
+ * single `putString` beside the count it belongs to, and the tokens are the ones
+ * the paste already prints ([SimklBudgetLeg.token]), so the stored string and the
+ * `simkl budget:` line cannot drift apart. Here rather than beside the prefs
+ * store because it is pure: the JVM harness can round-trip it.
+ *
+ * Zero and negative entries are dropped - a leg with no requests is the absence
+ * of a row, not a row of 0 - and a malformed pair is skipped rather than thrown:
+ * the count it accompanies is the number that decides what is allowed, and a
+ * corrupt breakdown must not take the ledger down with it.
+ */
+internal fun encodeSimklLegRequests(legs: Map<String, Int>): String =
+    legs.entries
+        .filter { it.value > 0 && it.key.isNotBlank() }
+        .joinToString(",") { "${it.key}=${it.value}" }
+
+/** Reads [encodeSimklLegRequests]'s string; null or garbage decodes to empty. */
+internal fun decodeSimklLegRequests(raw: String?): Map<String, Int> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    val out = LinkedHashMap<String, Int>()
+    raw.split(',').forEach { entry ->
+        val at = entry.indexOf('=')
+        if (at <= 0) return@forEach
+        val token = entry.substring(0, at).trim()
+        val requests = entry.substring(at + 1).trim().toIntOrNull() ?: return@forEach
+        if (token.isNotEmpty() && requests > 0) out[token] = requests
+    }
+    return out
+}
+
 /** The persisted day's state: one row per Simkl account. */
 internal data class SimklBudgetRecord(
     val day: String,
     val spent: Int,
     val envelope: Int,
     val observedResetMs: Long,
-    val hadDailyQuota429: Boolean
+    val hadDailyQuota429: Boolean,
+    /**
+     * The day's requests per leg token, so the spend survives a restart with its
+     * breakdown. Empty on a record written before this was stored, which reads
+     * as "spent, attribution unknown" - the same thing the old line said.
+     */
+    val legs: Map<String, Int> = emptyMap()
 )
 
 /** A spend figure as it travels through the profiles blob. */

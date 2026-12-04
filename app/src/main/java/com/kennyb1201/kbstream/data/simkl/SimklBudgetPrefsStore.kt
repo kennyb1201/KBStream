@@ -72,7 +72,8 @@ internal class SimklBudgetPrefsStore(
                 SimklDailyBudget.ENVELOPE_REQUESTS
             ),
             observedResetMs = prefs.getLong(key(KEY_RESET, account), 0L),
-            hadDailyQuota429 = prefs.getBoolean(key(KEY_HAD_DAILY, account), false)
+            hadDailyQuota429 = prefs.getBoolean(key(KEY_HAD_DAILY, account), false),
+            legs = decodeSimklLegRequests(prefs.getString(key(KEY_LEGS, account), null))
         )
     }
 
@@ -83,6 +84,7 @@ internal class SimklBudgetPrefsStore(
             .putInt(key(KEY_ENVELOPE, account), record.envelope)
             .putLong(key(KEY_RESET, account), record.observedResetMs)
             .putBoolean(key(KEY_HAD_DAILY, account), record.hadDailyQuota429)
+            .putString(key(KEY_LEGS, account), encodeSimklLegRequests(record.legs))
             .apply()
     }
 
@@ -114,6 +116,9 @@ internal class SimklBudgetPrefsStore(
         const val KEY_ENVELOPE = "envelope"
         const val KEY_RESET = "reset_ms"
         const val KEY_HAD_DAILY = "had_daily_429"
+
+        /** The day's per-leg counts, [encodeSimklLegRequests]'s string. */
+        const val KEY_LEGS = "legs"
         const val KEY_SHARED_DAY = "shared_day"
         const val KEY_SHARED_SPENT = "shared_spent"
         const val KEY_SHARED_HASH = "shared_hash"

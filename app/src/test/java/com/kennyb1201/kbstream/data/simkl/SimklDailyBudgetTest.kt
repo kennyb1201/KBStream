@@ -227,6 +227,57 @@ class SimklDailyBudgetTest {
     }
 
     @Test
+    fun `the breakdown survives a process death with the count`() {
+        // The 2026-12-04 field paste is the reason: `spent=161/200` beside
+        // `cw=0 cwp=0 lib=0 mov=0 cnt=0 det=0`. The day's total had been
+        // restored from disk; its attribution had not, so the one question that
+        // line exists to answer - were the counts and the rail starved by the
+        // budget, or never asked for? - could not be answered from it.
+        SimklDailyBudget.charge(120, SimklBudgetLeg.MOVIES)
+        SimklDailyBudget.charge(6, SimklBudgetLeg.COUNTS)
+        SimklDailyBudget.charge(5, SimklBudgetLeg.LIBRARY)
+
+        // A new process: same store, same day, fresh object.
+        SimklDailyBudget.resetForTest()
+        SimklDailyBudget.install(store, clock = { nowMs })
+
+        val line = SimklDailyBudget.line(use24Hour = true)
+        assertEquals(131, SimklDailyBudget.spentToday())
+        assertTrue("the movies pair is attributed after a restart", line.contains("mov=120"))
+        assertTrue("and the counts leg", line.contains("cnt=6"))
+        assertTrue("and the library walk", line.contains("lib=5"))
+    }
+
+    @Test
+    fun `the printed breakdown adds up to the printed count`() {
+        // The count is persisted every PERSIST_EVERY requests, so the last few
+        // live in memory between writes. `line()` writes first for exactly this
+        // reason: a breakdown that does not sum to the `spent=` beside it reads
+        // as a leak in one of the legs rather than as an unwritten tail.
+        SimklDailyBudget.charge(120, SimklBudgetLeg.MOVIES)
+        SimklDailyBudget.charge(2, SimklBudgetLeg.COUNTS)
+        SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
+
+        // Past `learned=<envelope> ` the rest of the line is the breakdown.
+        val legs = SimklDailyBudget.line(use24Hour = true)
+            .substringAfter(" learned=")
+            .substringAfter(' ')
+            .trim()
+            .split(' ')
+            .mapNotNull { entry ->
+                val at = entry.indexOf('=')
+                if (at <= 0) null else entry.substring(at + 1).toIntOrNull()
+            }
+            .sum()
+
+        assertEquals(
+            "every request in `spent=` is attributed to a leg on the same line",
+            SimklDailyBudget.spentToday(),
+            legs
+        )
+    }
+
+    @Test
     fun `a new UTC day resets the count`() {
         SimklDailyBudget.charge(120, SimklBudgetLeg.MOVIES)
         nowMs = DAY_2_NOON
