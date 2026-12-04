@@ -935,8 +935,25 @@ class TmdbRepository private constructor(context: Context) :
      * competing with anything. The detail and rail caps are untouched: those
      * hold whole enriched responses (65-280 KB each by the audit), so the same
      * multiplier there would be tens of MB.
+     *
+     * 800 was still below the working set, and the 2026-12-04 09:31 paste is the
+     * measurement of that: `season=776/800` - full, mid-walk - with
+     * `evicted=season:606` and `seasonSrc=mem:16058 disk:208 net:4455`. One
+     * season lookup in five went to the NETWORK because the season it wanted had
+     * been evicted to make room for another, and each of those is a request
+     * queued behind Detail's EPISODES section and Continue Watching: the same
+     * paste reads `detail.episodes max=13184ms` and `cwload ... p95=8002ms
+     * timeouts=2`. The library it is sizing against is 3182 shows (that paste's
+     * own `watched-cache`), and the CW and Upcoming walks ask for one current
+     * season per show, so 800 rows cannot hold the set the app asks about.
+     *
+     * 3000 is the library it walks, not a round number: at this paste's java
+     * figure (`78/384MB`, 20%) the extra ~2200 episode-stub lists cost a few MB,
+     * while the fetches they replace are 33 ms of decode-free work each on the
+     * box's own network thread - before the wait they add in front of anything
+     * else asking for a season.
      */
-    private val MAX_SEASON_ENTRIES = 800
+    private val MAX_SEASON_ENTRIES = 3000
 
     /**
      * Where this session's DETAIL lookups were answered from (spec 2026-11-15,

@@ -124,14 +124,17 @@ class RailSeasonCacheContractTest {
             repository.contains("private val MAX_DETAIL_ENTRIES = 150")
         )
         assertTrue(
-            "season payloads moved to 800 on a MEASURED paste, which is the " +
-                "condition the old 200 was waiting for: the 2026-12-03 16:39 " +
-                "report reads evicted=season:4962 with seasonSrc mem:1624 " +
-                "disk:4571 net:2434 in thirteen minutes, and memory: " +
-                "java=66/384MB (17%). 200 was a guess for a 192 MB heap and was " +
-                "thrashing: nearly three disk parses per memory hit behind every " +
-                "rail card and home rebuild",
-            repository.contains("private val MAX_SEASON_ENTRIES = 800")
+            "season payloads are sized to the library on a MEASURED paste, which " +
+                "is the condition each raise has waited for. 200 thrashed " +
+                "(evicted=season:4962, seasonSrc net:2434 in thirteen minutes, " +
+                "2026-12-03 16:39); 800 then saturated mid-walk - the 2026-12-04 " +
+                "09:31 report reads season=776/800 with evicted=season:606 and " +
+                "seasonSrc mem:16058 disk:208 net:4455, one lookup in five " +
+                "going to the network for a season it had just evicted, while " +
+                "detail.episodes waited 13184ms. The library that paste walks is " +
+                "3182 shows, one current season each, so the cap is 3000 rather " +
+                "than another round number",
+            repository.contains("private val MAX_SEASON_ENTRIES = 3000")
         )
         assertTrue(
             "MAX_DETAIL_ENTRIES sizes detail AND rail - a change to it moves both, " +
