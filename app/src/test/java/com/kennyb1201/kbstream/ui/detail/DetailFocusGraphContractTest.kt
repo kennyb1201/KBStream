@@ -44,14 +44,35 @@ class DetailFocusGraphContractTest {
     @Test
     fun `every header button answers DOWN through the chain and releases UP to the shell`() {
         assertEquals(
-            "the seven action buttons - Play, Random episode, Trailer, Library, " +
-                "the two thumbs and the rating - each carry the handler, plus its " +
-                "own definition. A button left without one falls back to the " +
-                "default search, which is the reported dead DOWN on a title with " +
-                "no genre chips under it",
-            8,
+            "the handler is BUILT in exactly one place - its own definition and the " +
+                "one remembered list of the seven columns - so a button cannot carry " +
+                "a lambda built for it at the call site. That is what made every " +
+                "action card re-run on every page recomposition (2026-12-04: `churn " +
+                "kbcard=218` over 36 frames, `uiAnimP50=12ms` with no layout behind " +
+                "it); it is also the shape that compiles, since seven inline builds " +
+                "pushed this method over the JVM's 64 KB limit",
+            2,
             Regex("headerActionVerticalFocus\\(").findAll(detail).count()
         )
+        listOf(
+            "playColumn",
+            "randomColumn",
+            "trailerColumn",
+            "libraryColumn",
+            "likeColumn",
+            "dislikeColumn",
+            "rateColumn"
+        ).forEach { column ->
+            assertEquals(
+                "the seven action buttons - Play, Random episode, Trailer, Library, " +
+                    "the two thumbs and the rating - each take their own entry: a " +
+                    "button left without one falls back to the default search, " +
+                    "which is the reported dead DOWN on a title with no genre chips " +
+                    "under it",
+                1,
+                Regex("onPreviewKeyEvent\\(headerKeys\\[$column\\]\\)").findAll(detail).count()
+            )
+        }
         assertTrue(
             "DOWN borrows HEADER's own chain position, so it lands on the first " +
                 "row this page actually has, in this button's column",

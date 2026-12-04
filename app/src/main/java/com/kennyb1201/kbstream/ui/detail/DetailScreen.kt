@@ -6786,7 +6786,7 @@ fun DetailScreen(
                         val dislikeColumn = 5
                         val rateColumn = 6
 
-                        // One REMEMBERED key handler per button (0.9.647).
+                        // One REMEMBERED key handler per button (2026-12-04).
                         // [headerActionVerticalFocus] builds a new lambda on
                         // every call, and a new lambda is a different Modifier
                         // element - so these buttons' modifier chains compared
@@ -6799,26 +6799,29 @@ fun DetailScreen(
                         // new image and no new data. Remembered on the two values
                         // the handler closes over, a button Compose skips is a
                         // button the page's own recomposition no longer pays for.
-                        val playKeys = remember(playColumn, detailRowPresence) {
-                            headerActionVerticalFocus(playColumn, detailRowPresence)
-                        }
-                        val randomKeys = remember(randomColumn, detailRowPresence) {
-                            headerActionVerticalFocus(randomColumn, detailRowPresence)
-                        }
-                        val trailerKeys = remember(trailerColumn, detailRowPresence) {
-                            headerActionVerticalFocus(trailerColumn, detailRowPresence)
-                        }
-                        val libraryKeys = remember(libraryColumn, detailRowPresence) {
-                            headerActionVerticalFocus(libraryColumn, detailRowPresence)
-                        }
-                        val likeKeys = remember(likeColumn, detailRowPresence) {
-                            headerActionVerticalFocus(likeColumn, detailRowPresence)
-                        }
-                        val dislikeKeys = remember(dislikeColumn, detailRowPresence) {
-                            headerActionVerticalFocus(dislikeColumn, detailRowPresence)
-                        }
-                        val rateKeys = remember(rateColumn, detailRowPresence) {
-                            headerActionVerticalFocus(rateColumn, detailRowPresence)
+                        //
+                        // ONE `remember`, indexed by column, rather than seven of
+                        // them: this function is already at the JVM's 64 KB
+                        // method limit, and seven inline `remember` blocks were
+                        // enough to push `compileDebugKotlin` over it
+                        // (`MethodTooLargeException`) on the first attempt at
+                        // this fix. The lookup is smaller than the call it
+                        // replaces, so the method shrinks. The list is in COLUMN
+                        // order - index 0 is Play, index 6 the rating - which is
+                        // what makes `headerKeys[playColumn]` the button's own
+                        // handler; adding a column means adding it here.
+                        val headerKeys = remember(detailRowPresence) {
+                            listOf(
+                                playColumn,
+                                randomColumn,
+                                trailerColumn,
+                                libraryColumn,
+                                likeColumn,
+                                dislikeColumn,
+                                rateColumn
+                            ).map { column ->
+                                headerActionVerticalFocus(column, detailRowPresence)
+                            }
                         }
 
                         val openStreams: () -> Unit = {
@@ -6881,7 +6884,7 @@ fun DetailScreen(
                                 // DOWN is the genre chips (or the first row
                                 // this page has), in this button's column; UP
                                 // is the top of the page and stays.
-                                .onPreviewKeyEvent(playKeys)
+                                .onPreviewKeyEvent(headerKeys[playColumn])
                         ) {
                             IconButtonBody(
                                 // The logo/icon's ringed brass play button
@@ -6974,7 +6977,7 @@ fun DetailScreen(
                                     .onFocusChanged {
                                         randomFocused = it.isFocused || it.hasFocus
                                     }
-                                    .onPreviewKeyEvent(randomKeys)
+                                    .onPreviewKeyEvent(headerKeys[randomColumn])
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_shuffle,
@@ -6995,7 +6998,7 @@ fun DetailScreen(
                                     .onFocusChanged {
                                         trailerActionFocused = it.isFocused || it.hasFocus
                                     }
-                                    .onPreviewKeyEvent(trailerKeys)
+                                    .onPreviewKeyEvent(headerKeys[trailerColumn])
                             ) {
                                 IconButtonBody(
                                     iconRes = R.drawable.ic_detail_trailer,
@@ -7046,7 +7049,7 @@ fun DetailScreen(
                                     libraryFocused = it.isFocused || it.hasFocus
                                 }
                                 .focusRequester(libraryButtonFocusRequester)
-                                .onPreviewKeyEvent(libraryKeys)
+                                .onPreviewKeyEvent(headerKeys[libraryColumn])
                         ) {
                             IconButtonBody(
                                 iconRes = if (inLibrary) {
@@ -7085,7 +7088,7 @@ fun DetailScreen(
                                 .onFocusChanged {
                                     likeFocused = it.isFocused || it.hasFocus
                                 }
-                                .onPreviewKeyEvent(likeKeys)
+                                .onPreviewKeyEvent(headerKeys[likeColumn])
                         ) {
                             IconButtonBody(
                                 iconRes = if (tasteSignal == TasteSignals.LIKE) {
@@ -7114,7 +7117,7 @@ fun DetailScreen(
                                 .onFocusChanged {
                                     dislikeFocused = it.isFocused || it.hasFocus
                                 }
-                                .onPreviewKeyEvent(dislikeKeys)
+                                .onPreviewKeyEvent(headerKeys[dislikeColumn])
                         ) {
                             IconButtonBody(
                                 iconRes = if (tasteSignal == TasteSignals.DISLIKE) {
@@ -7144,7 +7147,7 @@ fun DetailScreen(
                                 .onFocusChanged {
                                     rateFocused = it.isFocused || it.hasFocus
                                 }
-                                .onPreviewKeyEvent(rateKeys)
+                                .onPreviewKeyEvent(headerKeys[rateColumn])
                         ) {
                             Box(
                                 modifier = Modifier
