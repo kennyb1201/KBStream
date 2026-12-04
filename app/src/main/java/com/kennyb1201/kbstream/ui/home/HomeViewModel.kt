@@ -561,6 +561,19 @@ class HomeViewModel @Inject constructor(
     @Volatile
     private var cwFirstPaintNoted = false
 
+    /**
+     * Whether this load's rail has entered COMPOSITION, before its first paint.
+     *
+     * One flag per load, beside [cwFirstPaintNoted] and for the same audience. The
+     * 0.9.654 paste cannot say where its 100 seconds went: the rail held 53 cards
+     * at +2035ms and reported `firstPaint ... at +100185ms`, and those two facts
+     * are two different bugs - a screen that was kept from composing the rail, or
+     * a rail that was composing but could not finish a frame. See
+     * [noteContinueWatchingComposed].
+     */
+    @Volatile
+    private var cwComposedNoted = false
+
     @Volatile
     private var cwSettledNoted = false
 
@@ -3539,7 +3552,18 @@ Log.d(
             .take(heroArtPrefetchLimit)
         if (toWarm.isEmpty()) return
 
-        viewModelScope.launch {
+        // OFF the main dispatcher (2026-12-04). `viewModelScope` is
+        // `Dispatchers.Main.immediate`, so every one of these `async` blocks and
+        // every resumption between their suspending calls was queued on the
+        // thread that also has to compose the screen. On a cold cache this is the
+        // largest single thing the app does: the 0.9.654 field paste reads
+        // `home.artLookup n=60 total=28685ms avg=478ms` - one batch, which is
+        // this method's own limit - and 28.7s of it sits inside the 32s between
+        // `cwload ... publish cards=372` and the rail's `firstPaint ... at
+        // +100185ms`. Nothing in here reads or writes UI state: it resolves art
+        // into the repository's caches and warms Coil's disk cache, so none of it
+        // needs the main thread and none of it may hold it.
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 coroutineScope {
                     toWarm.mapIndexed { index, item ->
@@ -9507,6 +9531,7 @@ Log.d(
         cwBuildStartedAtMs = android.os.SystemClock.elapsedRealtime()
         cwFirstPublishArt = -1
         cwFirstPaintNoted = false
+        cwComposedNoted = false
         cwSettledNoted = false
         cwSettleWatchdog?.cancel()
         cwSettleWatchdog = null
@@ -9610,11 +9635,41 @@ Log.d(
     }
 
     /**
+     * The rail COMPOSED for the first time in this load, before it painted.
+     *
+     * [noteContinueWatchingFirstPaint] says when the rail had a card to draw and
+     * was drawn; this says when the composable first ran at all. The distance
+     * between the two is the whole question the 0.9.654 `home.cwFirstPaint
+     * total=100185ms` leaves open: a rail that composed at 2s and painted at
+     * 100s was starved of frames, and one that composed at 100s was never handed
+     * to the screen - and those are fixed in different places.
+     *
+     * Recorded once per load, from the rail's own entry into composition, so it
+     * cannot be confused with a later recomposition of the same rail.
+     */
+    fun noteContinueWatchingComposed() {
+        val buildId = cwBuildId
+        if (buildId == 0L || cwComposedNoted) return
+        cwComposedNoted = true
+        PerfTrace.record(
+            "home.cwComposed",
+            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
+        )
+        CwLoadTrace.note(
+            buildId,
+            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+            "railComposed cards=${_upNext.value.size}"
+        )
+    }
+
+    /**
      * The rail's first paint, reported by the composition that draws it.
      *
      * One line per load, and only when it landed with cards: a rail that never
      * composed leaves no `firstPaint` behind, which is exactly the "sometimes it
      * never loads" case the report could not see before.
+     *
+     * @see noteContinueWatchingComposed for the other end of that distance.
      */
     fun noteContinueWatchingFirstPaint(cardCount: Int, withArt: Int) {
         val buildId = cwBuildId

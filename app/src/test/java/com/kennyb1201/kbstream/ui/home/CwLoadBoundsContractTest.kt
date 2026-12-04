@@ -179,6 +179,14 @@ class CwLoadBoundsContractTest {
             )
         )
         assertTrue(
+            "and the rail reports entering composition too, so `firstPaint` can be " +
+                "read as starvation or as a gate - the 0.9.654 paste's 100s is one " +
+                "or the other and nothing else on the line says which",
+            squash(home).contains("onComposed = { viewModel.noteContinueWatchingComposed() }") &&
+                squash(viewModel).contains("fun noteContinueWatchingComposed()") &&
+                squash(viewModel).contains("\"railComposed cards=\${_upNext.value.size}\"")
+        )
+        assertTrue(
             "the art count is the card's own fallback chain, not a second reading",
             squash(upNext).contains(
                 "internal fun upNextCardHasArt(item: UpNextItem): Boolean = " +

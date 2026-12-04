@@ -4475,7 +4475,13 @@ private fun BuiltinContinueWatchingRail(
      * paint, and a load that publishes cards and never reaches this is a load
      * that never composed. Null for a test or a surface that does not report.
      */
-    onFirstPaint: ((cards: Int, withArt: Int) -> Unit)? = null
+    onFirstPaint: ((cards: Int, withArt: Int) -> Unit)? = null,
+    /**
+     * The rail entered composition, before it painted. The other end of
+     * [onFirstPaint]'s distance: see
+     * [HomeViewModel.noteContinueWatchingComposed].
+     */
+    onComposed: (() -> Unit)? = null
 ) {
     // Where this rail's scroll position lives. The LazyRow used to keep its
     // state to itself; the landing below has to be able to put the rail back on
@@ -4533,6 +4539,13 @@ private fun BuiltinContinueWatchingRail(
     // that keeps the head is not a first paint, and the enriched merge that
     // replaces the seed usually keeps it.
     var firstPaintReported by remember { mutableStateOf(false) }
+    // Entering composition at all, once per rail instance. The report needs this
+    // separately from the paint below: `home.cwFirstPaint total=100185ms` cannot
+    // say whether the rail was never handed to the screen, or was on screen and
+    // could not finish a frame - and those two are fixed in different places.
+    LaunchedEffect(Unit) {
+        onComposed?.invoke()
+    }
     LaunchedEffect(headId) {
         if (headId != null && !firstPaintReported) {
             firstPaintReported = true
@@ -7176,7 +7189,8 @@ fun HomeScreen(
                     // The load trace's one paint fact (spec 2026-11-24, F1).
                     onFirstPaint = { cards, withArt ->
                         viewModel.noteContinueWatchingFirstPaint(cards, withArt)
-                    }
+                    },
+                    onComposed = { viewModel.noteContinueWatchingComposed() }
                 )
             } else if (
                 key ==
