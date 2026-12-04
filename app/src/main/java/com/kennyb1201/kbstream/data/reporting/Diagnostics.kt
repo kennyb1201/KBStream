@@ -1571,6 +1571,15 @@ object Diagnostics {
         runCatching { AppPreferences.getHoldToGlide(context) }.getOrNull()?.let { on ->
             lines += "home: holdToGlide=$on"
         }
+        // What the hook itself did, beside the switch it was COMPOSED with (see
+        // GlideProbe): a five-second hold that glided nothing and a switch that
+        // reads on are consistent with four other failures, and this line names
+        // which one. `ev=0` is a hook that never saw the key at all, `own=0` with
+        // `ev>0` is a key that is not this lane's (Up is not a glide key), `arm=0`
+        // with `d=1` is a remote that releases between repeats, `nf>0` is a list
+        // that did not hold the focus, and `st>0` is a glide that ran while the
+        // walk split filed its frames as steps.
+        com.kennyb1201.kbstream.ui.home.GlideProbe.line()?.let { lines += it }
         profiles.forEach { profile ->
             val marker = if (profile.id == activeId) "*" else " "
             // The three later tracker sessions sit beside Simkl's for the reason

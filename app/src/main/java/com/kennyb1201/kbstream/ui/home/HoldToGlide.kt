@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import java.util.concurrent.atomic.AtomicIntegerArray
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -61,6 +62,92 @@ import kotlinx.coroutines.launch
  * repeats a [GlideLostReleaseMs] gap with no event ends the glide (the last repeat
  * is the release we never saw).
  */
+
+/**
+ * What the glide hook did on the last walk, in one line, for COPY DIAGNOSTICS.
+ *
+ * Added because the 12:39 paste could not say WHY a five-second hold glided
+ * nothing: `walkSplit glide(none ons=0)` with `home: holdToGlide=true` is
+ * consistent with five different failures, and they are fixed in five different
+ * places - the switch never reached the hook, the hook is not on the focus path,
+ * the key was Up (deliberately not a glide key), the platform sent a KeyUp per
+ * repeat so the wall-clock timer never fired, or the list had no focus when the
+ * timer did.
+ *
+ * So each link in that chain has its own counter, and the report prints them:
+ * `ev` (key events this hook saw at all), `own` (events it owned - switch on and
+ * a key of its axis), `d`/`r`/`u` (first presses, repeats, releases), `arm`
+ * (hold timers that reached [GlideHoldStartMs] with the press still open), `st`
+ * (glides that actually started) and `nf` (glides refused because no list had
+ * focus). Two lanes, because the column and the rows own different keys.
+ *
+ * Cumulative for the process on purpose: a paste is taken after the walk it is
+ * about, and a line that only described the last gesture would be empty exactly
+ * when the hook never fired.
+ */
+internal object GlideProbe {
+
+    private const val LANES = 2
+
+    private val events = AtomicIntegerArray(LANES)
+    private val owned = AtomicIntegerArray(LANES)
+    private val downs = AtomicIntegerArray(LANES)
+    private val repeats = AtomicIntegerArray(LANES)
+    private val ups = AtomicIntegerArray(LANES)
+    private val armed = AtomicIntegerArray(LANES)
+    private val started = AtomicIntegerArray(LANES)
+    private val noFocus = AtomicIntegerArray(LANES)
+
+    /** The switch the hook was last COMPOSED with - not what the prefs say now. */
+    @Volatile
+    var enabled: Boolean = false
+
+    /** Whether any hook has been composed at all, so a report can stay quiet. */
+    @Volatile
+    var composed: Boolean = false
+
+    @Volatile
+    private var last: String = "-"
+
+    private fun lane(axis: GlideAxis): Int =
+        if (axis == GlideAxis.Vertical) 0 else 1
+
+    fun sawEvent(axis: GlideAxis) {
+        events.incrementAndGet(lane(axis))
+    }
+
+    fun ownedKey(axis: GlideAxis, key: String) {
+        val at = lane(axis)
+        owned.incrementAndGet(at)
+        last = "${if (at == 0) "V" else "H"}:$key"
+    }
+
+    fun firstPress(axis: GlideAxis) = downs.incrementAndGet(lane(axis))
+
+    fun repeatPress(axis: GlideAxis) = repeats.incrementAndGet(lane(axis))
+
+    fun release(axis: GlideAxis) = ups.incrementAndGet(lane(axis))
+
+    fun armed(axis: GlideAxis) = armed.incrementAndGet(lane(axis))
+
+    fun glideStarted(axis: GlideAxis) = started.incrementAndGet(lane(axis))
+
+    fun glideRefusedNoFocus(axis: GlideAxis) = noFocus.incrementAndGet(lane(axis))
+
+    /** `home: glideHook ...`, or null before any hook has been composed. */
+    fun line(): String? {
+        if (!composed) return null
+        fun laneOf(at: Int): String {
+            val tag = if (at == 0) "V" else "H"
+            return "$tag[ev=${events.get(at)} own=${owned.get(at)} d=${downs.get(at)} " +
+                "r=${repeats.get(at)} u=${ups.get(at)} arm=${armed.get(at)} " +
+                "st=${started.get(at)} nf=${noFocus.get(at)}]"
+        }
+
+        return "home: glideHook ${if (enabled) "on" else "off"} " +
+            "${laneOf(0)} ${laneOf(1)} last=$last"
+    }
+}
 
 /**
  * Which direction keys belong to an axis.
@@ -135,6 +222,11 @@ internal fun rememberHoldToGlide(
     val density = LocalDensity.current.density
     val keys = remember(axis) { glideAxisKeys(axis) }
 
+    // What the report reads (see [GlideProbe]): the switch THIS composition
+    // gave the hook, which is the one thing the prefs line cannot tell it.
+    GlideProbe.enabled = enabled
+    GlideProbe.composed = true
+
     // The keycode of the press this hook is timing, or 0 when none is open. The
     // sentinel matters for the same reason KBCard documents: a KeyUp that arrives
     // without its own KeyDown must not be read as a hold that began at the epoch.
@@ -168,9 +260,18 @@ internal fun rememberHoldToGlide(
     fun startGlide(forward: Boolean) {
         armJob?.cancel()
         armJob = null
-        if (gliding || !listHasFocus) return
+        if (gliding) return
+        if (!listHasFocus) {
+            // The one refusal that looks exactly like "no hold" in the paste:
+            // the timing was right and the key was ours, but the list the key
+            // arrived on did not hold the focus, so the glide would have scrolled
+            // a list the viewer is not on.
+            GlideProbe.glideRefusedNoFocus(axis)
+            return
+        }
         gliding = true
         sawRepeat = false
+        GlideProbe.glideStarted(axis)
         onGlideActiveChange(true)
         glideJob = scope.launch {
             var last = withFrameNanos { it }
@@ -214,9 +315,11 @@ internal fun rememberHoldToGlide(
         .onPreviewKeyEvent { event ->
         // Off is exactly today's hold: the key reaches the focus system and the
         // walk bounces card to card, as it always did.
+        GlideProbe.sawEvent(axis)
         if (!enabled || event.key !in keys) {
             false
         } else {
+            GlideProbe.ownedKey(axis, event.key.toString().removePrefix("Key."))
             val nowNs = System.nanoTime()
             when (event.type) {
                 KeyEventType.KeyDown -> {
@@ -230,11 +333,13 @@ internal fun rememberHoldToGlide(
                         // A repeat with no glide yet means the press is already
                         // past the hold threshold (the platform just beat the
                         // wall clock to it).
+                        GlideProbe.repeatPress(axis)
                         sawRepeat = true
                         pressCode = code
                         startGlide(isGlideForwardKey(axis, event.key))
                         true
                     } else {
+                        GlideProbe.firstPress(axis)
                         pressCode = code
                         sawRepeat = false
                         val forward = isGlideForwardKey(axis, event.key)
@@ -242,6 +347,7 @@ internal fun rememberHoldToGlide(
                         armJob = scope.launch {
                             delay(GlideHoldStartMs)
                             if (pressCode == code) {
+                                GlideProbe.armed(axis)
                                 startGlide(forward)
                             }
                         }
@@ -252,6 +358,7 @@ internal fun rememberHoldToGlide(
                 }
 
                 KeyEventType.KeyUp -> {
+                    GlideProbe.release(axis)
                     val wasGliding = gliding
                     stopGlide(land = true)
                     // A release that ended a hold is swallowed whole: the press it
