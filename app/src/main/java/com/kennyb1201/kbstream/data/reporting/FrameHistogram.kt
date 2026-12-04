@@ -249,21 +249,37 @@ object FrameHistogram {
      * A half that never ran prints `(none)` rather than disappearing, because
      * "this walk never glided" is itself the answer. Empty only when neither half
      * has enough frames to say anything - the same rule the other splits follow.
+     *
+     * [glideOns] is the session's count of times the glide flag went ON, and it
+     * exists because `glide(none)` has two meanings that lead to opposite
+     * conclusions: no hold was taken (or hold-to-glide is off), or holds were
+     * taken and their frames were misfiled - a probe bug. `glide(none ons=0)` is
+     * the first; `glide(none ons=2)` is the second. Printed only in the `none`
+     * case: with frames on the line the count answers nothing new.
      */
     fun gestureSplit(
         glide: FrameStats?,
         step: FrameStats?,
         glideAnim: FrameStats?,
-        stepAnim: FrameStats?
+        stepAnim: FrameStats?,
+        glideOns: Int = 0
     ): String {
         if (glide == null && step == null) return ""
         return " walkSplit" +
-            gestureHalf("glide", glide, glideAnim) +
+            gestureHalf("glide", glide, glideAnim, ons = glideOns) +
             gestureHalf("step", step, stepAnim)
     }
 
-    private fun gestureHalf(name: String, frames: FrameStats?, anim: FrameStats?): String {
-        if (frames == null) return " $name(none)"
+    private fun gestureHalf(
+        name: String,
+        frames: FrameStats?,
+        anim: FrameStats?,
+        ons: Int? = null
+    ): String {
+        if (frames == null) {
+            val onsPart = if (ons == null) "" else " ons=$ons"
+            return " $name(none$onsPart)"
+        }
         val animPart = if (anim == null) "" else " animP50=${anim.p50Ms}ms"
         return " $name(frames=${frames.frames} p50=${frames.p50Ms}ms" +
             " p95=${frames.p95Ms}ms >33=${frames.over33Ms}$animPart)"

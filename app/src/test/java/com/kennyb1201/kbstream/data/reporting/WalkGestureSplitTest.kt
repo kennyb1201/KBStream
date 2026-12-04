@@ -55,16 +55,42 @@ class WalkGestureSplitTest {
             glide = null,
             step = frames(frames = 40, p50 = 16, p95 = 50, over33 = 4),
             glideAnim = null,
-            stepAnim = null
+            stepAnim = null,
+            glideOns = 0
         )
 
         assertEquals(
             " a walk of taps is all steps - printing only the step half would " +
                 "read as a split that found one population rather than as a " +
-                "gesture that never happened",
-            " walkSplit glide(none) step(frames=40 p50=16ms p95=50ms >33=4)",
+                "gesture that never happened, and `ons=0` says no hold was taken",
+            " walkSplit glide(none ons=0) step(frames=40 p50=16ms p95=50ms >33=4)",
             line
         )
+    }
+
+    @Test
+    fun `a hold that ran but filed nothing is told apart from no hold at all`() {
+        // The 0.9.654 field walk printed `glide(none)` with no way to tell which
+        // of the two it was. `ons` is the difference: holds that started and left
+        // no frames mean the filing is broken, which is a probe bug to fix here
+        // rather than a walk the viewer did wrong.
+        val neverHeld = FrameHistogram.gestureSplit(
+            glide = null,
+            step = frames(frames = 40, p50 = 16, p95 = 50, over33 = 4),
+            glideAnim = null,
+            stepAnim = null,
+            glideOns = 0
+        )
+        val heldAndLost = FrameHistogram.gestureSplit(
+            glide = null,
+            step = frames(frames = 40, p50 = 16, p95 = 50, over33 = 4),
+            glideAnim = null,
+            stepAnim = null,
+            glideOns = 2
+        )
+
+        assertTrue("no hold reads ons=0", neverHeld.contains("glide(none ons=0)"))
+        assertTrue("a lost hold reads ons=2", heldAndLost.contains("glide(none ons=2)"))
     }
 
     @Test

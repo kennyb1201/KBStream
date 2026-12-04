@@ -1561,6 +1561,16 @@ object Diagnostics {
         val lines = mutableListOf(
             "markers: eyeBadge=${eyeBadge ?: "?"} (active=${profileLabel(profiles, activeId)})"
         )
+        // The switch that decides whether a d-pad HOLD glides the row or steps
+        // card by card (see rememberHoldToGlide). The walk split files every
+        // frame by it, so `walkSplit glide(none ons=0)` has two readings - this
+        // switch off, or a walk that never held - and until the 0.9.654 paste
+        // there was no line in the report that could tell them apart. Read on
+        // this pass because the markers above already read the profile's own
+        // display switches here.
+        runCatching { AppPreferences.getHoldToGlide(context) }.getOrNull()?.let { on ->
+            lines += "home: holdToGlide=$on"
+        }
         profiles.forEach { profile ->
             val marker = if (profile.id == activeId) "*" else " "
             // The three later tracker sessions sit beside Simkl's for the reason

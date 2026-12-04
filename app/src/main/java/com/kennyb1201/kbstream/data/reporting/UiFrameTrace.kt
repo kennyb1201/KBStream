@@ -145,6 +145,17 @@ object UiFrameTrace {
         val stepAnim = IntArray(MAX_FRAMES)
         var stepAnimCount = 0
 
+        /**
+         * How many times the glide flag went ON in this session.
+         *
+         * The counter that tells `glide(none)` apart from a broken probe: a walk
+         * that never held reads `ons=0`, and one whose holds were filed
+         * elsewhere reads `ons=1` or more with no glide frames to show for it.
+         * The 0.9.654 field walk printed `glide(none)` with no way to tell which
+         * it was, which sent the next question to the wrong place.
+         */
+        var glideOns = 0
+
         var lastFrameNs = 0L
         var callback: Choreographer.FrameCallback? = null
     }
@@ -193,8 +204,12 @@ object UiFrameTrace {
     private var gliding = false
 
     /** Publishes the Home rail's glide flag to the frame recorders. */
-    fun noteGlideActive(active: Boolean) {
-        gliding = active
+    fun noteGlideActive(on: Boolean) {
+        val was = gliding
+        gliding = on
+        // Rising edge only: a stop and a start inside one walk is two glides, a
+        // repeated `true` is the same one re-announced.
+        if (on && !was) active?.let { if (it.glideOns < MAX_FRAMES) it.glideOns++ }
     }
 
     /**
@@ -391,7 +406,8 @@ object UiFrameTrace {
                 glide = FrameHistogram.of(session.glideDeltas, session.glideCount),
                 step = FrameHistogram.of(session.stepDeltas, session.stepCount),
                 glideAnim = FrameHistogram.phases(session.glideAnim, session.glideAnimCount),
-                stepAnim = FrameHistogram.phases(session.stepAnim, session.stepAnimCount)
+                stepAnim = FrameHistogram.phases(session.stepAnim, session.stepAnimCount),
+                glideOns = session.glideOns
             ) +
             churn
         synchronized(entries) {
