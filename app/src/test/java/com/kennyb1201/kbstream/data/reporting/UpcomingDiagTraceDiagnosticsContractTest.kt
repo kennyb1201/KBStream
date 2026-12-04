@@ -190,15 +190,15 @@ class UpcomingDiagTraceDiagnosticsContractTest {
             )
         }
         assertEquals(
-            "one twin per UPCOMING_DIAG site in Home - twelve of them: the ten this " +
-                "spec pinned, the build's timing line, and the second-source scope " +
-                "line (2026-12-03)",
-            12,
+            "one twin per UPCOMING_DIAG site in Home - thirteen of them: the ten " +
+                "this spec pinned, the build's timing line, the second-source scope " +
+                "line (2026-12-03), and the early publish's own line (2026-12-04)",
+            13,
             home.count("UPCOMING_DIAG\"")
         )
         assertEquals(
-            "and twelve notes, so no site was left logcat-only",
-            12,
+            "and thirteen notes, so no site was left logcat-only",
+            13,
             home.count("UpcomingDiagTrace.note(")
         )
     }

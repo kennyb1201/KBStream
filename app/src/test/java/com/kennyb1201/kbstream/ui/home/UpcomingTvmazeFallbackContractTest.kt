@@ -233,8 +233,10 @@ class UpcomingTvmazeFallbackContractTest {
                 builder.contains("S\${fallback.season}E\${fallback.episode} \${fallback.airDate}")
         )
         assertTrue(
-            "F3: both sinks, gated like every other UPCOMING_DIAG line",
-            builder.contains("if (fallback != null && UPCOMING_DIAGNOSTICS) {") &&
+            "F3: both sinks, gated like every other UPCOMING_DIAG line - and, since " +
+                "the two-phase publish (2026-12-04), only from the pass that DECIDES: " +
+                "the early one has no source dates, so its rescues cannot have fired",
+            builder.contains("if (fallback != null && UPCOMING_DIAGNOSTICS && diag) {") &&
                 builder.contains("Log.d(\"UPCOMING_DIAG\", fallbackLine)") &&
                 builder.contains("UpcomingDiagTrace.note(fallbackLine)")
         )

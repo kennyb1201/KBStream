@@ -1170,10 +1170,12 @@ class HomeViewModel @Inject constructor(
                             if (epochAtStart == upcomingBuildEpoch && early.isNotEmpty()) {
                                 _upcomingSchedule.value = early
                                 if (UPCOMING_DIAGNOSTICS) {
-                                    UpcomingDiagTrace.note(
+                                    val earlyLine =
                                         "early cards=${early.size} " +
                                             "at=+${SystemClock.elapsedRealtime() - buildStartedAtMs}ms"
-                                    )
+
+                                    Log.d("UPCOMING_DIAG", earlyLine)
+                                    UpcomingDiagTrace.note(earlyLine)
                                 }
                             }
 
@@ -9187,9 +9189,9 @@ Log.d(
          * Whether this pass writes its per-show verdicts to the diag trace.
          *
          * False for the early pass: it drops every show the second source would
-         * rescue, so its `dropped: no next air` lines describe a pass that was
-         * never meant to be the answer - and would double the trace for the
-         * viewer reading the paste.
+         * rescue, so its per-show verdict lines describe a pass that was never
+         * meant to be the answer - and would double the trace for the viewer
+         * reading the paste.
          */
         diag: Boolean = true
     ): List<UpcomingEpisode> {

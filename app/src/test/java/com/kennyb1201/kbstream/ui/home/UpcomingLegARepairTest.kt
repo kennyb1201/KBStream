@@ -324,8 +324,10 @@ class UpcomingLegARepairTest {
         val builder = build()
 
         assertTrue(
-            "the silent drop now names the item, under the existing diagnostics flag",
-            builder.contains("if (UPCOMING_DIAGNOSTICS)") &&
+            "the silent drop now names the item, under the existing diagnostics flag - " +
+                "and, since the two-phase publish (2026-12-04), only from the pass that " +
+                "decides: the early one drops what the second source would rescue",
+            builder.contains("if (UPCOMING_DIAGNOSTICS && diag) {") &&
                 builder.contains("\"dropped: no next air for") &&
                 builder.contains("\${item.parentId}") &&
                 builder.contains("\${item.season}") &&
