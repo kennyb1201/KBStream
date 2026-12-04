@@ -59,8 +59,9 @@ import kotlinx.coroutines.launch
  * A lost KeyUp is the one leak a wall-clock trigger has, because a remote that
  * sends no repeats has no further events to time. Two safety nets close it:
  * [GlideMaxMs] is an absolute ceiling on one glide, and when the platform HAS sent
- * repeats a [GlideLostReleaseMs] gap with no event ends the glide (the last repeat
- * is the release we never saw).
+ * repeats a gap with no event longer than its OWN cadence ends the glide (the last
+ * repeat is the release we never saw - see [glideLostReleaseWindowMs] for why the
+ * window follows the cadence rather than a fixed 160 ms).
  */
 
 /**
@@ -234,6 +235,12 @@ internal fun rememberHoldToGlide(
     var gliding by remember { mutableStateOf(false) }
     var sawRepeat by remember { mutableStateOf(false) }
     var lastEventNs by remember { mutableLongStateOf(0L) }
+    // The remote's own repeat cadence, as the last two repeats of a press showed
+    // it. Sticky across presses on purpose: a cadence belongs to the remote, and
+    // the glued-together glide's watchdog has to know it before the first repeat
+    // of the next hold can teach it again (see [glideLostReleaseWindowMs]).
+    var lastRepeatNs by remember { mutableLongStateOf(0L) }
+    var repeatGapMs by remember { mutableLongStateOf(0L) }
     var armJob by remember { mutableStateOf<Job?>(null) }
     var glideJob by remember { mutableStateOf<Job?>(null) }
     // Whether focus is anywhere inside this list. A glide must never run on a list
@@ -294,7 +301,11 @@ internal fun rememberHoldToGlide(
                     land = true
                     break
                 }
-                if (sawRepeat && (now - lastEventNs) / 1_000_000L >= GlideLostReleaseMs) {
+                if (
+                    sawRepeat &&
+                    (now - lastEventNs) / 1_000_000L >=
+                    glideLostReleaseWindowMs(repeatGapMs)
+                ) {
                     land = true
                     break
                 }
@@ -323,6 +334,15 @@ internal fun rememberHoldToGlide(
             val nowNs = System.nanoTime()
             when (event.type) {
                 KeyEventType.KeyDown -> {
+                    val repeat = event.nativeKeyEvent.repeatCount > 0
+                    // Measured only between two repeats of this press: the gap
+                    // from the first press to the first repeat is the platform's
+                    // initial delay, which is longer than and not the cadence.
+                    if (repeat && lastRepeatNs > 0L) {
+                        val gapMs = (nowNs - lastRepeatNs) / 1_000_000L
+                        if (gapMs > 0L) repeatGapMs = gapMs
+                    }
+                    lastRepeatNs = if (repeat) nowNs else 0L
                     lastEventNs = nowNs
                     val code = event.nativeKeyEvent.keyCode.toLong()
                     if (gliding) {
@@ -360,6 +380,7 @@ internal fun rememberHoldToGlide(
                 KeyEventType.KeyUp -> {
                     GlideProbe.release(axis)
                     val wasGliding = gliding
+                    lastRepeatNs = 0L
                     stopGlide(land = true)
                     // A release that ended a hold is swallowed whole: the press it
                     // belongs to was already spent on the glide, not on a step.

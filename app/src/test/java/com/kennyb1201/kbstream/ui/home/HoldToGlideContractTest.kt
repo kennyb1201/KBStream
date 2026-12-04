@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.home
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -171,6 +172,49 @@ class HoldToGlideContractTest {
                 viewportStart = 0,
                 viewportEnd = 600
             )
+        )
+    }
+
+    // ── The lost-release watchdog ─────────────────────────────────────────
+
+    @Test
+    fun `a platform that sent no repeats keeps the tight window`() {
+        assertEquals(
+            "nothing observed, so nothing to widen for",
+            GlideLostReleaseMs,
+            glideLostReleaseWindowMs(0L)
+        )
+    }
+
+    @Test
+    fun `a slow repeat cadence is never mistaken for a lost release`() {
+        // The 0.9.663 field paste: one press, six repeats, seven glides - the
+        // remote repeats slower than 160 ms, so every gap between two repeats
+        // read as the release and killed the glide after ten frames.
+        listOf(170L, 200L, 250L, 300L).forEach { gap ->
+            val window = glideLostReleaseWindowMs(gap)
+            assertTrue(
+                "a ${gap}ms cadence needs a window longer than its own gap, got ${window}ms",
+                window > gap
+            )
+        }
+    }
+
+    @Test
+    fun `the window never shrinks below the floor and never runs past its ceiling`() {
+        assertEquals(
+            "a fast repeat cadence keeps today's 160 ms",
+            GlideLostReleaseMs,
+            glideLostReleaseWindowMs(20L)
+        )
+        assertEquals(
+            "a cadence long enough to double past a second is capped",
+            GlideLostReleaseMaxMs,
+            glideLostReleaseWindowMs(5_000L)
+        )
+        assertTrue(
+            "and the cap still leaves the glide's own ceiling as the real bound",
+            GlideLostReleaseMaxMs < GlideMaxMs
         )
     }
 }
