@@ -238,10 +238,12 @@ class GuideTraceDiagnosticsContractTest {
     fun `every GUIDE log site keeps its string and gains the twin`() {
         val logs = grid.count("Log.i(")
         assertEquals(
-            "fourteen sites: the twelve this spec pinned through the sidebar down-out-of-" +
-                "the-last-group line, plus the two focus-reclaim lines (2026-12-05) - the " +
-                "twins are an additional sink, not a new set of lines",
-            14,
+            "fifteen sites: the twelve this spec pinned through the sidebar down-out-of-" +
+                "the-last-group line, the two focus-reclaim lines (2026-12-05), and the " +
+                "direct reclaim that answers the header's gain in the same frame " +
+                "(2026-12-05's guide commit) - the twins are an additional sink, not a " +
+                "new set of lines",
+            15,
             grid.count("\"GUIDE\"")
         )
         assertEquals(
