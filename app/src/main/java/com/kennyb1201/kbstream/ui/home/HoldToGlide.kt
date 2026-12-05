@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -345,6 +346,37 @@ internal fun rememberHoldToGlide(
  * at this index is focusable" would land nowhere on exactly the screens that
  * reorder and remove cells under the viewer.
  */
+/**
+ * Hold to glide a plain scroll container (2026-12-05, the all-screens pass).
+ *
+ * A Settings pane scrolls a `Column` through a [ScrollState], not a lazy list: its
+ * rows are all composed, so there is no item the glide could read an index from.
+ * The caller does the landing, and lands by what it knows - Settings asks the row
+ * registry for the row nearest the top of the viewport (see `GlideRowRegistry`).
+ *
+ * Only the scroll is shared with the other overloads: the hold timing, the
+ * lost-release watchdog, the frame session and the per-surface counters are the
+ * same code (see [holdToGlide]), because a pane that glided differently from a
+ * rail would be a second gesture for the viewer to learn.
+ */
+@Composable
+internal fun rememberHoldToGlide(
+    scrollState: ScrollState,
+    axis: GlideAxis,
+    enabled: Boolean,
+    /** Which screen's hook this is, for [GlideProbe]'s per-surface lanes. */
+    surface: String = "home",
+    onGlideActiveChange: (Boolean) -> Unit,
+    onLanded: () -> Unit
+): Modifier = holdToGlide(
+    axis = axis,
+    enabled = enabled,
+    surface = surface,
+    onGlideActiveChange = onGlideActiveChange,
+    scrollBy = { pixels -> scrollState.scrollBy(pixels) },
+    onLand = onLanded
+)
+
 @Composable
 internal fun rememberHoldToGlide(
     gridState: LazyGridState,

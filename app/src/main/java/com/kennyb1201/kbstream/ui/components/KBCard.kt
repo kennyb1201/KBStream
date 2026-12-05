@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.KeyEventType
@@ -22,6 +24,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.PinnableContainer
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
@@ -163,6 +166,24 @@ fun KBCard(
     // A glide is not a focus landing: no ring, no glow, no scale lift while the
     // list is moving under a held key.
     val gliding = LocalGlideActive.current
+
+    // Glide landing rows (2026-12-05, the all-screens pass): a pane whose rows a
+    // glide cannot name publishes a registry, and every card in it files its own
+    // node and its top edge so the pane can land on the row nearest the top of
+    // the viewport when the hold ends (see GlideRowRegistry). Null on every other
+    // screen, where the rail lands by the key its cards registered under and this
+    // costs nothing but the requester below.
+    val glideRows = LocalGlideRowRegistry.current
+    // Null on every other screen: a card outside a pane that publishes a
+    // registry allocates nothing and composes no layout callback.
+    val glideNode = remember(glideRows) {
+        if (glideRows != null) FocusRequester() else null
+    }
+    DisposableEffect(glideRows, glideNode) {
+        onDispose {
+            if (glideRows != null && glideNode != null) glideRows.forget(glideNode)
+        }
+    }
     LaunchedEffect(focused) {
         if (!focused) {
             // Blurring disarms immediately: a card that loses focus must not
@@ -223,6 +244,22 @@ fun KBCard(
         // onPreviewKeyEvent runs on the way DOWN the tree, before Card's own
         // internal clickable sees the event, so we get first refusal on it.
         modifier = modifier
+            .then(
+                if (glideRows != null && glideNode != null) {
+                    Modifier
+                        .focusRequester(glideNode)
+                        .onGloballyPositioned { coordinates ->
+                            // Window pixels: the pane and its rows are measured
+                            // against different parents (see GlideRowRegistry).
+                            glideRows.note(
+                                glideNode,
+                                coordinates.positionInWindow().y
+                            )
+                        }
+                } else {
+                    Modifier
+                }
+            )
             .keepComposedWhileFocused()
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->

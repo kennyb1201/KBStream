@@ -96,7 +96,11 @@ import com.kennyb1201.kbstream.data.reporting.SeasonRowRevealTrace
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
+import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
+import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
+import com.kennyb1201.kbstream.ui.home.glideLandingIndex
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import kotlinx.coroutines.android.awaitFrame
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
@@ -121,6 +125,7 @@ import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
 import com.kennyb1201.kbstream.data.reporting.DetailTrace
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
@@ -1458,6 +1463,30 @@ fun DetailScreen(
     // pulling the focus out of the page.
     val chipColumnRequesters =
         remember { mutableMapOf<String, MutableList<FocusRequester?>>() }
+
+    // ── Hold to glide a rail (2026-12-05, the all-screens pass) ───────────
+    //
+    // HORIZONTAL ONLY on this page. A held Left/Right glides the rail under the
+    // focus and lands on the card it stopped at; a single press still steps one
+    // card, because the hook never consumes the first press. Down is left as the
+    // walk it is: the page's vertical chain carries the tab strip, the season row
+    // and the rails in one painted order (see DetailFocusChain), and taking Down
+    // over would break the handoffs the chain exists for.
+    //
+    // The landing reads `chipColumnRequesters`, which every rail already fills
+    // with one slot per column for the page's own vertical handoff - the map a
+    // glide needs is the map the chain already keeps, so no rail grew a second
+    // registry.
+    val glideContext = androidx.compose.ui.platform.LocalContext.current
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
+    val glideActive = remember { mutableStateOf(false) }
+    val glideActiveChange: (Boolean) -> Unit = { glideActive.value = it }
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "detail-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "detail-glide") }
+    }
 
     var selectedSeason by remember { mutableStateOf<Int?>(null) }
 
@@ -7323,6 +7352,16 @@ fun DetailScreen(
                                     .focusGroup()
                                     .focusRestorer()
                                     .then(traceRowFocus(DetailRow.GENRE))
+                                    .then(
+                                        rememberDetailRailGlide(
+                                            state = genreRowState,
+                                            enabled = holdToGlide,
+                                            onGlideActiveChange = glideActiveChange
+                                        ) { index ->
+                                            chipColumnRequesters[GENRE_ROW_KEY]
+                                                ?.getOrNull(index)
+                                        }
+                                    )
                             ) {
                                 itemsIndexed(
                                     tmdbGenres,
@@ -7934,6 +7973,16 @@ fun DetailScreen(
                                             seasonRowReveal,
                                             KEYWORDS_ROW_KEY
                                         )
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = keywordsRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[KEYWORDS_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                 ) {
                                     itemsIndexed(
                                         // m3: a repeated TMDB id in one payload
@@ -8064,6 +8113,8 @@ fun DetailScreen(
                                         tmdbDetail?.displaySeasonName(season)
                                     },
                                     state = seasonRowState,
+                                    holdToGlide = holdToGlide,
+                                    onGlideActiveChange = glideActiveChange,
                                     seasons = seasons,
                                     seasonPremiereDates = seasonPremiereDates,
                                     today = today,
@@ -8258,6 +8309,33 @@ fun DetailScreen(
                                                             detailRowPresence,
                                                             setOf(DetailFocusDirection.DOWN)
                                                         )
+                                                    )
+                                                    // The episode rail is the one
+                                                    // page rail whose cards are
+                                                    // filed by (season, episode)
+                                                    // rather than by column (see
+                                                    // episodeFocusRequesters), so
+                                                    // its landing resolves through
+                                                    // that pair.
+                                                    .then(
+                                                        rememberDetailRailGlide(
+                                                            state = episodesRowState,
+                                                            enabled = holdToGlide,
+                                                            onGlideActiveChange = glideActiveChange
+                                                        ) { index ->
+                                                            val episode =
+                                                                episodes.getOrNull(index)
+                                                            val season =
+                                                                effectiveSeason
+                                                            if (episode != null && season != null) {
+                                                                episodeFocusRequesters[
+                                                                    season to
+                                                                        episode.episodeNumber
+                                                                ]
+                                                            } else {
+                                                                null
+                                                            }
+                                                        }
                                                     )
                                             ) {
                                                 items(
@@ -8777,6 +8855,16 @@ fun DetailScreen(
                                         .focusGroup()
                                         .focusRestorer()
                                         .then(traceRowFocus(DetailRow.PEOPLE))
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = peopleRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[PEOPLE_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                 ) {
                                     itemsIndexed(
                                         items = peopleItems,
@@ -8919,6 +9007,16 @@ fun DetailScreen(
                                         .focusGroup()
                                         .focusRestorer()
                                         .then(traceRowFocus(DetailRow.NETWORK))
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = networkRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[NETWORK_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                         // No UP handler on the ROW any more.
                                         // UP and DOWN are decided by the chip
                                         // itself (see its own key handler
@@ -9039,6 +9137,16 @@ fun DetailScreen(
                                         .focusGroup()
                                         .focusRestorer()
                                         .then(traceRowFocus(DetailRow.PRODUCTION))
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = productionRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[PRODUCTION_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                 ) {
                                     itemsIndexed(
                                         companies,
@@ -9147,6 +9255,16 @@ fun DetailScreen(
                                         .focusGroup()
                                         .focusRestorer()
                                         .then(traceRowFocus(DetailRow.COLLECTION))
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = collectionRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[COLLECTION_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                 ) {
                                     itemsIndexed(
                                         collectionParts,
@@ -9322,6 +9440,16 @@ fun DetailScreen(
                                         .focusGroup()
                                         .focusRestorer()
                                         .then(traceRowFocus(DetailRow.MORE_LIKE_THIS))
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = recsRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[RECS_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                 ) {
                                     itemsIndexed(
                                         recommendations.take(30),
@@ -9547,6 +9675,16 @@ fun DetailScreen(
                                         .focusGroup()
                                         .focusRestorer()
                                         .then(traceRowFocus(DetailRow.REVIEWS))
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = reviewsRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[REVIEWS_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                 ) {
                                     itemsIndexed(
                                         reviews,
@@ -9761,6 +9899,16 @@ fun DetailScreen(
                                         .focusGroup()
                                         .focusRestorer()
                                         .then(traceRowFocus(DetailRow.MEDIA))
+                                        .then(
+                                            rememberDetailRailGlide(
+                                                state = mediaRowState,
+                                                enabled = holdToGlide,
+                                                onGlideActiveChange = glideActiveChange
+                                            ) { index ->
+                                                chipColumnRequesters[MEDIA_ROW_KEY]
+                                                    ?.getOrNull(index)
+                                            }
+                                        )
                                 ) {
                                     itemsIndexed(
                                         mediaCards,
@@ -10874,6 +11022,10 @@ private fun SeasonPosterRow(
     // wait instead of competing for the same network.
     episodesPaused: Boolean = false,
     state: LazyListState,
+    // Hold-to-glide, handed from the page (see rememberDetailRailGlide): the
+    // switch it read once, and the frame session it opened.
+    holdToGlide: Boolean,
+    onGlideActiveChange: (Boolean) -> Unit,
     seasons: List<Int>,
     seasonPremiereDates: Map<Int, LocalDate>,
     today: LocalDate,
@@ -10932,6 +11084,20 @@ private fun SeasonPosterRow(
             }
             .padding(bottom = 10.dp)
             .focusGroup()
+            // Hold Left / Right to glide the seasons; the landing is the season
+            // poster the row stopped at, by the season number its card is filed
+            // under (see seasonFocusRequesters).
+            .then(
+                rememberDetailRailGlide(
+                    state = state,
+                    enabled = holdToGlide,
+                    onGlideActiveChange = onGlideActiveChange
+                ) { index ->
+                    seasons.getOrNull(index)?.let { season ->
+                        seasonFocusRequesters[season]
+                    }
+                }
+            )
     ) {
         items(
             items = seasons,
@@ -12894,4 +13060,40 @@ private fun BackdropOverlay(
                 .padding(KBScreenEdge)
         )
     }
+}
+
+/**
+ * Hold to glide one rail of the Detail page (2026-12-05, the all-screens pass).
+ *
+ * The page keeps one ordered slot per COLUMN of a rail for its own vertical
+ * handoff ([chipColumnRequesters]); this hook reuses those slots as the glide's
+ * landing, so a rail that could already hand the D-pad vertically can hand it a
+ * glide horizontally without a second registry to keep in step.
+ *
+ * The landing is [glideLandingIndex]'s - the first card fully inside the viewport
+ * - and it is delivered through the verified hand-back (a single ask can miss
+ * while the row is still settling, see `rememberFocusHandBack`).
+ *
+ * The episode rail and the season row do not have column slots (one is filed by
+ * season + episode, the other by season number), so their callers pass their own
+ * `requesterAt`; nothing here assumes how a rail names its cards.
+ */
+@Composable
+private fun rememberDetailRailGlide(
+    state: LazyListState,
+    enabled: Boolean,
+    onGlideActiveChange: (Boolean) -> Unit,
+    requesterAt: (Int) -> FocusRequester?
+): Modifier {
+    val handFocusBack = rememberFocusHandBack()
+    return rememberHoldToGlide(
+        state = state,
+        axis = GlideAxis.Horizontal,
+        enabled = enabled,
+        surface = "detail",
+        onGlideActiveChange = onGlideActiveChange,
+        onLanded = { info ->
+            handFocusBack(glideLandingIndex(info)?.let(requesterAt))
+        }
+    )
 }

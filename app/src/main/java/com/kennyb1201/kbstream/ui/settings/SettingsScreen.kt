@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,6 +57,7 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
@@ -79,10 +82,12 @@ import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.HomeExpandDelay
 import com.kennyb1201.kbstream.ui.home.HomeLayout
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
 import com.kennyb1201.kbstream.ui.home.HomeViewModel
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.home.screensaverCleanSlides
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
@@ -108,6 +113,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -132,14 +138,18 @@ import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.simkl.SIMKL_DATA_CREDIT
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.trakt.TRAKT_ATTRIBUTION_NOTICE
 import com.kennyb1201.kbstream.data.tmdb.TMDB_ATTRIBUTION_NOTICE
 import com.kennyb1201.kbstream.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
+import com.kennyb1201.kbstream.ui.components.GlideRowRegistry
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.LocalGlideRowRegistry
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
@@ -1195,10 +1205,21 @@ fun SettingsScreen(
                     // section is now its own item, and the host does not wrap
                     // us in a verticalScroll (see SettingsContentHost): a lazy
                     // list measured by one throws.
+                    // Hold to glide this pane like a column pane (see
+                    // rememberSettingsListGlide): the list scrolls, and the
+                    // landing is the row nearest the top of the viewport.
+                    val integrationsListState = rememberLazyListState()
                     LazyColumn(
+                        state = integrationsListState,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .then(
+                                rememberSettingsListGlide(
+                                    state = integrationsListState,
+                                    rows = LocalGlideRowRegistry.current
+                                )
+                            ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item(key = "integrations-profiles") {
@@ -5185,6 +5206,64 @@ private fun SettingsNavRail(
     }
 }
 
+/**
+ * Hold to glide a Settings pane that is ITSELF a lazy list (2026-12-05, the
+ * all-screens pass).
+ *
+ * The Integrations, Hidden Titles and Rated Titles panes scroll a `LazyColumn`
+ * and the host deliberately does not wrap them in a `verticalScroll` (a lazy list
+ * measured against an unbounded height throws), so the pane's glide has to live
+ * on the list's own state rather than the host's [androidx.compose.foundation.ScrollState].
+ *
+ * Everything else is the column pane's gesture: DOWN only, the same hold timing
+ * and watchdog, the same frame session - and the same landing, which is the row
+ * nearest the top of the viewport as the rows themselves last laid it out. The
+ * viewport here is the LIST's, not the host's, because that is the box the rows
+ * scroll inside.
+ *
+ * [rows] is null when the pane is not inside a [SettingsContentHost] (a preview or
+ * a test that composes the pane alone); the glide then does not exist, rather than
+ * scrolling with nothing to land on.
+ */
+@Composable
+private fun rememberSettingsListGlide(
+    state: LazyListState,
+    rows: GlideRowRegistry?
+): Modifier {
+    val context = LocalContext.current
+    val enabled = remember { AppPreferences.getHoldToGlide(context) }
+    val active = remember { mutableStateOf(false) }
+    val handFocusBack = rememberFocusHandBack()
+    LaunchedEffect(active.value) {
+        UiFrameTrace.noteGlideActive(active.value, label = "settings-list-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "settings-list-glide") }
+    }
+    return Modifier
+        .onGloballyPositioned { coordinates ->
+            if (rows != null) {
+                val top = coordinates.positionInWindow().y
+                rows.viewportTopPx = top
+                rows.viewportBottomPx = top + coordinates.size.height
+            }
+        }
+        .then(
+            if (rows == null) {
+                Modifier
+            } else {
+                rememberHoldToGlide(
+                    state = state,
+                    axis = GlideAxis.Vertical,
+                    enabled = enabled,
+                    surface = "settings",
+                    onGlideActiveChange = { active.value = it },
+                    onLanded = { handFocusBack(rows.requesterAtTop()) }
+                )
+            }
+        )
+}
+
 @Composable
 private fun SettingsContentHost(
     title: String,
@@ -5211,10 +5290,54 @@ private fun SettingsContentHost(
     LaunchedEffect(title) {
         scroll.scrollTo(0)
     }
+
+    // ── Hold to glide the pane (2026-12-05, the all-screens pass) ────────
+    //
+    // DOWN only, and only on the panes that scroll here: UP is how the viewer
+    // leaves a pane for the rail above it, and a pane that took the hold for UP
+    // as well would trap them in it (the same rule Home's column lives by).
+    //
+    // The landing is the ROW, not a scroll offset: a `Column` keeps every row
+    // composed, so the focus is still on the control the glide started from, one
+    // or three screens above the viewport. Every row files its own node in
+    // [GlideRowRegistry] as it lays out and the landing takes the one nearest the
+    // viewport's top, which is the row the viewer is looking at (see the pane
+    // registry's own comment for why the rows publish themselves).
+    val glideRows = remember { GlideRowRegistry() }
+    val glideContext = LocalContext.current
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
+    val glideActive = remember { mutableStateOf(false) }
+    val handFocusBack = rememberFocusHandBack()
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "settings-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "settings-glide") }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
+            // The pane's own bounds are what a landing is measured against.
+            .onGloballyPositioned { coordinates ->
+                val top = coordinates.positionInWindow().y
+                glideRows.viewportTopPx = top
+                glideRows.viewportBottomPx = top + coordinates.size.height
+            }
             .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
+            .then(
+                if (scrollable) {
+                    rememberHoldToGlide(
+                        scrollState = scroll,
+                        axis = GlideAxis.Vertical,
+                        enabled = holdToGlide,
+                        surface = "settings",
+                        onGlideActiveChange = { glideActive.value = it },
+                        onLanded = { handFocusBack(glideRows.requesterAtTop()) }
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .padding(start = 40.dp, end = 64.dp, top = 32.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -5242,7 +5365,11 @@ private fun SettingsContentHost(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 14.dp)
         )
-        CompositionLocalProvider(LocalFlashingSetting provides flashing) {
+        CompositionLocalProvider(
+            LocalFlashingSetting provides flashing,
+            // The rows of this pane publish themselves for the glide's landing.
+            LocalGlideRowRegistry provides glideRows
+        ) {
             content()
         }
     }
@@ -7561,10 +7688,21 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
     // this pane opts out of the host's scroll (see SettingsContentHost):
     // weight(1f) can only hand the lazy column a definite height because
     // nothing here is unbounded.
+    // Hold to glide this pane (see rememberSettingsListGlide): a heavy hider's
+    // list is long enough that a walk down it is the same card-by-card churn the
+    // rails had, and the landing is the row nearest the top of the list.
+    val listState = rememberLazyListState()
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .weight(1f)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .then(
+                rememberSettingsListGlide(
+                    state = listState,
+                    rows = LocalGlideRowRegistry.current
+                )
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(top = 6.dp, bottom = 8.dp)
     ) {
@@ -7822,10 +7960,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
     // Lazy, and weight(1f): a heavy rater's list is hundreds of rows, and the
     // count and chips above it stay put while it scrolls under them (this pane
     // opts out of the host's scroll for the same reason Hidden Titles does).
+    // Same glide as Hidden Titles, on the rated list (see
+    // rememberSettingsListGlide).
+    val listState = rememberLazyListState()
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .weight(1f)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .then(
+                rememberSettingsListGlide(
+                    state = listState,
+                    rows = LocalGlideRowRegistry.current
+                )
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp)
     ) {
