@@ -153,7 +153,9 @@ class GuideGridRound3ContractTest {
         assertTrue(
             "F13d: a KBCard like the rest of the header, not a bare button",
             header.contains("if (onTogglePreview != null)") &&
-                header.contains("KBCard(onClick = onTogglePreview, modifier = downReturn)")
+                header.contains(
+                    "KBCard(onClick = onTogglePreview, modifier = downReturn.then(buttonGain))"
+                )
         )
         assertTrue(
             "the eye says the state as well as the action",

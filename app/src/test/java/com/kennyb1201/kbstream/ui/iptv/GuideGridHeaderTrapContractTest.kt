@@ -53,7 +53,7 @@ class GuideGridHeaderTrapContractTest {
         )
         assertTrue(
             "the toggle - the leftmost button and the one the field report named",
-            header.contains("}.then(downReturn)")
+            header.contains("}.then(downReturn).then(buttonGain)")
         )
         listOf(
             "onTogglePreview" to "preview",
@@ -63,7 +63,7 @@ class GuideGridHeaderTrapContractTest {
         ).forEach { (callback, name) ->
             assertTrue(
                 "F1a: the $name button carries the same DOWN handler",
-                header.contains("KBCard(onClick = $callback, modifier = downReturn)")
+                header.contains("KBCard(onClick = $callback, modifier = downReturn.then(buttonGain))")
             )
         }
         assertTrue(

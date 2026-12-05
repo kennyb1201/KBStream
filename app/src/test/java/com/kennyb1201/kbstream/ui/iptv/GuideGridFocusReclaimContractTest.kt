@@ -21,7 +21,9 @@ import org.junit.Test
  *  - a gain that arrives on the header is only expected when the grid asked for
  *    it (an Up out of the first row, the channel column's first row or the
  *    sidebar's first group); every other gain is reclaimed to the grid's own
- *    home through the ordinary [GridPendingFocus] landing, and
+ *    home - the remembered cell asked directly, the pending landing as the
+ *    fallback - and the gain itself is now the button's own focus state, so a
+ *    row that never held the D-pad cannot send the grid chasing it, and
  *  - a handoff that gives up no longer leaves focus NOWHERE - which is the same
  *    bug one step earlier - but lands the row's always-composed channel cell,
  *    and says which row took it.
@@ -53,16 +55,27 @@ class GuideGridFocusReclaimContractTest {
 
     @Test
     fun `the header row reports a focus gain without touching its buttons`() {
+        // 2026-12-05, superseded by the field paste: the row's aggregate
+        // ("hasFocus", i.e. some descendant has it) reported gains while the
+        // D-pad was still on a grid cell, and each of those sent the grid
+        // re-scrolling to the cell it never left. The gain is now the BUTTON's
+        // own focus node, so this pin reads that instead of the row's.
         assertTrue(
-            "C1a: one watcher on the row, built only when a grid is listening",
-            header.contains("val buttonFocusWatcher = if (onButtonFocusGain != null)") &&
-                header.contains("Modifier.onFocusChanged { state ->") &&
-                header.contains("if (state.hasFocus) onButtonFocusGain()")
+            "C1a: the gain is the button's own focus state, not the row's aggregate",
+            header.contains("val buttonGain: Modifier = if (onButtonFocusGain != null)") &&
+                header.contains("if (state.isFocused && !headerHeldFocus.value)") &&
+                header.contains("onButtonFocusGain()")
         )
         assertTrue(
-            "C1b: and it is on the BUTTON row, the one whose aggregate focus state " +
-                "changes when the D-pad arrives",
-            header.contains("modifier = buttonFocusWatcher,")
+            "C1b: and every one of the five buttons carries it, so whichever " +
+                "button takes the D-pad is the one that reports",
+            header.countOccurrences(".then(buttonGain)") == 5
+        )
+        assertTrue(
+            "C1b2: a walk between two buttons is still not a gain - the row " +
+                "clears the held flag only when the whole subtree loses focus",
+            header.contains("if (!state.hasFocus) headerHeldFocus.value = false") &&
+                header.contains("modifier = buttonBlurWatcher,")
         )
         assertFalse(
             "C1c: no per-button focus plumbing - the buttons keep their one DOWN handler",
@@ -108,6 +121,13 @@ class GuideGridFocusReclaimContractTest {
                 reclaim.contains(
                     "home=\${if (cell == null) \"channel\" else \"cell\"}"
                 )
+        )
+        assertTrue(
+            "C2f: the cell the viewer was on is asked DIRECTLY first - the pending " +
+                "landing animates the row list and the time axis, and the field paste " +
+                "caught it re-scrolling the grid for a cell focus had never left",
+            reclaim.contains("val directRequester = cell?.let { cellRequesters[it.id] }") &&
+                reclaim.contains("cell=\${cell.id} home=cell direct=true")
         )
         assertTrue(
             "C2e: the sidebar is a home of its own (F1e), so a viewer in the group " +

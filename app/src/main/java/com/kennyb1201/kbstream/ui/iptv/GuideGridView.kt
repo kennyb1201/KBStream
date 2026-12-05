@@ -681,9 +681,33 @@ internal fun GuideGridView(
         val cell = focusedCellId?.let { id ->
             rows.getOrNull(rowIndex)?.cells?.firstOrNull { it.id == id }
         }
+        // 2026-12-05: the reclaim asks the remembered cell DIRECTLY first. The
+        // pending landing below is a scroll - it animates the row list and the
+        // time axis - and the field paste showed the reclaim running three to
+        // five times on one press: every one of those re-scrolled the grid to a
+        // cell the viewer was already on, which is the grid "scrolling the
+        // cells" under no press at all. The cell of a reclaim is the one focus
+        // was just on, so it is composed and its requester is attached; one ask
+        // puts the D-pad back in the same frame. The pending landing stays for
+        // the case it exists for - a home that has to be scrolled into place.
+        val directRequester = cell?.let { cellRequesters[it.id] }
+        if (directRequester != null &&
+            runCatching { directRequester.requestFocus() }.getOrDefault(false)
+        ) {
+            focusHome = GridFocusHome.CELL
+            pendingFocus = null
+            val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
+                "cell=${cell.id} home=cell direct=true"
+            Log.i(
+                "GUIDE",
+                guideLine
+            )
+            GuideTrace.note(guideLine)
+            return@LaunchedEffect
+        }
         pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)
         val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
-            "cell=${cell?.id} home=${if (cell == null) "channel" else "cell"}"
+            "cell=${cell?.id} home=${if (cell == null) "channel" else "cell"} direct=false"
         Log.i(
             "GUIDE",
             guideLine

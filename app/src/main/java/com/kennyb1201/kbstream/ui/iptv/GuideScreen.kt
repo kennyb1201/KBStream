@@ -3254,20 +3254,37 @@ private fun GuideHeader(
             }
         }
 
-        // The row itself is not focusable, so its focus state is the aggregate
-        // of the buttons in it: `hasFocus` turns true the first frame one of
-        // them holds the D-pad, and false when the grid took it back. That is
-        // the gain the grid cannot see from inside itself.
-        val buttonFocusWatcher = if (onButtonFocusGain != null) {
+        // 2026-12-05: the gain is reported by the BUTTON that took it, not by an
+        // aggregate on the row. The aggregate said "some descendant has focus"
+        // and the field paste showed it saying so while the D-pad was on a grid
+        // cell: each of those was a reclaim, i.e. the grid pulling focus back
+        // off a row that never had it, and the viewer saw the cells scroll under
+        // a press they did not make. `isFocused` is the button's own focus node,
+        // the same state KBCard's glow already reads, so a gain is now a fact.
+        //
+        // A walk between two buttons is still not a gain: [headerHeldFocus] is
+        // cleared only when the row loses the whole subtree.
+        val headerHeldFocus = remember { mutableStateOf(false) }
+        val buttonBlurWatcher = if (onButtonFocusGain != null) {
             Modifier.onFocusChanged { state ->
-                if (state.hasFocus) onButtonFocusGain()
+                if (!state.hasFocus) headerHeldFocus.value = false
+            }
+        } else {
+            Modifier
+        }
+        val buttonGain: Modifier = if (onButtonFocusGain != null) {
+            Modifier.onFocusChanged { state ->
+                if (state.isFocused && !headerHeldFocus.value) {
+                    headerHeldFocus.value = true
+                    onButtonFocusGain()
+                }
             }
         } else {
             Modifier
         }
 
         Row(
-            modifier = buttonFocusWatcher,
+            modifier = buttonBlurWatcher,
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -3285,7 +3302,7 @@ private fun GuideHeader(
                         Modifier.focusRequester(viewToggleRequester)
                     } else {
                         Modifier
-                    }.then(downReturn)
+                    }.then(downReturn).then(buttonGain)
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -3312,7 +3329,7 @@ private fun GuideHeader(
             // preview is playing and struck through while it is off, so the
             // button says the state as well as the action.
             if (onTogglePreview != null) {
-                KBCard(onClick = onTogglePreview, modifier = downReturn) {
+                KBCard(onClick = onTogglePreview, modifier = downReturn.then(buttonGain)) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
@@ -3353,7 +3370,7 @@ private fun GuideHeader(
             // contentDescription is the TalkBack name the word label used to
             // provide; an icon-only button without one is silent.
             if (onSportsClick != null) {
-                KBCard(onClick = onSportsClick, modifier = downReturn) {
+                KBCard(onClick = onSportsClick, modifier = downReturn.then(buttonGain)) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
@@ -3368,7 +3385,7 @@ private fun GuideHeader(
                 }
             }
             if (onSearchClick != null) {
-                KBCard(onClick = onSearchClick, modifier = downReturn) {
+                KBCard(onClick = onSearchClick, modifier = downReturn.then(buttonGain)) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
@@ -3384,7 +3401,7 @@ private fun GuideHeader(
             }
             // SETUP is never omitted, unlike the two above: setup is always
             // available, they are not.
-            KBCard(onClick = onSetupClick, modifier = downReturn) {
+            KBCard(onClick = onSetupClick, modifier = downReturn.then(buttonGain)) {
                 Box(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
