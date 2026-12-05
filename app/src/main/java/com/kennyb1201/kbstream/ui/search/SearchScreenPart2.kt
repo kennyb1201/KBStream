@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Search
@@ -54,6 +53,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbSearchPersonResult
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import kotlinx.coroutines.android.awaitFrame
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.components.heroSourceElement
 import com.kennyb1201.kbstream.ui.components.KBTextField
@@ -467,7 +467,7 @@ internal fun SearchRail(
     }
     Column {
         KBSectionHeader(title = title)
-        LazyRow(
+        RailRow(
             state = state,
             horizontalArrangement = Arrangement.spacedBy(KBSpacing.md),
             contentPadding = PaddingValues(

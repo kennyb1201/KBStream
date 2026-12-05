@@ -37,6 +37,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
+import com.kennyb1201.kbstream.ui.components.railCardLandingDistance
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import kotlin.math.abs
 import kotlin.math.max
@@ -6784,31 +6785,43 @@ fun HomeScreen(
         }
     }
 
-    // Horizontal counterpart (KB's ModernHomeRows horizontalBringIntoViewSpec):
-    // a focused card lands with its leading edge at the rail's start padding,
-    // so the row tracks focus like KB's rails instead of the minimal
-    // default scroll (cards never disappear past the left edge). Wrapping
-    // each rail's LazyRow with this also SHADOWS the vertical spec above,
-    // which would otherwise leak into the rows via CompositionLocalProvider.
+    // Horizontal counterpart to the rail landing above, and the STEP half of a
+    // row's movement (2026-12-05, the tap pass): a press that lands on a card
+    // which is already on screen asks for NO scroll, so the row holds still and
+    // only the highlight moves; the row follows only when the card would leave
+    // the viewport (see [railCardLandingDistance]).
+    //
+    // It used to pin every focused card's leading edge to the rail's start
+    // padding (KB's ModernHomeRows shape), so every tap scrolled a whole card
+    // and entering a row from above jumped it sideways to the card that took
+    // focus. A hold no longer steps focus at all - the glide scrolls under a
+    // stationary highlight - so that pinned landing was left as the one
+    // movement a single press made on its own. The KB folder rail already
+    // lands this way (CollectionBringIntoViewSpec), so the two rails now agree.
+    //
+    // The inset is the row's own content padding at both ends: its first card
+    // at rest already sits at that inset (glow room included), and the end
+    // padding is the same number, so every landing this asks for is reachable -
+    // the last card at the row's end included. Wrapping each rail's LazyRow with
+    // this also SHADOWS the vertical spec above, which would otherwise leak into
+    // the rows via CompositionLocalProvider.
     val railCardsBringIntoViewSpec = remember(density) {
-        val startPaddingPx = with(density) { RailHorizontalStartPadding.toPx() }
+        val railInsetPx = with(density) { RailHorizontalStartPadding.toPx() }
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(
                 offset: Float,
                 size: Float,
                 containerSize: Float
-            ): Float {
-                val childSize = abs(size)
-                val initialTarget = startPaddingPx
-                val spaceAvailable = containerSize - initialTarget
-                val targetForLeadingEdge =
-                    if (childSize <= containerSize && spaceAvailable < childSize) {
-                        containerSize - childSize
-                    } else {
-                        initialTarget
-                    }
-                return offset - targetForLeadingEdge
-            }
+            ): Float = railCardLandingDistance(
+                offsetPx = offset,
+                sizePx = size,
+                containerSizePx = containerSize,
+                insetPx = railInsetPx,
+                // A card a few dp inside the room is satisfied already: a
+                // remeasure cannot re-request a scroll that is not needed
+                // (the sports hub's deadzone, one axis over).
+                deadzonePx = railInsetPx / 4f
+            )
         }
     }
 

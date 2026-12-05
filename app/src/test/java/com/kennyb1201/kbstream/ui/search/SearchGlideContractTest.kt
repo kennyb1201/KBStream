@@ -36,9 +36,9 @@ class SearchGlideContractTest {
     @Test
     fun `the Titles rail glides on its own state, on the horizontal axis`() {
         assertTrue(
-            "the Titles rail's LazyRow carries the hook on the screen's own rail state",
+            "the Titles rail's row carries the hook on the screen's own rail state",
             search.contains(
-                "LazyRow( state = titlesRailState, horizontalArrangement = " +
+                "RailRow( state = titlesRailState, horizontalArrangement = " +
                     "Arrangement.spacedBy(12.dp),"
             ) && search.contains(
                 "rememberHoldToGlide( state = titlesRailState, axis = " +

@@ -16,7 +16,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -174,6 +173,8 @@ import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.KBProgressBar
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
+import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
@@ -822,25 +823,17 @@ private data class DetailFactItem(
     val wrap: Boolean = false
 )
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
-private class TvPivotBringIntoViewSpec(
-    private val parentFraction: Float = 0.3f,
-    private val childFraction: Float = 0f
-) : BringIntoViewSpec {
-    override fun calculateScrollDistance(
-        offset: Float,
-        size: Float,
-        containerSize: Float
-    ): Float {
-        val targetOffset = parentFraction * containerSize
-        val childOffset = childFraction * size
-        val destination = targetOffset - childOffset
-        return offset - destination
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
-private val LocalTvBringIntoViewSpec = TvPivotBringIntoViewSpec()
+/**
+ * The episodes rail's horizontal `contentPadding`, and the inset its landing
+ * uses.
+ *
+ * One name for both, because the landing asks the row to rest exactly where its
+ * own content already rests (see [RailCardLandingSpec]): if the padding and the
+ * inset could drift apart, the first and last episodes would be nudged by that
+ * difference on every pass. 24dp is the page's edge, the same inset every other
+ * title-page rail holds.
+ */
+private val DetailEpisodeRailInset = 24.dp
 
 /** Icon size for the header row's icon-only buttons (play / random / trailer). */
 private val BUTTON_ICON_SIZE = 18.dp
@@ -7322,7 +7315,7 @@ fun DetailScreen(
                         }
 
                         if (tmdbGenres.isNotEmpty()) {
-                            LazyRow(
+                            RailRow(
                                 state = genreRowState,
                                 // Start/end insets live INSIDE the row's clip
                                 // bounds so the focused chip's 2dp border +
@@ -7915,7 +7908,7 @@ fun DetailScreen(
 
                         if (activeTab == DetailTab.DETAILS && detailFacts.isNotEmpty()) {
                             item(key = DETAIL_FACTS_ROW_KEY, contentType = "section-row") {
-                                LazyRow(
+                                RailRow(
                                     contentPadding =
                                         PaddingValues(
                                             start = 24.dp,
@@ -7950,7 +7943,7 @@ fun DetailScreen(
 
                         if (activeTab == DetailTab.DETAILS && keywords.isNotEmpty()) {
                             item(key = KEYWORDS_ROW_KEY, contentType = "section-row") {
-                                LazyRow(
+                                RailRow(
                                     state = keywordsRowState,
                                     contentPadding =
                                         PaddingValues(
@@ -8256,18 +8249,36 @@ fun DetailScreen(
                                                     type
                                                 )
                                             }.collectAsStateWithLifecycle()
+                                        // The rail's landing (2026-12-05, the tap
+                                        // pass): a press on an episode that is
+                                        // already on screen asks for no scroll,
+                                        // so only the highlight moves. It used to
+                                        // pivot the focused card to 30% of the
+                                        // row on every press - a whole card of
+                                        // motion for a one-card step (see
+                                        // [RailCardLandingSpec]).
+                                        val episodesRailDensity = LocalDensity.current
+                                        val episodesRailSpec =
+                                            remember(episodesRailDensity) {
+                                                RailCardLandingSpec(
+                                                    insetPx =
+                                                        with(episodesRailDensity) {
+                                                            DetailEpisodeRailInset.toPx()
+                                                        }
+                                                )
+                                            }
                                         CompositionLocalProvider(
                                             LocalBringIntoViewSpec
                                                 provides
-                                                LocalTvBringIntoViewSpec
+                                                episodesRailSpec
                                         ) {
                                             LazyRow(
                                                 state =
                                                     episodesRowState,
                                                 contentPadding =
                                                     PaddingValues(
-                                                        start = 24.dp,
-                                                        end = 24.dp,
+                                                        start = DetailEpisodeRailInset,
+                                                        end = DetailEpisodeRailInset,
                                                         top = 10.dp,
                                                         bottom = 10.dp
                                                     ),
@@ -8826,7 +8837,7 @@ fun DetailScreen(
                                         ?.let { "https://image.tmdb.org/t/p/w342$it" }
                                 }
 
-                                LazyRow(
+                                RailRow(
                                     state = peopleRowState,
                                     contentPadding =
                                         PaddingValues(
@@ -8998,7 +9009,7 @@ fun DetailScreen(
                             }
 
                             item(key = "networkrow", contentType = "section-row") {
-                                LazyRow(
+                                RailRow(
                                     state = networkRowState,
                                     contentPadding =
                                         PaddingValues(
@@ -9128,7 +9139,7 @@ fun DetailScreen(
                             }
 
                             item(key = "productionrow", contentType = "section-row") {
-                                LazyRow(
+                                RailRow(
                                     state = productionRowState,
                                     contentPadding =
                                         PaddingValues(
@@ -9242,7 +9253,7 @@ fun DetailScreen(
                             }
 
                             item(key = "collectionrow", contentType = "section-row") {
-                                LazyRow(
+                                RailRow(
                                     state = collectionRowState,
                                     // Poster rails need an explicit gap: without
                                     // one the 124dp tiles sit flush and captions
@@ -9426,7 +9437,7 @@ fun DetailScreen(
 
                         if (activeTab == DetailTab.MORE_LIKE_THIS && hasMoreLikeThisRow) {
                             item(key = "recsrow", contentType = "section-row") {
-                                LazyRow(
+                                RailRow(
                                     state = recsRowState,
                                     // Poster rails need an explicit gap: without
                                     // one the 124dp tiles sit flush and captions
@@ -9660,7 +9671,7 @@ fun DetailScreen(
                                 }
                             }
                             item(key = REVIEWS_ROW_KEY, contentType = "section-row") {
-                                LazyRow(
+                                RailRow(
                                     // The rail's own scroll state, so the
                                     // reveal can scroll a card in the press's
                                     // column into composition before asking for
@@ -9892,7 +9903,7 @@ fun DetailScreen(
                                         ?.imageUrl
                                 }
 
-                                LazyRow(
+                                RailRow(
                                     state = mediaRowState,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     contentPadding = PaddingValues(
@@ -11076,7 +11087,7 @@ private fun SeasonPosterRow(
             mutableStateOf(false)
         }
 
-    LazyRow(
+    RailRow(
         state = state,
         contentPadding = PaddingValues(
             start = 24.dp,

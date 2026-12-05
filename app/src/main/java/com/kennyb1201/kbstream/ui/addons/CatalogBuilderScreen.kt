@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +64,7 @@ import com.kennyb1201.kbstream.data.catalogs.MAX_CUSTOM_CATALOGS
 import com.kennyb1201.kbstream.data.catalogs.splitCodes
 import com.kennyb1201.kbstream.data.catalogs.splitIds
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
@@ -1032,7 +1032,7 @@ private fun ChipRow(
     customField: CatalogIdField? = null,
     onAddCustom: (CatalogIdField) -> Unit = {}
 ) {
-    LazyRow(
+    RailRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         // A lazy row clips its own content, so the chip the D-pad is on lost
         // its growth, its ring and its glow flat along the row's edges - the
@@ -1073,7 +1073,7 @@ private fun CodeChipRow(
     isSelected: (String) -> Boolean,
     onToggle: (String) -> Unit
 ) {
-    LazyRow(
+    RailRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         // A lazy row clips its own content, so the chip the D-pad is on lost
         // its growth, its ring and its glow flat along the row's edges - the
@@ -1105,7 +1105,7 @@ private fun ChoiceRow(
     selectedId: String,
     onSelect: (String) -> Unit
 ) {
-    LazyRow(
+    RailRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         // A lazy row clips its own content, so the chip the D-pad is on lost
         // its growth, its ring and its glow flat along the row's edges - the
@@ -1147,7 +1147,7 @@ private fun NumberChipRow(
     customLabel: String? = null,
     onCustom: (() -> Unit)? = null
 ) {
-    LazyRow(
+    RailRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         // A lazy row clips its own content, so the chip the D-pad is on lost
         // its growth, its ring and its glow flat along the row's edges - the
@@ -1380,7 +1380,15 @@ private fun PreviewRow(preview: CatalogBuilderViewModel.PreviewState) {
 
         else -> {
             val context = LocalContext.current
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The shelf's own room at both ends, inside the row's clip and
+            // cancelled by the offset so the cards still line up with the
+            // panel: a focused preview card was landing flush, its ring and
+            // glow sheared along the row's edge (see [RailRow]).
+            RailRow(
+                contentPadding = PaddingValues(horizontal = KBFocusChipInset),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.offset(x = -KBFocusChipInset)
+            ) {
                 items(items = preview.items, key = { it.id }) { meta ->
                     PreviewCard(meta = meta, context = context)
                 }

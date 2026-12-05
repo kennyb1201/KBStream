@@ -56,7 +56,7 @@ class DetailChipReturnFocusContractTest {
         assertTrue(
             "the rail holding the chip must compose with the state its restore scrolls: " +
                 "$row needs state = $state",
-            block.contains("LazyRow( state = $state,")
+            block.contains("RailRow( state = $state,")
         )
     }
 

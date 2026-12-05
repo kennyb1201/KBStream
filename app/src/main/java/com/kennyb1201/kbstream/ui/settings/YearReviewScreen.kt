@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +42,12 @@ import com.kennyb1201.kbstream.data.history.YearTitle
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.mobile.MobileBackButton
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
@@ -160,7 +162,15 @@ private fun YearReviewContent(
         // states.
         if (state.years.size > 1) {
             Spacer(modifier = Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The picker's own room at both ends, taken inside the row's clip
+            // and cancelled by the offset so the chips still line up with the
+            // header: a focused year chip otherwise landed flush and its glow
+            // was sheared along the row's edge (see [RailRow]).
+            RailRow(
+                contentPadding = PaddingValues(horizontal = KBFocusChipInset),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.offset(x = -KBFocusChipInset)
+            ) {
                 items(state.years, key = { it }) { candidate ->
                     YearChip(
                         year = candidate,

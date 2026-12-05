@@ -301,24 +301,40 @@ class ActorListLandingContractTest {
         // screen, so the bio answered to it.
         val beforeRail = page.substringBefore("private fun ActorCreditRail(")
         assertFalse(
-            "the rail's 30% line must not be supplied to the page - it is what " +
-                "scrolled the biography off the top on open",
-            beforeRail.contains("LocalBringIntoViewSpec provides LocalActorBringIntoViewSpec")
+            "no rail landing at all may be supplied to the page - the line is " +
+                "what scrolled the biography off the top on open, and the " +
+                "visibility rule belongs around a row, not a page",
+            beforeRail.contains("LocalBringIntoViewSpec provides railCardSpec")
         )
     }
 
     @Test
-    fun `each credit rail keeps the rail line around its own row`() {
+    fun `each credit rail lands by visibility, not on a 30% line`() {
+        // The tap pass (2026-12-05): a single press moves the highlight one card.
+        // The rail used to pull every focused card to 30% of the row, so a press
+        // - and arriving in the rail from above - slid the whole row even when
+        // the card it landed on was already on screen. A hold no longer steps
+        // focus, which left that as the one motion a tap made on its own.
         val rail = flat().substringAfter("private fun ActorCreditRail(")
             .substringBefore("private fun ActorCreditCard(")
-        val provider = rail.indexOf("LocalBringIntoViewSpec provides LocalActorBringIntoViewSpec")
+        val provider = rail.indexOf("LocalBringIntoViewSpec provides railCardSpec")
         val row = rail.indexOf("LazyRow(")
         assertTrue(
-            "the rail's landing must still be supplied, or a focused card stops " +
-                "coming to rest a third of the way in",
+            "the rail's landing must still be supplied, or its cards land flush " +
+                "against the row's clip",
             provider >= 0
         )
         assertTrue("supplied around the row itself", row > provider)
+        assertTrue(
+            "and it is the app's shared visibility rule, inset by the row's own " +
+                "edge padding so a card already on screen asks for no scroll",
+            rail.contains("RailCardLandingSpec(insetPx = with(density) { KBScreenEdge.toPx() })") &&
+                rail.contains("KBScreenEdge")
+        )
+        assertFalse(
+            "the fixed-fraction pivot is the motion this replaced",
+            flat().contains("parentFraction") || flat().contains("ActorBringIntoViewSpec")
+        )
     }
 
     @Test

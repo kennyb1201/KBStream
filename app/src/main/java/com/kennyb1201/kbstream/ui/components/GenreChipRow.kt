@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +49,7 @@ fun GenreChipRow(
     onSelect: (Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LazyRow(
+    RailRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         // Room for the focused chip's growth and glow on BOTH edges: a lazy
         // row clips its own content, so the first chip was cut flat along the

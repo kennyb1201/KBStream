@@ -38,9 +38,10 @@ class DetailGlideContractTest {
     fun `every rail that has a landing glides, and the fact strip does not`() {
         val source = source(DETAIL).normalized()
         assertEquals(
-            "the page's rails",
+            "the page's rails - the shared RailRow plus the episode rail, which " +
+                "still supplies its own landing",
             12,
-            source.windowCount("LazyRow(")
+            source.windowCount("RailRow(") + source.windowCount("LazyRow(")
         )
         assertEquals(
             "one glide per rail EXCEPT the facts strip, plus the helper that " +

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -100,6 +99,7 @@ import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.data.simkl.simklItemUrl
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
@@ -510,7 +510,7 @@ fun LibraryScreen(
         // clipped at an edge and none has to wrap its label ("RATING" was
         // breaking into "RATI/NG" when the old fixed Row ran out of room). The
         // sort group is separated by a rule rather than pushed to its own line.
-        LazyRow(
+        RailRow(
             state = stripState,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             // The strip is a lazy row, so it clips its own content - the

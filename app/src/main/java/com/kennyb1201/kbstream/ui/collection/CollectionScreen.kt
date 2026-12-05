@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -58,6 +57,7 @@ import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
 import com.kennyb1201.kbstream.ui.screensaver.screensaverWarmBrowseTitles
 import com.kennyb1201.kbstream.ui.components.ART_TYPE_COLLECTION
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
@@ -553,7 +553,7 @@ fun CollectionScreen(
                 else -> {
                     // Compact poster rail: release order, watched badges, and
                     // title/year captions — 2-5 titles fill one screen.
-                    LazyRow(
+                    RailRow(
                         state = rowState,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.then(

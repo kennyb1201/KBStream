@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.home
 
 import androidx.compose.foundation.lazy.LazyListItemInfo
+import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
+import com.kennyb1201.kbstream.ui.components.railCardLandingDistance
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -284,6 +286,146 @@ class RailLandingTest {
         )
     }
 
+    // ── The tap pass (2026-12-05): a press moves the highlight, not the row ──
+
+    /** A rail's row on the tight 1080p box: viewport, card and the row's inset. */
+    private val rowViewport = 1_000f
+    private val rowCard = 200f
+    private val rowInset = 20f
+    private val deadzone = 5f
+
+    private fun stepLanding(offset: Float, size: Float = rowCard) = railCardLandingDistance(
+        offsetPx = offset,
+        sizePx = size,
+        containerSizePx = rowViewport,
+        insetPx = rowInset,
+        deadzonePx = deadzone
+    )
+
+    @Test
+    fun `a step on a card that is on screen does not scroll the row`() {
+        // The whole point of the pass: the highlight moves, the row stays put.
+        // Before this, every one of these pressed the row a full card sideways.
+        assertEquals(0f, stepLanding(offset = rowInset), 0.01f)         // first card, at rest
+        assertEquals(0f, stepLanding(offset = 220f), 0.01f)            // a card walked onto
+        assertEquals(0f, stepLanding(offset = 760f), 0.01f)            // last card that clears the room
+    }
+
+    @Test
+    fun `a card past the trailing edge lands just inside the row's end padding`() {
+        // Focus walks off the right of the row: the row pages by the shortfall
+        // and lands the card where the row's own content ends - the room the
+        // glow needs, and the only landing the row can actually reach.
+        val offset = 900f
+        val distance = stepLanding(offset)
+        assertEquals(offset + rowCard - (rowViewport - rowInset), distance, 0.01f)
+        assertEquals(rowViewport - rowInset, offset - distance + rowCard, 0.01f)
+    }
+
+    @Test
+    fun `the last card of a row is satisfied, so the request never loops`() {
+        // At the row's end the scroll cannot move any further: the card's
+        // trailing edge sits exactly on the row's end padding. A margin larger
+        // than that padding would be an unsatisfiable request, re-asked on
+        // every pass - the row's own inset is what makes it reachable.
+        assertEquals(0f, stepLanding(offset = rowViewport - rowInset - rowCard), 0.01f)
+        assertEquals(0f, stepLanding(offset = rowViewport - rowInset - rowCard - 4f), 0.01f)
+    }
+
+    @Test
+    fun `a card past the leading edge lands on the row's start padding`() {
+        // Walking back to the card just off the left: it lands exactly where the
+        // row's first card rests, so nothing is lost past the clip.
+        val offset = -60f
+        assertEquals(offset - rowInset, stepLanding(offset), 0.01f)
+        assertEquals(rowInset, offset - stepLanding(offset), 0.01f)
+    }
+
+    @Test
+    fun `a card a hair inside an edge is not nudged`() {
+        // Remeasurement moves a card by fractions; a request for it would make
+        // the row re-scroll on every pass. Inside the deadzone is satisfied.
+        assertEquals(0f, stepLanding(offset = rowInset - deadzone + 1f), 0.01f)
+        assertEquals(0f, stepLanding(offset = rowViewport - rowInset - rowCard - 1f), 0.01f)
+    }
+
+    @Test
+    fun `a card too wide for both insets lands by its leading edge`() {
+        // No landing keeps both edges, and the leading one is what the viewer
+        // reads (the title, the ring, the card's own left edge) - the sports
+        // hub's rule, one axis over.
+        val wide = rowViewport - 10f
+        assertEquals(480f, stepLanding(offset = 500f, size = wide), 0.01f)
+        assertEquals(-420f, stepLanding(offset = -400f, size = wide), 0.01f)
+    }
+
+    @Test
+    fun `Home's rail spec lands cards by visibility, not by a pin`() {
+        // A wiring decision that compiles either way, so it is pinned on the
+        // source: the row's spec must ask the rule above, with the row's own
+        // content padding as its inset - and the pinned-left arithmetic must
+        // not come back.
+        val home = read(HOME_SOURCE)
+        assertTrue(
+            "Home's rail rows must land by [railCardLandingDistance]",
+            home.contains("railCardLandingDistance(")
+        )
+        assertTrue(
+            "the inset is the row's own content padding, at both ends",
+            home.contains("insetPx = railInsetPx") &&
+                home.contains("RailHorizontalStartPadding.toPx()")
+        )
+        assertTrue(
+            "the pinned-left landing (initialTarget = startPaddingPx) is the motion this replaced",
+            !home.contains("initialTarget = startPaddingPx")
+        )
+    }
+
+    @Test
+    fun `the shared spec lands a rail by visibility with a quarter-inset deadzone`() {
+        // The shape every screen installs around its row: Home, the actor page's
+        // filmography and the title page's episode rail all ask this object, so
+        // the rule they used to answer differently is now one answer. The
+        // deadzone is a quarter of the inset (5 at an inset of 20), which is the
+        // fraction Home's inline spec and the sports hub both use.
+        val spec = RailCardLandingSpec(insetPx = 20f)
+        assertEquals(0f, spec.calculateScrollDistance(16f, 200f, 1000f), 0.01f)
+        assertEquals(0f, spec.calculateScrollDistance(760f, 200f, 1000f), 0.01f)
+        assertEquals(
+            "past the deadzone the card lands on the row's own start padding",
+            -6f,
+            spec.calculateScrollDistance(14f, 200f, 1000f),
+            0.01f
+        )
+        assertEquals(
+            "and the class is the rule above, not a copy of it",
+            railCardLandingDistance(14f, 200f, 1000f, 20f, 5f),
+            spec.calculateScrollDistance(14f, 200f, 1000f),
+            0f
+        )
+    }
+
+    @Test
+    fun `the shared row takes its inset from the row's own padding`() {
+        // The one invariant that keeps every converted rail's landing on its
+        // content: RailRow does not take a second inset, it reads the row's
+        // leading contentPadding - so the two numbers cannot drift and re-nudge
+        // the ends on every pass.
+        val shared = read(COMPONENTS_SOURCE)
+        assertTrue(
+            "the row's inset is its own content padding",
+            shared.contains("contentPadding.calculateLeftPadding(layoutDirection)")
+        )
+        assertTrue(
+            "and the spec is built from it, at the caller's density",
+            shared.contains("RailCardLandingSpec(insetPx = with(density) { inset.toPx() })")
+        )
+        assertTrue(
+            "with the landing installed around the row itself",
+            shared.contains("CompositionLocalProvider(LocalBringIntoViewSpec provides spec)")
+        )
+    }
+
     private fun fakeItem(
         index: Int,
         offset: Int,
@@ -320,5 +462,8 @@ class RailLandingTest {
 
     private companion object {
         const val HOME_SOURCE = "com/kennyb1201/kbstream/ui/home/HomeScreen.kt"
+
+        const val COMPONENTS_SOURCE =
+            "com/kennyb1201/kbstream/ui/components/RailCardLanding.kt"
     }
 }

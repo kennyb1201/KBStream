@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -54,6 +53,7 @@ import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBSkeletonGrid
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
@@ -638,7 +638,7 @@ private fun FolderRailPageHandler(
             runCatching { listState.scrollToItem(index) }
         }
     }
-    LazyRow(
+    RailRow(
         state = listState,
         // Vertical room for the focus glow, inside the row's own clips-to-
         // bounds viewport (see [KBFocusRowInset]): 4dp at the top sliced the
@@ -1125,7 +1125,7 @@ private fun RowsLayout(
                                     runCatching { rowState.scrollToItem(index) }
                                 }
                             }
-                            LazyRow(
+                            RailRow(
                                 state = rowState,
                                 // Same vertical room as the paged rail above:
                                 // a row that clips to its own bounds cut the

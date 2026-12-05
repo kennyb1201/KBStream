@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -54,6 +53,7 @@ import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
+import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
@@ -541,7 +541,7 @@ fun SearchScreen(
                 item(key = "suggestions") {
                     Column {
                         KBSectionHeader(title = "Suggestions")
-                        LazyRow(
+                        RailRow(
                             contentPadding = PaddingValues(
                                 top = 2.dp,
                                 bottom = 4.dp,
@@ -573,7 +573,7 @@ fun SearchScreen(
                 item(key = "recent_section") {
                     Column {
                         KBSectionHeader(title = "Recent searches")
-                        LazyRow(
+                        RailRow(
                             contentPadding = PaddingValues(
                                 top = 2.dp,
                                 bottom = 4.dp,
@@ -782,7 +782,7 @@ fun SearchScreen(
                                 }
                             }
                         }
-                        LazyRow(
+                        RailRow(
                             contentPadding = PaddingValues(
                                 top = 2.dp,
                                 bottom = 2.dp,
@@ -872,7 +872,7 @@ fun SearchScreen(
                             isLoadingMore = titlesLoadingMore,
                             onLoadMore = viewModel::loadMoreTitles
                         )
-                        LazyRow(
+                        RailRow(
                             state = titlesRailState,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(

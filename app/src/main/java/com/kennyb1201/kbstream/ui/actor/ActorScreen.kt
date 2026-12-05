@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +80,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.metaLine
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
 import com.kennyb1201.kbstream.ui.mobile.ActorScreenMobile
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
@@ -159,22 +159,6 @@ private const val ACTOR_ART_PREWARM_COUNT = 12
  */
 internal fun actorBrowseScreenKey(actorId: Int): String = "actor:$actorId"
 
-@OptIn(ExperimentalFoundationApi::class)
-private class ActorBringIntoViewSpec(
-    private val parentFraction: Float = 0.3f,
-    private val childFraction: Float = 0f
-) : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val targetOffset = parentFraction * containerSize
-        val childOffset = childFraction * size
-        val destination = targetOffset - childOffset
-        return offset - destination
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-private val LocalActorBringIntoViewSpec = ActorBringIntoViewSpec()
-
 /**
  * The room a focused poster's caption row needs under it.
  *
@@ -202,11 +186,12 @@ private val ActorPillGap = 8.dp
  * Focus scrolling for the page's own VERTICAL list - the bio and the rows under
  * it - which is a different question from where a tile comes to rest in a rail.
  *
- * A rail's landing is a line ([ActorBringIntoViewSpec]): bring the focused card
- * to 30% of the row so the viewer sees what is coming next. That is right for a
- * horizontal row and wrong for the page, and the page used to install it on the
- * whole screen - so every focus inside the vertical list was DRAGGED to 30% of
- * the viewport, whether or not it was already on screen. The field report is
+ * A rail's landing used to be a line: pull the focused card to 30% of the row on
+ * every press. That is motion the press did not ask for when the card was
+ * already on screen, and it is the wrong rule for the page, which used to get
+ * the same spec on the whole screen - so every focus inside the vertical list
+ * was DRAGGED to 30% of the viewport, whether or not it was already on screen.
+ * The field report is
  * that arithmetic: opening a person moved focus to the first filmography card
  * (about 370dp down), the spec scrolled the list by the difference between that
  * and 30% of the viewport, and the biography - the thing the page opens on - was
@@ -1604,6 +1589,16 @@ private fun ActorCreditRail(
     val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val railHandFocusBack = rememberFocusHandBack()
 
+    // The row's own landing (2026-12-05, the tap pass - see [RailCardLandingSpec]):
+    // a press on a card that is already on screen moves the highlight only. The
+    // inset is this row's content padding (KBScreenEdge at both ends), which is
+    // also the room its cards use for their glow at rest, so the ends of the rail
+    // need no nudge. It replaces the 30% line that pulled the row on every press.
+    val density = LocalDensity.current
+    val railCardSpec = remember(density) {
+        RailCardLandingSpec(insetPx = with(density) { KBScreenEdge.toPx() })
+    }
+
     /*
      * Prewarm the first screenful of this rail's landscape art.
      *
@@ -1662,12 +1657,13 @@ private fun ActorCreditRail(
         }
     }
 
-    // The rail's own landing line (see [ActorBringIntoViewSpec]): a focused
-    // card comes to rest at 30% of the ROW, so the viewer can see what is
-    // coming next. Supplied around this LazyRow alone - the page installs its
-    // own vertical rule at the top (see [ActorListBringIntoViewSpec]), and it
-    // was the two being the same object that scrolled the bio off on open.
-    CompositionLocalProvider(LocalBringIntoViewSpec provides LocalActorBringIntoViewSpec) {
+    // The rail's own landing (see [RailCardLandingSpec]): a focused card that is
+    // already on screen asks for no scroll, and the row follows only when the
+    // card would leave the viewport. Supplied around this LazyRow alone - the
+    // page installs its own vertical rule at the top (see
+    // [ActorListBringIntoViewSpec]), and it was the two being the same object
+    // that scrolled the bio off on open.
+    CompositionLocalProvider(LocalBringIntoViewSpec provides railCardSpec) {
         LazyRow(
             state = rowState,
             // Horizontal at the app's screen edge, and vertical with the room a
