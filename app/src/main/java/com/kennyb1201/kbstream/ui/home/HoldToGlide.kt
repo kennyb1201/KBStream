@@ -199,8 +199,10 @@ internal object GlideProbe {
         orphans.incrementAndGet(lane(surface, axis))
 
     /**
-     * One `home: glideHook[<surface>] ...` line per surface that has seen a key,
-     * or null before any hook has been composed.
+     * One `home: glideHook[<surface>] ...` line per surface that has seen a key -
+     * or that is composed with the switch ON, so a hold that reached no hook at
+     * all reads as `ev=0` instead of as a line that is simply missing. Null before
+     * any hook has been composed.
      */
     fun lines(): List<String>? {
         if (!composed) return null
@@ -214,12 +216,16 @@ internal object GlideProbe {
 
         return SURFACES.mapIndexedNotNull { index, surface ->
             val vertical = index * 2
+            val on = enabledBySurface[surface] == true
             val seen = events.get(vertical) + events.get(vertical + 1) +
                 owned.get(vertical) + owned.get(vertical + 1)
-            if (seen == 0) {
+            // A composed hook with the switch on is reported even at ev=0: that
+            // zero is the one reading the guide's version of this bug needed and
+            // could not get - a screen whose switch reads on and whose glide does
+            // nothing has to say whether the key arrived at all.
+            if (seen == 0 && !on) {
                 null
             } else {
-                val on = enabledBySurface[surface] == true
                 "home: glideHook[$surface] ${if (on) "on" else "off"} " +
                     "${laneOf(vertical)} ${laneOf(vertical + 1)} " +
                     "last=${lastBySurface[surface] ?: "-"}"
