@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.PinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
@@ -253,7 +254,7 @@ fun KBCard(
                             // against different parents (see GlideRowRegistry).
                             glideRows.note(
                                 glideNode,
-                                coordinates.positionInWindow().y
+                                coordinates.boundsInWindow().top
                             )
                         }
                 } else {

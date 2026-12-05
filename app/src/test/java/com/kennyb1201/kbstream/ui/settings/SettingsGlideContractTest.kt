@@ -107,12 +107,12 @@ class SettingsGlideContractTest {
         assertTrue(
             "the column pane lands on the row nearest the top of its own viewport",
             settings.contains("handFocusBack(glideRows.requesterAtTop())") &&
-                settings.contains("glideRows.viewportTopPx = top")
+                settings.contains("glideRows.viewportTopPx = bounds.top")
         )
         assertTrue(
             "and a lazy pane lands on the row nearest the top of ITS list",
             settings.contains("handFocusBack(rows.requesterAtTop())") &&
-                settings.contains("rows.viewportTopPx = top")
+                settings.contains("rows.viewportTopPx = bounds.top")
         )
         assertTrue(
             "the landing is delivered through the verified hand-back - one request " +
@@ -131,7 +131,7 @@ class SettingsGlideContractTest {
         assertTrue(
             "files its node against its own top edge in WINDOW pixels, which is " +
                 "the frame the pane and the row share",
-            card.contains("glideRows.note( glideNode, coordinates.positionInWindow().y )")
+            card.contains("glideRows.note( glideNode, coordinates.boundsInWindow().top )")
         )
         assertTrue(
             "and owns the node it files, so the landing asks a card rather than " +

@@ -113,6 +113,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -5243,9 +5244,9 @@ private fun rememberSettingsListGlide(
     return Modifier
         .onGloballyPositioned { coordinates ->
             if (rows != null) {
-                val top = coordinates.positionInWindow().y
-                rows.viewportTopPx = top
-                rows.viewportBottomPx = top + coordinates.size.height
+                val bounds = coordinates.boundsInWindow()
+                rows.viewportTopPx = bounds.top
+                rows.viewportBottomPx = bounds.bottom
             }
         }
         .then(
@@ -5319,9 +5320,9 @@ private fun SettingsContentHost(
             .fillMaxSize()
             // The pane's own bounds are what a landing is measured against.
             .onGloballyPositioned { coordinates ->
-                val top = coordinates.positionInWindow().y
-                glideRows.viewportTopPx = top
-                glideRows.viewportBottomPx = top + coordinates.size.height
+                val bounds = coordinates.boundsInWindow()
+                glideRows.viewportTopPx = bounds.top
+                glideRows.viewportBottomPx = bounds.bottom
             }
             .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
             .then(
