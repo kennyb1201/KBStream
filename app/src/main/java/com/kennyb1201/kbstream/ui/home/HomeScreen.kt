@@ -6837,7 +6837,7 @@ fun HomeScreen(
     // focus. A hold no longer steps focus at all - the glide scrolls under a
     // stationary highlight - so that pinned landing was left as the one
     // movement a single press made on its own. The KB folder rail already
-    // lands this way (CollectionBringIntoViewSpec), so the two rails now agree.
+    // lands this way with an inset spec of its own, so the two rails agree.
     //
     // The inset is the row's own content padding at both ends: its first card
     // at rest already sits at that inset (glow room included), and the end
