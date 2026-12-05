@@ -58,8 +58,10 @@ class LibraryGridGlideContractTest {
     @Test
     fun `the switch is Home's, read once per entry`() {
         assertTrue(
-            "the same Settings switch Home's rails read",
-            library.contains("val holdToGlide = remember { AppPreferences.getHoldToGlide(LocalContext.current) }")
+            "the same Settings switch Home's rails read, taken from the context the " +
+                "composition already has - a LocalContext read inside remember{} is a " +
+                "@Composable call from a non-composable lambda",
+            library.contains("val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }")
         )
         assertTrue(
             "and it is handed to the hook unchanged",

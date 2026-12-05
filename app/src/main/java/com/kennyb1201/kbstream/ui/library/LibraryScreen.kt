@@ -1530,7 +1530,8 @@ private fun ItemGrid(
     // Settings switch Home reads, on this screen's vertical axis. Read once per
     // entry like Home's, because only Settings changes it and a value that flipped
     // under a scroll would change what a held press means mid-hold.
-    val holdToGlide = remember { AppPreferences.getHoldToGlide(LocalContext.current) }
+    val glideContext = LocalContext.current
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
     val glideActive = remember { mutableStateOf(false) }
     val glideScope = rememberCoroutineScope()
     // The frame line's glide session, with the Library's own label: a glide filed
@@ -1679,7 +1680,7 @@ private fun ItemGrid(
                             while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
                                 if (attempts > 0) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
                                 landed = runCatching {
-                                    cardFocusRequesters[key]?.requestFocus()
+                                    cardFocusRequesters[key]?.requestFocus() ?: false
                                 }.getOrDefault(false)
                                 attempts++
                             }

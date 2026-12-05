@@ -276,6 +276,7 @@ internal fun rememberHoldToGlide(
  * at this index is focusable" would land nowhere on exactly the screens that
  * reorder and remove cells under the viewer.
  */
+@Composable
 internal fun rememberHoldToGlide(
     gridState: LazyGridState,
     axis: GlideAxis,
