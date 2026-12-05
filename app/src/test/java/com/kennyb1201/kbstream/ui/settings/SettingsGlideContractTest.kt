@@ -57,7 +57,7 @@ class SettingsGlideContractTest {
             "the host's scroll is the gesture",
             settings.contains("scrollState = scroll,") &&
                 settings.contains("surface = \"settings\"") &&
-                settings.contains("enabled = holdToGlide,")
+                settings.contains("enabled = glideEnabled,")
         )
         assertTrue(
             "vertical, and only where the pane actually scrolls - the lazy panes " +
@@ -118,6 +118,29 @@ class SettingsGlideContractTest {
             "the landing is delivered through the verified hand-back - one request " +
                 "can miss while the pane is still settling",
             settings.contains("val handFocusBack = rememberFocusHandBack()")
+        )
+    }
+
+    @Test
+    fun `the switch is read on the profile axis, like the row that sets it`() {
+        val settings = source(SETTINGS).normalized()
+        assertEquals(
+            "both reads (the host's and the lazy panes') are seeded on the profile, " +
+                "because the store behind the switch is the active profile's - a bare " +
+                "remember would leave the pane gliding on the previous profile's " +
+                "answer (see SettingsRowKeyRuleContractTest)",
+            2,
+            settings.windowCount(
+                "val profileRowKey = rememberProfileRowKey() val glideEnabled = " +
+                    "remember(profileRowKey) { AppPreferences.getHoldToGlide("
+            )
+        )
+        assertEquals(
+            "three reads of the switch on this screen: the row that sets it (seeded " +
+                "on the profile already) and the pane's two - a fourth is a read that " +
+                "has to be shown the same axis",
+            3,
+            settings.windowCount("AppPreferences.getHoldToGlide(")
         )
     }
 

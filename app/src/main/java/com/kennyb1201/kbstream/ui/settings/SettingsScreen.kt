@@ -5232,7 +5232,12 @@ private fun rememberSettingsListGlide(
     rows: GlideRowRegistry?
 ): Modifier {
     val context = LocalContext.current
-    val enabled = remember { AppPreferences.getHoldToGlide(context) }
+    // The same axis as the host's read: device-local, per profile (see
+    // rememberProfileRowKey).
+    val profileRowKey = rememberProfileRowKey()
+    val glideEnabled = remember(profileRowKey) {
+        AppPreferences.getHoldToGlide(context)
+    }
     val active = remember { mutableStateOf(false) }
     val handFocusBack = rememberFocusHandBack()
     LaunchedEffect(active.value) {
@@ -5256,7 +5261,7 @@ private fun rememberSettingsListGlide(
                 rememberHoldToGlide(
                     state = state,
                     axis = GlideAxis.Vertical,
-                    enabled = enabled,
+                    enabled = glideEnabled,
                     surface = "settings",
                     onGlideActiveChange = { active.value = it },
                     onLanded = { handFocusBack(rows.requesterAtTop()) }
@@ -5306,7 +5311,15 @@ private fun SettingsContentHost(
     // registry's own comment for why the rows publish themselves).
     val glideRows = remember { GlideRowRegistry() }
     val glideContext = LocalContext.current
-    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
+    // Device-local in the sync sense and per profile in fact, exactly like the
+    // switch's own row above: the store behind it is the ACTIVE PROFILE's, so a
+    // profile switch re-reads it and another box's push cannot (see
+    // rememberProfileRowKey). A bare `remember` here would have left the pane
+    // gliding on the previous profile's answer.
+    val profileRowKey = rememberProfileRowKey()
+    val glideEnabled = remember(profileRowKey) {
+        AppPreferences.getHoldToGlide(glideContext)
+    }
     val glideActive = remember { mutableStateOf(false) }
     val handFocusBack = rememberFocusHandBack()
     LaunchedEffect(glideActive.value) {
@@ -5330,7 +5343,7 @@ private fun SettingsContentHost(
                     rememberHoldToGlide(
                         scrollState = scroll,
                         axis = GlideAxis.Vertical,
-                        enabled = holdToGlide,
+                        enabled = glideEnabled,
                         surface = "settings",
                         onGlideActiveChange = { glideActive.value = it },
                         onLanded = { handFocusBack(glideRows.requesterAtTop()) }
@@ -5366,12 +5379,13 @@ private fun SettingsContentHost(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 14.dp)
         )
-        CompositionLocalProvider(
-            LocalFlashingSetting provides flashing,
-            // The rows of this pane publish themselves for the glide's landing.
-            LocalGlideRowRegistry provides glideRows
-        ) {
-            content()
+        CompositionLocalProvider(LocalFlashingSetting provides flashing) {
+            // Nested rather than added to the call above: the flash local's shape
+            // is pinned by its own contract, and the rows of this pane publish
+            // themselves for the glide's landing.
+            CompositionLocalProvider(LocalGlideRowRegistry provides glideRows) {
+                content()
+            }
         }
     }
 }
