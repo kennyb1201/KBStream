@@ -72,12 +72,23 @@ internal const val GlideLostReleaseMaxMs = 1_000L
  * paste walked into - `H[ev=37 own=20 d=1 r=1 u=1 arm=1 st=2]` with a
  * `frame: home-glide frames=8`, i.e. one press, one kill, one restart - because a
  * repeat-late gap measured against the 160 ms floor is not evidence of a release
- * at all. A fast remote's cadence is learned within a few tens of milliseconds;
- * until it is, wait longer than any plausible single gap rather than kill the
- * glide. The cost is capped and only paid when a release really was lost: at most
- * 500 ms of extra scroll, and [GlideMaxMs] still bounds the glide.
+ * at all.
+ *
+ * The 500 ms guess that replaced that floor was still a guess, and the 0.9.668
+ * paste is the proof: `V[ev=59 own=10 d=1 r=1 u=1 arm=1 st=2 wd=1 fo=0 o=0
+ * nf=0]` - one press, one repeat, one watchdog kill, one restart. The repeat
+ * armed the check, its successor arrived more than 500 ms later, and the glide
+ * was already dead and landed by then, so the hold still cost two landings on
+ * THIS remote - the slowest real cadence here that the horizontal axis (which
+ * sent no repeats at all, `H[r=0]`) never had to measure.
+ *
+ * So while no cadence is known, wait the full cap: a second without an event is
+ * past every repeat cadence any of these remotes has shown, and the ceiling is
+ * already where a fast remote's doubled gap lands. A release really lost costs
+ * at most that second of scroll before the landing, and [GlideMaxMs] still
+ * bounds the no-repeat case.
  */
-internal const val GlideLostReleaseUnmeasuredMs = 500L
+internal const val GlideLostReleaseUnmeasuredMs = GlideLostReleaseMaxMs
 
 /**
  * The no-event gap that means "the release was lost", for a remote whose last

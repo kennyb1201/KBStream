@@ -189,10 +189,19 @@ class HoldToGlideContractTest {
             GlideLostReleaseUnmeasuredMs,
             glideLostReleaseWindowMs(0L)
         )
+        // 0.9.668: `V[d=1 r=1 u=1 st=2 wd=1]` killed the glide 500 ms after its
+        // first repeat, so this remote's cadence is longer than that guess. With
+        // no cadence measured, the wait is the cap itself - past every cadence
+        // these remotes have shown - and still short of the glide's own ceiling.
+        assertEquals(
+            "the unmeasured wait is the cap, not a smaller guess",
+            GlideLostReleaseMaxMs,
+            GlideLostReleaseUnmeasuredMs
+        )
         assertTrue(
-            "which is looser than the floor it replaces and still inside the cap",
+            "which is looser than the floor it replaces and inside the glide's ceiling",
             GlideLostReleaseUnmeasuredMs > GlideLostReleaseMs &&
-                GlideLostReleaseUnmeasuredMs < GlideLostReleaseMaxMs
+                GlideLostReleaseUnmeasuredMs < GlideMaxMs
         )
     }
 
