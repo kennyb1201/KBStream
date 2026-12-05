@@ -126,7 +126,9 @@ internal object GlideProbe {
         "settings"
     )
 
-    private const val LANES = SURFACES.size * 2
+    // Not a const: the lane count is SURFACES' size, and an array's size is not a
+    // compile-time constant.
+    private val LANES = SURFACES.size * 2
 
     private fun surfaceIndex(surface: String): Int =
         SURFACES.indexOf(surface).takeIf { it >= 0 } ?: 0
