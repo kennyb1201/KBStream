@@ -211,6 +211,17 @@ object UiFrameTrace {
     private var gliding = false
 
     /**
+     * The label of the glide whose session [noteGlideActive] opened.
+     *
+     * Home is not the only glide any more (2026-12-05, the all-screens pass): the
+     * Library's grid glides too, and a session filed under `home-glide` would
+     * read as a Home frame line in a paste taken on the Library. One session runs
+     * at a time, so the opening edge is the one that names it.
+     */
+    @Volatile
+    private var glideLabel: String = GLIDE_LABEL
+
+    /**
      * Publishes the Home rail's glide flag to the frame recorders, and meters the
      * glide itself.
      *
@@ -230,16 +241,19 @@ object UiFrameTrace {
      * ours to end), which is the case the split was built for and the reason the
      * `ons` count stays.
      */
-    fun noteGlideActive(on: Boolean) {
+    fun noteGlideActive(on: Boolean, label: String = GLIDE_LABEL) {
         val was = gliding
         gliding = on
         // Rising edge only: a stop and a start inside one walk is two glides, a
         // repeated `true` is the same one re-announced.
         if (on && !was) {
             active?.let { if (it.glideOns < MAX_FRAMES) it.glideOns++ }
-            if (active == null) begin(GLIDE_LABEL)
+            if (active == null) {
+                glideLabel = label
+                begin(glideLabel)
+            }
         } else if (!on && was) {
-            endIf(GLIDE_LABEL)
+            endIf(glideLabel)
         }
     }
 

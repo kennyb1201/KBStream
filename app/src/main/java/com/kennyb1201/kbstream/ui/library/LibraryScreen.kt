@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,7 +88,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
+import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.screensaver.browseScreensaverPool
 import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.ui.screensaver.screensaverBrowseSlides
@@ -1522,6 +1526,23 @@ private fun ItemGrid(
     var walkStep by remember { mutableStateOf<String?>(null) }
     TrackFocusSteps(label = "library", step = { walkStep })
 
+    // Hold Down/Up to glide the grid (2026-12-05, the all-screens pass): the same
+    // Settings switch Home reads, on this screen's vertical axis. Read once per
+    // entry like Home's, because only Settings changes it and a value that flipped
+    // under a scroll would change what a held press means mid-hold.
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(LocalContext.current) }
+    val glideActive = remember { mutableStateOf(false) }
+    val glideScope = rememberCoroutineScope()
+    // The frame line's glide session, with the Library's own label: a glide filed
+    // under `home-glide` would read as Home in the paste this screen's work is
+    // proved by (see UiFrameTrace.noteGlideActive).
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "library-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "library-glide") }
+    }
+
     if (items.isEmpty()) {
         // The app's ONE status card, not a bare centered line: every browse
         // screen says "nothing here" with this plate, and the Library's empty
@@ -1633,7 +1654,40 @@ private fun ItemGrid(
         contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier
+        modifier = modifier.then(
+            // GLIDE, not walk: a held direction scrolls the grid at a constant
+            // velocity and focus stops moving, so a skim pays no per-row focus
+            // scale, glow or bring-into-view. The FIRST press is left alone, so a
+            // single tap is exactly the one-cell step it always was.
+            //
+            // The landing is this screen's own: the grid is keyed by dedupe key,
+            // so the index the glide came to rest on is resolved through
+            // [itemKeys] and asked for by key. A failed request is retried rather
+            // than left to the framework's next focus pass, which would put the
+            // D-pad on the sort/filter strip instead (the guide's lesson).
+            rememberHoldToGlide(
+                gridState = gridState,
+                axis = GlideAxis.Vertical,
+                enabled = holdToGlide,
+                onGlideActiveChange = { glideActive.value = it },
+                onLandedIndex = { index ->
+                    val key = itemKeys.getOrNull(index)
+                    if (key != null) {
+                        glideScope.launch {
+                            var attempts = 0
+                            var landed = false
+                            while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
+                                if (attempts > 0) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+                                landed = runCatching {
+                                    cardFocusRequesters[key]?.requestFocus()
+                                }.getOrDefault(false)
+                                attempts++
+                            }
+                        }
+                    }
+                }
+            )
+        )
     ) {
         itemsIndexed(
             items = items,

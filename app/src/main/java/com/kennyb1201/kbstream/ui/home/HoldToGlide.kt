@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -252,6 +253,57 @@ internal fun rememberHoldToGlide(
     enabled: Boolean,
     onGlideActiveChange: (Boolean) -> Unit,
     onLanded: (LazyListLayoutInfo) -> Unit
+): Modifier = holdToGlide(
+    axis = axis,
+    enabled = enabled,
+    onGlideActiveChange = onGlideActiveChange,
+    scrollBy = { pixels -> state.scrollBy(pixels) },
+    onLand = { onLanded(state.layoutInfo) }
+)
+
+/**
+ * Hold to glide on a GRID (2026-12-05, the all-screens pass).
+ *
+ * A poster grid is the one surface whose glide cannot land the way a list's does
+ * (`glideLandingIndex` reads a single item's leading edge): its cells are laid out in rows, so the
+ * landing is the FIRST cell of the top row that is fully inside the viewport, not
+ * the leading edge of one item. A cell half cut by the top edge is composed and
+ * visible, but landing there leaves the viewer looking at half a poster for the
+ * rest of the hold's landing, which is what a fast skim of a grid notices most.
+ *
+ * The caller owns the index -> focus mapping ([onLandedIndex]): the Library keys
+ * its requesters by dedupe key, not by index, so a surface that guessed "the item
+ * at this index is focusable" would land nowhere on exactly the screens that
+ * reorder and remove cells under the viewer.
+ */
+internal fun rememberHoldToGlide(
+    gridState: LazyGridState,
+    axis: GlideAxis,
+    enabled: Boolean,
+    onGlideActiveChange: (Boolean) -> Unit,
+    onLandedIndex: (Int) -> Unit
+): Modifier = holdToGlide(
+    axis = axis,
+    enabled = enabled,
+    onGlideActiveChange = onGlideActiveChange,
+    scrollBy = { pixels -> gridState.scrollBy(pixels) },
+    onLand = {
+        val info = gridState.layoutInfo
+        // The first cell whose top edge is at or below the viewport's top: the
+        // start of the top row that is not clipped.
+        val first = info.visibleItemsInfo.firstOrNull { cell -> cell.offset.y >= 0 }
+            ?: info.visibleItemsInfo.firstOrNull()
+        if (first != null) onLandedIndex(first.index)
+    }
+)
+
+@Composable
+private fun holdToGlide(
+    axis: GlideAxis,
+    enabled: Boolean,
+    onGlideActiveChange: (Boolean) -> Unit,
+    scrollBy: suspend (Float) -> Unit,
+    onLand: () -> Unit
 ): Modifier {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
@@ -294,7 +346,7 @@ internal fun rememberHoldToGlide(
             gliding = false
             onGlideActiveChange(false)
             // A landing is only ours to make while the focus is still in here.
-            if (land && listHasFocus) onLanded(state.layoutInfo)
+            if (land && listHasFocus) onLand()
         }
     }
 
@@ -319,7 +371,7 @@ internal fun rememberHoldToGlide(
             val started = last
             val sign = if (forward) 1f else -1f
             // Whether the stop that ends this loop should also land the focus.
-            var land = false
+            var landAfterLoop = false
             while (isActive) {
                 val now = withFrameNanos { it }
                 val dt = (now - last) / 1_000_000_000f
@@ -327,7 +379,7 @@ internal fun rememberHoldToGlide(
                 val heldMs = (now - started) / 1_000_000L
                 // scrollBy suspends, so the loop is paced by the frame it is
                 // measuring instead of running back to back.
-                state.scrollBy(sign * glideDpForFrame(axis, heldMs, dt) * density)
+                scrollBy(sign * glideDpForFrame(axis, heldMs, dt) * density)
                 // Focus left the list: whatever took it owns the press now, so
                 // this stops silently rather than pulling focus back.
                 if (!listHasFocus) {
@@ -335,7 +387,7 @@ internal fun rememberHoldToGlide(
                     break
                 }
                 if (heldMs >= GlideMaxMs) {
-                    land = true
+                    landAfterLoop = true
                     break
                 }
                 if (
@@ -344,7 +396,7 @@ internal fun rememberHoldToGlide(
                     glideLostReleaseWindowMs(repeatGapMs)
                 ) {
                     GlideProbe.glideEndedByWatchdog(axis)
-                    land = true
+                    landAfterLoop = true
                     break
                 }
             }
@@ -354,7 +406,7 @@ internal fun rememberHoldToGlide(
                 glideJob = null
                 gliding = false
                 onGlideActiveChange(false)
-                if (land && listHasFocus) onLanded(state.layoutInfo)
+                if (landAfterLoop && listHasFocus) onLand()
             }
         }
     }
