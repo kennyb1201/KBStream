@@ -76,11 +76,18 @@ class WarmCoverageWiringContractTest {
             "a Collections rail warms its posters",
             search.contains("warm = RailWarm(collectionResults.size) { index ->")
         )
+        // The call is one argument per line since the rails took a glide (see
+        // SearchRail's RailGlide), so the shape is read with the whitespace
+        // collapsed: title, state, glide - and no warm between them, which is
+        // what this pin is about.
+        val searchSquashed = search.replace(Regex("\\s+"), " ")
         listOf("People" to "actorsRailState", "Studios" to "studiosRailState", "Keywords" to "keywordsRailState")
             .forEach { (title, state) ->
                 assertTrue(
                     "$title: still declared without a warm, because its cards draw none",
-                    search.contains("SearchRail(title = \"$title\", state = $state) {")
+                    searchSquashed.contains(
+                        "SearchRail( title = \"$title\", state = $state, glide = railGlide,"
+                    )
                 )
             }
         assertFalse(
@@ -93,8 +100,11 @@ class WarmCoverageWiringContractTest {
         )
         assertTrue(
             "a keyword is the app's chip, not a card around art it does not have",
-            block(search, "SearchRail(title = \"Keywords\", state = keywordsRailState) {")
-                .contains("SearchChip(")
+            // The rail's call is one argument per line since the rails took a
+            // glide (see SearchRail's RailGlide), so the chip is pinned where it
+            // is drawn: the keyword's own label, and the action it runs.
+            search.contains("label = \"#${'$'}{keyword.name}\"") &&
+                search.contains("viewModel.onKeywordOpened(keyword)")
         )
     }
 

@@ -127,9 +127,11 @@ class KeywordWaveTest {
             tv.contains("val keywordResults by viewModel.keywordResults.collectAsStateWithLifecycle()")
         )
         assertTrue(
-            "no keyword hits is no rail - not an empty heading",
+            "no keyword hits is no rail - not an empty heading. The call is one " +
+                "argument per line since the rails took a glide (see SearchRail's " +
+                "RailGlide), so it is read with the whitespace collapsed",
             tv.contains("if (!isLoading && keywordResults.isNotEmpty()) {") &&
-                tv.contains("SearchRail(title = \"Keywords\"")
+                tv.replace(Regex("\\s+"), " ").contains("SearchRail( title = \"Keywords\",")
         )
         assertTrue(
             "a keyword draws as a tag chip, the app's own keyword shape",

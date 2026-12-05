@@ -90,15 +90,22 @@ class UiUniformityBatchBContractTest {
         )
         assertEquals(
             "each rail's side room is the focus inset, cancelled so the tiles " +
-                "line up with the heading above them: the three originals plus " +
-                "the paged Titles rail",
-            4,
+                "line up with the heading above them: the three chip rows that " +
+                "carry it as the first modifier in their chain",
+            3,
             count(search, "Modifier.offset(x = -KBFocusChipInset)")
+        )
+        assertEquals(
+            "and the paged Titles rail keeps the same inset - as its first " +
+                "modifier, with the glide hook appended after it, so where the " +
+                "tiles start did not move when the glide arrived",
+            4,
+            count(search, ".offset(x = -KBFocusChipInset)")
         )
         assertEquals(
             "the shared search rail does the same",
             1,
-            count(part2, "Modifier.offset(x = -KBFocusChipInset)")
+            count(part2, ".offset(x = -KBFocusChipInset)")
         )
         assertTrue(
             "and its side room is the focus inset rather than the screen edge",
