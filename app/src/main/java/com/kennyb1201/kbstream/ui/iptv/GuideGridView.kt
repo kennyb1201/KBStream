@@ -669,12 +669,12 @@ internal fun GuideGridView(
         // the group list belongs back there, not in a grid row.
         if (sidebarVisible && focusHome == GridFocusHome.SIDEBAR) {
             pendingSidebarFocus = true
-            val sidebarLine = "grid focus-reclaim signal=$headerGainSignal home=sidebar"
+            val guideLine = "grid focus-reclaim signal=$headerGainSignal home=sidebar"
             Log.i(
                 "GUIDE",
-                sidebarLine
+                guideLine
             )
-            GuideTrace.note(sidebarLine)
+            GuideTrace.note(guideLine)
             return@LaunchedEffect
         }
         val rowIndex = focusedRow.coerceIn(0, rows.lastIndex)
