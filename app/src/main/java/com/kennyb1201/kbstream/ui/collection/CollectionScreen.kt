@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.toMetaPreview
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
 import com.kennyb1201.kbstream.ui.screensaver.browseScreensaverPool
@@ -79,6 +81,9 @@ import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.collectionBrowseScreenKey
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
+import com.kennyb1201.kbstream.ui.home.GlideAxis
+import com.kennyb1201.kbstream.ui.home.glideLandingIndex
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
@@ -238,6 +243,23 @@ fun CollectionScreen(
     // (see [rememberFocusHandBack]).
     val handFocusBack = rememberFocusHandBack()
 
+    // ── Hold to glide (2026-12-05, the all-screens pass) ─────────────────
+    //
+    // Home's glide on this page's only long axis: a held Left/Right glides the
+    // parts rail and lands on the film it stopped at, instead of walking it card
+    // by card. A single press still steps exactly one card (see
+    // rememberHoldToGlide). Read once per entry, because only Settings changes
+    // the switch.
+    val glideContext = LocalContext.current
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
+    val glideActive = remember { mutableStateOf(false) }
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "collection-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "collection-glide") }
+    }
+
     fun dismissPartMenu() {
         menuPart = null
         handFocusBack(lastPartFocusRequester)
@@ -272,6 +294,10 @@ fun CollectionScreen(
         collectionBrowseScreenKey(collectionId)
     }
     val rowState = rememberLazyListState()
+    // Every film's own requester, published under the key this rail lands by: a
+    // glide stops with no card focused at all, so the release has to be able to
+    // name the film the row came to rest on.
+    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     // PER COLLECTION, like the actor page's record (see ActorScreen): this
     // composable is one page for every collection, so a page opened FROM
     // another one reuses it and an unkeyed record would be the previous
@@ -530,6 +556,27 @@ fun CollectionScreen(
                     LazyRow(
                         state = rowState,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.then(
+                            // Hold Left / Right to glide ALONG the rail (see
+                            // rememberHoldToGlide): one scroll and one landing,
+                            // not a focus step and a glow per film.
+                            rememberHoldToGlide(
+                                state = rowState,
+                                axis = GlideAxis.Horizontal,
+                                enabled = holdToGlide,
+                                surface = "collection",
+                                onGlideActiveChange = { glideActive.value = it },
+                                onLanded = { info ->
+                                    val landed = glideLandingIndex(info)
+                                        ?.let { parts.getOrNull(it) }
+                                    handFocusBack(
+                                        landed?.let { part ->
+                                            cardFocusRequesters["collection_part:${part.id}"]
+                                        }
+                                    )
+                                }
+                            )
+                        ),
                         // 24dp edge insets (matching the header) keep the focused
                         // poster's 1.015 scale + glow from clipping on the first
                         // and last tiles.
@@ -551,11 +598,13 @@ fun CollectionScreen(
                             }
                         ) { index: Int, part: TmdbCollectionPart ->
                             // Focus requester for restoring focus after the
-                            // long-press menu dismisses.
-                            val requester = remember(
-                                part.id
-                            ) {
-                                FocusRequester()
+                            // long-press menu dismisses - and for the glide's
+                            // landing, which names the film the row stopped on.
+                            // From this rail's registry rather than a local
+                            // remember so the landing can reach it by key.
+                            val cardKey = "collection_part:${part.id}"
+                            val requester = remember(cardKey) {
+                                cardFocusRequesters.getOrPut(cardKey) { FocusRequester() }
                             }
 
                             // The card this page's Detail page was opened from:

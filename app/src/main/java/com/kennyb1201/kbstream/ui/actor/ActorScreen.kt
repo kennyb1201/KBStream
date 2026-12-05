@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,7 @@ import com.kennyb1201.kbstream.ui.mobile.ActorScreenMobile
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
@@ -106,6 +108,9 @@ import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.browseReturnDecision
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
+import com.kennyb1201.kbstream.ui.home.GlideAxis
+import com.kennyb1201.kbstream.ui.home.glideLandingIndex
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -444,6 +449,26 @@ fun ActorScreen(
     // recomposed in the same frame, so a single request can miss silently (see
     // [rememberFocusHandBack]).
     val handFocusBack = rememberFocusHandBack()
+
+    // ── Hold to glide (2026-12-05, the all-screens pass) ─────────────────
+    //
+    // Home's glide on this page's two axes: a held Down glides the credit rails
+    // column and lands on the rail it stopped at, a held Left/Right glides the
+    // rail under the focus and lands on the credit it stopped at. A single press
+    // still steps exactly one card (see rememberHoldToGlide). Read once per
+    // entry, because only Settings changes the switch.
+    val glideContext = LocalContext.current
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
+    val glideActive = remember { mutableStateOf(false) }
+    // One requester per rail head, keyed by the rail's own key - the key its
+    // LazyColumn item is drawn under - so the column's landing names a credit.
+    val railLandingRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "actor-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "actor-glide") }
+    }
 
     fun dismissCreditMenu() {
         menuCredit = null
@@ -898,7 +923,38 @@ fun ActorScreen(
                                 .weight(1f, fill = true)
                                 .fillMaxWidth()
                                 .focusGroup()
-                                .focusRestorer(),
+                                .focusRestorer()
+                                .then(
+                                    // Hold Down to glide the credit rails (see
+                                    // rememberHoldToGlide): one scroll and one
+                                    // landing, not a focus step and a glow per
+                                    // rail. The landing is the first rail still
+                                    // on screen, landed on its head card.
+                                    rememberHoldToGlide(
+                                        state = browseListState,
+                                        axis = GlideAxis.Vertical,
+                                        enabled = holdToGlide,
+                                        surface = "actor",
+                                        onGlideActiveChange = { glideActive.value = it },
+                                        onLanded = { info ->
+                                            val visible = info.visibleItemsInfo
+                                                .sortedBy { it.index }
+                                            val landed = glideLandingIndex(info)
+                                                ?: visible.firstOrNull()?.index
+                                            val from = visible
+                                                .indexOfFirst { it.index == landed }
+                                                .coerceAtLeast(0)
+                                            var requester: FocusRequester? = null
+                                            for (item in visible.drop(from)) {
+                                                val key = item.key as? String ?: continue
+                                                requester = railLandingRequesters[key]
+                                                    ?: continue
+                                                break
+                                            }
+                                            handFocusBack(requester)
+                                        }
+                                    )
+                                ),
                             contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp)
                         ) {
                             val biography = p.biography.orEmpty()
@@ -1182,6 +1238,12 @@ fun ActorScreen(
                                     )
                                 }
                                 item(key = ACTOR_MOVIES_RAIL) {
+                                    // The head-card node the column glide lands on.
+                                    val landingRequester = remember {
+                                        railLandingRequesters.getOrPut(ACTOR_MOVIES_RAIL) {
+                                            FocusRequester()
+                                        }
+                                    }
                                     ActorCreditRail(
                                         credits = movies,
                                         railKey = ACTOR_MOVIES_RAIL,
@@ -1194,6 +1256,9 @@ fun ActorScreen(
                                         returnTarget = returnTarget?.takeIf { it.railKey == ACTOR_MOVIES_RAIL },
                                         returnFocusRequester = returnFocusRequester,
                                         firstCreditFocusRequester = firstCreditFocusRequester,
+                                        holdToGlide = holdToGlide,
+                                        onGlideActiveChange = { glideActive.value = it },
+                                        landingFocusRequester = landingRequester,
                                         resolvedCreditIds = resolvedCreditIds,
                                         watchedKeys = watchedKeys,
                                         partialWatchedKeys = partialWatchedKeys,
@@ -1218,6 +1283,12 @@ fun ActorScreen(
                                     )
                                 }
                                 item(key = ACTOR_TV_RAIL) {
+                                    // The head-card node the column glide lands on.
+                                    val landingRequester = remember {
+                                        railLandingRequesters.getOrPut(ACTOR_TV_RAIL) {
+                                            FocusRequester()
+                                        }
+                                    }
                                     ActorCreditRail(
                                         credits = tvShows,
                                         railKey = ACTOR_TV_RAIL,
@@ -1233,6 +1304,9 @@ fun ActorScreen(
                                         returnTarget = returnTarget?.takeIf { it.railKey == ACTOR_TV_RAIL },
                                         returnFocusRequester = returnFocusRequester,
                                         firstCreditFocusRequester = firstCreditFocusRequester,
+                                        holdToGlide = holdToGlide,
+                                        onGlideActiveChange = { glideActive.value = it },
+                                        landingFocusRequester = landingRequester,
                                         resolvedCreditIds = resolvedCreditIds,
                                         watchedKeys = watchedKeys,
                                         partialWatchedKeys = partialWatchedKeys,
@@ -1257,6 +1331,12 @@ fun ActorScreen(
                                     )
                                 }
                                 item(key = ACTOR_CREW_RAIL) {
+                                    // The head-card node the column glide lands on.
+                                    val landingRequester = remember {
+                                        railLandingRequesters.getOrPut(ACTOR_CREW_RAIL) {
+                                            FocusRequester()
+                                        }
+                                    }
                                     ActorCreditRail(
                                         credits = crewCredits,
                                         railKey = ACTOR_CREW_RAIL,
@@ -1276,6 +1356,9 @@ fun ActorScreen(
                                         returnTarget = returnTarget?.takeIf { it.railKey == ACTOR_CREW_RAIL },
                                         returnFocusRequester = returnFocusRequester,
                                         firstCreditFocusRequester = firstCreditFocusRequester,
+                                        holdToGlide = holdToGlide,
+                                        onGlideActiveChange = { glideActive.value = it },
+                                        landingFocusRequester = landingRequester,
                                         resolvedCreditIds = resolvedCreditIds,
                                         watchedKeys = watchedKeys,
                                         partialWatchedKeys = partialWatchedKeys,
@@ -1501,6 +1584,11 @@ private fun ActorCreditRail(
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
     firstCreditFocusRequester: FocusRequester,
+    // Hold-to-glide, threaded from the page (see rememberHoldToGlide).
+    holdToGlide: Boolean,
+    onGlideActiveChange: (Boolean) -> Unit,
+    // The requester the page column's glide lands on this rail's head card with.
+    landingFocusRequester: FocusRequester,
     resolvedCreditIds: Map<String, String?>,
     watchedKeys: Set<String>,
     partialWatchedKeys: Set<String>,
@@ -1510,6 +1598,11 @@ private fun ActorCreditRail(
 ) {
     val rowState = rememberLazyListState()
     val rowScope = rememberCoroutineScope()
+    // Every card's own requester, published under the card key this rail lands
+    // by: a glide stops with no card focused, so the release has to name the card
+    // the row came to rest on.
+    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val railHandFocusBack = rememberFocusHandBack()
 
     /*
      * Prewarm the first screenful of this rail's landscape art.
@@ -1591,6 +1684,27 @@ private fun ActorCreditRail(
                 .padding(bottom = bottomPadding)
                 .focusGroup()
                 .focusRestorer()
+                .then(
+                    // Hold Left / Right to glide ALONG this rail, landing on the
+                    // credit the row stopped at (see rememberHoldToGlide). A
+                    // single press is still exactly one card.
+                    rememberHoldToGlide(
+                        state = rowState,
+                        axis = GlideAxis.Horizontal,
+                        enabled = holdToGlide,
+                        surface = "actor",
+                        onGlideActiveChange = onGlideActiveChange,
+                        onLanded = { info ->
+                            val landed = glideLandingIndex(info)
+                                ?.let { credits.getOrNull(it) }
+                            railHandFocusBack(
+                                landed?.let { credit ->
+                                    cardFocusRequesters[viewModel.creditItemId(credit)]
+                                }
+                            )
+                        }
+                    )
+                )
                 // UP out of the FIRST rail scrolls the page back to the top when
                 // the page is scrolled, instead of asking for a focus target that
                 // is not composed: the bio and its toggle are the list's first
@@ -1631,11 +1745,15 @@ private fun ActorCreditRail(
             // return target records, so back-to-card keeps matching.
             key = { _, credit -> "credit:${actorCreditItemId(credit)}" }
         ) { index, credit ->
-            val requester = remember(credit.id) { FocusRequester() }
             // The item id names the card: the title on the cast side, plus the
             // job on the crew side, so a return lands on the card that was
             // pressed (see [ActorViewModel.creditItemId]).
             val cardKey = viewModel.creditItemId(credit)
+            // From this rail's registry rather than a local remember: the glide's
+            // landing has to reach the node by key.
+            val requester = remember(cardKey) {
+                cardFocusRequesters.getOrPut(cardKey) { FocusRequester() }
+            }
             val target = BrowseReturnTarget(
                 screenKey = browseReturnKey,
                 itemId = cardKey,
@@ -1696,7 +1814,11 @@ private fun ActorCreditRail(
                 // A return wins over the entry focus if both land on one card:
                 // the return is the viewer's own place.
                 extraFocusRequester = returnFocusRequester.takeIf { isReturnItem }
-                    ?: firstCreditFocusRequester.takeIf { isFirstItem }
+                    ?: firstCreditFocusRequester.takeIf { isFirstItem },
+                // The rail's HEAD card also answers the page column's glide
+                // landing; a third requester because the two above are taken by
+                // the entry and return landings.
+                railHeadFocusRequester = landingFocusRequester.takeIf { index == 0 }
             )
         }
     }
@@ -1714,6 +1836,8 @@ private fun ActorCreditCard(
     // the return focus on a card backed into from Detail (see
     // [BrowseReturnFocus]).
     extraFocusRequester: FocusRequester? = null,
+    /** The requester the page column's glide lands this rail's head card with. */
+    railHeadFocusRequester: FocusRequester? = null,
     isPartiallyWatched: Boolean = false
 ) {
     val posterSize = rememberPosterSize()
@@ -1745,6 +1869,13 @@ private fun ActorCreditCard(
                 .then(
                     if (focusRequester != null) {
                         Modifier.focusRequester(focusRequester)
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(
+                    if (railHeadFocusRequester != null) {
+                        Modifier.focusRequester(railHeadFocusRequester)
                     } else {
                         Modifier
                     }

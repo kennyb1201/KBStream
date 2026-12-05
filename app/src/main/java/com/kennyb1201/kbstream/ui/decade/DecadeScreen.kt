@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
 import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
@@ -94,6 +96,9 @@ import com.kennyb1201.kbstream.ui.browse.browseReturnDecision
 import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.decadeBrowseScreenKey
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
+import com.kennyb1201.kbstream.ui.home.GlideAxis
+import com.kennyb1201.kbstream.ui.home.glideLandingIndex
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
@@ -294,6 +299,29 @@ fun DecadeScreen(
     // recomposed in the same frame, so a single request can miss silently (see
     // [rememberFocusHandBack]).
     val handFocusBack = rememberFocusHandBack()
+
+    // ── Hold to glide (2026-12-05, the all-screens pass) ─────────────────
+    //
+    // The same switch Home and the Library read, on this page's two axes: a
+    // held Down glides the rails column and lands on the rail it stopped at; a
+    // held Left/Right glides the rail under the focus and lands on the poster it
+    // stopped at. The first press is left alone, so a single tap still steps
+    // exactly one item (see rememberHoldToGlide). Read once per entry: only
+    // Settings changes it, and a value that flipped under a hold would change
+    // what a held press means.
+    val glideContext = LocalContext.current
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
+    val glideActive = remember { mutableStateOf(false) }
+    // One requester per rail head, keyed by the rail's own title (the key its
+    // LazyColumn item is drawn under), so the column's landing names a poster
+    // rather than leaving the D-pad to the framework's next pass.
+    val railLandingRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "decade-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "decade-glide") }
+    }
 
     fun dismissRailMenu() {
         menuItem = null
@@ -514,7 +542,36 @@ fun DecadeScreen(
 
             LazyColumn(
                 state = browseListState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        // Hold Down to glide the rails column (see
+                        // rememberHoldToGlide): one constant-velocity scroll and
+                        // one landing, instead of a focus step, a glow and a
+                        // hero-less recomposition per rail.
+                        rememberHoldToGlide(
+                            state = browseListState,
+                            axis = GlideAxis.Vertical,
+                            enabled = holdToGlide,
+                            surface = "decade",
+                            onGlideActiveChange = { glideActive.value = it },
+                            onLanded = { info ->
+                                val visible = info.visibleItemsInfo.sortedBy { it.index }
+                                val landed = glideLandingIndex(info)
+                                    ?: visible.firstOrNull()?.index
+                                val from = visible
+                                    .indexOfFirst { it.index == landed }
+                                    .coerceAtLeast(0)
+                                var requester: FocusRequester? = null
+                                for (item in visible.drop(from)) {
+                                    val key = item.key as? String ?: continue
+                                    requester = railLandingRequesters[key] ?: continue
+                                    break
+                                }
+                                handFocusBack(requester)
+                            }
+                        )
+                    ),
                 contentPadding = PaddingValues(
                     top = 8.dp,
                     bottom = 24.dp
@@ -622,6 +679,11 @@ fun DecadeScreen(
                         key = { _, section: StudioSection -> section.title }
                     ) { railIndex, section ->
                     val pagingState = pagingStates[section.title] ?: RailPagingState()
+                    // The head-card node the column glide lands on, by the key
+                    // this rail's own LazyColumn item carries.
+                    val landingRequester = remember(section.title) {
+                        railLandingRequesters.getOrPut(section.title) { FocusRequester() }
+                    }
 
                     DecadeRailRow(
                         section = section,
@@ -634,6 +696,9 @@ fun DecadeScreen(
                         isLoadingMore = pagingState.isLoadingMore,
                         isFirstSection = section == sections.firstOrNull(),
                         firstItemFocusRequester = firstItemFocusRequester,
+                        holdToGlide = holdToGlide,
+                        onGlideActiveChange = { glideActive.value = it },
+                        landingFocusRequester = landingRequester,
                         returnTarget = returnTarget?.takeIf { it.railKey == section.title },
                         returnFocusRequester = returnFocusRequester,
                         onBeforeOpenDetail = { cardKey, index ->
@@ -943,6 +1008,10 @@ private fun DecadeRailRow(
     isLoadingMore: Boolean,
     isFirstSection: Boolean,
     firstItemFocusRequester: FocusRequester,
+    // Hold-to-glide, threaded from the page (see rememberHoldToGlide).
+    holdToGlide: Boolean,
+    onGlideActiveChange: (Boolean) -> Unit,
+    landingFocusRequester: FocusRequester,
     // The card a return from Detail is coming back for, and the requester the
     // page lands the focus with - both null/unused on an ordinary open (see
     // [BrowseReturnFocus]).
@@ -956,6 +1025,12 @@ private fun DecadeRailRow(
     onOpenPosterMenu: (StudioItem, FocusRequester, cardKey: String, index: Int) -> Unit
 ) {
     val rowState = rememberLazyListState()
+
+    // Every card's own requester, published under the key this rail lands by: a
+    // glide stops with no card focused at all, so the release has to be able to
+    // name the poster the row came to rest on.
+    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val railHandFocusBack = rememberFocusHandBack()
 
     // Where this rail's return lands, resolved by the card's OWN key rather
     // than by the recorded position: a rail that has re-ordered under the
@@ -1010,7 +1085,28 @@ private fun DecadeRailRow(
                 top = KBFocusRowInset,
                 bottom = KBFocusRowInset
             ),
-            modifier = Modifier.focusGroup()
+            modifier = Modifier
+                .focusGroup()
+                .then(
+                    // Hold Left / Right to glide ALONG this rail (see
+                    // rememberHoldToGlide). A single press is still one card.
+                    rememberHoldToGlide(
+                        state = rowState,
+                        axis = GlideAxis.Horizontal,
+                        enabled = holdToGlide,
+                        surface = "decade",
+                        onGlideActiveChange = onGlideActiveChange,
+                        onLanded = { info ->
+                            val landed = glideLandingIndex(info)
+                                ?.let { section.items.getOrNull(it) }
+                            railHandFocusBack(
+                                landed?.let { item ->
+                                    cardFocusRequesters["${item.mediaType}:${item.item.id}"]
+                                }
+                            )
+                        }
+                    )
+                )
         ) {
             itemsIndexed(
                 items = section.items,
@@ -1020,14 +1116,12 @@ private fun DecadeRailRow(
             ) { itemIndex, studioItem ->
                 // Focus requester for restoring focus after the long-press
                 // menu dismisses, so the D-pad lands back on this exact card.
-                val requester = remember(
-                    studioItem.item.id,
-                    studioItem.mediaType
-                ) {
-                    FocusRequester()
-                }
-
+                // From this rail's registry rather than a local remember: the
+                // glide's landing has to reach the node by key.
                 val cardKey = "${studioItem.mediaType}:${studioItem.item.id}"
+                val requester = remember(cardKey) {
+                    cardFocusRequesters.getOrPut(cardKey) { FocusRequester() }
+                }
 
                 // Matched on the key alone (see [returnIndex]), which is what
                 // makes the promise true: a rail that has re-ordered under the
@@ -1110,13 +1204,23 @@ private fun DecadeRailRow(
                     isFirstItem,
                     isReturnItem,
                     firstItemFocusRequester,
-                    returnFocusRequester
+                    returnFocusRequester,
+                    landingFocusRequester
                 ) {
                     Modifier
                         .focusRequester(requester)
                         .then(
                             if (isFirstItem) {
                                 Modifier.focusRequester(firstItemFocusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .then(
+                            // The rail's HEAD card also answers the page column's
+                            // glide landing.
+                            if (itemIndex == 0) {
+                                Modifier.focusRequester(landingFocusRequester)
                             } else {
                                 Modifier
                             }
