@@ -39,6 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.home.GlideAxis
+import com.kennyb1201.kbstream.ui.home.glideLandingIndex
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -400,12 +403,38 @@ internal class RailWarm(
     val urlAt: (Int) -> String?
 )
 
+/**
+ * What every result rail on this screen shares to glide (see
+ * `rememberHoldToGlide`): the Settings switch this composition read, and the
+ * callback that opens and closes the frame line's `search-glide` session.
+ *
+ * One instance for the whole screen rather than three parameters per rail: the
+ * switch is a single preference and the session is a single frame-line label, so
+ * six rails each carrying their own copy would be six chances for one of them to
+ * be wired with a stale read.
+ */
+internal class RailGlide(
+    val enabled: Boolean,
+    val onActiveChange: (Boolean) -> Unit
+)
+
 @Composable
 internal fun SearchRail(
     title: String,
     // Hoisted so a rail can be put back on the tile a drill-down was opened
     // from (see SearchReturnFocus); every other rail keeps its own.
     state: LazyListState = rememberIdleLazyListState(),
+    /** The screen's shared glide switch/session, or null for a rail that walks. */
+    glide: RailGlide? = null,
+    /**
+     * Puts focus on the tile a glide came to rest on, by the index the row
+     * stopped at. The caller owns the mapping because it owns the rail's list: a
+     * rail whose tiles are keyed by "type:id" (Titles), "collection:id" and
+     * "keyword:id" cannot be landed by a shared rule without guessing which key
+     * space this row is in - and a guessed key lands nowhere (see
+     * [searchTileFocusKey]).
+     */
+    onGlideLanded: ((Int) -> Unit)? = null,
     /**
      * The next [WARM_AHEAD_CELLS] posters, decoded before the D-pad reaches them
      * (spec 2026-11-18, Warm-ahead F2). Every search rail used to compose cold:
@@ -450,7 +479,31 @@ internal fun SearchRail(
                 start = KBFocusChipInset,
                 end = KBFocusChipInset
             ),
-            modifier = Modifier.offset(x = -KBFocusChipInset)
+            modifier = Modifier
+                .offset(x = -KBFocusChipInset)
+                .then(
+                    // Hold Left / Right to glide ALONG the rail (2026-12-05,
+                    // the all-screens pass). The FIRST press is left alone, so
+                    // a single tap is still exactly one card; the landing is the
+                    // row's own (see onGlideLanded). A rail composed without a
+                    // RailGlide keeps walking, which is what the phone gets.
+                    if (glide != null) {
+                        rememberHoldToGlide(
+                            state = state,
+                            axis = GlideAxis.Horizontal,
+                            enabled = glide.enabled,
+                            surface = "search",
+                            onGlideActiveChange = glide.onActiveChange,
+                            onLanded = { info ->
+                                glideLandingIndex(info)?.let { index ->
+                                    onGlideLanded?.invoke(index)
+                                }
+                            }
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             content()
         }

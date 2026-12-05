@@ -83,7 +83,9 @@ import kotlinx.coroutines.launch
  * a key of its axis), `d`/`r`/`u` (first presses, repeats, releases), `arm`
  * (hold timers that reached [GlideHoldStartMs] with the press still open), `st`
  * (glides that actually started) and `nf` (glides refused because no list had
- * focus). Two lanes, because the column and the rows own different keys.
+ * focus). Two lanes per SURFACE, because the column and the rows own different
+ * keys and because a second screen with a hook would otherwise blend its
+ * counters into Home's (see [GlideProbe.SURFACES]).
  *
  * `st` alone could not say how one press still ended two glides (0.9.665), so
  * every way a glide ends without a release is counted too: `wd` (the lost-release
@@ -98,7 +100,36 @@ import kotlinx.coroutines.launch
  */
 internal object GlideProbe {
 
-    private const val LANES = 2
+    /**
+     * The screens a glide hook can be installed on, in report order.
+     *
+     * PER SURFACE, not one shared pair of lanes. Home and the Library used to
+     * share `V` and `H` (`0.9.669`'s paste still printed `home: glideHook on
+     * V[ev=59 ...]`), which was correct while Home was the only surface with a
+     * hook. The moment a second screen has one, the counters blend: a Home hold
+     * and a Search skim both land in `V`, and a paste cannot say which screen an
+     * `st=2` or a `wd=0` belongs to - exactly the kind of guess the walk
+     * diagnostics exist to remove. Every hook names its surface and gets its own
+     * pair of lanes, and the report prints one line per surface that has seen
+     * anything at all.
+     */
+    private val SURFACES = arrayOf(
+        "home",
+        "library",
+        "search",
+        "detail",
+        "studio",
+        "decade",
+        "tag",
+        "actor",
+        "collection",
+        "settings"
+    )
+
+    private const val LANES = SURFACES.size * 2
+
+    private fun surfaceIndex(surface: String): Int =
+        SURFACES.indexOf(surface).takeIf { it >= 0 } ?: 0
 
     private val events = AtomicIntegerArray(LANES)
     private val owned = AtomicIntegerArray(LANES)
@@ -112,61 +143,88 @@ internal object GlideProbe {
     private val focusLost = AtomicIntegerArray(LANES)
     private val orphans = AtomicIntegerArray(LANES)
 
-    /** The switch the hook was last COMPOSED with - not what the prefs say now. */
-    @Volatile
-    var enabled: Boolean = false
+    /**
+     * The switch each surface's hook was last COMPOSED with - not what the prefs
+     * say now. Keyed by surface, because the flip on the Settings pane can be
+     * changed while another screen's hook is still composed.
+     */
+    private val enabledBySurface = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     /** Whether any hook has been composed at all, so a report can stay quiet. */
     @Volatile
     var composed: Boolean = false
 
-    @Volatile
-    private var last: String = "-"
+    private val lastBySurface = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    private fun lane(axis: GlideAxis): Int =
-        if (axis == GlideAxis.Vertical) 0 else 1
+    private fun lane(surface: String, axis: GlideAxis): Int =
+        surfaceIndex(surface) * 2 + if (axis == GlideAxis.Vertical) 0 else 1
 
-    fun sawEvent(axis: GlideAxis) {
-        events.incrementAndGet(lane(axis))
+    /** Records what one hook was composed with (see [enabledBySurface]). */
+    fun noteComposed(surface: String, enabled: Boolean) {
+        // Normalised, so a surface name this table does not know still files under
+        // Home's lanes instead of disappearing from the report.
+        enabledBySurface[SURFACES[surfaceIndex(surface)]] = enabled
+        composed = true
     }
 
-    fun ownedKey(axis: GlideAxis, key: String) {
-        val at = lane(axis)
-        owned.incrementAndGet(at)
-        last = "${if (at == 0) "V" else "H"}:$key"
+    fun sawEvent(surface: String, axis: GlideAxis) {
+        events.incrementAndGet(lane(surface, axis))
     }
 
-    fun firstPress(axis: GlideAxis) = downs.incrementAndGet(lane(axis))
+    fun ownedKey(surface: String, axis: GlideAxis, key: String) {
+        owned.incrementAndGet(lane(surface, axis))
+        lastBySurface[surface] = "${if (axis == GlideAxis.Vertical) "V" else "H"}:$key"
+    }
 
-    fun repeatPress(axis: GlideAxis) = repeats.incrementAndGet(lane(axis))
+    fun firstPress(surface: String, axis: GlideAxis) = downs.incrementAndGet(lane(surface, axis))
 
-    fun release(axis: GlideAxis) = ups.incrementAndGet(lane(axis))
+    fun repeatPress(surface: String, axis: GlideAxis) = repeats.incrementAndGet(lane(surface, axis))
 
-    fun armed(axis: GlideAxis) = armed.incrementAndGet(lane(axis))
+    fun release(surface: String, axis: GlideAxis) = ups.incrementAndGet(lane(surface, axis))
 
-    fun glideStarted(axis: GlideAxis) = started.incrementAndGet(lane(axis))
+    fun armed(surface: String, axis: GlideAxis) = armed.incrementAndGet(lane(surface, axis))
 
-    fun glideRefusedNoFocus(axis: GlideAxis) = noFocus.incrementAndGet(lane(axis))
+    fun glideStarted(surface: String, axis: GlideAxis) = started.incrementAndGet(lane(surface, axis))
 
-    fun glideEndedByWatchdog(axis: GlideAxis) = watchdog.incrementAndGet(lane(axis))
+    fun glideRefusedNoFocus(surface: String, axis: GlideAxis) =
+        noFocus.incrementAndGet(lane(surface, axis))
 
-    fun glideEndedFocusLeft(axis: GlideAxis) = focusLost.incrementAndGet(lane(axis))
+    fun glideEndedByWatchdog(surface: String, axis: GlideAxis) =
+        watchdog.incrementAndGet(lane(surface, axis))
 
-    fun repeatWithNoPress(axis: GlideAxis) = orphans.incrementAndGet(lane(axis))
+    fun glideEndedFocusLeft(surface: String, axis: GlideAxis) =
+        focusLost.incrementAndGet(lane(surface, axis))
 
-    /** `home: glideHook ...`, or null before any hook has been composed. */
-    fun line(): String? {
+    fun repeatWithNoPress(surface: String, axis: GlideAxis) =
+        orphans.incrementAndGet(lane(surface, axis))
+
+    /**
+     * One `home: glideHook[<surface>] ...` line per surface that has seen a key,
+     * or null before any hook has been composed.
+     */
+    fun lines(): List<String>? {
         if (!composed) return null
         fun laneOf(at: Int): String {
-            val tag = if (at == 0) "V" else "H"
+            val tag = if (at % 2 == 0) "V" else "H"
             return "$tag[ev=${events.get(at)} own=${owned.get(at)} d=${downs.get(at)} " +
                 "r=${repeats.get(at)} u=${ups.get(at)} arm=${armed.get(at)} " +
                 "st=${started.get(at)} wd=${watchdog.get(at)} " +
                 "fo=${focusLost.get(at)} o=${orphans.get(at)} nf=${noFocus.get(at)}]"
         }
 
-        return "home: glideHook ${if (enabled) "on" else "off"} " +
-            "${laneOf(0)} ${laneOf(1)} last=$last"
+        return SURFACES.mapIndexedNotNull { index, surface ->
+            val vertical = index * 2
+            val seen = events.get(vertical) + events.get(vertical + 1) +
+                owned.get(vertical) + owned.get(vertical + 1)
+            if (seen == 0) {
+                null
+            } else {
+                val on = enabledBySurface[surface] == true
+                "home: glideHook[$surface] ${if (on) "on" else "off"} " +
+                    "${laneOf(vertical)} ${laneOf(vertical + 1)} " +
+                    "last=${lastBySurface[surface] ?: "-"}"
+            }
+        }
     }
 }
 
@@ -251,11 +309,14 @@ internal fun rememberHoldToGlide(
     state: LazyListState,
     axis: GlideAxis,
     enabled: Boolean,
+    /** Which screen's hook this is, for [GlideProbe]'s per-surface lanes. */
+    surface: String = "home",
     onGlideActiveChange: (Boolean) -> Unit,
     onLanded: (LazyListLayoutInfo) -> Unit
 ): Modifier = holdToGlide(
     axis = axis,
     enabled = enabled,
+    surface = surface,
     onGlideActiveChange = onGlideActiveChange,
     scrollBy = { pixels -> state.scrollBy(pixels) },
     onLand = { onLanded(state.layoutInfo) }
@@ -281,11 +342,14 @@ internal fun rememberHoldToGlide(
     gridState: LazyGridState,
     axis: GlideAxis,
     enabled: Boolean,
+    /** Which screen's hook this is, for [GlideProbe]'s per-surface lanes. */
+    surface: String = "home",
     onGlideActiveChange: (Boolean) -> Unit,
     onLandedIndex: (Int) -> Unit
 ): Modifier = holdToGlide(
     axis = axis,
     enabled = enabled,
+    surface = surface,
     onGlideActiveChange = onGlideActiveChange,
     scrollBy = { pixels -> gridState.scrollBy(pixels) },
     onLand = {
@@ -302,6 +366,7 @@ internal fun rememberHoldToGlide(
 private fun holdToGlide(
     axis: GlideAxis,
     enabled: Boolean,
+    surface: String,
     onGlideActiveChange: (Boolean) -> Unit,
     scrollBy: suspend (Float) -> Unit,
     onLand: () -> Unit
@@ -311,9 +376,9 @@ private fun holdToGlide(
     val keys = remember(axis) { glideAxisKeys(axis) }
 
     // What the report reads (see [GlideProbe]): the switch THIS composition
-    // gave the hook, which is the one thing the prefs line cannot tell it.
-    GlideProbe.enabled = enabled
-    GlideProbe.composed = true
+    // gave the hook, which is the one thing the prefs line cannot tell it - and
+    // the surface it belongs to, so one screen's lanes are not read as another's.
+    GlideProbe.noteComposed(surface, enabled)
 
     // The keycode of the press this hook is timing, or 0 when none is open. The
     // sentinel matters for the same reason KBCard documents: a KeyUp that arrives
@@ -360,12 +425,12 @@ private fun holdToGlide(
             // the timing was right and the key was ours, but the list the key
             // arrived on did not hold the focus, so the glide would have scrolled
             // a list the viewer is not on.
-            GlideProbe.glideRefusedNoFocus(axis)
+            GlideProbe.glideRefusedNoFocus(surface, axis)
             return
         }
         gliding = true
         sawRepeat = false
-        GlideProbe.glideStarted(axis)
+        GlideProbe.glideStarted(surface, axis)
         onGlideActiveChange(true)
         glideJob = scope.launch {
             var last = withFrameNanos { it }
@@ -384,7 +449,7 @@ private fun holdToGlide(
                 // Focus left the list: whatever took it owns the press now, so
                 // this stops silently rather than pulling focus back.
                 if (!listHasFocus) {
-                    GlideProbe.glideEndedFocusLeft(axis)
+                    GlideProbe.glideEndedFocusLeft(surface, axis)
                     break
                 }
                 if (heldMs >= GlideMaxMs) {
@@ -396,7 +461,7 @@ private fun holdToGlide(
                     (now - lastEventNs) / 1_000_000L >=
                     glideLostReleaseWindowMs(repeatGapMs)
                 ) {
-                    GlideProbe.glideEndedByWatchdog(axis)
+                    GlideProbe.glideEndedByWatchdog(surface, axis)
                     landAfterLoop = true
                     break
                 }
@@ -417,11 +482,11 @@ private fun holdToGlide(
         .onPreviewKeyEvent { event ->
         // Off is exactly today's hold: the key reaches the focus system and the
         // walk bounces card to card, as it always did.
-        GlideProbe.sawEvent(axis)
+        GlideProbe.sawEvent(surface, axis)
         if (!enabled || event.key !in keys) {
             false
         } else {
-            GlideProbe.ownedKey(axis, glideKeyName(event.key))
+            GlideProbe.ownedKey(surface, axis, glideKeyName(event.key))
             val nowNs = System.nanoTime()
             when (event.type) {
                 KeyEventType.KeyDown -> {
@@ -432,7 +497,7 @@ private fun holdToGlide(
                     // [glideRepeatStartsGlide]). Swallowed, not passed on, so it
                     // cannot step the focus either.
                     if (repeat && !glideRepeatStartsGlide(pressCode != 0L)) {
-                        GlideProbe.repeatWithNoPress(axis)
+                        GlideProbe.repeatWithNoPress(surface, axis)
                         return@onPreviewKeyEvent true
                     }
                     // Measured only between two repeats of this press: the gap
@@ -453,13 +518,13 @@ private fun holdToGlide(
                         // A repeat with no glide yet means the press is already
                         // past the hold threshold (the platform just beat the
                         // wall clock to it).
-                        GlideProbe.repeatPress(axis)
+                        GlideProbe.repeatPress(surface, axis)
                         sawRepeat = true
                         pressCode = code
                         startGlide(isGlideForwardKey(axis, event.key))
                         true
                     } else {
-                        GlideProbe.firstPress(axis)
+                        GlideProbe.firstPress(surface, axis)
                         pressCode = code
                         sawRepeat = false
                         val forward = isGlideForwardKey(axis, event.key)
@@ -467,7 +532,7 @@ private fun holdToGlide(
                         armJob = scope.launch {
                             delay(GlideHoldStartMs)
                             if (pressCode == code) {
-                                GlideProbe.armed(axis)
+                                GlideProbe.armed(surface, axis)
                                 startGlide(forward)
                             }
                         }
@@ -478,7 +543,7 @@ private fun holdToGlide(
                 }
 
                 KeyEventType.KeyUp -> {
-                    GlideProbe.release(axis)
+                    GlideProbe.release(surface, axis)
                     val wasGliding = gliding
                     lastRepeatNs = 0L
                     stopGlide(land = true)

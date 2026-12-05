@@ -1578,8 +1578,9 @@ object Diagnostics {
         // `ev>0` is a key that is not this lane's (Up is not a glide key), `arm=0`
         // with `d=1` is a remote that releases between repeats, `nf>0` is a list
         // that did not hold the focus, and `st>0` is a glide that ran while the
-        // walk split filed its frames as steps.
-        com.kennyb1201.kbstream.ui.home.GlideProbe.line()?.let { lines += it }
+        // walk split filed its frames as steps. One line per SURFACE that saw a
+        // key: `glideHook[search]` is Search's own lanes, never Home's.
+        com.kennyb1201.kbstream.ui.home.GlideProbe.lines()?.let { lines += it }
         profiles.forEach { profile ->
             val marker = if (profile.id == activeId) "*" else " "
             // The three later tracker sessions sit beside Simkl's for the reason

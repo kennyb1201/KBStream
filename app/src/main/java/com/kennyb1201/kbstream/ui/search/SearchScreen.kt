@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +36,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.home.GlideAxis
+import com.kennyb1201.kbstream.ui.home.glideLandingIndex
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
 import com.kennyb1201.kbstream.ui.home.HomeViewModel
@@ -365,6 +370,34 @@ fun SearchScreen(
     // card are recomposed in the same frame, so a single request can miss
     // silently (see [rememberFocusHandBack]).
     val handFocusBack = rememberFocusHandBack()
+
+    // ── Hold to glide the result rails (2026-12-05, the all-screens pass) ──
+    //
+    // The same Settings switch Home and the Library read, on this screen's
+    // horizontal axis: a held Left/Right glides the rail under the focus instead
+    // of walking it card by card, and a single press still steps exactly one
+    // card (see rememberHoldToGlide). The switch is read once per entry, as Home
+    // reads it, because only Settings changes it and a value that flipped under
+    // a hold would change what the press means mid-hold.
+    //
+    // The frame line carries `search-glide`, not `home-glide`: the session's
+    // frames are what this screen's paste is proved by, and a glide filed under
+    // Home's label would be read as Home's (see UiFrameTrace.noteGlideActive).
+    val glideContext = LocalContext.current
+    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
+    val glideActive = remember { mutableStateOf(false) }
+    val railGlide = remember(holdToGlide) {
+        RailGlide(
+            enabled = holdToGlide,
+            onActiveChange = { glideActive.value = it }
+        )
+    }
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "search-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "search-glide") }
+    }
 
     fun dismissTitleMenu() {
         menuResult = null
@@ -852,7 +885,35 @@ fun SearchScreen(
                                 start = KBFocusChipInset,
                                 end = KBFocusChipInset
                             ),
-                            modifier = Modifier.offset(x = -KBFocusChipInset)
+                            modifier = Modifier
+                                .offset(x = -KBFocusChipInset)
+                                .then(
+                                    // Hold Left / Right to glide the Titles rail
+                                    // (see rememberHoldToGlide). The landing is
+                                    // the tile the row stopped on, asked for by
+                                    // the same key the tile registered with.
+                                    rememberHoldToGlide(
+                                        state = titlesRailState,
+                                        axis = GlideAxis.Horizontal,
+                                        enabled = holdToGlide,
+                                        surface = "search",
+                                        onGlideActiveChange = { glideActive.value = it },
+                                        onLanded = { info ->
+                                            val result = glideLandingIndex(info)
+                                                ?.let { results.getOrNull(it) }
+                                            handFocusBack(
+                                                result?.let {
+                                                    titleTileFocusRequesters[
+                                                        searchTileFocusKey(
+                                                            TITLES_RAIL_FOCUS_KEY,
+                                                            "${it.type}:${it.id}"
+                                                        )
+                                                    ]
+                                                }
+                                            )
+                                        }
+                                    )
+                                )
                         ) {
                             if (results.isEmpty()) {
                                 // Only a type filter can empty the rail here:
@@ -1058,6 +1119,22 @@ fun SearchScreen(
                                 hiddenByCap = group.hiddenByCap
                             ),
                             state = addonRailState,
+                            glide = railGlide,
+                            // The tile the row stopped on, by the key it registered
+                            // with (see SearchRail.onGlideLanded).
+                            onGlideLanded = { index ->
+                                val landed = group.results.getOrNull(index)
+                                handFocusBack(
+                                    landed?.let { result ->
+                                        titleTileFocusRequesters[
+                                            searchTileFocusKey(
+                                                railKey,
+                                                "${result.type}:${result.id}"
+                                            )
+                                        ]
+                                    }
+                                )
+                            },
                             // Warm-ahead F2: an add-on rail composes cold
                             // otherwise - up to 40 tiles, each decoding on first
                             // sight while the Titles rail above walked warm.
@@ -1173,6 +1250,20 @@ fun SearchScreen(
                     SearchRail(
                         title = "Collections",
                         state = collectionsRailState,
+                        glide = railGlide,
+                        onGlideLanded = { index ->
+                            val landed = collectionResults.getOrNull(index)
+                            handFocusBack(
+                                landed?.let { collection ->
+                                    titleTileFocusRequesters[
+                                        searchTileFocusKey(
+                                            COLLECTIONS_RAIL_FOCUS_KEY,
+                                            "collection:${collection.id}"
+                                        )
+                                    ]
+                                }
+                            )
+                        },
                         // Warm-ahead F2. The tile draws w500, so the warm asks for
                         // the same bucket - a different width would decode into a
                         // cache entry the card never reads.
@@ -1237,7 +1328,24 @@ fun SearchScreen(
                                 0
                             }
                     )
-                    SearchRail(title = "Keywords", state = keywordsRailState) {
+                    SearchRail(
+                        title = "Keywords",
+                        state = keywordsRailState,
+                        glide = railGlide,
+                        onGlideLanded = { index ->
+                            val landed = keywordResults.getOrNull(index)
+                            handFocusBack(
+                                landed?.let { keyword ->
+                                    titleTileFocusRequesters[
+                                        searchTileFocusKey(
+                                            KEYWORDS_RAIL_FOCUS_KEY,
+                                            "keyword:${keyword.id}"
+                                        )
+                                    ]
+                                }
+                            )
+                        }
+                    ) {
                         itemsIndexed(
                             items = keywordResults,
                             key = { _, keyword: TmdbSearchKeywordResult ->
@@ -1291,7 +1399,24 @@ fun SearchScreen(
                                 0
                             }
                     )
-                    SearchRail(title = "People", state = actorsRailState) {
+                    SearchRail(
+                        title = "People",
+                        state = actorsRailState,
+                        glide = railGlide,
+                        onGlideLanded = { index ->
+                            val landed = actorResults.getOrNull(index)
+                            handFocusBack(
+                                landed?.let { person ->
+                                    titleTileFocusRequesters[
+                                        searchTileFocusKey(
+                                            ACTORS_RAIL_FOCUS_KEY,
+                                            "actor:${person.id}"
+                                        )
+                                    ]
+                                }
+                            )
+                        }
+                    ) {
                         itemsIndexed(
                             items = actorResults,
                             key = { _, person: TmdbSearchPersonResult -> "actor:${person.id}" }
@@ -1350,7 +1475,24 @@ fun SearchScreen(
                                 0
                             }
                     )
-                    SearchRail(title = "Studios", state = studiosRailState) {
+                    SearchRail(
+                        title = "Studios",
+                        state = studiosRailState,
+                        glide = railGlide,
+                        onGlideLanded = { index ->
+                            val landed = studioResults.getOrNull(index)
+                            handFocusBack(
+                                landed?.let { studio ->
+                                    titleTileFocusRequesters[
+                                        searchTileFocusKey(
+                                            STUDIOS_RAIL_FOCUS_KEY,
+                                            studio.key
+                                        )
+                                    ]
+                                }
+                            )
+                        }
+                    ) {
                         itemsIndexed(
                             items = studioResults,
                             // The kind is part of the key: a company id and a

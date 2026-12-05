@@ -1670,6 +1670,7 @@ private fun ItemGrid(
                 gridState = gridState,
                 axis = GlideAxis.Vertical,
                 enabled = holdToGlide,
+                surface = "library",
                 onGlideActiveChange = { glideActive.value = it },
                 onLandedIndex = { index ->
                     val key = itemKeys.getOrNull(index)
