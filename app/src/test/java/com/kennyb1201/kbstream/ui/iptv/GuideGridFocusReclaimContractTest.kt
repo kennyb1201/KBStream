@@ -1,0 +1,254 @@
+package com.kennyb1201.kbstream.ui.iptv
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The grid's focus reclaim, pinned from the sources (2026-12-05).
+ *
+ * The field report: "scrolling through the guide cells I'm still losing focus
+ * to the top grid / eye / sports / search button". The guide's header is the
+ * screen's FIRST focusable subtree, so every focus pass that has to PICK a node
+ * - a focused cell disposed by a scroll, a handoff that gave up, the framework
+ * restarting focus on this platform - puts the D-pad there, and the viewer never
+ * pressed Up.
+ *
+ * Two things follow, and they are what this file pins:
+ *
+ *  - a gain that arrives on the header is only expected when the grid asked for
+ *    it (an Up out of the first row, the channel column's first row or the
+ *    sidebar's first group); every other gain is reclaimed to the grid's own
+ *    home through the ordinary [GridPendingFocus] landing, and
+ *  - a handoff that gives up no longer leaves focus NOWHERE - which is the same
+ *    bug one step earlier - but lands the row's always-composed channel cell,
+ *    and says which row took it.
+ *
+ * Hit-test style, like the header trap's own contract test: this module has no
+ * Compose test harness, so the shape is asserted and the field settles it.
+ */
+class GuideGridFocusReclaimContractTest {
+
+    private val grid = source("com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt")
+    private val screen = source("com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt")
+
+    private val header = screen.slice("private fun GuideHeader(", "private fun GuideHeaderClock(")
+    private val headerCall = screen.slice("GuideHeader(", "Spacer(modifier = Modifier.height(14.dp))")
+
+    /** The reclaim itself: the unexpected gain and the asked-for one. */
+    private val reclaim = grid.slice(
+        "LaunchedEffect(headerGainSignal)",
+        "// ENTRY-FOCUS F1b/F1c: the grab itself"
+    )
+
+    /** The give-up tail of the pending landing. */
+    private val giveUp = grid.slice(
+        "if (landed) return@LaunchedEffect",
+        "// F1b: the sidebar has to be composed"
+    )
+
+    // ── C1: the header reports the gain, the screen counts it ──────────────
+
+    @Test
+    fun `the header row reports a focus gain without touching its buttons`() {
+        assertTrue(
+            "C1a: one watcher on the row, built only when a grid is listening",
+            header.contains("val buttonFocusWatcher = if (onButtonFocusGain != null)") &&
+                header.contains("Modifier.onFocusChanged { state ->") &&
+                header.contains("if (state.hasFocus) onButtonFocusGain()")
+        )
+        assertTrue(
+            "C1b: and it is on the BUTTON row, the one whose aggregate focus state " +
+                "changes when the D-pad arrives",
+            header.contains("modifier = buttonFocusWatcher,")
+        )
+        assertFalse(
+            "C1c: no per-button focus plumbing - the buttons keep their one DOWN handler",
+            header.contains("FocusRequester()")
+        )
+        assertTrue(
+            "C1d: the screen bumps the counter, grid only",
+            screen.contains("var gridHeaderFocusSignal by remember { mutableStateOf(0) }") &&
+                headerCall.contains("onButtonFocusGain = if (guideView == GuideViewMode.GRID) {") &&
+                headerCall.contains("{ gridHeaderFocusSignal += 1 }")
+        )
+        assertTrue(
+            "C1e: and the counter is what the grid reads",
+            screen.contains("headerGainSignal = gridHeaderFocusSignal,") &&
+                grid.contains("headerGainSignal: Int = 0,")
+        )
+    }
+
+    // ── C2: an unexpected gain is reclaimed through the normal landing ─────
+
+    @Test
+    fun `an unasked gain goes back through the pending landing`() {
+        assertTrue(
+            "C2a: the effect is keyed on the counter, so one gain is one reclaim",
+            grid.contains("LaunchedEffect(headerGainSignal) {") &&
+                reclaim.contains("if (headerGainSignal <= 0) return@LaunchedEffect")
+        )
+        assertTrue(
+            "C2b: the reclaim is the ordinary pending focus - scroll the row, ask " +
+                "the cell with retries - not a second route into the grid",
+            reclaim.contains(
+                "pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)"
+            )
+        )
+        assertTrue(
+            "C2c: the remembered home is what it reclaims",
+            reclaim.contains("val rowIndex = focusedRow.coerceIn(0, rows.lastIndex)") &&
+                reclaim.contains("rows.getOrNull(rowIndex)?.cells?.firstOrNull { it.id == id }")
+        )
+        assertTrue(
+            "C2d: a reclaim says so, with the home it landed on",
+            reclaim.contains("grid focus-reclaim signal=\$headerGainSignal row=\$rowIndex") &&
+                reclaim.contains(
+                    "home=\${if (cell == null) \"channel\" else \"cell\"}"
+                )
+        )
+        assertTrue(
+            "C2e: the sidebar is a home of its own (F1e), so a viewer in the group " +
+                "list is reclaimed there",
+            reclaim.contains("if (sidebarVisible && focusHome == GridFocusHome.SIDEBAR) {") &&
+                reclaim.contains("pendingSidebarFocus = true") &&
+                reclaim.contains("grid focus-reclaim signal=\$headerGainSignal home=sidebar")
+        )
+    }
+
+    // ── C3: the one gain the grid asked for is not reclaimed ───────────────
+
+    @Test
+    fun `the three Up exits arm the handoff, so the header stays reachable`() {
+        assertEquals(
+            "C3a: one arming site per Up exit - the cell column, the channel " +
+                "column and the sidebar",
+            grid.countOccurrences("headerHandoff =\n"),
+            3
+        )
+        assertTrue(
+            "C3b: armed on the request's own answer, so a request that could not be " +
+                "dispatched does not swallow the next real loss",
+            grid.countOccurrences(
+                "headerHandoff =\n" +
+                    "                        runCatching { headerFocusRequester.requestFocus() }" +
+                    ".getOrDefault(false)"
+            ) == 1 &&
+                grid.countOccurrences(
+                    "headerHandoff =\n" +
+                        "                    runCatching { headerFocusRequester.requestFocus() }" +
+                        ".getOrDefault(false)"
+                ) == 2
+        )
+        assertTrue(
+            "C3c: and the gain it caused is consumed exactly once",
+            reclaim.contains("if (headerHandoff) {") &&
+                reclaim.contains("headerHandoff = false") &&
+                reclaim.contains("grid header gain asked signal=\$headerGainSignal")
+        )
+        assertTrue(
+            "C3d: the reclaim cannot swallow the Up that left the grid - it stands " +
+                "down before the grid check",
+            reclaim.indexOf("if (headerHandoff) {") < reclaim.indexOf("if (!gridOwnedFocus")
+        )
+    }
+
+    // ── C4: a give-up lands inside the grid, never nowhere ─────────────────
+
+    @Test
+    fun `a handoff that gives up lands the row's channel cell`() {
+        assertTrue(
+            "C4a: the target row first, the row on screen as the last resort",
+            giveUp.contains("val homeRows = listOfNotNull(") &&
+                giveUp.contains("rows.getOrNull(target.rowIndex),") &&
+                giveUp.contains("rows.getOrNull(rowListState.firstVisibleItemIndex")
+        )
+        assertTrue(
+            "C4b: through the channel column's own requester, which is composed " +
+                "with the row",
+            giveUp.contains("val requester = channelRequesters[home.channelKey] ?: continue")
+        )
+        assertTrue(
+            "C4c: and the focus state follows the landing",
+            giveUp.contains("focusedCellId = null") &&
+                giveUp.contains("focusHome = GridFocusHome.CHANNEL")
+        )
+        assertTrue(
+            "C4d: the give-up line now says what took the press",
+            giveUp.contains("reclaim=") &&
+                giveUp.contains("reclaimed = \"channel row=\$index\"")
+        )
+        assertFalse(
+            "C4e: it is not a second attempt loop - the bounded retry above still " +
+                "owns the ask",
+            giveUp.contains("while (attempts")
+        )
+    }
+
+    // ── C5: nothing else about the header changed ──────────────────────────
+
+    @Test
+    fun `Up still reaches the header and the list view reports nothing`() {
+        assertTrue(
+            "C5a: Up out of the first row still asks the screen's header requester",
+            grid.contains("headerFocusRequester.requestFocus()") &&
+                screen.contains("headerFocusRequester = viewToggleFocusRequester")
+        )
+        assertTrue(
+            "C5b: the watcher is grid only, so the list bumps nothing",
+            headerCall.contains("onButtonFocusGain = if (guideView == GuideViewMode.GRID) {") &&
+                headerCall.contains("{ gridHeaderFocusSignal += 1 }")
+        )
+        assertTrue(
+            "C5c: the header still takes no Up/Left/Right of its own - DOWN is all " +
+                "the buttons ever handled",
+            header.contains("Key.DirectionDown") &&
+                !header.contains("Key.DirectionUp") &&
+                !header.contains("Key.DirectionLeft") &&
+                !header.contains("Key.DirectionRight")
+        )
+    }
+
+    // ── source access ─────────────────────────────────────────────────────
+
+    private fun String.countOccurrences(needle: String): Int {
+        var count = 0
+        var at = indexOf(needle)
+        while (at >= 0) {
+            count++
+            at = indexOf(needle, at + needle.length)
+        }
+        return count
+    }
+
+    private fun source(relative: String): String {
+        val file = File(findSourceRoot(), relative)
+        assertTrue("source missing: $file", file.isFile)
+        return file.readText()
+    }
+
+    private fun String.slice(startMarker: String, endMarker: String): String {
+        val start = indexOf(startMarker)
+        assertTrue("$startMarker is missing", start >= 0)
+        val end = indexOf(endMarker, start)
+        assertTrue("$endMarker must follow $startMarker", end > start)
+        return substring(start, end)
+    }
+
+    private fun findSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
+        )
+    }
+}

@@ -231,6 +231,18 @@ internal fun GuideGridView(
      */
     returnFocusSignal: Int,
     /**
+     * Bumped every time a guide-header button TAKES focus (2026-12-05). The
+     * screen's header row reports it; this grid decides whether it asked for
+     * that focus ([headerHandoff]) or whether the focus merely fell there.
+     *
+     * The field report is the second case: scrolling cells ended with the
+     * D-pad on the header's grid/eye/sports/search buttons. The header is the
+     * first focusable subtree of the screen, so ANY focus pass that had to pick
+     * a node - a focused cell disposed by a scroll, a handoff that gave up, a
+     * framework focus restart - puts it there, and the viewer never asked.
+     */
+    headerGainSignal: Int = 0,
+    /**
      * ENTRY-FOCUS F1a: the guide has just been opened on this grid, so the grid
      * owes one entry focus grab. The list has always had one; the grid had none,
      * so a guide that opened straight into the persisted grid view started with
@@ -301,6 +313,16 @@ internal fun GuideGridView(
     // to live time (a follow, an hour re-anchor, a fresh open).
     var pagedByViewer by remember { mutableStateOf(false) }
     var focusHome by remember { mutableStateOf(GridFocusHome.CHANNEL) }
+    // The one header gain the grid DID ask for: an Up out of the first row, the
+    // channel column's first row, or the sidebar's first group. Set with the
+    // request, consumed by the gain that arrives a frame later, so a deliberate
+    // exit up is never reclaimed - and every other gain is.
+    var headerHandoff by remember { mutableStateOf(false) }
+    // Whether the grid has held the D-pad at least once since it composed. A
+    // header gain before that is not a loss - it is the viewer who toggled to
+    // the grid from the header toggle, which is where focus already was - so
+    // there is no home to reclaim and the reclaim must not run.
+    var gridOwnedFocus by remember { mutableStateOf(false) }
 
     val rowListState = rememberLazyListState()
     val timeScroll = rememberScrollState()
@@ -524,11 +546,35 @@ internal fun GuideGridView(
             pendingScrollCellId = null
         }
         if (landed) return@LaunchedEffect
+        // 2026-12-05: a GIVE-UP USED TO LEAVE FOCUS NOWHERE, and "nowhere" is
+        // not a state a viewer can see: the next focus pass picks the screen's
+        // first focusable subtree, which is the guide's header - the field's
+        // "scrolling the guide cells, focus jumped to the eye/sports/search
+        // buttons". The row's own channel cell is composed whenever the row is,
+        // and the first row on screen is always composed, so the press still
+        // lands INSIDE the grid; the line names which row took it. A reclaim of
+        // null is the honest case where even that had no attached node.
+        val homeRows = listOfNotNull(
+            rows.getOrNull(target.rowIndex),
+            rows.getOrNull(rowListState.firstVisibleItemIndex.coerceIn(0, rows.lastIndex))
+        )
+        var reclaimed: String? = null
+        for (home in homeRows) {
+            val requester = channelRequesters[home.channelKey] ?: continue
+            if (!runCatching { requester.requestFocus() }.getOrDefault(false)) continue
+            val index = rows.indexOfFirst { it.channelKey == home.channelKey }.coerceAtLeast(0)
+            focusedRow = index
+            focusedCellId = null
+            focusHome = GridFocusHome.CHANNEL
+            reclaimed = "channel row=$index"
+            break
+        }
         // F1c: the retry is the fallback, not a silent end. A handoff that dies
         // without a line is the bug this spec is about - the press was consumed
         // and nothing moved, and the log said nothing either.
         val guideLine = "grid handoff pending-giveup row=${target.rowIndex} cell=${target.cellId} " +
-            "channel=${target.channelFocus} requester=$requesterSeen attempts=$attempts"
+            "channel=${target.channelFocus} requester=$requesterSeen attempts=$attempts " +
+            "reclaim=${reclaimed ?: "none"}"
         Log.i(
             "GUIDE",
             guideLine
@@ -583,6 +629,61 @@ internal fun GuideGridView(
         // eight attempts against a row that was never there.
         val guideLine = "grid handoff channel->sidebar group=$label landed=$landed " +
             "attempts=$attempts scrolled=$scrolled"
+        Log.i(
+            "GUIDE",
+            guideLine
+        )
+        GuideTrace.note(guideLine)
+    }
+
+    // 2026-12-05: a header gain the grid did NOT ask for. This is the field's
+    // "scrolling through the guide cells, I'm still losing focus to the top
+    // grid / eye / sports / search button": the header is the screen's first
+    // focusable subtree, so a focus pass that has to pick a node - a focused
+    // cell disposed under a scroll, a handoff that gave up, the framework
+    // restarting focus - lands there rather than nowhere, and the viewer never
+    // pressed Up.
+    //
+    // The reclaim goes back through [GridPendingFocus], i.e. the SAME landing
+    // every press uses: the remembered row is scrolled into place, the remembered
+    // cell is asked for with the usual retries, and a reclaim that cannot land
+    // still ends on that row's channel cell rather than in silence. [headerHandoff]
+    // is the one gain that is expected - an Up out of the first row, the channel
+    // column's first row or the sidebar's first group - and it is consumed here,
+    // exactly once, so the header stays reachable.
+    //
+    // Its OWN effect, above the header return's: the return's pinned shape (one
+    // exit per landed path, geometry for the rest) is not this effect's to
+    // widen.
+    LaunchedEffect(headerGainSignal) {
+        if (headerGainSignal <= 0) return@LaunchedEffect
+        if (headerHandoff) {
+            headerHandoff = false
+            GuideTrace.note("grid header gain asked signal=$headerGainSignal")
+            return@LaunchedEffect
+        }
+        // The grid never held focus: nothing was lost (a list->grid toggle keeps
+        // the header toggle focused, by design), so there is nothing to reclaim.
+        if (!gridOwnedFocus || rows.isEmpty()) return@LaunchedEffect
+        // The sidebar is its own home (F1e): a reclaim while the viewer was in
+        // the group list belongs back there, not in a grid row.
+        if (sidebarVisible && focusHome == GridFocusHome.SIDEBAR) {
+            pendingSidebarFocus = true
+            val sidebarLine = "grid focus-reclaim signal=$headerGainSignal home=sidebar"
+            Log.i(
+                "GUIDE",
+                sidebarLine
+            )
+            GuideTrace.note(sidebarLine)
+            return@LaunchedEffect
+        }
+        val rowIndex = focusedRow.coerceIn(0, rows.lastIndex)
+        val cell = focusedCellId?.let { id ->
+            rows.getOrNull(rowIndex)?.cells?.firstOrNull { it.id == id }
+        }
+        pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)
+        val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
+            "cell=${cell?.id} home=${if (cell == null) "channel" else "cell"}"
         Log.i(
             "GUIDE",
             guideLine
@@ -1010,7 +1111,14 @@ internal fun GuideGridView(
                     // the header". With gap-only rows landing again (see
                     // [verticalTarget]) there is always a target above a row
                     // that is not the first.
-                    runCatching { headerFocusRequester.requestFocus() }
+                    //
+                    // This is the ASKED-FOR header gain, so the reclaim stands
+                    // down for it ([headerHandoff]). Armed on the request's own
+                    // answer: a request that could not even be dispatched will
+                    // not produce a gain, and arming for it would swallow the
+                    // next loss instead of reclaiming it.
+                    headerHandoff =
+                        runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)
                 }
                 return true
             }
@@ -1075,7 +1183,10 @@ internal fun GuideGridView(
         }
         Key.DirectionUp -> {
             if (rowIndex == 0) {
-                runCatching { headerFocusRequester.requestFocus() }
+                // Asked for, like the cell column's first row (see
+                // [headerHandoff]).
+                headerHandoff =
+                    runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)
             } else {
                 handoffFocus(rowIndex - 1, null, "channel-up")
             }
@@ -1095,7 +1206,8 @@ internal fun GuideGridView(
     fun onSidebarKey(index: Int, key: Key): Boolean = when (key) {
         Key.DirectionUp -> {
             if (index == 0) {
-                runCatching { headerFocusRequester.requestFocus() }
+                headerHandoff =
+                    runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)
             } else {
                 val previous = groups.getOrNull(index - 1)
                 if (previous != null) {
@@ -1216,7 +1328,10 @@ internal fun GuideGridView(
                     state = sidebarState,
                     requesters = sidebarRequesters,
                     onKey = ::onSidebarKey,
-                    onRowFocus = { focusHome = GridFocusHome.SIDEBAR },
+                    onRowFocus = {
+                        focusHome = GridFocusHome.SIDEBAR
+                        gridOwnedFocus = true
+                    },
                 )
             }
 
@@ -1332,6 +1447,7 @@ internal fun GuideGridView(
                                     focusedRow = index
                                     focusedCellId = null
                                     focusHome = GridFocusHome.CHANNEL
+                                    gridOwnedFocus = true
                                 },
                                 onPlay = { onPlay(row.item) },
                             )
@@ -1352,6 +1468,10 @@ internal fun GuideGridView(
                                     focusedRow = index
                                     focusedCellId = cell.id
                                     focusHome = GridFocusHome.CELL
+                                    // The grid has the D-pad: from here on, a
+                                    // header gain it did not ask for is a loss
+                                    // and is reclaimed (2026-12-05).
+                                    gridOwnedFocus = true
                                 },
                                 onKey = { cell, key -> onCellKey(index, cell, key) },
                             )

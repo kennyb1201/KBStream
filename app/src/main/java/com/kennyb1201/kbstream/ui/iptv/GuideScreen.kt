@@ -328,6 +328,20 @@ fun GuideScreen(
     // Bumped by the header's Down, so the grid can return focus to the home it
     // left (F1e).
     var gridReturnFocusSignal by remember { mutableStateOf(0) }
+    // Bumped whenever one of the header's buttons TAKES focus while the grid is
+    // the body. The grid reads it as an unexpected gain and reclaims the home it
+    // was on, unless it was the grid itself that sent focus up (see
+    // GuideGridView's headerHandoff).
+    //
+    // Why this exists (2026-12-05 field report: "scrolling through the guide
+    // cells I'm still losing focus to the top grid / eye / sports / search
+    // button"): the guide's header is the FIRST focusable subtree in the screen,
+    // so any focus pass that has to pick a node - a focused cell disposed under
+    // a scroll, a handoff that gave up, the framework restarting focus - lands
+    // on the toggle at the head of the header row. Down from there comes back
+    // (HEADER-TRAP), but Up out of a mid-grid row into the header is not where a
+    // viewer scrolling cells meant to go, and the header is where they ended up.
+    var gridHeaderFocusSignal by remember { mutableStateOf(0) }
     /**
      * ENTRY-FOCUS F1a: armed when the guide is opened straight onto the grid,
      * consumed by the grid's own grab.
@@ -1731,6 +1745,14 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                         } else {
                             null
                         },
+                        // The other direction of the same handoff: a button in
+                        // this row taking focus the grid did not ask for. Only
+                        // the grid can reclaim, so the list passes null.
+                        onButtonFocusGain = if (guideView == GuideViewMode.GRID) {
+                            { gridHeaderFocusSignal += 1 }
+                        } else {
+                            null
+                        },
                         // F1e: Down from the header goes back into the grid, to
                         // the home focus left (sidebar row or the channel/cell).
                         // Grid only: on the list the header is above the chips.
@@ -1790,6 +1812,10 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             // it owes it the one grab the list already has.
                             entryFocusArmed = gridEntryFocusArmed,
                             onEntryFocusDone = { gridEntryFocusArmed = false },
+                            // Every header gain, so the grid can tell the press
+                            // that meant to be up there from a focus pass that
+                            // fell there.
+                            headerGainSignal = gridHeaderFocusSignal,
                             sidebarVisible = gridSidebarVisible,
                             onSidebarVisibleChange = { gridSidebarVisible = it },
                             previewEnabled = gridPreviewEnabled,
@@ -3172,6 +3198,12 @@ private fun GuideHeader(
      * list, where DOWN from the header goes to the chips instead.
      */
     onDownReturn: (() -> Unit)? = null,
+    /**
+     * Fired when focus moves INTO the button row from outside it - the grid's
+     * reclaim trigger (2026-12-05). Not fired by a move between two buttons:
+     * that is a walk, not a gain.
+     */
+    onButtonFocusGain: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     // HEADER-TRAP F1a/F1b: every button drives the return into the guide
@@ -3222,7 +3254,23 @@ private fun GuideHeader(
             }
         }
 
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The row itself is not focusable, so its focus state is the aggregate
+        // of the buttons in it: `hasFocus` turns true the first frame one of
+        // them holds the D-pad, and false when the grid took it back. That is
+        // the gain the grid cannot see from inside itself.
+        val buttonFocusWatcher = if (onButtonFocusGain != null) {
+            Modifier.onFocusChanged { state ->
+                if (state.hasFocus) onButtonFocusGain()
+            }
+        } else {
+            Modifier
+        }
+
+        Row(
+            modifier = buttonFocusWatcher,
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             // The List / Grid toggle (F4): the glyph IS the state, the way the
             // word was - a grid icon while the grid is up, a list icon while the
             // list is, accent-tinted so the active view still reads. Same KBCard
