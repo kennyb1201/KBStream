@@ -161,13 +161,17 @@ class WalkGestureSplitTest {
         val trace = source("com/kennyb1201/kbstream/data/reporting/UiFrameTrace.kt")
         assertTrue(
             "the glide's rising edge must open a session when no other meter " +
-                "is running, or a hold is never sampled at all",
-            trace.contains("if (active == null) begin(GLIDE_LABEL)")
+                "is running, or a hold is never sampled at all. Since 2026-12-05 the " +
+                "label travels with the edge (Home and the Library both glide), so " +
+                "the opening edge stores it and the session is begun under it",
+            trace.contains("glideLabel = label") &&
+                trace.contains("begin(glideLabel)")
         )
         assertTrue(
-            "and the falling edge must close it again, or the next step's walk " +
-                "is filed under a glide that ended",
-            trace.contains("endIf(GLIDE_LABEL)")
+            "and the falling edge must close THAT session again, or the next step's " +
+                "walk is filed under a glide that ended - or, with a fixed label, a " +
+                "Library glide is never closed because its label differs",
+            trace.contains("endIf(glideLabel)")
         )
         assertTrue(
             "the label has to be a surface-shaped one, so the paste carries " +
