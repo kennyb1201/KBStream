@@ -8861,8 +8861,20 @@ fun DetailScreen(
                                                 enabled = holdToGlide,
                                                 onGlideActiveChange = glideActiveChange
                                             ) { index ->
-                                                chipColumnRequesters[PEOPLE_ROW_KEY]
-                                                    ?.getOrNull(index)
+                                                // The people rail's slots are
+                                                // the poster COLUMNS, not the
+                                                // item indices: a separator is
+                                                // an item with no card (see
+                                                // peopleColumns), so the item
+                                                // the row stopped on has to be
+                                                // translated before it is asked
+                                                // for.
+                                                peopleColumns.getOrNull(index)
+                                                    ?.let { column ->
+                                                        chipColumnRequesters[
+                                                            PEOPLE_ROW_KEY
+                                                        ]?.getOrNull(column)
+                                                    }
                                             }
                                         )
                                 ) {

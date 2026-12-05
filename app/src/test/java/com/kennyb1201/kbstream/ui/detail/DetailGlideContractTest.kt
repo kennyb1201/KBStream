@@ -111,10 +111,20 @@ class DetailGlideContractTest {
             "the landing is the first fully visible card",
             source.contains("glideLandingIndex(info)?.let(requesterAt)")
         )
+        assertTrue(
+            "the people rail's slots are its poster COLUMNS (a separator is an " +
+                "item with no card), so its landing translates the item the row " +
+                "stopped on before it asks for it - landing by item index would " +
+                "name the wrong actor on any rail with a separator above the " +
+                "landing",
+            source.contains(
+                "peopleColumns.getOrNull(index) ?.let { column -> " +
+                    "chipColumnRequesters[ PEOPLE_ROW_KEY ]?.getOrNull(column) }"
+            )
+        )
         listOf(
             "GENRE_ROW_KEY",
             "KEYWORDS_ROW_KEY",
-            "PEOPLE_ROW_KEY",
             "NETWORK_ROW_KEY",
             "PRODUCTION_ROW_KEY",
             "COLLECTION_ROW_KEY",
