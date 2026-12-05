@@ -144,6 +144,51 @@ class SpotlightLogoContractTest {
     }
 
     @Test
+    fun `the mark is decoded at the box it is drawn in, not at the loading layout`() {
+        // Field 0.9.671: `herologo: tmdb=772 ... layer=disk size=99x35` in a
+        // panel whose logo box is 300x82dp (600x164px at the box's density), and
+        // the photo showed the 6x upscale. Coil had resolved the request's size
+        // from the layout, and the panel's title box is measured with almost no
+        // height while the 16:9 backdrop sits above it. The drawer now states
+        // the box's own pixels, exactly as the panel backdrop states its
+        // stillDecodeSize.
+        val screen = source(SCREEN)
+        val drawer = screen.substringAfter("internal fun HeroClearLogo(")
+            .substringBefore("private fun isDarkMonochromeArtwork(")
+        assertTrue(
+            "the drawer takes the box it is drawn in, defaulting to the hero's",
+            drawer.contains("boxWidth: Dp = HeroLogoWidth") &&
+                drawer.contains("boxHeight: Dp = HeroLogoHeight")
+        )
+        assertTrue(
+            "and asks for that box in pixels, by the box's own density",
+            drawer.contains("val decodeWidthPx = remember(density, boxWidth) {") &&
+                drawer.contains("with(density) { boxWidth.roundToPx() }.coerceAtLeast(1)") &&
+                drawer.contains("with(density) { boxHeight.roundToPx() }.coerceAtLeast(1)")
+        )
+        assertTrue(
+            "the request states it, so the decode cannot come from the animating frame",
+            drawer.contains(".size(decodeWidthPx, decodeHeightPx)")
+        )
+        assertTrue(
+            "still 8888: the request stays a crossfading one (ImagePipelineContractTest), " +
+                "so `.size` must sit BEFORE the crossfade line",
+            drawer.indexOf(".size(decodeWidthPx, decodeHeightPx)") in 0 until
+                drawer.indexOf(".crossfade(true)")
+        )
+        assertTrue(
+            "the hero hands over its own box - the Collection manifest's larger one included",
+            screen.contains("boxWidth = heroLogoWidth,") &&
+                screen.contains("boxHeight = heroLogoHeight,")
+        )
+        assertTrue(
+            "and the panel's box IS the drawer's default, so it needs no arguments",
+            source(PREVIEW).contains(".width(HeroLogoWidth)") &&
+                source(PREVIEW).contains(".height(HeroLogoHeight)")
+        )
+    }
+
+    @Test
     fun `no logo is the text title, unchanged`() {
         val preview = source(PREVIEW)
         assertTrue(

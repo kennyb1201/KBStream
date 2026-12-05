@@ -1477,14 +1477,16 @@ private fun HeroBackdropArt(url: String?) {
  * ONE drawer, not two: the panel's title box reuses this rather than growing a
  * second image loader with its own fit, fallback and dark-mark handling.
  *
- * The two trailing parameters exist for that reuse and change nothing for the
+ * The trailing parameters exist for that reuse and change nothing for the
  * hero (their defaults are the hero's own behaviour):
  *
  * - [showPlaceholder] false tells this NOT to draw its own stand-in name, for a
  *   caller that already has the name on screen underneath (the panel keeps its
  *   title Text in the box to size it, and that Text is the fallback);
  * - [onPainted] reports the moment the art actually paints, which is what lets
- *   that caller hide its Text under the logo (and only then).
+ *   that caller hide its Text under the logo (and only then);
+ * - [boxWidth]/[boxHeight] are the box the mark is drawn in, which is also the
+ *   size its decode is requested at (the panel's box is the default).
  *
  * The name standing in while the art loads - and staying up for good if it fails
  * - is unchanged: that is [artPainted] and it is what makes S5 true for both
@@ -1505,9 +1507,39 @@ internal fun HeroClearLogo(
     /** Draw the name while the art loads. False when the caller draws it itself. */
     showPlaceholder: Boolean = true,
     /** Called with true the first time the art paints (never with false). */
-    onPainted: (Boolean) -> Unit = {}
+    onPainted: (Boolean) -> Unit = {},
+    /**
+     * The box this mark is DRAWN in, in dp - the size the decode is asked for
+     * (2026-12-05, the soft-wordmark report).
+     *
+     * Both callers draw the mark in a fixed box: the hero's `heroLogoWidth` x
+     * `heroLogoHeight` and the panel's [HeroLogoWidth] x [HeroLogoHeight]. The
+     * request used to state no size, so Coil resolved one from whatever
+     * constraints the layout reported while the art loaded. In the panel that is
+     * the worst moment of its life: the panel is a fixed-height block whose 16:9
+     * backdrop sits above the title, so for the first frames the title box is
+     * measured with almost no height left. The field paste (0.9.671) caught the
+     * result - `herologo: tmdb=772 ... size=99x35` drawn into a 600x164 box, a
+     * 6x upscale - and the photo showed it.
+     *
+     * So the decode is the box's own pixels, independent of the animating
+     * layout, exactly as the panel's backdrop states its `stillDecodeSize`. A
+     * request larger than the drawn box only costs a downscale; smaller is the
+     * blur.
+     */
+    boxWidth: Dp = HeroLogoWidth,
+    boxHeight: Dp = HeroLogoHeight
 ) {
     var logoIsDark by remember(url) { mutableStateOf(false) }
+    // The box in the pixels it is drawn at: dp rounded by the same density the
+    // box lays out with, so this holds at every TV and phone density.
+    val density = LocalDensity.current
+    val decodeWidthPx = remember(density, boxWidth) {
+        with(density) { boxWidth.roundToPx() }.coerceAtLeast(1)
+    }
+    val decodeHeightPx = remember(density, boxHeight) {
+        with(density) { boxHeight.roundToPx() }.coerceAtLeast(1)
+    }
     val scope = rememberCoroutineScope()
     // The file this draw is about, masked the way the player's `LOGO:` lines
     // mask it (host + bounded path, no query): the shape IS the identity, and a
@@ -1551,9 +1583,13 @@ internal fun HeroClearLogo(
         }
 
         AsyncImage(
-            model = remember(url, context) {
+            model = remember(url, context, decodeWidthPx, decodeHeightPx) {
                 ImageRequest.Builder(context)
                     .data(url)
+                    // The box, not the layout's current constraints: a wordmark
+                    // decoded at the tightest frame of the panel's life is the
+                    // 99x35 bitmap the field paste caught (2026-12-05).
+                    .size(decodeWidthPx, decodeHeightPx)
                     .crossfade(true)
                     .allowRgb565(false)
                     .build()
@@ -2976,7 +3012,11 @@ private fun HomeHero(
                             ?: ImageOverrides.tmdbIdOf(meta?.id ?: preview.id),
                         // Fixed size, coerced by the parent column's constraints
                         // on narrow screens; Collection manifests get the larger
-                        // box so their wordmark logos carry the hero.
+                        // box so their wordmark logos carry the hero. The request
+                        // is decoded at that box's pixels rather than at whatever
+                        // the layout reports while it loads (2026-12-05).
+                        boxWidth = heroLogoWidth,
+                        boxHeight = heroLogoHeight,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

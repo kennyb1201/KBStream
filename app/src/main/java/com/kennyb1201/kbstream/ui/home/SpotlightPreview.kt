@@ -153,11 +153,22 @@ internal class SpotlightCardFocus {
         snapshot = current.copy(bounds = bounds)
     }
 
-    fun onCardFocus(focused: Boolean, card: () -> SpotlightCardSnapshot) {
+    fun onCardFocus(
+        focused: Boolean,
+        /**
+         * The card NODE that is reporting - the card's own `FocusRequester`.
+         *
+         * Passed rather than read off [cardRequester] because the blur path
+         * needs the reporting card's identity, not the last one that took
+         * focus: those differ exactly when a blur arrives late (2026-12-05).
+         */
+        node: Any?,
+        card: () -> SpotlightCardSnapshot
+    ) {
         if (focused) {
-            // The card sets `cardRequester` before it reports, so this is the
-            // node that just took focus.
-            focusedNode = cardRequester
+            // The card set `cardRequester` before it reported (BACK returns
+            // there); [node] is that same requester.
+            focusedNode = node
             focusToken++
             val next = card()
             snapshot = next
@@ -171,7 +182,7 @@ internal class SpotlightCardFocus {
                 key = next.id?.let { id -> "${next.type.orEmpty()}:$id" },
                 title = next.title
             )
-        } else {
+        } else if (node == null || node === focusedNode) {
             if (snapshot != null) SpotlightDiagTrace.spotlightBlurred()
             // The SNAPSHOT IS KEPT (2026-11-12): focus has left, the card has
             // not gone anywhere. The panel's host debounces this bit and decides,
@@ -179,6 +190,23 @@ internal class SpotlightCardFocus {
             // the viewer really has moved on. Clearing it here is what made a
             // one-frame blur look like the viewer leaving.
             cardFocused = false
+        } else {
+            // ── A blur from a card that is NOT the focused one (2026-12-05) ──
+            //
+            // A move's two focus events do not always arrive blur-then-focus: a
+            // card disposed by a rail re-deal can report its blur after its
+            // replacement has taken focus. The late blur then used to clear this
+            // one global bit while the new card was still focused - so the Home
+            // read "nothing is focused", the dwell's grace emptied `heldNode`,
+            // the focusLeft branch spent every card's clock, and that card could
+            // not expand however long the viewer held it.
+            // Field 0.9.671, the "not every item" report, and the paste shows
+            // it: `focus card='Cars 3'`, `collapse guard=cardChanged`, then
+            // `blur (last snapshot kept) +1501ms after expand` for the card just
+            // left. The line above is that report: the blur is named as ignored
+            // rather than counted as the viewer leaving, and only the card that
+            // is actually held may clear the bit.
+            SpotlightDiagTrace.spotlightStaleBlur()
         }
     }
 }

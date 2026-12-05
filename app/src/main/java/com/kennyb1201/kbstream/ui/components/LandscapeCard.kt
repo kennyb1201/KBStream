@@ -208,7 +208,10 @@ fun LandscapeCard(
                         spotlightFocus.cardRequester = spotlightCardRequester
                         spotlightFocus.updateBounds(spotlightBounds.rect)
                     }
-                    spotlightFocus.onCardFocus(state.isFocused) {
+                    // The card's own node, so a blur that arrives after the
+                    // next card took focus cannot clear that card's hold
+                    // (2026-12-05).
+                    spotlightFocus.onCardFocus(state.isFocused, spotlightCardRequester) {
                         com.kennyb1201.kbstream.ui.home.SpotlightCardSnapshot(
                             title = contentDescription ?: fallbackTitle,
                             id = spotlightId,

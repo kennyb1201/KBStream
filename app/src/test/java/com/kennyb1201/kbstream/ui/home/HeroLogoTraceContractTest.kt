@@ -155,7 +155,10 @@ class HeroLogoTraceContractTest {
             "the record lives inside the request's own onSuccess, which Coil " +
                 "answers once per request - and the request is still memoized " +
                 "per URL, so a focus step does not re-run it",
-            logoDrawer.contains("model = remember(url, context) {") &&
+            // Repointed 2026-12-05: the decode size joins the memo's keys (a
+            // Collection hero's larger box is a different request), and is the
+            // only other thing a key may carry.
+            logoDrawer.contains("model = remember(url, context, decodeWidthPx, decodeHeightPx) {") &&
                 logoDrawer.indexOf("onSuccess = { state ->") in 0 until
                 logoDrawer.indexOf("HeroLogoTrace.recordDraw(")
         )

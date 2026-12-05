@@ -540,6 +540,25 @@ internal object SpotlightDiagTrace {
     }
 
     /**
+     * A blur from a card that is NOT the one being held (2026-12-05).
+     *
+     * A move's focus events do not always arrive blur-then-focus - the 0.9.671
+     * paste shows `focus card='Cars 3'` and only THEN the old card's
+     * `blur (last snapshot kept) +1501ms after expand`. That late blur cleared
+     * the tracker's one focus bit while Cars 3 was still held, the dwell's grace
+     * emptied it, and the card could not expand however long the viewer waited.
+     * The field report is "the spotlight layout isn't always popping up for every
+     * item". Named here because the paste used to show only a blur and a card
+     * that never expanded, which reads as the viewer having moved on.
+     *
+     * The tracker ignores it (the held card keeps the bit). This line is the
+     * evidence that a late blur was seen at all.
+     */
+    fun spotlightStaleBlur() {
+        note(SPOTLIGHT + "blur ignored (a different card is held)")
+    }
+
+    /**
      * The dwell effect's inputs on its last run, and the card it armed on.
      *
      * [token] is recorded but is deliberately NOT one of the effect's keys (see

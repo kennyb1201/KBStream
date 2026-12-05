@@ -245,7 +245,10 @@ class SpotlightScrollHeroContractTest {
         )
         assertTrue(
             "reports its focus, its bounds and its own node",
-            landscape.contains("onCardFocus(state.isFocused)") &&
+            // Repointed 2026-12-05: the blur has to name the card that is
+            // reporting, so a late blur from the card just left cannot clear the
+            // held card's focus bit (see SpotlightDwellContractTest).
+            landscape.contains("onCardFocus(state.isFocused, spotlightCardRequester)") &&
                 // Repointed by the 2026-11-14 scrolling spec (F5): the bounds
                 // live in a plain holder now, so they are read at the moment
                 // they are reported instead of being Compose state written on

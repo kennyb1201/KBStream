@@ -79,12 +79,49 @@ class SpotlightDwellContractTest {
             tracker.contains("cardFocused = true")
         )
         val blur = tracker.substringAfter("fun onCardFocus(")
-            .substringAfter("} else {")
             .substringBefore("fun updateBounds")
         assertTrue("the blur clears the focus bit", blur.contains("cardFocused = false"))
         assertFalse(
             "but it must NOT clear the snapshot: the Home debounces and decides",
             blur.contains("snapshot = null")
+        )
+    }
+
+    @Test
+    fun `a late blur from the card just left cannot clear the held card`() {
+        // Field 0.9.671 ("the spotlight layout isn't always popping up for
+        // every item"): `focus card='Cars 3'` then, from the card just left,
+        // `blur (last snapshot kept) +1501ms after expand`. Compose dispatches a
+        // move's events in tree order, so a leftward move focuses the new card
+        // BEFORE blurring the old one - the old blur cleared cardFocused while
+        // Cars 3 was held, and its dwell spent every card's clock and never
+        // expanded.
+        assertTrue(
+            "the tracker is told WHICH card is reporting",
+            tracker.contains("fun onCardFocus(") &&
+                tracker.contains("node: Any?,") &&
+                tracker.contains("focusedNode = node")
+        )
+        val blurBranch = tracker.substringAfter("} else if (node == null || node === focusedNode) {")
+            .substringBefore("} else {")
+        assertTrue(
+            "only the held card's own blur clears the bit",
+            blurBranch.contains("cardFocused = false")
+        )
+        assertTrue(
+            "and the late blur is named in the paste rather than silently dropped",
+            tracker.contains("SpotlightDiagTrace.spotlightStaleBlur()") &&
+                source(TRACE).contains("fun spotlightStaleBlur()")
+        )
+        assertTrue(
+            "both cards pass their own node, which is what makes the check possible",
+            source(SPOTLIGHT_PREVIEW).contains("focusToken++") &&
+                source(POSTER_CARD).contains(
+                    "onCardFocus(state.isFocused, spotlightCardRequester)"
+                ) &&
+                source(LANDSCAPE_CARD).contains(
+                    "onCardFocus(state.isFocused, spotlightCardRequester)"
+                )
         )
     }
 
@@ -300,5 +337,8 @@ class SpotlightDwellContractTest {
         const val SPOTLIGHT_PREVIEW = "com/kennyb1201/kbstream/ui/home/SpotlightPreview.kt"
         const val HOME = "com/kennyb1201/kbstream/ui/home/HomeScreen.kt"
         const val VIEW_MODEL = "com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"
+        const val TRACE = "com/kennyb1201/kbstream/data/reporting/SpotlightDiagTrace.kt"
+        const val POSTER_CARD = "com/kennyb1201/kbstream/ui/components/PosterCard.kt"
+        const val LANDSCAPE_CARD = "com/kennyb1201/kbstream/ui/components/LandscapeCard.kt"
     }
 }

@@ -120,8 +120,12 @@ class SpotlightPanelReworkContractTest {
         assertTrue(
             "the identity is the card's NODE: the same show on two rails is two " +
                 "cards, and the title's type:id cannot tell them apart",
+            // Repointed 2026-12-05: the node arrives as the reporting card's
+            // own argument (the blur needs to know WHO blurred - see
+            // SpotlightDwellContractTest's late-blur case). Same value: the
+            // card's FocusRequester, which is also `spotlightFocus.cardRequester`.
             tracker.contains("var focusedNode: Any? = null") &&
-                tracker.contains("focusedNode = cardRequester")
+                tracker.contains("focusedNode = node")
         )
         assertTrue(
             "the host holds that node and judges the panel against it",
