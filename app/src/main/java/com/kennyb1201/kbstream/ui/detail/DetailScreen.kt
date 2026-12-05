@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -1477,16 +1478,10 @@ fun DetailScreen(
     // with one slot per column for the page's own vertical handoff - the map a
     // glide needs is the map the chain already keeps, so no rail grew a second
     // registry.
-    val glideContext = androidx.compose.ui.platform.LocalContext.current
-    val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }
-    val glideActive = remember { mutableStateOf(false) }
-    val glideActiveChange: (Boolean) -> Unit = { glideActive.value = it }
-    LaunchedEffect(glideActive.value) {
-        UiFrameTrace.noteGlideActive(glideActive.value, label = "detail-glide")
-    }
-    DisposableEffect(Unit) {
-        onDispose { UiFrameTrace.noteGlideActive(false, label = "detail-glide") }
-    }
+    // The state is built in its own method (see rememberDetailGlide) because this
+    // one is at what the JVM will compile: the 12:44 run failed with `Method too
+    // large: DetailScreenKt.DetailScreen` when the block below was inline here.
+    val detailGlide = rememberDetailGlide()
 
     var selectedSeason by remember { mutableStateOf<Int?>(null) }
 
@@ -7355,8 +7350,8 @@ fun DetailScreen(
                                     .then(
                                         rememberDetailRailGlide(
                                             state = genreRowState,
-                                            enabled = holdToGlide,
-                                            onGlideActiveChange = glideActiveChange
+                                            enabled = detailGlide.enabled,
+                                            onGlideActiveChange = detailGlide.onActiveChange
                                         ) { index ->
                                             chipColumnRequesters[GENRE_ROW_KEY]
                                                 ?.getOrNull(index)
@@ -7976,8 +7971,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = keywordsRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 chipColumnRequesters[KEYWORDS_ROW_KEY]
                                                     ?.getOrNull(index)
@@ -8113,8 +8108,8 @@ fun DetailScreen(
                                         tmdbDetail?.displaySeasonName(season)
                                     },
                                     state = seasonRowState,
-                                    holdToGlide = holdToGlide,
-                                    onGlideActiveChange = glideActiveChange,
+                                    holdToGlide = detailGlide.enabled,
+                                    onGlideActiveChange = detailGlide.onActiveChange,
                                     seasons = seasons,
                                     seasonPremiereDates = seasonPremiereDates,
                                     today = today,
@@ -8320,8 +8315,8 @@ fun DetailScreen(
                                                     .then(
                                                         rememberDetailRailGlide(
                                                             state = episodesRowState,
-                                                            enabled = holdToGlide,
-                                                            onGlideActiveChange = glideActiveChange
+                                                            enabled = detailGlide.enabled,
+                                                            onGlideActiveChange = detailGlide.onActiveChange
                                                         ) { index ->
                                                             val episode =
                                                                 episodes.getOrNull(index)
@@ -8858,8 +8853,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = peopleRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 // The people rail's slots are
                                                 // the poster COLUMNS, not the
@@ -9022,8 +9017,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = networkRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 chipColumnRequesters[NETWORK_ROW_KEY]
                                                     ?.getOrNull(index)
@@ -9152,8 +9147,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = productionRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 chipColumnRequesters[PRODUCTION_ROW_KEY]
                                                     ?.getOrNull(index)
@@ -9270,8 +9265,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = collectionRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 chipColumnRequesters[COLLECTION_ROW_KEY]
                                                     ?.getOrNull(index)
@@ -9455,8 +9450,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = recsRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 chipColumnRequesters[RECS_ROW_KEY]
                                                     ?.getOrNull(index)
@@ -9690,8 +9685,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = reviewsRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 chipColumnRequesters[REVIEWS_ROW_KEY]
                                                     ?.getOrNull(index)
@@ -9914,8 +9909,8 @@ fun DetailScreen(
                                         .then(
                                             rememberDetailRailGlide(
                                                 state = mediaRowState,
-                                                enabled = holdToGlide,
-                                                onGlideActiveChange = glideActiveChange
+                                                enabled = detailGlide.enabled,
+                                                onGlideActiveChange = detailGlide.onActiveChange
                                             ) { index ->
                                                 chipColumnRequesters[MEDIA_ROW_KEY]
                                                     ?.getOrNull(index)
@@ -13108,4 +13103,43 @@ private fun rememberDetailRailGlide(
             handFocusBack(glideLandingIndex(info)?.let(requesterAt))
         }
     )
+}
+
+/**
+ * The title page's glide state, in a method of its own (2026-12-05).
+ *
+ * Not a style choice. `DetailScreen`'s own method is at the size the JVM will
+ * compile - the 12:44 run failed with `Method too large:
+ * DetailScreenKt.DetailScreen` when this state block was inline in its body - and
+ * a page this large has no room to spend on four `remember`s and two effect
+ * lambdas. Everything the rails need is created here, so the body holds a
+ * reference and nothing else:
+ *
+ *  - [enabled] is the switch, read once per entry like every other surface's;
+ *  - [onActiveChange] is what a rail's hook calls when it starts and stops
+ *    gliding, which is the frame session the paste reads (`frame: detail-glide`).
+ *
+ * One instance per page is deliberate: two rails cannot glide at once (the press
+ * belongs to the rail the focus is in), so one session describes the whole
+ * page's gesture.
+ */
+private class DetailGlide(
+    val enabled: Boolean,
+    private val active: MutableState<Boolean>
+) {
+    val onActiveChange: (Boolean) -> Unit = { active.value = it }
+}
+
+@Composable
+private fun rememberDetailGlide(): DetailGlide {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val enabled = remember { AppPreferences.getHoldToGlide(context) }
+    val active = remember { mutableStateOf(false) }
+    LaunchedEffect(active.value) {
+        UiFrameTrace.noteGlideActive(active.value, label = "detail-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "detail-glide") }
+    }
+    return remember(enabled) { DetailGlide(enabled, active) }
 }

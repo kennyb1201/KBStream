@@ -75,14 +75,27 @@ class DetailGlideContractTest {
     }
 
     @Test
-    fun `the switch is Home's, read once per entry`() {
+    fun `the switch is Home's, read once per entry, outside the page's own body`() {
         val source = source(DETAIL).normalized()
         assertTrue(
             "the same Settings switch, read once from the context the composition " +
                 "already has",
             source.contains(
-                "val holdToGlide = remember { AppPreferences.getHoldToGlide(glideContext) }"
-            ) && source.contains("enabled = holdToGlide,")
+                "val enabled = remember { AppPreferences.getHoldToGlide(context) }"
+            )
+        )
+        assertTrue(
+            "and every rail reads it off the one holder the page builds",
+            source.contains("val detailGlide = rememberDetailGlide()") &&
+                source.contains("enabled = detailGlide.enabled,") &&
+                source.contains("onGlideActiveChange = detailGlide.onActiveChange")
+        )
+        assertTrue(
+            "the holder exists because DetailScreen's own method is at the JVM's " +
+                "64 KB limit - the 12:44 run failed with `Method too large` when " +
+                "this state block was inline in the body, so it has to stay in a " +
+                "method of its own",
+            source.contains("private fun rememberDetailGlide(): DetailGlide")
         )
     }
 
@@ -93,7 +106,7 @@ class DetailGlideContractTest {
             "a glide filed under another screen's label would be read as that " +
                 "screen's frames",
             source.contains(
-                "UiFrameTrace.noteGlideActive(glideActive.value, label = \"detail-glide\")"
+                "UiFrameTrace.noteGlideActive(active.value, label = \"detail-glide\")"
             )
         )
         assertTrue(
