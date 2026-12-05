@@ -61,7 +61,9 @@ import kotlinx.coroutines.launch
  * [GlideMaxMs] is an absolute ceiling on one glide, and when the platform HAS sent
  * repeats a gap with no event longer than its OWN cadence ends the glide (the last
  * repeat is the release we never saw - see [glideLostReleaseWindowMs] for why the
- * window follows the cadence rather than a fixed 160 ms).
+ * window follows the cadence rather than a fixed 160 ms). A repeat that arrives
+ * AFTER the KeyUp is the reverse of that same signal - a tail, not a press - so it
+ * owns nothing and starts nothing (see [glideRepeatStartsGlide]).
  */
 
 /**
@@ -82,6 +84,13 @@ import kotlinx.coroutines.launch
  * (glides that actually started) and `nf` (glides refused because no list had
  * focus). Two lanes, because the column and the rows own different keys.
  *
+ * `st` alone could not say how one press still ended two glides (0.9.665), so
+ * every way a glide ends without a release is counted too: `wd` (the lost-release
+ * watchdog ended it), `fo` (focus left the list, so the glide stopped silently) and
+ * `o` (a repeat that arrived with no press open, which may start nothing - see
+ * [glideRepeatStartsGlide]). A release that ends a glide is the ordinary case and
+ * is already `u`.
+ *
  * Cumulative for the process on purpose: a paste is taken after the walk it is
  * about, and a line that only described the last gesture would be empty exactly
  * when the hook never fired.
@@ -98,6 +107,9 @@ internal object GlideProbe {
     private val armed = AtomicIntegerArray(LANES)
     private val started = AtomicIntegerArray(LANES)
     private val noFocus = AtomicIntegerArray(LANES)
+    private val watchdog = AtomicIntegerArray(LANES)
+    private val focusLost = AtomicIntegerArray(LANES)
+    private val orphans = AtomicIntegerArray(LANES)
 
     /** The switch the hook was last COMPOSED with - not what the prefs say now. */
     @Volatile
@@ -135,6 +147,12 @@ internal object GlideProbe {
 
     fun glideRefusedNoFocus(axis: GlideAxis) = noFocus.incrementAndGet(lane(axis))
 
+    fun glideEndedByWatchdog(axis: GlideAxis) = watchdog.incrementAndGet(lane(axis))
+
+    fun glideEndedFocusLeft(axis: GlideAxis) = focusLost.incrementAndGet(lane(axis))
+
+    fun repeatWithNoPress(axis: GlideAxis) = orphans.incrementAndGet(lane(axis))
+
     /** `home: glideHook ...`, or null before any hook has been composed. */
     fun line(): String? {
         if (!composed) return null
@@ -142,7 +160,8 @@ internal object GlideProbe {
             val tag = if (at == 0) "V" else "H"
             return "$tag[ev=${events.get(at)} own=${owned.get(at)} d=${downs.get(at)} " +
                 "r=${repeats.get(at)} u=${ups.get(at)} arm=${armed.get(at)} " +
-                "st=${started.get(at)} nf=${noFocus.get(at)}]"
+                "st=${started.get(at)} wd=${watchdog.get(at)} " +
+                "fo=${focusLost.get(at)} o=${orphans.get(at)} nf=${noFocus.get(at)}]"
         }
 
         return "home: glideHook ${if (enabled) "on" else "off"} " +
@@ -163,6 +182,21 @@ internal object GlideProbe {
 internal fun glideAxisKeys(axis: GlideAxis): Set<Key> = when (axis) {
     GlideAxis.Horizontal -> setOf(Key.DirectionLeft, Key.DirectionRight)
     GlideAxis.Vertical -> setOf(Key.DirectionDown)
+}
+
+/**
+ * The D-pad key's name, for the probe's `last=` field.
+ *
+ * [Key.toString] prints `Key code: 94489280512` for a key it has no name for,
+ * which is what the 0.9.665 paste carried for a plain Right press - a diagnostic
+ * field that costs a second to read should say the thing it saw.
+ */
+internal fun glideKeyName(key: Key): String = when (key) {
+    Key.DirectionUp -> "Up"
+    Key.DirectionDown -> "Down"
+    Key.DirectionLeft -> "Left"
+    Key.DirectionRight -> "Right"
+    else -> key.toString().removePrefix("Key.")
 }
 
 /** Whether [key] scrolls the axis forward (Right / Down) rather than back. */
@@ -296,7 +330,10 @@ internal fun rememberHoldToGlide(
                 state.scrollBy(sign * glideDpForFrame(axis, heldMs, dt) * density)
                 // Focus left the list: whatever took it owns the press now, so
                 // this stops silently rather than pulling focus back.
-                if (!listHasFocus) break
+                if (!listHasFocus) {
+                    GlideProbe.glideEndedFocusLeft(axis)
+                    break
+                }
                 if (heldMs >= GlideMaxMs) {
                     land = true
                     break
@@ -306,6 +343,7 @@ internal fun rememberHoldToGlide(
                     (now - lastEventNs) / 1_000_000L >=
                     glideLostReleaseWindowMs(repeatGapMs)
                 ) {
+                    GlideProbe.glideEndedByWatchdog(axis)
                     land = true
                     break
                 }
@@ -330,11 +368,20 @@ internal fun rememberHoldToGlide(
         if (!enabled || event.key !in keys) {
             false
         } else {
-            GlideProbe.ownedKey(axis, event.key.toString().removePrefix("Key."))
+            GlideProbe.ownedKey(axis, glideKeyName(event.key))
             val nowNs = System.nanoTime()
             when (event.type) {
                 KeyEventType.KeyDown -> {
                     val repeat = event.nativeKeyEvent.repeatCount > 0
+                    // A repeat that arrives after the KeyUp ends nothing but owns
+                    // nothing too: it is the remote's tail, and starting a glide
+                    // for it would scroll after the viewer let go (see
+                    // [glideRepeatStartsGlide]). Swallowed, not passed on, so it
+                    // cannot step the focus either.
+                    if (repeat && !glideRepeatStartsGlide(pressCode != 0L)) {
+                        GlideProbe.repeatWithNoPress(axis)
+                        return@onPreviewKeyEvent true
+                    }
                     // Measured only between two repeats of this press: the gap
                     // from the first press to the first repeat is the platform's
                     // initial delay, which is longer than and not the cadence.

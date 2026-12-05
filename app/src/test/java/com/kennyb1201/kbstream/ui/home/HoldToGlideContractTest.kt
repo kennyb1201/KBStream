@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -178,11 +179,35 @@ class HoldToGlideContractTest {
     // ── The lost-release watchdog ─────────────────────────────────────────
 
     @Test
-    fun `a platform that sent no repeats keeps the tight window`() {
+    fun `one repeat with no cadence yet is not a lost release`() {
+        // The 0.9.665 field paste: one press, one kill, one restart
+        // (`d=1 r=1 u=1 st=2`) - the kill happened after ONE repeat, before a
+        // cadence existed, so the 160 ms floor was measuring nothing but the
+        // remote still being on its way to the next repeat.
         assertEquals(
-            "nothing observed, so nothing to widen for",
-            GlideLostReleaseMs,
+            "no cadence measured yet, so wait longer than any one gap",
+            GlideLostReleaseUnmeasuredMs,
             glideLostReleaseWindowMs(0L)
+        )
+        assertTrue(
+            "which is looser than the floor it replaces and still inside the cap",
+            GlideLostReleaseUnmeasuredMs > GlideLostReleaseMs &&
+                GlideLostReleaseUnmeasuredMs < GlideLostReleaseMaxMs
+        )
+    }
+
+    @Test
+    fun `a repeat with no press open starts nothing`() {
+        // 0.9.665: the remote's own tail repeat arrived after the KeyUp, found no
+        // press open, and started a second glide anyway - a scroll after the
+        // viewer had let go, and a second landing.
+        assertFalse(
+            "a tail repeat owns no press, so it can start no glide",
+            glideRepeatStartsGlide(pressOpen = false)
+        )
+        assertTrue(
+            "a repeat for the press the hook has open is the platform beating the wall clock",
+            glideRepeatStartsGlide(pressOpen = true)
         )
     }
 

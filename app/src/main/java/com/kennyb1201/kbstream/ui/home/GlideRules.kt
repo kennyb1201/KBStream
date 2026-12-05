@@ -64,6 +64,22 @@ internal const val GlideLostReleaseMs = 160L
 internal const val GlideLostReleaseMaxMs = 1_000L
 
 /**
+ * The window used while the remote's cadence is still unknown.
+ *
+ * The lost-release check can only run once a repeat has arrived (`sawRepeat`),
+ * but ONE repeat does not measure a cadence: [glideLostReleaseWindowMs] needs two
+ * repeats of the same press before it knows a gap. That left a hole the 0.9.665
+ * paste walked into - `H[ev=37 own=20 d=1 r=1 u=1 arm=1 st=2]` with a
+ * `frame: home-glide frames=8`, i.e. one press, one kill, one restart - because a
+ * repeat-late gap measured against the 160 ms floor is not evidence of a release
+ * at all. A fast remote's cadence is learned within a few tens of milliseconds;
+ * until it is, wait longer than any plausible single gap rather than kill the
+ * glide. The cost is capped and only paid when a release really was lost: at most
+ * 500 ms of extra scroll, and [GlideMaxMs] still bounds the glide.
+ */
+internal const val GlideLostReleaseUnmeasuredMs = 500L
+
+/**
  * The no-event gap that means "the release was lost", for a remote whose last
  * two repeats were [observedRepeatGapMs] apart.
  *
@@ -85,10 +101,26 @@ internal const val GlideLostReleaseMaxMs = 1_000L
  * `sawRepeat` in `rememberHoldToGlide`).
  */
 internal fun glideLostReleaseWindowMs(observedRepeatGapMs: Long): Long {
-    if (observedRepeatGapMs <= 0L) return GlideLostReleaseMs
+    if (observedRepeatGapMs <= 0L) return GlideLostReleaseUnmeasuredMs
     return (observedRepeatGapMs * 2L)
         .coerceIn(GlideLostReleaseMs, GlideLostReleaseMaxMs)
 }
+
+/**
+ * Whether a repeat KeyDown may START a glide: only while this hook still has a
+ * press open.
+ *
+ * The 0.9.665 paste is the evidence. `H[ev=37 own=20 d=1 r=1 u=1 arm=1 st=2]` is
+ * one press, one release, and TWO glides - and the long glide's frames are
+ * missing from the report because `frame: home-glide` keeps the longest session it
+ * saw, which was `frames=8`, about one watchdog window. A repeat with no press
+ * open owns nothing: the release already ended that press, and the repeat is the
+ * remote's own tail arriving after its KeyUp (r=1, counted only while no glide
+ * runs, proves it arrived while the hook was idle). Starting a glide for it scrolls
+ * the list AFTER the viewer let go and lands the focus a second time - the one
+ * kill left in the line that went seven glides to two.
+ */
+internal fun glideRepeatStartsGlide(pressOpen: Boolean): Boolean = pressOpen
 
 /**
  * Absolute ceiling on one glide, so a lost KeyUp can never scroll forever.
