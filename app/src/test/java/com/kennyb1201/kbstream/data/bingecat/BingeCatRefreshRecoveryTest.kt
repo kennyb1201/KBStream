@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.bingecat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -143,5 +144,40 @@ class BingeCatRefreshRecoveryTest {
             "refresh-recovered-by-sync",
             BingeCatRefreshRecovery.RECOVERED
         )
+    }
+
+    @Test
+    fun `a failed renewal only ends the session when the grant was refused`() {
+        // The two answers that are about the grant itself.
+        assertTrue(
+            "a consumed refresh token has to be replaced by a fresh approval",
+            BingeCatRefreshRecovery.isGrantRefusal(
+                BingeCatRefreshRecovery.verdict(400, "invalid_grant")
+            )
+        )
+        assertTrue(
+            "and so does a token endpoint refusing the credential (401)",
+            BingeCatRefreshRecovery.isGrantRefusal(
+                BingeCatRefreshRecovery.verdict(401, null)
+            )
+        )
+
+        // The answers that are about the server at renewal time. Treating any
+        // of these as a verdict is the field report's permanent reconnect: the
+        // pair is still live, the marker is not, and nothing but a QR clears it.
+        listOf(
+            500 to null,
+            503 to null,
+            429 to null,
+            408 to null,
+            400 to "invalid_request",
+            403 to null
+        ).forEach { (code, error) ->
+            val verdict = BingeCatRefreshRecovery.verdict(code, error)
+            assertFalse(
+                "http:$code ($error) is not a verdict on the grant",
+                BingeCatRefreshRecovery.isGrantRefusal(verdict)
+            )
+        }
     }
 }

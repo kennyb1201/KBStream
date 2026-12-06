@@ -1,0 +1,238 @@
+package com.kennyb1201.kbstream.data.bingecat
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A failed renewal is not a disconnected session (spec 2026-12-06).
+ *
+ * The field report: `connected=no needs_reconnect=yes mapped=3957 (kennyb12)
+ * last_error=none` on a TV that had been working for days, with the BingeCat
+ * profile mapping intact and `last_refresh=never` in the process that produced
+ * the paste. That is the shape of a session the device had already given up on:
+ * the marker was set in an earlier run, so every later call short-circuited to
+ * the reconnect prompt and nothing ever tried the pair again.
+ *
+ * The code could set that marker for answers that are not about the grant at
+ * all:
+ *
+ *  - a refresh answered 5xx, 429 or 408 (the server busy at the one moment the
+ *    access token came up for renewal) ran into `refuseSession()`;
+ *  - a data call answered 401, the forced refresh could not be made (transport,
+ *    5xx, 429), the original 401 was then read as a verdict and marked;
+ *  - once marked, nothing retried: `ensureFreshToken` looks for a DIFFERENT
+ *    account pair, and on a device with one BingeCat login there is none, so the
+ *    only way back was a new QR code.
+ *
+ * Pinned here: only [BingeCatRefreshRecovery.isGrantRefusal] may end the
+ * session, the 401 path only marks a renewal that actually happened, and a pair
+ * the marker still calls refused gets one re-attempt per window - hours apart,
+ * never once per read, which is the rule the marker exists to keep.
+ */
+class BingeCatRefreshVerdictContractTest {
+
+    private val sourceRoot: File by lazy { findSourceRoot() }
+
+    private fun findSourceRoot(): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("main source root not found")
+    }
+
+    private fun source(path: String): String {
+        val file = File(sourceRoot, path)
+        assertTrue("source missing: $file", file.isFile)
+        return file.readText()
+    }
+
+    /** The text between two markers, so a test names one function's body. */
+    private fun between(text: String, start: String, end: String): String {
+        val at = text.indexOf(start)
+        assertTrue("marker not found: $start", at >= 0)
+        val rest = text.substring(at + start.length)
+        val stop = rest.indexOf(end)
+        assertTrue("end marker not found after $start: $end", stop >= 0)
+        return rest.substring(0, stop)
+    }
+
+    private val repository =
+        source("com/kennyb1201/kbstream/data/bingecat/BingeCatRepository.kt")
+    private val recovery =
+        source("com/kennyb1201/kbstream/data/bingecat/BingeCatRefreshRecovery.kt")
+    private val trace =
+        source("com/kennyb1201/kbstream/data/bingecat/BingeCatTrace.kt")
+
+    private fun occurrences(haystack: String, needle: String): Int {
+        var count = 0
+        var index = haystack.indexOf(needle)
+        while (index >= 0) {
+            count++
+            index = haystack.indexOf(needle, index + needle.length)
+        }
+        return count
+    }
+
+    @Test
+    fun `only the two grant-level answers are a refusal`() {
+        assertTrue(
+            "the classifier exists and names the verdict it is given",
+            recovery.contains("fun isGrantRefusal(verdict: String): Boolean =")
+        )
+        val rule = between(recovery, "fun isGrantRefusal(", "}")
+        assertTrue(
+            "a consumed refresh token is a verdict on the grant",
+            rule.contains("verdict == OAuthErrorInvalidGrant")
+        )
+        assertTrue(
+            "and so is the token endpoint refusing the credential (401)",
+            rule.contains("verdict == \"401\"")
+        )
+        assertFalse(
+            "nothing else may be one: a 5xx, a 429 and a 408 are the server " +
+                "answering badly, not this pair being dead",
+            rule.contains("http:") || rule.contains("else ->")
+        )
+    }
+
+    @Test
+    fun `a refresh that failed without a verdict leaves the session alone`() {
+        val refresh = between(
+            repository,
+            "private suspend fun ensureFreshToken(",
+            "/**\n     * Persists a pair the server has just minted"
+        )
+        val verdict = refresh.indexOf("BingeCatRefreshRecovery.isGrantRefusal(verdict)")
+        assertTrue(
+            "the refusal branch has to ask the classifier before it can refuse",
+            verdict > 0
+        )
+        val refusal = refresh.substring(verdict)
+        assertTrue(
+            "and the refusal is the exit for a VERDICT, not for every failure",
+            refusal.contains("return@withLock null") &&
+                refusal.indexOf("return@withLock null") < refusal.indexOf("refuseSession()")
+        )
+        assertTrue(
+            "the adopt-retry's own answer is distinguished too, or a 5xx on the " +
+                "retry becomes the reconnect prompt the first attempt was spared",
+            refresh.contains("when (val recovered = retryWithAdoptedAccountPair(refused = latest))") &&
+                refresh.contains("AdoptRetry.Refused -> refuseSession()") &&
+                refresh.contains("AdoptRetry.Unavailable -> return@withLock null")
+        )
+    }
+
+    @Test
+    fun `an unretried 401 does not mark the session`() {
+        val body = between(
+            repository,
+            "private suspend fun <T> authorizedBody(",
+            "/**\n     * A usable access token, refreshing it first when it is close to expiry."
+        )
+        val forced = body.indexOf("ensureFreshToken(force = true)")
+        assertTrue("the 401 path still tries to renew once", forced > 0)
+        assertTrue(
+            "a renewal that did not happen ends the call instead of marking the " +
+                "grant: nothing was retried with a live credential",
+            body.contains("ensureFreshToken(force = true) ?: return null")
+        )
+        val mark = body.indexOf("store.markNeedsReconnect()")
+        assertTrue("a 401 with a renewed token still marks", mark > forced)
+        assertFalse(
+            "and there is no other marking door in this function",
+            body.substring(0, mark).contains("markNeedsReconnect")
+        )
+    }
+
+    @Test
+    fun `every write and public-list retry treats a failed renewal as no verdict`() {
+        // The read path returns (see the test above); the six deeper legs each
+        // retry once and used to mark on the ORIGINAL 401 whenever the retry could
+        // not be made: history, saved items, list titles, import, job poll, browse.
+        assertEquals(
+            "all six must guard the mark on a renewal that actually happened",
+            6,
+            occurrences(repository, "if (refreshed != null && response.code() == 401)")
+        )
+    }
+
+    @Test
+    fun `the paste can tell a refused pair from a store without one`() {
+        assertTrue(
+            "the trace records the store's own answer, not only connected yes/no",
+            trace.contains("fun recordPair(present: Boolean, refused: Boolean)")
+        )
+        val rule = between(trace, "fun recordPair(", "}")
+        assertTrue(
+            "a store with no pair is 'absent' - a lost or unreadable session",
+            rule.contains("!present -> \"absent\"")
+        )
+        assertTrue(
+            "a stored pair the marker names is 'refused' - a grant to re-approve",
+            rule.contains("refused -> \"refused\"")
+        )
+        assertTrue(
+            "and a pair this device can call with is 'present'",
+            rule.contains("else -> \"present\"")
+        )
+        assertTrue(
+            "the diagnostics line prints it",
+            trace.contains("\"pair=\$pair \"")
+        )
+    }
+
+    @Test
+    fun `a marked pair is retried once per window, not once per read`() {
+        assertTrue(
+            "the claim is process-wide state",
+            repository.contains("private val refusedRetryAtMs = AtomicLong(0L)")
+        )
+        assertTrue(
+            "and the window is hours, so a TV left running still recovers",
+            repository.contains(
+                "private const val REFUSED_RETRY_INTERVAL_MS = 6L * 60L * 60L * 1_000L"
+            )
+        )
+        val claim = between(repository, "private fun claimRefusedRetry(", "}")
+        assertTrue(
+            "a claim inside the window is refused",
+            claim.contains("nowMs - last < REFUSED_RETRY_INTERVAL_MS") &&
+                claim.contains("return false")
+        )
+        assertTrue(
+            "and an expired window is taken atomically, so two callers cannot both claim it",
+            claim.contains("refusedRetryAtMs.compareAndSet(last, nowMs)")
+        )
+        assertTrue(
+            "the retry is claimed only for a pair the marker still calls refused",
+            repository.contains("val retryRefused = store.needsReconnect() && claimRefusedRetry(now)")
+        )
+        // Both due-checks must honour the claim, or the locked half would fall
+        // back to "fresh enough" and quietly skip the one retry this exists for.
+        val ensure = between(
+            repository,
+            "private suspend fun ensureFreshToken(",
+            "/**\n     * Persists a pair the server has just minted"
+        )
+        assertTrue(
+            "the pre-lock check",
+            ensure.contains(
+                "if (!force && !retryRefused && current.expiresAtEpochMillis - now > EXPIRY_SKEW_MS)"
+            )
+        )
+        assertTrue(
+            "and the in-lock check",
+            ensure.contains(
+                "if (!force && !retryRefused && latest.expiresAtEpochMillis - now > EXPIRY_SKEW_MS)"
+            )
+        )
+    }
+}

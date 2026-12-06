@@ -352,7 +352,10 @@ class BingeCatContractTest {
             diagnostics.contains("BingeCatTrace.lines().forEach")
         )
         val trace = source("com/kennyb1201/kbstream/data/bingecat/BingeCatTrace.kt")
-        listOf("connected=", "mapped=", "last_refresh=", "last_error=").forEach { field ->
+        // `pair=` joined them in 2026-12-06: connected/no plus needs_reconnect read
+        // the same whether the server refused a stored pair or the store held
+        // none, and only one of those is a reconnect the viewer has to answer.
+        listOf("connected=", "mapped=", "pair=", "last_refresh=", "last_error=").forEach { field ->
             assertTrue("the line must carry $field", trace.contains(field))
         }
     }

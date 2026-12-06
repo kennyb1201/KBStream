@@ -90,6 +90,28 @@ internal object BingeCatRefreshRecovery {
         else -> "http:$httpCode"
     }
 
+    /**
+     * Whether a refresh's answer is a verdict on the GRANT - and so the only
+     * shape allowed to end the session.
+     *
+     * The field report (2026-12-06): `connected=no needs_reconnect=yes
+     * mapped=3957 (kennyb12) last_error=none`, days after a working connection,
+     * on a build whose refresh path treated EVERY non-2xx as a dead grant. A
+     * 5xx, a 429 and a 408 say nothing about this pair - they say the server was
+     * busy, rate-limiting or timing out at the moment the access token came up
+     * for renewal - but each one flagged the session anyway, and nothing but a
+     * fresh QR could clear the marker. A transport failure was already spared
+     * that (`refresh-failed`); the answers that carry a status code were not.
+     *
+     * `invalid_grant` is the one that matters: BingeCat has consumed or revoked
+     * this refresh token. `401` is the token endpoint refusing the credential it
+     * was handed, which is the same verdict from a different wording. Everything
+     * else keeps the pair and leaves the marker alone, so the next call after the
+     * fault clears retries a session that was never lost.
+     */
+    fun isGrantRefusal(verdict: String): Boolean =
+        verdict == OAuthErrorInvalidGrant || verdict == "401"
+
     /** The OAuth error code BingeCat returns for a consumed refresh token. */
     private const val OAuthErrorInvalidGrant = "invalid_grant"
 

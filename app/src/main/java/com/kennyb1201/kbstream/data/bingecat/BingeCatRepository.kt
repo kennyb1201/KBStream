@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.library.LibraryListRename
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -204,6 +205,19 @@ class BingeCatRepository private constructor(private val context: Context?) {
          */
         const val FAILURE_BACKOFF_MS = CACHE_TTL_MS
 
+        /**
+         * How often a pair the marker calls refused may be re-attempted
+         * (2026-12-06).
+         *
+         * Hours, not "on every read": the marker exists so a dead grant is not
+         * spent once per Home rail, and six hours keeps that promise while still
+         * letting a TV that stays on for a week recover from a fault that arrived
+         * at renewal time. The field paste that asked for this was captured days
+         * after the connection stopped, on a process that had made no attempt at
+         * all.
+         */
+        private const val REFUSED_RETRY_INTERVAL_MS = 6L * 60L * 60L * 1_000L
+
         private const val PAGE_SIZE = 100
 
         /** Public-list discovery pages: the contract's own SearchLimit ceiling. */
@@ -295,6 +309,22 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * revoked. The due-check is repeated inside the lock for that reason.
      */
     private val refreshMutex = Mutex()
+
+    /** When this process last re-attempted a pair the marker calls refused. */
+    private val refusedRetryAtMs = AtomicLong(0L)
+
+    /**
+     * Claims the one re-attempt a refused pair may make in this window.
+     *
+     * The first call after a process start always wins (the field case); after
+     * that a genuinely revoked grant costs one refresh attempt per window rather
+     * than one per screen.
+     */
+    private fun claimRefusedRetry(nowMs: Long): Boolean {
+        val last = refusedRetryAtMs.get()
+        if (last != 0L && nowMs - last < REFUSED_RETRY_INTERVAL_MS) return false
+        return refusedRetryAtMs.compareAndSet(last, nowMs)
+    }
 
     /**
      * A pair the server minted and the store refused (F4).
@@ -493,9 +523,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * without anything else having to remember to.
      */
     fun hasToken(): Boolean {
-        val usable = store.read() != null && !store.needsReconnect()
+        // `present` is the store's answer on its own, so the paste can tell a
+        // REFUSED pair from a store with no pair at all (2026-12-06); `usable` is
+        // the connection question, unchanged.
+        val present = store.read() != null
+        val usable = present && !store.needsReconnect()
         val reconnect = needsReconnect()
         BingeCatTrace.recordSession(usable)
+        BingeCatTrace.recordPair(present, reconnect)
         BingeCatTrace.recordNeedsReconnect(reconnect)
         // F5 (2026-11-27): the mapping is read for the TRACE whether or not this
         // device can call. It used to be recorded only as a side effect of the
@@ -549,8 +584,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
         forgetCache()
         // The same honesty the gates use: a refused pair the applier left in
         // place is not a connection, and the screen must not read as one.
-        BingeCatTrace.recordSession(store.read() != null && !store.needsReconnect())
-        BingeCatTrace.recordNeedsReconnect(needsReconnect())
+        val present = store.read() != null
+        val reconnect = needsReconnect()
+        BingeCatTrace.recordSession(present && !store.needsReconnect())
+        BingeCatTrace.recordPair(present, reconnect)
+        BingeCatTrace.recordNeedsReconnect(reconnect)
     }
 
     /**
@@ -1277,7 +1315,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     if (!fromReplay) recordPendingCompletion(add, batch, label)
                     return BingeCatWriteOutcome.FAILED
                 }
-                if (response.code() == 401) {
+                // Only a renewal that HAPPENED makes this 401 a verdict on the
+                // grant (2026-12-06): a forced refresh that returned nothing
+                // (transport, 5xx, 429) left the pair untried, and marking it
+                // here is the reconnect prompt nothing could clear.
+                if (refreshed != null && response.code() == 401) {
                     // The reads' rule, kept for writes: degrade to disconnected,
                     // never to anonymous calls, so the next screen reads a real
                     // state instead of a token the server has already refused.
@@ -1995,7 +2037,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     BingeCatTrace.recordListWriteFailure("network")
                     return ListWriteResult.Failed
                 }
-                if (response.code() == 401) {
+                // The same rule as the history write (2026-12-06): a renewal
+                // that did not happen is not a verdict on the grant.
+                if (refreshed != null && response.code() == 401) {
                     // A 401 refuses the ACCESS token, not the grant: keep the pair and
                     // flag a reconnect, so the state says so and nothing prompts for it.
                     store.markNeedsReconnect()
@@ -2996,7 +3040,8 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     service.listItems("Bearer $refreshed", ref, page = 1, limit = PAGE_SIZE)
                 }.getOrNull() ?: return BingeCatTitleProbe.Failed("network")
             }
-            if (response.code() == 401) {
+            // Only a renewal that HAPPENED makes this 401 a verdict (2026-12-06).
+            if (refreshed != null && response.code() == 401) {
                 // A 401 refuses the ACCESS token, not the grant: keep the pair and
                 // flag a reconnect, so the state says so and nothing prompts for it.
                 store.markNeedsReconnect()
@@ -3087,7 +3132,8 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     BingeCatTrace.recordImportFailure("network")
                     return BingeCatImportAttempt.Failed("network")
                 }
-                if (response.code() == 401) {
+                // A renewal that did not happen is not a verdict (2026-12-06).
+                if (refreshed != null && response.code() == 401) {
                     // A 401 refuses the ACCESS token, not the grant: keep the pair and
                     // flag a reconnect, so the state says so and nothing prompts for it.
                     store.markNeedsReconnect()
@@ -3212,7 +3258,8 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     service.job("Bearer $refreshed", statusUrl)
                 }.getOrNull() ?: return BingeCatJobPoll.Failed("network")
             }
-            if (response.code() == 401) {
+            // Only a renewal that HAPPENED makes this 401 a verdict (2026-12-06).
+            if (refreshed != null && response.code() == 401) {
                 // A 401 refuses the ACCESS token, not the grant: keep the pair and
                 // flag a reconnect, so the state says so and nothing prompts for it.
                 store.markNeedsReconnect()
@@ -3279,7 +3326,8 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 BingeCatTrace.recordPublicListError("network")
                 return BingeCatPublicBrowse.Failed("network")
             }
-            if (response.code() == 401) {
+            // Only a renewal that HAPPENED makes this 401 a verdict (2026-12-06).
+            if (refreshed != null && response.code() == 401) {
                 // A 401 refuses the ACCESS token, not the grant: keep the pair and
                 // flag a reconnect, so the state says so and nothing prompts for it.
                 store.markNeedsReconnect()
@@ -3335,20 +3383,27 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // categories - so one check covers all of them, and a 429 noted by the
         // first leg stops the rest of that fan-out from firing too.
         if (bingeCatReadParkMs() > 0L) return null
-        val token = ensureFreshToken() ?: run {
-            BingeCatTrace.recordError("no-token")
-            return null
-        }
+        // No second error is recorded here (2026-12-06): [ensureFreshToken] has
+        // already named the reason - `no-token` for a refusal, the server's own
+        // verdict for a renewal that did not land - and overwriting the latter
+        // with `no-token` is what made a 5xx read like a dead session in a paste.
+        val token = ensureFreshToken() ?: return null
         var response = runCatchingCancellable { call("Bearer $token") }.getOrNull()
         if (response == null) {
             BingeCatTrace.recordError("network")
             return null
         }
         if (response.code() == 401) {
-            val refreshed = ensureFreshToken(force = true)
-            if (refreshed != null) {
-                response = runCatchingCancellable { call("Bearer $refreshed") }.getOrNull()
-            }
+            // The renewal must have HAPPENED for this 401 to be a verdict: a
+            // forced refresh that came back empty (no token, a 5xx, a 429, a
+            // dropped connection) means the request was never retried with a
+            // live credential, and marking the session here is how a server
+            // hiccup at expiry became a reconnect prompt days later (2026-12-06).
+            // [ensureFreshToken] has already reported the states it can vouch
+            // for - a refusal marks the session there, a transient failure marks
+            // nothing - so there is nothing to add but the exit.
+            val refreshed = ensureFreshToken(force = true) ?: return null
+            response = runCatchingCancellable { call("Bearer $refreshed") }.getOrNull()
             if (response == null) {
                 BingeCatTrace.recordError("network")
                 return null
@@ -3381,14 +3436,17 @@ class BingeCatRepository private constructor(private val context: Context?) {
     /**
      * A usable access token, refreshing it first when it is close to expiry.
      *
-     * Null means "BingeCat cannot be called with what this profile holds", and
-     * every null is reported as the state it is: a refusal (no session, no
-     * refresh token, a server-rejected refresh) marks the store as needing a
-     * reconnect, so the connect flow is offered instead of the app quietly
-     * painting nothing (spec F2). An EXPIRED access token is never handed out:
-     * the old code returned it when there was no refresh token, which earned a
-     * 401 and then deleted the whole pair - the field report's `no-token` with
-     * the mapping still in place.
+     * Null means "this call cannot be made right now". A null is only reported as
+     * a DEAD session when it is one: a refusal (no session, a refresh answered
+     * `invalid_grant`/401) marks the store as needing a reconnect, so the connect
+     * flow is offered instead of the app quietly painting nothing (spec F2). A
+     * renewal that failed without a verdict - a transport fault, a 5xx, a 429 -
+     * keeps the pair and marks nothing, so the next call after the fault clears
+     * uses the session this one could not renew (spec 2026-12-06).
+     *
+     * An EXPIRED access token is never handed out: the old code returned it when
+     * there was no refresh token, which earned a 401 and then deleted the whole
+     * pair - the field report's `no-token` with the mapping still in place.
      */
     private suspend fun ensureFreshToken(force: Boolean = false): String? {
         // F4: a pair that was minted but could not be persisted is retried here,
@@ -3399,9 +3457,13 @@ class BingeCatRepository private constructor(private val context: Context?) {
         val stored = store.read()
         // Nothing to call with, or a pair the server already refused: no request
         // is worth making, and the honest answer is "reconnect" - unless the
-        // ACCOUNT has been handed a different pair since (F2).
-        val current = if (stored == null || store.needsReconnect()) {
-            adoptAccountPair()
+        // ACCOUNT has been handed a different pair since (F2). The stored pair is
+        // kept as the fallback for a refusal, because it is what the one bounded
+        // re-attempt below sends; a profile with NO pair still gets the honest
+        // state (there is nothing to try).
+        val refused = store.needsReconnect()
+        val current = if (stored == null || refused) {
+            adoptAccountPair() ?: stored
         } else {
             stored
         }
@@ -3410,7 +3472,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
             return null
         }
         val now = System.currentTimeMillis()
-        if (!force && current.expiresAtEpochMillis - now > EXPIRY_SKEW_MS) {
+        // One bounded re-attempt of a pair the marker still calls refused
+        // (2026-12-06). The marker is set by a verdict on the GRANT and by
+        // nothing else now ([BingeCatRefreshRecovery.isGrantRefusal]), but a
+        // marker written by an older build - or one whose verdict arrived on a
+        // 5xx - must be able to clear itself: otherwise the only way out is the
+        // QR code, which is what "BingeCat keeps disconnecting" meant.
+        val retryRefused = store.needsReconnect() && claimRefusedRetry(now)
+        if (!force && !retryRefused && current.expiresAtEpochMillis - now > EXPIRY_SKEW_MS) {
             return current.accessToken
         }
         val refreshToken = current.refreshToken
@@ -3428,9 +3497,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
             val storedLatest = store.read()
             // The same healing as the check before the lock (F2): a sync pull can
             // land the sibling's pair at any moment, including between that
-            // check and this one.
-            val latest = if (storedLatest == null || store.needsReconnect()) {
-                adoptAccountPair()
+            // check and this one - and the same fallback, for the same reason.
+            val refusedLatest = store.needsReconnect()
+            val latest = if (storedLatest == null || refusedLatest) {
+                adoptAccountPair() ?: storedLatest
             } else {
                 storedLatest
             }
@@ -3438,7 +3508,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 refuseSession()
                 return@withLock null
             }
-            if (!force && latest.expiresAtEpochMillis - now > EXPIRY_SKEW_MS) {
+            if (!force && !retryRefused && latest.expiresAtEpochMillis - now > EXPIRY_SKEW_MS) {
                 return@withLock latest.accessToken
             }
             val latestRefresh = latest.refreshToken
@@ -3470,9 +3540,15 @@ class BingeCatRepository private constructor(private val context: Context?) {
             if (!response.isSuccessful || access == null) {
                 // F3: name the server's verdict, not just "failed" - the next
                 // paste then says WHY a reconnect was (or was not) needed.
-                BingeCatTrace.recordError(
-                    BingeCatRefreshRecovery.verdict(response.code(), oauthError(response))
-                )
+                val verdict = BingeCatRefreshRecovery.verdict(response.code(), oauthError(response))
+                BingeCatTrace.recordError(verdict)
+                // The GRANT is only ended by an answer that is about the grant
+                // (2026-12-06, [BingeCatRefreshRecovery.isGrantRefusal]): a 5xx,
+                // a 429, a 408 or a success with no token in it is the server
+                // answering badly at renewal time, not this pair being dead. The
+                // pair stays, no marker is written, and the next call retries - a
+                // permanent reconnect prompt has to be earned.
+                if (!BingeCatRefreshRecovery.isGrantRefusal(verdict)) return@withLock null
                 // F1: `invalid_grant` is what a CONSUMED refresh token looks
                 // like. BingeCat rotates the pair on every refresh, so two
                 // devices refreshing the same grant before sync carries the
@@ -3480,12 +3556,17 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 // no longer exists - while a perfectly good newer pair is in the
                 // account copy. Adopt it and retry ONCE before calling the
                 // session lost.
-                val recovered = retryWithAdoptedAccountPair(refused = latest)
-                if (recovered != null) return@withLock recovered.accessToken
-                // Nothing to adopt, or the adopted pair was refused too: the
-                // grant really is gone, so it is flagged for the connect flow
-                // rather than retried on every read.
-                refuseSession()
+                when (val recovered = retryWithAdoptedAccountPair(refused = latest)) {
+                    is AdoptRetry.Recovered -> return@withLock recovered.token.accessToken
+                    // The retry could not be made (transport, a 5xx): the
+                    // adopted pair is still stored and may work on the next
+                    // call, so this is not the reconnect state.
+                    AdoptRetry.Unavailable -> return@withLock null
+                    // Nothing to adopt, or the adopted pair was refused too: the
+                    // grant really is gone, so it is flagged for the connect flow
+                    // rather than retried on every read.
+                    AdoptRetry.Refused -> refuseSession()
+                }
                 return@withLock null
             }
             val token = BingeCatToken(
@@ -3596,6 +3677,27 @@ class BingeCatRepository private constructor(private val context: Context?) {
     }
 
     /**
+     * How one attempt with the account's pair ended.
+     *
+     * Three answers, because only one of them may end the session: [Refused] is
+     * a verdict on the grant, and [Unavailable] is the retry not happening -
+     * there was no newer pair to adopt, or the call failed for a reason that says
+     * nothing about the pair it sent (transport, 5xx, 429). The caller used to
+     * read a null as "the grant is gone", which made an unrelated server fault at
+     * renewal time a permanent reconnect (2026-12-06).
+     */
+    private sealed interface AdoptRetry {
+        /** The adopted pair was refreshed: this is the pair now in the store. */
+        data class Recovered(val token: BingeCatToken) : AdoptRetry
+
+        /** BingeCat refused the adopted pair too. The grant really is gone. */
+        data object Refused : AdoptRetry
+
+        /** No retry was made, or it failed without a verdict on the grant. */
+        data object Unavailable : AdoptRetry
+    }
+
+    /**
      * F1: one refresh attempt with the account's pair, after the pair that was
      * sent got refused.
      *
@@ -3604,10 +3706,12 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * recovers silently. The refused pair is never deleted: it stays until the
      * adopted pair replaces it (the builds 242-253 lesson).
      *
-     * Returns the ROTATED pair on success (a refresh rotates again, so the result
-     * must be saved and published, not just returned).
+     * A successful retry answers [AdoptRetry.Recovered] with the ROTATED pair (a
+     * refresh rotates again, so it must be saved and published, not just
+     * returned); a refusal and a retry that could not be completed are different
+     * answers, because only the first ends the session (see [AdoptRetry]).
      */
-    private suspend fun retryWithAdoptedAccountPair(refused: BingeCatToken): BingeCatToken? {
+    private suspend fun retryWithAdoptedAccountPair(refused: BingeCatToken): AdoptRetry {
         val account = BingeCatRefreshRecovery.adoptable(
             signedOut = store.isSignedOut(),
             // The pair that was ACTUALLY sent, not a fresh read: `store.read()`
@@ -3618,13 +3722,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // have landed during the call that just failed.
             account = store.readAccount(),
             refusedAccessToken = store.refusedAccessToken()
-        ) ?: return null
-        val adoptedRefresh = account.refreshToken?.takeIf { it.isNotBlank() } ?: return null
+        ) ?: return AdoptRetry.Refused
+        val adoptedRefresh = account.refreshToken?.takeIf { it.isNotBlank() }
+            ?: return AdoptRetry.Refused
         // The pair that was just refused is not an answer.
-        if (adoptedRefresh == refused.refreshToken) return null
+        if (adoptedRefresh == refused.refreshToken) return AdoptRetry.Refused
         // Adopted before the retry, so the marker is retired and a failure here
         // is recorded against the pair that actually failed.
-        if (runCatching { store.save(account) }.isFailure) return null
+        if (runCatching { store.save(account) }.isFailure) return AdoptRetry.Refused
         val response = runCatchingCancellable {
             service.refreshToken(
                 BingeCatRefreshTokenRequest(
@@ -3632,14 +3737,21 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     clientId = BingeCatConfig.clientId
                 )
             )
-        }.getOrNull() ?: return null
+        }.getOrNull() ?: return AdoptRetry.Unavailable
         val granted = response.body()
         val access = granted?.accessToken?.takeIf { it.isNotBlank() }
         if (!response.isSuccessful || access == null) {
-            // The adopted pair was refused too. Nothing more is tried: this is
-            // the revoked-grant shape, and one retry is the whole budget.
-            BingeCatTrace.recordError("refresh-failed")
-            return null
+            // The adopted pair's answer decides: only a verdict on the grant
+            // ends the session, exactly as the first attempt's would have (see
+            // [BingeCatRefreshRecovery.isGrantRefusal]). Nothing more is tried
+            // either way - one retry is the whole budget.
+            val verdict = BingeCatRefreshRecovery.verdict(response.code(), oauthError(response))
+            BingeCatTrace.recordError(verdict)
+            return if (BingeCatRefreshRecovery.isGrantRefusal(verdict)) {
+                AdoptRetry.Refused
+            } else {
+                AdoptRetry.Unavailable
+            }
         }
         val token = BingeCatToken(
             accessToken = access,
@@ -3654,12 +3766,12 @@ class BingeCatRepository private constructor(private val context: Context?) {
         )
         // F4 applies here too: this pair was minted, and the adopted one is
         // already spent.
-        if (!saveMintedPair(token)) return token
+        if (!saveMintedPair(token)) return AdoptRetry.Recovered(token)
         // This refresh rotated the pair as well: the siblings are now one
         // generation behind, and the account copy has to carry the newest one.
         publishAuthToSync()
         BingeCatTrace.recordError(BingeCatRefreshRecovery.RECOVERED)
-        return token
+        return AdoptRetry.Recovered(token)
     }
 
     /**

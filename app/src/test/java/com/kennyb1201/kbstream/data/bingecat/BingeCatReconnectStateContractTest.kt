@@ -147,7 +147,15 @@ class BingeCatReconnectStateContractTest {
         assertTrue(
             "a refused pair is not a connection, which is what made the paste say " +
                 "connected=yes over an empty Library",
-            hasToken.contains("val usable = store.read() != null && !store.needsReconnect()")
+            // Rewritten 2026-12-06: the same answer, read from `present`, because
+            // the store's own answer is now also what `pair=` reports - a paste
+            // has to tell a refused pair from a store with none in it.
+            hasToken.contains("val present = store.read() != null") &&
+                hasToken.contains("val usable = present && !store.needsReconnect()")
+        )
+        assertTrue(
+            "and the pair's presence is recorded beside it",
+            hasToken.contains("BingeCatTrace.recordPair(present, reconnect)")
         )
         assertTrue(
             "the reconnect state is its own answer: a mapped profile with no usable " +

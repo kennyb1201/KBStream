@@ -65,6 +65,36 @@ object BingeCatTrace {
     @Volatile
     private var needsReconnect: Boolean = false
 
+    // ── The stored pair ───────────────────────────────────────────────
+    //
+    // Whether the store HOLDS a pair at all, apart from whether BingeCat can call
+    // with it. `connected=no needs_reconnect=yes last_error=none` used to be the
+    // same line for a pair the server refused and for a store with no pair in it,
+    // and those have different causes: the first is a grant (or a marker), the
+    // second a token that was never stored or could no longer be read (the
+    // 2026-12-06 field paste, where the mapping was intact and nothing else said
+    // which one it was).
+
+    /** `absent`, `refused` or `present` - see [recordPair]. */
+    @Volatile
+    private var pair: String = NONE
+
+    /**
+     * What the session store holds: nothing, a pair the marker calls refused, or
+     * a pair this device may call with.
+     *
+     * Recorded beside the boolean state on purpose - [needsReconnect] and this
+     * answer together are what a paste needs to point at either a lost session or
+     * a refused one.
+     */
+    fun recordPair(present: Boolean, refused: Boolean) {
+        pair = when {
+            !present -> "absent"
+            refused -> "refused"
+            else -> "present"
+        }
+    }
+
     // ── List writes (step 3) ──────────────────────────────────────────
     //
     // Counted apart from the history writes for the same reason those are
@@ -241,6 +271,7 @@ object BingeCatTrace {
         return listOf(
             "connected=${if (connected) "yes" else "no"} " +
                 "mapped=${mappedProfile ?: "unmapped"} " +
+                "pair=$pair " +
                 "last_refresh=$refreshed last_error=$lastError cached=$counts" +
                 // R6 (spec 2026-11-20): the two 429 parks, in seconds, 0 when
                 // the leg may fire. One paste then proves the gate engaged
@@ -290,6 +321,7 @@ object BingeCatTrace {
         lastListWriteDetail = NONE
         needsReapproval = false
         needsReconnect = false
+        pair = NONE
         publicListReads = 0
         lastPublicListError = NONE
         importsAttempted = 0
