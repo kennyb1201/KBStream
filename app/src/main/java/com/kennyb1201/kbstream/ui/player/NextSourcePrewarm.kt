@@ -82,7 +82,7 @@ internal object NextSourcePrewarm {
             addonManager.getEnabledAddons().filter { it.resources.contains("stream") }
         }.getOrElse { return emptyList() }
         if (streamAddons.isEmpty()) return emptyList()
-        supervisorScope {
+        return supervisorScope {
             streamAddons
                 .map { addon ->
                     async {

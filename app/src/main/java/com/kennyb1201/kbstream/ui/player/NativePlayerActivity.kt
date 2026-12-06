@@ -7034,6 +7034,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                         "cache=${cacheSizeBytes / 1_048_576} MB"
                                 )
                             }
+
+                            override fun onCacheIgnored(cacheIgnoredReason: Int) {
+                                // The cache can be skipped for a whole session (an
+                                // IO error on its folder, a request it cannot
+                                // serve). Playback carries on from the network, so
+                                // there is nothing to fix - but a silent skip is
+                                // exactly what would make "the head start did
+                                // nothing" unexplainable from a field log.
+                                Log.i("HEAD_START", "session cache ignored reason=$cacheIgnoredReason")
+                            }
                         }
                     )
             }
