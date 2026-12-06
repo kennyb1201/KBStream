@@ -45,6 +45,28 @@ class TvPreviewChannelContractTest {
     // ── F1: one channel, created once and reused ─────────────────────────
 
     @Test
+    fun `the channel id is read as the type it is written as`() {
+        // Written with `putLong` (see syncLocked), so a `getString` on that key
+        // throws "java.lang.Long cannot be cast to java.lang.String". The field
+        // log of 2026-12-06 showed exactly that, four rounds in a row: the first
+        // sync created the channel and stored the id, and every publish after it
+        // died on the read - so the rail froze on whatever it had and never
+        // tracked a new episode again.
+        assertTrue(
+            "the id must come through the type-safe read",
+            publisher.contains("val channelId = storedChannelId(prefs)")
+        )
+        assertTrue(
+            "which reads the Long the write stores",
+            publisher.contains("runCatching { prefs.getLong(KEY_CHANNEL_ID, 0L) }")
+        )
+        assertTrue(
+            "and still accepts a String left by an older wiring",
+            publisher.contains("prefs.getString(KEY_CHANNEL_ID, null)?.toLongOrNull()")
+        )
+    }
+
+    @Test
     fun `the channel is a preview channel with the app's own name`() {
         assertTrue(
             "one display name, declared once beside the pure row rules",

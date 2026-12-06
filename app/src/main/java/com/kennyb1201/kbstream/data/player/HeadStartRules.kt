@@ -55,4 +55,27 @@ internal object HeadStartRules {
         if (lower.contains("googlevideo.com")) return false
         return true
     }
+
+    /**
+     * Whether [url]/[infoHash] describe a torrent row: a hash to resolve and no
+     * URL of its own.
+     *
+     * This is the row the debrid layer can prepare - and the only kind it is
+     * ever asked to (see [isCandidate]). The resolve it performs is CACHED-ONLY
+     * by construction (`TorBoxResolve.playableStream` answers null for a hash
+     * the account's cache does not hold), so preparing one neither queues a
+     * download nor takes one of a plan's active slots; the only thing it spends
+     * is the link request the handoff would have spent anyway, which the
+     * resolved-link memo then gives back to the handoff.
+     */
+    fun isTorrentRow(url: String?, infoHash: String?): Boolean =
+        url.isNullOrBlank() && !infoHash.isNullOrBlank()
+
+    /**
+     * Whether the head start has anything it can prepare for this row, by either
+     * of its two routes: reading a direct file ahead, or minting the cached
+     * debrid link for a torrent row.
+     */
+    fun isCandidate(url: String?, infoHash: String?): Boolean =
+        isDirectFile(url, infoHash) || isTorrentRow(url, infoHash)
 }

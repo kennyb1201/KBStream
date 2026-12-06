@@ -131,8 +131,11 @@ class SimklRequestVolumeContractTest {
         )
         assertTrue(
             "and the tallies with it - a finished show landing in `completed` is " +
-                "a write this app performed",
-            repo.contains("clearCompletedShowTalliesCache()")
+                "a write this app performed (DEMOTED since 2026-12-06: the walk " +
+                "is the whole completed library and a binge re-paid for it once " +
+                "per episode, so the in-process answer keeps answering for a few " +
+                "minutes while the disk copy goes)",
+            repo.contains("demoteCompletedShowTalliesCache()")
         )
         assertTrue(
             "the invalidation is reached from the write path, not from the " +
@@ -526,6 +529,47 @@ class SimklRequestVolumeContractTest {
 
     private fun source(path: String): String =
         File(findMainSourceRoot(), path).readText()
+
+    // ── F5: the reads that were still unbounded (2026-12-06) ────────────
+
+    @Test
+    fun `the Detail resume lookup is memoised for twenty minutes`() {
+        // One `sync/playback` per title opened after a 60 s memo expired was
+        // the app's noisiest read: a browsing session could out-spend the whole
+        // Continue Watching day on a display-only resume bar.
+        assertTrue(
+            "the memo must be minutes, not seconds",
+            source(DETAIL_RESUME).contains("SIMKL_PLAYBACK_TTL_MS = 20L * 60L * 1_000L")
+        )
+    }
+
+    @Test
+    fun `the activities answer is shared for ten minutes`() {
+        // Ninety seconds bought one request per screen build after it, all
+        // evening, to learn that nothing had moved.
+        assertTrue(
+            source(REPOSITORY).contains("ACTIVITIES_SHARE_TTL_MS = 10L * 60L * 1_000L")
+        )
+    }
+
+    @Test
+    fun `a watched write demotes the tallies instead of re-walking them`() {
+        // The walk is the completed library, 1-10 paged reads, and it was paid
+        // once per episode a binge marked.
+        val repo = source(REPOSITORY)
+        assertTrue(
+            "the write must demote the answer, not clear it",
+            repo.contains("demoteCompletedShowTalliesCache()")
+        )
+        assertTrue(
+            "and the read must honour the grace",
+            repo.contains("CompletedTalliesFreshnessRules.mayServeCached(")
+        )
+        assertFalse(
+            "no hard clear of the walk's answer may come back",
+            repo.contains("clearCompletedShowTalliesCache(")
+        )
+    }
 
     private fun normalized(text: String): String = text.replace(Regex("\\s+"), " ").trim()
 

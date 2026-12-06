@@ -73,7 +73,13 @@ internal class SimklBudgetPrefsStore(
             ),
             observedResetMs = prefs.getLong(key(KEY_RESET, account), 0L),
             hadDailyQuota429 = prefs.getBoolean(key(KEY_HAD_DAILY, account), false),
-            legs = decodeSimklLegRequests(prefs.getString(key(KEY_LEGS, account), null))
+            legs = decodeSimklLegRequests(prefs.getString(key(KEY_LEGS, account), null)),
+            // The server's own figures (2026-12-06). A record written before
+            // they existed reads as "unknown", which is what the gate expects.
+            serverLimit = prefs.getInt(key(KEY_SERVER_LIMIT, account), 0)
+                .coerceAtLeast(0),
+            serverRemaining = prefs.getInt(key(KEY_SERVER_REMAINING, account), -1),
+            serverAtMs = prefs.getLong(key(KEY_SERVER_AT, account), 0L)
         )
     }
 
@@ -85,6 +91,9 @@ internal class SimklBudgetPrefsStore(
             .putLong(key(KEY_RESET, account), record.observedResetMs)
             .putBoolean(key(KEY_HAD_DAILY, account), record.hadDailyQuota429)
             .putString(key(KEY_LEGS, account), encodeSimklLegRequests(record.legs))
+            .putInt(key(KEY_SERVER_LIMIT, account), record.serverLimit)
+            .putInt(key(KEY_SERVER_REMAINING, account), record.serverRemaining)
+            .putLong(key(KEY_SERVER_AT, account), record.serverAtMs)
             .apply()
     }
 
@@ -119,6 +128,11 @@ internal class SimklBudgetPrefsStore(
 
         /** The day's per-leg counts, [encodeSimklLegRequests]'s string. */
         const val KEY_LEGS = "legs"
+
+        /** `X-RateLimit-Limit` / `-Remaining` as last read, and when. */
+        const val KEY_SERVER_LIMIT = "server_limit"
+        const val KEY_SERVER_REMAINING = "server_remaining"
+        const val KEY_SERVER_AT = "server_remaining_at"
         const val KEY_SHARED_DAY = "shared_day"
         const val KEY_SHARED_SPENT = "shared_spent"
         const val KEY_SHARED_HASH = "shared_hash"

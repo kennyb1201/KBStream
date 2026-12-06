@@ -50,6 +50,50 @@ class SimklDailyBudgetContractTest {
         )
     }
 
+    // ── The server's own numbers (2026-12-06) ───────────────────────────
+
+    @Test
+    fun `the allowance is read off every response, not guessed`() {
+        // Simkl publishes the account's daily allowance and what is left of it
+        // on every V2 response. The app guessing 600 against a Free account's
+        // 500 is why it could never finish a day inside its own envelope, and
+        // why an evening 429 (five hours before the server's own reset) pinned
+        // the guess to its floor.
+        val interceptor = source("data/simkl/SimklBudgetInterceptor.kt")
+        assertTrue(
+            "the headers must be read",
+            interceptor.contains("\"X-RateLimit-Limit\"") &&
+                interceptor.contains("\"X-RateLimit-Remaining\"")
+        )
+        assertTrue(
+            "and handed to the budget with the response",
+            interceptor.contains("observeServerQuota(")
+        )
+        val budget = source("data/simkl/SimklDailyBudget.kt")
+        assertTrue(
+            "the gate must use the remainder once it is known",
+            budget.contains("val remaining = serverRemaining")
+        )
+        assertTrue(
+            "the 429 rule must not shrink an allowance the server stated",
+            budget.contains("if (serverLimit > 0)") && budget.contains("envelope = serverLimit")
+        )
+        assertTrue(
+            "and a scored day must not step a server figure up",
+            budget.contains("if (serverLimit > 0) return")
+        )
+    }
+
+    @Test
+    fun `the server's figures survive a restart`() {
+        // A restart that forgot the remainder would go back to guessing, and a
+        // day spent to the last request would look fresh again at launch.
+        val store = source("data/simkl/SimklBudgetPrefsStore.kt")
+        assertTrue(store.contains("serverLimit = prefs.getInt("))
+        assertTrue(store.contains("serverRemaining = prefs.getInt("))
+        assertTrue(store.contains("putInt(key(KEY_SERVER_REMAINING, account), record.serverRemaining)"))
+    }
+
     // ── The interceptor's place in the chain ───────────────────────────
 
     @Test

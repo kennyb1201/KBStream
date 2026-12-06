@@ -5428,10 +5428,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // player cannot keep.
         if (sleepTimerBlocksAutoAdvance(SleepTimer.state.value)) return
         // Both panels switched off: nothing to raise, so the file runs to its
-        // own end instead. Acting on the point anyway would cut the last minutes
-        // off with nothing to show for them.
+        // own end instead - but the PRELOAD is not a panel, so with it on the
+        // point below still fires and the next episode is ready even for a
+        // viewer who never sees a card (see [showEndPanels]).
         if (!AppPreferences.getNextEpisodePopup(this) &&
-            !AppPreferences.getBecauseYouWatched(this)
+            !AppPreferences.getBecauseYouWatched(this) &&
+            !AppPreferences.getPrewarmNextEpisode(this)
         ) return
         val triggerAt = endPanelTriggerMs(duration)
         // A clip shorter than the point would otherwise pop the panel the moment
@@ -5491,7 +5493,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * Either panel can be switched off in Settings, and then it is simply not
      * raised: the session runs out instead.
      */
-    private fun showEndPanels() {
+    private fun showEndPanels(prewarm: Boolean = true) {
         if (endPanelsShown) return
         endPanelsShown = true
         lifecycleScope.launch {
@@ -5502,6 +5504,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 showId = parentId,
                 sessionSeason = season
             )
+            // The warm belongs to the END OF THE EPISODE, not to the card: it
+            // runs whether or not the popup is on, so a viewer who turned the
+            // card off still gets the next episode ready (and one pressed
+            // earlier than this point cannot be served: the eight-minute add-on
+            // window would have expired anyway). Only the playback-end path
+            // passes `prewarm = false`.
+            if (target != null && prewarm) {
+                prewarmNextSources(target.first, target.second)
+            }
             when {
                 target != null && AppPreferences.getNextEpisodePopup(this@MpvPlayerActivity) ->
                     showNextUpPanel(target.first, target.second)
@@ -5747,10 +5758,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Fills and shows the card, then arms its countdown. */
     private fun showNextUpPanel(targetSeason: Int, targetEpisode: Int) {
-        // Warm the next episode's add-on answers while this one finishes (see
-        // [NextSourcePrewarm]); the handoff itself is MainActivity's, whatever
-        // engine drew this episode.
-        prewarmNextSources(targetSeason, targetEpisode)
+        // No warm here any more (2026-12-06): [showEndPanels] runs it before the
+        // card is drawn, so switching the popup off cannot switch the preload
+        // off with it (see the main player's identical move). The handoff itself
+        // is MainActivity's, whatever engine drew this episode.
         val panel = nextUpPanel ?: return
         // A side panel left up would keep the D-pad (see closePanelsForEndCard).
         closePanelsForEndCard()
@@ -6697,8 +6708,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (nextUpCountdownHeld) armNextUpAutoAdvance(remainingMs = 0L)
 
             // Either the Up Next card or the credits recommendations, decided
-            // exactly as the main player decides it.
-            showEndPanels()
+            // exactly as the main player decides it. Nothing left to warm: the
+            // episode is over.
+            showEndPanels(prewarm = false)
         }
     }
 

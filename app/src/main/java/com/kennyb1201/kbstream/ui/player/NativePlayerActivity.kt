@@ -15691,7 +15691,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // during the credits) with its auto-advance countdown held because the
         // episode was not over yet. Playback is over now, so let it run.
         if (nextUpCountdownHeld) armNextUpAutoAdvance(remainingMs = 0L)
-        showEndPanels()
+        // Nothing left to warm: the episode is over, so a preload here would
+        // spend a request for a handoff that is already happening.
+        showEndPanels(prewarm = false)
     }
 
     /**
@@ -15716,9 +15718,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (dur <= 0L || dur == C.TIME_UNSET) return
         // Both panels switched off: nothing to raise, so playback runs to its
         // own end instead of this trigger cutting the last minutes off with
-        // nothing to show for them.
+        // nothing to show for them. The PRELOAD is not a panel, though: with it
+        // on, the point below still fires so the next episode is warm for a
+        // viewer who never sees a card at all (see [showEndPanels]).
         if (!AppPreferences.getNextEpisodePopup(this) &&
-            !AppPreferences.getBecauseYouWatched(this)
+            !AppPreferences.getBecauseYouWatched(this) &&
+            !AppPreferences.getPrewarmNextEpisode(this)
         ) return
         // The panel's own eligibility, NOT the skip button's: a movie's credits
         // roll runs well past the 10-minute length cap the button needs, and
@@ -15774,7 +15779,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * next episode exists, the because-you-watched credits recommendations
      * when none does - and shows it exactly once per session.
      */
-    private fun showEndPanels() {
+    private fun showEndPanels(prewarm: Boolean = true) {
         if (endPanelsShown || isLiveChannel) return
         endPanelsShown = true
         scope?.launch {
@@ -15798,6 +15803,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // [airedNextEpisodeTarget]).
                     fromListing = it != arithmeticTarget
                 )
+            }
+            // The warm belongs to the END OF THE EPISODE, not to the card: it
+            // runs whether or not the popup is switched on, so a viewer who
+            // turned the card off still gets the next episode's sources and
+            // cached opening. (It cannot help a Next pressed EARLIER than this
+            // point - nothing has been asked yet - and it deliberately does not
+            // try: the add-on answers only last eight minutes, so a warm fired
+            // any earlier would expire before the handoff.) Only
+            // [routeAfterCompletedEnd] passes `prewarm = false`, because by then
+            // the handoff is already under way.
+            if (target != null && prewarm) {
+                prewarmNextSources(target.first, target.second)
             }
             when {
                 target != null && AppPreferences.getNextEpisodePopup(this@NativePlayerActivity) ->
@@ -16474,10 +16491,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun showNextUpPanel(targetSeason: Int, targetEpisode: Int) {
-        // Warm the next episode's add-on answers while this one finishes (see
-        // [NextSourcePrewarm]). Started before the card's own work so the
-        // requests overlap it, and swallowed entirely when the setting is off.
-        prewarmNextSources(targetSeason, targetEpisode)
+        // No warm here any more (2026-12-06): [showEndPanels] runs it before the
+        // card is drawn, because tying it to the card meant a popup switched off
+        // also switched the preload off - and a manual Next pressed before the
+        // card's point got nothing. The card is only one way to reach the end of
+        // an episode; the episode's end is what the preload is for.
+        //
         // A side panel left up would keep the D-pad (see closePanelsForEndCard).
         closePanelsForEndCard()
         pendingNextSeason = targetSeason

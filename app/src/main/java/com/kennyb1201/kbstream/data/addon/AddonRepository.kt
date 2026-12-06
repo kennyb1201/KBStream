@@ -1368,11 +1368,14 @@ class AddonRepository private constructor() {
         /**
          * How long a prewarmed answer stays usable (see [prewarmStreams]).
          *
-         * The preload runs when the end-of-episode card is raised, and the
-         * handoff can follow a countdown later, so the window has to cover the
-         * tail of an episode - not the two minutes an ordinary re-open gets.
-         * Still short enough that a link kept this long is one the player would
-         * have been handed by a fresh resolve anyway.
+         * The preload runs at the episode's own end point - with the card or,
+         * since 2026-12-06, without it - and the handoff can follow a countdown
+         * later, so the window has to cover the tail of an episode, not the two
+         * minutes an ordinary re-open gets. Still short enough that a link kept
+         * this long is one the player would have been handed by a fresh resolve
+         * anyway, and it is why the warm is not fired earlier than the viewer's
+         * end-panel point: an answer older than this expires before the handoff
+         * would have used it.
          */
         private const val PREWARM_TTL_MS =
             8 * 60 * 1000L

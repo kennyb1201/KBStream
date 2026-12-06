@@ -9,6 +9,8 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
+import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import java.util.concurrent.TimeUnit
@@ -49,13 +51,24 @@ internal data class WarmLanding(
  * through (see `createPlayer`'s `CacheDataSource`): the handoff re-resolves from
  * the warmed add-on entry, gets the same URL, and the first read is a disk hit.
  *
- * Deliberately narrow. It is ExoPlayer's cache, so a session that will play on
- * MPV gains nothing and is skipped; the entry must be a direct file
- * ([HeadStartRules.isDirectFile]); one candidate is read, not a list, because the
- * disk budget belongs to the read-ahead the current episode is still using. A
- * failure - dead link, timeout, a host that throttles - is not an error state: the
- * handoff falls back to the network as it always did, and a dead link additionally
- * drops the warmed answer so the handoff resolves it fresh instead of reusing it.
+ * Deliberately narrow. The byte read is ExoPlayer's cache, so a session that
+ * will play on MPV gains nothing from it; the entry must be a candidate
+ * ([HeadStartRules.isCandidate]) - a direct file, or a torrent row the debrid
+ * layer can serve from cache (a plan is never spent: see below); one candidate
+ * is read, not a list, because the disk budget belongs to the read-ahead the
+ * current episode is still using. A failure - dead link, timeout, a host that
+ * throttles - is not an error state: the handoff falls back to the network as it
+ * always did, and a dead link additionally drops the warmed answer so the
+ * handoff resolves it fresh instead of reusing it.
+ *
+ * The debrid half (2026-12-06) is cached-only and engine-independent. It asks
+ * `TorBoxResolve.playableStream` for the row the handoff is about to play, which
+ * answers null for any hash the account's cache does not hold, so nothing is
+ * added, downloaded or queued and no active slot is taken - TorBox does not
+ * count cached items against slots. The link it mints is then handed to the
+ * handoff's own resolve through that resolver's memo, so the two share one
+ * `requestdl` instead of spending two. For MPV (and an external player) that
+ * memo IS the whole gain, and it is kept without reading a byte.
  */
 internal object NextEpisodeHeadStart {
 
@@ -68,6 +81,13 @@ internal object NextEpisodeHeadStart {
      * failure is either a silent no-op (nothing to read, wrong engine) or a
      * dead-link invalidation; the one exception is cancellation, which is the
      * caller leaving and must propagate.
+     *
+     * Two routes, one candidate: a direct HTTP file is read into the player's
+     * cache, and a torrent row is resolved CACHED-ONLY so the handoff reuses the
+     * link (2026-12-06). The second route is what covers a debrid library, and
+     * it is deliberately cached-only: uncached hashes are left to the handoff,
+     * so the head start never adds a torrent, starts a download or takes one of
+     * a TorBox plan's active slots (those do not count cached items).
      */
     suspend fun start(
         context: Context,
@@ -80,13 +100,14 @@ internal object NextEpisodeHeadStart {
         if (landings.isEmpty()) return false
         // The read-ahead cache is the ExoPlayer engine's; a session that will be
         // played by MPV or an external app would pay the bytes and use none.
+        // The DEBRID half is not: minting the next episode's cached link is what
+        // the handoff reuses whichever engine plays it (see the memo in
+        // TorBoxResolve), so that branch still runs for MPV.
         val engine = runCatching { AppPreferences.getPlayerEngine(context) }
             .getOrDefault(AppPreferences.PLAYER_ENGINE_EXO)
-        if (engine != AppPreferences.PLAYER_ENGINE_EXO &&
-            engine != AppPreferences.PLAYER_ENGINE_EXO_ONLY
-        ) {
-            return false
-        }
+        val fillBytes =
+            engine == AppPreferences.PLAYER_ENGINE_EXO ||
+                engine == AppPreferences.PLAYER_ENGINE_EXO_ONLY
 
         // Off the main thread, like every other rank pass in the app: a list of
         // a few hundred sources is string work that has no business running on
@@ -100,20 +121,46 @@ internal object NextEpisodeHeadStart {
             }
         }.getOrElse { return false }
         // The ranker's own first choice, so the cache is filled for the stream
-        // the handoff is about to auto-play rather than a guess beside it.
+        // the handoff is about to auto-play rather than a guess beside it. A
+        // torrent row counts here: the debrid half prepares exactly that row.
         val candidate = ranked.firstOrNull {
-            HeadStartRules.isDirectFile(it.url, it.infoHash)
+            HeadStartRules.isCandidate(it.url, it.infoHash)
         } ?: return false
-        val url = candidate.url ?: return false
+        val direct = HeadStartRules.isDirectFile(candidate.url, candidate.infoHash)
+        if (direct && !fillBytes) return false
 
-        val bytes = fill(context, url, candidate.headers ?: emptyMap())
+        // CACHED-ONLY, by the resolver's own contract: a hash the account's
+        // cache does not hold answers null here and is left to the handoff, so
+        // nothing is downloaded, queued or given an active slot on the viewer's
+        // behalf. What this spends is the one link request the handoff would
+        // have spent seconds later, and the resolver's memo hands that link to
+        // the handoff instead of minting a second one.
+        val prepared = if (direct) {
+            candidate
+        } else {
+            // Cancellable, not plain runCatching: leaving the player must end
+            // this resolve rather than swallow the cancel and keep a request
+            // alive for a screen nobody is looking at.
+            runCatchingCancellable { TorBoxResolve.playableStream(context, candidate) }
+                .getOrNull() ?: return false
+        }
+        if (!direct && !fillBytes) {
+            Log.i(TAG, "debrid link prepared; this engine has no cache to pre-read")
+            return true
+        }
+        val url = prepared.url ?: return false
+
+        val bytes = fill(context, url, prepared.headers ?: emptyMap())
         if (bytes >= HeadStartRules.DEAD_LINK_FLOOR_BYTES) {
             Log.i(TAG, "cached ${bytes / 1024} KB of the next episode")
             return true
         }
 
-        // Nothing at all came back: the warmed link is dead or gone. Drop that
-        // add-on's answer so the handoff asks it again instead of reusing it.
+        // Nothing at all came back: the link is dead or gone. Drop that add-on's
+        // answer so the handoff asks it again instead of reusing it, and drop a
+        // minted debrid link for the same reason - the handoff would otherwise
+        // hit the memo and play the corpse.
+        if (!direct) TorBoxResolve.forgetLink(context, candidate)
         val owner = landings.firstOrNull { landing -> landing.streams.contains(candidate) }
         if (owner != null) {
             Log.i(TAG, "next-episode link unreadable; re-resolving ${owner.baseUrl}")

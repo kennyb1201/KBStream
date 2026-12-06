@@ -60,11 +60,15 @@ class SubtitlePrefetchWiringContractTest {
         return rest.substring(0, end)
     }
 
+    // The signature carries the `prewarm` flag since 2026-12-06: the warm moved
+    // out of the card and into this decision, and the playback-over call turns
+    // it off. The subtitle prefetch is unconditional, which is why it is read
+    // from here rather than from the card.
     private val nativeEndPanels by lazy {
-        functionBody(NATIVE, "private fun showEndPanels() {")
+        functionBody(NATIVE, "private fun showEndPanels(prewarm: Boolean = true) {")
     }
     private val mpvEndPanels by lazy {
-        functionBody(MPV, "private fun showEndPanels() {")
+        functionBody(MPV, "private fun showEndPanels(prewarm: Boolean = true) {")
     }
     private val nativePrefetch by lazy {
         functionBody(NATIVE, "private fun prefetchNextEpisodeSubtitle(nextSeason: Int, nextEpisode: Int) {")

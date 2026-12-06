@@ -15,11 +15,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * The handoff to the next episode leaves this activity, and the new session
  * resolves its sources from scratch - one network round trip per add-on, on the
- * critical path to the first frame. Warming the add-on cache at the moment the
- * Up Next card is raised moves that work into the credits, where nobody is
- * waiting: the handoff's own resolve finds the answers already in hand (see
+ * critical path to the first frame. Warming the add-on cache at the episode's
+ * end point moves that work into the last minutes, where nobody is waiting: the
+ * handoff's own resolve finds the answers already in hand (see
  * [AddonRepository.prewarmStreams]) and only the walk to a playable link is
  * left.
+ *
+ * That point is the END OF THE EPISODE, not the Up Next card (2026-12-06): the
+ * warm used to live inside `showNextUpPanel`, so switching the popup off also
+ * switched the preload off, and the head start with it. Both engines now warm
+ * from the end-panel decision, which the card is only one outcome of.
  *
  * Best-effort by construction. A failure, a timeout or an add-on that answers
  * with nothing leaves the handoff exactly as it was before this existed, so
@@ -27,10 +32,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [shouldWarm], kept pure and unit-tested, because "warm the cache for a target
  * that is not going to be played" is the only real cost of the feature.
  *
- * One engine's card is the trigger for both engines' handoffs: the card is
- * raised by shared code in each activity (see `showNextUpPanel`), and the
- * session that follows uses MainActivity's resolve whatever engine drew the
- * preceding episode.
+ * One engine's end-panel decision is the trigger for both engines' handoffs:
+ * it runs in shared code in each activity (see `showEndPanels`), and the session
+ * that follows uses MainActivity's resolve whatever engine drew the preceding
+ * episode.
  */
 internal object NextSourcePrewarm {
 
@@ -42,7 +47,7 @@ internal object NextSourcePrewarm {
     const val ADDON_TIMEOUT_MS = 12_000L
 
     /**
-     * Whether this card should warm the next episode at all.
+     * Whether this end-of-episode point should warm the next episode at all.
      *
      * [enabled] is the viewer's switch, [alreadyWarmed] is this session's one
      * shot, and the id/type pair is what an add-on request needs. A live channel

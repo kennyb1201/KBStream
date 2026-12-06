@@ -1679,7 +1679,13 @@ class SimklRepository(
         // write this app performed, so the tallies go with the feed. Without
         // this, a show just finished would keep its old tally (and its
         // "aired episodes left" answer) for up to the 12 h window.
-        clearCompletedShowTalliesCache()
+        //
+        // DEMOTED since 2026-12-06, like the library above: the in-process
+        // answer serves for a few more minutes while the disk copy goes. A binge
+        // marks an episode every few minutes, and re-walking up to ten pages of
+        // the completed library for each one was the largest avoidable cost in
+        // the app's Simkl day (see [CompletedTalliesFreshnessRules]).
+        demoteCompletedShowTalliesCache()
 
         // Clears the Continue Watching feed in memory and on disk too.
         clearContinueWatchingCache()
@@ -1716,10 +1722,16 @@ class SimklRepository(
      * would re-walk up to ten pages on every delete - exactly the cost F2 exists
      * to remove. Only a history write and a profile switch reach this.
      */
-    internal suspend fun clearCompletedShowTalliesCache() {
-        cachedCompletedShowTallies = null
-        cachedCompletedShowTalliesFetchedAt = 0L
-        cachedCompletedShowTalliesOwner = ""
+    /**
+     * Marks the completed-show tallies stale after a watched write.
+     *
+     * The memory answer stays (for [CompletedTalliesFreshnessRules]
+     * WRITE_GRACE_MS), the disk copy goes: a restart that came back with tallies
+     * older than the write would show a finished show as still airing until the
+     * next walk, with nothing in the process to say why.
+     */
+    private suspend fun demoteCompletedShowTalliesCache() {
+        completedTalliesStaleSinceMs = System.currentTimeMillis()
 
         runCatchingCancellable {
             tmdbJsonCacheDao?.deleteByKeys(
@@ -3780,11 +3792,16 @@ class SimklRepository(
     /**
      * `sync/activities`, answered once per [ACTIVITIES_SHARE_TTL_MS] per account.
      *
-     * The window is short on purpose: the answer is a set of timestamps used to
-     * decide whether a section moved, so a minute and a half of staleness delays
-     * a refresh by at most that much, while the saving is one request per leg
-     * per screen build. A 429 inside the window still parks normally - only a
-     * SUCCESSFUL answer is cached, so a failure is never shared.
+     * A 429 inside the window still parks normally - only a SUCCESSFUL answer is
+     * cached, so a failure is never shared.
+     *
+     * TEN MINUTES, not ninety seconds (2026-12-06). The window only decides how
+     * soon a change made on ANOTHER device is noticed, and this app's own writes
+     * invalidate its caches directly - so ninety seconds of freshness bought
+     * one request per screen build after it, for the whole evening, to learn
+     * that nothing had moved. Ten minutes still collapses every leg of a Home
+     * build (and its marker refresh) into one request, which is what the window
+     * was for.
      */
     internal suspend fun activitiesShared(
         accessToken: String =
@@ -4723,8 +4740,14 @@ class SimklRepository(
             // profile on the SAME account must not re-walk ten pages of the
             // completed library. See [cachedContinueWatchingToken].
             cachedCompletedShowTalliesToken == accessToken &&
-            now - cachedCompletedShowTalliesFetchedAt <
-                COMPLETED_TALLIES_TTL_MS
+            // 2026-12-06: a watched write shortens this answer's life, it does
+            // not end it - see [CompletedTalliesFreshnessRules].
+            CompletedTalliesFreshnessRules.mayServeCached(
+                staleSinceMs = completedTalliesStaleSinceMs,
+                fetchedAtMs = cachedCompletedShowTalliesFetchedAt,
+                nowMs = now,
+                ttlMs = COMPLETED_TALLIES_TTL_MS
+            )
         ) {
             return memory
         }
@@ -4742,8 +4765,12 @@ class SimklRepository(
 
             if (
                 diskCached != null &&
-                now - diskCached.updatedAt <
-                    COMPLETED_TALLIES_DISK_TTL_MS
+                CompletedTalliesFreshnessRules.mayServeCached(
+                    staleSinceMs = completedTalliesStaleSinceMs,
+                    fetchedAtMs = diskCached.updatedAt,
+                    nowMs = now,
+                    ttlMs = COMPLETED_TALLIES_DISK_TTL_MS
+                )
             ) {
                 val parsed =
                     runCatching {
@@ -4829,6 +4856,10 @@ class SimklRepository(
 
         cachedCompletedShowTallies =
             walked
+
+        // The walk answered, so the write that demoted it has been accounted
+        // for: the next write has to mark it again.
+        completedTalliesStaleSinceMs = 0L
 
         cachedCompletedShowTalliesFetchedAt =
             System.currentTimeMillis()
@@ -5918,7 +5949,7 @@ class SimklRepository(
          * change. Long enough to collapse the four legs of one Home build and its
          * marker refresh into a single request.
          */
-        private const val ACTIVITIES_SHARE_TTL_MS = 90_000L
+        private const val ACTIVITIES_SHARE_TTL_MS = 10L * 60L * 1_000L
 
         private const val KEY_PENDING_PLAYBACK_DELETES = "pending_playback_deletes"
 
@@ -6071,6 +6102,20 @@ class SimklRepository(
 
         @Volatile
         private var cachedCompletedShowTalliesFetchedAt: Long =
+            0L
+
+        /**
+         * When a watched write marked [cachedCompletedShowTallies] stale, or 0.
+         *
+         * The answer keeps answering for [CompletedTalliesFreshnessRules]
+         * WRITE_GRACE_MS after a write (2026-12-06): the walk is the whole
+         * completed library, 1-10 paged reads, and it used to be re-walked for
+         * every episode a binge marked - on a list only a FINISHED show moves.
+         * In-process only by design: the disk copy is still deleted on a write,
+         * so a restart cannot come back with tallies older than the write.
+         */
+        @Volatile
+        private var completedTalliesStaleSinceMs: Long =
             0L
 
         @Volatile

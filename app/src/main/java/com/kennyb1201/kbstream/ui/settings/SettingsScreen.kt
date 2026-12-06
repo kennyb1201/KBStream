@@ -3231,7 +3231,10 @@ fun SettingsScreen(
                 // Optional (2026-12-06): the preload spends one add-on request
                 // per episode while the credits play, and a box on a capped
                 // connection may not want that. OFF means the handoff resolves
-                // exactly as it did before the preload existed.
+                // exactly as it did before the preload existed. A debrid row is
+                // only ever resolved when its cache already holds it, and the
+                // link that mints is the one the handoff reuses, so this spends
+                // no plan storage or slot and no second request.
                 ToggleRow(
                     label = "Prewarm Next Episode",
                     description = "Resolve the next episode's sources and cache its opening " +

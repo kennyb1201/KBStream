@@ -59,6 +59,39 @@ class HeadStartRulesTest {
     }
 
     @Test
+    fun `a torrent row is a candidate for the debrid half`() {
+        // No URL of its own and a hash to resolve: the resolver can mint the
+        // link, cached-only. That is the row the head start prepares for a
+        // debrid library, and it is not a direct file by definition.
+        assertTrue(HeadStartRules.isTorrentRow(null, "a1b2c3d4e5f6"))
+        assertTrue(HeadStartRules.isTorrentRow("  ", "a1b2c3d4e5f6"))
+        assertTrue(HeadStartRules.isCandidate(null, "a1b2c3d4e5f6"))
+        assertFalse(HeadStartRules.isDirectFile(null, "a1b2c3d4e5f6"))
+    }
+
+    @Test
+    fun `a row with neither a url nor a hash is not a candidate`() {
+        // An embed, or a row whose add-on gave the player nothing: there is
+        // nothing to read and nothing to resolve.
+        assertFalse(HeadStartRules.isTorrentRow(null, null))
+        assertFalse(HeadStartRules.isTorrentRow("https://host/x.mkv", null))
+        assertFalse(HeadStartRules.isCandidate(null, null))
+        assertFalse(HeadStartRules.isCandidate("", ""))
+    }
+
+    @Test
+    fun `a direct file stays a candidate and a torrent stays out of the read`() {
+        assertTrue(
+            HeadStartRules.isCandidate("https://cdn.example.com/ep-05.mkv", null)
+        )
+        // A hash row that also carries a URL is not read: the URL is not what
+        // plays (see isDirectFile), and it is not a plain torrent row either.
+        assertFalse(
+            HeadStartRules.isCandidate("https://host/placeholder.mkv", "A1B2")
+        )
+    }
+
+    @Test
     fun `anything that is not http is not`() {
         assertFalse(HeadStartRules.isDirectFile("magnet:?xt=urn:btih:abc", null))
         assertFalse(HeadStartRules.isDirectFile("file:///sdcard/movie.mkv", null))

@@ -273,7 +273,13 @@ class ErrorTailCompletionContractTest {
                 "$what must let a held up-next countdown run",
                 helper.contains("if (nextUpCountdownHeld) armNextUpAutoAdvance(remainingMs = 0L)")
             )
-            assertTrue("$what must raise the panel", helper.contains("showEndPanels()"))
+            // With the warm stood down: by the time playback is over there is
+            // nothing left to prepare, and the preload moved into that decision
+            // (2026-12-06), so this is the call the end state makes.
+            assertTrue(
+                "$what must raise the panel, with nothing left to warm",
+                helper.contains("showEndPanels(prewarm = false)")
+            )
         }
     }
 

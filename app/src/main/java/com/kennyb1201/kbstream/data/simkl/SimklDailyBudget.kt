@@ -107,6 +107,22 @@ internal object SimklDailyBudget {
     /** A clean day at or above this share of the envelope steps it up 10%. */
     const val CLEAN_DAY_SHARE_PERCENT = 80
 
+    /**
+     * A server allowance above this is not a real number, so it is not trusted.
+     * Simkl's largest plan is 10,000/day; the cap is room to spare, not a rule.
+     */
+    private const val SERVER_LIMIT_CAP = 100_000
+
+    /**
+     * How old a server-reported "nothing left" may get before ONE probe request.
+     *
+     * The allowance resets at midnight US Eastern, which this device cannot
+     * derive from UTC alone (and must not hardcode: the offset moves with DST).
+     * A stale zero is therefore never treated as permanent - it is checked by
+     * spending exactly one request, whose response carries the real figures.
+     */
+    private const val SERVER_STALE_PROBE_MS = 60_000L
+
     private var store: SimklBudgetStore = NoSimklBudgetStore
     private var clock: () -> Long = System::currentTimeMillis
     private var accountKey: () -> String = { DEFAULT_ACCOUNT }
@@ -130,6 +146,26 @@ internal object SimklDailyBudget {
      * worth another persisted key. */
     private val legRequests = LinkedHashMap<SimklBudgetLeg, Int>()
 
+    // ── What the server itself said (2026-12-06) ───────────────────────
+
+    /**
+     * The allowance and the remainder Simkl publishes on every V2 response.
+     *
+     * The app used to GUESS the allowance (a 600 calibration) and count its own
+     * requests, then learn the real number from 429s. Simkl states it outright:
+     * `X-RateLimit-Limit` is the account's daily allowance (Free 500, PRO 1000,
+     * VIP 10000) and `X-RateLimit-Remaining` is what is left today, across every
+     * app the account is connected to. Reading them is what keeps this app from
+     * spending past the line the way its own guess always did.
+     *
+     * [serverRemaining] is -1 while nothing has been observed; [serverLimit] 0
+     * likewise. Both survive the app's own UTC day rollover: they are the
+     * ACCOUNT's figures, not this ledger's.
+     */
+    private var serverLimit: Int = 0
+    private var serverRemaining: Int = -1
+    private var serverAtMs: Long = 0L
+
     // ── Install / test hooks ───────────────────────────────────────────
 
     /** Points the budget at its persisted count and its account. App start. */
@@ -152,6 +188,9 @@ internal object SimklDailyBudget {
             publishDue = false
             publishedBucket = 0
             legRequests.clear()
+            serverLimit = 0
+            serverRemaining = -1
+            serverAtMs = 0L
             ensureDayLocked(clock())
         }
     }
@@ -172,6 +211,9 @@ internal object SimklDailyBudget {
             publishDue = false
             publishedBucket = 0
             legRequests.clear()
+            serverLimit = 0
+            serverRemaining = -1
+            serverAtMs = 0L
         }
     }
 
@@ -208,8 +250,32 @@ internal object SimklDailyBudget {
         // server resets at 02:00 would earn an immediate second 429, so the day
         // stays shut until the later of the two.
         if (now < observedResetMs) return false
-        val limit = if (essential) totalCeilingFor(envelope) else readLimitForLocked(leg)
-        return spent + expectedRequests.coerceAtLeast(0) <= limit
+        val expected = expectedRequests.coerceAtLeast(0)
+        val remaining = serverRemaining
+        // Nothing observed yet: the calibration and its learning rule are all
+        // this device has, exactly as before.
+        if (remaining < 0) {
+            val limit = if (essential) totalCeilingFor(envelope) else readLimitForLocked(leg)
+            return spent + expected <= limit
+        }
+        // A zero the server reported a while ago may predate Simkl's reset (US
+        // Eastern midnight, which this app's UTC day cannot name). It is checked
+        // by spending ONE request, not by waiting for an app-side midnight that
+        // may already have passed in the wrong direction.
+        if (remaining <= 0) {
+            if (now - serverAtMs <= SERVER_STALE_PROBE_MS) return false
+            serverAtMs = now
+            return true
+        }
+        // The remainder IS the gate once it is known (2026-12-06). The leg
+        // fractions are NOT ANDed with it: they are shares of a guessed
+        // envelope, and holding a read back because this device's own count of
+        // an allowance it no longer uses looks spent is the double-conservatism
+        // that parked the rail for days. What survives from them is the reserve
+        // below - the last requests of a day belong to the WRITE legs, because
+        // a missing scrobble or completion is what a viewer notices.
+        val reserve = if (essential) 0 else WRITE_RESERVE_REQUESTS.coerceAtMost(remaining)
+        return remaining - expected >= reserve
     }
 
     /** Convenience for call sites that only need "may this leg run now". */
@@ -283,6 +349,13 @@ internal object SimklDailyBudget {
         val now = clock()
         ensureDayLocked(now)
         spent += requests
+        // The server's remaining is the figure this app now trusts, so this
+        // device's own requests come off it before the next response corrects
+        // it. Between two responses the estimate is the best available; the
+        // next header is the truth.
+        if (serverRemaining >= 0) {
+            serverRemaining = (serverRemaining - requests).coerceAtLeast(0)
+        }
         if (leg != null) {
             legRequests[leg] = (legRequests[leg] ?: 0) + requests
         }
@@ -291,6 +364,75 @@ internal object SimklDailyBudget {
             publishedBucket = spent / PUBLISH_EVERY
             publishDue = true
         }
+    }
+
+    /**
+     * What a Simkl response said about the account's own allowance (2026-12-06).
+     *
+     * Called on EVERY response by `SimklBudgetInterceptor`, from the
+     * `X-RateLimit-*` headers. It makes the server the authority in three ways:
+     *
+     *  - `limit` becomes the envelope. A Free account allows 500/day and a PRO
+     *    1,000; the old 600 calibration sat ABOVE a Free allowance, so the app
+     *    could never finish a day inside it;
+     *  - `remaining` becomes the gate (see [tryAcquire]). It counts every app
+     *    the account is connected to, which no per-device ledger can;
+     *  - the reset is no longer this app's business: the remaining simply jumps
+     *    back up when Simkl's own midnight (US Eastern) passes, and the gate
+     *    follows it. That is what stops the evening collapse - the app used to
+     *    open a fresh UTC day five hours before the server's and spend it into
+     *    an exhausted allowance, earning a `user_limit_exceeded` whose 90% rule
+     *    then pinned the envelope to its floor for days.
+     *
+     * A response without the headers (a V1 token, or the first call after a new
+     * one) changes nothing: the calibration and its learning rule still stand in.
+     */
+    @Synchronized
+    fun observeServerQuota(limit: Int?, remaining: Int?) {
+        if (limit == null && remaining == null) return
+        val now = clock()
+        ensureDayLocked(now)
+        var changed = false
+        if (limit != null && limit > 0) {
+            val trusted = limit.coerceAtMost(SERVER_LIMIT_CAP)
+            if (trusted != serverLimit) {
+                serverLimit = trusted
+                changed = true
+            }
+            // The server's own figure IS the allowance. The learning rule stays
+            // for the case where no figure has ever been published.
+            if (envelope != trusted) {
+                envelope = trusted
+                changed = true
+            }
+        }
+        if (remaining != null && remaining >= 0) {
+            val ceiling = when {
+                serverLimit > 0 -> serverLimit
+                envelope > 0 -> envelope
+                else -> remaining
+            }
+            val trusted = remaining.coerceIn(0, maxOf(ceiling, 0))
+            val previous = serverRemaining
+            if (trusted != serverRemaining) {
+                serverRemaining = trusted
+                changed = true
+            }
+            serverAtMs = now
+            // The spend the server implies. Adopted when it is LARGER than this
+            // ledger's (a sibling device, or another app on this account, spent
+            // requests this device never sent) - and also when the remainder
+            // GREW, which is a reset: the day's count must then fall back to
+            // what the server says, or the paste would keep claiming yesterday's
+            // spend inside today's label.
+            val implied = (ceiling - trusted).coerceAtLeast(0)
+            val grew = previous >= 0 && trusted > previous
+            if (implied > spent || grew) {
+                spent = implied
+                changed = true
+            }
+        }
+        if (changed) persistLocked()
     }
 
     // ── The learning rule ──────────────────────────────────────────────
@@ -317,16 +459,28 @@ internal object SimklDailyBudget {
         when (kind) {
             SimklAuthV2Rules.RateLimit.USER_DAILY -> {
                 hadDailyQuota429 = true
-                // A refusal can only ever LOWER the envelope (2026-12-02):
-                // `spent` is this account's ledger at fire time, and a
-                // shared-spend merge or an envelope already learned lower can
-                // leave it above the current value. Raising the envelope from
-                // a 429 is how the account spent itself into the same park
-                // every evening.
-                envelope = minOf(
-                    envelope,
-                    maxOf(ENVELOPE_FLOOR, spent - spent / 10)
-                )
+                if (serverLimit > 0) {
+                    // The server already named the allowance, and a 429 does not
+                    // change it - the account is simply done for the day. This
+                    // is the case the old rule got wrong: a refusal a few
+                    // requests into a fresh UTC day (five hours before Simkl's
+                    // own reset) looked like "your allowance is tiny" and pinned
+                    // the envelope to its 200 floor for days.
+                    envelope = serverLimit
+                    serverRemaining = 0
+                    serverAtMs = now
+                } else {
+                    // A refusal can only ever LOWER the envelope (2026-12-02):
+                    // `spent` is this account's ledger at fire time, and a
+                    // shared-spend merge or an envelope already learned lower
+                    // can leave it above the current value. Raising the envelope
+                    // from a 429 is how the account spent itself into the same
+                    // park every evening.
+                    envelope = minOf(
+                        envelope,
+                        maxOf(ENVELOPE_FLOOR, spent - spent / 10)
+                    )
+                }
                 observeResetLocked(now, retryAfterSeconds)
             }
             SimklAuthV2Rules.RateLimit.APP_DAILY -> {
@@ -368,6 +522,10 @@ internal object SimklDailyBudget {
             persistBucket = 0
             publishedBucket = 0
             legRequests.clear()
+            // Another account's allowance is not this one's.
+            serverLimit = 0
+            serverRemaining = -1
+            serverAtMs = 0L
         }
         if (day.isBlank()) {
             val record = runCatching { store.load(account) }.getOrNull()
@@ -377,6 +535,9 @@ internal object SimklDailyBudget {
                 envelope = record.envelope.coerceIn(ENVELOPE_FLOOR, ENVELOPE_CAP)
                 observedResetMs = record.observedResetMs
                 hadDailyQuota429 = record.hadDailyQuota429
+                serverLimit = record.serverLimit
+                serverRemaining = record.serverRemaining
+                serverAtMs = record.serverAtMs
                 persistBucket = spent / PERSIST_EVERY
                 publishedBucket = spent / PUBLISH_EVERY
                 // The breakdown, not just the total: see [persistLocked].
@@ -401,6 +562,9 @@ internal object SimklDailyBudget {
                 spent = record?.spent ?: 0,
                 hadDailyQuota429 = record?.hadDailyQuota429 ?: false
             )
+            // The account's own figures outlive this app's day label: if the
+            // server said "500 left" at 23:50 UTC, that is still what is left
+            // after this app's midnight. The next response corrects either way.
             startDayLocked(today, runCatching { store.loadShared(account) }.getOrNull(), nowMs)
             return
         }
@@ -434,6 +598,10 @@ internal object SimklDailyBudget {
      * record it loaded, not its own empty memory.
      */
     private fun scoreFinishedDayLocked(spent: Int, hadDailyQuota429: Boolean) {
+        // A day scored against a figure the SERVER published has nothing to
+        // learn: stepping the envelope up would spend past the account's
+        // allowance, which is the one thing this number exists to prevent.
+        if (serverLimit > 0) return
         if (hadDailyQuota429 || envelope <= 0) return
         if (spent.toLong() * 100L >= envelope.toLong() * CLEAN_DAY_SHARE_PERCENT) {
             envelope = minOf(ENVELOPE_CAP, envelope + envelope / 10)
@@ -471,6 +639,9 @@ internal object SimklDailyBudget {
                     envelope = envelope,
                     observedResetMs = observedResetMs,
                     hadDailyQuota429 = hadDailyQuota429,
+                    serverLimit = serverLimit,
+                    serverRemaining = serverRemaining,
+                    serverAtMs = serverAtMs,
                     // The day's BREAKDOWN travels with its total (2026-12-04).
                     // It used to be in-memory only, so a paste taken after a
                     // restart read `spent=161/200 ... cw=0 cwp=0 lib=0 mov=0
@@ -629,6 +800,14 @@ internal object SimklDailyBudget {
             append(day)
             append(" learned=")
             append(envelope)
+            // What Simkl itself says, when it has said anything. `server=-/500`
+            // is a paste that still carries the allowance with no remainder
+            // observed yet; `server=437/500` means 437 requests are left today
+            // across every app on this account.
+            append(" server=")
+            append(if (serverRemaining >= 0) serverRemaining else "-")
+            append("/")
+            append(if (serverLimit > 0) serverLimit else "-")
             append(" ")
             append(breakdownLocked())
             if (observedResetMs > now) {
@@ -834,7 +1013,21 @@ internal data class SimklBudgetRecord(
      * breakdown. Empty on a record written before this was stored, which reads
      * as "spent, attribution unknown" - the same thing the old line said.
      */
-    val legs: Map<String, Int> = emptyMap()
+    val legs: Map<String, Int> = emptyMap(),
+    /**
+     * The account's daily allowance as Simkl published it, or 0 when nothing
+     * has been observed. Kept in the record so a restart does not go back to
+     * guessing a number the server already stated (2026-12-06).
+     */
+    val serverLimit: Int = 0,
+    /**
+     * Requests left today per Simkl, or -1 while unknown. This is the gate's
+     * ceiling once it is known: it counts every app the account is connected
+     * to, which no per-device count can.
+     */
+    val serverRemaining: Int = -1,
+    /** When [serverRemaining] was observed - the staleness of a zero. */
+    val serverAtMs: Long = 0L
 )
 
 /** A spend figure as it travels through the profiles blob. */

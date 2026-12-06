@@ -7,6 +7,7 @@ import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.network.awaitResponse
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import com.kennyb1201.kbstream.data.runCatchingCancellable
@@ -96,6 +97,19 @@ internal object TorBoxResolve {
     /** Ceiling on the id memo, so browsing cannot grow it without bound. */
     private const val MAX_KNOWN_IDS = 500
 
+    /**
+     * How long a minted link is handed to a second caller.
+     *
+     * The only second caller is the handoff that follows a next-episode
+     * preload within seconds (see `NextEpisodeHeadStart`), and TorBox links live
+     * hours, so a short window costs nothing and cannot hand out a link that sat
+     * around long enough to die.
+     */
+    private const val LINK_TTL_MS = 30 * 60_000L
+
+    /** Ceiling on the link memo. One entry per preloaded episode is a handful. */
+    private const val MAX_LINKS = 16
+
     private val client by lazy {
         BaseHttpClient.derived {
             connectTimeout(10, TimeUnit.SECONDS)
@@ -123,6 +137,35 @@ internal object TorBoxResolve {
     private val knownIds = ConcurrentHashMap<String, Known>()
 
     /**
+     * The link minted for a hash, with the file it was minted for.
+     *
+     * [fileIdx] is kept so a caller that names no file still matches (it would
+     * be given the same `pickFile` answer), while a caller naming a DIFFERENT
+     * file is not handed an episode it did not ask for. [profile] keeps one
+     * profile's minted link out of another's session: the TorBox key is per
+     * profile, so the link minted with it must be too.
+     */
+    private class LinkAt(
+        val url: String,
+        val fileIdx: Int?,
+        val profile: String?,
+        val atMs: Long
+    )
+
+    /**
+     * hash -> link, so the next-episode preload and the handoff that follows it
+     * spend ONE `requestdl` between them instead of two.
+     *
+     * This is what makes the debrid half of the head start a MOVE of the
+     * resolve, not an extra call against a plan's request budget: the preload
+     * resolves the row the handoff is about to play, and the handoff's own walk
+     * (which still ranks and orders exactly as it did) finds the link here. A
+     * miss - a different source picked, a different file, an expired entry - is
+     * the resolve it always was.
+     */
+    private val links = ConcurrentHashMap<String, LinkAt>()
+
+    /**
      * A link for [stream], or null when this source cannot be served from the
      * viewer's TorBox account.
      *
@@ -141,6 +184,15 @@ internal object TorBoxResolve {
             }
             if (!isUnresolved(stream)) return@withContext null
             val hash = normalizedHash(stream.infoHash) ?: return@withContext null
+            // The next-episode preload resolves this row a few seconds before
+            // the handoff asks for it. Answering from the memo is the whole
+            // point of that preload for debrid sources - the bytes it cached
+            // are only half of it - and it is deliberately BELOW the cloud-row
+            // branch above: a cloud row names a file, never a hash.
+            rememberedLink(context, hash, stream.fileIdx)?.let { url ->
+                TorBoxTrace.note("resolve · reusing the preloaded link")
+                return@withContext playable(stream, url)
+            }
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return@withContext null
             val allowCreate = AppPreferences.getTorboxResolveCreate(context)
@@ -169,7 +221,7 @@ internal object TorBoxResolve {
             // and the walk moves on to the next candidate after the viewer
             // pressed Back on the "Finding sources" splash, spending the
             // budget for a result nobody will see (spec 2026-12-01, V4).
-            runCatchingCancellable { resolve(apiKey, stream, hash, allowCreate) }
+            runCatchingCancellable { resolve(context, apiKey, stream, hash, allowCreate) }
                 .onFailure {
                     // Never the key or the hash, and never a raw exception message:
                     // both are user data, and a download URL carries the key. A
@@ -192,6 +244,52 @@ internal object TorBoxResolve {
      */
     fun needsPreparation(stream: Stream): Boolean =
         isUnresolved(stream) || TorBoxCloudPicker.isCloudRow(stream)
+
+    /**
+     * The link [hash] was resolved to, when one was minted recently enough and
+     * by THIS profile.
+     */
+    private fun rememberedLink(context: Context, hash: String, fileIdx: Int?): String? {
+        val entry = links[hash] ?: return null
+        if (System.currentTimeMillis() - entry.atMs >= LINK_TTL_MS) {
+            links.remove(hash, entry)
+            return null
+        }
+        if (entry.profile != ProfileStorage.activeProfileId(context)) return null
+        if (fileIdx != null && entry.fileIdx != null && fileIdx != entry.fileIdx) return null
+        return entry.url
+    }
+
+    /**
+     * Forgets the link minted for [stream].
+     *
+     * Called when the next-episode preload read that link and got nothing: the
+     * handoff asking the same row would otherwise hit the memo and play a dead
+     * link instead of resolving a live one.
+     */
+    fun forgetLink(context: Context, stream: Stream) {
+        normalizedHash(stream.infoHash)?.let { hash ->
+            val entry = links[hash] ?: return@let
+            // Only the entry this profile's own read just proved dead: another
+            // profile's live link for the same hash is not this caller's to drop.
+            if (entry.profile == ProfileStorage.activeProfileId(context)) links.remove(hash, entry)
+        }
+    }
+
+    /**
+     * Remembers the link just minted. Never throws: a memo that fails is a spent
+     * resolve, not a failed play, so nothing here may reach the caller.
+     */
+    private fun rememberLink(context: Context, hash: String, fileIdx: Int?, url: String) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            links.entries.removeAll { now - it.value.atMs >= LINK_TTL_MS }
+            if (links.size >= MAX_LINKS) {
+                links.minByOrNull { it.value.atMs }?.key?.let { links.remove(it) }
+            }
+            links[hash] = LinkAt(url, fileIdx, ProfileStorage.activeProfileId(context), now)
+        }
+    }
 
     /**
      * Warms the cached-answer memo for a whole candidate list in ONE request
@@ -260,6 +358,7 @@ internal object TorBoxResolve {
     }
 
     private suspend fun resolve(
+        context: Context,
         apiKey: String,
         stream: Stream,
         hash: String,
@@ -280,6 +379,7 @@ internal object TorBoxResolve {
             return null
         }
         val url = requestDownloadUrl(apiKey, torrent.id, file.id)
+        rememberLink(context, hash, stream.fileIdx, url)
         TorBoxTrace.note("resolve · playing TorBox link (file ${file.id})")
         return playable(stream, url)
     }

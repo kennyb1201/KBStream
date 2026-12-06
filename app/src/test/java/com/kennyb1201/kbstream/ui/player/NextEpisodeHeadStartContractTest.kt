@@ -50,6 +50,91 @@ class NextEpisodeHeadStartContractTest {
         const val PREWARM = PLAYER + "NextSourcePrewarm.kt"
         const val HEAD_START = "com/kennyb1201/kbstream/data/player/NextEpisodeHeadStart.kt"
         const val ADDONS = "com/kennyb1201/kbstream/data/addon/AddonRepository.kt"
+        const val TORBOX = "com/kennyb1201/kbstream/data/debrid/TorBoxResolve.kt"
+    }
+
+    @Test
+    fun `the preload is not lost when the popup is switched off`() {
+        // The warm started life inside the Up Next card, so switching the card
+        // off silently switched the preload off with it - and a viewer who
+        // pressed Next before the card's point got nothing either. It is the
+        // END OF THE EPISODE that owns the warm now (2026-12-06), and only the
+        // playback-over path skips it.
+        listOf(NATIVE, MPV).forEach { path ->
+            val text = source(path)
+            assertTrue(
+                "$path must warm from the end-of-episode decision",
+                text.contains("prewarmNextSources(target.first, target.second)")
+            )
+            assertEquals(
+                "$path: one call site - the card must not warm again",
+                2,
+                Regex("prewarmNextSources\\s*\\(").findAll(text).count()
+            )
+            assertTrue(
+                "$path must stand down once playback is over",
+                text.contains("showEndPanels(prewarm = false)")
+            )
+            assertTrue(
+                "$path must keep the trigger alive with both panels off",
+                text.contains("!AppPreferences.getPrewarmNextEpisode(this)")
+            )
+        }
+    }
+
+    @Test
+    fun `a debrid library gets the link prepared for the handoff`() {
+        val headStart = source(HEAD_START)
+        assertTrue(
+            "the torrent half must go through the resolver",
+            headStart.contains("TorBoxResolve.playableStream(context, candidate)")
+        )
+        assertTrue(
+            "a link that read nothing must be forgotten, not handed on",
+            headStart.contains("TorBoxResolve.forgetLink(context, candidate)")
+        )
+    }
+
+    @Test
+    fun `the debrid half is cached-only - it can never spend a plan`() {
+        // This is the promise the feature was allowed in on: a pre-resolve must
+        // not add a torrent, start a download or take an active slot. It holds
+        // because the resolver refuses every hash the cache does not already
+        // hold, and because that refusal comes BEFORE anything that writes to
+        // the account.
+        val resolver = source(TORBOX)
+        val refusal = resolver.indexOf("if (hash !in cached)")
+        val mintLink = resolver.indexOf("requestDownloadUrl(apiKey")
+        assertTrue("the cached-only refusal must exist", refusal > 0)
+        assertTrue("and it must precede the link request", mintLink > refusal)
+    }
+
+    @Test
+    fun `the preload and the handoff share one link, not two`() {
+        // The memo is what makes the preload a MOVE of the handoff's own
+        // request rather than an extra one against a request budget.
+        val resolver = source(TORBOX)
+        val remember = resolver.indexOf("rememberLink(context, hash, stream.fileIdx, url)")
+        val reuse = resolver.indexOf("rememberedLink(context, hash, stream.fileIdx)")
+        assertTrue("a minted link must be remembered", remember > 0)
+        assertTrue("and answered on the next ask", reuse > 0)
+        assertTrue(
+            "the memo must expire - a stashed link is not a permanent one",
+            resolver.contains("LINK_TTL_MS")
+        )
+        // The key that minted a link is per profile, so the link must be too:
+        // a shared memo would hand one profile's link to another's session.
+        assertTrue(
+            "the memo must be profile-scoped",
+            resolver.contains("ProfileStorage.activeProfileId(context)")
+        )
+        // The handoff resolves through the same entry point, which is the only
+        // reason a memo can help it at all.
+        val main = source("com/kennyb1201/kbstream/MainActivity.kt")
+        assertTrue(
+            "the handoff must still resolve through playableStream",
+            main.contains("TorBoxResolve.playableStream(")
+        )
     }
 
     @Test

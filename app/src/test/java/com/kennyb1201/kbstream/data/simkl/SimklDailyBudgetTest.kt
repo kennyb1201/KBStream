@@ -608,6 +608,102 @@ class SimklDailyBudgetTest {
 
     // ── Store ──────────────────────────────────────────────────────────
 
+    // ── The server's own numbers (2026-12-06) ───────────────────────────
+
+    @Test
+    fun `the server's allowance replaces the calibration`() {
+        assertEquals("starts at the calibration", 600, SimklDailyBudget.envelopeToday())
+        SimklDailyBudget.observeServerQuota(limit = 500, remaining = 480)
+        assertEquals(
+            "a Free account allows 500, and that is the number now",
+            500,
+            SimklDailyBudget.envelopeToday()
+        )
+        assertEquals(
+            "every derived stop scales with the real allowance",
+            400,
+            SimklDailyBudget.readBudgetFor(SimklDailyBudget.envelopeToday())
+        )
+    }
+
+    @Test
+    fun `the gate stops at the server's remaining, not this device's count`() {
+        SimklDailyBudget.observeServerQuota(500, 60)
+        assertTrue(
+            "60 left is room for a CW read",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+        SimklDailyBudget.observeServerQuota(500, 20)
+        assertFalse(
+            "20 left is the write reserve: no refetchable read may take it",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+        assertTrue(
+            "but the write legs still may - a scrobble is what a viewer notices",
+            SimklDailyBudget.allows(SimklBudgetLeg.SCROBBLE)
+        )
+        SimklDailyBudget.observeServerQuota(500, 0)
+        assertFalse(
+            "nothing left is nothing left, for every leg",
+            SimklDailyBudget.allows(SimklBudgetLeg.SCROBBLE)
+        )
+    }
+
+    @Test
+    fun `a stale zero is checked by exactly one probe`() {
+        SimklDailyBudget.observeServerQuota(500, 0)
+        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE))
+        nowMs += 61_000L
+        assertTrue(
+            "Simkl's midnight is US Eastern, which this app cannot derive from " +
+                "UTC: a zero is checked by spending one request, not by waiting",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+        assertFalse(
+            "and not twice in the same window",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+        SimklDailyBudget.observeServerQuota(500, 499)
+        assertTrue(
+            "the probe's own response is what refills the day",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
+    }
+
+    @Test
+    fun `a 429 does not shrink an allowance the server stated`() {
+        // The old rule read a refusal as a measurement of the quota, so a 429 a
+        // few requests into a fresh UTC day pinned the envelope to its floor for
+        // days. With the server's own limit known, a 429 only means the day is
+        // over - the allowance is what Simkl said it was.
+        SimklDailyBudget.observeServerQuota(500, 3)
+        SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3600L)
+        assertEquals(500, SimklDailyBudget.envelopeToday())
+        assertFalse(SimklDailyBudget.allows(SimklBudgetLeg.SCROBBLE))
+    }
+
+    @Test
+    fun `this app's midnight does not hand the allowance back`() {
+        nowMs = Instant.parse("2026-12-01T23:50:00Z").toEpochMilli()
+        SimklDailyBudget.observeServerQuota(500, 15)
+        // Ten minutes later this app's UTC day has rolled over, five hours
+        // before Simkl's. The ledger must not read that as a fresh allowance.
+        nowMs = Instant.parse("2026-12-02T00:10:00Z").toEpochMilli()
+        SimklDailyBudget.spentToday()
+        assertTrue(
+            "the account's figure outlives the app's day label",
+            SimklDailyBudget.line(use24Hour = true).contains("server=15/500")
+        )
+    }
+
+    @Test
+    fun `the line carries the server's numbers beside the learned one`() {
+        SimklDailyBudget.observeServerQuota(limit = 500, remaining = 437)
+        val line = SimklDailyBudget.line(use24Hour = true)
+        assertTrue("the paste shows what Simkl says: $line", line.contains("server=437/500"))
+        assertTrue("and what was observed before it: $line", line.contains("learned=500"))
+    }
+
     private class MemoryBudgetStore : SimklBudgetStore {
         var record: SimklBudgetRecord? = null
         private val shared = mutableMapOf<String, SimklSharedSpend>()

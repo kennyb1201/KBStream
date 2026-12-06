@@ -34,13 +34,20 @@ internal object DetailPlaybackResume {
      * paths have to see the very session they are about to remove — but this
      * lookup sits on the Detail screen's critical path (the spinner waits on
      * it) for every title with no LOCAL resume row, which is almost every
-     * first open. A minute of staleness on a display-only resume estimate is
-     * invisible; a Simkl round-trip in front of the spinner is not. Keyed by
-     * the account's access token so a profile switch can never show the other
-     * account's progress. Only a successful answer is memoized, so a failure
-     * stays a failure and the next open retries.
+     * first open. Keyed by the account's access token so a profile switch can
+     * never show the other account's progress. Only a successful answer is
+     * memoized, so a failure stays a failure and the next open retries.
+     *
+     * TWENTY MINUTES, not one (2026-12-06). A minute made this the app's
+     * noisiest read: every title opened after the memo expired cost one
+     * `sync/playback`, so a browsing session could spend more requests than the
+     * Continue Watching feed spends in a day - on a figure that is a
+     * display-only resume BAR, estimated from a percentage the tracker already
+     * extrapolates, and only ever shown when this device has no local position
+     * at all. Twenty minutes of staleness on a bar is invisible; the request
+     * was not.
      */
-    private const val SIMKL_PLAYBACK_TTL_MS = 60_000L
+    private const val SIMKL_PLAYBACK_TTL_MS = 20L * 60L * 1_000L
 
     @Volatile
     private var cachedSimklPlayback: List<SimklPlaybackItem>? = null

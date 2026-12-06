@@ -149,7 +149,7 @@ object TvPreviewChannelPublisher {
         if (!enabled(context)) return
         val resolver = context.contentResolver
         val prefs = Prefs.file(context, PREFS)
-        val channelId = prefs.getString(KEY_CHANNEL_ID, null)?.toLongOrNull()
+        val channelId = storedChannelId(prefs)
             ?.takeIf { channelExists(context, it) }
             ?: ensureChannel(context)
 
@@ -199,6 +199,24 @@ object TvPreviewChannelPublisher {
             .putString(KEY_ROWS, next.toString())
             .apply()
     }
+
+    /**
+     * The stored channel id, read as the type it was WRITTEN as.
+     *
+     * [syncLocked] stores it with `putLong`, and a `getString` on that key throws
+     * `ClassCastException: java.lang.Long cannot be cast to java.lang.String`.
+     * That is what the field log showed on 2026-12-06: the first sync created
+     * the channel and wrote the id, and every round after it died on the read, so
+     * the rail never refreshed again. A String left by an older wiring is still
+     * accepted rather than discarded.
+     */
+    private fun storedChannelId(prefs: android.content.SharedPreferences): Long? =
+        runCatching { prefs.getLong(KEY_CHANNEL_ID, 0L) }
+            .map { id -> id.takeIf { it > 0L } }
+            .getOrElse {
+                runCatching { prefs.getString(KEY_CHANNEL_ID, null)?.toLongOrNull() }
+                    .getOrNull()
+            }
 
     /**
      * The app's one preview channel: the stored id when it still exists, else the

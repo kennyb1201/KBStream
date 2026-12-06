@@ -47,7 +47,25 @@ internal class SimklBudgetInterceptor(
         val response = chain.proceed(request)
         // Only a request that actually left the app is charged.
         budget().charge(1, leg)
+        // And only a response that actually said something updates the ledger
+        // (2026-12-06): Simkl publishes the account's daily allowance and what
+        // is left of it on every V2 response, which is a better number than any
+        // this app could count - it covers every app the account is connected
+        // to, and it is reset by the server's own midnight rather than this
+        // app's UTC one. A response without the headers changes nothing.
+        budget().observeServerQuota(
+            limit = response.header(HEADER_LIMIT)?.toIntOrNull(),
+            remaining = response.header(HEADER_REMAINING)?.toIntOrNull()
+        )
         return response
+    }
+
+    private companion object {
+        /** The account's daily allowance, e.g. 500 on Simkl Free. */
+        const val HEADER_LIMIT = "X-RateLimit-Limit"
+
+        /** Requests left today, across every app on this account. */
+        const val HEADER_REMAINING = "X-RateLimit-Remaining"
     }
 
     private fun refusal(request: okhttp3.Request): Response =
