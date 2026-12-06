@@ -142,11 +142,55 @@ class OmdbRepositoryTest {
         var result: OmdbResponse = OmdbResponse()
         var failure: Throwable? = null
 
+        /** Every season asked for, in order, so a call is testable. */
+        val seasonCalls = mutableListOf<Int>()
+        var seasonResult: OmdbSeasonResponse = OmdbSeasonResponse()
+
         override suspend fun getByImdbId(imdbId: String, apiKey: String): OmdbResponse {
             calls++
             failure?.let { throw it }
             return result
         }
+
+        override suspend fun getSeasonByImdbId(
+            imdbId: String,
+            season: Int,
+            apiKey: String
+        ): OmdbSeasonResponse {
+            seasonCalls += season
+            failure?.let { throw it }
+            return seasonResult
+        }
+    }
+
+    // ── Episode scores (2026-12-06) ────────────────────────────────────
+
+    @Test
+    fun `a season's scores are parsed once and then served from memory`() = runBlocking {
+        api.seasonResult = OmdbSeasonResponse(
+            season = "2",
+            episodes = listOf(
+                OmdbSeasonEpisode(episode = "1", imdbRating = "8.9"),
+                OmdbSeasonEpisode(episode = "2", imdbRating = "N/A")
+            ),
+            response = "True"
+        )
+
+        assertEquals(mapOf(1 to 8.9), repository.episodeRatingsFor("tt0903747", 2))
+        // Same answer, no second request: the free tier is 1,000 a day, and a
+        // season is read on every card of the row otherwise.
+        assertEquals(mapOf(1 to 8.9), repository.episodeRatingsFor("tt0903747", 2))
+        assertEquals(listOf(2), api.seasonCalls)
+    }
+
+    @Test
+    fun `a failed season request answers empty and caches nothing`() = runBlocking {
+        api.failure = IOException("offline")
+
+        assertEquals(emptyMap<Int, Double>(), repository.episodeRatingsFor("tt0903747", 1))
+        // A failed read is not "this season has no scores", so the next call
+        // still asks (inside the failure backoff, which this patience allows).
+        assertEquals(emptyList<String>(), cache.upserts)
     }
 
     /** An in-memory stand-in for the Room DAO, so no database is opened. */
