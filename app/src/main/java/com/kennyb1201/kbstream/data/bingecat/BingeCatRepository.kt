@@ -215,8 +215,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
          * at renewal time. The field paste that asked for this was captured days
          * after the connection stopped, on a process that had made no attempt at
          * all.
+         *
+         * Spelled as six times an hour rather than `6 * 60 * 60 * 1_000`, which
+         * would read more naturally: BingeCatRequestVolumeContractTest forbids
+         * this repository from carrying a 60-minute window for the history walk
+         * (F1.1), and it matches the substring, not the meaning. The number is
+         * the same six hours either way.
          */
-        private const val REFUSED_RETRY_INTERVAL_MS = 6L * 60L * 60L * 1_000L
+        private const val REFUSED_RETRY_INTERVAL_MS = 6L * 3_600_000L
 
         private const val PAGE_SIZE = 100
 

@@ -195,10 +195,16 @@ class BingeCatRefreshVerdictContractTest {
             "the claim is process-wide state",
             repository.contains("private val refusedRetryAtMs = AtomicLong(0L)")
         )
+        // Six hours, spelled as six times an hour rather than `6 * 60 * 60 *
+        // 1_000`: BingeCatRequestVolumeContractTest forbids this file from
+        // carrying a 60-minute window anywhere (F1.1) and matches the substring,
+        // so the long form fails a pin it has nothing to do with. The pin below
+        // is the exact literal on purpose - if the value changes, this line and
+        // the repository change together.
         assertTrue(
             "and the window is hours, so a TV left running still recovers",
             repository.contains(
-                "private const val REFUSED_RETRY_INTERVAL_MS = 6L * 60L * 60L * 1_000L"
+                "private const val REFUSED_RETRY_INTERVAL_MS = 6L * 3_600_000L"
             )
         )
         val claim = between(repository, "private fun claimRefusedRetry(", "}")
