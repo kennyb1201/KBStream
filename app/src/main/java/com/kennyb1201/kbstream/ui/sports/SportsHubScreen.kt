@@ -80,6 +80,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -3050,20 +3051,25 @@ private fun rememberLivePulse(pulseEnabled: Boolean = true): State<Float> {
  * The pulsing red live dot. [pulse] is the section's shared clock, so the dots
  * on a slate of live games breathe together instead of drifting apart.
  *
- * The value is read HERE, in the dot's own recompose scope, and not by the card
- * that hands it down: reading it a level up is what made every live card
- * recompose 60 times a second to redraw a 9dp circle. The card now passes the
- * [State] through untouched and is skipped by the frame it used to be rebuilt
- * on.
+ * The value is read HERE and nowhere else: reading it a level up is what made
+ * every live card recompose 60 times a second to redraw a 9dp circle. The card
+ * passes the [State] through untouched and is skipped by the frame it used to
+ * be rebuilt on.
+ *
+ * Read in `graphicsLayer`, not in composition (2026-12-06, the same rule
+ * [com.kennyb1201.kbstream.ui.components.KBSkeleton]'s pulse follows). Taking
+ * the value into a local still recomposed this dot on every animation frame; a
+ * layer-property read is deferred to the draw phase, so the beat now costs an
+ * invalidation rather than a recomposition - and the dot is on screen for the
+ * whole slate, beside the cards the frame is already composing.
  */
 @Composable
 private fun LiveDot(pulse: State<Float>, modifier: Modifier = Modifier) {
-    val alpha = pulse.value
     Box(
         modifier = modifier
             .size(9.dp)
-            .clip(CircleShape)
-            .background(KBDanger.copy(alpha = alpha))
+            .graphicsLayer { alpha = pulse.value }
+            .background(KBDanger, CircleShape)
     )
 }
 

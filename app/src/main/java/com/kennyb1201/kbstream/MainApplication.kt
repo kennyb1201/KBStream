@@ -18,6 +18,7 @@ import coil3.svg.SvgDecoder
 import coil3.request.allowHardware
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.data.memory.ImageCacheBudget
 import com.kennyb1201.kbstream.data.memory.ImageCacheRelease
 import com.kennyb1201.kbstream.data.memory.ImageCacheTrim
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
@@ -991,8 +992,10 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
     }
 
     /**
-     * Coil image memory-cache budget: 15% of the reported heap class, floored
-     * at 24 MB and capped at 64 MB.
+     * Coil image memory-cache budget: 25% of the reported heap class, floored
+     * at 24 MB and capped at 64 MB (the arithmetic is
+     * [com.kennyb1201.kbstream.data.memory.ImageCacheBudget]'s, and it is
+     * pinned by a JVM test).
      *
      * A plain percentage is not safe here. `android:largeHeap="true"` raises
      * the memory class the system reports (512 MB on the field TV), and the
@@ -1005,16 +1008,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         val activityManager =
             context.getSystemService(android.content.Context.ACTIVITY_SERVICE)
                 as? ActivityManager
-                ?: return 48L * 1024 * 1024
+                ?: return ImageCacheBudget.DEFAULT_BYTES
+        // The arithmetic - the heap share and both bounds - is
+        // [ImageCacheBudget]'s, kept pure so the budget is pinned by a JVM test
+        // rather than by a comment (2026-12-06).
         val heapBytes = activityManager.memoryClass.toLong() * 1024 * 1024
-        // 25%, not 15% (spec 2026-11-14, F2): the cache has to hold a rail's
-        // worth of tiles on the boxes this is for, and 15% of a 256 MB class is
-        // 38 MB - a Home screen plus a Detail page is more than that, so the
-        // cache turned over during a scroll and every tile that came back was a
-        // decode. The 64 MB cap is unchanged and still what makes it
-        // survivable; a smaller class now reaches the cap instead of stopping
-        // short of it.
-        return (heapBytes * 25 / 100).coerceIn(24L * 1024 * 1024, 64L * 1024 * 1024)
+        return ImageCacheBudget.forHeapClass(heapBytes)
     }
 
     /**

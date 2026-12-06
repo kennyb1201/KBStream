@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.ui.components.KBImdbTint
+import com.kennyb1201.kbstream.ui.components.MyAnimeListTint
 import com.kennyb1201.kbstream.ui.components.TmdbTint
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
@@ -123,6 +125,10 @@ fun KBEpisodeRailCardTouch(
     airDate: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The fallback source's score for this episode, if TMDB has none. */
+    imdbRating: Double? = null,
+    /** MyAnimeList's score, where SeriesGraph has one (anime only). */
+    malRating: Double? = null,
     onLongClick: (() -> Unit)? = null
 ) {
     val label = SpoilerFree.episodeLabel(
@@ -131,9 +137,6 @@ fun KBEpisodeRailCardTouch(
         realTitle = episode.name
     )
     val runtime = episodeRuntimeLabel(episode.runtimeMinutes, progress)
-    val rating = episode.voteAverage
-        ?.takeIf { !unavailable }
-        ?.takeIf { it > 0.0 }
 
     Box(
         modifier = modifier
@@ -231,7 +234,15 @@ fun KBEpisodeRailCardTouch(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                rating?.let { EpisodeRatingChip(rating = it) }
+                // TMDB's score, SeriesGraph's when TMDB has none, and MAL's
+                // beside them on an anime episode - the same three plates the
+                // television card draws (2026-12-06).
+                EpisodeScoreChips(
+                    tmdbVote = episode.voteAverage,
+                    imdbFallback = imdbRating,
+                    malScore = malRating,
+                    unavailable = unavailable
+                )
                 airDate?.takeIf { it.isNotBlank() }?.let { label ->
                     Text(
                         text = label,
@@ -323,7 +334,17 @@ fun episodeRuntimeLabel(runtimeMinutes: Int?, progress: Float?): String? {
  * with two ratings that look different for the same episode.
  */
 @Composable
-fun EpisodeRatingChip(rating: Double, modifier: Modifier = Modifier) {
+fun EpisodeRatingChip(
+    rating: Double,
+    modifier: Modifier = Modifier,
+    /**
+     * The plate's word. TMDB by default because that is the score the card has
+     * always drawn; a fallback score says IMDB, and MyAnimeList's says MAL - the
+     * plate names the source the number actually came from.
+     */
+    label: String = "TMDB",
+    tint: Color = TmdbTint
+) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -331,10 +352,10 @@ fun EpisodeRatingChip(rating: Double, modifier: Modifier = Modifier) {
     ) {
         Surface(
             shape = KBShapeChip,
-            color = TmdbTint
+            color = tint
         ) {
             Text(
-                text = "TMDB",
+                text = label,
                 color = Color.Black,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
@@ -345,6 +366,47 @@ fun EpisodeRatingChip(rating: Double, modifier: Modifier = Modifier) {
             color = KBTextHi,
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+/**
+ * The scores an episode shows on the phone: TMDB's, the fallback source's when
+ * TMDB has none, and MyAnimeList's beside them on anime (2026-12-06).
+ *
+ * One composable for the row and the rail, so the two cannot disagree about
+ * which score is drawn or which plate names it - [touchEpisodeScore] decides
+ * the first, [EpisodeRatingChip] paints both.
+ */
+@Composable
+fun EpisodeScoreChips(
+    tmdbVote: Double?,
+    imdbFallback: Double?,
+    malScore: Double?,
+    unavailable: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (unavailable) return
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        touchEpisodeScore(tmdbVote, imdbFallback)?.let { score ->
+            EpisodeRatingChip(
+                rating = score.value,
+                label = if (score.fromImdb) "IMDB" else "TMDB",
+                tint = if (score.fromImdb) KBImdbTint else TmdbTint
+            )
+        }
+        malScore
+            ?.takeIf { it > 0.0 }
+            ?.let { score ->
+                EpisodeRatingChip(
+                    rating = score,
+                    label = "MAL",
+                    tint = MyAnimeListTint
+                )
+            }
     }
 }
 

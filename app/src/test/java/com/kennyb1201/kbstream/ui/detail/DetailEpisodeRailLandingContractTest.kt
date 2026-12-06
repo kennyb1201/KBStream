@@ -8,27 +8,28 @@ import org.junit.Test
 
 /**
  * Where the title page's episode rail comes to rest on a single press
- * (2026-12-05, the tap pass).
+ * (2026-12-06).
  *
- * The page's rails were the last horizontal rows in the app still landing on a
- * fixed line: a focused episode was pulled to 30% of the row, so every press -
- * and arriving in the rail at all - slid it even when the card the press landed
- * on was already on screen. A hold no longer steps focus (`rememberDetailRailGlide`
- * scrolls under a stationary highlight), so that per-press pivot was the one
- * motion a tap still made on its own.
+ * The page's rails were the last horizontal rows in the app landing on a fixed
+ * line: a focused episode was pulled to 30% of the row, so every press - and
+ * arriving in the rail at all - slid it by a fraction of the row for a one-card
+ * step. A hold does not step focus (`rememberDetailRailGlide` scrolls under a
+ * stationary highlight), so that pivot was the one motion a tap still made on
+ * its own.
  *
- * It is now the same visibility rule as Home's rails and the actor page's
- * filmography (`RailCardLandingSpec`): zero while the episode is on screen with
- * a card ahead of it, and the row follows when it would be the last card in view
- * (one card of lookahead), landing it on the rail's own edge padding. The inset
- * and the row's `contentPadding` are one
- * name, which is what keeps the first and last episodes from being nudged by the
- * difference between them.
+ * It is now the same rule as Home's rails and the actor page's filmography
+ * (`RailCardLandingSpec`): the episode a press lands on is pinned to the row's
+ * start padding, so the highlight stays on the leftmost episode in view and the
+ * row follows it by a card per press with the rest of the season ahead. The
+ * row's end is the one landing the pin cannot reach, and is left to the list's
+ * own clamp. The inset and the row's `contentPadding` are one name, which is
+ * what keeps the first and last episodes from being nudged by the difference
+ * between them.
  *
  * The rest of the page's rails are left on their own specs on purpose: the page
- * reads drawn cues (glow, scale) in several places and those rows already land
- * by visibility, so this pins the one rail that did not. The arithmetic itself
- * lives in RailLandingTest, and the shared spec is what both call.
+ * reads drawn cues (glow, scale) in several places, so this pins the one rail
+ * that took the shared rule. The arithmetic itself lives in RailLandingTest, and
+ * the shared spec is what both call.
  */
 class DetailEpisodeRailLandingContractTest {
 
@@ -57,7 +58,7 @@ class DetailEpisodeRailLandingContractTest {
     }
 
     @Test
-    fun `the episode rail lands by visibility, inset by its own edge padding`() {
+    fun `the episode rail pins the focused card, inset by its own edge padding`() {
         val page = flat()
         // The provider is inside the episodes item and in front of its row, so
         // the spec reaches this LazyRow and nothing else in the page.
@@ -67,7 +68,7 @@ class DetailEpisodeRailLandingContractTest {
         assertTrue("the episode rail must install a landing of its own", provider >= 0)
         assertTrue("supplied around the row itself", row > provider)
         assertTrue(
-            "and it is the shared visibility rule",
+            "and it is the shared rule",
             item.contains("RailCardLandingSpec(")
         )
         assertTrue(

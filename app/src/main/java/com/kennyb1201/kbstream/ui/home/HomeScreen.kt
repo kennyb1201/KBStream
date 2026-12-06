@@ -3685,7 +3685,13 @@ private fun HomeHeroHost(
     LaunchedEffect(
         focusedItem.value?.id,
         focusedItem.value?.type,
-        continueWatchingItem.value?.id
+        // The card's SHOW identity, not the winning leg's id: the hero's card
+        // is now live against the rail (see HomeScreen's
+        // continueWatchingHeroItemState), and an ordinary rebuild flips the id
+        // between `simkl:` and `nextup:` for the same show. Keyed on the raw id
+        // that flip restarted the dwell and disarmed the trailer for a stop the
+        // viewer never left.
+        continueWatchingItem.value?.let { item -> upNextRailKey(item) }
     ) {
         heroTrailerReady = false
 
@@ -4543,11 +4549,16 @@ private fun BuiltinContinueWatchingRail(
     // second geometry invented here (see the landing below).
     val railAnchor = remember { BringIntoViewRequester() }
 
-    // The card at the head of the rail is focusable through the RAIL's own
-    // requester, so the landing below can reach exactly the card in position 0:
-    // a card's requester is created inside the `items` block, where the rail
-    // cannot see it. Every other card keeps one of its own.
-    val headRequester = remember { FocusRequester() }
+    // Every card keeps a requester of its OWN, keyed by the show, and the
+    // landing below looks the head's up by that key (2026-12-06).
+    //
+    // This used to be one rail-owned requester attached to whichever card sat
+    // at index 0. That handle belongs to a SLOT, not to a card: on a reorder
+    // (an action reorders the row, a tracker leg moves a show) the show that was
+    // focused either kept a handle that had moved to another card or lost the one
+    // it had, and focus was left riding the position instead of the show. With
+    // one handle per show the landing and Home's return-from-Detail restore both
+    // name a card, and a reorder cannot repoint either at its neighbour.
 
     // Whether focus is anywhere inside this rail. `hasFocus` and not
     // `isFocused`: the LazyRow itself is not focusable - its cards are - and a
@@ -4693,6 +4704,14 @@ private fun BuiltinContinueWatchingRail(
         // an answer that accepted and was disposed a frame later - the rail
         // reloading under the landing - used to be logged as a delivery here.
 
+        // The head's OWN handle, looked up through the show it belongs to (see
+        // the per-card requesters above). Re-read on every attempt: the head may
+        // compose after the landing starts, and on a reorder this is the new
+        // head's handle rather than the slot's.
+        val headCardKey = headRailKey?.let { key ->
+            CONTINUE_WATCHING_CARD_KEY_PREFIX + key
+        }
+
         // Whether the ask has ever been ACCEPTED. Kept apart from [landed]
         // because the fresh-entry landing now has two ways to fail - focus
         // never delivered, and focus delivered onto a card that is not on
@@ -4718,7 +4737,8 @@ private fun BuiltinContinueWatchingRail(
                 // jump asks per frame).
                 runCatching { railAnchor.bringIntoView() }
             }
-            landed = verdict.accepted(
+            val headRequester = headCardKey?.let { cardFocusRequesters[it] }
+            landed = headRequester != null && verdict.accepted(
                 runCatching { headRequester.requestFocus() }.getOrDefault(false)
             )
             if (landed) focusDelivered = true
@@ -4819,12 +4839,7 @@ private fun BuiltinContinueWatchingRail(
                     // boundary.
                     contentType = { _, _ -> "continue-watching" }
                 ) { index, item ->
-                    val ownRequester = remember { FocusRequester() }
-                    val requester = if (index == CONTINUE_WATCHING_HEAD_INDEX) {
-                        headRequester
-                    } else {
-                        ownRequester
-                    }
+                    val requester = remember { FocusRequester() }
 
                     // This card's key, in this rail's own family: what Home
                     // remembers when focus lands here and what its return-from-
@@ -5020,9 +5035,9 @@ private fun BuiltinUpcomingRail(
     // Same landing machinery as BuiltinContinueWatchingRail, for the same
     // reason: a Hide on a card deletes the card (and can empty the whole row),
     // so the hand-back has to come from the rail's own new head rather than
-    // from the deleted card's requester, which has nothing to attach to.
+    // from the deleted card's requester, which has nothing to attach to - the
+    // head is named by its own card key (2026-12-06).
     val railState = rememberIdleLazyListState()
-    val headRequester = remember { FocusRequester() }
     var railHasFocus by remember { mutableStateOf(false) }
     var viewerWalkedRail by remember { mutableStateOf(false) }
     val headId = episodes.firstOrNull()?.id
@@ -5042,9 +5057,11 @@ private fun BuiltinUpcomingRail(
         var landed = false
         var attempts = 0
         val verdict = FocusLandingVerdict()
+        val headCardKey = UPCOMING_CARD_KEY_PREFIX + headId
         while (!landed && attempts < CONTINUE_WATCHING_LANDING_ATTEMPTS) {
             awaitFrame()
-            landed = verdict.accepted(
+            val headRequester = cardFocusRequesters[headCardKey]
+            landed = headRequester != null && verdict.accepted(
                 runCatching { headRequester.requestFocus() }.getOrDefault(false)
             )
             attempts++
@@ -5087,12 +5104,7 @@ private fun BuiltinUpcomingRail(
                     key = { _, item -> item.id },
                     contentType = { _, _ -> "upcoming" }
                 ) { index, upcoming ->
-                    val ownRequester = remember { FocusRequester() }
-                    val requester = if (index == CONTINUE_WATCHING_HEAD_INDEX) {
-                        headRequester
-                    } else {
-                        ownRequester
-                    }
+                    val requester = remember { FocusRequester() }
 
                     // This card's key and its requester together, registered as
                     // the card composes (see
@@ -6273,6 +6285,37 @@ fun HomeScreen(
     }
     var focusedContinueWatchingItem by focusedContinueWatchingItemState
 
+    // The Continue Watching card the hero is lit for, kept LIVE against the
+    // rail's own list (2026-12-06).
+    //
+    // [focusedContinueWatchingItem] is a snapshot of the card as it was when
+    // focus landed. A next-up rebuild republishes that same show with freshly
+    // enriched metadata - the episode's rating, its title and still, the
+    // progress figure - and the hero used to keep the older snapshot, so the
+    // rebuild's answers were on the card and not under the highlight until the
+    // viewer moved and came back. Reading the show's current card here keeps the
+    // two in step without touching what focus is on.
+    //
+    // The held card is also the FALLBACK: a publish that arrives without this
+    // show for a pass (a tracker leg answering first, a dismissal-filter trip)
+    // must not blank the hero's episode block under the viewer. The card stays
+    // until the rail stops naming it at all *and* focus has moved, which is
+    // exactly the old snapshot's behaviour.
+    //
+    // A derived state, not a plain value: HomeHeroHost reads it in its own
+    // scope, so this is where a rebuild's metadata lands rather than the whole
+    // screen recomposing on the hero's account (the same split the other hero
+    // States use).
+    val upNextCards = rememberUpdatedState(upNext)
+    val continueWatchingHeroItemState = remember {
+        derivedStateOf {
+            focusedContinueWatchingItemState.value?.let { held ->
+                val key = upNextRailKey(held)
+                upNextCards.value.firstOrNull { upNextRailKey(it) == key } ?: held
+            }
+        }
+    }
+
     // Browse tile currently under focus (null = the hero belongs to a catalog
     // item, a KB folder or Continue Watching). Its resolved artwork drives the
     // hero, so a Browse row gets the same "focus swaps the hero" treatment the
@@ -6825,25 +6868,24 @@ fun HomeScreen(
         }
     }
 
-    // Horizontal counterpart to the rail landing above, and the STEP half of a
-    // row's movement (2026-12-05, the tap pass): a press that lands on a card
-    // which is already on screen with a card ahead of it asks for NO scroll, so
-    // the row holds still and only the highlight moves. It follows once the
-    // focused card is the last one fully in view, and from then on a card per
-    // press (see [railCardLandingDistance]).
+    // Horizontal counterpart to the rail landing above: where the card a press
+    // moves focus to comes to rest (2026-12-06, the report "focus should stay on
+    // the leftmost tile while scrolling, somehow it's on the rightmost tile").
+    // The focused card is pinned to the row's start padding, so the highlight
+    // stays on the row's leftmost tile and the row slides under it - a card per
+    // press - with the rest of the row still ahead of it (see
+    // [railCardLandingDistance]).
     //
-    // The lookahead is the 2026-12-06 report - "i dont like the last card on
-    // screen being the focused one": landing a card flush on the trailing inset
-    // left nothing to read ahead, which is what the rule did while it only
-    // answered "would this card leave the viewport".
-    //
-    // It used to pin every focused card's leading edge to the rail's start
-    // padding (KB's ModernHomeRows shape), so every tap scrolled a whole card
-    // and entering a row from above jumped it sideways to the card that took
-    // focus. A hold no longer steps focus at all - the glide scrolls under a
-    // stationary highlight - so that pinned landing was left as the one
-    // movement a single press made on its own. The KB folder rail already
-    // lands this way with an inset spec of its own, so the two rails agree.
+    // That replaces both of this rail's earlier shapes: the tap pass's "move the
+    // row only when the card would leave the viewport" (which left the focus
+    // wherever the walk happened to put it - the last tile in view, once the row
+    // finally followed) and its one-card lookahead (which landed the focused
+    // card next to the TRAILING edge, so the highlight sat on the row's right
+    // with the cards already walked past still on its left). Moving a card per
+    // press is the cost of this rule and the thing the report asks for: the
+    // highlight does not move on screen, so the eye stays put while the row
+    // does. The row's end cannot be pinned - nothing is to the right of the last
+    // card - and is left to the list's own clamp.
     //
     // The inset is the row's own content padding at both ends: its first card
     // at rest already sits at that inset (glow room included), and the end
@@ -6866,10 +6908,7 @@ fun HomeScreen(
                 // A card a few dp inside the room is satisfied already: a
                 // remeasure cannot re-request a scroll that is not needed
                 // (the sports hub's deadzone, one axis over).
-                deadzonePx = railInsetPx / 4f,
-                // One more card of the row stays visible after the focused
-                // one, so the highlight is never the last card on screen.
-                leadPx = abs(size)
+                deadzonePx = railInsetPx / 4f
             )
         }
     }
@@ -7556,7 +7595,7 @@ fun HomeScreen(
                 focusedFolder = focusedFolderState,
                 focusedBrowseShortcut = focusedBrowseShortcutState,
                 browseShortcutArt = kbState.browseShortcutArt,
-                continueWatchingItem = focusedContinueWatchingItemState,
+                continueWatchingItem = continueWatchingHeroItemState,
                 heroMeta = heroMetaState,
                 heroTmdbDetail = heroTmdbDetailState,
                 heroBackdropUrl = heroBackdropUrlState,

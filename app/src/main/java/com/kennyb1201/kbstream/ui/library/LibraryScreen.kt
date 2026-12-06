@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -639,6 +640,7 @@ fun LibraryScreen(
                     watchedKeys = state.watchedKeys,
                     partiallyWatchedKeys = state.partiallyWatchedKeys,
                     gridState = gridState,
+                    sortField = state.sort,
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled
@@ -670,6 +672,7 @@ fun LibraryScreen(
                     watchedKeys = state.watchedKeys,
                     partiallyWatchedKeys = state.partiallyWatchedKeys,
                     gridState = gridState,
+                    sortField = state.sort,
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled
@@ -714,6 +717,7 @@ fun LibraryScreen(
                     watchedKeys = state.watchedKeys,
                     partiallyWatchedKeys = state.partiallyWatchedKeys,
                     gridState = gridState,
+                    sortField = state.sort,
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled
@@ -771,6 +775,7 @@ fun LibraryScreen(
                     watchedKeys = state.watchedKeys,
                     partiallyWatchedKeys = state.partiallyWatchedKeys,
                     gridState = gridState,
+                    sortField = state.sort,
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled
@@ -1507,6 +1512,11 @@ private fun ItemGrid(
     // The screen's grid state and its record of the poster a Detail page was
     // opened from (see [BrowseReturnFocus]).
     gridState: LazyGridState,
+    // The sort FIELD the grid is showing, or null for a grid that is not the
+    // screen's sorted title grid (the personal-lists pane has its own rail).
+    // A change of field - not of direction - lands the D-pad on the first
+    // poster (2026-12-06, see the effect below).
+    sortField: LibrarySort? = null,
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
     onReturnHandled: (Boolean) -> Unit
@@ -1638,6 +1648,42 @@ private fun ItemGrid(
     // (see [LocalLibraryStore.dedupeKey]) on the screen's busiest scroll path.
     val itemKeys = remember(items) {
         items.map { item -> LocalLibraryStore.dedupeKey(item) }
+    }
+
+    // A NEW sort field lands on the first poster (2026-12-06; NuvioTVSmart
+    // 1.5.4 ships the same rule as "choosing a sort order focuses the first
+    // poster like Android TV"). Picking a field is a choice about the CONTENT,
+    // and the top of the new order is the thing that choice was made to see;
+    // leaving focus on the chip made the viewer press Down to find out what
+    // they had just asked for.
+    //
+    // A direction flip is deliberately not a landing: the chip is a two-state
+    // control (first press sorts, the next flips), and moving focus off it after
+    // every press would make the flip something the viewer has to walk back to.
+    // The effect is keyed on the FIELD only, so a flip never restarts it.
+    //
+    // Code, not a comment: the same verified request the grid's glide landing
+    // uses - an unattached requester answers false rather than throwing, so the
+    // ask is retried across frames instead of being read as a landing.
+    var lastSortField by remember { mutableStateOf(sortField) }
+    LaunchedEffect(sortField) {
+        val field = sortField ?: return@LaunchedEffect
+        if (field == lastSortField) return@LaunchedEffect
+        lastSortField = field
+        if (items.isEmpty()) return@LaunchedEffect
+        // The reordered cells have to exist before their keys can be asked for.
+        withFrameNanos { }
+        gridState.scrollToItem(0)
+        val key = itemKeys.firstOrNull() ?: return@LaunchedEffect
+        var attempts = 0
+        var landed = false
+        while (!landed && attempts < BROWSE_RETURN_FOCUS_STEPS) {
+            if (attempts > 0) delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            landed = runCatching {
+                cardFocusRequesters[key]?.requestFocus() ?: false
+            }.getOrDefault(false)
+            attempts++
+        }
     }
 
     LazyVerticalGrid(

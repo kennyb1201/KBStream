@@ -53,7 +53,10 @@ import com.kennyb1201.kbstream.data.tmdb.UNSCRIPTED_TV_GENRES
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
+import com.kennyb1201.kbstream.data.mdblist.MdbListRatingsCache
 import com.kennyb1201.kbstream.data.omdb.OmdbRepository
+import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphRepository
+import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphScores
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderOption
@@ -282,7 +285,11 @@ class DetailViewModel @Inject constructor(
     // Awards text from OMDB (see [OmdbRepository]), built by the graph now.
     // Display-only, and fetched concurrently with the rest of the load rather
     // than as a dependency of anything the screen paints with.
-    internal val omdbRepository: OmdbRepository
+    internal val omdbRepository: OmdbRepository,
+    // Episode scores for the seasons TMDB left blank (see
+    // [SeriesGraphRepository]). First fallback ahead of OMDB: no key of the
+    // viewer's own, and one answer covers the whole show.
+    internal val seriesGraphRepository: SeriesGraphRepository
 ) : AndroidViewModel(app) {
 
     // ── The season's episode stills, warmed ahead of the row's scroll ────
@@ -510,6 +517,30 @@ class DetailViewModel @Inject constructor(
 
     private val _episodes = MutableStateFlow<List<ResolvedEpisode>>(emptyList())
     val episodes: StateFlow<List<ResolvedEpisode>> = _episodes.asStateFlow()
+
+    /**
+     * OMDb's episode scores for the seasons the viewer has opened, keyed by
+     * season and then by TMDB episode number (2026-12-06).
+     *
+     * The episode cards' fallback when TMDB's `vote_average` is null - specials,
+     * a brand-new episode, some anime - which used to show no score at all.
+     * Empty is a no-op, so a title without an IMDb id or a viewer without an
+     * OMDb key renders exactly as before. Keyed by season rather than a single
+     * map because an episode number repeats across seasons.
+     */
+    private val _episodeRatings = MutableStateFlow<Map<Int, Map<Int, Double>>>(emptyMap())
+    val episodeRatings: StateFlow<Map<Int, Map<Int, Double>>> =
+        _episodeRatings.asStateFlow()
+
+    /**
+     * MyAnimeList scores for the same episodes, keyed the same way
+     * (2026-12-06). Anime only: SeriesGraph sends them only for anime, and no
+     * other source the app has carries a per-episode MAL figure. They are NOT a
+     * fallback for [episodeRatings] - they are a second plate on the card.
+     */
+    private val _episodeMalRatings = MutableStateFlow<Map<Int, Map<Int, Double>>>(emptyMap())
+    val episodeMalRatings: StateFlow<Map<Int, Map<Int, Double>>> =
+        _episodeMalRatings.asStateFlow()
 
     private val _episodesLoading = MutableStateFlow(false)
     val episodesLoading: StateFlow<Boolean> = _episodesLoading.asStateFlow()
@@ -2075,6 +2106,9 @@ class DetailViewModel @Inject constructor(
         _isSyntheticDetail.value = false
         _airDateCorrections.value = AirDateCorrections.NONE
         _episodes.value = emptyList()
+        // The scores belong to the titles being left, like the rail does.
+        _episodeRatings.value = emptyMap()
+        _episodeMalRatings.value = emptyMap()
         _episodeError.value = null
         _episodesLoading.value = false
         _inProgressByStreamId.value = emptyMap()
@@ -2083,7 +2117,18 @@ class DetailViewModel @Inject constructor(
         watchProgressJob?.cancel()
         latestEpisodeSeasonRequest = initialSeason
         _collection.value = null
-        _mdbListRatings.value = null
+        // Ratings the last visit fetched are painted on the FIRST frame, not
+        // after this load's own round trip (spec 2026-12-06, see
+        // [MdbListRatingsCache]). The fetch below still runs and replaces them,
+        // so this is a paint cache and a stale figure lasts one request at most.
+        // Gated exactly like the caller's meta above: a kids profile keeps the
+        // loading state until its ceiling has answered, and must not be handed a
+        // rating from a page it may be about to block.
+        _mdbListRatings.value = if (ceilingAtLoad == null) {
+            MdbListRatingsCache.lookup(id, normalizedType)
+        } else {
+            null
+        }
         _awards.value = null
         // Both review sources belong to the title being left: a new load must
         // not let the previous title's Trakt comments merge into this one's
@@ -3529,6 +3574,7 @@ for ((metaAddon, response, error) in probeResults) {
                     if (latestEpisodeSeasonRequest != season) return@launch
                     _episodes.value = applyAirDateCorrections(syntheticEpisodes, season)
                     _loadedSeason.value = season
+                    loadEpisodeRatings(season = season, parentId = parentId)
                     val targetEp = _episodes.value.firstOrNull { ep ->
                         val isWatched = computeEpisodeWatched(
                             parentId = imdbId,
@@ -3576,6 +3622,10 @@ for ((metaAddon, response, error) in probeResults) {
                     _episodes.value = applyAirDateCorrections(seasonEpisodes, season)
                     _episodeError.value = null
                     _loadedSeason.value = season
+                    // After the row, not before it: the cards must not wait on
+                    // OMDb, and a season whose scores never arrive is the
+                    // screen this page already had.
+                    loadEpisodeRatings(season = season, parentId = imdbId)
                     // F4: the page opens on a season whose listing is now in
                     // hand, so its own dates can be checked against the marks
                     // this show already carries. Once per season per screen, so
@@ -3649,6 +3699,72 @@ for ((metaAddon, response, error) in probeResults) {
                     _episodesLoading.value = false
                 }
             }
+        }
+    }
+
+    /**
+     * Files episode scores for [season] once its listing is on screen
+     * (2026-12-06).
+     *
+     * Two sources, in order, and both are silent about failure by design - an
+     * empty answer leaves the cards exactly as TMDB's own listing drew them:
+     *
+     *  1. **SeriesGraph** ([SeriesGraphRepository]) needs only the TMDB id, no
+     *     key, and answers the whole show in one request, so it goes first and
+     *     its seasons are filed together.
+     *  2. **OMDb** ([OmdbRepository]) is the second leg, for what SeriesGraph did
+     *     not answer: the specials it omits, a season it has no data for, or a
+     *     route with no TMDB id at all. It is also asked when SeriesGraph's
+     *     answer leaves gaps in the season on screen, so the viewer's OMDb quota
+     *     is spent only on an episode that would otherwise show nothing.
+     *
+     * The IMDb id is the route's own when it is one; a TMDB route resolves it
+     * through the same lookup the ratings strip uses - and only if the OMDb leg
+     * is actually needed. The `requestedFor` capture is the retarget guard: a
+     * slow answer for the title being left is dropped rather than filed under
+     * the one now on screen.
+     */
+    private fun loadEpisodeRatings(season: Int, parentId: String) {
+        val requestedFor = imdbId
+        viewModelScope.launch {
+            val tmdbId = _tmdbDetail.value?.id?.takeIf { it > 0 }
+            val routeImdb = parentId.takeIf { it.startsWith("tt") }
+            if (tmdbId == null && routeImdb == null) return@launch
+
+            var seriesGraphSeason: Map<Int, Double> = emptyMap()
+            if (tmdbId != null) {
+                val scores = runCatchingCancellable {
+                    seriesGraphRepository.scoresForShow(tmdbId)
+                }.getOrDefault(SeriesGraphScores(emptyMap(), emptyMap()))
+                if (imdbId != requestedFor) return@launch
+                if (!scores.isEmpty) {
+                    _episodeRatings.value = _episodeRatings.value + scores.imdb
+                    // The MAL plates are filed with the same answer: they are
+                    // not a fallback, so nothing downstream asks for them.
+                    _episodeMalRatings.value = _episodeMalRatings.value + scores.mal
+                    seriesGraphSeason = scores.imdb[season].orEmpty()
+                    // A season with no episode left blank needs no second leg.
+                    val hasGap = _episodes.value.any {
+                        it.episodeNumber !in seriesGraphSeason
+                    }
+                    if (seriesGraphSeason.isNotEmpty() && !hasGap) return@launch
+                }
+            }
+
+            val imdb = routeImdb
+                ?: tmdbId?.let { id ->
+                    runCatchingCancellable {
+                        tmdbRepository.resolveImdbId(id, "tv")
+                    }.getOrNull()
+                }
+            if (imdb.isNullOrBlank() || imdbId != requestedFor) return@launch
+            val ratings = runCatchingCancellable {
+                omdbRepository.episodeRatingsFor(imdb, season)
+            }.getOrDefault(emptyMap())
+            if (ratings.isEmpty() || imdbId != requestedFor) return@launch
+            // SeriesGraph's answer for an episode wins; OMDb fills the blanks.
+            _episodeRatings.value = _episodeRatings.value +
+                (season to (seriesGraphSeason + ratings))
         }
     }
 

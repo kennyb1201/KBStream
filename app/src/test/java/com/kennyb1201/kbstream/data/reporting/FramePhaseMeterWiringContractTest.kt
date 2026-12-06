@@ -197,6 +197,24 @@ class FramePhaseMeterWiringContractTest {
     }
 
     @Test
+    fun `the line judges itself, from the same frame sample`() {
+        // 2026-12-06: the gate is the JVM suite (FrameBudgetTest pins the
+        // thresholds and the arithmetic); this pins that the verdict is the one
+        // on the field line, computed from the same stats the percentiles are.
+        val budget = source("data/reporting/FrameBudget.kt")
+        assertTrue(
+            "no sample, no verdict - the line is not printed then either",
+            budget.contains("stats == null -> \"\"")
+        )
+        assertTrue(
+            "the line carries it before the splits",
+            trace.contains("FrameBudget.suffix(stats) +") &&
+                trace.indexOf("FrameBudget.suffix(stats)") <
+                trace.indexOf("FrameHistogram.decodeSplit(")
+        )
+    }
+
+    @Test
     fun `the instrument can never be the reason a launch fails`() {
         val install = meter.substringAfter("fun install(window: Window)").substringBefore("\n    /**")
         assertTrue(

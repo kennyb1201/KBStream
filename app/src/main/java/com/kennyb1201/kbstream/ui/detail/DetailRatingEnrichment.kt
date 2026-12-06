@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.detail
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
+import com.kennyb1201.kbstream.data.mdblist.MdbListRatingsCache
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
@@ -83,7 +84,19 @@ internal object DetailRatingEnrichment {
                 return@launch
             }
             Log.d("KBStream", "MDBList ratings query id=$queryId ($normalizedType)")
+            // A rated title keeps its strip while the live answer is in flight
+            // (spec 2026-12-06, see [MdbListRatingsCache]). The load's own seed
+            // used the route id; this covers a route id the fetch resolved to a
+            // different spelling than the page opened with.
+            MdbListRatingsCache.lookup(queryId, normalizedType)?.let { cached ->
+                vm.setMdbListRatings(cached)
+            }
             val ratings = MdbListClient.fetchRatings(queryId, normalizedType, key)
+            // Stored under both spellings the next visit can open with: the id
+            // the fetch resolved and the one the card/route held. Either one then
+            // hits on the first frame, whichever way the title is reached.
+            MdbListRatingsCache.remember(queryId, normalizedType, ratings)
+            MdbListRatingsCache.remember(rawId, normalizedType, ratings)
             if (ratings?.hasAny != true) {
                 Log.i(
                     "KBStream",

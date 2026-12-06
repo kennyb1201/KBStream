@@ -167,6 +167,7 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.player.PlayerCastMember
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import com.kennyb1201.kbstream.ui.kb.KBFolderScreen
@@ -4328,11 +4329,38 @@ fun AppRoot(
                 bingeAddonName = current.target.bingeAddonName,
                 parentId = current.parentId,
 
-                onStreamSelected = {
+                onStreamSelected = streamPick@{
                         stream,
                         allSources,
                         sourceAddons,
                         selectedAddon ->
+
+                    // A row that is a LINK, not a file (2026-12-06): Stremio's
+                    // `externalUrl` / `ytId`. The player's launch reads
+                    // `stream.url`, so before this branch such a row was drawn
+                    // in the picker and then did nothing at all when pressed.
+                    // The file still wins when a row has both (see
+                    // [Stream.externalTargetUrl]), so this only runs for rows
+                    // the player could never have started.
+                    val externalTarget = stream.externalTargetUrl
+                    if (externalTarget != null) {
+                        val opened = runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(externalTarget))
+                            )
+                        }.isSuccess
+                        if (!opened) {
+                            // Nothing on the box can open it: say so rather than
+                            // swallow the press, the same rule the picker's own
+                            // no-source answers follow.
+                            Toast.makeText(
+                                context,
+                                "No app can open this source",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        return@streamPick
+                    }
 
                     val streamUrl =
                         stream.url.orEmpty()

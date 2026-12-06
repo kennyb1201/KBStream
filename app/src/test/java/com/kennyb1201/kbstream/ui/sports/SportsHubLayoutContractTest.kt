@@ -254,9 +254,15 @@ class SportsHubLayoutContractTest {
             dot.contains("animateFloat")
         )
         assertTrue(
-            "and the dot is where the State is READ: a frame invalidates the 9dp circle, not the " +
-                "card that passed the clock through untouched",
-            dot.contains("LiveDot(pulse: State<Float>") && dot.contains("val alpha = pulse.value")
+            "and the dot is where the State is READ, in the draw phase: a frame " +
+                "invalidates the 9dp circle without recomposing it, let alone the " +
+                "card that passed the clock through untouched (2026-12-06)",
+            dot.contains("LiveDot(pulse: State<Float>") &&
+                dot.contains("graphicsLayer { alpha = pulse.value }")
+        )
+        assertFalse(
+            "a composition-time read is the recomposition this rule removes",
+            dot.contains("val alpha = pulse.value")
         )
     }
 

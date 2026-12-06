@@ -286,7 +286,7 @@ class RailLandingTest {
         )
     }
 
-    // ── The tap pass (2026-12-05), with one card of lookahead (2026-12-06) ──
+    // ── The leading-edge pin (2026-12-06) ──
 
     /** A rail's row on the tight 1080p box: viewport, card and the row's inset. */
     private val rowViewport = 1_000f
@@ -294,118 +294,125 @@ class RailLandingTest {
     private val rowInset = 20f
     private val deadzone = 5f
 
-    /** The lookahead the callers ask for: one more card of the row stays visible. */
-    private val lead = rowCard
+    /** One press of the walk: the card plus the row's gap, which the offset carries. */
+    private val rowStep = rowCard + 16f
 
-    /** The trailing edge a landed card rests on: the row's end inset, less the lead. */
-    private val trailingLanding = rowViewport - rowInset - lead
-
-    private fun stepLanding(offset: Float, size: Float = rowCard) = railCardLandingDistance(
+    private fun pinLanding(offset: Float, size: Float = rowCard) = railCardLandingDistance(
         offsetPx = offset,
         sizePx = size,
         containerSizePx = rowViewport,
         insetPx = rowInset,
-        deadzonePx = deadzone,
-        leadPx = lead
+        deadzonePx = deadzone
     )
 
     @Test
-    fun `a step on a card with a card ahead does not scroll the row`() {
-        // The tap pass: the highlight moves, the row stays put - for as long as
-        // the card it lands on is not the last one in view (see below).
-        assertEquals(0f, stepLanding(offset = rowInset), 0.01f)         // first card, at rest
-        assertEquals(0f, stepLanding(offset = 220f), 0.01f)            // a card walked onto
-        assertEquals(0f, stepLanding(offset = 440f), 0.01f)            // the last card that still has a lead
-        assertEquals(0f, stepLanding(offset = 585f), 0.01f)            // a hair inside the lead: still satisfied
+    fun `a landed card asks for no scroll`() {
+        // The row's resting position IS the landing, at both ends of its own
+        // padding, so focus arriving on a landed card cannot nudge anything -
+        // and a card that lands where it was asked to land asks for nothing on
+        // the next pass, which is what keeps the row from oscillating.
+        assertEquals(0f, pinLanding(offset = rowInset), 0.01f)
+        assertEquals(0f, pinLanding(offset = rowInset + deadzone - 1f), 0.01f)
+        assertEquals(0f, pinLanding(offset = rowInset - deadzone + 1f), 0.01f)
     }
 
     @Test
-    fun `the focused card is never the last one in view`() {
-        // The field report the lookahead answers - "i dont like the last card on
-        // screen being the focused one". A card flush on the trailing inset
-        // leaves nothing to read ahead, so the rule keeps a card's own size of
-        // row past the focused one and follows as soon as that is gone.
-        val offset = 600f
-        val distance = stepLanding(offset)
-        assertEquals(offset + rowCard - trailingLanding, distance, 0.01f)
-        assertEquals(trailingLanding, offset - distance + rowCard, 0.01f)
-        assertTrue(
-            "one full card of the row must stay visible after the focused card",
-            rowViewport - (offset - distance) - rowCard >= rowCard
-        )
-    }
-
-    @Test
-    fun `past the lead the row follows a card per press, not a jump`() {
-        // Once the walk reaches the lead boundary the row follows - the steady
-        // state the older pinned landing had, without its every-press motion
-        // inside the row. A card that has drifted further than the lead (a
-        // remembered focus, a page of new cards) is caught up in one press, and
-        // from there every press moves the row by exactly one card.
-        val caughtUp = stepLanding(offset = 900f)
-        assertEquals(320f, caughtUp, 0.01f)
-        assertEquals(trailingLanding, 900f - caughtUp + rowCard, 0.01f)
-
-        val landed = 900f - caughtUp
-        val next = stepLanding(offset = landed + rowCard)
-        assertEquals(rowCard, next, 0.01f)
-        assertEquals(trailingLanding, landed + rowCard - next + rowCard, 0.01f)
-    }
-
-    @Test
-    fun `the last card of a row asks for one card and no more`() {
-        // The lead cannot be satisfied at the row's end - there is no card after
-        // the last one - so the list clamps the ask at its end and the card rests
-        // on the row's own end padding. What has to hold is that the ask is still
-        // a single step, and that no ask pulls the card's leading edge past the
-        // row's start padding.
-        val offset = rowViewport - rowInset - rowCard
-        val distance = stepLanding(offset)
-        assertEquals(rowCard, distance, 0.01f)
-        assertTrue(
-            "the landing keeps the leading edge at or past the inset",
-            offset - distance >= rowInset
-        )
-    }
-
-    @Test
-    fun `a card past the leading edge lands on the row's start padding`() {
-        // Walking back to the card just off the left: it lands exactly where the
-        // row's first card rests, so nothing is lost past the clip.
-        val offset = -60f
-        assertEquals(offset - rowInset, stepLanding(offset), 0.01f)
-        assertEquals(rowInset, offset - stepLanding(offset), 0.01f)
-    }
-
-    @Test
-    fun `a card a hair inside an edge is not nudged`() {
-        // Remeasurement moves a card by fractions; a request for it would make
-        // the row re-scroll on every pass. Inside the deadzone is satisfied - on
-        // either edge, and the trailing one is the lead boundary now.
-        assertEquals(0f, stepLanding(offset = rowInset - deadzone + 1f), 0.01f)
+    fun `a press pins the next card to the row's leading edge`() {
+        // The field report - "focus should stay on the leftmost tile while
+        // scrolling". The card the press lands on comes to rest on the row's
+        // own start padding, so the highlight does not move on screen and the
+        // whole rest of the row stays visible to its right.
+        val next = rowInset + rowStep
+        val distance = pinLanding(next)
+        assertEquals(rowStep, distance, 0.01f)
         assertEquals(
-            0f,
-            stepLanding(offset = trailingLanding - rowCard + deadzone - 1f),
+            "the card lands exactly where the row's first card rests",
+            rowInset,
+            next - distance,
             0.01f
         )
     }
 
     @Test
-    fun `a card too wide for both insets lands by its leading edge`() {
-        // No landing keeps both edges, and the leading one is what the viewer
-        // reads (the title, the ring, the card's own left edge) - the sports
-        // hub's rule, one axis over.
-        val wide = rowViewport - 10f
-        assertEquals(480f, stepLanding(offset = 500f, size = wide), 0.01f)
-        assertEquals(-420f, stepLanding(offset = -400f, size = wide), 0.01f)
+    fun `a walk moves the row exactly one card per press`() {
+        // The cost of the pin, and what makes a walk uniform: every press asks
+        // for one card plus the row's gap - no more (a jump) and no less (a
+        // highlight leaving the leading edge). A card that is further away than
+        // one press - a remembered focus restored several cards in, or a page of
+        // cards - is caught up by its own distance in a single ask.
+        var landed = rowInset
+        repeat(4) {
+            val next = landed + rowStep
+            val distance = pinLanding(next)
+            assertEquals(rowStep, distance, 0.01f)
+            landed = next - distance
+            assertEquals(rowInset, landed, 0.01f)
+        }
+        assertEquals(
+            "a card restored ten steps along is caught up in one ask",
+            10f * rowStep,
+            pinLanding(rowInset + 10f * rowStep),
+            0.01f
+        )
     }
 
     @Test
-    fun `Home's rail spec lands cards by visibility, not by a pin`() {
+    fun `the row's end is the one landing the pin cannot reach`() {
+        // There is nothing to the right of the last card, so pinning it to the
+        // leading edge would need row the list does not have: the ask names the
+        // full distance and the list clamps it at its own end, where the card
+        // rests. That is where the row ends anyway - the pin costs the last card
+        // only the place it could never have had, and never asks the row to
+        // scroll backwards.
+        val last = rowViewport - rowInset - rowCard
+        val distance = pinLanding(last)
+        assertEquals(last - rowInset, distance, 0.01f)
+        assertTrue("the row's end is only ever reached by scrolling forward", distance > 0f)
+    }
+
+    @Test
+    fun `walking back pins the card just off the left the same way`() {
+        // Backwards is the same rule with the other sign: the card one step to
+        // the left comes to rest on the start padding too, so the highlight
+        // stays put and the row slides the other way.
+        val back = rowInset - rowStep
+        assertEquals(-rowStep, pinLanding(back), 0.01f)
+        assertEquals(rowInset, back - pinLanding(back), 0.01f)
+    }
+
+    @Test
+    fun `a card a hair off the inset is not nudged`() {
+        // Remeasurement moves a card by fractions; a request for it would make
+        // the row re-scroll on every pass. Inside the deadzone is satisfied, on
+        // either side of the landing line.
+        assertEquals(0f, pinLanding(offset = rowInset + deadzone - 0.5f), 0.01f)
+        assertEquals(0f, pinLanding(offset = rowInset - deadzone + 0.5f), 0.01f)
+        assertEquals(
+            "past the deadzone the ask is the shortfall itself, not the whole line",
+            deadzone * 2f,
+            pinLanding(offset = rowInset + deadzone * 2f),
+            0.01f
+        )
+    }
+
+    @Test
+    fun `a card too wide for the row lands by its leading edge`() {
+        // No landing keeps both edges, and the leading one is what the viewer
+        // reads (the title, the ring, the card's own left edge) - the sports
+        // hub's rule, one axis over. It is the same arithmetic as every other
+        // card, which is the point: the pin never needs a branch for it.
+        val wide = rowViewport - 10f
+        assertEquals(480f, pinLanding(offset = 500f, size = wide), 0.01f)
+        assertEquals(-420f, pinLanding(offset = -400f, size = wide), 0.01f)
+    }
+
+    @Test
+    fun `Home's rail spec pins the focused card to the row's padding`() {
         // A wiring decision that compiles either way, so it is pinned on the
         // source: the row's spec must ask the rule above, with the row's own
-        // content padding as its inset - and the pinned-left arithmetic must
-        // not come back.
+        // content padding as its inset - and the lookahead it replaced must not
+        // come back, because a lead would leave the card that much short of the
+        // leading edge.
         val home = read(HOME_SOURCE)
         assertTrue(
             "Home's rail rows must land by [railCardLandingDistance]",
@@ -417,18 +424,14 @@ class RailLandingTest {
                 home.contains("RailHorizontalStartPadding.toPx()")
         )
         assertTrue(
-            "the pinned-left landing (initialTarget = startPaddingPx) is the motion this replaced",
-            !home.contains("initialTarget = startPaddingPx")
-        )
-        assertTrue(
-            "and one card of the row is kept past the focused one, so the " +
-                "highlight is never the last card on screen (2026-12-06)",
-            home.contains("leadPx = abs(size)")
+            "no lead: the pin is the landing, and the rest of the row is " +
+                "already the lookahead (2026-12-06)",
+            !home.contains("leadPx")
         )
     }
 
     @Test
-    fun `the shared spec lands a rail by visibility with a quarter-inset deadzone`() {
+    fun `the shared spec pins a rail to its inset with a quarter-inset deadzone`() {
         // The shape every screen installs around its row: Home, the actor page's
         // filmography and the title page's episode rail all ask this object, so
         // the rule they used to answer differently is now one answer. The
@@ -436,7 +439,12 @@ class RailLandingTest {
         // fraction Home's inline spec and the sports hub both use.
         val spec = RailCardLandingSpec(insetPx = 20f)
         assertEquals(0f, spec.calculateScrollDistance(16f, 200f, 1000f), 0.01f)
-        assertEquals(0f, spec.calculateScrollDistance(440f, 200f, 1000f), 0.01f)
+        assertEquals(
+            "one press pins the next card, whatever the card's own size",
+            216f,
+            spec.calculateScrollDistance(236f, 200f, 1000f),
+            0.01f
+        )
         assertEquals(
             "a card inside the start inset comes back to the row's padding",
             -6f,
@@ -444,21 +452,21 @@ class RailLandingTest {
             0.01f
         )
         assertEquals(
-            "and one at the end of its lead follows by the shortfall",
-            20f,
+            "and a card further along is caught up by its own distance",
+            580f,
             spec.calculateScrollDistance(600f, 200f, 1000f),
             0.01f
         )
         assertEquals(
             "the class is the rule above, not a copy of it",
-            railCardLandingDistance(600f, 200f, 1000f, 20f, 5f, 200f),
+            railCardLandingDistance(600f, 200f, 1000f, 20f, 5f),
             spec.calculateScrollDistance(600f, 200f, 1000f),
             0f
         )
         assertEquals(
-            "with the lead taken from the card's own size, so a poster rail keeps a poster",
-            railCardLandingDistance(600f, 120f, 1000f, 20f, 5f, 120f),
-            spec.calculateScrollDistance(600f, 120f, 1000f),
+            "and a card that has not measured asks for nothing at all",
+            0f,
+            spec.calculateScrollDistance(600f, 0f, 1000f),
             0f
         )
     }

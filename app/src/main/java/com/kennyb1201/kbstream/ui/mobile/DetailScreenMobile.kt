@@ -126,7 +126,7 @@ import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.rememberTasteSignal
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
-import com.kennyb1201.kbstream.ui.components.touch.EpisodeRatingChip
+import com.kennyb1201.kbstream.ui.components.touch.EpisodeScoreChips
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.MobileDivider
@@ -365,6 +365,12 @@ fun DetailScreenMobile(
         val animeThemes by viewModel.animeThemes.collectAsStateWithLifecycle()
         LaunchedEffect(tmdbDetail?.id) { viewModel.loadAnimeThemes() }
         val episodes by viewModel.episodes.collectAsStateWithLifecycle()
+        // The scores the TV page draws under its cards (2026-12-06): the
+        // fallback for the episodes TMDB left blank, and MyAnimeList's own
+        // score where SeriesGraph has it. Both are keyed by season, so a row
+        // reads only the season it is in.
+        val episodeRatings by viewModel.episodeRatings.collectAsStateWithLifecycle()
+        val episodeMalRatings by viewModel.episodeMalRatings.collectAsStateWithLifecycle()
         // The same episode-still warm the TV page runs (dig four §2a): the phone
         // scrolls this row with a finger, so the stills that arrive a flick early
         // are the difference between tiles appearing and tiles decoding.
@@ -2541,6 +2547,10 @@ fun DetailScreenMobile(
                                     // date reads the same on both screens.
                                     airDate = episode.airDate
                                         ?.let { formatEpisodeAirDate(it) },
+                                    imdbRating = episodeRatings[currentSeason]
+                                        ?.get(episode.episodeNumber),
+                                    malRating = episodeMalRatings[currentSeason]
+                                        ?.get(episode.episodeNumber),
                                     onClick = episodeClick,
                                     onLongClick = episodeLongClick
                                 )
@@ -2592,6 +2602,10 @@ fun DetailScreenMobile(
                                 isWatched = visual.isWatched,
                                 unavailable = visual.unavailable,
                                 progress = visual.progress,
+                                imdbRating = episodeRatings[currentSeason]
+                                    ?.get(episode.episodeNumber),
+                                malRating = episodeMalRatings[currentSeason]
+                                    ?.get(episode.episodeNumber),
                                 // Stable per-row handlers, the same rule the
                                 // rail above follows.
                                 onClick = listEpisodeClick,
@@ -3699,6 +3713,10 @@ private fun EpisodeRow(
     isWatched: Boolean,
     unavailable: Boolean,
     progress: Float?,
+    /** The fallback source's score for this episode, if TMDB has none. */
+    imdbRating: Double? = null,
+    /** MyAnimeList's score, where SeriesGraph has one (anime only). */
+    malRating: Double? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -3821,10 +3839,15 @@ private fun EpisodeRow(
                     )
                 } else {
                     // No score on an unaired episode, exactly as the TV card:
-                    // a future episode's vote average is early-vote noise.
-                    episode.voteAverage
-                        ?.takeIf { it > 0.0 }
-                        ?.let { EpisodeRatingChip(rating = it) }
+                    // a future episode's vote average is early-vote noise. Both
+                    // scores and both plates come from the one composable the
+                    // rail shares, so the row cannot disagree with it.
+                    EpisodeScoreChips(
+                        tmdbVote = episode.voteAverage,
+                        imdbFallback = imdbRating,
+                        malScore = malRating,
+                        unavailable = false
+                    )
                 }
                 // The television row's date, sat at the end of the line: it is
                 // what tells a viewer whether the next episode is out yet, and

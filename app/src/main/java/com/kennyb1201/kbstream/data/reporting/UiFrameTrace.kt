@@ -422,6 +422,9 @@ object UiFrameTrace {
         // could be displaced by the ring without them.
         val churn = ComposeChurn.suffix(ComposeChurn.since(session.churnAtStart))
         val line = FrameHistogram.line(session.label, stats) +
+            // The verdict before the splits: a paste can be read for pass/fail
+            // without doing the arithmetic by hand (see [FrameBudget]).
+            FrameBudget.suffix(stats) +
             FrameHistogram.decodeSplit(
                 FrameHistogram.of(session.decodeDeltas, session.decodeCount),
                 decodeFrames = session.decodeCount,

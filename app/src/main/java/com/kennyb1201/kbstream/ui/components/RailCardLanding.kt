@@ -18,63 +18,57 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlin.math.abs
 
 /**
- * How far a rail's ROW has to scroll to keep the focused card comfortably on
- * screen, in pixels - zero while the card is already there with room ahead of
- * it.
+ * How far a rail's ROW has to scroll to land a card on the row's leading edge,
+ * in pixels - zero while the card is already there.
  *
- * This is the step half of a row's movement. A single D-pad press moves the
- * highlight one card; while that card is clear of both edges it does not ask
- * for the row to move (2026-12-05, the tap pass), which is what makes a tap
- * feel like a tap: the scale and the ring settle on a card that stays put.
+ * The focused card stays on the row's LEFTMOST tile while the walk moves: each
+ * press lands the card that receives focus on the row's start inset, so the
+ * highlight does not move on screen and the row slides under it, one card per
+ * press, with everything after the focused card - the whole rest of the row -
+ * still in view ahead (2026-12-06, the field report "focus should stay on the
+ * leftmost tile while scrolling, somehow it's on the rightmost tile").
  *
- * A press may NOT leave the highlight as the last card in view (2026-12-06, the
- * field report "i dont like the last card on screen being the focused one").
- * Landing a card flush against the trailing inset - which is what "scroll only
- * when it would leave the viewport" did - hides every card after it, so the
- * viewer walks a row one card at a time with nothing to read ahead, and from
- * that card on every press slides the row. So the trailing rule is charged for
- * [leadPx] as well: the card keeps that much of the row to its right, one more
- * card's worth by the callers' choice ([RailCardLandingSpec] passes the card's
- * own size). Short walks inside a row still move only the highlight; once the
- * walk reaches the last full card the row follows, a card per press, which is
- * the steady state the older pinned landing had without its every-press motion.
+ * What it replaces, in this order: the 2026-12-05 tap pass answered only "would
+ * this card leave the viewport", so a press that landed mid-row moved nothing
+ * and the row stayed where it was; the 2026-12-06 lookahead kept one more card
+ * of the row past the focused one, which fixed "i dont like the last card on
+ * screen being the focused one" but landed the highlight NEXT TO the trailing
+ * edge - one card in from the right, while the cards the viewer had already
+ * walked past stayed on screen to its left. Pinning the leading edge answers
+ * both at once: the focused card is the first one in view, and every card after
+ * it is the lookahead. Nothing in a rail is ever to the left of the highlight,
+ * which is what makes a row read the same way on every screen and every height
+ * of card.
  *
- * The row's end is the one landing the lead cannot satisfy: the last card has
- * nothing after it, so the ask is clamped there and the card rests flush on the
- * row's own end padding. That is where the row ends anyway - the list clamps the
- * distance rather than over-scrolling - so what the lead costs at the end of a
- * rail is only the lookahead the last card never had.
- *
- * The alternative the tap pass replaced pinned the focused card's leading edge
- * to the row's start padding, or pulled it to a fixed line a third of the way
- * in, so EVERY press scrolled the row - and arriving in a row from above jumped
- * it sideways to the card that received focus. Both are motion the press did not
- * ask for, and the holds that used to share that cost no longer step focus at
- * all (`rememberHoldToGlide` scrolls under a stationary highlight), which left
- * a tap as the one gesture that slid a row it did not have to.
+ * The cost is that a press always moves the row - by exactly one card (plus the
+ * row's gap, which the offset already carries), so a walk is uniform motion
+ * rather than a highlight hopping over a still row. A card that is further
+ * away than one press (a remembered focus restored several cards along, a fresh
+ * page of cards) is caught up in a single ask rather than stepped there. The
+ * row's END is the one landing the pin cannot reach: there is nothing to the
+ * right of the last card, the list clamps the ask at its own end, and that card
+ * rests where the row ends. That is where the row ends anyway, so the pin costs
+ * the last card only the place it could never have had.
  *
  * The inset is the row's own `contentPadding` at each end. That is not a
  * coincidence: a rail's start padding is the room its first card at rest already
  * uses for its glow, and its end padding is the same number - so a card landed
  * on either edge sits exactly where the row's own content sits, and the row's
- * resting position is already "landed" (no nudge when focus arrives). A margin
- * larger than the row's end padding (the glow-plus-growth the sports hub can
- * afford, because its list has no end padding to spend) is instead a landing the
- * last card can never reach - which is the row's end and not a second rule.
+ * resting position is already "landed" (no nudge when focus arrives, and none
+ * when the first card is focused). A margin larger than the row's end padding
+ * (the glow-plus-growth the sports hub can afford, because its list has no end
+ * padding to spend) is instead a landing the last card can never reach - which
+ * is the row's end and not a second rule.
  *
- * [deadzonePx] is the sports hub's other lesson: a card a dp or two inside an
- * edge must not ask for a scroll, or a remeasure that moves it by a fraction
- * makes the row re-request on every pass. Only shortfall past the deadzone is
- * paid.
+ * [deadzonePx] is the sports hub's lesson: a card a dp or two off the inset must
+ * not ask for a scroll, or a remeasure that moves it by a fraction makes the row
+ * re-request on every pass - the oscillation that reads as a bounce under a
+ * stationary focus. Only shortfall past the deadzone is paid.
  *
  * A card wider than the room the insets leave has no landing that keeps both
- * edges, so the LEADING edge wins from either direction: the title, the ring
- * and the card's own leading edge are what the viewer reads first.
- *
- * [leadPx] is the room kept past the card's trailing edge - one more card's
- * worth where a rail wants a lookahead, zero where it does not. It is clamped
- * to what one card can actually have: a lead can never push the focused card's
- * own leading edge past the start inset, and it can never be negative.
+ * edges, and the LEADING edge is the one that wins: the title, the ring and the
+ * card's own leading edge are what the viewer reads first. That is the same
+ * arithmetic as every other card, which is why it is not a branch.
  *
  * The sign is the spec's own: a positive distance scrolls the content toward
  * its start (the card moves left), and zero means the request is satisfied and
@@ -85,39 +79,16 @@ internal fun railCardLandingDistance(
     sizePx: Float,
     containerSizePx: Float,
     insetPx: Float,
-    deadzonePx: Float,
-    leadPx: Float = 0f
+    deadzonePx: Float
 ): Float {
+    // A card that has not measured yet (or a row that has not) has no landing:
+    // asking now would scroll by whatever the zeros happened to work out to.
     if (containerSizePx <= 0f || sizePx <= 0f) return 0f
-    val size = abs(sizePx)
-    // A margin can never eat the viewport: a card larger than the room two
+    // A margin can never eat the viewport: a card wider than the room two
     // margins leave still has to land somewhere the viewer can see.
     val inset = insetPx.coerceIn(0f, containerSizePx / 3f)
-    val leading = offsetPx
-    val trailing = offsetPx + size
-
-    // Too wide for both margins: the leading edge is the landing, whichever
-    // direction the card arrived from.
-    if (size + 2f * inset > containerSizePx) {
-        val distance = leading - inset
-        return if (abs(distance) <= deadzonePx) 0f else distance
-    }
-    // The lead is bounded by the room a single card can be given: it may not
-    // pull the focused card's own leading edge past the start inset (or the
-    // landing would be a scroll the card could never sit at).
-    val lead = leadPx.coerceIn(0f, (containerSizePx - 2f * inset - size).coerceAtLeast(0f))
-    val trailingLanding = containerSizePx - inset - lead
-    return when {
-        // Off the leading edge (or clipped by it): scroll back to the inset.
-        leading < inset - deadzonePx -> leading - inset
-        // Too close to the trailing edge for the lookahead: scroll forward
-        // until the card has its lead back (and, with lead = 0, until it clears
-        // the inset).
-        trailing > trailingLanding + deadzonePx -> trailing - trailingLanding
-        // On screen with a card ahead and its ring and glow: the press moves
-        // the highlight only.
-        else -> 0f
-    }
+    val distance = offsetPx - inset
+    return if (abs(distance) <= deadzonePx) 0f else distance
 }
 
 /**
@@ -127,14 +98,9 @@ internal fun railCardLandingDistance(
  * The behaviour is [railCardLandingDistance]'s; this is the BringIntoViewSpec
  * shape a screen installs around its `LazyRow`. It exists so the actor page's
  * filmography and the title page's episode rail answer a press the way Home's
- * rails do, rather than each carrying a copy of the arithmetic (the other two
- * were still pivoting a card to 30% of the row on every press). Home spends the
+ * rails do, rather than each carrying a copy of the arithmetic. Home spends the
  * arithmetic directly - its spec is built inline beside the comment that
  * explains the inset it uses - so this is the one place the rule itself lives.
- *
- * The lookahead is the card's own size, so a rail of wide cards keeps a wide
- * card visible and a rail of posters keeps a poster: the shape the focused card
- * already states is the shape the row should show next to it (2026-12-06).
  *
  * The deadzone is a quarter of the inset, the same fraction the sports hub and
  * Home's rail use: large enough that a card remeasuring by a fraction of a dp
@@ -155,13 +121,10 @@ internal class RailCardLandingSpec(private val insetPx: Float) : BringIntoViewSp
         containerSize: Float
     ): Float = railCardLandingDistance(
         offsetPx = offset,
-        sizePx = size,
+        sizePx = abs(size),
         containerSizePx = containerSize,
         insetPx = insetPx,
-        deadzonePx = insetPx / 4f,
-        // One card of lookahead: the focused card is never the last one in
-        // view (see [railCardLandingDistance]).
-        leadPx = abs(size)
+        deadzonePx = insetPx / 4f
     )
 }
 

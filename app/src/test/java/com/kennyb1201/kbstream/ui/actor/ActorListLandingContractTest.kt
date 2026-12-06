@@ -302,19 +302,19 @@ class ActorListLandingContractTest {
         val beforeRail = page.substringBefore("private fun ActorCreditRail(")
         assertFalse(
             "no rail landing at all may be supplied to the page - the line is " +
-                "what scrolled the biography off the top on open, and the " +
-                "visibility rule belongs around a row, not a page",
+                "what scrolled the biography off the top on open, and a row's " +
+                "landing belongs around a row, not a page",
             beforeRail.contains("LocalBringIntoViewSpec provides railCardSpec")
         )
     }
 
     @Test
-    fun `each credit rail lands by visibility, not on a 30% line`() {
-        // The tap pass (2026-12-05): a single press moves the highlight one card.
-        // The rail used to pull every focused card to 30% of the row, so a press
-        // - and arriving in the rail from above - slid the whole row even when
-        // the card it landed on was already on screen. A hold no longer steps
-        // focus, which left that as the one motion a tap made on its own.
+    fun `each credit rail pins the focused card, not a 30% line`() {
+        // The shared rule (2026-12-06): the card a press lands on comes to rest
+        // on the row's start padding, so the highlight stays on the leftmost card
+        // in view and the row follows it a card per press. The rail used to pull
+        // every focused card to 30% of the row, which landed it wherever that
+        // fraction fell rather than at the row's edge.
         val rail = flat().substringAfter("private fun ActorCreditRail(")
             .substringBefore("private fun ActorCreditCard(")
         val provider = rail.indexOf("LocalBringIntoViewSpec provides railCardSpec")
@@ -326,8 +326,8 @@ class ActorListLandingContractTest {
         )
         assertTrue("supplied around the row itself", row > provider)
         assertTrue(
-            "and it is the app's shared visibility rule, inset by the row's own " +
-                "edge padding so a card already on screen asks for no scroll",
+            "and it is the app's shared rule, inset by the row's own edge padding " +
+                "so the focused card lands where the row's first card already sits",
             rail.contains("RailCardLandingSpec(insetPx = with(density) { KBScreenEdge.toPx() })") &&
                 rail.contains("KBScreenEdge")
         )

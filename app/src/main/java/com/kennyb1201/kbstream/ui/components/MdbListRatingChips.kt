@@ -64,7 +64,12 @@ internal val TmdbTint = Color(0xFF01B4E4)
 private val MetacriticTint = Color(0xFFFFCC34)
 private val TraktTint = Color(0xFFED1C24)
 private val LetterboxdTint = Color(0xFF00E054)
-private val MyAnimeListTint = Color(0xFF4E7BF0)
+/**
+ * MyAnimeList's own blue, lifted from #2E51A2 so it reads on the dark chip
+ * surface. Shared like [KBImdbTint] above because the Detail screen's episode
+ * card paints the same plate for a per-episode MAL score.
+ */
+internal val MyAnimeListTint = Color(0xFF4E7BF0)
 
 /**
  * The rating sources present on a title, in MDBList's own order, each with its

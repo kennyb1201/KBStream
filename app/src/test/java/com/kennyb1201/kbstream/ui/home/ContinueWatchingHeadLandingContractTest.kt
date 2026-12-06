@@ -228,26 +228,38 @@ class ContinueWatchingHeadLandingContractTest {
     }
 
     @Test
-    fun `the head card is focusable through the rail's own requester`() {
-        assertTrue(
-            "the rail owns the head's handle - a card's requester lives inside " +
-                "the items block, where the landing cannot reach it",
+    fun `every card owns its handle, and the landing names the head by its show`() {
+        // 2026-12-06: the rail no longer owns one handle for position 0. That
+        // handle belonged to the SLOT, so a reorder either moved it to another
+        // show's card or left the focused card without the handle the landing
+        // asked for - focus rode the position instead of the show.
+        assertFalse(
+            "no shared index-0 handle: position is not identity",
             rail.contains("val headRequester = remember { FocusRequester() }")
+        )
+        assertTrue(
+            "every card keeps a requester of its own, in its own composition slot",
+            rail.contains("val requester = remember { FocusRequester() }")
         )
         assertTrue(
             "the list is indexed so a card knows its own position",
             rail.contains("itemsIndexed(")
         )
         assertTrue(
-            "position 0 is the head",
-            rail.contains("if (index == CONTINUE_WATCHING_HEAD_INDEX) {")
+            "the landing names the head by the SHOW's key and looks its handle " +
+                "up in the rail's registry, so a reorder cannot repoint the ask " +
+                "at a neighbour",
+            rail.contains(
+                "val headCardKey = headRailKey?.let { key ->\n" +
+                    "            CONTINUE_WATCHING_CARD_KEY_PREFIX + key\n" +
+                    "        }"
+            ) &&
+                rail.contains(
+                    "val headRequester = headCardKey?.let { cardFocusRequesters[it] }"
+                )
         )
         assertTrue(
-            "every other card keeps a requester of its own",
-            rail.contains("val ownRequester = remember { FocusRequester() }")
-        )
-        assertTrue(
-            "and the card is still wired to whichever one it was given",
+            "and the card is still wired to its own handle",
             rail.contains("focusRequester = requester")
         )
         assertTrue(
@@ -318,9 +330,9 @@ class ContinueWatchingHeadLandingContractTest {
                 )
         )
         assertTrue(
-            "the row owns its state and a requester for position 0 alone",
+            "the row owns its state, and names its head by the card's own key",
             upcoming.contains("val railState = rememberIdleLazyListState()") &&
-                upcoming.contains("val headRequester = remember { FocusRequester() }")
+                upcoming.contains("val headCardKey = UPCOMING_CARD_KEY_PREFIX + headId")
         )
         val upcomingLanding = upcoming
             .substringAfter("LaunchedEffect(headId, railHasFocus, landOnHeadSignal)")
@@ -329,6 +341,11 @@ class ContinueWatchingHeadLandingContractTest {
         assertTrue("the head is put on screen first", scroll >= 0)
         assertTrue("and then asked for", ask >= 0)
         assertTrue("in that order: a request against a card that is not laid out is a silent miss", scroll < ask)
+        assertTrue(
+            "through the handle the card registered under that key, never a " +
+                "slot's (2026-12-06)",
+            upcomingLanding.contains("val headRequester = cardFocusRequesters[headCardKey]")
+        )
         assertTrue(
             "and the ask reports its own miss, so it is retried rather than lost",
             upcomingLanding.contains("runCatching { headRequester.requestFocus() }.getOrDefault(false)")

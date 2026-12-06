@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -2939,14 +2940,18 @@ private fun rememberLivePulseMobile(enabled: Boolean): State<Float> {
     )
 }
 
+/**
+ * The phone's live dot, on the same draw-phase rule as the TV page's (2026-12-06,
+ * see `LiveDot` in SportsHubScreen): the pulse is a layer property read while
+ * drawing, so the beat never recomposes the dot or the card around it.
+ */
 @Composable
 private fun LiveDotMobile(pulse: State<Float>, modifier: Modifier = Modifier) {
-    val alpha = pulse.value
     Box(
         modifier = modifier
             .size(9.dp)
-            .clip(CircleShape)
-            .background(KBDanger.copy(alpha = alpha))
+            .graphicsLayer { alpha = pulse.value }
+            .background(KBDanger, CircleShape)
     )
 }
 

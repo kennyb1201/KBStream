@@ -166,7 +166,12 @@ class SportsLiveCardStabilityContractTest {
             dot.contains("LiveDot(pulse: State<Float>")
         )
         assertTrue(
-            "and reads it inside itself, so a frame invalidates the dot",
+            "and reads it inside itself, in the draw phase, so a frame " +
+                "invalidates the dot without recomposing it (2026-12-06)",
+            dot.contains("graphicsLayer { alpha = pulse.value }")
+        )
+        assertFalse(
+            "a local read would still recompose the dot on every frame",
             dot.contains("val alpha = pulse.value")
         )
         assertFalse(
@@ -245,9 +250,9 @@ class SportsLiveCardStabilityContractTest {
             Regex("pulse\\.value").findAll(hub).count()
         )
         assertTrue(
-            "and it is the dot's own",
+            "and it is the dot's own, in a layer-property block",
             slice("private fun LiveDot(", "private fun BroadcastChip(")
-                .contains("val alpha = pulse.value")
+                .contains("graphicsLayer { alpha = pulse.value }")
         )
     }
 

@@ -139,8 +139,31 @@ data class Stream(
 
     // Resolved badge chips (KB-compatible badge packs); never arrives
     // from addon JSON — attached client-side by StreamBadgeEngine.
-    val badges: List<com.kennyb1201.kbstream.data.badges.StreamBadge> = emptyList()
+    val badges: List<com.kennyb1201.kbstream.data.badges.StreamBadge> = emptyList(),
+
+    /**
+     * Stremio's `externalUrl`: this row is a LINK, not a file - a page the
+     * viewer's browser or another app opens (2026-12-06). See
+     * [externalTargetUrl] for when it is used.
+     *
+     * Appended last, like the client-attached [badges], so no positional
+     * `Stream(...)` call changes meaning.
+     */
+    val externalUrl: String? = null,
+
+    /** Stremio's `ytId`: a YouTube video id, opened through [externalTargetUrl]. */
+    val ytId: String? = null
 ) {
+    /**
+     * The link to open in another app when this row is a LINK rather than a
+     * file, or null when it is playable (see [externalTargetUrlOf]).
+     *
+     * The press handler in the shell opens this instead of launching the
+     * player; before it existed, a link-only row was a press that did nothing.
+     */
+    val externalTargetUrl: String?
+        get() = externalTargetUrlOf(url, infoHash, externalUrl, ytId)
+
     /**
      * Convenience accessor for the Stremio binge-watching group tag
      * (behaviorHints.bingeGroup). Addons that emit the same bingeGroup for a

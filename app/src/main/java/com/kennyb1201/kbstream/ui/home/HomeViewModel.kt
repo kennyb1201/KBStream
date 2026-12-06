@@ -3927,6 +3927,9 @@ Log.d(
         // F5: one arrival, so the paste's hit rate is read against the walk the
         // viewer actually did rather than against the number of warms.
         ImageLoadTrace.noteHeroFocusArrival()
+        // Detail's meta probe for the card the walk rests on (2026-12-06); see
+        // [prefetchDetailMeta].
+        prefetchDetailMeta(item)
         // Resolve the near field's URLs and decode the IMMEDIATE next card
         // (spec 2026-11-21 F3). The long pole was never the decode - it was
         // resolving WHICH url to decode (`warmP50=287ms` versus art resolve
@@ -3945,6 +3948,68 @@ Log.d(
         if (warmEpisodeRowNeighbours(item)) return
         warmRailTiles(item)
     }
+
+    /**
+     * Warms Detail's meta read for [item] once the walk settles on it
+     * (2026-12-06; Nuvio 1.2.0-beta.5's "prefetch detail meta without delaying
+     * the hero").
+     *
+     * Detail probes the enabled Meta add-ons concurrently and takes the first
+     * answer, so opening a page usually waits on ONE add-on's meta. This makes
+     * that same read - same candidate order, same [AddonRepository.getMeta]
+     * cache key - before the card is pressed. It is a prefetch, not a second
+     * cache: the page's own read still runs and still wins.
+     *
+     * Bounded four ways, because a focus handler fires on every D-pad step:
+     *  - [detailPrefetchSettleMs] after the focus, and only if the walk is still
+     *    on the same title then ([lastDetailPrefetchKey]);
+     *  - once per title per [detailPrefetchTtlMs];
+     *  - the highest-ranked candidate only, never the whole fan-out;
+     *  - a bounded stamp map.
+     */
+    private fun prefetchDetailMeta(item: MetaPreview) {
+        val id = item.id.trim().takeIf { it.isNotBlank() } ?: return
+        val type = item.type.trim().lowercase().takeIf { it.isNotBlank() } ?: return
+        val key = "$type:$id"
+        lastDetailPrefetchKey = key
+        val now = SystemClock.elapsedRealtime()
+        detailPrefetchStamps[key]?.let { at ->
+            if (now - at < detailPrefetchTtlMs) return
+        }
+        detailPrefetchStamps[key] = now
+        if (detailPrefetchStamps.size > detailPrefetchMax) {
+            detailPrefetchStamps.keys
+                .take(detailPrefetchStamps.size - detailPrefetchMax)
+                .forEach { detailPrefetchStamps.remove(it) }
+        }
+        viewModelScope.launch {
+            delay(detailPrefetchSettleMs)
+            // The walk moved on: the card under focus now warms itself.
+            if (lastDetailPrefetchKey != key) return@launch
+            val addons = runCatchingCancellable { addonManager.getEnabledAddons() }
+                .getOrDefault(emptyList())
+            val candidate = runCatching {
+                addonManager.orderMetaAddonsForId(addons, id, type)
+            }.getOrNull()?.firstOrNull() ?: return@launch
+            val baseUrl = candidate.manifestUrl.substringBeforeLast("/manifest.json")
+            runCatchingCancellable { repository.getMeta(baseUrl, type, id) }
+        }
+    }
+
+    /** See [prefetchDetailMeta]: the title the walk was last on. */
+    private var lastDetailPrefetchKey: String? = null
+
+    /** See [prefetchDetailMeta]: when each title was last prefetched. */
+    private val detailPrefetchStamps = HashMap<String, Long>()
+
+    /** How long a card must hold focus before its Detail meta is warmed. */
+    private val detailPrefetchSettleMs = 350L
+
+    /** Once per title per this window, so a back-and-forth walk is silent. */
+    private val detailPrefetchTtlMs = 10L * 60L * 1_000L
+
+    /** Bound on the stamp map, so a long browse cannot grow it without end. */
+    private val detailPrefetchMax = 32
 
     /**
      * The Continue Watching / Upcoming near field, at the size those cards draw.

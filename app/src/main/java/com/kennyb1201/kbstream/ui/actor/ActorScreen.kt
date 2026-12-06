@@ -1590,11 +1590,13 @@ private fun ActorCreditRail(
     val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val railHandFocusBack = rememberFocusHandBack()
 
-    // The row's own landing (2026-12-05, the tap pass - see [RailCardLandingSpec]):
-    // a press on a card that is already on screen moves the highlight only. The
-    // inset is this row's content padding (KBScreenEdge at both ends), which is
-    // also the room its cards use for their glow at rest, so the ends of the rail
-    // need no nudge. It replaces the 30% line that pulled the row on every press.
+    // The row's own landing (see [RailCardLandingSpec]): the card a press moves
+    // focus to is pinned to the row's start padding, so the highlight stays on
+    // the row's leftmost tile and the row slides under it a card per press, with
+    // the rest of the filmography ahead of it (2026-12-06). The inset is this
+    // row's content padding (KBScreenEdge at both ends), which is also the room
+    // its cards use for their glow at rest, so the ends of the rail need no
+    // nudge.
     val density = LocalDensity.current
     val railCardSpec = remember(density) {
         RailCardLandingSpec(insetPx = with(density) { KBScreenEdge.toPx() })
@@ -1658,12 +1660,11 @@ private fun ActorCreditRail(
         }
     }
 
-    // The rail's own landing (see [RailCardLandingSpec]): a focused card that is
-    // already on screen asks for no scroll, and the row follows only when the
-    // card would leave the viewport. Supplied around this LazyRow alone - the
-    // page installs its own vertical rule at the top (see
-    // [ActorListBringIntoViewSpec]), and it was the two being the same object
-    // that scrolled the bio off on open.
+    // The rail's own landing (see [RailCardLandingSpec]): the focused card is
+    // pinned to the row's start padding and the row follows it, a card per
+    // press. Supplied around this LazyRow alone - the page installs its own
+    // vertical rule at the top (see [ActorListBringIntoViewSpec]), and it was
+    // the two being the same object that scrolled the bio off on open.
     CompositionLocalProvider(LocalBringIntoViewSpec provides railCardSpec) {
         LazyRow(
             state = rowState,

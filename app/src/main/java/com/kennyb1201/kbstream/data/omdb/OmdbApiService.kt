@@ -27,6 +27,24 @@ interface OmdbApiService {
         @Query("i") imdbId: String,
         @Query("apikey") apiKey: String,
     ): OmdbResponse
+
+    /**
+     * One season's episodes, including their IMDb scores (`Season=<n>`).
+     *
+     * This is the only per-episode score available to the app that is not
+     * TMDB's own: TMDB's season listing carries a `vote_average` for most
+     * episodes but not all (specials, brand-new episodes, and some anime run
+     * a null there), and the episode cards showed nothing at all for those.
+     * Nuvio's 1.2.0-beta.5 fixed the same hole from SeriesGraph; this app has
+     * no SeriesGraph contract, and OMDb is already wired with a user key, so
+     * the fallback rides the key the viewer already saved.
+     */
+    @GET("/")
+    suspend fun getSeasonByImdbId(
+        @Query("i") imdbId: String,
+        @Query("Season") season: Int,
+        @Query("apikey") apiKey: String,
+    ): OmdbSeasonResponse
 }
 
 /**
@@ -62,6 +80,27 @@ data class OmdbResponse(
     @Json(name = "Awards") val awards: String? = null,
     /** "True" when the lookup succeeded, "False" for an unknown id or key. */
     @Json(name = "Response") val response: String? = null,
+)
+
+/**
+ * A `Season=<n>` answer. Only the episode numbers and their scores are read:
+ * OMDb sends a dozen other keys per episode (title, release date, imdbID,
+ * SeriesID...), and a schema change to any of them cannot reach the parser.
+ */
+@JsonClass(generateAdapter = true)
+data class OmdbSeasonResponse(
+    @Json(name = "Season") val season: String? = null,
+    @Json(name = "Episodes") val episodes: List<OmdbSeasonEpisode>? = null,
+    /** "True" when the lookup succeeded, "False" for an unknown id or key. */
+    @Json(name = "Response") val response: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OmdbSeasonEpisode(
+    /** 1-based episode number inside the season, as a string. */
+    @Json(name = "Episode") val episode: String? = null,
+    /** "7.9", or OMDb's "N/A" for an episode nobody has scored yet. */
+    @Json(name = "imdbRating") val imdbRating: String? = null,
 )
 
 /**

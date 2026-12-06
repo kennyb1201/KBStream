@@ -296,19 +296,39 @@ object StreamBadgeEngine {
         val matched = LinkedHashMap<String, StreamBadge>()
         for (filter in filters) {
             if (candidates.any { filter.regex.containsMatchIn(it) }) {
-                val key = filter.badge.imageURL.ifBlank { filter.badge.name }.lowercase()
+                val key = StreamBadgeGrouping.badgeKey(filter.badge)
                 if (key !in matched) matched[key] = filter.badge
             }
         }
         return matched.values.toList()
     }
 
-    /** Attach badges to every stream in a list (used after fetching sources). */
+    /**
+     * Attach badges to every stream in a list (used after fetching sources).
+     *
+     * A `behaviorHints.bingeGroup` names the same release across addons, and the
+     * addons do not describe it the same way: one carries the quality in its
+     * title line, another carries only the host. Resolving each row on its own
+     * text therefore gave the same release two different badge sets - and left
+     * the row whose line said nothing bare (2026-12-06, the bingeGroup badge
+     * match Nuvio shipped in 1.2.0-beta.5).
+     *
+     * So a grouped row takes its group's UNION, not its own list: every row of
+     * the release reads the same, and a fact one addon stated is not lost on the
+     * others. The union is only ever built from patterns that matched a member's
+     * own text, so a badge cannot appear on a release nobody described that way.
+     * An ungrouped row keeps exactly its own badges.
+     */
     fun apply(streams: List<Stream>, context: Context): List<Stream> {
         val filters = loadFilters(context)
         if (filters.isEmpty() || streams.isEmpty()) return streams
+        val byGroup = StreamBadgeGrouping.badgesByBingeGroup(streams) { stream ->
+            resolveBadges(stream, filters)
+        }
         return streams.map { stream ->
-            val badges = resolveBadges(stream, filters)
+            val own = resolveBadges(stream, filters)
+            val group = StreamBadgeGrouping.groupKey(stream)
+            val badges = group?.let { byGroup[it] }?.takeIf { it.isNotEmpty() } ?: own
             if (badges.isEmpty()) stream else stream.copy(badges = badges)
         }
     }

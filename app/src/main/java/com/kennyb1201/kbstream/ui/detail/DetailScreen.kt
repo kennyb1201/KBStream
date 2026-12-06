@@ -168,6 +168,8 @@ import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash
 import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.KBImdbTint
+import com.kennyb1201.kbstream.ui.components.MyAnimeListTint
 import com.kennyb1201.kbstream.ui.components.TmdbTint
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
@@ -2267,6 +2269,12 @@ fun DetailScreen(
     // is what dimmed a live season's chip and badged its episodes UNAVAILABLE.
     val airDateCorrections by viewModel.airDateCorrections.collectAsStateWithLifecycle()
     val episodesLoading by viewModel.episodesLoading.collectAsStateWithLifecycle()
+    // OMDb's per-episode scores, by season then episode (2026-12-06). The cards'
+    // fallback where TMDB has no vote_average; empty until a season answers.
+    val episodeRatings by viewModel.episodeRatings.collectAsStateWithLifecycle()
+    // MyAnimeList's per-episode scores (anime only, from SeriesGraph). A second
+    // plate on the card, not a fallback for the score above.
+    val episodeMalRatings by viewModel.episodeMalRatings.collectAsStateWithLifecycle()
     val episodeError by viewModel.episodeError.collectAsStateWithLifecycle()
     val resumeInfo by viewModel.resumeInfo.collectAsStateWithLifecycle()
     // All in-progress rows for this title, keyed by episodeStreamId: lets
@@ -8249,14 +8257,12 @@ fun DetailScreen(
                                                     type
                                                 )
                                             }.collectAsStateWithLifecycle()
-                                        // The rail's landing (2026-12-05, the tap
-                                        // pass): a press on an episode that is
-                                        // already on screen asks for no scroll,
-                                        // so only the highlight moves. It used to
-                                        // pivot the focused card to 30% of the
-                                        // row on every press - a whole card of
-                                        // motion for a one-card step (see
-                                        // [RailCardLandingSpec]).
+                                        // The rail's landing (2026-12-06): the
+                                        // card a press lands on is pinned to the
+                                        // row's start padding, so the highlight
+                                        // stays on the leftmost episode in view
+                                        // and the row follows it a card per press
+                                        // (see [RailCardLandingSpec]).
                                         val episodesRailDensity = LocalDensity.current
                                         val episodesRailSpec =
                                             remember(episodesRailDensity) {
@@ -8460,6 +8466,22 @@ fun DetailScreen(
                                                         ep = ep,
                                                         listedSeason =
                                                             effectiveSeason ?: 0,
+                                                        imdbRating =
+                                                            effectiveSeason
+                                                                ?.let { season ->
+                                                                    episodeRatings[season]
+                                                                }
+                                                                ?.get(
+                                                                    ep.episodeNumber
+                                                                ),
+                                                        malRating =
+                                                            effectiveSeason
+                                                                ?.let { season ->
+                                                                    episodeMalRatings[season]
+                                                                }
+                                                                ?.get(
+                                                                    ep.episodeNumber
+                                                                ),
                                                         isWatched =
                                                             isEpisodeWatched,
                                                         airDatesTrusted =
@@ -11419,6 +11441,19 @@ private fun EpisodeCard(
     ep: ResolvedEpisode,
     /** The season the rail was loaded for - the fallback when no order renumbers this card. */
     listedSeason: Int,
+    /**
+     * OMDb's score for this episode, or null before that season's answer (see
+     * [DetailViewModel.episodeRatings]). Used only where TMDB has no score of
+     * its own; the plate then says IMDB rather than TMDB.
+     */
+    imdbRating: Double? = null,
+    /**
+     * MyAnimeList's score for this episode, or null for a show SeriesGraph has
+     * none for (every live-action title). Drawn as its own plate in the card's
+     * header, because it answers a different question than the score above it:
+     * anime viewers judge the episode by MAL, not by IMDb.
+     */
+    malRating: Double? = null,
     isWatched: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
@@ -11630,6 +11665,53 @@ private fun EpisodeCard(
                                 )
                             }
                         }
+
+                        // MyAnimeList, where SeriesGraph has a score for this
+                        // episode. The header row rather than the score row:
+                        // that row keeps its middle slot clear for the rating
+                        // (spec audit 2026-11-18, Detail L1), and a second
+                        // plate there would run into the runtime or the
+                        // air date. Anime only by data, so a live-action card
+                        // is unchanged.
+                        malRating
+                            ?.takeIf { !isUnavailable && it > 0.0 }
+                            ?.let { score ->
+                                Surface(
+                                    shape =
+                                        KBShapeChip,
+                                    colors =
+                                        SurfaceDefaults.colors(
+                                            containerColor =
+                                                MyAnimeListTint
+                                        )
+                                ) {
+                                    Box(
+                                        modifier =
+                                            Modifier.padding(
+                                                horizontal = 5.dp,
+                                                vertical = 1.dp
+                                            )
+                                    ) {
+                                        Text(
+                                            text = "MAL",
+                                            style =
+                                                MaterialTheme.typography.labelSmall,
+                                            color =
+                                                Color.Black
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text =
+                                        "%.1f".format(
+                                            score
+                                        ),
+                                    color = KBTextHi,
+                                    style =
+                                        MaterialTheme.typography.bodySmall
+                                )
+                            }
                     }
 
                     (if (hidesSpoiler) listedTitle else ep.name)?.let { episodeName ->
@@ -11711,13 +11793,25 @@ private fun EpisodeCard(
                     // votes, so it lands on flat junk (a 2.0 is common) and
                     // reads as a real rating next to the badge saying the
                     // episode is not out yet.
-                    val rating =
+                    //
+                    // TMDB's score wins whenever it has one. OMDb's is the
+                    // fallback for the episodes TMDB left blank (specials, a
+                    // brand-new season, some anime) - the cards showed nothing
+                    // at all there (2026-12-06).
+                    val tmdbScore =
                         ep.voteAverage
                             ?.takeIf { !isUnavailable }
+                            ?.takeIf { it > 0.0 }
+                    val rating =
+                        tmdbScore
+                            ?: imdbRating
+                                ?.takeIf { !isUnavailable }
+                                ?.takeIf { it > 0.0 }
+                    val fromImdb =
+                        tmdbScore == null && rating != null
 
                     if (
-                        rating != null &&
-                        rating > 0.0
+                        rating != null
                     ) {
                         Row(
                             horizontalArrangement =
@@ -11731,15 +11825,20 @@ private fun EpisodeCard(
                             Surface(
                                 shape =
                                     KBShapeChip,
-                                // TMDB's own cyan, from the shared const the
-                                // MDBList rating chips use: this number is TMDB's
-                                // episode vote_average, not an IMDb score (spec
-                                // audit 2026-11-18, Detail H1 - the plate said
-                                // IMDb in IMDb's yellow, which the app's own rule
-                                // in DetailViewModel forbids).
+                                // The plate names the source the number actually
+                                // came from (spec audit 2026-11-18, Detail H1:
+                                // a TMDB number must never wear IMDb's yellow).
+                                // TMDB's cyan for its own vote_average, IMDb's
+                                // yellow only for a score this card reads from
+                                // OMDb because TMDB had none.
                                 colors =
                                     SurfaceDefaults.colors(
-                                        containerColor = TmdbTint
+                                        containerColor =
+                                            if (fromImdb) {
+                                                KBImdbTint
+                                            } else {
+                                                TmdbTint
+                                            }
                                     )
                             ) {
                                 Box(
@@ -11750,7 +11849,12 @@ private fun EpisodeCard(
                                         )
                                 ) {
                                     Text(
-                                        text = "TMDB",
+                                        text =
+                                            if (fromImdb) {
+                                                "IMDB"
+                                            } else {
+                                                "TMDB"
+                                            },
                                         color =
                                             Color.Black,
                                         style =

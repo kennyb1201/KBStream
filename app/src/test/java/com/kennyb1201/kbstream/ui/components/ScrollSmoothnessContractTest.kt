@@ -25,6 +25,7 @@ import org.junit.Test
 class ScrollSmoothnessContractTest {
 
     private val app by lazy { read("MainApplication.kt") }
+    private val cacheBudget by lazy { read("data/memory/ImageCacheBudget.kt") }
     private val diagnostics by lazy { read("data/reporting/Diagnostics.kt") }
     private val card by lazy { read("ui/components/KBCard.kt") }
     private val posterCard by lazy { read("ui/components/PosterCard.kt") }
@@ -149,14 +150,24 @@ class ScrollSmoothnessContractTest {
     @Test
     fun `the cache is sized to the heap it lives in, and the 64 MB cap stays`() {
         assertTrue(
+            "the binding reads the reported class and delegates the arithmetic " +
+                "to the pure budget (2026-12-06), so the numbers are covered by " +
+                "the JVM suite instead of living only in a comment",
+            app.contains("val heapBytes = activityManager.memoryClass.toLong() * 1024 * 1024") &&
+                app.contains("ImageCacheBudget.forHeapClass(heapBytes)")
+        )
+        assertTrue(
             "25% of the reported class, so a 256 MB-class box reaches the cap " +
                 "instead of stopping at 38 MB - which is what made a Home screen " +
                 "plus a Detail page turn the cache over mid-scroll",
-            app.contains("heapBytes * 25 / 100")
+            cacheBudget.contains("const val HEAP_SHARE_PERCENT = 25L")
         )
         assertTrue(
-            "the cap that replaced the 150 MB blowout is untouched",
-            app.contains("coerceIn(24L * 1024 * 1024, 64L * 1024 * 1024)")
+            "the cap that replaced the 150 MB blowout is untouched, and the " +
+                "floor still keeps a small box from re-decoding its rail",
+            cacheBudget.contains("const val MIN_BYTES = 24L * 1024 * 1024") &&
+                cacheBudget.contains("const val MAX_BYTES = 64L * 1024 * 1024") &&
+                cacheBudget.contains("share.coerceIn(MIN_BYTES, MAX_BYTES)")
         )
     }
 
