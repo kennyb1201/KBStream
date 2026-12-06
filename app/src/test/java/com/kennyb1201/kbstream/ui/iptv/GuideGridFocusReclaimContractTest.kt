@@ -142,25 +142,39 @@ class GuideGridFocusReclaimContractTest {
 
     @Test
     fun `the three Up exits arm the handoff, so the header stays reachable`() {
+        // 2026-12-06: the exits still arm the handoff, but the ask behind it is
+        // no longer a one-shot whose result BECAME the flag. A request that
+        // landed on a frame where the header's node was not attached returned
+        // false, the press was consumed anyway, and focus did not move - the
+        // field's "I have to press Up several times". Each exit now arms the
+        // handoff and raises a retried ask ([headerFocusAsks]), so what is
+        // counted here is the pair.
+        val askSites =
+            Regex("^\\s+askHeaderFocus\\(\\)$", RegexOption.MULTILINE)
+                .findAll(grid)
+                .count()
         assertEquals(
-            "C3a: one arming site per Up exit - the cell column, the channel " +
-                "column and the sidebar",
-            grid.countOccurrences("headerHandoff =\n"),
+            "C3a: one ask per Up exit - the cell column, the channel column and " +
+                "the sidebar",
+            askSites,
             3
         )
         assertTrue(
-            "C3b: armed on the request's own answer, so a request that could not be " +
-                "dispatched does not swallow the next real loss",
+            "C3a2: the ask arms the handoff before it asks, because the gain can " +
+                "arrive from inside a successful request",
+            grid.contains("headerHandoff = true\n        if (runCatching {")
+        )
+        assertTrue(
+            "C3b: and the ask is retried across frames instead of dying on the " +
+                "first miss",
             grid.countOccurrences(
-                "headerHandoff =\n" +
-                    "                        runCatching { headerFocusRequester.requestFocus() }" +
-                    ".getOrDefault(false)"
-            ) == 1 &&
-                grid.countOccurrences(
-                    "headerHandoff =\n" +
-                        "                    runCatching { headerFocusRequester.requestFocus() }" +
-                        ".getOrDefault(false)"
-                ) == 2
+                "while (!landed && attempts < PENDING_FOCUS_ATTEMPTS)"
+            ) == 1
+        )
+        assertTrue(
+            "C3b2: an ask that never lands clears the handoff, so it cannot " +
+                "swallow the next real loss",
+            grid.contains("if (!landed) headerHandoff = false")
         )
         assertTrue(
             "C3c: and the gain it caused is consumed exactly once",

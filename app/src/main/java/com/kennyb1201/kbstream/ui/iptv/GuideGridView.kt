@@ -318,6 +318,20 @@ internal fun GuideGridView(
     // request, consumed by the gain that arrives a frame later, so a deliberate
     // exit up is never reclaimed - and every other gain is.
     var headerHandoff by remember { mutableStateOf(false) }
+    /**
+     * One entry per Up that should reach the header (2026-12-06).
+     *
+     * The ask used to be a ONE-SHOT `requestFocus()` whose result became
+     * [headerHandoff]. When the header's node was not attached on the frame the
+     * press arrived - the guide still settling after entry, a toggle press, a
+     * row swap - that call returned false, the press was consumed anyway, and
+     * focus did not move: the field's "I have to press Up several times to get
+     * to the buttons, and it fights me". Every other focus handoff in this file
+     * already retries across frames for exactly this reason; this one now does
+     * too, and is a counter rather than a flag so a second press during the
+     * retry asks again instead of being swallowed by the first.
+     */
+    var headerFocusAsks by remember { mutableStateOf(0) }
     // Whether the grid has held the D-pad at least once since it composed. A
     // header gain before that is not a loss - it is the viewer who toggled to
     // the grid from the header toggle, which is where focus already was - so
@@ -715,6 +729,33 @@ internal fun GuideGridView(
         GuideTrace.note(guideLine)
     }
 
+    // The Up-to-header ask, retried (2026-12-06). Runs on its own effect so the
+    // press that raised it answers immediately: the first ask is synchronous (the
+    // header is usually attached, and a press that works should not cost a
+    // frame), and only a miss enters the frame loop. [headerHandoff] is armed
+    // BEFORE the loop - the gain can be delivered inside a successful ask - and
+    // cleared at the end if nothing ever landed, so an Up that could not land
+    // does not swallow the NEXT loss the reclaim exists for.
+    LaunchedEffect(headerFocusAsks) {
+        if (headerFocusAsks <= 0) return@LaunchedEffect
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < PENDING_FOCUS_ATTEMPTS) {
+            awaitFrame()
+            landed =
+                runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)
+            attempts++
+        }
+        if (!landed) headerHandoff = false
+        val guideLine = "grid header focus asks=$headerFocusAsks attempts=$attempts " +
+            "landed=$landed"
+        Log.i(
+            "GUIDE",
+            guideLine
+        )
+        GuideTrace.note(guideLine)
+    }
+
     // F1e: Down out of the header returns to the last focus home - the sidebar
     // row while it is showing, otherwise the channel or cell the viewer was on
     // (a hidden sidebar stays hidden). The handoff remembers which of the two
@@ -1038,6 +1079,22 @@ internal fun GuideGridView(
      * fallback, one GUIDE line. The destination is unchanged (T2); only the
      * delivery is (F1).
      */
+    /**
+     * Up out of a column's first row: ask the header for focus (2026-12-06).
+     *
+     * The ask is synchronous first - the header is normally attached and a press
+     * that works should not cost a frame - and only a MISS raises a
+     * [headerFocusAsks] retry. The handoff is armed before the ask because the
+     * gain can be delivered from inside a successful one; the retry effect clears
+     * it again if nothing ever lands, so a press that could not be honoured does
+     * not swallow the next real loss the reclaim exists for.
+     */
+    fun askHeaderFocus() {
+        headerHandoff = true
+        if (runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)) return
+        headerFocusAsks += 1
+    }
+
     fun onCellKey(rowIndex: Int, cell: GridCell, key: Key): Boolean {
         val row = rows.getOrNull(rowIndex) ?: return false
         when (key) {
@@ -1137,12 +1194,11 @@ internal fun GuideGridView(
                     // that is not the first.
                     //
                     // This is the ASKED-FOR header gain, so the reclaim stands
-                    // down for it ([headerHandoff]). Armed on the request's own
-                    // answer: a request that could not even be dispatched will
-                    // not produce a gain, and arming for it would swallow the
-                    // next loss instead of reclaiming it.
-                    headerHandoff =
-                        runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)
+                    // down for it ([headerHandoff]). The ask retries on a miss
+                    // (2026-12-06): the one-shot request this used to be went
+                    // dead when the header was not attached yet, and the press
+                    // was consumed regardless.
+                    askHeaderFocus()
                 }
                 return true
             }
@@ -1207,10 +1263,8 @@ internal fun GuideGridView(
         }
         Key.DirectionUp -> {
             if (rowIndex == 0) {
-                // Asked for, like the cell column's first row (see
-                // [headerHandoff]).
-                headerHandoff =
-                    runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)
+                // Asked for, like the cell column's first row (see [askHeaderFocus]).
+                askHeaderFocus()
             } else {
                 handoffFocus(rowIndex - 1, null, "channel-up")
             }
@@ -1230,8 +1284,7 @@ internal fun GuideGridView(
     fun onSidebarKey(index: Int, key: Key): Boolean = when (key) {
         Key.DirectionUp -> {
             if (index == 0) {
-                headerHandoff =
-                    runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)
+                askHeaderFocus()
             } else {
                 val previous = groups.getOrNull(index - 1)
                 if (previous != null) {

@@ -618,7 +618,33 @@ fun GuideScreen(
     // the pendingGroupChipFocus effect consumes this after the chips row
     // has snapped to the selected group and the chip exists.
     var pendingGroupChipFocus by remember { mutableStateOf(false) }
+    /**
+     * One entry per Up that should leave the chips row for the header buttons
+     * (2026-12-06).
+     *
+     * The chips row only ever handled DOWN, so Up from it was left to the
+     * default spatial search: from a chip at the far left, with the header's
+     * buttons at the far right, that search is allowed to find nothing - and the
+     * press is then simply dead. The field report is exactly that ("hard to get
+     * focus up to the top buttons ... it fights me"). It is a counter, not a
+     * flag, so a second press during the retry asks again instead of vanishing;
+     * the ask itself is retried across frames like every other focus handoff on
+     * this screen, because the header toggle's node is briefly unattached while
+     * the screen re-lays out.
+     */
+    var headerFocusAsks by remember { mutableStateOf(0) }
     val channelRowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+
+    /**
+     * Up out of the chips row: ask the header's toggle for focus (2026-12-06).
+     *
+     * Synchronous first, so a press that works does not cost a frame; only a miss
+     * raises [headerFocusAsks], which the effect below retries across frames.
+     */
+    fun askHeaderFocus() {
+        if (runCatching { viewToggleFocusRequester.requestFocus() }.getOrDefault(false)) return
+        headerFocusAsks += 1
+    }
 
     fun channelKey(item: IptvChannelWithEpg): String =
         item.channel.id.ifBlank { item.channel.streamUrl }
@@ -1275,6 +1301,27 @@ LaunchedEffect(selectedGroup, groups) {
 // a few frames because scrollToItem + composition of the newly visible chip
 // complete asynchronously. Consumes the flag whether or not it succeeds so
 // a missing chip (group removed mid-flight) can't wedge the row.
+// Up out of the chips row reaches the header buttons (2026-12-06). The press
+// asks synchronously and raises [headerFocusAsks] only on a miss; this retries
+// that miss, the same way every other focus handoff on this screen does. The
+// header toggle is the row's own way in - the node the grid's Up-to-header lands
+// on - so both views reach the same button.
+LaunchedEffect(headerFocusAsks) {
+    if (headerFocusAsks <= 0) return@LaunchedEffect
+    var landed = false
+    var attempts = 0
+    while (!landed && attempts < 8) {
+        awaitFrame()
+        landed = runCatching { viewToggleFocusRequester.requestFocus() }
+            .getOrDefault(false)
+        attempts++
+    }
+    // The list has no reclaim, so this only names the outcome for the field log.
+    GuideTrace.note(
+        "list header focus asks=$headerFocusAsks attempts=$attempts landed=$landed"
+    )
+}
+
 LaunchedEffect(pendingGroupChipFocus) {
     if (!pendingGroupChipFocus) return@LaunchedEffect
     ensureGroupChipVisible(selectedGroup)
@@ -1888,6 +1935,14 @@ LaunchedEffect(channelListState, groupedChannelIds) {
             when (event.key) {
                 Key.DirectionDown -> {
                     moveFocusToChannelList = true
+                    true
+                }
+                // Up used to fall through to the default spatial search, which
+                // from the left end of the row may find nothing above it and
+                // leave the press dead (2026-12-06). The header is a known node:
+                // ask for it.
+                Key.DirectionUp -> {
+                    askHeaderFocus()
                     true
                 }
                 else -> false
