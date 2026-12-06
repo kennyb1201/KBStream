@@ -223,8 +223,9 @@ class DetailEpisodeRailMobileContractTest {
                     source.contains("episodeRuntimeLabel(")
                 )
                 assertTrue(
-                    "$name must use the shared IMDb chip",
-                    source.contains("EpisodeRatingChip(")
+                    "$name must draw its scores through the one shared composable " +
+                        "(TMDB, the fallback source, and MyAnimeList - 2026-12-06)",
+                    source.contains("EpisodeScoreChips(")
                 )
                 assertTrue(
                     "$name must show the runtime as the TV card does",
@@ -234,6 +235,12 @@ class DetailEpisodeRailMobileContractTest {
         assertFalse(
             "the vertical row must not fall back to the old bare-minutes label",
             mobileRow().contains("\"\$minutes min\"")
+        )
+        assertTrue(
+            "and one composable paints them for both, so the row and the rail " +
+                "cannot disagree about the plate",
+            episodeTwin().contains("EpisodeRatingChip(") &&
+                episodeTwin().contains("label = if (score.fromImdb) \"IMDB\" else \"TMDB\"")
         )
     }
 
@@ -329,7 +336,8 @@ class DetailEpisodeRailMobileContractTest {
         )
         assertTrue(
             "a future episode's early score is not shown",
-            card.contains("takeIf { !unavailable }")
+            card.contains("unavailable = unavailable") &&
+                episodeTwin().contains("if (unavailable) return")
         )
     }
 }

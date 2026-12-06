@@ -187,7 +187,7 @@ class ContinueWatchingHeadLandingContractTest {
             "and the answer goes through the shared verdict: an accepted request " +
                 "that was disposed a frame later is not a landing",
             landing.contains("val verdict = FocusLandingVerdict()") &&
-                landing.contains("landed = verdict.accepted(")
+                landing.contains("landed = headRequester != null && verdict.accepted(")
         )
         assertTrue(
             "bounded, so a rail that never attaches its head cannot spin",
@@ -352,7 +352,7 @@ class ContinueWatchingHeadLandingContractTest {
         )
         assertTrue(
             "through the same verified verdict as the Continue Watching head",
-            upcomingLanding.contains("landed = verdict.accepted(")
+            upcomingLanding.contains("landed = headRequester != null && verdict.accepted(")
         )
     }
 

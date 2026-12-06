@@ -271,7 +271,7 @@ class ContinueWatchingFreshEntryLandingContractTest {
     fun `the verdict is focus delivered AND the card on screen`() {
         assertTrue(
             "focus is still read from its own answer, through the shared verdict",
-            landing.contains("landed = verdict.accepted(") &&
+            landing.contains("landed = headRequester != null && verdict.accepted(") &&
                 landing.contains("if (landed) focusDelivered = true")
         )
         assertTrue(

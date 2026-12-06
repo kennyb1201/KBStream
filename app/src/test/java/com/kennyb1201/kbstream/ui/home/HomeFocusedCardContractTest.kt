@@ -216,7 +216,7 @@ class HomeFocusedCardContractTest {
                 "retried until the request's own answer says it landed",
             home.contains("railState.scrollToItem(CONTINUE_WATCHING_HEAD_INDEX)") &&
                 home.contains("runCatching { headRequester.requestFocus() }.getOrDefault(false)") &&
-                home.contains("landed = verdict.accepted(")
+                home.contains("landed = headRequester != null && verdict.accepted(")
         )
     }
 
