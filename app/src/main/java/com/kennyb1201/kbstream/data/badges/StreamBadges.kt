@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.badges
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.squareup.moshi.JsonClass
@@ -60,6 +61,11 @@ data class StreamBadgeGroup(
  * cache from inheriting the landmine.
  */
 @JsonClass(generateAdapter = true)
+// Compose stability by promise (2026-12-06): a badge chip is drawn from one of
+// these and every field is a val, so an instance is never edited in place. The
+// picker's rows take a Stream whose badges are these, and an unstable badge type
+// is enough to make the row unskippable even though Stream itself is annotated.
+@Immutable
 data class StreamBadge(
     val name: String,
     val imageURL: String = "",

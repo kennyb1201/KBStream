@@ -56,6 +56,7 @@ object AppPreferences {
     private const val KEY_DEFAULT_SUBTITLE_POSITION = "default_subtitle_position" // 0=low, 1=mid, 2=high
     private const val KEY_SUBTITLE_MODE = "subtitle_mode"                   // 0=off, 1=forced only, 2=on
     private const val KEY_AUTO_PLAY_NEXT = "auto_play_next"
+    private const val KEY_PREWARM_NEXT_EPISODE = "prewarm_next_episode"
     // Automatic skipping of IntroDB segments. Both default OFF: moving the
     // playhead with no press is opted into, never assumed.
     private const val KEY_AUTO_SKIP_INTRO = "auto_skip_intro"
@@ -556,6 +557,24 @@ object AppPreferences {
     fun setAutoPlayNext(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_PLAY_NEXT, enabled).apply()
         syncDisplayPrefsBlob(context)
+    }
+
+    /**
+     * Whether the next episode's sources are asked for while the current one is
+     * still playing (spec 2026-12-06, the optional preload).
+     *
+     * On by default, because the cost is one add-on round trip the viewer can
+     * switch off and the benefit is the handoff starting on a list already in
+     * hand. Off means every handoff resolves exactly as it did before this
+     * existed - slower, but with nothing fetched early. Device-local: it is a
+     * bandwidth/habit answer for this box, like the player's own settings, not a
+     * viewing preference to push to a sibling TV.
+     */
+    fun getPrewarmNextEpisode(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PREWARM_NEXT_EPISODE, true)
+
+    fun setPrewarmNextEpisode(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PREWARM_NEXT_EPISODE, enabled).apply()
     }
 
     // ── End-of-episode panels ────────────────────────────────────────

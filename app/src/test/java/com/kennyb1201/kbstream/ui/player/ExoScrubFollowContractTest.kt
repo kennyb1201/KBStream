@@ -122,7 +122,7 @@ class ExoScrubFollowContractTest {
         assertTrue(
             "the surface's own hold must pause as well",
             n.contains(
-                "scrubMoved = false\nbeginScrubPause()\nstepSeekBy(10_000L * scrubDirection)"
+                "scrubMoved = false\nbeginScrubPause()\nstepSeekBy(nextQuickSeekStepMs() * scrubDirection)"
             )
         )
     }

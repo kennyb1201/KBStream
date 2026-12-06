@@ -302,7 +302,7 @@ internal enum class SettingsPane(
     INTERFACE(
         "Interface",
         SettingsGroup.APP,
-        "Home rails, posters, theme and notifications",
+        "Navigation, home rails, posters, theme and notifications",
         Icons.Filled.Palette
     ),
     DATA(
@@ -472,6 +472,12 @@ fun SettingsScreen(
     }
     var autoPlayNext by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoPlayNext(context))
+    }
+    // Device-local and per profile (see [AppPreferences.getPrewarmNextEpisode]):
+    // seeded on the profile, like the glide switch, so a profile switch cannot
+    // leave the previous profile's answer on screen.
+    var prewarmNext by remember(profileRowKey) {
+        mutableStateOf(AppPreferences.getPrewarmNextEpisode(context))
     }
     var nextEpisodePopup by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getNextEpisodePopup(context))
@@ -3222,6 +3228,23 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // Optional (2026-12-06): the preload spends one add-on request
+                // per episode while the credits play, and a box on a capped
+                // connection may not want that. OFF means the handoff resolves
+                // exactly as it did before the preload existed.
+                ToggleRow(
+                    label = "Prewarm Next Episode",
+                    description = "Resolve the next episode's sources and cache its opening " +
+                        "seconds during the credits, so it starts instantly.",
+                    checked = prewarmNext,
+                    onToggle = {
+                        prewarmNext = it
+                        AppPreferences.setPrewarmNextEpisode(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 ToggleRow(
                     label = "Auto-select Stream",
                     description = "Automatically play the top source when streams load",
@@ -3929,6 +3952,29 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // ── HOW THE REMOTE MOVES THE FOCUS ─────────────────────
+                // This row used to sit under Home Rails (settings reorg
+                // §8.4 put it with the rows it acted on). The 2026-12-05
+                // all-screens pass made the same hold work on the Library,
+                // Browse, Search rails and Settings' own panes (see
+                // rememberHoldToGlide at each host), so it is no longer a
+                // Home rail switch: it is the input behaviour of every
+                // scrolling surface, and it says so from its own section.
+                SettingsSectionHeader("Navigation")
+
+                ToggleRow(
+                    label = "Hold to glide",
+                    description = "Hold a direction to glide through rows on every screen — " +
+                        "focus lands when you let go.",
+                    checked = holdToGlide,
+                    onToggle = {
+                        holdToGlide = it
+                        AppPreferences.setHoldToGlide(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 SettingsSectionHeader("Home Rails")
 
                 ToggleRow(
@@ -3950,21 +3996,6 @@ fun SettingsScreen(
                     onToggle = {
                         railShowAddon = it
                         AppPreferences.setHomeRailShowAddonName(context, it)
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // How the rows are TRAVERSED, so it sits with the rows (settings
-                // reorg §8.4: the rail switches act on Home's rows, not on how a
-                // poster is drawn).
-                ToggleRow(
-                    label = "Hold to glide",
-                    description = "Hold a direction to glide through rows smoothly — focus lands when you let go.",
-                    checked = holdToGlide,
-                    onToggle = {
-                        holdToGlide = it
-                        AppPreferences.setHoldToGlide(context, it)
                     }
                 )
 

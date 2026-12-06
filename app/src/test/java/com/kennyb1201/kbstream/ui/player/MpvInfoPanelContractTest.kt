@@ -229,6 +229,9 @@ class MpvInfoPanelContractTest {
         assertEquals("the file row", 1, count(build, "MpvInfoLines.fileRow("))
         assertEquals("the engine row", 1, count(build, "MpvInfoLines.ENGINE_LABEL"))
         assertEquals("the video block", 1, count(build, "MpvInfoLines.videoBlock("))
+        // The live half, added 2026-12-06: built by its own tested formatter, so
+        // a missing mpv property becomes a dash rather than a blank row.
+        assertEquals("the playback block", 1, count(build, "MpvInfoLines.playbackBlock("))
         assertEquals("the audio block", 1, count(build, "MpvInfoLines.audioBlock("))
         assertEquals("the subtitle row", 1, count(build, "MpvInfoLines.subtitleLine("))
         // The source row is the one value that is not mpv's: the addon name, or
@@ -242,8 +245,8 @@ class MpvInfoPanelContractTest {
             activity.contains("private const val WAITING_FOR_FILE = \"Waiting for the file to open\"")
         )
         assertEquals(
-            "used for both blocks while nothing has opened",
-            2,
+            "used for every block while nothing has opened (video, playback, audio)",
+            3,
             count(build, "?: WAITING_FOR_FILE")
         )
     }
@@ -268,6 +271,12 @@ class MpvInfoPanelContractTest {
             "video-params/gamma",
             "video-params/sig-peak",
             "video-bitrate",
+            // The playback block's own reads (2026-12-06): buffer, measured
+            // frame rate, dropped frames and speed.
+            "demuxer-cache-duration",
+            "estimated-vf-fps",
+            "frame-drop-count",
+            "speed",
             "audio-codec",
             "audio-params/channel-count",
             "audio-params/samplerate"

@@ -396,6 +396,12 @@ internal object SettingsSearchIndex {
             "autoplay auto play next episode continue binge"
         ),
         SettingSearchEntry(
+            "playback.prewarm-next",
+            SettingsPane.PLAYBACK,
+            "Prewarm Next Episode",
+            "prewarm preload next episode sources credits instant start"
+        ),
+        SettingSearchEntry(
             "playback.next-episode-popup",
             SettingsPane.PLAYBACK,
             "Next Episode Popup",

@@ -48,7 +48,7 @@ class StreamsTypeGuardWiringContractTest {
     fun `addons are guarded one answer at a time, before anything sees them`() {
         val viewModel = read(VIEW_MODEL)
         val guard = viewModel.indexOf("RowMediaType.guard(result, contentType, streamId, runtimeMinutes)")
-        val progressive = viewModel.indexOf("onAddonResult?.invoke(guarded.kept)")
+        val progressive = viewModel.indexOf("onAddonResult?.invoke(addon.name, guarded.kept)")
         val success = viewModel.indexOf("streams = guarded.kept")
 
         assertTrue("loadAddon must apply the guard", guard > 0)

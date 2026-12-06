@@ -203,7 +203,19 @@ class AddonRepository private constructor() {
 
     private data class CachedStreams(
         val streams: List<Stream>,
-        val cachedAtMs: Long
+        val cachedAtMs: Long,
+        /**
+         * How long THIS entry may be handed out, from [cachedAtMs].
+         *
+         * Usually [STREAMS_CACHE_TTL_MS]: a resolved link can rotate, so an
+         * ordinary re-open gets the short window. A prewarmed answer (see
+         * [prewarmStreams]) is fetched FOR a playback that is still minutes
+         * away, so it carries its own, longer window - otherwise the entry
+         * would expire while the viewer is still watching the episode it is
+         * for, and the handoff would pay the full resolve it was meant to
+         * avoid.
+         */
+        val ttlMs: Long = STREAMS_CACHE_TTL_MS
     )
 
     private val moshi =
@@ -881,7 +893,8 @@ class AddonRepository private constructor() {
         baseUrl: String,
         type: String,
         id: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        cacheTtlMs: Long = STREAMS_CACHE_TTL_MS
     ): List<Stream> {
         val base =
             normalizeBaseUrl(
@@ -925,7 +938,7 @@ class AddonRepository private constructor() {
                 if (
                     cached != null &&
                     now - cached.cachedAtMs <
-                    STREAMS_CACHE_TTL_MS
+                    cached.ttlMs
                 ) {
                     return cached.streams
                 }
@@ -976,7 +989,8 @@ class AddonRepository private constructor() {
                         CachedStreams(
                             streams = streams,
                             cachedAtMs =
-                                System.currentTimeMillis()
+                                System.currentTimeMillis(),
+                            ttlMs = cacheTtlMs
                         )
 
                     pendingStreamsRequests.remove(
@@ -1010,6 +1024,62 @@ class AddonRepository private constructor() {
             )
 
             throw throwable
+        }
+    }
+
+    /**
+     * Asks one add-on for a target whose playback is still minutes away, and
+     * keeps the answer long enough to be there when it arrives (2026-12-06,
+     * the optional next-episode preload).
+     *
+     * Deliberately [forceRefresh]: the point is a FRESH link, because the
+     * alternative - handing over whatever an older entry held - is the dead
+     * link the walk then has to recover from, which costs more than the fetch
+     * this exists to save. A failure is swallowed: the handoff resolves the
+     * episode itself exactly as it did before this existed, so a preload that
+     * cannot run must never be visible.
+     *
+     * The entry carries [PREWARM_TTL_MS] rather than the ordinary two minutes,
+     * because the credits card is raised before the episode ends - the entry has
+     * to outlive the tail of this episode, not just a quick re-open.
+     *
+     * Returns what landed, empty on failure: the caller does not need the list to
+     * benefit from the warm, but the head-start prefetch does - it needs a URL to
+     * start reading (see [com.kennyb1201.kbstream.data.player.NextEpisodeHeadStart]).
+     */
+    suspend fun prewarmStreams(
+        baseUrl: String,
+        type: String,
+        id: String
+    ): List<Stream> =
+        runCatchingCancellable {
+            getStreams(
+                baseUrl = baseUrl,
+                type = type,
+                id = id,
+                forceRefresh = true,
+                cacheTtlMs = PREWARM_TTL_MS
+            )
+        }.getOrElse { emptyList() }
+
+    /**
+     * Drops a warmed answer whose link turned out to be dead (2026-12-06).
+     *
+     * The head-start probe is the only thing that ever tests a prewarmed link
+     * before the handoff uses it, and a handoff that reuses a 404 would spend the
+     * first seconds of the next episode in the recovery walk. Removing the entry
+     * makes the handoff resolve that add-on again exactly as it did before the
+     * preload existed - a fresh list, on the critical path, but the right one.
+     */
+    suspend fun invalidateStreams(
+        baseUrl: String,
+        type: String,
+        id: String
+    ) {
+        val cacheKey =
+            "${normalizeBaseUrl(baseUrl)}|$type|${orderTranslatedId(id)}"
+        streamsMutex.withLock {
+            streamsCache.remove(cacheKey)
         }
     }
 
@@ -1154,7 +1224,7 @@ class AddonRepository private constructor() {
     ) {
         streamsCache.entries.removeAll { entry ->
             nowMs - entry.value.cachedAtMs >=
-                STREAMS_CACHE_TTL_MS
+                entry.value.ttlMs
         }
 
         if (
@@ -1294,6 +1364,18 @@ class AddonRepository private constructor() {
 
         private const val MAX_STREAMS_CACHE_ENTRIES =
             200
+
+        /**
+         * How long a prewarmed answer stays usable (see [prewarmStreams]).
+         *
+         * The preload runs when the end-of-episode card is raised, and the
+         * handoff can follow a countdown later, so the window has to cover the
+         * tail of an episode - not the two minutes an ordinary re-open gets.
+         * Still short enough that a link kept this long is one the player would
+         * have been handed by a fresh resolve anyway.
+         */
+        private const val PREWARM_TTL_MS =
+            8 * 60 * 1000L
 
         private const val STREAMS_MAX_ATTEMPTS = 3
 

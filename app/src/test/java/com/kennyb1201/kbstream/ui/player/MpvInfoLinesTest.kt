@@ -34,7 +34,11 @@ class MpvInfoLinesTest {
         audioChannels: Int? = 6,
         audioSampleRate: Int? = 48_000,
         audioBitrate: Int? = null,
-        subtitle: String? = null
+        subtitle: String? = null,
+        cacheDurationSec: Double? = null,
+        estimatedFps: Double? = null,
+        frameDropCount: Int? = null,
+        speed: Double? = null
     ) = FileReport(
         videoFormat = videoFormat,
         width = width,
@@ -51,7 +55,11 @@ class MpvInfoLinesTest {
         audioChannels = audioChannels,
         audioSampleRate = audioSampleRate,
         audioBitrate = audioBitrate,
-        subtitle = subtitle
+        subtitle = subtitle,
+        cacheDurationSec = cacheDurationSec,
+        estimatedFps = estimatedFps,
+        frameDropCount = frameDropCount,
+        speed = speed
     )
 
     // ── the engine row ────────────────────────────────────────────────────
@@ -315,5 +323,57 @@ class MpvInfoLinesTest {
         )
         assertEquals("File: —", MpvInfoLines.fileRow("", null))
         assertEquals("File: —", MpvInfoLines.fileRow("https://cdn.example/stream", "  "))
+    }
+
+    // ── PLAYBACK (the live half) ────────────────────────────────────────
+
+    @Test
+    fun `a missing cache reads as a dash, not as nothing buffered`() {
+        assertEquals("Buffer: —", MpvInfoLines.bufferLine(null))
+        assertEquals("Buffer: —", MpvInfoLines.bufferLine(0.0))
+        assertEquals("Buffer: 8.2s ahead", MpvInfoLines.bufferLine(8.24))
+    }
+
+    @Test
+    fun `the frame rate is mpv's measured rate, formatted like the rest`() {
+        assertEquals("Frame rate: —", MpvInfoLines.frameRateLine(null))
+        assertEquals("Frame rate: 23.98 fps", MpvInfoLines.frameRateLine(23.976))
+        assertEquals("Frame rate: 60 fps", MpvInfoLines.frameRateLine(60.0))
+    }
+
+    @Test
+    fun `a clean session has no dropped-frames row`() {
+        // Null, not a zero row: a permanent "Dropped frames: 0" teaches the
+        // viewer to ignore the row that matters when it is not zero.
+        assertNull(MpvInfoLines.droppedLine(null))
+        assertNull(MpvInfoLines.droppedLine(0))
+        assertEquals("Dropped frames: 7", MpvInfoLines.droppedLine(7))
+    }
+
+    @Test
+    fun `speed only appears when it is not normal`() {
+        assertNull(MpvInfoLines.speedLine(null))
+        assertNull(MpvInfoLines.speedLine(1.0))
+        assertEquals("Speed: 1.25×", MpvInfoLines.speedLine(1.25))
+        assertEquals("Speed: 2×", MpvInfoLines.speedLine(2.0))
+    }
+
+    @Test
+    fun `the playback block is the four live rows, in a fixed order`() {
+        val block = MpvInfoLines.playbackBlock(
+            report(
+                cacheDurationSec = 8.24,
+                estimatedFps = 23.976,
+                frameDropCount = 2,
+                speed = 1.25
+            )
+        )
+        assertEquals(
+            "Buffer: 8.2s ahead\n" +
+                "Frame rate: 23.98 fps\n" +
+                "Dropped frames: 2\n" +
+                "Speed: 1.25×",
+            block
+        )
     }
 }

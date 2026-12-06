@@ -207,10 +207,13 @@ class StreamsDeepDiveContractTest {
         )
         // The pass is the one the ANR was caught in (Sentry ANDROID-19), and it
         // reads every stream's text on behalf of every tab: it runs on the
-        // default pool, and the merged rank above it does too.
+        // default pool, and the merged rank above it does too. The third is the
+        // progressive paint (2026-12-06): it runs the same ranker on every
+        // add-on arrival, so leaving it on Main would reintroduce that ANR on
+        // the load path itself.
         assertEquals(
-            "both ranking passes must run off Main, never on the frame",
-            2,
+            "every ranking pass (progressive, merged, per-tab) runs off Main",
+            3,
             Regex("withContext\\(Dispatchers\\.Default\\)").findAll(viewModel).count()
         )
         assertTrue(

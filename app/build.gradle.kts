@@ -460,6 +460,25 @@ android {
                 if (captureAbi != null) abiFilters += captureAbi
             }
         }
+        // Macrobenchmark variant (2026-12-06): a copy of release - minified,
+        // shrunk, not debuggable - signed with the DEBUG key so
+        // `:benchmark:connectedBenchmarkAndroidTest` can install it on a bench
+        // device without the CI keystore. The benchmark rule refuses a
+        // debuggable target, so `debug` cannot be measured; and a CI-signed
+        // release cannot be installed locally. Nothing in the release pipeline
+        // builds this variant, and it is not a side-by-side install: the
+        // applicationId is the real one, because the benchmark measures the
+        // package it launches.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            // Release filters to the two TV ABIs. A bench device may be an
+            // x86_64 emulator, so this copy carries every ABI the app supports
+            // (initWith copies the release filter, hence the clear).
+            ndk {
+                abiFilters.clear()
+            }
+        }
     }
 
     // Sentry: upload the R8 mapping on release builds so crash reports

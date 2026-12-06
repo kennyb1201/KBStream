@@ -60,6 +60,7 @@ import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.LanguageMatch
+import com.kennyb1201.kbstream.data.player.NextEpisodeHeadStart
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
 import com.kennyb1201.kbstream.data.player.PlayerEngine
@@ -395,8 +396,33 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var infoEngine: TextView? = null
     private var infoFile: TextView? = null
     private var infoVideo: TextView? = null
+    /**
+     * The panel's live half: buffer, frame rate, dropped frames, speed
+     * (2026-12-06, the rows the main player's panel gained at the same time).
+     */
+    private var infoPlayback: TextView? = null
+
+    /** The add-on logo the panel last asked Glide for (see buildInfoPanel). */
+    private var infoLogoShown: String? = null
     private var infoAudio: TextView? = null
     private var infoSubtitle: TextView? = null
+
+    /**
+     * The INFO panel's one-second refresh (2026-12-06).
+     *
+     * The panel was a snapshot taken when it was raised - right for the file's
+     * properties, wrong for the live half it now carries: the buffer refills,
+     * frames drop, speed changes. Rebuilding it once a second is a handful of
+     * mpv property reads, and it stops the moment the panel hides.
+     */
+    private val infoRefreshHandler = Handler(Looper.getMainLooper())
+    private val infoRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (!infoPanelVisible) return
+            buildInfoPanel()
+            infoRefreshHandler.postDelayed(this, 1_000L)
+        }
+    }
 
 
     /**
@@ -601,6 +627,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // reported position lags them by the time the seeks take to land.
     private var mpvScrubDirection = 0  // -1 = back, 1 = forward, 0 = idle
     private var mpvScrubTargetMs = 0L
+    /**
+     * Where the current run of quick presses stands (see [SeekStepLadder]).
+     *
+     * One press is the ten-second step this engine always had; a second press
+     * before the burst window closes walks 30 s, 1 min, 3 min, 10 min. The bar's
+     * keys and the surface's share the ladder, because the viewer repeats one
+     * gesture rather than two. Held keys do not climb it: their repeats belong
+     * to the ramp, not to the ladder.
+     */
+    private var mpvSeekLadder: SeekStepLadder.State? = null
     private var mpvScrubHeldMs = 0L
     private var mpvScrubExtended = false
     private val mpvScrubHandler = Handler(Looper.getMainLooper())
@@ -775,6 +811,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var pendingNextEpisodeOverview: String? = null
     private var nextUpCountdownRemaining = 0
     private var nextUpCountdownHeld = false
+
+    /**
+     * This session's one attempt at warming the next episode's sources (see
+     * [prewarmNextSources]). The card can be raised again after a seek back
+     * into the credits; a second warm would be a second round of requests.
+     */
+    private var nextSourcesPrewarmed = false
 
     /**
      * True once the END OF THIS FILE has been declared, by either end path (see
@@ -2223,6 +2266,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         infoEngine = findViewById(R.id.info_engine)
         infoFile = findViewById(R.id.info_file)
         infoVideo = findViewById(R.id.info_video)
+        infoPlayback = findViewById(R.id.info_playback)
         infoAudio = findViewById(R.id.info_audio)
         infoSubtitle = findViewById(R.id.info_subtitle)
         infoPanel?.background = infoPanelDrawable(this)
@@ -2626,13 +2670,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // Repeats seek again, which is this engine's hold-to-scrub:
                     // mpv seeks by keyframe, so a long press walks in steps.
                     if (event.action == KeyEvent.ACTION_DOWN) {
-                        seekStepBy(
-                            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                                -SEEK_STEP_MS
-                            } else {
-                                SEEK_STEP_MS
-                            }
-                        )
+                        // A new press climbs the ladder; a repeat is a hold on
+                        // the bar, which stays the fixed step the ramp was
+                        // built around - climbing there would turn one held key
+                        // into a ten-minute jump within a few repeats.
+                        val step = if (event.repeatCount == 0) {
+                            nextMpvSeekStepMs()
+                        } else {
+                            SEEK_STEP_MS
+                        }
+                        seekStepBy(if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -step else step)
                         keepControlsVisible()
                     }
                     true
@@ -2653,6 +2700,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- Scrub previews -------------------------------------------------------
 
+    /**
+     * The distance the quick-seek press being handled should move.
+     *
+     * Read at the press, not at each call site, so the bar's keys and the
+     * surface's share one burst (see [mpvSeekLadder]). The monotonic clock, so
+     * a wall-clock change cannot read as a burst hours long.
+     */
+    private fun nextMpvSeekStepMs(): Long {
+        val state = SeekStepLadder.next(mpvSeekLadder, SystemClock.elapsedRealtime())
+        mpvSeekLadder = state
+        return SeekStepLadder.stepMs(state)
+    }
+
     /** One seek press - from the D-pad with the overlay down, or the seek bar with it up. */
     private fun seekStepBy(deltaMs: Long) {
         surface?.seekBy(deltaMs)
@@ -2669,10 +2729,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * such a stream can give.
      */
     private fun beginMpvHoldScrub(direction: Int) {
+        // The step this press lands, before anything is moved: a burst's later
+        // press is a longer jump, and the owned target below has to be advanced
+        // by the same distance the seek was given.
+        val stepMs = nextMpvSeekStepMs()
         val view = surface
         val duration = view?.durationMs()?.takeIf { it > 0 }
         if (view == null || duration == null) {
-            seekStepBy(if (direction > 0) SEEK_STEP_MS else -SEEK_STEP_MS)
+            seekStepBy(if (direction > 0) stepMs else -stepMs)
             showControls()
             return
         }
@@ -2680,8 +2744,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         mpvScrubTargetMs = view.positionMs().coerceIn(0L, duration)
         mpvScrubHeldMs = 0L
         mpvScrubExtended = false
-        seekStepBy(SEEK_STEP_MS * direction)
-        mpvScrubTargetMs = (mpvScrubTargetMs + SEEK_STEP_MS * direction).coerceIn(0L, duration)
+        seekStepBy(stepMs * direction)
+        mpvScrubTargetMs = (mpvScrubTargetMs + stepMs * direction).coerceIn(0L, duration)
         mpvScrubHandler.removeCallbacks(mpvScrubHoldStarter)
         mpvScrubHandler.postDelayed(mpvScrubHoldStarter, ScrubAcceleration.HOLD_START_MS)
     }
@@ -4692,6 +4756,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         setControlsVisible(View.GONE)
         removeAutoHide()
         panel.requestFocus()
+        // The live half starts moving (see [infoRefreshRunnable]).
+        infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
+        infoRefreshHandler.postDelayed(infoRefreshRunnable, 1_000L)
     }
 
     /**
@@ -4701,6 +4768,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun hideInfoPanel() {
         if (!infoPanelVisible) return
+        infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
         KbViewMotion.slideFadeOut(infoPanel)
         setControlsVisible(View.VISIBLE)
         playPauseButton?.requestFocus()
@@ -4725,12 +4793,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val logo = currentAddonLogoUrl
         if (!logo.isNullOrBlank()) {
             infoAddonIcon?.visibility = View.VISIBLE
-            runCatching {
-                infoAddonIcon?.let { it.load(logoRequest(it.context, logo)) }
+            // Only on a change: the readout is rebuilt once a second while it
+            // is open (see [infoRefreshRunnable]), so an unconditional load
+            // here would restart the artwork request on every tick.
+            if (logo != infoLogoShown) {
+                runCatching {
+                    infoAddonIcon?.let { it.load(logoRequest(it.context, logo)) }
+                }
+                infoLogoShown = logo
             }
         } else {
             infoAddonIcon?.visibility = View.GONE
             infoAddonIcon?.setImageDrawable(null)
+            infoLogoShown = null
         }
         // This is the only place on screen that says which engine is drawing the
         // picture, and on this box the picture is sometimes here because the
@@ -4742,6 +4817,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Null means the instance itself is not up yet (see [fileReport]); once
         // it is, an unknown value is a dash per row rather than a missing block.
         infoVideo?.text = report?.let { MpvInfoLines.videoBlock(it) }
+            ?: WAITING_FOR_FILE
+        infoPlayback?.text = report?.let { MpvInfoLines.playbackBlock(it) }
             ?: WAITING_FOR_FILE
         infoAudio?.text = report?.let { MpvInfoLines.audioBlock(it) }
             ?: WAITING_FOR_FILE
@@ -5670,6 +5747,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Fills and shows the card, then arms its countdown. */
     private fun showNextUpPanel(targetSeason: Int, targetEpisode: Int) {
+        // Warm the next episode's add-on answers while this one finishes (see
+        // [NextSourcePrewarm]); the handoff itself is MainActivity's, whatever
+        // engine drew this episode.
+        prewarmNextSources(targetSeason, targetEpisode)
         val panel = nextUpPanel ?: return
         // A side panel left up would keep the D-pad (see closePanelsForEndCard).
         closePanelsForEndCard()
@@ -6750,6 +6831,49 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             "$prefix:$targetSeason:$targetFileEpisode"
         } else {
             "$parentId:$targetSeason:$targetFileEpisode"
+        }
+    }
+
+    /**
+     * Warms the add-on cache for the episode the Up Next card is offering
+     * (2026-12-06, the optional preload; see [NextSourcePrewarm]).
+     *
+     * Same rule and same id as the main player's: the handoff resolves that id
+     * in MainActivity, so the warm has to name the episode the card will chain
+     * into. Skipped when the setting is off, on live channels, and after this
+     * session's one attempt - [NextSourcePrewarm.shouldWarm] decides all three.
+     */
+    private fun prewarmNextSources(targetSeason: Int, targetEpisode: Int) {
+        val streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode))
+        if (
+            !NextSourcePrewarm.shouldWarm(
+                enabled = AppPreferences.getPrewarmNextEpisode(this),
+                alreadyWarmed = nextSourcesPrewarmed,
+                contentType = parentType,
+                streamId = streamId
+            )
+        ) {
+            return
+        }
+        nextSourcesPrewarmed = true
+        lifecycleScope.launch {
+            val landings = NextSourcePrewarm.warm(
+                addonManager = addonManager,
+                repository = addonRepository,
+                contentType = parentType,
+                streamId = streamId
+            )
+            // The disk read-ahead this fills belongs to the ExoPlayer engine,
+            // so a session on this engine posts the warm and stops there - the
+            // start() call itself stands down for MPV.
+            NextEpisodeHeadStart.start(
+                context = this@MpvPlayerActivity,
+                landings = landings,
+                episode = targetSeason to nextFileEpisodeFor(targetSeason, targetEpisode),
+                contentType = parentType,
+                streamId = streamId,
+                repository = addonRepository
+            )
         }
     }
 
@@ -8911,6 +9035,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // it - before the teardown below, any part of which can throw, and
         // token-guarded so a successor that already armed is left alone.
         playbackDeathToken?.let { PlaybackDeathMarker.clear(this, it) }
+        // The INFO panel's own tick (2026-12-06): a destroy with the readout up
+        // must not leave it reposting against a dead window.
+        infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
         // Safety net for a player that never reached onStop: leaving this
         // set would hold guide writes back for the life of the process.
         EpgWriteGate.setPlayerActive(false)

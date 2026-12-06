@@ -100,7 +100,7 @@ class ScrubPreviewsRemovedContractTest {
         val native = source(NATIVE)
         assertTrue(
             "a LEFT/RIGHT press must still step the scrub",
-            native.contains("stepSeekBy(10_000L * scrubDirection)")
+            native.contains("stepSeekBy(nextQuickSeekStepMs() * scrubDirection)")
         )
 
         // libmpv: the same two, on its own surface.

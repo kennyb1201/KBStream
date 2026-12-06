@@ -58,6 +58,15 @@ import javax.inject.Inject
 data class StreamAddonGroup(val addonName: String, val streams: List<Stream>)
 
 /**
+ * One add-on's rows, kept with the add-on's name while the picker fills in.
+ *
+ * The progressive paint needs both halves: the merged list to rank, and each
+ * add-on's own slice so its tab exists as soon as it has something in it (see
+ * [StreamsViewModel.publishProgressive]).
+ */
+private data class AddonLanding(val addonName: String, val streams: List<Stream>)
+
+/**
  * A resolved request: the ranked source list and, in parallel, the add-on each
  * source came from (null for an unknown one).
  *
@@ -495,21 +504,55 @@ class StreamsViewModel @Inject constructor(
 
             val debugLines = mutableListOf<String>()
 
-            // Streams appear as each addon answers; the final ranked/badged
-            // list replaces the raw accumulation when every addon finished.
+            // Streams appear as each addon answers, ranked as they arrive (see
+            // [publishProgressive]); the final ranked/badged list replaces that
+            // accumulation when every addon finished.
+            //
+            // The three inputs the progressive pass needs are read ONCE here:
+            // the ranker switch, this request's episode and the title's add-on
+            // memory are all fixed for the life of the load, and re-reading
+            // them per answer would make a burst of arrivals pay for the same
+            // disk reads six times.
+            val progressive = mutableListOf<AddonLanding>()
+            var progressiveArrivals = 0
+            // The tabs' own order, read once: the finished answer publishes the
+            // groups in the manager's settings order, and a progressive row set
+            // that appeared in REPLY order would reorder the chips under the
+            // viewer's focus the moment the last add-on landed (see
+            // [publishProgressive]).
+            val addonOrderNow = runCatching {
+                addonManager.getEnabledAddons()
+                    .filter { it.resources.contains("stream") }
+                    .map { it.name }
+            }.getOrDefault(emptyList())
+            val useRankerNow = AppPreferences.getUseStreamRanker(getApplication())
+            val requestedEpisodeNow = EpisodeMatch.requestedFrom(streamId)
+            val addonOutcomesNow = SourceAddonMemory.outcomes(getApplication(), streamId)
+            val debridAddonsNow = debridBackedAddons()
             val resolved = fetch(
                 ticket = ticket,
                 contentType = contentType,
                 streamId = streamId,
                 debugLines = debugLines,
-                onAddonResult = { incoming ->
+                onAddonResult = { addonName, incoming ->
                     if (generation == stateGeneration) {
-                        // Appended to the RAW rows: the progressive paint is the
-                        // unfiltered hand on purpose (spec F3 accepts the list
-                        // shrinking once the check answers), and reading the
-                        // published value here would re-filter what is already
-                        // filtered.
-                        publishStreams(baseStreams + incoming, baseAddons)
+                        progressive += AddonLanding(addonName, incoming)
+                        // The pass suspends while it ranks, so a later answer can
+                        // finish first. The newest arrival is the one whose
+                        // snapshot is allowed to publish; an older pass that
+                        // resumes afterwards would otherwise paint the list
+                        // without the rows that arrived meanwhile.
+                        val thisArrival = ++progressiveArrivals
+                        publishProgressive(
+                            isLatest = { thisArrival == progressiveArrivals },
+                            landings = progressive,
+                            addonOrder = addonOrderNow,
+                            runtimeMinutes = runtimeMinutes,
+                            useRanker = useRankerNow,
+                            requestedEpisode = requestedEpisodeNow,
+                            addonOutcomes = addonOutcomesNow,
+                            debridAddons = debridAddonsNow
+                        )
                     }
                 },
                 runtimeMinutes = runtimeMinutes,
@@ -735,7 +778,7 @@ class StreamsViewModel @Inject constructor(
         contentType: String,
         streamId: String,
         debugLines: MutableList<String>,
-        onAddonResult: ((List<Stream>) -> Unit)? = null,
+        onAddonResult: (suspend (String, List<Stream>) -> Unit)? = null,
         runtimeMinutes: Int? = null,
         firstResultGraceMs: Long? = null,
         bingeGroup: String? = null,
@@ -1330,6 +1373,85 @@ class StreamsViewModel @Inject constructor(
     }
 
     /**
+     * The progressive paint, as of the 2026-12-06 pass: every add-on's rows,
+     * ordered by the SAME rules the finished list uses, published the moment an
+     * add-on answers.
+     *
+     * The first version of this painted the raw accumulation in reply order,
+     * which was enough to stop the picker sitting empty but not enough to be
+     * usable: the head was whichever add-on happened to answer first - on a box
+     * where the slow add-on is the good one, a CAM or a dead hoster sat at the top
+     * until the last answer landed, and the same torrent from three add-ons was
+     * three rows until the final pass collapsed them. Both are fixed here by
+     * running the finished list's own reorder over what has arrived so far:
+     *
+     *  1. the ranker (quality, playability, episode match, known-bad, debrid),
+     *  2. this title's add-on memory (an add-on that opened here leads, one that
+     *     would not open goes behind everything),
+     *  3. the torrent de-duplication.
+     *
+     * Deliberately NOT the whole pipeline: badges, cached marks, the TorBox
+     * cloud rows and the binge promotion need the complete answer, and they are
+     * folded in by the final publish exactly as before. The list can therefore
+     * still shrink once the rest arrives - spec F3 accepts that - but it no
+     * longer starts in the wrong order.
+     *
+     * Runs off Main for the same reason the final rank does: every stream's whole
+     * text is read, and this runs on arrival (see the ANR note in [fetch]).
+     */
+    private suspend fun publishProgressive(
+        isLatest: () -> Boolean,
+        landings: List<AddonLanding>,
+        addonOrder: List<String>,
+        runtimeMinutes: Int?,
+        useRanker: Boolean,
+        requestedEpisode: Pair<Int, Int>?,
+        addonOutcomes: SourceAddonPreference.Outcomes,
+        debridAddons: Set<String>
+    ) {
+        val addonByKey = HashMap<String, String?>(landings.sumOf { it.streams.size })
+        landings.forEach { landing ->
+            landing.streams.forEach { stream ->
+                addonByKey.putIfAbsent(streamKey(stream), landing.addonName)
+            }
+        }
+        val addonOf: (Stream) -> String? = { stream -> addonByKey[streamKey(stream)] }
+        val merged = landings.flatMap { it.streams }
+        val ordered = withContext(Dispatchers.Default) {
+            val ranked = if (useRanker) {
+                StreamRanker.rankPrepared(
+                    StreamRanker.prepare(merged, requestedEpisode, dolbyVisionUseful, runtimeMinutes),
+                    addonOf = addonOf,
+                    debridAddons = debridAddons
+                )
+            } else {
+                merged
+            }
+            SourceAddonPreference.ordered(
+                streams = ranked,
+                addonOf = addonOf,
+                outcomes = addonOutcomes
+            )
+        }
+        // A newer answer landed while this one was ranking: its pass owns the
+        // paint, and this snapshot is already stale.
+        if (!isLatest()) return
+        val deduped = StreamDedup.collapse(ordered)
+        publishStreams(deduped, deduped.map(addonOf))
+        publishGroups(
+            landings
+                // Settings order, the same one the finished answer uses: a tab
+                // must not move when a later add-on lands. Unknown names keep
+                // the order they arrived in, after the known ones.
+                .sortedBy { landing ->
+                    addonOrder.indexOf(landing.addonName).let { if (it < 0) Int.MAX_VALUE else it }
+                }
+                .map { StreamAddonGroup(it.addonName, StreamDedup.collapse(it.streams)) }
+                .filter { it.streams.isNotEmpty() }
+        )
+    }
+
+    /**
      * Publishes the add-on rows plus whatever TorBox cloud rows belong on this
      * title, then filters the result.
      *
@@ -1531,7 +1653,7 @@ class StreamsViewModel @Inject constructor(
         contentType: String,
         streamId: String,
         debugLines: MutableList<String>,
-        onAddonResult: ((List<Stream>) -> Unit)?,
+        onAddonResult: (suspend (String, List<Stream>) -> Unit)?,
         runtimeMinutes: Int? = null
     ): AddonLoadResult {
         return try {
@@ -1570,8 +1692,9 @@ class StreamsViewModel @Inject constructor(
 
             // Progressive publish: hand this addon's streams to the caller the
             // moment they land instead of holding the picker empty until the
-            // slowest addon answers (15s timeout).
-            onAddonResult?.invoke(guarded.kept)
+            // slowest addon answers (15s timeout). The add-on's name travels
+            // with them so the caller can file them under their own tab.
+            onAddonResult?.invoke(addon.name, guarded.kept)
 
             AddonLoadResult.Success(
                 addonName = addon.name,

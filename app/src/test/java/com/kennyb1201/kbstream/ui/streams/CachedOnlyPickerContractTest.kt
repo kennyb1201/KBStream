@@ -43,8 +43,11 @@ class CachedOnlyPickerContractTest {
 
     @Test
     fun `the filter is inactive unless the setting is on AND the answer fits this fetch`() {
+        // The block runs from the gate to the first publication helper. Since
+        // 2026-12-06 that helper is the progressive paint (see
+        // publishProgressive), which sits between the gate and publishStreams.
         val gate = source(VIEW_MODEL).substringAfter("private fun activeCachedSet(")
-            .substringBefore("private fun publishStreams(")
+            .substringBefore("private suspend fun publishProgressive(")
         assertTrue(
             "no answer yet is no filter - not an empty one",
             gate.contains("val answered = cachedAnswer ?: return null")

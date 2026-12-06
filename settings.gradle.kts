@@ -18,3 +18,7 @@ include(":app")
 // on a connected device and writes the profile the release build consumes. It
 // ships nothing (see baselineprofile/build.gradle.kts).
 include(":baselineprofile")
+// The macrobenchmarks: a test-only module that measures startup and the Home
+// rail walk on a connected device, so a performance change can be compared with
+// the build before it. It ships nothing (see benchmark/README.md).
+include(":benchmark")

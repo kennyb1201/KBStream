@@ -19,8 +19,9 @@ import org.junit.Test
  *  - ExoPlayer: the scrub tick advances by `ScrubAcceleration.stepFor`, on the
  *    shared [ScrubAcceleration.TICK_MS] cadence and past the shared
  *    [ScrubAcceleration.HOLD_START_MS] window, while the quick press stays a
- *    plain ten-second step (the contract [ScrubPreviewsRemovedContractTest]
- *    already holds).
+ *    plain ten-second step on the first press of a burst (the contract
+ *    [ScrubPreviewsRemovedContractTest] already holds), with a second press
+ *    climbing [SeekStepLadder] instead of repeating the same 10 s.
  *  - libmpv: the overlay-down LEFT/RIGHT press opens an accelerated scrub
  *    instead of only stepping ten seconds and raising the overlay, so the
  *    overlay stays down for a hold - which is the entire point of the request -
@@ -87,9 +88,18 @@ class ScrubAccelerationWiringContractTest {
             "the old per-tick step must be gone",
             native.contains("scrubStepMs")
         )
+        // A quick press is still ONE short step; since 2026-12-06 the distance
+        // comes from the burst ladder (a repeated press climbs it), so the pin
+        // is the ladder call plus the ladder's own first rung - a first step
+        // that stopped being ten seconds would fail here as well.
         assertTrue(
-            "a quick press must still be the ten-second step",
-            native.contains("stepSeekBy(10_000L * scrubDirection)")
+            "a quick press must still move by the ladder's first step",
+            native.contains("stepSeekBy(nextQuickSeekStepMs() * scrubDirection)")
+        )
+        assertTrue(
+            "and the ladder's first step is the ten seconds a quick press always was",
+            source(PLAYER + "SeekStepLadder.kt")
+                .contains("longArrayOf(10_000L, 30_000L, 60_000L, 180_000L, 600_000L)")
         )
     }
 

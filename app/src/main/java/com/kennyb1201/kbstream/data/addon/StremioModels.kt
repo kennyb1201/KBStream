@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.addon
 
+import androidx.compose.runtime.Immutable
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.JsonClass
@@ -9,6 +10,14 @@ import com.squareup.moshi.JsonWriter
 import com.squareup.moshi.Moshi
 import java.lang.reflect.Type
 
+// Compose stability by promise (2026-12-06): a rail tile takes one of these and
+// every field is a val, so an instance is never edited in place - a change is a
+// new instance from Moshi or a `copy()`. Without the annotation the list-typed
+// fields (genres, links, trailers) make the class unstable to the compiler,
+// which makes the tile and the whole rail around it unskippable and recomposed
+// on every unrelated emission. The alternative - making every list field an
+// immutable collection - would touch every call site that builds one.
+@Immutable
 @JsonClass(generateAdapter = true)
 data class MetaPreview(
     val id: String,
@@ -108,6 +117,11 @@ data class MetaResponse(
     val meta: Meta? = null
 )
 
+// Same promise as [MetaPreview] (2026-12-06): rows in the source picker take a
+// Stream, and the fields are vals written once by Moshi or by the badge engine's
+// `copy()`. See that class for why the annotation rather than immutable
+// collections.
+@Immutable
 @JsonClass(generateAdapter = true)
 data class Stream(
     val name: String? = null,

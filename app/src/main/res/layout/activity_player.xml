@@ -1019,6 +1019,31 @@
                 android:textColor="@color/kb_text_hi"
                 android:textSize="12sp" />
 
+            <!-- PLAYBACK: how the SESSION is going, not what the file is.
+                 Buffer, dropped frames, speed and A/V offset (spec 2026-12-06,
+                 borrowed from SmartTube's video-stats readout) - the four
+                 answers a "it stutters" report needs on the spot. Rebuilt by a
+                 one-second tick while the panel is up, so the numbers move. -->
+            <TextView
+                android:id="@+id/info_playback_header"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="@font/inter_medium"
+                android:text="PLAYBACK"
+                android:textColor="@color/kb_accent"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/info_playback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/inter_medium"
+                android:lineSpacingExtra="3dp"
+                android:textColor="@color/kb_text_hi"
+                android:textSize="12sp" />
+
             <TextView
                 android:id="@+id/info_audio_header"
                 android:layout_width="wrap_content"

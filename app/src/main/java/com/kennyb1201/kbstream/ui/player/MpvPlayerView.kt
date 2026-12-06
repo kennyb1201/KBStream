@@ -1373,6 +1373,20 @@ class MpvPlayerView @JvmOverloads constructor(
         val sigPeak: Double?,
         /** `video-bitrate`, bits per second; 0 until mpv has a keyframe to read. */
         val videoBitrate: Int,
+        /**
+         * `demuxer-cache-duration`: seconds buffered ahead of the playhead.
+         *
+         * Null when mpv reports none (it has no cache, or the property is not
+         * available on this build) - the panel says a dash rather than 0, which
+         * would read as "buffered nothing" (2026-12-06, the live playback rows).
+         */
+        val cacheDurationSec: Double? = null,
+        /** `estimated-vf-fps`: the rate mpv is actually releasing frames at. */
+        val estimatedFps: Double? = null,
+        /** `frame-drop-count`: mpv's own session total of dropped frames. */
+        val frameDropCount: Int? = null,
+        /** `speed`: the playback rate in force, 1.0 at normal speed. */
+        val speed: Double? = null,
         /** `audio-codec`: what mpv is decoding the audio with ("eac3"). */
         val audioCodec: String?,
         /** `audio-params/channel-count`. */
@@ -1410,6 +1424,10 @@ class MpvPlayerView @JvmOverloads constructor(
             gamma = getPropertyStringOrNull("video-params/gamma"),
             sigPeak = getPropertyDoubleOrNull("video-params/sig-peak"),
             videoBitrate = getPropertyIntOrNull("video-bitrate") ?: 0,
+            cacheDurationSec = getPropertyDoubleOrNull("demuxer-cache-duration"),
+            estimatedFps = getPropertyDoubleOrNull("estimated-vf-fps"),
+            frameDropCount = getPropertyIntOrNull("frame-drop-count"),
+            speed = getPropertyDoubleOrNull("speed"),
             // The field-proven property first: `audio-codec` is what this
             // engine's own field logs have reported since the first MPV build,
             // with mpv's documented `audio-codec-name` as the fallback for a

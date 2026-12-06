@@ -37,6 +37,7 @@ import android.content.Intent
 import android.util.TypedValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -108,6 +109,7 @@ import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.LanePoolDataSourceFactory
 import com.kennyb1201.kbstream.data.player.LanguageMatch
+import com.kennyb1201.kbstream.data.player.NextEpisodeHeadStart
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.StreamDiskCache
@@ -1101,6 +1103,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private lateinit var infoEngine: TextView
     private lateinit var infoFile: TextView
     private lateinit var infoVideo: TextView
+    /** The panel's live half: buffer, dropped frames, speed, A/V offset. */
+    private lateinit var infoPlayback: TextView
     private lateinit var infoAudio: TextView
     private lateinit var infoSubtitles: TextView
     private lateinit var pickerList: RecyclerView
@@ -1430,6 +1434,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // Hold-to-scrub acceleration
     private var scrubDirection = 0  // -1 = back, 1 = forward, 0 = idle
+    /**
+     * Where the current run of quick presses stands (see [SeekStepLadder]).
+     *
+     * One press is 10 s; pressing again before the burst window closes walks
+     * 30 s, 1 min, 3 min, 10 min. Shared by the bar's keys and the surface's,
+     * because a viewer stepping to a spot does not think about which view has
+     * focus. Cleared only by the window itself, never by a direction change:
+     * overshoot and correction are one gesture.
+     */
+    private var seekLadder: SeekStepLadder.State? = null
     //
     // How long the current hold has been running, which is what the shared ramp
     // reads (see [ScrubAcceleration]). Deliberately elapsed time and not a
@@ -3552,6 +3566,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * right underneath that panel.
      */
     private var nextUpHandoffArmed = false
+    /**
+     * This session's one attempt at warming the next episode's sources (see
+     * [prewarmNextSources]). The card can be raised more than once - a seek
+     * back out of the credits and into them again - and a second warm is a
+     * second round of add-on requests nobody needs.
+     */
+    private var nextSourcesPrewarmed = false
 
     /**
      * Latched the first time this session hands playback to the next episode.
@@ -5315,6 +5336,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         infoEngine = findViewById(R.id.info_engine)
         infoFile = findViewById(R.id.info_file)
         infoVideo = findViewById(R.id.info_video)
+        infoPlayback = findViewById(R.id.info_playback)
         infoAudio = findViewById(R.id.info_audio)
         // The MPV panel's own ids: the two layouts are id-for-id the same
         // panel (see MpvInfoPanelContractTest), so a row added here is a row
@@ -5776,7 +5798,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                 beginScrubPause()
                                 removeAutoHide()
                                 // Immediate step for a quick press/release
-                                stepSeekBy(10_000L * scrubDirection)
+                                stepSeekBy(nextQuickSeekStepMs() * scrubDirection)
                                 // If still held past the threshold, switch to fast scrubbing
                                 scrubHandler.removeCallbacks(scrubHoldStarter)
                                 scrubHandler.postDelayed(
@@ -6669,7 +6691,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 scrubTargetPosMs = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
                 scrubMoved = false
                 beginScrubPause()
-                stepSeekBy(10_000L * scrubDirection)
+                stepSeekBy(nextQuickSeekStepMs() * scrubDirection)
                 showScrubHint()
                 scrubHandler.removeCallbacks(scrubHoldStarter)
                 scrubHandler.postDelayed(scrubHoldStarter, ScrubAcceleration.HOLD_START_MS)
@@ -6983,11 +7005,36 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             } else if (isLiveChannel || isGooglevideoStream) {
                 httpOrYoutubeFactory
             } else {
+                // Whether the next-episode head start actually paid off (2026-12-06,
+                // the "is 24 MB enough" question). Nobody can answer it from the
+                // prefetch side - 24 MB cached says nothing about whether the SESSION
+                // read those bytes - so this asks the only place that knows: the
+                // cache-aware source reports the bytes it served from disk, and the
+                // first report after prepare() is how much of the opening came free.
+                // A first frame served entirely from cache reads nothing at all.
+                val headStartReadReported = java.util.concurrent.atomic.AtomicBoolean(false)
                 androidx.media3.datasource.cache.CacheDataSource.Factory()
                     .setCache(StreamDiskCache.get(this))
                     .setUpstreamDataSourceFactory(httpOrYoutubeFactory)
                     .setFlags(
                         androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
+                    )
+                    .setEventListener(
+                        object : androidx.media3.datasource.cache.CacheDataSource.EventListener {
+                            override fun onCachedBytesRead(
+                                cacheSizeBytes: Long,
+                                cachedBytesRead: Long
+                            ) {
+                                // One line per session: the opening's share, not a
+                                // running total that would say nothing about the start.
+                                if (!headStartReadReported.compareAndSet(false, true)) return
+                                Log.i(
+                                    "HEAD_START",
+                                    "session cache read=${cachedBytesRead / 1024} KB " +
+                                        "cache=${cacheSizeBytes / 1_048_576} MB"
+                                )
+                            }
+                        }
                     )
             }
 
@@ -9033,6 +9080,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             elapsedMs: Long
         ) {
             if (droppedFrames > 0) {
+                // Counted for the INFO panel (see buildInfoPanel): a "it
+                // stutters" report needs the count on the spot, not a log line
+                // on a box with no console.
+                droppedFrameCount += droppedFrames
                 Log.w("PLAYER_PERF", "Dropped $droppedFrames frames over ${elapsedMs}ms")
                 maybeLogHeap("dropped", force = true)
             }
@@ -10471,11 +10522,70 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         return parts.joinToString(" • ")
     }
 
+    /**
+     * The INFO panel's HDR row (2026-12-06): what the selected video track
+     * carries, so a "why does this look washed out" question has an answer on
+     * the spot.
+     *
+     * Read from the track's own colour description rather than from the codec
+     * label alone, because a DV file stripped to its HDR10 base (see
+     * [DolbyVisionCompat]) is playing HDR10 even though the container still says
+     * `dvhe`. The declared DV codec is therefore the first word - it is a real
+     * fact about the file - and the transfer function answers when it is not DV.
+     * Null for a track that states neither: no row is better than a wrong one.
+     */
+    private fun hdrLabelFor(format: Format?): String? {
+        if (format == null) return null
+        val codecs = format.codecs.orEmpty()
+        val dolbyVision = streamDeclaredDvCodec != null ||
+            codecs.contains("dvhe") ||
+            codecs.contains("dvh1") ||
+            codecs.contains("dav1")
+        if (dolbyVision) return "Dolby Vision"
+        return when (format.colorInfo?.colorTransfer) {
+            C.COLOR_TRANSFER_ST2084 -> "HDR10 (PQ)"
+            C.COLOR_TRANSFER_HLG -> "HLG"
+            C.COLOR_TRANSFER_SDR -> "SDR"
+            else -> null
+        }
+    }
+
     private fun MutableList<String>.appendAudioEngineLabel() {
         when (AppPreferences.getAudioDecoder(applicationContext)) {
             AppPreferences.AUDIO_DECODER_DEVICE_ONLY -> add("Hardware audio")
             AppPreferences.AUDIO_DECODER_PREFER_APP -> add("FFmpeg audio preferred")
             else -> add("FFmpeg audio fallback")
+        }
+    }
+
+    /**
+     * Video frames dropped this session, from the analytics listener.
+     *
+     * Read only by the INFO panel's live block (see buildInfoPanel). The field
+     * exists because media3 reports drops as per-event deltas and the panel needs
+     * the session total.
+     */
+    private var droppedFrameCount = 0L
+
+    /** The add-on logo the panel last asked Glide for (see buildInfoPanel). */
+    private var infoLogoShown: String? = null
+
+    /**
+     * The INFO panel's one-second refresh (2026-12-06).
+     *
+     * The panel used to be a snapshot taken when it was raised, which is enough
+     * for a file's properties and useless for the live half: the buffer refills,
+     * frames drop, speed changes. Rebuilding the whole readout once a second is
+     * cheap - every line is a property read - and keeps the panel honest while
+     * the viewer watches it. Stopped the moment the panel hides, so a closed
+     * panel costs nothing.
+     */
+    private val infoRefreshHandler = Handler(Looper.getMainLooper())
+    private val infoRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (infoPanel.visibility != View.VISIBLE) return
+            buildInfoPanel()
+            infoRefreshHandler.postDelayed(this, 1_000L)
         }
     }
 
@@ -10494,10 +10604,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             KbViewMotion.fadeIn(scrim)
             removeAutoHide()
             infoPanel.requestFocus()
+            // The live half starts moving now (see [infoRefreshRunnable]).
+            infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
+            infoRefreshHandler.postDelayed(infoRefreshRunnable, 1_000L)
         }
     }
 
     private fun hideInfoPanel() {
+        infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
         KbViewMotion.slideFadeOut(infoPanel)
         if (!showSettingsPanel && !isPickerShowing) {
             KbViewMotion.fadeOut(scrim)
@@ -10511,10 +10625,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val logo = currentAddonLogoUrl
         if (!logo.isNullOrBlank()) {
             infoAddonIcon.visibility = View.VISIBLE
-            infoAddonIcon.load(logoRequest(infoAddonIcon.context, logo))
+            // Only on a change: the readout is rebuilt once a second while it
+            // is open (see [infoRefreshRunnable]), and re-issuing the image load
+            // on every tick would restart the artwork request sixty times a
+            // minute for a URL that has not moved.
+            if (logo != infoLogoShown) {
+                infoAddonIcon.load(logoRequest(infoAddonIcon.context, logo))
+                infoLogoShown = logo
+            }
         } else {
             infoAddonIcon.visibility = View.GONE
             infoAddonIcon.setImageDrawable(null)
+            infoLogoShown = null
         }
         infoEngine.text = "Engine: ${engineLabel()}"
 
@@ -10525,6 +10647,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }?.takeIf { it.isNotBlank() && it.contains('.') }
             ?: currentSourceLabel
         infoFile.text = "File: $fileLabel"
+
+        // The selected video track, once: the VIDEO block's HDR row and the
+        // PLAYBACK block's frame rate both describe it.
+        val selectedVideoFormat: Format? = exoPlayer?.currentTracks?.groups
+            ?.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+            ?.let { group ->
+                (0 until group.length)
+                    .firstOrNull { group.isTrackSelected(it) }
+                    ?.let { group.getTrackFormat(it) }
+            }
 
         // VIDEO block
         infoVideo.text = buildString {
@@ -10554,8 +10686,34 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             exoPlayer?.videoSize?.pixelWidthHeightRatio?.takeIf { it != 1f }?.let {
                 appendLine("Pixel ratio: $it")
             }
+            hdrLabelFor(selectedVideoFormat)?.let { appendLine("HDR: $it") }
             if (p5GlesActive) appendLine("Dolby Vision P5 — GL color correction active")
         }.trimEnd()
+
+        // PLAYBACK block: the session, not the file (see [PlayerInfoStats]).
+        // Rebuilt by the one-second tick while the panel is open, so these are
+        // the numbers NOW rather than when the panel was raised.
+        val livePositionMs = exoPlayer?.currentPosition ?: 0L
+        val playbackLines = buildList {
+            add(
+                PlayerInfoStats.bufferLine(
+                    PlayerInfoStats.bufferAheadMs(
+                        bufferedPositionMs = exoPlayer?.bufferedPosition ?: 0L,
+                        positionMs = livePositionMs
+                    )
+                )
+            )
+            selectedVideoFormat?.frameRate?.let { rate ->
+                PlayerInfoStats.frameRateLine(rate)?.let { add(it) }
+            }
+            PlayerInfoStats.droppedLine(
+                droppedFrames = droppedFrameCount,
+                positionMs = livePositionMs
+            )?.let { add(it) }
+            PlayerInfoStats.speedLine(exoPlayer?.playbackParameters?.speed ?: 1f)?.let { add(it) }
+            PlayerInfoStats.audioOffsetLine(PlayerTrackBridge.audioDelayMs)?.let { add(it) }
+        }
+        infoPlayback.text = playbackLines.joinToString("\n")
 
         // AUDIO block: every selected audio track's format details
         val audioLines = mutableListOf<String>()
@@ -11331,6 +11489,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         player.seekTo(target.timeMs)
         updateSeekBarPosition(target.timeMs, chromeDurationMs())
         refreshChapterTitle(target.timeMs)
+    }
+
+    /**
+     * The distance the quick-seek press being handled should move.
+     *
+     * The ladder is read here rather than at each call site so the bar's keys
+     * and the surface's share one burst (see [seekLadder]). The clock is the
+     * monotonic one: a wall-clock change between two presses must not be read as
+     * a burst that lasted hours.
+     */
+    private fun nextQuickSeekStepMs(): Long {
+        val state = SeekStepLadder.next(seekLadder, SystemClock.elapsedRealtime())
+        seekLadder = state
+        return SeekStepLadder.stepMs(state)
     }
 
     private fun stepSeekBy(deltaMs: Long) {
@@ -16077,6 +16249,56 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
     }
 
+    /**
+     * Warms the add-on cache for the episode the Up Next card is offering
+     * (2026-12-06, the optional preload; see [NextSourcePrewarm]).
+     *
+     * The handoff starts a new session, and that session resolves its sources
+     * from scratch - one round trip per add-on, between the press and the first
+     * frame. Asking for them here, while the credits play, means the resolve
+     * finds its answers already in the cache and only the walk to a playable
+     * link is left.
+     *
+     * The id is the same one [launchNextEpisode] hands over (FILE numbering,
+     * through [nextStreamId]), so the warm and the handoff cannot ask for
+     * different episodes. Skipped for the settings-off case, for live channels,
+     * and after one attempt this session - [NextSourcePrewarm.shouldWarm] owns
+     * those decisions.
+     */
+    private fun prewarmNextSources(targetSeason: Int, targetEpisode: Int) {
+        val streamId = nextStreamId(targetSeason, nextFileEpisodeFor(targetSeason, targetEpisode))
+        if (
+            !NextSourcePrewarm.shouldWarm(
+                enabled = AppPreferences.getPrewarmNextEpisode(this),
+                alreadyWarmed = nextSourcesPrewarmed,
+                contentType = parentType,
+                streamId = streamId
+            )
+        ) {
+            return
+        }
+        nextSourcesPrewarmed = true
+        lifecycleScope.launch {
+            val landings = NextSourcePrewarm.warm(
+                addonManager = addonManager,
+                repository = addonRepository,
+                contentType = parentType,
+                streamId = streamId
+            )
+            // Second half of the same preload (2026-12-06): the ids are warm,
+            // now read the opening of the likeliest link into the disk cache
+            // this engine plays through, so the handoff's first read is local.
+            NextEpisodeHeadStart.start(
+                context = this@NativePlayerActivity,
+                landings = landings,
+                episode = targetSeason to nextFileEpisodeFor(targetSeason, targetEpisode),
+                contentType = parentType,
+                streamId = streamId,
+                repository = addonRepository
+            )
+        }
+    }
+
     // --- Because You Watched (end credits) ---
 
     /**
@@ -16242,6 +16464,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun showNextUpPanel(targetSeason: Int, targetEpisode: Int) {
+        // Warm the next episode's add-on answers while this one finishes (see
+        // [NextSourcePrewarm]). Started before the card's own work so the
+        // requests overlap it, and swallowed entirely when the setting is off.
+        prewarmNextSources(targetSeason, targetEpisode)
         // A side panel left up would keep the D-pad (see closePanelsForEndCard).
         closePanelsForEndCard()
         pendingNextSeason = targetSeason
@@ -18114,6 +18340,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // the token guard keeps this from clearing a successor that has already
         // armed itself.
         deathMarkerHandler.removeCallbacks(deathMarkerRunnable)
+        // The INFO panel's refresh is our own post, not the chrome's countdown:
+        // a destroy with the panel up must not leave it reposting against a
+        // dead window for the life of the process (2026-12-06).
+        infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
         playbackDeathToken?.let { PlaybackDeathMarker.clear(this, it) }
         // Safety net for a player that never reached onStop's counterpart:
         // leaving this set would hold guide writes back forever.

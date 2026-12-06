@@ -1927,6 +1927,11 @@ private fun PlaybackPaneMobile() {
     var autoPlayNext by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoPlayNext(context))
     }
+    // Device-local and per profile, like the TV row (see
+    // [AppPreferences.getPrewarmNextEpisode]).
+    var prewarmNext by remember(profileRowKey) {
+        mutableStateOf(AppPreferences.getPrewarmNextEpisode(context))
+    }
     var nextEpisodePopup by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getNextEpisodePopup(context))
     }
@@ -2317,6 +2322,20 @@ private fun PlaybackPaneMobile() {
             onChange = {
                 autoSelectStream = it
                 AppPreferences.setAutoSelectStream(context, it)
+            }
+        )
+        SettingsToggleMobile(
+            label = "Prewarm next episode",
+            description = "Resolve the next episode's sources and cache its opening " +
+                "seconds during the credits, so it starts instantly.",
+            // The index records the TV page's wording ("Prewarm Next Episode");
+            // this row's sentence case would not find it by label (settings
+            // reorg §15.2.5's keyed divergence, like the anime row below).
+            searchKey = "playback.prewarm-next",
+            checked = prewarmNext,
+            onChange = {
+                prewarmNext = it
+                AppPreferences.setPrewarmNextEpisode(context, it)
             }
         )
         SettingsToggleMobile(

@@ -203,8 +203,15 @@ class StreamsIdentityContractTest {
             )
         )
         assertTrue(
-            "and the picker still shows sources per add-on as they arrive",
-            load.contains("onAddonResult = { incoming ->")
+            "and the picker still shows sources per add-on as they arrive, each " +
+                "answer kept with the add-on that gave it so its tab fills in too",
+            load.contains("onAddonResult = { addonName, incoming ->")
+        )
+        assertTrue(
+            "with what has arrived ranked as it lands, not shown in reply order " +
+                "until the last add-on answers",
+            load.contains("publishProgressive(") &&
+                viewModel.contains("StreamRanker.rankPrepared(")
         )
     }
 

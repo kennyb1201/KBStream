@@ -154,6 +154,57 @@ internal object MpvInfoLines {
         hdrLine(report.gamma, report.primaries, report.sigPeak)
     ).joinToString("\n")
 
+    // ── PLAYBACK (the live half) ─────────────────────────────────────────
+
+    /**
+     * `Buffer: 8.2s ahead`, or `Buffer: —` when mpv reports no cache.
+     *
+     * One decimal, because a buffer is read to decide whether a stall is about
+     * to happen; whole seconds hide the difference between 0 and 1 (2026-12-06,
+     * the live playback rows borrowed from SmartTube's stats readout).
+     */
+    fun bufferLine(cacheDurationSec: Double?): String {
+        val ahead = cacheDurationSec?.takeIf { it.isFinite() && it > 0.0 } ?: return "Buffer: $NONE"
+        val rounded = kotlin.math.round(ahead * 10.0) / 10.0
+        return "Buffer: ${rounded}s ahead"
+    }
+
+    /** `Frame rate: 23.98 fps` — what mpv is releasing, not what the file claims. */
+    fun frameRateLine(estimatedFps: Double?): String {
+        val fps = estimatedFps?.takeIf { it.isFinite() && it > 0.0 } ?: return "Frame rate: $NONE"
+        val rounded = kotlin.math.round(fps * 100.0) / 100.0
+        val text = if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
+        return "Frame rate: $text fps"
+    }
+
+    /**
+     * `Dropped frames: 14`, or null when nothing has been dropped.
+     *
+     * Null rather than a zero row: a clean session has nothing to say here, and
+     * a permanent zero teaches the viewer to ignore the row that matters. The
+     * main player's dropped row follows the same rule (see the spec note on
+     * [PlayerInfoStats]).
+     */
+    fun droppedLine(frameDropCount: Int?): String? =
+        frameDropCount?.takeIf { it > 0 }?.let { "Dropped frames: $it" }
+
+    /** `Speed: 1.25×`, or null at normal speed, where the row would be noise. */
+    fun speedLine(speed: Double?): String? {
+        val value = speed?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        if (kotlin.math.abs(value - 1.0) < 0.005) return null
+        val rounded = kotlin.math.round(value * 100.0) / 100.0
+        val text = if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
+        return "Speed: $text×"
+    }
+
+    /** The whole PLAYBACK block: the live half of the readout. */
+    fun playbackBlock(report: MpvPlayerView.FileReport): String = listOfNotNull(
+        bufferLine(report.cacheDurationSec),
+        frameRateLine(report.estimatedFps),
+        droppedLine(report.frameDropCount),
+        speedLine(report.speed)
+    ).joinToString("\n")
+
     // ── AUDIO ─────────────────────────────────────────────────────────────
 
     /**
