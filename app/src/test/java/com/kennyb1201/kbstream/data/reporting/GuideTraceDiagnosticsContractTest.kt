@@ -238,12 +238,12 @@ class GuideTraceDiagnosticsContractTest {
     fun `every GUIDE log site keeps its string and gains the twin`() {
         val logs = grid.count("Log.i(")
         assertEquals(
-            "fifteen sites: the twelve this spec pinned through the sidebar down-out-of-" +
-                "the-last-group line, the two focus-reclaim lines (2026-12-05), and the " +
+            "sixteen sites: the twelve this spec pinned through the sidebar down-out-of-" +
+                "the-last-group line, the two focus-reclaim lines (2026-12-05), the " +
                 "direct reclaim that answers the header's gain in the same frame " +
-                "(2026-12-05's guide commit) - the twins are an additional sink, not a " +
-                "new set of lines",
-            15,
+                "(2026-12-05's guide commit), and the Up-to-header ask's own outcome " +
+                "(2026-12-06) - the twins are an additional sink, not a new set of lines",
+            16,
             grid.count("\"GUIDE\"")
         )
         assertEquals(
@@ -264,10 +264,11 @@ class GuideTraceDiagnosticsContractTest {
         )
         assertTrue(
             "the screen adds no logcat line either, only its trace notes - the two " +
-                "arming decisions and, since m10, the list's entry grab (the grid's " +
-                "landed/exhausted vocabulary, trace-only so logcat volume is unchanged)",
+                "arming decisions, since m10 the list's entry grab, and since 2026-12-06 " +
+                "the chips row's Up-to-header ask (the grid's landed/exhausted " +
+                "vocabulary, trace-only so logcat volume is unchanged)",
             !screen.contains("\"GUIDE\",") &&
-                screen.count("GuideTrace.note(") == 3
+                screen.count("GuideTrace.note(") == 4
         )
     }
 

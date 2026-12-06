@@ -96,8 +96,12 @@ class GuideGapRowFocusContractTest {
             cellKey.contains("} else if (direction < 0) {")
         )
         assertTrue(
-            "and the header is still what row 0's UP asks for (S4)",
-            cellKey.contains("headerFocusRequester.requestFocus()")
+            "and the header is still what row 0's UP asks for (S4) - through " +
+                "askHeaderFocus since 2026-12-06, which is the same ask with a retry, " +
+                "not a different target",
+            cellKey.contains("askHeaderFocus()") &&
+                grid.contains("fun askHeaderFocus() {") &&
+                grid.contains("headerFocusRequester.requestFocus()")
         )
     }
 
