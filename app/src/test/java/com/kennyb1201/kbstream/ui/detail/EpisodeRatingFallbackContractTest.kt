@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.detail
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,7 +13,7 @@ import org.junit.Test
  * first, since it needs no key and answers the whole show at once, with the
  * viewer's own OMDb key as the second leg for what SeriesGraph omits.
  *
- * The contract has five parts, and every one of them is a place the wiring can
+ * The contract has six parts, and every one of them is a place the wiring can
  * silently fall back to "no score":
  *
  *  - SeriesGraph's show endpoint is called by TMDB id and cached as one show;
@@ -24,7 +25,10 @@ import org.junit.Test
  *    only after the season listing is on screen;
  *  - the card uses it ONLY when TMDB had no score, and its plate says IMDB in
  *    IMDb's colour exactly then (the 2026-11-18 H1 rule: a TMDB number must
- *    never wear IMDb's yellow).
+ *    never wear IMDb's yellow);
+ *  - and MyAnimeList's score, where the title has one, is the ONE plate an
+ *    anime episode draws - it outranks TMDB, and the TMDB/fallback legs answer
+ *    only when MAL has nothing (2026-12-06).
  */
 class EpisodeRatingFallbackContractTest {
 
@@ -54,8 +58,8 @@ class EpisodeRatingFallbackContractTest {
     private val phoneCards by lazy {
         File(main, "com/kennyb1201/kbstream/ui/components/touch/KBEpisodeTouch.kt").readText()
     }
-    private val phoneRule by lazy {
-        File(main, "com/kennyb1201/kbstream/ui/components/touch/EpisodeScoreChoice.kt").readText()
+    private val scoreRule by lazy {
+        File(main, "com/kennyb1201/kbstream/ui/components/EpisodeScoreChoice.kt").readText()
     }
 
     @Test
@@ -83,9 +87,9 @@ class EpisodeRatingFallbackContractTest {
     }
 
     @Test
-    fun `anime episodes get their mal score as a second plate`() {
+    fun `an anime episode's mal score is the one plate it draws`() {
         assertTrue(
-            "its own flow, so it never stands in for the score above it",
+            "its own flow, so a title's MAL scores never stand in for its IMDb fallback",
             viewModel.contains("private val _episodeMalRatings =") &&
                 viewModel.contains("_episodeMalRatings.value = _episodeMalRatings.value + scores.mal")
         )
@@ -94,13 +98,26 @@ class EpisodeRatingFallbackContractTest {
             viewModel.contains("_episodeMalRatings.value = emptyMap()")
         )
         assertTrue(
-            "the card reads it for its own season and episode",
+            "both screens read it for their own season and episode",
             screen.contains("val episodeMalRatings by viewModel.episodeMalRatings.collectAsStateWithLifecycle()") &&
-                screen.contains("malRating =")
+                screen.contains("malScore = malRating") &&
+                phone.contains("malRating = episodeMalRatings[currentSeason]")
         )
         assertTrue(
-            "drawn as MAL in MyAnimeList's own colour, where MAL has a score",
-            screen.contains("text = \"MAL\"") && screen.contains("MyAnimeListTint")
+            "the rule puts MAL ahead of TMDB, and only where it has a score",
+            scoreRule.indexOf("source = EpisodeScoreSource.MAL") in 1 until
+                scoreRule.indexOf("source = EpisodeScoreSource.TMDB")
+        )
+        assertTrue(
+            "drawn as MAL in MyAnimeList's own colour, on both screens",
+            scoreRule.contains("EpisodeScoreSource.MAL -> \"MAL\"") &&
+                screen.contains("EpisodeScoreSource.MAL -> MyAnimeListTint") &&
+                phoneCards.contains("EpisodeScoreSource.MAL -> MyAnimeListTint")
+        )
+        assertFalse(
+            "and the header no longer carries a second MAL plate beside the badge - " +
+                "an anime episode states one score, not two",
+            screen.contains("text = \"MAL\"")
         )
     }
 
@@ -119,15 +136,15 @@ class EpisodeRatingFallbackContractTest {
                 phone.split("malRating = episodeMalRatings[currentSeason]").size - 1 == 2
         )
         assertTrue(
-            "one composable paints them, so the row and the rail cannot disagree",
-            phoneCards.contains("fun EpisodeScoreChips(") &&
-                phoneCards.contains("label = if (score.fromImdb) \"IMDB\" else \"TMDB\"") &&
-                phoneCards.contains("label = \"MAL\"")
+            "one composable paints it, so the row and the rail cannot disagree",
+            phoneCards.contains("fun EpisodeScorePlate(") &&
+                phoneCards.contains("label = score.label") &&
+                phoneCards.contains("tint = when (score.source)")
         )
         assertTrue(
-            "the choice itself is the pure rule the TV card follows",
-            phoneRule.contains("tmdbVote?.takeIf { it > 0.0 }") &&
-                phoneRule.contains("TouchEpisodeScore(value = score, fromImdb = true)")
+            "and one pure rule answers for both screens - MAL, then TMDB, then the fallback",
+            scoreRule.contains("source = EpisodeScoreSource.TMDB") &&
+                scoreRule.contains("source = EpisodeScoreSource.IMDB")
         )
         assertTrue(
             "and a phone rail card reads it through that composable",
@@ -191,23 +208,27 @@ class EpisodeRatingFallbackContractTest {
     }
 
     @Test
-    fun `the card only falls back where tmdb has no score`() {
+    fun `the tv card draws its one plate from the same rule`() {
         assertTrue(
             "the screen collects the map and hands the card its own season's score",
             screen.contains("val episodeRatings by viewModel.episodeRatings.collectAsStateWithLifecycle()") &&
                 screen.contains("episodeRatings[season]")
         )
         assertTrue(
-            "TMDB's score wins; OMDb's is the fallback",
-            screen.contains("val tmdbScore =") &&
-                screen.contains("?: imdbRating") &&
-                screen.contains("val fromImdb =") &&
-                screen.contains("tmdbScore == null && rating != null")
+            "MAL first, TMDB's score, the fallback where TMDB has none - all decided in one place",
+            screen.contains("episodeScorePlate(") &&
+                screen.contains("tmdbVote = ep.voteAverage") &&
+                screen.contains("imdbFallback = imdbRating") &&
+                screen.contains("malScore = malRating")
         )
         assertTrue(
-            "the plate names the source the number came from",
-            screen.contains("if (fromImdb) {\n                                                KBImdbTint") &&
-                screen.contains("if (fromImdb) {\n                                                \"IMDB\"")
+            "the plate names the source the number came from, in that source's colour",
+            screen.contains("text = score.label") &&
+                screen.contains("EpisodeScoreSource.IMDB -> KBImdbTint")
+        )
+        assertTrue(
+            "and the fallback fetch still answers only the episodes TMDB left blank",
+            viewModel.contains("it.episodeNumber !in seriesGraphSeason")
         )
     }
 

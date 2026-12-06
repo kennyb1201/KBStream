@@ -167,10 +167,12 @@ import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash
 import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
+import com.kennyb1201.kbstream.ui.components.EpisodeScoreSource
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBImdbTint
 import com.kennyb1201.kbstream.ui.components.MyAnimeListTint
 import com.kennyb1201.kbstream.ui.components.TmdbTint
+import com.kennyb1201.kbstream.ui.components.episodeScorePlate
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.KBProgressBar
@@ -11665,53 +11667,6 @@ private fun EpisodeCard(
                                 )
                             }
                         }
-
-                        // MyAnimeList, where SeriesGraph has a score for this
-                        // episode. The header row rather than the score row:
-                        // that row keeps its middle slot clear for the rating
-                        // (spec audit 2026-11-18, Detail L1), and a second
-                        // plate there would run into the runtime or the
-                        // air date. Anime only by data, so a live-action card
-                        // is unchanged.
-                        malRating
-                            ?.takeIf { !isUnavailable && it > 0.0 }
-                            ?.let { score ->
-                                Surface(
-                                    shape =
-                                        KBShapeChip,
-                                    colors =
-                                        SurfaceDefaults.colors(
-                                            containerColor =
-                                                MyAnimeListTint
-                                        )
-                                ) {
-                                    Box(
-                                        modifier =
-                                            Modifier.padding(
-                                                horizontal = 5.dp,
-                                                vertical = 1.dp
-                                            )
-                                    ) {
-                                        Text(
-                                            text = "MAL",
-                                            style =
-                                                MaterialTheme.typography.labelSmall,
-                                            color =
-                                                Color.Black
-                                        )
-                                    }
-                                }
-
-                                Text(
-                                    text =
-                                        "%.1f".format(
-                                            score
-                                        ),
-                                    color = KBTextHi,
-                                    style =
-                                        MaterialTheme.typography.bodySmall
-                                )
-                            }
                     }
 
                     (if (hidesSpoiler) listedTitle else ep.name)?.let { episodeName ->
@@ -11794,24 +11749,25 @@ private fun EpisodeCard(
                     // reads as a real rating next to the badge saying the
                     // episode is not out yet.
                     //
-                    // TMDB's score wins whenever it has one. OMDb's is the
-                    // fallback for the episodes TMDB left blank (specials, a
-                    // brand-new season, some anime) - the cards showed nothing
-                    // at all there (2026-12-06).
-                    val tmdbScore =
-                        ep.voteAverage
-                            ?.takeIf { !isUnavailable }
-                            ?.takeIf { it > 0.0 }
-                    val rating =
-                        tmdbScore
-                            ?: imdbRating
-                                ?.takeIf { !isUnavailable }
-                                ?.takeIf { it > 0.0 }
-                    val fromImdb =
-                        tmdbScore == null && rating != null
+                    // One plate, and the shared rule picks it: MAL on an anime
+                    // episode, TMDB's where it has one, the fallback fetch's
+                    // (SeriesGraph, then OMDb) where TMDB left it blank
+                    // (2026-12-06). MAL used to sit in the header beside the
+                    // episode badge as a second plate, which made an anime card
+                    // carry two scores for an episode that has one.
+                    val score =
+                        if (isUnavailable) {
+                            null
+                        } else {
+                            episodeScorePlate(
+                                tmdbVote = ep.voteAverage,
+                                imdbFallback = imdbRating,
+                                malScore = malRating
+                            )
+                        }
 
                     if (
-                        rating != null
+                        score != null
                     ) {
                         Row(
                             horizontalArrangement =
@@ -11828,16 +11784,15 @@ private fun EpisodeCard(
                                 // The plate names the source the number actually
                                 // came from (spec audit 2026-11-18, Detail H1:
                                 // a TMDB number must never wear IMDb's yellow).
-                                // TMDB's cyan for its own vote_average, IMDb's
-                                // yellow only for a score this card reads from
-                                // OMDb because TMDB had none.
+                                // Each plate wears the source it names: TMDB's
+                                // cyan, IMDb's yellow, MyAnimeList's own tint.
                                 colors =
                                     SurfaceDefaults.colors(
                                         containerColor =
-                                            if (fromImdb) {
-                                                KBImdbTint
-                                            } else {
-                                                TmdbTint
+                                            when (score.source) {
+                                                EpisodeScoreSource.MAL -> MyAnimeListTint
+                                                EpisodeScoreSource.TMDB -> TmdbTint
+                                                EpisodeScoreSource.IMDB -> KBImdbTint
                                             }
                                     )
                             ) {
@@ -11849,12 +11804,7 @@ private fun EpisodeCard(
                                         )
                                 ) {
                                     Text(
-                                        text =
-                                            if (fromImdb) {
-                                                "IMDB"
-                                            } else {
-                                                "TMDB"
-                                            },
+                                        text = score.label,
                                         color =
                                             Color.Black,
                                         style =
@@ -11866,7 +11816,7 @@ private fun EpisodeCard(
                             Text(
                                 text =
                                     "%.1f".format(
-                                        rating
+                                        score.value
                                     ),
                                 color = KBTextHi,
                                 style =

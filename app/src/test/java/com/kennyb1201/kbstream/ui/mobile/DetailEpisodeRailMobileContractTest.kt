@@ -223,9 +223,9 @@ class DetailEpisodeRailMobileContractTest {
                     source.contains("episodeRuntimeLabel(")
                 )
                 assertTrue(
-                    "$name must draw its scores through the one shared composable " +
-                        "(TMDB, the fallback source, and MyAnimeList - 2026-12-06)",
-                    source.contains("EpisodeScoreChips(")
+                    "$name must draw its score through the one shared plate " +
+                        "(MAL on anime, then TMDB, then the fallback - 2026-12-06)",
+                    source.contains("EpisodeScorePlate(")
                 )
                 assertTrue(
                     "$name must show the runtime as the TV card does",
@@ -237,10 +237,11 @@ class DetailEpisodeRailMobileContractTest {
             mobileRow().contains("\"\$minutes min\"")
         )
         assertTrue(
-            "and one composable paints them for both, so the row and the rail " +
+            "and one composable paints it for both, so the row and the rail " +
                 "cannot disagree about the plate",
             episodeTwin().contains("EpisodeRatingChip(") &&
-                episodeTwin().contains("label = if (score.fromImdb) \"IMDB\" else \"TMDB\"")
+                episodeTwin().contains("label = score.label") &&
+                episodeTwin().contains("tint = when (score.source)")
         )
     }
 

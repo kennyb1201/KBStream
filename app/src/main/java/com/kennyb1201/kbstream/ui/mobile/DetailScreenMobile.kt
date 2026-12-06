@@ -126,7 +126,7 @@ import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.rememberTasteSignal
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
-import com.kennyb1201.kbstream.ui.components.touch.EpisodeScoreChips
+import com.kennyb1201.kbstream.ui.components.touch.EpisodeScorePlate
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.MobileDivider
@@ -3839,10 +3839,11 @@ private fun EpisodeRow(
                     )
                 } else {
                     // No score on an unaired episode, exactly as the TV card:
-                    // a future episode's vote average is early-vote noise. Both
-                    // scores and both plates come from the one composable the
-                    // rail shares, so the row cannot disagree with it.
-                    EpisodeScoreChips(
+                    // a future episode's vote average is early-vote noise. One
+                    // plate, MAL first on anime, from the one composable the
+                    // rail shares - so the row cannot disagree with it, and a
+                    // second chip cannot push the date off the line.
+                    EpisodeScorePlate(
                         tmdbVote = episode.voteAverage,
                         imdbFallback = imdbRating,
                         malScore = malRating,

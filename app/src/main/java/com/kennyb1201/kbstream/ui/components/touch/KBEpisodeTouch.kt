@@ -33,9 +33,11 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.ui.components.EpisodeScoreSource
 import com.kennyb1201.kbstream.ui.components.KBImdbTint
 import com.kennyb1201.kbstream.ui.components.MyAnimeListTint
 import com.kennyb1201.kbstream.ui.components.TmdbTint
+import com.kennyb1201.kbstream.ui.components.episodeScorePlate
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
@@ -234,10 +236,10 @@ fun KBEpisodeRailCardTouch(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                // TMDB's score, SeriesGraph's when TMDB has none, and MAL's
-                // beside them on an anime episode - the same three plates the
-                // television card draws (2026-12-06).
-                EpisodeScoreChips(
+                // MAL on an anime episode, TMDB's otherwise, SeriesGraph's
+                // when TMDB has none - the same one plate the television card
+                // draws, so the rail and the row read alike (2026-12-06).
+                EpisodeScorePlate(
                     tmdbVote = episode.voteAverage,
                     imdbFallback = imdbRating,
                     malScore = malRating,
@@ -370,15 +372,18 @@ fun EpisodeRatingChip(
 }
 
 /**
- * The scores an episode shows on the phone: TMDB's, the fallback source's when
- * TMDB has none, and MyAnimeList's beside them on anime (2026-12-06).
+ * The one score an episode shows on the phone: MyAnimeList's on anime, else
+ * TMDB's, else the fallback source's (2026-12-06).
  *
  * One composable for the row and the rail, so the two cannot disagree about
- * which score is drawn or which plate names it - [touchEpisodeScore] decides
- * the first, [EpisodeRatingChip] paints both.
+ * which score is drawn or which plate names it - [episodeScorePlate] decides
+ * the first, [EpisodeRatingChip] paints it. It is ONE chip on purpose: the two
+ * chips this replaced pushed the row's air date off the line on an anime
+ * episode, and a card that states the date it goes out is worth more than a
+ * second score of the same episode.
  */
 @Composable
-fun EpisodeScoreChips(
+fun EpisodeScorePlate(
     tmdbVote: Double?,
     imdbFallback: Double?,
     malScore: Double?,
@@ -386,27 +391,17 @@ fun EpisodeScoreChips(
     modifier: Modifier = Modifier
 ) {
     if (unavailable) return
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        touchEpisodeScore(tmdbVote, imdbFallback)?.let { score ->
-            EpisodeRatingChip(
-                rating = score.value,
-                label = if (score.fromImdb) "IMDB" else "TMDB",
-                tint = if (score.fromImdb) KBImdbTint else TmdbTint
-            )
-        }
-        malScore
-            ?.takeIf { it > 0.0 }
-            ?.let { score ->
-                EpisodeRatingChip(
-                    rating = score,
-                    label = "MAL",
-                    tint = MyAnimeListTint
-                )
-            }
+    episodeScorePlate(tmdbVote, imdbFallback, malScore)?.let { score ->
+        EpisodeRatingChip(
+            rating = score.value,
+            label = score.label,
+            tint = when (score.source) {
+                EpisodeScoreSource.MAL -> MyAnimeListTint
+                EpisodeScoreSource.TMDB -> TmdbTint
+                EpisodeScoreSource.IMDB -> KBImdbTint
+            },
+            modifier = modifier
+        )
     }
 }
 
