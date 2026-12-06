@@ -1581,6 +1581,11 @@ object Diagnostics {
         // walk split filed its frames as steps. One line per SURFACE that saw a
         // key: `glideHook[search]` is Search's own lanes, never Home's.
         com.kennyb1201.kbstream.ui.home.GlideProbe.lines()?.let { lines += it }
+        // What the walk-quiet gate did (see WalkQuietGate, 2026-12-06): the
+        // bulk passes that stood aside while the viewer moved, and for how long.
+        // `yields=0` beside a walk line is the finding - either nothing armed the
+        // window or no bulk pass reached an item boundary to ask.
+        lines += com.kennyb1201.kbstream.ui.components.walkQuiet.line()
         profiles.forEach { profile ->
             val marker = if (profile.id == activeId) "*" else " "
             // The three later tracker sessions sit beside Simkl's for the reason

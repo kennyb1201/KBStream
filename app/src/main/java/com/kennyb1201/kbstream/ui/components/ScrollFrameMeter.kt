@@ -78,6 +78,12 @@ fun TrackScrollFrames(label: String, state: ScrollableState) {
  * so a paste carries the scroll that reached the rail AND the walk across it,
  * and neither displaces the other's line. The suffix is applied here, not at the
  * call sites: a screen still says `TrackFocusSteps(label = "home", ...)`.
+ *
+ * It is also where a walk is PUBLISHED to the rest of the app: every step notes
+ * the motion on [walkQuiet], the window in which bulk background passes stand
+ * aside (2026-12-06, the load-contention report). One note per step, here,
+ * because this is the one place every screen's walk already funnels through -
+ * a screen that grows a walk keeps the quiet for free.
  */
 @Composable
 fun TrackFocusSteps(label: String, step: () -> Any?) {
@@ -94,6 +100,9 @@ fun TrackFocusSteps(label: String, step: () -> Any?) {
             // viewer made.
             .drop(1)
             .collectLatest {
+                // The step is a press: bulk work stands aside for a window after
+                // it (see [WalkQuietGate]).
+                walkQuiet.noteMotion()
                 if (!ownsSession) {
                     // Someone else's session - a scroll - is running: it wins,
                     // and its own stop signal is what closes it.

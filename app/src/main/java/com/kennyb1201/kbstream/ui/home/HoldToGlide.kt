@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import com.kennyb1201.kbstream.ui.components.walkQuiet
 import java.util.concurrent.atomic.AtomicIntegerArray
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -471,6 +472,10 @@ private fun holdToGlide(
         gliding = true
         sawRepeat = false
         GlideProbe.glideStarted(surface, axis)
+        // A hold moves no focus, so [TrackFocusSteps] sees nothing for the whole
+        // scroll: the glide's own frames are what keeps the app's bulk work
+        // standing aside while it runs (2026-12-06).
+        walkQuiet.noteMotion()
         onGlideActiveChange(true)
         glideJob = scope.launch {
             var last = withFrameNanos { it }
@@ -480,6 +485,10 @@ private fun holdToGlide(
             var landAfterLoop = false
             while (isActive) {
                 val now = withFrameNanos { it }
+                // Every frame of the hold refreshes the quiet window, so a long
+                // glide is one continuous stand-aside rather than a series of
+                // 400ms ones (see [walkQuiet]).
+                walkQuiet.noteMotion()
                 val dt = (now - last) / 1_000_000_000f
                 last = now
                 val heldMs = (now - started) / 1_000_000L

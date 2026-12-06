@@ -84,6 +84,7 @@ import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.landscapeArtFor
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.landscapeArtUrls
+import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.alternatePosterPath
@@ -6975,6 +6976,17 @@ Log.d(
                     .map { (parentId, row) ->
                         async {
                             semaphore.withPermit {
+                                // The viewer moving is the one thing this pass
+                                // yields to (2026-12-06): 2595 rows and ~35s of
+                                // work landed in the middle of a Home walk in
+                                // the 0.9.675 paste, and every frame of that walk
+                                // queued behind it. Inside the permit and before
+                                // the timing span, so the pass STANDS STILL (all
+                                // five workers waiting, no TMDB traffic) rather
+                                // than queueing behind one wait - and so a
+                                // stand-aside is never charged to a candidate's
+                                // build time.
+                                yieldToWalk()
                                 runCatchingCancellable {
                                     val spans = LocalNextUpBuildSpans()
                                     val startedMs = clockMs()
