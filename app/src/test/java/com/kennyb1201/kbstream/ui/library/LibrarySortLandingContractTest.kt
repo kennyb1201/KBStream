@@ -34,7 +34,14 @@ class LibrarySortLandingContractTest {
         )
         assertTrue(
             "and every full-width title grid hands it the screen's sort",
-            screen.split("sortField = state.sort,").size - 1 == 4
+            screen.split("sortField = state.sort,").size - 1 == 3
+        )
+        assertTrue(
+            "the personal-lists pane is not one of them: its grid owns the rail's " +
+                "focus and has no such parameter - passing it there failed 0.9.678",
+            !screen.substringAfter("onCreateList = { source, name ->")
+                .substringBefore("// Long-press menu overlay")
+                .contains("sortField =")
         )
     }
 

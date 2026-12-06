@@ -775,7 +775,9 @@ fun LibraryScreen(
                     watchedKeys = state.watchedKeys,
                     partiallyWatchedKeys = state.partiallyWatchedKeys,
                     gridState = gridState,
-                    sortField = state.sort,
+                    // No sortField here: this is the personal-lists pane, whose
+                    // grid owns its rail's focus and takes no sort landing (see
+                    // ItemGrid's own parameter).
                     returnTarget = returnTarget,
                     returnFocusRequester = returnFocusRequester,
                     onReturnHandled = onReturnHandled
