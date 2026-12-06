@@ -18,9 +18,10 @@ import org.junit.Test
  * motion a tap still made on its own.
  *
  * It is now the same visibility rule as Home's rails and the actor page's
- * filmography (`RailCardLandingSpec`): zero while the episode is on screen, and
- * the row follows only when the card would leave the viewport, landing it on the
- * rail's own edge padding. The inset and the row's `contentPadding` are one
+ * filmography (`RailCardLandingSpec`): zero while the episode is on screen with
+ * a card ahead of it, and the row follows when it would be the last card in view
+ * (one card of lookahead), landing it on the rail's own edge padding. The inset
+ * and the row's `contentPadding` are one
  * name, which is what keeps the first and last episodes from being nudged by the
  * difference between them.
  *

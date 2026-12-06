@@ -6827,9 +6827,15 @@ fun HomeScreen(
 
     // Horizontal counterpart to the rail landing above, and the STEP half of a
     // row's movement (2026-12-05, the tap pass): a press that lands on a card
-    // which is already on screen asks for NO scroll, so the row holds still and
-    // only the highlight moves; the row follows only when the card would leave
-    // the viewport (see [railCardLandingDistance]).
+    // which is already on screen with a card ahead of it asks for NO scroll, so
+    // the row holds still and only the highlight moves. It follows once the
+    // focused card is the last one fully in view, and from then on a card per
+    // press (see [railCardLandingDistance]).
+    //
+    // The lookahead is the 2026-12-06 report - "i dont like the last card on
+    // screen being the focused one": landing a card flush on the trailing inset
+    // left nothing to read ahead, which is what the rule did while it only
+    // answered "would this card leave the viewport".
     //
     // It used to pin every focused card's leading edge to the rail's start
     // padding (KB's ModernHomeRows shape), so every tap scrolled a whole card
@@ -6841,10 +6847,10 @@ fun HomeScreen(
     //
     // The inset is the row's own content padding at both ends: its first card
     // at rest already sits at that inset (glow room included), and the end
-    // padding is the same number, so every landing this asks for is reachable -
-    // the last card at the row's end included. Wrapping each rail's LazyRow with
-    // this also SHADOWS the vertical spec above, which would otherwise leak into
-    // the rows via CompositionLocalProvider.
+    // padding is the same number, so a landed card rests on the row's own
+    // content and the row's resting position is already landed. Wrapping each
+    // rail's LazyRow with this also SHADOWS the vertical spec above, which would
+    // otherwise leak into the rows via CompositionLocalProvider.
     val railCardsBringIntoViewSpec = remember(density) {
         val railInsetPx = with(density) { RailHorizontalStartPadding.toPx() }
         object : BringIntoViewSpec {
@@ -6860,7 +6866,10 @@ fun HomeScreen(
                 // A card a few dp inside the room is satisfied already: a
                 // remeasure cannot re-request a scroll that is not needed
                 // (the sports hub's deadzone, one axis over).
-                deadzonePx = railInsetPx / 4f
+                deadzonePx = railInsetPx / 4f,
+                // One more card of the row stays visible after the focused
+                // one, so the highlight is never the last card on screen.
+                leadPx = abs(size)
             )
         }
     }

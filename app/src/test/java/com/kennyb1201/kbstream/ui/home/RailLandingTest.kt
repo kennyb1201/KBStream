@@ -286,7 +286,7 @@ class RailLandingTest {
         )
     }
 
-    // ── The tap pass (2026-12-05): a press moves the highlight, not the row ──
+    // ── The tap pass (2026-12-05), with one card of lookahead (2026-12-06) ──
 
     /** A rail's row on the tight 1080p box: viewport, card and the row's inset. */
     private val rowViewport = 1_000f
@@ -294,42 +294,78 @@ class RailLandingTest {
     private val rowInset = 20f
     private val deadzone = 5f
 
+    /** The lookahead the callers ask for: one more card of the row stays visible. */
+    private val lead = rowCard
+
+    /** The trailing edge a landed card rests on: the row's end inset, less the lead. */
+    private val trailingLanding = rowViewport - rowInset - lead
+
     private fun stepLanding(offset: Float, size: Float = rowCard) = railCardLandingDistance(
         offsetPx = offset,
         sizePx = size,
         containerSizePx = rowViewport,
         insetPx = rowInset,
-        deadzonePx = deadzone
+        deadzonePx = deadzone,
+        leadPx = lead
     )
 
     @Test
-    fun `a step on a card that is on screen does not scroll the row`() {
-        // The whole point of the pass: the highlight moves, the row stays put.
-        // Before this, every one of these pressed the row a full card sideways.
+    fun `a step on a card with a card ahead does not scroll the row`() {
+        // The tap pass: the highlight moves, the row stays put - for as long as
+        // the card it lands on is not the last one in view (see below).
         assertEquals(0f, stepLanding(offset = rowInset), 0.01f)         // first card, at rest
         assertEquals(0f, stepLanding(offset = 220f), 0.01f)            // a card walked onto
-        assertEquals(0f, stepLanding(offset = 760f), 0.01f)            // last card that clears the room
+        assertEquals(0f, stepLanding(offset = 440f), 0.01f)            // the last card that still has a lead
+        assertEquals(0f, stepLanding(offset = 585f), 0.01f)            // a hair inside the lead: still satisfied
     }
 
     @Test
-    fun `a card past the trailing edge lands just inside the row's end padding`() {
-        // Focus walks off the right of the row: the row pages by the shortfall
-        // and lands the card where the row's own content ends - the room the
-        // glow needs, and the only landing the row can actually reach.
-        val offset = 900f
+    fun `the focused card is never the last one in view`() {
+        // The field report the lookahead answers - "i dont like the last card on
+        // screen being the focused one". A card flush on the trailing inset
+        // leaves nothing to read ahead, so the rule keeps a card's own size of
+        // row past the focused one and follows as soon as that is gone.
+        val offset = 600f
         val distance = stepLanding(offset)
-        assertEquals(offset + rowCard - (rowViewport - rowInset), distance, 0.01f)
-        assertEquals(rowViewport - rowInset, offset - distance + rowCard, 0.01f)
+        assertEquals(offset + rowCard - trailingLanding, distance, 0.01f)
+        assertEquals(trailingLanding, offset - distance + rowCard, 0.01f)
+        assertTrue(
+            "one full card of the row must stay visible after the focused card",
+            rowViewport - (offset - distance) - rowCard >= rowCard
+        )
     }
 
     @Test
-    fun `the last card of a row is satisfied, so the request never loops`() {
-        // At the row's end the scroll cannot move any further: the card's
-        // trailing edge sits exactly on the row's end padding. A margin larger
-        // than that padding would be an unsatisfiable request, re-asked on
-        // every pass - the row's own inset is what makes it reachable.
-        assertEquals(0f, stepLanding(offset = rowViewport - rowInset - rowCard), 0.01f)
-        assertEquals(0f, stepLanding(offset = rowViewport - rowInset - rowCard - 4f), 0.01f)
+    fun `past the lead the row follows a card per press, not a jump`() {
+        // Once the walk reaches the lead boundary the row follows - the steady
+        // state the older pinned landing had, without its every-press motion
+        // inside the row. A card that has drifted further than the lead (a
+        // remembered focus, a page of new cards) is caught up in one press, and
+        // from there every press moves the row by exactly one card.
+        val caughtUp = stepLanding(offset = 900f)
+        assertEquals(320f, caughtUp, 0.01f)
+        assertEquals(trailingLanding, 900f - caughtUp + rowCard, 0.01f)
+
+        val landed = 900f - caughtUp
+        val next = stepLanding(offset = landed + rowCard)
+        assertEquals(rowCard, next, 0.01f)
+        assertEquals(trailingLanding, landed + rowCard - next + rowCard, 0.01f)
+    }
+
+    @Test
+    fun `the last card of a row asks for one card and no more`() {
+        // The lead cannot be satisfied at the row's end - there is no card after
+        // the last one - so the list clamps the ask at its end and the card rests
+        // on the row's own end padding. What has to hold is that the ask is still
+        // a single step, and that no ask pulls the card's leading edge past the
+        // row's start padding.
+        val offset = rowViewport - rowInset - rowCard
+        val distance = stepLanding(offset)
+        assertEquals(rowCard, distance, 0.01f)
+        assertTrue(
+            "the landing keeps the leading edge at or past the inset",
+            offset - distance >= rowInset
+        )
     }
 
     @Test
@@ -344,9 +380,14 @@ class RailLandingTest {
     @Test
     fun `a card a hair inside an edge is not nudged`() {
         // Remeasurement moves a card by fractions; a request for it would make
-        // the row re-scroll on every pass. Inside the deadzone is satisfied.
+        // the row re-scroll on every pass. Inside the deadzone is satisfied - on
+        // either edge, and the trailing one is the lead boundary now.
         assertEquals(0f, stepLanding(offset = rowInset - deadzone + 1f), 0.01f)
-        assertEquals(0f, stepLanding(offset = rowViewport - rowInset - rowCard - 1f), 0.01f)
+        assertEquals(
+            0f,
+            stepLanding(offset = trailingLanding - rowCard + deadzone - 1f),
+            0.01f
+        )
     }
 
     @Test
@@ -379,6 +420,11 @@ class RailLandingTest {
             "the pinned-left landing (initialTarget = startPaddingPx) is the motion this replaced",
             !home.contains("initialTarget = startPaddingPx")
         )
+        assertTrue(
+            "and one card of the row is kept past the focused one, so the " +
+                "highlight is never the last card on screen (2026-12-06)",
+            home.contains("leadPx = abs(size)")
+        )
     }
 
     @Test
@@ -390,17 +436,29 @@ class RailLandingTest {
         // fraction Home's inline spec and the sports hub both use.
         val spec = RailCardLandingSpec(insetPx = 20f)
         assertEquals(0f, spec.calculateScrollDistance(16f, 200f, 1000f), 0.01f)
-        assertEquals(0f, spec.calculateScrollDistance(760f, 200f, 1000f), 0.01f)
+        assertEquals(0f, spec.calculateScrollDistance(440f, 200f, 1000f), 0.01f)
         assertEquals(
-            "past the deadzone the card lands on the row's own start padding",
+            "a card inside the start inset comes back to the row's padding",
             -6f,
             spec.calculateScrollDistance(14f, 200f, 1000f),
             0.01f
         )
         assertEquals(
-            "and the class is the rule above, not a copy of it",
-            railCardLandingDistance(14f, 200f, 1000f, 20f, 5f),
-            spec.calculateScrollDistance(14f, 200f, 1000f),
+            "and one at the end of its lead follows by the shortfall",
+            20f,
+            spec.calculateScrollDistance(600f, 200f, 1000f),
+            0.01f
+        )
+        assertEquals(
+            "the class is the rule above, not a copy of it",
+            railCardLandingDistance(600f, 200f, 1000f, 20f, 5f, 200f),
+            spec.calculateScrollDistance(600f, 200f, 1000f),
+            0f
+        )
+        assertEquals(
+            "with the lead taken from the card's own size, so a poster rail keeps a poster",
+            railCardLandingDistance(600f, 120f, 1000f, 20f, 5f, 120f),
+            spec.calculateScrollDistance(600f, 120f, 1000f),
             0f
         )
     }

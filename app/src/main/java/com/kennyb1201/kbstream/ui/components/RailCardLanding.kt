@@ -18,22 +18,37 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlin.math.abs
 
 /**
- * How far a rail's ROW has to scroll to keep the focused card on screen, in
- * pixels - zero while the card is already there.
+ * How far a rail's ROW has to scroll to keep the focused card comfortably on
+ * screen, in pixels - zero while the card is already there with room ahead of
+ * it.
  *
- * This is the step half of a row's movement (2026-12-05, the tap pass). A
- * single D-pad press moves the highlight one card; it does not ask for the row
- * to move, and the row only has to follow when the card it landed on would
- * leave the viewport. That is how the app's rails already land - the KB folder
- * rail's `CollectionBringIntoViewSpec`, the sports hub's
- * `SportsCardBringIntoViewSpec` and the default Compose spec all answer zero
- * while the focused tile is clear of both edges - and it is what makes a tap
+ * This is the step half of a row's movement. A single D-pad press moves the
+ * highlight one card; while that card is clear of both edges it does not ask
+ * for the row to move (2026-12-05, the tap pass), which is what makes a tap
  * feel like a tap: the scale and the ring settle on a card that stays put.
  *
- * The alternative this replaces pinned the focused card's leading edge to the
- * row's start padding, or pulled it to a fixed line a third of the way in, so
- * EVERY press scrolled the row - and arriving in a row from above jumped it
- * sideways to the card that received focus. Both are motion the press did not
+ * A press may NOT leave the highlight as the last card in view (2026-12-06, the
+ * field report "i dont like the last card on screen being the focused one").
+ * Landing a card flush against the trailing inset - which is what "scroll only
+ * when it would leave the viewport" did - hides every card after it, so the
+ * viewer walks a row one card at a time with nothing to read ahead, and from
+ * that card on every press slides the row. So the trailing rule is charged for
+ * [leadPx] as well: the card keeps that much of the row to its right, one more
+ * card's worth by the callers' choice ([RailCardLandingSpec] passes the card's
+ * own size). Short walks inside a row still move only the highlight; once the
+ * walk reaches the last full card the row follows, a card per press, which is
+ * the steady state the older pinned landing had without its every-press motion.
+ *
+ * The row's end is the one landing the lead cannot satisfy: the last card has
+ * nothing after it, so the ask is clamped there and the card rests flush on the
+ * row's own end padding. That is where the row ends anyway - the list clamps the
+ * distance rather than over-scrolling - so what the lead costs at the end of a
+ * rail is only the lookahead the last card never had.
+ *
+ * The alternative the tap pass replaced pinned the focused card's leading edge
+ * to the row's start padding, or pulled it to a fixed line a third of the way
+ * in, so EVERY press scrolled the row - and arriving in a row from above jumped
+ * it sideways to the card that received focus. Both are motion the press did not
  * ask for, and the holds that used to share that cost no longer step focus at
  * all (`rememberHoldToGlide` scrolls under a stationary highlight), which left
  * a tap as the one gesture that slid a row it did not have to.
@@ -42,11 +57,10 @@ import kotlin.math.abs
  * coincidence: a rail's start padding is the room its first card at rest already
  * uses for its glow, and its end padding is the same number - so a card landed
  * on either edge sits exactly where the row's own content sits, and the row's
- * resting position is already "landed" (no nudge when focus arrives). It also
- * makes every landing REACHABLE: a trailing margin larger than the row's end
- * padding (the glow-plus-growth the sports hub can afford, because its list has
- * no end padding to spend) is a request the last card can never satisfy, and an
- * unsatisfiable request is re-asked on every pass.
+ * resting position is already "landed" (no nudge when focus arrives). A margin
+ * larger than the row's end padding (the glow-plus-growth the sports hub can
+ * afford, because its list has no end padding to spend) is instead a landing the
+ * last card can never reach - which is the row's end and not a second rule.
  *
  * [deadzonePx] is the sports hub's other lesson: a card a dp or two inside an
  * edge must not ask for a scroll, or a remeasure that moves it by a fraction
@@ -57,6 +71,11 @@ import kotlin.math.abs
  * edges, so the LEADING edge wins from either direction: the title, the ring
  * and the card's own leading edge are what the viewer reads first.
  *
+ * [leadPx] is the room kept past the card's trailing edge - one more card's
+ * worth where a rail wants a lookahead, zero where it does not. It is clamped
+ * to what one card can actually have: a lead can never push the focused card's
+ * own leading edge past the start inset, and it can never be negative.
+ *
  * The sign is the spec's own: a positive distance scrolls the content toward
  * its start (the card moves left), and zero means the request is satisfied and
  * the animation stops.
@@ -66,7 +85,8 @@ internal fun railCardLandingDistance(
     sizePx: Float,
     containerSizePx: Float,
     insetPx: Float,
-    deadzonePx: Float
+    deadzonePx: Float,
+    leadPx: Float = 0f
 ): Float {
     if (containerSizePx <= 0f || sizePx <= 0f) return 0f
     val size = abs(sizePx)
@@ -82,13 +102,20 @@ internal fun railCardLandingDistance(
         val distance = leading - inset
         return if (abs(distance) <= deadzonePx) 0f else distance
     }
+    // The lead is bounded by the room a single card can be given: it may not
+    // pull the focused card's own leading edge past the start inset (or the
+    // landing would be a scroll the card could never sit at).
+    val lead = leadPx.coerceIn(0f, (containerSizePx - 2f * inset - size).coerceAtLeast(0f))
+    val trailingLanding = containerSizePx - inset - lead
     return when {
         // Off the leading edge (or clipped by it): scroll back to the inset.
         leading < inset - deadzonePx -> leading - inset
-        // Off the trailing edge: scroll forward until the card clears the inset.
-        trailing > containerSizePx - inset + deadzonePx ->
-            trailing - (containerSizePx - inset)
-        // On screen with its ring and glow: the press moves the highlight only.
+        // Too close to the trailing edge for the lookahead: scroll forward
+        // until the card has its lead back (and, with lead = 0, until it clears
+        // the inset).
+        trailing > trailingLanding + deadzonePx -> trailing - trailingLanding
+        // On screen with a card ahead and its ring and glow: the press moves
+        // the highlight only.
         else -> 0f
     }
 }
@@ -104,6 +131,10 @@ internal fun railCardLandingDistance(
  * were still pivoting a card to 30% of the row on every press). Home spends the
  * arithmetic directly - its spec is built inline beside the comment that
  * explains the inset it uses - so this is the one place the rule itself lives.
+ *
+ * The lookahead is the card's own size, so a rail of wide cards keeps a wide
+ * card visible and a rail of posters keeps a poster: the shape the focused card
+ * already states is the shape the row should show next to it (2026-12-06).
  *
  * The deadzone is a quarter of the inset, the same fraction the sports hub and
  * Home's rail use: large enough that a card remeasuring by a fraction of a dp
@@ -127,7 +158,10 @@ internal class RailCardLandingSpec(private val insetPx: Float) : BringIntoViewSp
         sizePx = size,
         containerSizePx = containerSize,
         insetPx = insetPx,
-        deadzonePx = insetPx / 4f
+        deadzonePx = insetPx / 4f,
+        // One card of lookahead: the focused card is never the last one in
+        // view (see [railCardLandingDistance]).
+        leadPx = abs(size)
     )
 }
 
