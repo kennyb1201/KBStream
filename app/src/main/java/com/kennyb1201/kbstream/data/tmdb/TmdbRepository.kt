@@ -358,6 +358,26 @@ class TmdbRepository private constructor(context: Context) :
     private val pinnedAvailabilitySemaphore = Semaphore(permits = 3)
 
     /**
+     * The same cap for a SEARCH's leg of that filter, with its own permits.
+     *
+     * A search is the one caller whose latency is being watched while it runs.
+     * Its six legs are fanned out together and the titles rail shows nothing
+     * until the merge, so whatever this leg waits for IS the search - and the
+     * leg that runs this filter is the one that pays for it. The 2026-12-07
+     * paste (0.9.689, TCL) reads `movies=7189ms` beside `tv=548ms` on a session
+     * that spent `detail=3125` TMDB calls on the catalogue's rows, in one
+     * process that shares the six catalogue permits with this filter. The two
+     * legs differ only by [filterByHomeAvailability]: the movie page is ~20
+     * detail reads, the TV page is one search call.
+     *
+     * Six, like the catalogue, not fewer: this is a page of reads rather than a
+     * couple of rows, and the reads are the filtered ones the viewer is waiting
+     * on. What it must not do is inherit a catalogue backlog - which is the same
+     * defect [pinnedAvailabilitySemaphore] was given its own permits for.
+     */
+    private val searchAvailabilitySemaphore = Semaphore(permits = 6)
+
+    /**
      * How many of a keyword's titles the kids ceiling looks at (spec 2026-11-18,
      * F1) - see [kidsFilterKeywords]. Twelve, not a page of forty: the answer is
      * "does anything under this keyword pass?" and the popular end answers it,
@@ -2107,7 +2127,10 @@ class TmdbRepository private constructor(context: Context) :
         val items = if (!isDigitalFilterEnabled()) {
             response.results
         } else {
-            filterByHomeAvailability(response.results) { it.id to "movie" }
+            filterByHomeAvailability(
+                response.results,
+                permits = searchAvailabilitySemaphore
+            ) { it.id to "movie" }
         }
 
         return TmdbTitlePage(
@@ -3771,6 +3794,18 @@ class TmdbRepository private constructor(context: Context) :
      */
     suspend fun <T> filterByHomeAvailability(
         items: List<T>,
+        /**
+         * Which queue this pass waits in (2026-12-07).
+         *
+         * The default is the catalogue's gate, which is what the rails, the
+         * keyword legs and every rebuild of Home use. A caller whose latency is
+         * on screen while it runs passes its own, so it cannot inherit that
+         * backlog - see [searchAvailabilitySemaphore], and
+         * [pinnedAvailabilitySemaphore] for the first leg that needed this.
+         *
+         * Same reads, same verdicts, same rule: only the queue differs.
+         */
+        permits: Semaphore = availabilitySemaphore,
         key: (T) -> Pair<Int, String>
     ): List<T> {
 
@@ -3788,7 +3823,7 @@ class TmdbRepository private constructor(context: Context) :
                         return@async item
                     }
 
-                    val verdict = availabilitySemaphore.withPermit {
+                    val verdict = permits.withPermit {
 
                         runCatchingCancellable {
 

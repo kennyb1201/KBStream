@@ -103,12 +103,58 @@ class SearchPagingContractTest {
             repository.contains("searchMoviesPage(query, page = 1)?.items") &&
                 repository.contains("searchTvPage(query, page = 1)?.items")
         )
+        val pageSeam = repository.substringAfter("suspend fun searchMoviesPage(")
+            .substringBefore("suspend fun searchTvPage(")
         assertTrue(
             "the digital-release filter runs per page inside the page seam, " +
                 "exactly as it ran on the only page before",
-            repository.substringAfter("suspend fun searchMoviesPage(")
-                .substringBefore("suspend fun searchTvPage(")
-                .contains("filterByHomeAvailability(response.results)")
+            pageSeam.contains("filterByHomeAvailability(") &&
+                pageSeam.contains("response.results,")
+        )
+        assertTrue(
+            "and it waits in its OWN permit pool (2026-12-07): the shared six " +
+                "belong to Home's catalogue filter, and a session spends thousands " +
+                "of detail reads there while the viewer waits on this page",
+            pageSeam.contains("permits = searchAvailabilitySemaphore")
+        )
+    }
+
+    /**
+     * The pool the catalogue keeps, and the one a search gets, are separate
+     * queues over the SAME reads and verdicts (2026-12-07).
+     *
+     * A shared gate was the defect: the paste that spurred this read
+     * `movies=7189ms` beside `tv=548ms` in one search, against `detail=3125`
+     * catalogue calls in the same process - the movie leg queued behind Home,
+     * not filtered slowly. Two properties therefore matter, and either alone
+     * would be a regression: the default must stay the catalogue's gate (or the
+     * rails lose their throttle), and the search must pass its own (or it is
+     * back in the backlog).
+     */
+    @Test
+    fun `a search filters in its own queue, not the catalogue's`() {
+        val filter = repository.substringAfter("suspend fun <T> filterByHomeAvailability(")
+            .substringBefore("suspend fun <T> filterByHomeAvailabilityById(")
+        assertTrue(
+            "the default is still the catalogue's six permits",
+            filter.contains("permits: Semaphore = availabilitySemaphore")
+        )
+        assertTrue(
+            "and the pass waits in whichever pool it was given",
+            filter.contains("permits.withPermit {") &&
+                !filter.contains("availabilitySemaphore.withPermit {")
+        )
+        assertTrue(
+            "the search pool exists with the catalogue's width",
+            repository.contains(
+                "private val searchAvailabilitySemaphore = Semaphore(permits = 6)"
+            )
+        )
+        assertTrue(
+            "the pinned leg keeps its own, still narrower",
+            repository.contains(
+                "private val pinnedAvailabilitySemaphore = Semaphore(permits = 3)"
+            )
         )
     }
 
