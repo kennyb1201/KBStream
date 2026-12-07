@@ -336,6 +336,67 @@ internal fun shouldOmitLocalAdvanceCard(
 }
 
 /**
+ * Whether an advance card's target sits at or BEFORE the furthest episode this
+ * device has completed - the case the single-row ghost rule cannot see.
+ *
+ * [shouldOmitLocalAdvanceCard] compares the resolver's target with the ONE
+ * candidate row it was built from. That catches a walk that stepped onto the
+ * newest completion, but not a walk that stepped onto an OLDER one: when the
+ * viewer marks several episodes watched (or finishes a run of them), the
+ * candidate row is the newest completion, and a watched-state walk that is
+ * blind to any of those rows answers with one of the earlier episodes. Target
+ * and row differ, so the ghost rule stays out of the way and the rail prints
+ * "Next up" over an episode the viewer has already watched - the reported card
+ * that never advances, even after a restart.
+ *
+ * The completed rows are this device's own writes, so they need no watched-state
+ * walk to be believed: an episode at or before the furthest completion is proof
+ * the target is stale, whatever the season reads said. Season-major, the order
+ * every other episode comparison here uses.
+ *
+ * @param furthestCompleted the show's highest completed (season, episode) from
+ *   its history rows, or null when it names no placeable episode.
+ */
+internal fun advanceTargetAlreadyCompleted(
+    targetSeason: Int?,
+    targetEpisode: Int?,
+    furthestCompleted: Pair<Int, Int>?
+): Boolean {
+    if (targetSeason == null || targetEpisode == null) return false
+    val floor = furthestCompleted ?: return false
+    return targetSeason < floor.first ||
+        (targetSeason == floor.first && targetEpisode <= floor.second)
+}
+
+/**
+ * The episode a stale advance target is measured against: the furthest point
+ * this device has completed.
+ *
+ * The candidate row carries one episode of the show, while [furthestCompleted]
+ * is the whole show's highest - so the fallback walk starts past everything the
+ * viewer has marked, not merely past the row that happened to be picked. Null
+ * when neither names a placeable episode (a pair-less row cannot floor a walk
+ * either, and the caller keeps its old behavior).
+ */
+internal fun advanceFloorPair(
+    rowSeason: Int?,
+    rowEpisode: Int?,
+    furthestCompleted: Pair<Int, Int>?
+): Pair<Int, Int>? {
+    val rowPair =
+        if (rowSeason != null && rowEpisode != null) rowSeason to rowEpisode else null
+
+    return when {
+        rowPair == null -> furthestCompleted
+        furthestCompleted == null -> rowPair
+        furthestCompleted.first > rowPair.first ||
+            (furthestCompleted.first == rowPair.first &&
+                furthestCompleted.second > rowPair.second) -> furthestCompleted
+        else -> rowPair
+    }
+}
+
+/**
  * Ids of in-progress (resume) rows a LATER completed episode has already
  * overtaken — the "Continue S1E5 while the user is actually on S3E15" report.
  *

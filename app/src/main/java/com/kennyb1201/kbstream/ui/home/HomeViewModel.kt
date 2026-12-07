@@ -6985,6 +6985,37 @@ Log.d(
         flavorIds.forEach { rawId -> flavorDetails[rawId] = seriesDetailFor(rawId) }
         val flavorMs = clockMs() - flavorStartedMs
 
+        // The furthest episode this device has completed, per show. The build
+        // below may not print a target at or before it (see
+        // [advanceTargetAlreadyCompleted]): the single-row ghost rule only knows
+        // the newest completion, so a watched-state walk blind to an earlier
+        // marked episode used to print it back as "Next up" for good.
+        //
+        // Keyed the way the candidates are grouped - the resolved TMDB id when
+        // the show resolved, else its raw parent id - so every id flavor of one
+        // show contributes to the same floor.
+        val furthestCompletedByShow =
+            HashMap<String, Pair<Int, Int>>()
+        completedRows.forEach { row ->
+            val season = namedEpisodeNumber(row.season) ?: return@forEach
+            val episode = namedEpisodeNumber(row.episode) ?: return@forEach
+            val rawId = row.parentId.trim().ifBlank { row.id.trim() }
+            val key =
+                flavorDetails[rawId]
+                    ?.id
+                    ?.takeIf { id -> id > 0 }
+                    ?.let { id -> "tmdb:$id" }
+                    ?: "raw:$rawId"
+            val existing = furthestCompletedByShow[key]
+            if (
+                existing == null ||
+                season > existing.first ||
+                (season == existing.first && episode > existing.second)
+            ) {
+                furthestCompletedByShow[key] = season to episode
+            }
+        }
+
         // S3 (spec 2026-11-28): the selection. Pure, and now with no network
         // in it at all - S4's fresh re-asks moved into the build below (spec
         // 2026-11-29, F3), so the two spans cannot swallow each other any more.
@@ -7062,7 +7093,15 @@ Log.d(
                                             caughtUpShows,
                                             clockMs = clockMs,
                                             spans = spans,
-                                            freshRefetches = freshRefetches
+                                            freshRefetches = freshRefetches,
+                                            furthestCompleted =
+                                                furthestCompletedByShow[
+                                                    flavorDetails[parentId]
+                                                        ?.id
+                                                        ?.takeIf { id -> id > 0 }
+                                                        ?.let { id -> "tmdb:$id" }
+                                                        ?: "raw:$parentId"
+                                                ]
                                         )
                                     // Timed even when the build answers null: a
                                     // candidate that resolves to no card still
@@ -7507,7 +7546,13 @@ Log.d(
          */
         freshRefetches: FinishedVerdictRefetches? = null,
         /** True when this card is a second attempt against a fresh detail. */
-        reaskedAlready: Boolean = false
+        reaskedAlready: Boolean = false,
+        /**
+         * The furthest episode this device has completed for the show (see
+         * [advanceTargetAlreadyCompleted]). Null when the caller has no such
+         * evidence, which keeps the single-row ghost rule exactly as it was.
+         */
+        furthestCompleted: Pair<Int, Int>? = null
     ): UpNextItem? {
         // The verdict, not just the detail: a completed row filed under an id
         // that names no title builds the same black tile the resume path drops,
@@ -7616,7 +7661,8 @@ Log.d(
                     clockMs = clockMs,
                     spans = spans,
                     freshRefetches = freshRefetches,
-                    reaskedAlready = true
+                    reaskedAlready = true,
+                    furthestCompleted = furthestCompleted
                 )
             }
 
@@ -7680,7 +7726,8 @@ Log.d(
                     clockMs = clockMs,
                     spans = spans,
                     freshRefetches = freshRefetches,
-                    reaskedAlready = true
+                    reaskedAlready = true,
+                    furthestCompleted = furthestCompleted
                 )
             }
 
@@ -7727,6 +7774,20 @@ Log.d(
         val evidenceIncomplete =
             watchedStateMutex.withLock { parentId in watchedStateIncompleteShows }
 
+        // The single-row ghost rule above cannot see a target that sits BEHIND
+        // a later completion: when the viewer marks several episodes watched,
+        // the candidate row is the newest one, so a walk that answers with an
+        // earlier episode differs from the row and was printed verbatim - the
+        // "Next up" card that never advanced, across restarts. The completed
+        // rows are this device's own writes, so the answer is checked against
+        // them before it is printed (see [advanceTargetAlreadyCompleted]).
+        val targetBehindCompleted =
+            advanceTargetAlreadyCompleted(
+                targetSeason = resolved.season,
+                targetEpisode = resolved.episode,
+                furthestCompleted = furthestCompleted
+            )
+
         val target =
             if (
                 shouldOmitLocalAdvanceCard(
@@ -7735,21 +7796,23 @@ Log.d(
                     rowSeason = row.season,
                     rowEpisode = row.episode,
                     evidenceIncomplete = evidenceIncomplete
-                )
+                ) || targetBehindCompleted
             ) {
-                val rowSeason = row.season ?: return null
-                val rowEpisode = row.episode ?: return null
+                val floorPair =
+                    advanceFloorPair(
+                        rowSeason = row.season,
+                        rowEpisode = row.episode,
+                        furthestCompleted = furthestCompleted
+                    ) ?: return null
 
-                // Floor on the FURTHEST point the state proves, not on the
+                // Floor on the FURTHEST point the evidence proves, not on the
                 // candidate row: the row is the newest completed one under ONE
-                // id flavor, while the resolver's pair is the furthest the
-                // merged state knows (e.g. a tracker told us E5, the local row
-                // is E3). Flooring on the row printed E4 as "next up" while
-                // E5 was already watched.
+                // id flavor, while the furthest completion (and the resolver's
+                // pair) can be later still.
                 val floor =
                     fallbackEpisodeFloor(
-                        rowSeason = rowSeason,
-                        rowEpisode = rowEpisode,
+                        rowSeason = floorPair.first,
+                        rowEpisode = floorPair.second,
                         resolvedSeason = resolved.season,
                         resolvedEpisode = resolved.episode
                     )
