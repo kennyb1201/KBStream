@@ -51,11 +51,36 @@ internal object GuideEntryTrace {
     /** Guards the one-shot record: later window answers belong to a scroll. */
     private var reported = false
 
+    /**
+     * What the first window read spent its time in, in the order it spent it
+     * (2026-12-07, the 0.9.692 paste).
+     *
+     * `guide.entry=20222ms` on a guide whose own numbers all look healthy -
+     * query bound to 80 channels, index-backed plan, `explainMs=4` - is a number
+     * with no next move: the read is four stages (load the source's channel
+     * snapshot, consult the cached matches, resolve the ones that have no row,
+     * then read the programs), and which of them owns twenty seconds decides
+     * everything about the fix. Moving the match to import time is right for one
+     * of them and useless for the other three.
+     *
+     * Recorded only while an entry is open and not yet reported, so a scroll's
+     * window read costs two clock reads and writes nothing.
+     */
+    fun markStage(name: String, ms: Long) {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return
+            stages.append(name).append('=').append(ms.coerceAtLeast(0L)).append("ms ")
+        }
+    }
+
+    private val stages = StringBuilder()
+
     /** Stamps the entry, once per guide open. */
     fun markEntry(atMs: Long = SystemClock.elapsedRealtime()) {
         synchronized(lock) {
             entryAtMs = atMs
             reported = false
+            stages.setLength(0)
         }
     }
 
@@ -75,10 +100,14 @@ internal object GuideEntryTrace {
             reported = true
             (atMs - startedAt).coerceAtLeast(0L)
         }
+        val stageText = synchronized(lock) {
+            stages.toString().trim().also { stages.setLength(0) }
+        }
         PerfTrace.record("guide.entry", leg)
         GuideTrace.note(
             "guide.entry first-row=${leg}ms channels=$channels programs=$programs " +
-                "scope=window match=entry-cached"
+                "scope=window match=entry-cached" +
+                (if (stageText.isEmpty()) "" else " stages[$stageText]")
         )
     }
 }

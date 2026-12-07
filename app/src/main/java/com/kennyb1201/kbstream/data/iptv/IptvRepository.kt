@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.iptv
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteQuery
@@ -1127,11 +1128,22 @@ class IptvRepository(
             return@withContext emptyMap()
         }
 
+        // The entry's four stages, timed for [GuideEntryTrace] (2026-12-07).
+        // `guide.entry` on the 0.9.692 paste was 20 s on a read whose query is
+        // bound to 80 channels and whose plan is an index seek, so the paste
+        // could not say which stage owned it - and the four want opposite fixes
+        // (the snapshot is a 15,893-channel load, the match pass is the one that
+        // could move to import time, the query is the one the plan already
+        // clears). A scroll's window read records nothing: the trace is closed
+        // once the entry has been reported.
+        var stageAtMs = SystemClock.elapsedRealtime()
         val snapshots = guideUrls.mapNotNull { url ->
             val snapshot = getOrCreateGuideSnapshot(url)
             snapshot.takeIf { it.guideChannels.isNotEmpty() }
         }
         if (snapshots.isEmpty()) return@withContext emptyMap()
+        GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs)
+        stageAtMs = SystemClock.elapsedRealtime()
 
         val channelIds = playlist.channels.map { it.id }
         val cachedMatches = HashMap<String, PlaylistEpgMatchEntity>(channelIds.size)
@@ -1150,6 +1162,9 @@ class IptvRepository(
             playlistChannelIds = channelIds.filterNot { it in cachedMatches }
         )
 
+        GuideEntryTrace.markStage("matchCache", SystemClock.elapsedRealtime() - stageAtMs)
+        stageAtMs = SystemClock.elapsedRealtime()
+
         val resolvedMatches = resolveMatchesMulti(
             playlistUrl = playlistUrl,
             epgUrls = guideUrls,
@@ -1160,6 +1175,8 @@ class IptvRepository(
             negativeKey = negativeKey
         )
         if (resolvedMatches.isEmpty()) return@withContext emptyMap()
+        GuideEntryTrace.markStage("resolve", SystemClock.elapsedRealtime() - stageAtMs)
+        stageAtMs = SystemClock.elapsedRealtime()
 
         // Row channel id -> playlist channel id. Programs are stored under the
         // importer's key (epgProgramChannelKey), which is what both sides of
@@ -1198,6 +1215,8 @@ class IptvRepository(
             }
         }
 
+        GuideEntryTrace.markStage("query", SystemClock.elapsedRealtime() - stageAtMs)
+
         val seen = HashSet<ProgramKey>(rows.size)
         rows.forEach { row ->
             val playlistChannelId = playlistIdByProgramKey[normalizeLookupKey(row.channelId)]
@@ -1216,8 +1235,7 @@ class IptvRepository(
             return GuideSnapshot(
                 sourceUrl = normalizedGuideUrl,
                 guideChannels = emptyList(),
-                guideById = emptyMap(),
-                guideByDisplayName = emptyMap()
+                guideById = emptyMap()
             )
         }
 
@@ -1236,22 +1254,11 @@ class IptvRepository(
             }
 
             val guideById = guideChannels.associateBy { normalizeLookupKey(it.id) }
-            val guideByDisplayName = HashMap<String, EpgChannelEntity>(guideChannels.size * 2)
-
-            guideChannels.forEach { guideChannel ->
-                guideChannel.displayNames().forEach { displayName ->
-                    guideByDisplayName.putIfAbsent(
-                        normalizeLookupKey(displayName),
-                        guideChannel
-                    )
-                }
-            }
 
             GuideSnapshot(
                 sourceUrl = normalizedGuideUrl,
                 guideChannels = guideChannels,
-                guideById = guideById,
-                guideByDisplayName = guideByDisplayName
+                guideById = guideById
             ).also { snapshot ->
                 guideSnapshots[normalizedGuideUrl] = CachedGuideSnapshot(revision, snapshot)
                 Log.w(
@@ -2004,12 +2011,35 @@ class IptvRepository(
         val title: String
     )
 
-    private data class GuideSnapshot(
+    /**
+     * One guide source's channels, and the two lookup shapes the matcher asks
+     * for.
+     *
+     * `guideByDisplayName` is LAZY since 2026-12-07. It is the fuzzy path's
+     * index - an entry per display-name variant of every guide channel, i.e.
+     * tens of thousands of normalised strings on this source's 15,893 - and the
+     * only caller that needs it is a channel whose id matched nothing. The
+     * snapshot is built on the FIRST window read of every process (and after
+     * every import), so that allocation used to sit on the guide's own entry
+     * path for a shape most entries never reach. The paste that made it worth
+     * naming is `guide.entry=20222ms`; [GuideEntryTrace]'s stage split says
+     * whether the snapshot was the stage that owned it.
+     */
+    private class GuideSnapshot(
         val sourceUrl: String,
         val guideChannels: List<EpgChannelEntity>,
-        val guideById: Map<String, EpgChannelEntity>,
-        val guideByDisplayName: Map<String, EpgChannelEntity>
-    )
+        val guideById: Map<String, EpgChannelEntity>
+    ) {
+        val guideByDisplayName: Map<String, EpgChannelEntity> by lazy {
+            val byName = HashMap<String, EpgChannelEntity>(guideChannels.size * 2)
+            guideChannels.forEach { guideChannel ->
+                guideChannel.displayNames().forEach { displayName ->
+                    byName.putIfAbsent(normalizeLookupKey(displayName), guideChannel)
+                }
+            }
+            byName
+        }
+    }
 
     /**
      * Identity of a lineup query — everything that can change the emitted rows.
