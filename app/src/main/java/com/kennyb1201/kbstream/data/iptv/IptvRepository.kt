@@ -2025,12 +2025,15 @@ class IptvRepository(
      * naming is `guide.entry=20222ms`; [GuideEntryTrace]'s stage split says
      * whether the snapshot was the stage that owned it.
      *
-     * The lazy block calls [epgLookupKey] rather than the repository's
-     * `normalizeLookupKey` delegate: this is a NESTED class, so it has no
-     * receiver to reach an outer member from, and the delegate is that
-     * function and nothing else.
+     * `inner` (2026-12-07) because the index is built from the repository's own
+     * `displayNames()` and `normalizeLookupKey`, and a nested class has no
+     * receiver to call either through - the release build said so at the lazy
+     * body twice. The alternative was lifting the name normaliser to a
+     * file-level function, which is a wider change than a cache entry's
+     * visibility; the snapshot's lifetime is already the repository's, since
+     * the map that holds it is one of the repository's fields.
      */
-    private class GuideSnapshot(
+    private inner class GuideSnapshot(
         val sourceUrl: String,
         val guideChannels: List<EpgChannelEntity>,
         val guideById: Map<String, EpgChannelEntity>
@@ -2039,7 +2042,7 @@ class IptvRepository(
             val byName = HashMap<String, EpgChannelEntity>(guideChannels.size * 2)
             guideChannels.forEach { guideChannel ->
                 guideChannel.displayNames().forEach { displayName ->
-                    byName.putIfAbsent(epgLookupKey(displayName), guideChannel)
+                    byName.putIfAbsent(normalizeLookupKey(displayName), guideChannel)
                 }
             }
             byName
