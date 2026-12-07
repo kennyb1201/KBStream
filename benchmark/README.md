@@ -26,6 +26,19 @@ workflow): it boots the same KVM emulator the baseline capture uses, runs this
 task on it, and attaches the result XML. Those are emulator numbers on a shared
 runner - use them to compare one build with the next, not to judge the box.
 
+The rail walk is **opt-in**, because a fresh emulator has an empty Home and the
+walk measures nothing there (it produced zero frames, which fails the metric
+outright):
+
+```
+./gradlew :benchmark:connectedBenchmarkAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.kbstream.railWalk=1
+```
+
+Run that against a device that is signed in, with rails on screen. The CI job
+reports the startup metrics and the startup's frames, which a fresh install
+always draws.
+
 Results are printed per iteration and as a summary in the Gradle output
 (`timeToInitialDisplayMs`, `timeToFullDisplayMs`, and the frame metrics). Copy the
 summary line into the commit message when a change is justified by it.
@@ -37,10 +50,13 @@ summary line into the commit message when a change is justified by it.
   what the viewer sees, the second is what they wait for before the remote does
   anything useful. Startup work (prefs warm, work enqueue, Coil, add-on refresh)
   moves whichever of the two it touches.
-- `HomeBenchmark.homeRailScroll` - `FrameTimingMetric`. DOWN off the hero, then
-  six RIGHT presses across the first rail. This is the walk the TCL complaints
-  were about, and the number to watch is `frameDurationCpuMs` p95 rather than the
-  mean: a mean hides the single dropped frame the viewer notices.
+- `HomeBenchmark.coldStartup` also carries `FrameTimingMetric`, so the startup's
+  own frames (splash, first Home) are reported even on a fresh install - that is
+  what CI compares build to build.
+- `HomeBenchmark.homeRailScroll` - `FrameTimingMetric`, opt-in. DOWN off the hero,
+  then six RIGHT presses across the first rail. This is the walk the TCL
+  complaints were about, and the number to watch is `frameDurationCpuMs` p95
+  rather than the mean: a mean hides the single dropped frame the viewer notices.
 
 Both run with `CompilationMode.Full()`, which pre-compiles the app so the numbers
 compare the app's own work rather than JIT warm-up. Use `CompilationMode.Partial()`
