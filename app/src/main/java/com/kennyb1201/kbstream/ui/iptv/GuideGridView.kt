@@ -318,6 +318,22 @@ internal fun GuideGridView(
     // request, consumed by the gain that arrives a frame later, so a deliberate
     // exit up is never reclaimed - and every other gain is.
     var headerHandoff by remember { mutableStateOf(false) }
+    // Whether the viewer is still STANDING in the header on the visit the grid
+    // asked for (2026-12-07). [headerHandoff] is consumed by the first gain of
+    // that visit; this stays set until the grid takes focus back, so a second
+    // gain in the same visit is a walk between the buttons rather than a loss.
+    //
+    // The field: "hitting Right from the grid/list button sometimes shoots me
+    // back down into the cells", pasted as an asked gain followed one press
+    // later by a reclaim to the sidebar. The header clears its own "the row
+    // still holds focus" claim when the row's whole subtree loses focus, and on
+    // this platform a walk from one button to the next can arrive as two focus
+    // passes - out of the old button, into the new one - so the row is briefly
+    // focus-less and the button the viewer aimed at reports a gain nobody stole.
+    // One gain per visit survives that timing: the visitor the reclaim exists
+    // for - focus landing in the header from nowhere while the grid held it -
+    // has no visit to inherit.
+    var headerVisitHeld by remember { mutableStateOf(false) }
     /**
      * One entry per Up that should reach the header (2026-12-06).
      *
@@ -673,9 +689,15 @@ internal fun GuideGridView(
         if (headerGainSignal <= 0) return@LaunchedEffect
         if (headerHandoff) {
             headerHandoff = false
+            headerVisitHeld = true
             GuideTrace.note("grid header gain asked signal=$headerGainSignal")
             return@LaunchedEffect
         }
+        // 2026-12-07: the visit the grid opened is still open, so this gain is
+        // the viewer walking along the buttons they asked to reach - the D-pad
+        // is where they just put it. Reclaiming here was the field's "Right
+        // from the list button sends me back into the cells".
+        if (headerVisitHeld) return@LaunchedEffect
         // The grid never held focus: nothing was lost (a list->grid toggle keeps
         // the header toggle focused, by design), so there is nothing to reclaim.
         if (!gridOwnedFocus || rows.isEmpty()) return@LaunchedEffect
@@ -1408,6 +1430,9 @@ internal fun GuideGridView(
                     onRowFocus = {
                         focusHome = GridFocusHome.SIDEBAR
                         gridOwnedFocus = true
+                        // The header visit is over: the next gain there is not
+                        // the walk (2026-12-07).
+                        headerVisitHeld = false
                     },
                 )
             }
@@ -1525,6 +1550,7 @@ internal fun GuideGridView(
                                     focusedCellId = null
                                     focusHome = GridFocusHome.CHANNEL
                                     gridOwnedFocus = true
+                                    headerVisitHeld = false
                                 },
                                 onPlay = { onPlay(row.item) },
                             )
@@ -1549,6 +1575,7 @@ internal fun GuideGridView(
                                     // header gain it did not ask for is a loss
                                     // and is reclaimed (2026-12-05).
                                     gridOwnedFocus = true
+                                    headerVisitHeld = false
                                 },
                                 onKey = { cell, key -> onCellKey(index, cell, key) },
                             )

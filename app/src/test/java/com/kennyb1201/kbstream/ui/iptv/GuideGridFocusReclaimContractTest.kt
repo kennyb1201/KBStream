@@ -221,6 +221,39 @@ class GuideGridFocusReclaimContractTest {
         )
     }
 
+    // ── C6: a walk inside the header is not a loss (2026-12-07) ─────────────
+
+    @Test
+    fun `a second gain in the visit the grid opened is a walk`() {
+        // The field: "right from the grid/list button sometimes shoots me back
+        // down into the cells", pasted as `grid header gain asked signal=28`
+        // followed one press later by `grid focus-reclaim signal=29
+        // home=sidebar`. The Up was honoured; the Right that followed was
+        // treated as a second, unasked gain and reclaimed. The visit the ask
+        // opens now outlives its first gain.
+        assertTrue(
+            "C6a: the asked gain opens a visit, it does not stand alone",
+            reclaim.contains("headerVisitHeld = true")
+        )
+        assertTrue(
+            "C6b: and a later gain in that visit returns before any reclaim",
+            reclaim.contains("if (headerVisitHeld) return@LaunchedEffect") &&
+                reclaim.indexOf("if (headerVisitHeld) return@LaunchedEffect") <
+                reclaim.indexOf("if (!gridOwnedFocus")
+        )
+        assertTrue(
+            "C6c: the visit closes on every landing into the grid - the channel " +
+                "column, the cells and the sidebar are all of the homes it has - so " +
+                "the next stray gain is still reclaimed",
+            grid.countOccurrences("headerVisitHeld = false") == 3
+        )
+        assertTrue(
+            "C6d: and it is not a second handoff: the one Up ask still arms one flag, " +
+                "so a press that could not land cannot leave two armed",
+            grid.countOccurrences("headerHandoff = true") == 1
+        )
+    }
+
     // ── C5: nothing else about the header changed ──────────────────────────
 
     @Test
