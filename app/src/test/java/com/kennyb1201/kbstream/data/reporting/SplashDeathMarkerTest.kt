@@ -64,7 +64,7 @@ class SplashDeathMarkerTest {
     }
 
     @Test
-    fun `both phases of the hand-off arm the marker, and each names its own attempt`() {
+    fun `every phase of the hand-off arms the marker, and each names its own attempt`() {
         assertTrue(
             "the Detail deep link resolves the target before any PendingPlay exists, " +
                 "and that is the phase a Continue Watching press waits in",
@@ -75,12 +75,22 @@ class SplashDeathMarkerTest {
             handoff.contains("pending != null -> \"resolve:\${pending.target.streamId}\"")
         )
         assertTrue(
+            "the picker's own pick and a DVR catch-up reach the player with no " +
+                "resolve, so the launch itself is the third",
+            handoff.contains("\"player:\${playerSplash.parentType}:\${playerSplash.parentId}:\"") &&
+                handoff.contains("\"\${playerSplash.season}:\${playerSplash.episode}\"")
+        )
+        assertTrue(
             "a splash no one arms is a death no one reports",
-            2 == handoff.split("PlaybackDeathMarker.arm(").size - 1
+            3 == handoff.split("PlaybackDeathMarker.arm(").size - 1
         )
         assertTrue(
             "the report has to say which attempt died, not which player",
-            2 == handoff.split("engine = PlaybackDeathMarker.ENGINE_SPLASH,").size - 1
+            3 == handoff.split("engine = PlaybackDeathMarker.ENGINE_SPLASH,").size - 1
+        )
+        assertTrue(
+            "and a death in the launch phase still names the title it was opening",
+            handoff.contains("title = playerSplash.itemName,")
         )
         assertTrue(
             "the Detail phase names the episode the deep link is waiting to play",

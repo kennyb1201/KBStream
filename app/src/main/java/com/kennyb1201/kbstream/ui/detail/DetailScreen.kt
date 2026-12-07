@@ -365,6 +365,22 @@ private const val TAG = "DETAIL"
  */
 private const val SEASON_FOCUS_DWELL_MS = 140L
 
+/**
+ * How long a MOVIE deep link waits for its resume row before playing from the
+ * start.
+ *
+ * A movie's deep link - a Continue Watching card, the widget, "Play on TV" -
+ * waits for [DetailViewModel.resumeInfo] because that row is what makes the
+ * press a RESUME rather than a fresh start. Every other wait on this path has an
+ * exit: the season listing has failed and empty answers, and the root id has
+ * [DetailViewModel.STREAM_ROOT_WAIT_MS]. This one had none, so a history read
+ * that never published parked the hand-off's splash for good - covered, no
+ * player behind it, and nothing on screen to say why. Same 5 s shape as the root
+ * id, and the same outcome: a degraded-but-playing launch with no resume point
+ * beats a splash that never ends (audit 2026-12-07).
+ */
+private const val MOVIE_RESUME_WAIT_MS = 5_000L
+
 private const val GENRE_ROW_KEY = "genrerow"
 
 /**
@@ -6236,6 +6252,19 @@ fun DetailScreen(
             }
 
             var autoPlayed by remember { mutableStateOf(false) }
+            // The movie deep link's own bound (see MOVIE_RESUME_WAIT_MS), started
+            // only for a deep-linked press: every other way in either has its
+            // resume row already or does not want one.
+            var resumeWaitExpired by remember(type, id) { mutableStateOf(false) }
+            LaunchedEffect(type, id, initialTarget) {
+                // A movie's history row is the only thing this waits for; a
+                // series deep link has the episode list and the root id as its
+                // own exits, and flipping a key on it at 5 s would restart the
+                // delivery below for nothing.
+                if (initialTarget == null || normalizedType == "series") return@LaunchedEffect
+                delay(MOVIE_RESUME_WAIT_MS)
+                resumeWaitExpired = true
+            }
             LaunchedEffect(
                 initialTarget,
                 // F3: the billboard's Play is a press like any other, so it is a
@@ -6254,7 +6283,11 @@ fun DetailScreen(
                 // loading flips false once, so without this a CW deep link
                 // parked in the wait below for good and the player never opened.
                 episodeError,
-                resumeInfo
+                resumeInfo,
+                // The movie deep link's bound: the flip is what lets a deep link
+                // whose resume read never published play from the start instead
+                // of parking on its splash forever.
+                resumeWaitExpired
             ) {
                 if (
                     autoPlayed ||
@@ -6312,7 +6345,10 @@ fun DetailScreen(
                     // button beside it.
                     !autoPlay &&
                     normalizedType != "series" &&
-                    resumeInfo == null
+                    resumeInfo == null &&
+                    // ...but not forever: a history read that never publishes
+                    // must not hold the splash up with no player behind it.
+                    !resumeWaitExpired
                 ) return@LaunchedEffect
 
                 // Wait for the resolved root id before the request is named.

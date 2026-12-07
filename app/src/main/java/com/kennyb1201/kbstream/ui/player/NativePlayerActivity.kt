@@ -18373,7 +18373,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // a destroy with the panel up must not leave it reposting against a
         // dead window for the life of the process (2026-12-06).
         infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
-        playbackDeathToken?.let { PlaybackDeathMarker.clear(this, it) }
+        // Not on the ENGINE hand-over. The successor arms its own marker in its
+        // onCreate, and the gap between this destroy and that arm IS the
+        // hand-over: the few hundred milliseconds a box needs to build the other
+        // engine's window, at the memory peak of the switch. Clearing here put a
+        // hole in exactly that window, so a switch that never arrived reported
+        // nothing (audit 2026-12-07). The token guard still keeps this from
+        // clearing a successor that has already armed itself.
+        if (!mpvHandoffStarted) {
+            playbackDeathToken?.let { PlaybackDeathMarker.clear(this, it) }
+        }
         // Safety net for a player that never reached onStop's counterpart:
         // leaving this set would hold guide writes back forever.
         EpgWriteGate.setPlayerActive(false)

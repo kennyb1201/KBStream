@@ -588,6 +588,56 @@ private fun Screen.hostsAppTopBar(): Boolean = when (this) {
 // and the stream navigation keys all live in NavStateSerialization.kt.
 
 
+/**
+ * The hand-off a configuration change must not eat.
+ *
+ * A press that is already on its splash lives in composition state alone: the
+ * resolve is `remember`ed, and the deep link's `pendingTarget` is deliberately
+ * absent from the shell's saved screen (a persisted one re-fires the play on a
+ * process-death restore). So an activity re-created mid-hand-off - a theme or
+ * profile `recreate()`, a density change; orientation is in the manifest's
+ * `configChanges` and does not re-create it - came back with nothing to play:
+ * the splash went away, no player opened, and nothing was reported, because
+ * nothing had failed. A dead press that looks like a dead app is the worst shape
+ * a bug can have (audit 2026-12-07).
+ *
+ * A process-scoped store rather than a ViewModel, because the only two
+ * properties that matter are "outlives the activity being re-created" and "does
+ * not outlive the process", and a plain object is both without lifecycle
+ * plumbing. [MainActivity.onDestroy] throws it away when the shell is torn down
+ * for good, so a re-launch in the same process cannot inherit an old press.
+ *
+ * Two fields, one per phase of the attempt: [arrival] is the Detail deep link
+ * that has not handed its target over yet, and [pending] is the resolve that
+ * follows it. [AppRoot]'s hand-off death marker holds and forgets them, because
+ * arming that marker is the one place that already knows an attempt exists.
+ */
+private object HandoffMemory {
+
+    /** The resolve phase: the sources are being found for this launch. */
+    var pending by mutableStateOf<PendingPlay?>(null)
+
+    /** The deep-link phase: a Detail page that has not delivered its target. */
+    var arrival by mutableStateOf<Screen.Detail?>(null)
+
+    /** Phase one is remembered as it is taken, so a re-create can take it again. */
+    fun hold(arrival: Screen.Detail) {
+        this.arrival = arrival
+    }
+
+    /** Phase two replaces it: the target is handed over and the resolve begins. */
+    fun hold(pending: PendingPlay) {
+        this.pending = pending
+        arrival = null
+    }
+
+    /** Nothing is waiting for a player any more: played, cancelled or failed. */
+    fun forget() {
+        pending = null
+        arrival = null
+    }
+}
+
 // A playback request whose sources are resolved in the background when
 // autoselect is on: the current screen stays visible (with a brief "Finding
 // sources" overlay) and playback starts straight from the player. The streams
@@ -1297,6 +1347,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * The hand-off outlives a configuration change, never the activity it was
+     * pressed in: a shell torn down for good must not leave a press waiting for
+     * a composition that will not come (see [HandoffMemory]). Re-creation is the
+     * one destroy that is not an end, and the platform says so - which is also
+     * why the store is not cleared from composition teardown, where a re-create
+     * is indistinguishable from a finish.
+     */
+    override fun onDestroy() {
+        if (!isChangingConfigurations) HandoffMemory.forget()
+        super.onDestroy()
+    }
+
+    /**
      * The first frame is when the launch is over for the user — and it is the
      * one number the frame-timing warnings in logcat ("Skipped 39 frames!",
      * "Davey! duration=923ms") cannot attribute to anything. Recorded once,
@@ -1753,9 +1816,12 @@ fun AppRoot(
     // playback starts straight from the player — the streams picker never
     // flashes before playback. The picker is only shown as a fallback when
     // nothing playable resolves.
-    var pendingAutoPlay by remember {
-        mutableStateOf<PendingPlay?>(null)
-    }
+    //
+    // Held in [HandoffMemory], not `remember`: a re-created activity (a theme or
+    // profile `recreate()`, a density change) used to drop the press mid-splash -
+    // the splash vanished and no player opened, with nothing to report. The store
+    // is process-scoped, so a cold launch still starts with none of it.
+    var pendingAutoPlay by HandoffMemory::pending
 
     // Clearlogos DetailScreen has resolved, keyed by "type:id".
     //
@@ -3965,6 +4031,14 @@ fun AppRoot(
             // so the phone gets the same one-shot from here.
             val arrival = remember(current.type, current.id) {
                 navSeam.takeDetailArrival(current.type, current.id)
+                    // A re-create takes the seam's slot with it (it lives beside
+                    // the controller, and the controller is new). What the slot
+                    // held is in [HandoffMemory], so a deep link that had not
+                    // delivered yet delivers now, instead of leaving this page
+                    // open with the press dropped.
+                    ?: HandoffMemory.arrival?.takeIf {
+                        it.type == current.type && it.id == current.id
+                    }
             }
 
             DetailScreen(
@@ -5234,17 +5308,33 @@ fun AppRoot(
     // add-on root id before it hands over a target, and only then does
     // `pendingAutoPlay` exist to resolve sources against.
     //
-    // One attempt, two keys: the key changes between the phases, so the marker
-    // is re-armed for whichever is on screen. Both arms are synchronous and the
-    // engine's own arm takes the token over as soon as its activity exists, so
-    // the re-arm cannot invent a death; a Back press, a failed resolve and the
-    // player launch all dispose this effect, which clears it.
+    // One attempt, three keys: the key changes between the phases, so the marker
+    // is re-armed for whichever is on screen. The third is the launch itself -
+    // the picker's own pick and a DVR catch-up reach the player with no resolve
+    // at all, and the player activity's window does not exist when it is asked
+    // for. Every arm is synchronous and the engine's own arm takes the token over
+    // as soon as its activity exists, so a re-arm cannot invent a death; a Back
+    // press, a failed resolve and the player launch all dispose this effect,
+    // which clears it.
     val handoffAttemptKey = when {
         detailAutoPlay != null -> "detail:${detailAutoPlay.type}:${detailAutoPlay.id}"
         pending != null -> "resolve:${pending.target.streamId}"
+        playerSplash != null ->
+            "player:${playerSplash.parentType}:${playerSplash.parentId}:" +
+                "${playerSplash.season}:${playerSplash.episode}"
         else -> null
     }
     DisposableEffect(handoffAttemptKey) {
+        // The attempt, held for the activity re-create that would otherwise end
+        // it silently (see [HandoffMemory]). Held by the phase on screen and
+        // dropped the moment no phase is - which includes the player's own
+        // launch, so a restored hand-off can never re-fire behind a session that
+        // is already up.
+        when {
+            detailAutoPlay != null -> HandoffMemory.hold(detailAutoPlay)
+            pending != null -> HandoffMemory.hold(pending)
+            else -> HandoffMemory.forget()
+        }
         val token = when {
             detailAutoPlay != null -> PlaybackDeathMarker.arm(
                 context = context,
@@ -5263,6 +5353,16 @@ fun AppRoot(
                 season = pending.target.season,
                 episode = pending.target.episode,
                 sourceUrl = null
+            )
+            playerSplash != null -> PlaybackDeathMarker.arm(
+                context = context,
+                engine = PlaybackDeathMarker.ENGINE_SPLASH,
+                title = playerSplash.itemName,
+                season = playerSplash.season,
+                episode = playerSplash.episode,
+                // This phase has the source: the marker keeps only its host, so
+                // a death here says which add-on's link the launch was on.
+                sourceUrl = playerSplash.url
             )
             else -> null
         }
