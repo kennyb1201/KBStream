@@ -2493,9 +2493,18 @@ class SimklRepository(
                 body != null
             ) {
                 if (profileChanged()) {
+                    // The ids named here too (2026-12-07): a `blob source=none`
+                    // paste cannot say whether the blob was never written or
+                    // written and lost, and this drop is one of the two writers
+                    // that leave nothing behind. `from=null` is the case worth
+                    // seeing - the profile was not resolved when the fetch
+                    // started, so the comparison below reports a switch that
+                    // never happened.
                     Log.w(
                         "SIMKL_REPO",
-                        "all-show response dropped: profile switched mid-fetch"
+                        "all-show response dropped: profile switched mid-fetch " +
+                            "(from=${profileAtStart ?: "null"} " +
+                            "to=${com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id ?: "null"})"
                     )
                     return@withLock cached
                 }
@@ -2518,23 +2527,53 @@ class SimklRepository(
                 noteLibraryReadError(null)
 
                 runCatchingCancellable {
+                    val blobKey =
+                        tokenScopedDiskKey(
+                            ALL_SHOW_ITEMS_DISK_KEY_BASE,
+                            accessToken
+                        )
+
+                    val blobJson =
+                        allShowsJsonAdapter
+                            .toJson(
+                                body
+                            )
+
+                    val dao =
+                        tmdbJsonCacheDao
+
                     tmdbJsonCacheDao?.upsert(
                         TmdbJsonCacheEntity(
                             key =
-                                tokenScopedDiskKey(
-                                    ALL_SHOW_ITEMS_DISK_KEY_BASE,
-                                    accessToken
-                                ),
+                                blobKey,
 
                             json =
-                                allShowsJsonAdapter
-                                    .toJson(
-                                        body
-                                    ),
+                                blobJson,
 
                             updatedAt =
                                 now
                         )
+                    )
+
+                    // The WRITE side of the stamp the read side already reports
+                    // (2026-12-07). `caught-up blob source=none ageMs=-1` reads
+                    // the same whether this process never wrote a blob (a first
+                    // load after an update, or a fetch the profile guard
+                    // dropped) or wrote one the next read cannot find - and the
+                    // two have different fixes (a re-fetch policy vs. a key the
+                    // read and the write disagree about). `found` is a read-back
+                    // of the row just written under the key the READS use: a
+                    // number beside `dao=true` is persistence proven, `null` is
+                    // a write that did not land where the read looks.
+                    val found =
+                        dao?.let { readSimklJsonFromDisk(blobKey)?.updatedAt }
+
+                    Log.d(
+                        "SIMKL_REPO",
+                        "all-show blob write: shows=${body.shows.size}" +
+                            " bytes=${blobJson.length}" +
+                            " dao=${dao != null}" +
+                            " found=$found"
                     )
                 }
 
