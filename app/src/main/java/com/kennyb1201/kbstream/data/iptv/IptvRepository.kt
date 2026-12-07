@@ -2024,6 +2024,11 @@ class IptvRepository(
      * path for a shape most entries never reach. The paste that made it worth
      * naming is `guide.entry=20222ms`; [GuideEntryTrace]'s stage split says
      * whether the snapshot was the stage that owned it.
+     *
+     * The lazy block calls [epgLookupKey] rather than the repository's
+     * `normalizeLookupKey` delegate: this is a NESTED class, so it has no
+     * receiver to reach an outer member from, and the delegate is that
+     * function and nothing else.
      */
     private class GuideSnapshot(
         val sourceUrl: String,
@@ -2034,7 +2039,7 @@ class IptvRepository(
             val byName = HashMap<String, EpgChannelEntity>(guideChannels.size * 2)
             guideChannels.forEach { guideChannel ->
                 guideChannel.displayNames().forEach { displayName ->
-                    byName.putIfAbsent(normalizeLookupKey(displayName), guideChannel)
+                    byName.putIfAbsent(epgLookupKey(displayName), guideChannel)
                 }
             }
             byName
