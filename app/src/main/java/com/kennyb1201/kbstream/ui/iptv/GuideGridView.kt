@@ -446,6 +446,13 @@ internal fun GuideGridView(
     // F3e: the per-cell requester map is pruned to the live set, exactly as the
     // list's row map is. A cell that leaves the window leaves; one that returns
     // is recreated.
+    //
+    // 2026-12-07: this is the DATA half of the rule. A cell that stays in the rows
+    // but leaves the row's composed slice keeps its id here, and a row recycled
+    // out of the grid's lazy column keeps its key - so "there is an entry" used to
+    // outlive "there is a node". The composition answers that half itself now:
+    // every node files and withdraws its own requester through
+    // [RegisterGridRequester].
     LaunchedEffect(rows) {
         val liveCells = rows.asSequence().flatMap { it.cells.asSequence() }.map { it.id }.toHashSet()
         cellRequesters.keys.retainAll(liveCells)
@@ -1573,6 +1580,8 @@ internal fun GuideGridView(
                     // row edge is the separator and the focus ring is unchanged.
                 ) {
                     itemsIndexed(items = rows, key = { _, row -> row.channelKey }) { index, row ->
+                        val rowRequester = remember(row.channelKey) { FocusRequester() }
+                        RegisterGridRequester(channelRequesters, row.channelKey, rowRequester)
                         Row(modifier = Modifier.fillMaxWidth().height(GRID_ROW_HEIGHT)) {
                             ChannelCell(
                                 row = row,
@@ -1582,11 +1591,7 @@ internal fun GuideGridView(
                                 // absent one, so its rendering does not change (S5).
                                 guidePending = row.item.channel.id !in resolvedGuideIds &&
                                     programsByChannel[row.item.channel.id].isNullOrEmpty(),
-                                requester = remember(row.channelKey) {
-                                    FocusRequester().also {
-                                        channelRequesters[row.channelKey] = it
-                                    }
-                                },
+                                requester = rowRequester,
                                 onKey = { key -> onChannelKey(index, key) },
                                 onFocus = {
                                     focusedRow = index
@@ -1626,6 +1631,36 @@ internal fun GuideGridView(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Files a guide focus requester under [key] for the life of the composable that
+ * owns the node, and takes it back out when that composable leaves (2026-12-07).
+ *
+ * These maps used to be written during composition and never cleaned, so an
+ * entry outlived the node that registered it: a cell dropped from a row's
+ * composed slice, or a row recycled out of the grid's lazy column, left its
+ * requester behind. Every reader treats "there is an entry" as "there is a node
+ * to ask", and the TCL paste is what that costs - `grid handoff channel-right
+ * ... onScreen=true requester=true direct=false`: the ask hit a dead requester,
+ * returned false, and the press fell through to the pending landing it did not
+ * need. Disposing the registration is what Home's card rail and Detail's rail
+ * already do; the removal is conditional on the value still being THIS
+ * requester, so a replacement filed under the same key survives the old node's
+ * disposal.
+ */
+@Composable
+private fun RegisterGridRequester(
+    requesters: MutableMap<String, FocusRequester>,
+    key: String,
+    requester: FocusRequester,
+) {
+    DisposableEffect(key, requester) {
+        requesters[key] = requester
+        onDispose {
+            if (requesters[key] === requester) requesters.remove(key)
         }
     }
 }
@@ -1711,9 +1746,8 @@ private fun GroupsSidebar(
         ) {
             itemsIndexed(items = groups, key = { _, label -> "sidebar-$label" }) { index, label ->
                 val selected = label == selectedGroup
-                val requester = remember(label) {
-                    FocusRequester().also { requesters[label] = it }
-                }
+                val requester = remember(label) { FocusRequester() }
+                RegisterGridRequester(requesters, label, requester)
                 var focused by remember(label) { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
@@ -1978,6 +2012,11 @@ private fun ProgramRow(
                     for (cellIndex in slice.from..slice.to) {
                         val cell = row.cells.getOrNull(cellIndex) ?: continue
                         key(cell.id) {
+                            // The node is filed for as long as this cell is
+                            // composed, and taken back out when the slice drops
+                            // it (2026-12-07, see [RegisterGridRequester]).
+                            val cellRequester = remember(cell.id) { FocusRequester() }
+                            RegisterGridRequester(requesters, cell.id, cellRequester)
                             // F3b: ONE lookup for both surfaces - the phone cell
                             // calls the same function.
                             val score = scoreFor(channelId, cell, nowMs, scores)
@@ -1997,9 +2036,7 @@ private fun ProgramRow(
                                 reminderSet = score == null && !cell.isGap && reminderKeys.contains(
                                     ReminderRules.reminderKey(channelId, cell.startUtcMillis)
                                 ),
-                                requester = remember(cell.id) {
-                                    FocusRequester().also { requesters[cell.id] = it }
-                                },
+                                requester = cellRequester,
                                 onKey = { key -> onKey(cell, key) },
                                 onFocus = { onCellFocus(cell) },
                             )
