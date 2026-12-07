@@ -120,8 +120,15 @@ jobs:
       # that the test finished. androidx.benchmark writes them to
       # additional_test_output/*-benchmarkData.json on the device, which UTP pulls
       # back into benchmark/build. Printing them here is what makes a run readable
-      # without downloading anything (2026-12-07: the first green run printed
-      # "(no metric lines)" because it grepped the wrong file).
+      # without downloading anything.
+      #
+      # That file is an object, `{context, benchmarks: [...]}`, and its two kinds
+      # of metric sit under different keys (2026-12-07: the first green run grepped
+      # the XML, the second assumed a top-level list and died with "'str' object has
+      # no attribute 'get'"). StartupTimingMetric aggregates into `metrics` as
+      # min/median/max; FrameTimingMetric samples every frame it saw into
+      # `sampledMetrics` as percentiles, because a start is a distribution of frames
+      # rather than one number.
       - name: Print the numbers
         if: always()
         run: |
@@ -134,22 +141,36 @@ jobs:
           python3 - "${files[@]}" <<'PY'
           import json, sys
 
+          AGGREGATE_KEYS = ("minimum", "min", "median", "maximum", "max")
+
           for path in sys.argv[1:]:
               print(f"--- {path}")
               with open(path) as fh:
-                  results = json.load(fh)
+                  data = json.load(fh)
+              results = data.get("benchmarks", []) if isinstance(data, dict) else data
               for result in results:
                   print(f"\n{result.get('name')}  ({result.get('className')})")
                   for name, metric in sorted(result.get("metrics", {}).items()):
-                      parts = []
-                      for key in ("minimum", "min", "median", "maximum", "max"):
-                          value = metric.get(key)
-                          if isinstance(value, (int, float)):
-                              parts.append(f"{key} {value:.1f}")
+                      parts = [
+                          f"{key} {metric[key]:.1f}"
+                          for key in AGGREGATE_KEYS
+                          if isinstance(metric.get(key), (int, float))
+                      ]
                       if parts:
                           print(f"  {name:24s} " + ", ".join(parts))
                       else:
-                          print(f"  {name:24s} " + json.dumps(metric.get("runs"))[:200])
+                          print(f"  {name:24s} " + json.dumps(metric.get('runs'))[:200])
+                  # Percentiles are named by the metric, so print whichever ones it
+                  # has instead of a fixed list: for a cold start P50 is the frame a
+                  # viewer feels and P90 is the one they complain about.
+                  for name, metric in sorted(result.get("sampledMetrics", {}).items()):
+                      parts = [
+                          f"{key} {value:.1f}"
+                          for key, value in metric.items()
+                          if key.upper().startswith("P") and isinstance(value, (int, float))
+                      ]
+                      if parts:
+                          print(f"  {name:24s} " + ", ".join(parts))
           PY
 
       - name: Upload the measurement
