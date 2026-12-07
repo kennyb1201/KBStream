@@ -397,6 +397,40 @@ internal fun advanceFloorPair(
 }
 
 /**
+ * The pair an UNENRICHED advance card may print: one past the furthest episode
+ * this device's own rows prove, in that same season.
+ *
+ * Field 2026-12-07: a show whose TMDB detail never resolved built no card at
+ * all, so marking an episode of it deleted the resume row and the show with it -
+ * the second of the two silent drops on that rail. The row names an episode and
+ * this device wrote it, which is enough to state the next number; and it is
+ * strictly after everything the rows prove, so it can never be the finished
+ * episode the cold-entry ghost was.
+ *
+ * Null when neither the row nor the completions name a pair: a whole-show mark
+ * (a series override with no season or episode) has nothing to count from, and a
+ * card with no number is the S1E1 floor the ghost spec closed.
+ *
+ * @return the season-major floor's next episode, see [advanceFloorPair].
+ */
+internal fun nextAdvancePair(
+    rowSeason: Int?,
+    rowEpisode: Int?,
+    furthestCompleted: Pair<Int, Int>?
+): Pair<Int, Int>? =
+    advanceFloorPair(
+        rowSeason = rowSeason,
+        rowEpisode = rowEpisode,
+        furthestCompleted = furthestCompleted
+    )?.let { floor ->
+        // Only the episode advances: a floor's season is already the season the
+        // next episode belongs to, and the walk that would cross a season
+        // boundary needs the listing - which is exactly what is unavailable
+        // here.
+        floor.first to floor.second + 1
+    }
+
+/**
  * Ids of in-progress (resume) rows a LATER completed episode has already
  * overtaken — the "Continue S1E5 while the user is actually on S3E15" report.
  *

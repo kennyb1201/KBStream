@@ -226,7 +226,16 @@ class LocalAdvanceCardOmissionTest {
         assertTrue(
             "and the show may only be omitted when the listing has nothing " +
                 "aired left: $omission",
-            omission.contains("?: return null")
+            omission.contains("AfterRowWalk.NothingLeft -> return null")
+        )
+        assertTrue(
+            "every other answer keeps the card on the next unconfirmed " +
+                "position (field 2026-12-07: a mark must not delete the show): " +
+                ": $omission",
+            omission.contains(
+                "is AfterRowWalk.Unconfirmed -> ResolvedHomeSeriesTarget( " +
+                    "season = walk.season, episode = walk.episode )"
+            )
         )
     }
 
@@ -256,8 +265,16 @@ class LocalAdvanceCardOmissionTest {
             walk.contains("!isKnownAired(firstUnwatched.airDate)")
         )
         assertTrue(
-            "the first empty season is the end of the show: $walk",
-            walk.contains("if (episodes.isEmpty()) return null")
+            "only a definitive miss after an answer is the end of the show: " +
+                "$walk",
+            walk.contains("isDefinitiveMiss(failure) && listingAnswered") &&
+                walk.contains("AfterRowWalk.NothingLeft")
+        )
+        assertTrue(
+            "and every other unconfirmed answer keeps the show, because it " +
+                "says nothing about whether episodes are left: $walk",
+            walk.contains("return AfterRowWalk.Unconfirmed(") &&
+                !walk.contains("return null")
         )
         assertTrue(
             "later seasons start from their first episode: $walk",

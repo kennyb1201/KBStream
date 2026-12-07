@@ -190,11 +190,17 @@ class NextUpTargetAirGateTest {
                 !walk.contains("isAiredOrUnknown(")
         )
         assertTrue(
-            "and if that episode has not aired on a known past date, there is no " +
-                "target - never a later one",
+            "and if that episode has not aired on a known past date, the walk " +
+                "reports the position as unconfirmed - never a later one",
             walk.contains(
                 "if (firstUnwatched != null && !isKnownAired(firstUnwatched.airDate))"
-            ) && walk.contains("return null")
+            ) && walk.contains("AfterRowWalk.Unconfirmed(")
+        )
+        assertTrue(
+            "and the walk never answers null: a listing that cannot confirm " +
+                "the next episode is not a show with nothing left (field " +
+                "2026-12-07, marked shows missing from Continue Watching)",
+            !walk.contains("return null")
         )
     }
 

@@ -88,11 +88,13 @@ class CwCardNameFallbackContractTest {
     @Test
     fun `the next-up builder consults the detail it has already fetched`() {
         assertTrue(
-            "the reported card's builder: the row's name first, then the detail's",
+            "the reported card's builder: the row's name first, then the detail's " +
+                "- which is optional now that a row without a detail still cards " +
+                "(2026-12-07)",
             nextUpBuilder.contains("upNextCardNameOrNull(") &&
                 nextUpBuilder.contains("sourceName = row.name") &&
-                nextUpBuilder.contains("detailName = detail.name") &&
-                nextUpBuilder.contains("detailTitle = detail.title")
+                nextUpBuilder.contains("detailName = detail?.name") &&
+                nextUpBuilder.contains("detailTitle = detail?.title")
         )
         assertFalse(
             "and no ungated copy of the row name survives beside it",

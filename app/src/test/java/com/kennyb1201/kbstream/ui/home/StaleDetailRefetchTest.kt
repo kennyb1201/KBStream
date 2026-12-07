@@ -391,7 +391,7 @@ class StaleDetailRefetchTest {
         assertTrue(
             "the merged-state path offers the detail's latest aired pair, which the " +
                 "recorder verifies against the evidence before using",
-            builder.contains("provedWatched = detail.lastEpisodeToAir?.let { lastAired ->")
+            builder.contains("provedWatched = showDetail.lastEpisodeToAir?.let { lastAired ->")
         )
         assertTrue(
             "and a null/zero pair is not turned into episode 0",

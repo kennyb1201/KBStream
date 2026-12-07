@@ -7593,8 +7593,41 @@ Log.d(
 
         if (zombie) return null
 
-        val tmdbId = detail?.id ?: return null
-        if (tmdbId <= 0) return null
+        // A show whose TMDB detail does not resolve still gets a card, from the
+        // row alone (field 2026-12-07). This was the second silent drop: a
+        // completed row whose show had no resolvable detail built nothing, and
+        // that row also owns the show's only other card - the resume row was
+        // deleted by the mark that wrote it - so marking an episode DELETED the
+        // show from Continue Watching, with its episodes still unwatched and
+        // nothing on Upcoming to show for it. The row names an episode and this
+        // device wrote it, so the number after the furthest completion is a
+        // card the viewer can act on even when nothing can be enriched.
+        val showDetail =
+            detail?.takeIf { it.id > 0 }
+
+        val tmdbId =
+            showDetail?.id
+
+        if (showDetail == null || tmdbId == null) {
+            val next =
+                nextAdvancePair(
+                    rowSeason = row.season,
+                    rowEpisode = row.episode,
+                    furthestCompleted = furthestCompleted
+                ) ?: return null
+
+            return localAdvanceItem(
+                parentId = parentId,
+                row = row,
+                detail = detail,
+                target =
+                    ResolvedHomeSeriesTarget(
+                        season = next.first,
+                        episode = next.second
+                    ),
+                tmdbId = null
+            )
+        }
 
         // The resolver reads this show's watched state from the shared maps,
         // which only carry what has been preloaded for it.
@@ -7653,7 +7686,7 @@ Log.d(
             // F3 (spec 2026-11-29): a "finished" verdict read from cached
             // detail can be a month stale. Ask once before believing it, and
             // rebuild the card against the fresh answer when it differs.
-            if (finishedVerdictIsStale(parentId, detail, reaskedAlready, freshRefetches, clockMs)) {
+            if (finishedVerdictIsStale(parentId, showDetail, reaskedAlready, freshRefetches, clockMs)) {
                 return buildLocalNextUpItem(
                     parentId = parentId,
                     row = row,
@@ -7708,8 +7741,8 @@ Log.d(
 
         if (
             latestAiredEpisodeWatched(
-                latestSeason = detail.lastEpisodeToAir?.seasonNumber,
-                latestEpisode = detail.lastEpisodeToAir?.episodeNumber,
+                latestSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                latestEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
                 mergedWatchedKeys = mergedWatchedKeys,
                 trackerWatchedEpisodes = trackerWatchedEpisodes
             )
@@ -7718,7 +7751,7 @@ Log.d(
             // detail whose last aired episode is the one the viewer watched
             // reads as finished until the next fetch - which is exactly the
             // month a new season can air in.
-            if (finishedVerdictIsStale(parentId, detail, reaskedAlready, freshRefetches, clockMs)) {
+            if (finishedVerdictIsStale(parentId, showDetail, reaskedAlready, freshRefetches, clockMs)) {
                 return buildLocalNextUpItem(
                     parentId = parentId,
                     row = row,
@@ -7739,7 +7772,7 @@ Log.d(
                 caughtUpShows = caughtUpShows,
                 parentId = parentId,
                 tmdbId = tmdbId,
-                provedWatched = detail.lastEpisodeToAir?.let { lastAired ->
+                provedWatched = showDetail.lastEpisodeToAir?.let { lastAired ->
                     val season = namedEpisodeNumber(lastAired.seasonNumber)
                     val episode = namedEpisodeNumber(lastAired.episodeNumber)
                     if (season != null && episode != null) season to episode else null
@@ -7817,12 +7850,35 @@ Log.d(
                         resolvedEpisode = resolved.episode
                     )
 
-                resolveEpisodeAfterCompletedRow(
-                    parentId = parentId,
-                    tmdbId = tmdbId,
-                    rowSeason = floor.first,
-                    rowEpisode = floor.second
-                ) ?: return null
+                // A walk that cannot CONFIRM the next episode is not a walk
+                // that proves the show is over (field 2026-12-07: marking a few
+                // episodes left "all those shows missing from cw", with
+                // episodes still unwatched and nothing on Upcoming). The answers
+                // are read apart here: only NothingLeft - TMDB answering that
+                // the season after the row does not exist - may drop the show.
+                // An unreadable season or an episode whose air date is unknown
+                // keeps the show on the number the cards prove, which is the
+                // only position that is still strictly after everything the
+                // device has completed (so it can never be the ghost row).
+                when (
+                    val walk =
+                        resolveEpisodeAfterCompletedRow(
+                            parentId = parentId,
+                            tmdbId = tmdbId,
+                            rowSeason = floor.first,
+                            rowEpisode = floor.second
+                        )
+                ) {
+                    is AfterRowWalk.Aired -> walk.target
+
+                    is AfterRowWalk.Unconfirmed ->
+                        ResolvedHomeSeriesTarget(
+                            season = walk.season,
+                            episode = walk.episode
+                        )
+
+                    AfterRowWalk.NothingLeft -> return null
+                }
             } else {
                 resolved
             }
@@ -7831,9 +7887,45 @@ Log.d(
         // of a slow candidate lives.
         spans.resolveMs = clockMs() - spans.resolveStartedMs
 
+        return localAdvanceItem(
+            parentId = parentId,
+            row = row,
+            detail = showDetail,
+            target = target,
+            tmdbId = tmdbId
+        )
+    }
+
+    /**
+     * One local advance card, printed from the show's detail when there is one
+     * and from the history row alone when there is not.
+     *
+     * The single print site for this family, so a row with no resolvable detail
+     * cannot become a different kind of card than any other advance card: same
+     * title order, same badge rule, same time fields. [detail] is what adds art,
+     * the name fallback, the target's own metadata and the show's next aired
+     * episode; without it the card still prints the episode number its row and
+     * the completed rows prove (see the no-detail path in
+     * [buildLocalNextUpItem]) and claims nothing else - no progress, no counts,
+     * no air date, no stream id.
+     *
+     * @param detail the show's TMDB detail, or null when nothing resolved.
+     * @param target the episode the card points at.
+     * @param tmdbId the resolved TMDB id, or null when the card was built
+     *   without one: an id is never invented, so the kid filter and the tracker
+     *   twin matching simply have none to compare for this card.
+     */
+    private fun localAdvanceItem(
+        parentId: String,
+        row: WatchHistoryEntity,
+        detail: TmdbDetail?,
+        target: ResolvedHomeSeriesTarget,
+        tmdbId: Int?
+    ): UpNextItem? {
+
         val poster =
             row.poster?.takeIf { it.isNotBlank() }
-                ?: detail.posterPath
+                ?: detail?.posterPath
                     ?.takeIf { it.isNotBlank() }
                     ?.let { TmdbRepository.POSTER_BASE + it }
                 ?: return null
@@ -7847,15 +7939,15 @@ Log.d(
         val title =
             upNextCardNameOrNull(
                 sourceName = row.name,
-                detailName = detail.name,
-                detailTitle = detail.title,
+                detailName = detail?.name,
+                detailTitle = detail?.title,
                 sourceHasArtwork = !row.poster.isNullOrBlank()
             )
                 ?: return null
 
         val backdrop =
             row.backdropUrl?.takeIf { it.isNotBlank() }
-                ?: detail.backdropPath
+                ?: detail?.backdropPath
                     ?.takeIf { it.isNotBlank() }
                     ?.let { "https://image.tmdb.org/t/p/w780$it" }
 
@@ -7915,15 +8007,50 @@ Log.d(
             recencyTimestamp = row.completedAt ?: row.updatedAt,
             isSeasonFinale = target.isSeasonFinale,
             isSeriesFinale = target.isSeriesFinale,
-            nextEpisodeAir = detail.nextEpisodeToAir,
+            nextEpisodeAir = detail?.nextEpisodeToAir,
             tmdbId = tmdbId
         )
     }
 
     /**
-     * The first AIRED episode TMDB lists after one completed row, walked from
-     * that row's own season forward - the honest "next up" when the show's
-     * watched state could not be read completely.
+     * What one forward walk of a show's episode listing said about the episode
+     * after a completed row.
+     *
+     * Three answers, because "no episode" was doing the work of two different
+     * facts (2026-12-07). A listing that cannot be read, and an episode the
+     * listing names but cannot date, say nothing about whether the viewer is
+     * caught up - yet both answered `null`, and the caller reads `null` as "omit
+     * this show", so a show with unwatched episodes left disappeared from
+     * Continue Watching the moment an episode of it was marked watched. Only
+     * [NothingLeft] - TMDB answering that the season after the row does not
+     * exist - is a verdict about the show; the other non-answer keeps the card.
+     */
+    private sealed interface AfterRowWalk {
+
+        /** The listing named an episode after the row, with a known past air date. */
+        data class Aired(val target: ResolvedHomeSeriesTarget) : AfterRowWalk
+
+        /**
+         * The next position after the row, unconfirmed: the listing named it
+         * but has no known past air date for it, or the listing could not be
+         * read at all. It is still strictly after everything the watched state
+         * proves, so it is what the card prints - without a stream id or a date
+         * nothing can be claimed about the episode beyond its number.
+         */
+        data class Unconfirmed(val season: Int, val episode: Int) : AfterRowWalk
+
+        /**
+         * TMDB answered that the season after the row does not exist, after a
+         * season of this walk had answered: nothing follows the row and the show
+         * is caught up. The one answer that may omit the card.
+         */
+        data object NothingLeft : AfterRowWalk
+    }
+
+    /**
+     * The next episode TMDB lists after one completed row, walked from that
+     * row's own season forward - the honest "next up" when the show's watched
+     * state could not be read completely.
      *
      * This is the fallback half of the cold-entry ghost fix. Returning the row's
      * own episode (what the resolver can still prove) is the ghost; returning
@@ -7931,21 +8058,23 @@ Log.d(
      * neither wrong: an episode after the one just finished is different from it
      * by construction, and it is only ever skipped when it has not aired yet.
      *
-     * The walk stops at the first empty season: TMDB season listings are
-     * contiguous, so an empty season is the end of the show (the same rule the
-     * resolver's own forward walk uses). Counts are deliberately absent -
-     * nothing under an unreadable watched state can count episodes honestly.
+     * The walk ends at the first season TMDB does not have: those listings are
+     * contiguous, so a definitive miss after a season answered is the end of the
+     * show (the same rule the resolver's own forward walk uses). A failure to
+     * ANSWER, or an undated next episode, is not that - see [AfterRowWalk].
+     * Counts are deliberately absent - nothing under an unreadable watched state
+     * can count episodes honestly.
      *
      * @param rowSeason the completed row's season.
      * @param rowEpisode the completed row's episode number within it.
-     * @return the next aired listed episode, or null when the listing has none.
+     * @return the listing's answer; see [AfterRowWalk].
      */
     private suspend fun resolveEpisodeAfterCompletedRow(
         parentId: String,
         tmdbId: Int,
         rowSeason: Int,
         rowEpisode: Int
-    ): ResolvedHomeSeriesTarget? {
+    ): AfterRowWalk {
 
         var season = rowSeason
         // From the row's own season the floor is its episode; every later
@@ -7953,6 +8082,11 @@ Log.d(
         var floorEpisode = rowEpisode
 
         val lastSeason = rowSeason + MAX_FORWARD_SEASON_LOOKAHEAD
+
+        // Whether a season of this walk has answered at all. Only then does a
+        // definitive "no such season" mean "the show ends here" (see the catch
+        // below).
+        var listingAnswered = false
 
         while (season <= lastSeason) {
 
@@ -7965,12 +8099,38 @@ Log.d(
                             parentId
                         )
                     }
-                } catch (_: Exception) {
-                    emptyList()
+                } catch (failure: Exception) {
+                    // A definitive miss is TMDB answering that this season does
+                    // not exist (see TmdbRepository.isDefinitiveMiss) - the one
+                    // failure that is a verdict about the show. Past a season
+                    // that already answered, it is the end of the show. Every
+                    // other failure - IO, offline, timeout, 429, 5xx - is a
+                    // failure to ask, and the show keeps its card at the next
+                    // number the rows prove (field 2026-12-07: marked shows were
+                    // vanishing from Continue Watching with episodes left).
+                    if (tmdbRepository.isDefinitiveMiss(failure) && listingAnswered) {
+                        return AfterRowWalk.NothingLeft
+                    }
+
+                    return AfterRowWalk.Unconfirmed(
+                        season = season,
+                        episode = floorEpisode + 1
+                    )
                 }
 
-            // First empty season = end of the show (see the resolver's walk).
-            if (episodes.isEmpty()) return null
+            if (episodes.isEmpty()) {
+                // An empty answer is not a fact about the show either. The
+                // season reader answers an empty list for a season it does not
+                // hold while reads are parked (offline), and that is also the
+                // shape a parked miss has - so the end of the show is decided
+                // by the definitive 404 above, never by this.
+                return AfterRowWalk.Unconfirmed(
+                    season = season,
+                    episode = floorEpisode + 1
+                )
+            }
+
+            listingAnswered = true
 
             // The first unwatched episode is the ONLY candidate (spec
             // 2026-11-30, F2): never a later one that happens to have aired.
@@ -7983,26 +8143,35 @@ Log.d(
 
             // An episode right after the row with no known past air date ends
             // the walk (spec 2026-11-30, F1/F2) - it never skips to a later
-            // one that happens to have aired.
+            // one that happens to have aired. It does NOT end the show's card
+            // (2026-12-07): the listing named this episode, so its number is
+            // the next thing to watch even though nothing can be said about
+            // when it aired - and the show that kept this card is the show that
+            // used to vanish from Continue Watching.
             if (firstUnwatched != null && !isKnownAired(firstUnwatched.airDate)) {
-                return null
+                return AfterRowWalk.Unconfirmed(
+                    season = season,
+                    episode = firstUnwatched.episodeNumber
+                )
             }
 
             val next = firstUnwatched
 
             if (next != null) {
-                return ResolvedHomeSeriesTarget(
-                    season = season,
-                    episode = next.episodeNumber,
-                    streamId = next.streamId,
-                    airDate = next.airDate,
-                    episodeTitle = next.name,
-                    episodeDescription = next.overview,
-                    runtimeMinutes = next.runtimeMinutes,
-                    episodeThumbnail = next.thumbnail,
-                    episodeRating =
-                        next.voteAverage
-                            ?.takeIf { it > 0.0 }
+                return AfterRowWalk.Aired(
+                    ResolvedHomeSeriesTarget(
+                        season = season,
+                        episode = next.episodeNumber,
+                        streamId = next.streamId,
+                        airDate = next.airDate,
+                        episodeTitle = next.name,
+                        episodeDescription = next.overview,
+                        runtimeMinutes = next.runtimeMinutes,
+                        episodeThumbnail = next.thumbnail,
+                        episodeRating =
+                            next.voteAverage
+                                ?.takeIf { it > 0.0 }
+                    )
                 )
             }
 
@@ -8010,7 +8179,9 @@ Log.d(
             floorEpisode = 0
         }
 
-        return null
+        // Every season the lookahead allowed answered with nothing after the
+        // row: the show is over, not unreadable.
+        return AfterRowWalk.NothingLeft
     }
 
     /**
