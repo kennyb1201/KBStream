@@ -46,6 +46,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.derivedStateOf
@@ -558,20 +559,48 @@ internal fun GuideGridView(
 
     // Focus drives scroll on both axes, and only focus does (F3c). The pending
     // target is requested after a frame so the row and the cell exist.
-    LaunchedEffect(pendingFocus, rows, window) {
+    //
+    // THE LANDING IS KEYED ON THE TARGET ALONE, and reads the live rows through
+    // this (2026-12-07, the 0.9.692 field paste). `rows` is rebuilt by every
+    // guide answer - it is `remember(items, programsVersion, window)` - so
+    // keying this effect on it meant that a page arriving while a landing ran
+    // RESTARTED the effect, which then read the `pendingFocus = null` this one
+    // had just written and returned. Silent: no landing, no retry, no
+    // `pending-giveup` line, and the press was already consumed. That is what
+    // six identical right presses on one row look like from the couch, from
+    // here as `channel-right ... requester=false direct=false fallback=true`
+    // six times with no give-up between them: every retry was aborted by the
+    // next answer, and the row the viewer wanted was the one whose cells had
+    // not been composed yet.
+    val liveRows by rememberUpdatedState(rows)
+    LaunchedEffect(pendingFocus) {
         val target = pendingFocus ?: return@LaunchedEffect
         pendingFocus = null
-        if (target.rowIndex !in rows.indices) return@LaunchedEffect
+        if (target.rowIndex !in liveRows.indices) return@LaunchedEffect
 
         landingInFlight = true
 
-        val row = rows[target.rowIndex]
+        val row = liveRows[target.rowIndex]
         val cell =
             when (target.landing) {
                 GridLanding.FIRST -> row.cells.firstOrNull { !it.isGap }
                 GridLanding.LAST -> row.cells.lastOrNull { !it.isGap }
                 null -> target.cellId?.let { id -> row.cells.firstOrNull { it.id == id } }
             }
+        // A page landing names no cell: which one it lands on is a question
+        // about the rows the page PRODUCES, and those can still be arriving
+        // while this runs. Asked again on every attempt rather than frozen at
+        // the first frame, so a landing follows its own page instead of asking
+        // a cell from the window it just left.
+        fun liveLandingCell(): GridCell? =
+            when (target.landing) {
+                GridLanding.FIRST ->
+                    liveRows.getOrNull(target.rowIndex)?.cells?.firstOrNull { !it.isGap }
+                GridLanding.LAST ->
+                    liveRows.getOrNull(target.rowIndex)?.cells?.lastOrNull { !it.isGap }
+                null -> null
+            }
+
         var attempts = 0
         var requesterSeen = false
         var landed = false
@@ -589,9 +618,10 @@ internal fun GuideGridView(
             // The window composes the handoff's target while this runs, so the
             // retry below has a node to ask from the first frame after the scroll.
             while (attempts < PENDING_FOCUS_ATTEMPTS) {
+                val askCell = liveLandingCell() ?: cell
                 val requester = when {
                     target.channelFocus -> channelRequesters[row.channelKey]
-                    cell != null -> cellRequesters[cell.id]
+                    askCell != null -> cellRequesters[askCell.id]
                     // A landing the new window cannot honour (a row with no
                     // program in it) falls back to the channel column, which is
                     // always composed, rather than to no focus at all.
@@ -603,7 +633,7 @@ internal fun GuideGridView(
                     runCatching { requester.requestFocus() }.getOrDefault(false)
                 ) {
                     focusedRow = target.rowIndex
-                    focusedCellId = cell?.id
+                    focusedCellId = askCell?.id
                     landed = true
                     break
                 }
