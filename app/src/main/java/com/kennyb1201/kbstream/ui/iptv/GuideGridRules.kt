@@ -484,6 +484,48 @@ internal fun cellWidthDp(
 }
 
 /**
+ * Where the time axis has to sit to REVEAL a cell, or null when it already
+ * shows all of it.
+ *
+ * One axis is shared by every row, and a cell move used to re-anchor it: the
+ * target cell's left edge was put flush with the viewport's left edge on every
+ * press, whether or not the cell was already in view. At 8dp a minute a
+ * half-hour cell is 240dp and an hour is 480dp, so one D-pad step slid the whole
+ * schedule a quarter to half a screen sideways, and the programmes either side
+ * of the one being pressed went with it. A guide is read by position, so the
+ * lurch is what "scrolling through the guide cells is a little wonky" means -
+ * and the scroll it starts is also what disposes a cell under the focus and
+ * makes the header take it (field 2026-12-07, TCL Smart TV).
+ *
+ * A reveal moves the axis only when it must, by the smallest amount that puts
+ * the cell inside the window: nothing when it is already visible, its start when
+ * it is off the left, its end when it is off the right, and its start when the
+ * cell is wider than the window - there is no way to show all of that one, and
+ * the beginning is the part that names the programme.
+ *
+ * [maxScrollPx] is the axis' own limit: a reveal cannot go past it, and a clamp
+ * that lands on the current offset is no move at all - the caller must not start
+ * an animation for it.
+ */
+internal fun revealScrollTargetPx(
+    cellStartPx: Int,
+    cellEndPx: Int,
+    scrollPx: Int,
+    viewportPx: Int,
+    maxScrollPx: Int
+): Int? {
+    if (viewportPx <= 0 || maxScrollPx <= 0) return null
+    val wanted = when {
+        cellEndPx - cellStartPx >= viewportPx -> cellStartPx
+        cellStartPx < scrollPx -> cellStartPx
+        cellEndPx > scrollPx + viewportPx -> cellEndPx - viewportPx
+        else -> return null
+    }
+    val target = wanted.coerceIn(0, maxScrollPx)
+    return target.takeIf { it != scrollPx }
+}
+
+/**
  * Width of one ruler mark: 30 minutes at [GRID_SCALE_DP_PER_MIN] - 240dp.
  *
  * The marks used to be an hour wide, one per hour. A mark at :30 is half an

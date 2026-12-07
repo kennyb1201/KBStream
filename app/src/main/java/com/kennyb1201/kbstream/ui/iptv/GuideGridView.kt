@@ -432,14 +432,33 @@ internal fun GuideGridView(
     }
 
     /**
-     * Puts [cell]'s left edge at the viewport's left edge - the axis move every
-     * cell handoff makes, direct or pending, so the two paths look the same.
+     * Brings [cell] into the axis' window - the move every cell handoff makes,
+     * direct or pending, so the two paths look the same.
+     *
+     * It used to put the cell's left edge at the viewport's left edge on every
+     * press, which is a reveal only when the cell was coming in from the right:
+     * a step to a cell that was already on screen slid the whole schedule by
+     * that cell's width under a D-pad that had asked to move one programme
+     * sideways, and the animation is what disposed cells under the focus and fed
+     * the header's steals. [revealScrollTargetPx] answers "does this need to
+     * move, and by how little": null is the common answer and does nothing at
+     * all, so the guide scrolls when the viewer reaches an edge and otherwise
+     * stays where they put it (field 2026-12-07, TCL: "scrolling through the
+     * guide cells is still a little wonky").
      */
     suspend fun scrollTimeTo(row: GridRowModel, cell: GridCell, animate: Boolean) {
-        val offsetDp = row.cells.takeWhile { it.id != cell.id }
+        val startDp = row.cells.takeWhile { it.id != cell.id }
             .sumOf { cellWidthDp(it.startUtcMillis, it.endUtcMillis) }
-        val offsetPx = with(density) { offsetDp.dp.toPx() }.toInt()
-        val target = offsetPx.coerceIn(0, timeScroll.maxValue)
+        val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
+        val startPx = with(density) { startDp.dp.toPx() }.toInt()
+        val endPx = with(density) { (startDp + widthDp).dp.toPx() }.toInt()
+        val target = revealScrollTargetPx(
+            cellStartPx = startPx,
+            cellEndPx = endPx,
+            scrollPx = timeScroll.value,
+            viewportPx = timeScroll.viewportSize,
+            maxScrollPx = timeScroll.maxValue
+        ) ?: return
         if (animate) timeScroll.animateScrollTo(target) else timeScroll.scrollTo(target)
     }
 
