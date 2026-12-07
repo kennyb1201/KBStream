@@ -116,22 +116,41 @@ jobs:
             -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR,LOW-BATTERY
             --stacktrace
 
-      # The metric values are in the connected-test XML; printing them here is
-      # what makes the run readable without downloading the artifact.
+      # The numbers do NOT live in the connected-test XML - that file only records
+      # that the test finished. androidx.benchmark writes them to
+      # additional_test_output/*-benchmarkData.json on the device, which UTP pulls
+      # back into benchmark/build. Printing them here is what makes a run readable
+      # without downloading anything (2026-12-07: the first green run printed
+      # "(no metric lines)" because it grepped the wrong file).
       - name: Print the numbers
         if: always()
         run: |
           set -euo pipefail
-          mapfile -t files < <(find benchmark/build/outputs/androidTest-results -name '*.xml' 2>/dev/null || true)
+          mapfile -t files < <(find benchmark/build -name '*-benchmarkData.json' 2>/dev/null || true)
           if [ ${#files[@]} -eq 0 ]; then
-            echo "No connected-test XML was produced - the run failed before a result."
+            echo "No benchmarkData.json was produced - the run failed before a result."
             exit 0
           fi
-          for f in "${files[@]}"; do
-            echo "--- $f"
-            grep -oE '<testcase name="[^"]+"|<metric name="(timeToInitialDisplayMs|timeToFullDisplayMs|frameDurationCpuMs|frameOverrunMs)"[^/]*' "$f" ||
-              echo "  (no metric lines)"
-          done
+          python3 - "${files[@]}" <<'PY'
+          import json, sys
+
+          for path in sys.argv[1:]:
+              print(f"--- {path}")
+              with open(path) as fh:
+                  results = json.load(fh)
+              for result in results:
+                  print(f"\n{result.get('name')}  ({result.get('className')})")
+                  for name, metric in sorted(result.get("metrics", {}).items()):
+                      parts = []
+                      for key in ("minimum", "min", "median", "maximum", "max"):
+                          value = metric.get(key)
+                          if isinstance(value, (int, float)):
+                              parts.append(f"{key} {value:.1f}")
+                      if parts:
+                          print(f"  {name:24s} " + ", ".join(parts))
+                      else:
+                          print(f"  {name:24s} " + json.dumps(metric.get("runs"))[:200])
+          PY
 
       - name: Upload the measurement
         if: always()
@@ -139,7 +158,7 @@ jobs:
         with:
           name: benchmark-${{ inputs.device }}-${{ github.run_number }}
           path: |
-            benchmark/build/outputs/androidTest-results/**
-            benchmark/build/reports/androidTests/**
+            benchmark/build/outputs/**
+            benchmark/build/reports/**
           if-no-files-found: warn
           retention-days: 30

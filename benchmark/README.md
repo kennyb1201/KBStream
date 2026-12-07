@@ -37,7 +37,9 @@ outright):
 
 Run that against a device that is signed in, with rails on screen. The CI job
 reports the startup metrics and the startup's frames, which a fresh install
-always draws.
+always draws - the `Print the numbers` step in the run log is the table, min /
+median / max per metric, straight out of the `*-benchmarkData.json` the artifact
+carries (with the Perfetto traces, if a frame needs looking into).
 
 Results are printed per iteration and as a summary in the Gradle output
 (`timeToInitialDisplayMs`, `timeToFullDisplayMs`, and the frame metrics). Copy the
