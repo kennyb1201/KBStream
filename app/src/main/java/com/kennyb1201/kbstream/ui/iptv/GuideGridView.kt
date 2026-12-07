@@ -334,6 +334,14 @@ internal fun GuideGridView(
     // for - focus landing in the header from nowhere while the grid held it -
     // has no visit to inherit.
     var headerVisitHeld by remember { mutableStateOf(false) }
+    // Whether a landing a PRESS posted is running (2026-12-07). The reclaim below
+    // repairs a focus that fell where nobody aimed it; a press that is already
+    // putting focus where the viewer did aim it owns that job, and a reclaim that
+    // runs during it used to cancel it - a page's landing (new window, new cell)
+    // died on the gain the page itself caused, and focus was left on the channel
+    // column the press never asked for. The entry grab already stands down for the
+    // same reason (F2b); this is the same rule for the other grab.
+    var landingInFlight by remember { mutableStateOf(false) }
     /**
      * One entry per Up that should reach the header (2026-12-06).
      *
@@ -529,8 +537,7 @@ internal fun GuideGridView(
         pendingFocus = null
         if (target.rowIndex !in rows.indices) return@LaunchedEffect
 
-        if (!reducedMotion) rowListState.animateScrollToItem(target.rowIndex)
-        else rowListState.scrollToItem(target.rowIndex)
+        landingInFlight = true
 
         val row = rows[target.rowIndex]
         val cell =
@@ -544,6 +551,11 @@ internal fun GuideGridView(
         var landed = false
         pendingScrollCellId = cell?.id
         try {
+            // Inside the try, with everything else that can suspend: the row's
+            // own scroll is the first place this landing can be cancelled, and
+            // [landingInFlight] has to be cleared however it ends.
+            if (!reducedMotion) rowListState.animateScrollToItem(target.rowIndex)
+            else rowListState.scrollToItem(target.rowIndex)
             // A page has already moved the axis; animating the time scroll after
             // it would draw the old window sliding past on the way to the new one.
             if (cell != null) scrollTimeTo(row, cell, animate = target.landing == null && !reducedMotion)
@@ -574,6 +586,7 @@ internal fun GuideGridView(
             }
         } finally {
             pendingScrollCellId = null
+            landingInFlight = false
         }
         if (landed) return@LaunchedEffect
         // 2026-12-05: a GIVE-UP USED TO LEAVE FOCUS NOWHERE, and "nowhere" is
@@ -698,6 +711,8 @@ internal fun GuideGridView(
         // is where they just put it. Reclaiming here was the field's "Right
         // from the list button sends me back into the cells".
         if (headerVisitHeld) return@LaunchedEffect
+        // A press's own landing owns focus while it runs - see [landingInFlight].
+        if (landingInFlight) return@LaunchedEffect
         // The grid never held focus: nothing was lost (a list->grid toggle keeps
         // the header toggle focused, by design), so there is nothing to reclaim.
         if (!gridOwnedFocus || rows.isEmpty()) return@LaunchedEffect
@@ -734,6 +749,34 @@ internal fun GuideGridView(
             pendingFocus = null
             val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
                 "cell=${cell.id} home=cell direct=true"
+            Log.i(
+                "GUIDE",
+                guideLine
+            )
+            GuideTrace.note(guideLine)
+            return@LaunchedEffect
+        }
+        // 2026-12-07: the CHANNEL column is asked in that same frame. A gain that
+        // arrives while the viewer is on a channel's name (or while the cell they
+        // were on is gone from the window, which a page makes of every cell id)
+        // used to fall straight through to the pending landing - a scroll of the
+        // row list plus frame-by-frame retries. On the TCL paste that was four
+        // `home=channel direct=false` reclaims with nothing between them: each one
+        // was cancelled mid-flight by the next press, so focus never left the
+        // header and the viewer could not D-pad their way back into the grid. The
+        // channel cell of the focused row is composed whenever the row is, so the
+        // ask is one synchronous call and needs neither the scroll nor the retry.
+        // The remembered cell still wins when it is composed (above); this is
+        // where the D-pad lands when it is not.
+        val channelRequester = rows.getOrNull(rowIndex)?.let { channelRequesters[it.channelKey] }
+        if (channelRequester != null &&
+            runCatching { channelRequester.requestFocus() }.getOrDefault(false)
+        ) {
+            focusHome = GridFocusHome.CHANNEL
+            focusedCellId = null
+            pendingFocus = null
+            val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
+                "cell=${cell?.id} home=channel direct=true"
             Log.i(
                 "GUIDE",
                 guideLine

@@ -254,6 +254,67 @@ class GuideGridFocusReclaimContractTest {
         )
     }
 
+    // ── C7: the channel home is asked, not scrolled to (2026-12-07) ─────────
+
+    @Test
+    fun `the reclaim asks the channel column in the same frame`() {
+        // The TCL paste: four unasked gains in a row, every one logged
+        // `grid focus-reclaim … home=channel direct=false` with nothing between
+        // them. Each reclaim went through the pending landing - scroll the row
+        // list, retry across frames - and the next press cancelled it, so focus
+        // never left the header and the viewer could not get back into the grid.
+        assertTrue(
+            "C7a: the channel column of the focused row is asked directly",
+            reclaim.contains(
+                "val channelRequester = rows.getOrNull(rowIndex)?.let " +
+                    "{ channelRequesters[it.channelKey] }"
+            ) && reclaim.contains("runCatching { channelRequester.requestFocus() }")
+        )
+        assertTrue(
+            "C7b: and landing there is visible in the paste as its own path, " +
+                "carrying the cell it could not take",
+            reclaim.contains("cell=\${cell?.id} home=channel direct=true")
+        )
+        assertTrue(
+            "C7c: landing on the channel means the row no longer holds a cell, so " +
+                "the remembered cell is cleared",
+            reclaim.contains("focusedCellId = null")
+        )
+        assertTrue(
+            "C7d: the pending landing is still the last resort, unchanged",
+            reclaim.contains(
+                "pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)"
+            )
+        )
+    }
+
+    // ── C8: a press's own landing owns focus while it runs ─────────────────
+
+    @Test
+    fun `a reclaim stands down for a landing a press posted`() {
+        // On the TCL paste a page press caused the gain that started the reclaim,
+        // and the reclaim then posted its own pending target over the page's -
+        // focus ended on the channel column instead of the new window's first
+        // cell. The entry grab already stands down for a handoff in flight (F2b);
+        // the reclaim now does too, and the landing says when it is running.
+        assertTrue(
+            "C8a: the landing marks itself in flight",
+            grid.contains("landingInFlight = true")
+        )
+        assertTrue(
+            "C8b: and clears it however it ends - every suspension is inside the " +
+                "try, the row's own scroll included",
+            grid.contains("try {\n            // Inside the try, with everything else that can suspend") &&
+                grid.contains("pendingScrollCellId = null\n            landingInFlight = false")
+        )
+        assertTrue(
+            "C8c: and the reclaim returns before it can clobber that target",
+            reclaim.contains("if (landingInFlight) return@LaunchedEffect") &&
+                reclaim.indexOf("if (landingInFlight) return@LaunchedEffect") <
+                reclaim.indexOf("if (sidebarVisible && focusHome == GridFocusHome.SIDEBAR)")
+        )
+    }
+
     // ── C5: nothing else about the header changed ──────────────────────────
 
     @Test
