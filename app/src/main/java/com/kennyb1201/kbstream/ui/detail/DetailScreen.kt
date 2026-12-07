@@ -1007,6 +1007,34 @@ private fun Key.isWalkDirectionKey(): Boolean =
         this == Key.DirectionLeft ||
         this == Key.DirectionRight
 
+/**
+ * [MOVIE_RESUME_WAIT_MS] as a composable, because the delivery cannot afford it
+ * inline.
+ *
+ * `DetailScreen` is a composable whose bytecode already sits against the JVM's
+ * 64 KB method limit, and a state plus an effect inside it pushed the release
+ * build over with MethodTooLargeException (0.9.690). Everything a recomposition
+ * or a re-create needs lives here; the page itself only reads the answer.
+ */
+@Composable
+private fun rememberMovieResumeWaitExpired(
+    type: String,
+    id: String,
+    initialTarget: StreamsTarget?,
+    normalizedType: String
+): Boolean {
+    var resumeWaitExpired by remember(type, id) { mutableStateOf(false) }
+    LaunchedEffect(type, id, initialTarget) {
+        // A movie's history row is the only thing this waits for; a series deep
+        // link has the episode list and the root id as its own exits, and
+        // flipping a key on it at 5 s would restart the delivery for nothing.
+        if (initialTarget == null || normalizedType == "series") return@LaunchedEffect
+        delay(MOVIE_RESUME_WAIT_MS)
+        resumeWaitExpired = true
+    }
+    return resumeWaitExpired
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun DetailScreen(
@@ -6252,19 +6280,15 @@ fun DetailScreen(
             }
 
             var autoPlayed by remember { mutableStateOf(false) }
-            // The movie deep link's own bound (see MOVIE_RESUME_WAIT_MS), started
-            // only for a deep-linked press: every other way in either has its
-            // resume row already or does not want one.
-            var resumeWaitExpired by remember(type, id) { mutableStateOf(false) }
-            LaunchedEffect(type, id, initialTarget) {
-                // A movie's history row is the only thing this waits for; a
-                // series deep link has the episode list and the root id as its
-                // own exits, and flipping a key on it at 5 s would restart the
-                // delivery below for nothing.
-                if (initialTarget == null || normalizedType == "series") return@LaunchedEffect
-                delay(MOVIE_RESUME_WAIT_MS)
-                resumeWaitExpired = true
-            }
+            // The movie deep link's own bound (see MOVIE_RESUME_WAIT_MS), read
+            // from its own composable so this page's method stays under the
+            // JVM's limit: started only for a movie with a deep-linked target.
+            val resumeWaitExpired = rememberMovieResumeWaitExpired(
+                type = type,
+                id = id,
+                initialTarget = initialTarget,
+                normalizedType = normalizedType
+            )
             LaunchedEffect(
                 initialTarget,
                 // F3: the billboard's Play is a press like any other, so it is a
