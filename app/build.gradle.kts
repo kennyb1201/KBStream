@@ -1139,3 +1139,22 @@ androidComponents {
         }
     }
 }
+
+// ── The benchmark copy uploads no mapping to Sentry ───────────────────────
+//
+// `benchmark` is `initWith(release)`, so it inherits the release wiring above -
+// and that includes uploadSentryProguardMappings/uploadSentryNativeSymbols. On
+// a host without SENTRY_AUTH_TOKEN the plugin does not skip them, it fails the
+// build: the first CI benchmark run (2026-12-07) assembled the APK, then died
+// on "Auth token is required for this request" in both upload tasks, and the
+// emulator step never started.
+//
+// The token is the wrong fix even where it exists: a benchmark build is never
+// shipped and never reports a crash, so its mapping and symbol table would only
+// invent a Sentry version nobody's stack trace points at. Disable the pair for
+// this build type alone - the release uploads are untouched, which is the whole
+// point of matching the task name instead of the `sentry {}` block, since that
+// block is project-wide.
+tasks.matching {
+    it.name.startsWith("uploadSentry") && it.name.endsWith("Benchmark")
+}.configureEach { enabled = false }
