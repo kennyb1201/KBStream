@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ import com.kennyb1201.kbstream.data.anime.AniListAuth
 import com.kennyb1201.kbstream.data.anime.AniListLinks
 import com.kennyb1201.kbstream.data.reporting.CrashReporter
 import com.kennyb1201.kbstream.data.reporting.OAuthTrace
+import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.mal.MalAuth
@@ -5218,6 +5220,54 @@ fun AppRoot(
     }
     val pending = pendingAutoPlay
     val playerSplash = current as? Screen.Player
+
+    // Which pre-playback attempt is in flight, if any - the identity the death
+    // marker is armed for.
+    //
+    // Field 2026-12-07: a Fire TV was sent back to the launcher twice on these
+    // splashes, and neither death left a record. The marker was armed only by
+    // the engines' own onCreate, so the whole wait before a player exists was
+    // invisible: no marker, no stack (a kill runs no code of ours) and
+    // therefore no event. That wait is TWO phases, and the first one is the
+    // longer of the two on a Continue Watching press: the Detail deep link
+    // resolves the title's metadata, its season listing, the resume row and the
+    // add-on root id before it hands over a target, and only then does
+    // `pendingAutoPlay` exist to resolve sources against.
+    //
+    // One attempt, two keys: the key changes between the phases, so the marker
+    // is re-armed for whichever is on screen. Both arms are synchronous and the
+    // engine's own arm takes the token over as soon as its activity exists, so
+    // the re-arm cannot invent a death; a Back press, a failed resolve and the
+    // player launch all dispose this effect, which clears it.
+    val handoffAttemptKey = when {
+        detailAutoPlay != null -> "detail:${detailAutoPlay.type}:${detailAutoPlay.id}"
+        pending != null -> "resolve:${pending.target.streamId}"
+        else -> null
+    }
+    DisposableEffect(handoffAttemptKey) {
+        val token = when {
+            detailAutoPlay != null -> PlaybackDeathMarker.arm(
+                context = context,
+                engine = PlaybackDeathMarker.ENGINE_SPLASH,
+                title = detailAutoPlay.pendingTarget?.displayName.orEmpty()
+                    .ifBlank { detailAutoPlay.id },
+                season = detailAutoPlay.pendingTarget?.season,
+                episode = detailAutoPlay.pendingTarget?.episode,
+                // No source yet: this phase IS the search for one.
+                sourceUrl = null
+            )
+            pending != null -> PlaybackDeathMarker.arm(
+                context = context,
+                engine = PlaybackDeathMarker.ENGINE_SPLASH,
+                title = pending.target.displayName,
+                season = pending.target.season,
+                episode = pending.target.episode,
+                sourceUrl = null
+            )
+            else -> null
+        }
+        onDispose { if (token != null) PlaybackDeathMarker.clear(context, token) }
+    }
 
     // The pre-playback splash above is a screen of THIS window, so it keeps the
     // browsing orientation: on a phone held upright that is portrait, and it is

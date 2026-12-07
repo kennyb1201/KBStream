@@ -51,6 +51,20 @@ internal object PlaybackDeathMarker {
     const val ENGINE_MPV = "mpv"
     const val ENGINE_EXTERNAL = "external"
 
+    /**
+     * The pre-playback hand-off: MainActivity's "Finding sources" splash, which
+     * resolves a launch before any player activity exists.
+     *
+     * The attempt begins here, not in the engine, and on the boxes this ships
+     * to it can also END here (field 2026-12-07: "it was on loading splash
+     * screen than sent me to launcher", twice on a Fire TV, with nothing in
+     * Sentry to look at). Until this name existed the marker was armed only by
+     * the engines, so a process the box killed while the splash resolved was
+     * indistinguishable from a clean exit - and a kill leaves no stack for the
+     * crash feed either.
+     */
+    const val ENGINE_SPLASH = "splash"
+
     /** No picture yet: the death happened on the way in. */
     const val STAGE_LOADING = "loading"
 
