@@ -1,0 +1,145 @@
+# Macrobenchmarks on an emulator (2026-12-06).
+#
+# `:benchmark` (see benchmark/README.md) measures Home on a device: cold start to
+# the first frame, cold start to a settled Home, and the rail walk in frames.
+# Running it needs a device and a JDK, which is fine on a PC and impossible on a
+# TV - so this job brings the device: the same KVM-backed emulator the Baseline
+# profile workflow already boots, with `:benchmark` installed into it.
+#
+# WHAT THE NUMBERS ARE. Emulator numbers on a shared runner: they are good for
+# comparing one build with the next on the SAME image, and they are not your
+# TCL's numbers. A frame that costs 8 ms here may cost 30 ms on the box, and the
+# absolute value will move if GitHub changes its runner hardware. Use the run to
+# answer "did this change make it worse" - and the field device to answer "is it
+# fast enough". CompilationMode.Full() pre-compiles the app, so what is measured
+# is the app's own work plus an emulator's naive GPU, not JIT warm-up.
+#
+# NOT part of every build: a release must not depend on an emulator, and the run
+# costs 30-60 minutes. Dispatch it when a change is claimed to move startup or
+# the rail walk, or once to record a baseline.
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: 'Emulator flavour - tv measures the D-pad rail walk the TV runs'
+        type: choice
+        options:
+          - tv
+          - phone
+        default: tv
+
+permissions:
+  contents: read
+
+# One measurement at a time per flavour: two emulator runs on one account fight
+# for the same KVM device, and a half-booted emulator reports numbers nobody
+# should compare against.
+concurrency:
+  group: benchmark-${{ inputs.device }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    # The baseline profile capture, which boots the same emulator and builds a
+    # comparable app, takes ~30-60 minutes; this one does the same build plus ten
+    # measured launches and two installs.
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # :app cannot even CONFIGURE without the MPV AAR (see the same step in
+      # baseline-profile.yml), and :benchmark targets :app. Same cache key as the
+      # release workflow, so a warm runner restores the ~155 MB artifact and the
+      # script still re-verifies its digest and alignment.
+      - name: Cache MPV engine AAR
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: app/libs/mpv-android-lib-libdovi.aar
+          key: mpv-aar-${{ runner.os }}-b19d39a7b4d1c65b
+
+      - name: Fetch MPV engine AAR
+        run: bash scripts/fetch_mpv_aar.sh
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/jars-9
+            ~/.gradle/caches/9.8.0
+            ~/.gradle/wrapper/dists
+          key: gradle-deps-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties') }}
+          restore-keys: |
+            gradle-deps-${{ runner.os }}-
+
+      # KVM is what makes an x86_64 emulator usable rather than unusably slow -
+      # and a software-rendered emulator's frame numbers are worthless.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Build BEFORE the emulator boots, so the measured step only installs and
+      # runs. The benchmark variant is a minified, debug-signed copy of release
+      # (see the `benchmark` build type in app/build.gradle.kts) - no keystore
+      # setup, and it carries every ABI, so it installs on this emulator.
+      - name: Assemble the app to be measured
+        run: ./gradlew :app:assembleBenchmark --stacktrace
+
+      # WHY THE SUPPRESSIONS. androidx.benchmark refuses to report results from an
+      # emulator, and refuses a device on battery; both are correct for a field
+      # measurement and both would abort this job before the first iteration.
+      # Suppressing them is what makes the run produce numbers at all - and the
+      # numbers are read the way this file's header says: against the previous
+      # build, not against a TV.
+      - name: Measure on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.device == 'phone' && '31' || '33' }}
+          target: ${{ inputs.device == 'phone' && 'google_apis' || 'android-tv' }}
+          arch: ${{ inputs.device == 'phone' && 'x86_64' || 'x86' }}
+          profile: ${{ inputs.device == 'phone' && 'N/A' || 'tv_1080p' }}
+          disable-animations: true
+          script: >-
+            ./gradlew :benchmark:connectedBenchmarkAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR,LOW-BATTERY
+            --stacktrace
+
+      # The metric values are in the connected-test XML; printing them here is
+      # what makes the run readable without downloading the artifact.
+      - name: Print the numbers
+        if: always()
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find benchmark/build/outputs/androidTest-results -name '*.xml' 2>/dev/null || true)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No connected-test XML was produced - the run failed before a result."
+            exit 0
+          fi
+          for f in "${files[@]}"; do
+            echo "--- $f"
+            grep -oE '<testcase name="[^"]+"|<metric name="(timeToInitialDisplayMs|timeToFullDisplayMs|frameDurationCpuMs|frameOverrunMs)"[^/]*' "$f" ||
+              echo "  (no metric lines)"
+          done
+
+      - name: Upload the measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ inputs.device }}-${{ github.run_number }}
+          path: |
+            benchmark/build/outputs/androidTest-results/**
+            benchmark/build/reports/androidTests/**
+          if-no-files-found: warn
+          retention-days: 30

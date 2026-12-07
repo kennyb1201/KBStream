@@ -21,6 +21,11 @@ No keystore setup is needed - that variant is debug-signed on purpose. It
 installs over the same applicationId as a normal build, so uninstall any release
 APK first if the signatures differ.
 
+**No PC?** Dispatch the `Benchmark` workflow (Actions > Benchmark > Run
+workflow): it boots the same KVM emulator the baseline capture uses, runs this
+task on it, and attaches the result XML. Those are emulator numbers on a shared
+runner - use them to compare one build with the next, not to judge the box.
+
 Results are printed per iteration and as a summary in the Gradle output
 (`timeToInitialDisplayMs`, `timeToFullDisplayMs`, and the frame metrics). Copy the
 summary line into the commit message when a change is justified by it.
