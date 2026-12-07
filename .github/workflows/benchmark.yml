@@ -173,6 +173,49 @@ jobs:
                           print(f"  {name:24s} " + ", ".join(parts))
           PY
 
+      # WHERE THE STARTUP GOES. timeToInitialDisplayMs is measured from the
+      # launch request, and on this emulator most of it is not the app: the two
+      # 2026-12-07 runs read a 963ms and a 1132ms median against the app's own
+      # first frame at 187ms and 169ms since Application.onCreate. The rest is
+      # process bring-up and class loading before any of our code runs, which no
+      # change in Home can move. The app logs its own four phases (see PerfTrace
+      # and MainActivity), and they are in the logcat the artifact already
+      # carries - printing them beside the metric table is what lets a run say
+      # which half a change actually moved.
+      - name: Print the app's side of the start
+        if: always()
+        run: |
+          set -euo pipefail
+          mapfile -t logs < <(find benchmark/build -name 'logcat-*coldStartup*.txt' 2>/dev/null || true)
+          if [ ${#logs[@]} -eq 0 ]; then
+            echo "No cold-start logcat was produced - nothing to split."
+            exit 0
+          fi
+          python3 - "${logs[@]}" <<'PY'
+          import re, statistics, sys
+
+          # `W STARTUP : startup.firstFrame=118ms sinceAppStart=187ms`; the second
+          # figure is the one comparable with timeToInitialDisplayMs.
+          PHASE = re.compile(r"STARTUP : startup\.(\w+)=(\d+)ms sinceAppStart=(\d+)ms")
+
+          for path in sys.argv[1:]:
+              phases = {}
+              with open(path, errors="replace") as fh:
+                  for line in fh:
+                      match = PHASE.search(line)
+                      if match:
+                          phases.setdefault(match.group(1), []).append(int(match.group(3)))
+              if not phases:
+                  continue
+              print(f"--- {path}")
+              for name, values in phases.items():
+                  median = statistics.median(values)
+                  print(
+                      f"  {name:16s} median {median:6.0f}ms since app start"
+                      f"  (n={len(values)})"
+                  )
+          PY
+
       - name: Upload the measurement
         if: always()
         uses: actions/upload-artifact@v4

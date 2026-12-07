@@ -41,6 +41,19 @@ always draws - the `Print the numbers` step in the run log is the table, min /
 median / max per metric, straight out of the `*-benchmarkData.json` the artifact
 carries (with the Perfetto traces, if a frame needs looking into).
 
+The step under it, `Print the app's side of the start`, medians the app's own
+`STARTUP` lines out of the same run's logcat: `mainCreate` (the window from
+`Application.onCreate` to the activity), `preComposition`, `setContent`, and
+`firstFrame`, all as "since app start". **That split is what makes the headline
+readable** - on the 2026-12-07 runs the app's first frame landed 187ms after
+`Application.onCreate` in both, while `timeToInitialDisplayMs` read 1132ms and
+963ms for the same app code: the other ~800ms is process bring-up and class
+loading before any of our code runs, which no change in Home can move.
+`CompilationMode.Full()` did apply on those runs
+(`dex2oat ... --compiler-filter=speed --compilation-reason=cmdline`), so the
+spread is the shared runner, not JIT. Compare builds on `firstFrame`, and treat
+the headline as the box's mood.
+
 Results are printed per iteration and as a summary in the Gradle output
 (`timeToInitialDisplayMs`, `timeToFullDisplayMs`, and the frame metrics). Copy the
 summary line into the commit message when a change is justified by it.
