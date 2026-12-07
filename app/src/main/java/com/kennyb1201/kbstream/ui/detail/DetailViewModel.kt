@@ -4085,6 +4085,15 @@ for ((metaAddon, response, error) in probeResults) {
                 )
             }
 
+            // Home hears about the local write HERE, not after the tracker
+            // pushes at the end of this coroutine (spec 2026-12-07): the page's
+            // viewModelScope is cancelled by a Back press, and a cancelled scope
+            // took the only refresh signal with it - so Continue Watching kept
+            // the card the viewer had just marked, resolved from the watched
+            // state its previous pass had cached. The tail call stays: it is
+            // what starts the feed-lag retry window once the pushes land.
+            ContinueWatchingRefreshBus.requestRefresh()
+
             // The hero's RESUME bar and the per-card progress bars read these
             // in-memory copies, so they have to lose the marked episodes too.
             _inProgressByStreamId.value =
@@ -4930,6 +4939,22 @@ for ((metaAddon, response, error) in probeResults) {
             _resumeInfo.value =
                 null
             publishPlayButtonLabel()
+
+            // The local half is DONE - rows written, resume rows gone - so Home
+            // is told now, not after the tracker pushes below.
+            //
+            // Field 2026-12-07 (TV Home rail): a whole-show mark from the
+            // episode list wrote its rows and dropped its resume rows, but the
+            // only signal Home could get was the whole-show override's
+            // repository call further down this same coroutine - late, and lost
+            // outright when a Back press cancelled this viewModelScope first. A
+            // per-season mark had the same shape, with its one signal after the
+            // Simkl/MDBList/Trakt/BingeCat pushes. The write was never the
+            // problem: the Continue Watching pass the history table's own
+            // invalidation started reused the watched state its previous pass
+            // had cached (cleared only by a refresh) and resolved the show at
+            // the episode the viewer had just watched.
+            ContinueWatchingRefreshBus.requestRefresh()
 
             // 3. Optimistic in-memory state so the badges light up instantly.
             val pairs =
