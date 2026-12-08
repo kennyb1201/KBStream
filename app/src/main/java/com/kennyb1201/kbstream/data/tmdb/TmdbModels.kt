@@ -980,6 +980,75 @@ fun TmdbDetail.isAvailableAtHome(today: LocalDate = LocalDate.now()): Boolean? {
     return if (parsedDates.isEmpty() && status.isNullOrBlank()) null else true
 }
 
+/**
+ * Tri-state "has this series started airing yet?" for the Hide Unreleased
+ * Titles switch (2026-12-07, Kenny's billboard report).
+ *
+ * The switch used to exempt every non-movie before any lookup
+ * (`filterByHomeAvailability`'s first branch), which was written for RETURNING
+ * shows - a series is episodically available once it has started - and it also
+ * covered a series whose first episode has never aired. The billboard then dealt
+ * the Harry Potter series onto the hero six weeks before its premiere.
+ *
+ * Deliberately NOT folded into [isAvailableAtHome]: that verdict is about a home
+ * RELEASE (digital/physical, US-first scoping, type-6 exclusion) and a series
+ * has no such event. This one asks the only question a series can answer - has
+ * an episode aired - and the two rules must be able to move independently.
+ *
+ *  - true  -> the show has started: an episode is dated today or earlier, or
+ *             [firstAirDate] is. An AIRED episode wins over a contradicting
+ *             first-air field (TMDB's season-1 dates drift; a last episode does
+ *             not appear for a show that never aired).
+ *  - false -> positively not started: [firstAirDate] parses to a day after
+ *             [today], and nothing has aired.
+ *  - null  -> unknown: no parseable date. The caller KEEPS the title, exactly as
+ *             the movie verdict does - the filter only hides what it can prove.
+ *
+ * `status` is never consulted. "Planned" / "In Production" lag, and a returning
+ * show is "Returning Series" while it airs; the dated first episode is the
+ * evidence the field report asked for. [nextEpisodeToAir] is never consulted
+ * either: a returning show's next season is in the future and that is not a
+ * reason to hide it.
+ */
+fun TmdbDetail.isSeriesReleased(today: LocalDate = LocalDate.now()): Boolean? {
+
+    val aired = parseReleaseDate(lastEpisodeToAir?.airDate)
+
+    if (aired != null && !aired.isAfter(today)) {
+        return true
+    }
+
+    val firstAired = parseReleaseDate(firstAirDate)
+
+    if (firstAired != null) {
+        return !firstAired.isAfter(today)
+    }
+
+    return null
+}
+
+/**
+ * Whether [this] cast/crew credit proves, from its own date, that it has not
+ * come out yet (2026-12-07, Hide Unreleased Titles for series too).
+ *
+ * A credit carries the date its surface would need and nothing else, so this is
+ * a positive-future test only: no detail fetch, no release-window reasoning (a
+ * movie that is out in theaters stays, as the actor page has always decided).
+ * A series credit reads [firstAirDate], a movie credit [releaseDate], and a
+ * credit with no known media type or no parseable date is KEPT - the same
+ * "only hide what it can prove" rule as every other availability answer.
+ */
+fun TmdbPersonCredit.isUnairedCredit(today: LocalDate = LocalDate.now()): Boolean {
+
+    val date = when (mediaType?.trim()?.lowercase()) {
+        "movie" -> parseReleaseDate(releaseDate)
+        "tv", "series", "show" -> parseReleaseDate(firstAirDate)
+        else -> null
+    } ?: return false
+
+    return date.isAfter(today)
+}
+
 private data class MovieReleaseDateRef(
     val type: Int?,
     val date: LocalDate

@@ -2057,15 +2057,52 @@ class TmdbRepository private constructor(context: Context) :
         // rails (which read combinedCredits straight off this payload).
         val ceiling = kidsMaxAge()
         val credits = loaded.combinedCredits
-        return if (ceiling != null && credits != null) {
-            loaded.copy(
-                combinedCredits = TmdbCombinedCredits(
+        val afterCeiling =
+            if (ceiling != null && credits != null) {
+                TmdbCombinedCredits(
                     cast = kidsFilterPersonCredits(credits.cast),
                     crew = kidsFilterPersonCredits(credits.crew)
                 )
-            )
-        } else {
+            } else {
+                credits
+            }
+
+        // Hide Unreleased Titles, at the same chokepoint (2026-12-07, F5).
+        //
+        // An actor's filmography was the one place with no release rule at all:
+        // a credit names its own date, and nothing looked at it. This is a
+        // positive-future test on that date only - no per-credit detail fetch,
+        // no theatrical window (a movie already out in cinemas stays, which is
+        // the actor page's own rule) - so it can hide what it can prove and
+        // nothing else. Applied BEFORE ActorViewModel derives top work, drawn
+        // credits and badges, so a hidden future credit cannot become the hero
+        // backdrop, and it covers the KB PERSON/DIRECTOR/WRITER rails that read
+        // combinedCredits off this same payload.
+        //
+        // A filtered COPY, never in place: the raw payload is what [personCache]
+        // holds, so mutating it would make the switch one-way for the rest of the
+        // session (and for a second profile). Identity is kept when nothing was
+        // dropped, so the no-toggle path allocates nothing.
+        val afterRelease =
+            if (isDigitalFilterEnabled() && afterCeiling != null) {
+                val today = LocalDate.now()
+                val cast = afterCeiling.cast.filterNot { it.isUnairedCredit(today) }
+                val crew = afterCeiling.crew.filterNot { it.isUnairedCredit(today) }
+                if (cast.size == afterCeiling.cast.size &&
+                    crew.size == afterCeiling.crew.size
+                ) {
+                    afterCeiling
+                } else {
+                    TmdbCombinedCredits(cast = cast, crew = crew)
+                }
+            } else {
+                afterCeiling
+            }
+
+        return if (afterRelease === credits) {
             loaded
+        } else {
+            loaded.copy(combinedCredits = afterRelease)
         }
     }
 
@@ -2140,14 +2177,35 @@ class TmdbRepository private constructor(context: Context) :
         )
     }
 
-    /** [searchMoviesPage] for television: no availability filter, per page. */
+    /**
+     * [searchMoviesPage] for television, filtered the same way per page.
+     *
+     * This was the one title-search path that applied NO availability filter
+     * (2026-12-07, F4): an unreleased series was returned by a search whose
+     * movie half was hiding future releases, so the same query answered
+     * differently depending on the tab. It now hands the page to the same shared
+     * filter, in the same search-only permit pool, and leaves `totalResults` /
+     * `totalPages` as TMDB's raw metadata - filtering decides which rows of the
+     * page are shown, not what TMDB says the result set contains (exactly the
+     * movie rule). Toggle off returns the raw page unchanged.
+     */
     suspend fun searchTvPage(query: String, page: Int = 1): TmdbTitlePage? {
         if (apiKey.isBlank()) return null
         val response =
             runCatchingCancellable { api.searchTv(query, apiKey, page) }.getOrNull()
                 ?: return null
+
+        val items = if (!isDigitalFilterEnabled()) {
+            response.results
+        } else {
+            filterByHomeAvailability(
+                response.results,
+                permits = searchAvailabilitySemaphore
+            ) { it.id to "series" }
+        }
+
         return TmdbTitlePage(
-            items = response.results,
+            items = items,
             totalResults = response.totalResults,
             totalPages = response.totalPages
         )
@@ -3783,14 +3841,31 @@ class TmdbRepository private constructor(context: Context) :
         if (AppPreferences.getBrowseEnglishOnly(appContext)) "en" else null
 
     /**
-     * App-wide availability filter (Home digital-release toggle). Given
-     * items keyed by TMDB id + media type, drops movies the shared TMDB
-     * cache says are not available at home yet (theatrical-only window,
-     * unreleased lifecycle status, or only future dates). Series always
-     * pass, unknown verdicts always pass, and id lookup failures keep
-     * the item — the filter only hides what it can positively tell.
-     * Verdicts reuse fetchEnrichedMetaCached (12h memory / 30d disk),
-     * throttled by a semaphore.
+     * App-wide availability filter (Hide Unreleased Titles). Given items keyed by
+     * TMDB id + media type, drops:
+     *
+     *  - a MOVIE the shared TMDB cache says is not available at home yet (the
+     *    theatrical-only window, an unreleased lifecycle status, or only future
+     *    release dates);
+     *  - a SERIES whose first episode has not aired yet
+     *    ([TmdbDetail.isSeriesReleased]).
+     *
+     * Series used to be exempt here and in the id-keyed twin, which was the 2026-11-17
+     * billboard rule (a show is episodically available once it has started) and
+     * also let a show that had never started through. Kenny's 2026-12-07 report
+     * - the Harry Potter series on the billboard six weeks before its premiere -
+     * supersedes that half of the rule.
+     *
+     * Unknown types, unknown verdicts and id lookup failures keep the item: the
+     * filter only hides what it can positively tell. Movies are still decided by
+     * [TmdbDetail.isAvailableAtHome] alone and series by [TmdbDetail.isSeriesReleased]
+     * alone - the two questions are different (a home release does not exist for
+     * a show) and folding them together would change movie semantics.
+     *
+     * Verdicts reuse fetchEnrichedMetaCached (12h memory / 30d disk), throttled by
+     * a semaphore, and are answered from [HomeAvailabilityVerdict] when a previous
+     * row already knows the title - so a rebuild does not re-derive a show whose
+     * verdict is on disk.
      */
     suspend fun <T> filterByHomeAvailability(
         items: List<T>,
@@ -3811,6 +3886,8 @@ class TmdbRepository private constructor(context: Context) :
 
         if (items.isEmpty()) return items
 
+        val today = LocalDate.now()
+
         return coroutineScope {
 
             items.map { item ->
@@ -3819,20 +3896,49 @@ class TmdbRepository private constructor(context: Context) :
 
                     val (tmdbId, mediaType) = key(item)
 
-                    if (!mediaType.equals("movie", ignoreCase = true)) {
-                        return@async item
+                    // Normalized once per item (2026-12-07): "movie" stays a
+                    // movie, "series"/"tv"/"show" are a series, and anything
+                    // else is a type this rule has no verdict for - kept without
+                    // a lookup, as every unknown is.
+                    val normalized = availabilityType(mediaType) ?: return@async item
+
+                    // No id, no question: a row that carries a placeholder id
+                    // cannot be asked about, and answering it would file the
+                    // whole sentinel under one shared verdict row.
+                    if (tmdbId <= 0) return@async item
+
+                    val verdictId = "tmdb:$tmdbId"
+
+                    // An answer a previous surface (or the id-keyed pass, which
+                    // shares this type-scoped key space) already reached. Old
+                    // series must not be re-fetched on every rebuild once a
+                    // verdict exists, and the rail paths rebuild constantly.
+                    knownHomeAvailabilityVerdict(normalized, verdictId, today)?.let { known ->
+                        return@async if (known) item else null
                     }
 
-                    val verdict = permits.withPermit {
+                    val detail = permits.withPermit {
 
                         runCatchingCancellable {
 
+                            // The ACTUAL type, not "movie": a series asked as a
+                            // movie is the very shape that hid the exemption.
                             fetchEnrichedMetaCached(
-                                imdbId = "tmdb:$tmdbId",
-                                type = "movie"
-                            )?.isAvailableAtHome()
+                                imdbId = verdictId,
+                                type = normalized
+                            )
 
                         }.getOrNull()
+                    }
+
+                    val verdict = when {
+                        detail == null -> null
+                        normalized == "movie" -> detail.isAvailableAtHome(today)
+                        else -> detail.isSeriesReleased(today)
+                    }
+
+                    if (verdict != null) {
+                        rememberHomeAvailabilityVerdict(normalized, verdictId, verdict)
                     }
 
                     when (verdict) {
@@ -3843,6 +3949,20 @@ class TmdbRepository private constructor(context: Context) :
             }.awaitAll().filterNotNull()
         }
     }
+
+    /**
+     * The normalized media type this filter has a verdict for, or null.
+     *
+     * Reuses [normalizeMediaType] - the one spelling rule the whole repository
+     * already keys its caches by - and then narrows it to the two types that have
+     * an availability question. "anime" and any add-on-only type normalize to
+     * something else and are kept: the filter may only hide what it can prove.
+     */
+    private fun availabilityType(raw: String?): String? =
+        when (val normalized = normalizeMediaType(raw.orEmpty())) {
+            "movie", "series" -> normalized
+            else -> null
+        }
 
     /**
      * The home-availability verdict this process has already reached, by id.
@@ -3877,6 +3997,14 @@ class TmdbRepository private constructor(context: Context) :
      * search and on a Home rail. Gated on the Settings switch here (unlike
      * [filterByHomeAvailability], whose callers check it) because these callers
      * are spread across the app.
+     *
+     * Series are asked about too (2026-12-07, F2). They used to return before
+     * any lookup - "series always pass", written for returning shows - and an
+     * unreleased one therefore reached the billboard. A series is now dropped by
+     * the same two cheap gates (a year later than this one, with no fetch) and
+     * then by [TmdbDetail.isSeriesReleased] through the same enriched-detail
+     * cache, permits and yield as a movie. The fetch asks for the item's OWN
+     * type: hard-coding "movie" here was only safe while series never reached it.
      */
     suspend fun <T> filterByHomeAvailabilityById(
         items: List<T>,
@@ -3921,6 +4049,9 @@ class TmdbRepository private constructor(context: Context) :
         // because that is what it is for - a cold Home can add a few hundred
         // of them at once and the counters must not become the cost.
         val movies = AtomicInteger(0)
+        // Series are examined by this pass too (2026-12-07), so they are counted
+        // rather than left to read as "movies" in a paste.
+        val series = AtomicInteger(0)
         val yearSkipped = AtomicInteger(0)
         val storeAnswered = AtomicInteger(0)
         val fetched = AtomicInteger(0)
@@ -3934,21 +4065,37 @@ class TmdbRepository private constructor(context: Context) :
 
                 async {
 
-                    if (!type(item).equals("movie", ignoreCase = true)) {
-                        return@async item
-                    }
-
-                    movies.incrementAndGet()
+                    // "movie" stays a movie; "series"/"tv"/"show" are series;
+                    // anything else is a type this rule has no verdict for and is
+                    // kept without a lookup. Before 2026-12-07 everything but a
+                    // movie returned here, which is how an unreleased series
+                    // reached the billboard.
+                    val normalized = availabilityType(type(item)) ?: return@async item
+                    val isMovie = normalized == "movie"
+                    if (isMovie) movies.incrementAndGet() else series.incrementAndGet()
 
                     // The year answers it for most of a Home screen (see
-                    // [ReleaseAgeGate]): a movie released in an earlier calendar
-                    // year is past the theatrical window this verdict is about,
-                    // so the fetch could only confirm what the row implies. This
-                    // is the single change that takes the verdict pass off the
-                    // 400-plus detail fetches a cold Home used to pay - the
-                    // deferral behind the row did not, it only moved them into
-                    // the pinned batch's window.
-                    if (ReleaseAgeGate.isDefinitelyReleased(releasedYear(item), today.year)) {
+                    // [ReleaseAgeGate]): a title from an earlier calendar year is
+                    // past the window this verdict is about, so the fetch could
+                    // only confirm what the row implies. This is the single change
+                    // that takes the verdict pass off the 400-plus detail fetches
+                    // a cold Home used to pay - the deferral behind the row did
+                    // not, it only moved them into the pinned batch's window.
+                    val year = releasedYear(item)
+
+                    // A row dated LATER than this year is the one year-gate answer
+                    // a series may be dropped on: a show whose first air date is
+                    // next year has not started. Deliberately not applied to
+                    // movies (the existing verdict has the last word there), and
+                    // it does not keep the current year - Harry Potter's Dec 25
+                    // premiere is exactly that case, which is why a year-only
+                    // gate is not enough to answer a series.
+                    if (!isMovie && year != null && year > today.year) {
+                        yearSkipped.incrementAndGet()
+                        return@async null
+                    }
+
+                    if (ReleaseAgeGate.isDefinitelyReleased(year, today.year)) {
                         yearSkipped.incrementAndGet()
                         return@async item
                     }
@@ -3968,10 +4115,14 @@ class TmdbRepository private constructor(context: Context) :
                     // with its raw id, and the answer is filed under the id the
                     // payload resolved to below. Raw-id rows written by older
                     // builds are simply never read again.
-                    val verdictKey =
-                        canonicalVerdictKey(id(item), "movie") ?: id(item)
+                    // TYPE-SCOPED (2026-12-07, F3): TMDB's movie and TV ids are
+                    // separate namespaces that collide numerically, so a movie
+                    // verdict must never answer for a series with the same number.
+                    // The type rides on the memo key and on the persisted row.
+                    val verdictId =
+                        canonicalVerdictKey(id(item), normalized) ?: id(item)
 
-                    knownHomeAvailabilityVerdict(verdictKey, today)?.let { known ->
+                    knownHomeAvailabilityVerdict(normalized, verdictId, today)?.let { known ->
                         storeAnswered.incrementAndGet()
                         return@async if (known) item else null
                     }
@@ -4026,7 +4177,9 @@ class TmdbRepository private constructor(context: Context) :
 
                             fetchEnrichedMetaCached(
                                 imdbId = id(item),
-                                type = "movie",
+                                // The item's own type. This was hard-coded to
+                                // "movie" while series returned above it.
+                                type = normalized,
                                 // "net"/"shared" are the reads that cost a
                                 // request; "mem"/"disk" are the detail cache
                                 // answering under the permit. That difference
@@ -4045,7 +4198,16 @@ class TmdbRepository private constructor(context: Context) :
                     fetched.incrementAndGet()
                     fetchTotalMs.add(fetchMs)
                     fetchMaxMs.accumulateAndGet(fetchMs) { seen, next -> maxOf(seen, next) }
-                    val verdict = detail?.isAvailableAtHome(today)
+                    // Two questions, two rules: a movie is asked about its
+                    // HOME release, a series only about whether it has started
+                    // airing. Asking a show about digital/physical dates would
+                    // have no answer to give (and `isAvailableAtHome` reads a
+                    // show's status as released).
+                    val verdict = when {
+                        detail == null -> null
+                        isMovie -> detail.isAvailableAtHome(today)
+                        else -> detail.isSeriesReleased(today)
+                    }
 
                     if (verdict != null) {
                         // File the answer under the id the payload actually
@@ -4055,19 +4217,19 @@ class TmdbRepository private constructor(context: Context) :
                         // the shapes that need no request; this covers every
                         // other one (a `tvdb:` id, an add-on id, a `tt...` row
                         // whose resolution table the fetch just filled).
-                        val resolvedKey =
+                        val resolvedId =
                             detail?.id
                                 ?.takeIf { tmdbId -> tmdbId > 0 }
                                 ?.let { tmdbId -> "tmdb:$tmdbId" }
-                                ?: verdictKey
-                        if (resolvedKey != verdictKey) {
+                                ?: verdictId
+                        if (resolvedId != verdictId) {
                             // The session memo answers the raw id too, so a
                             // later row for the same title in THIS build does
                             // not ask again. Deliberately not persisted: only
                             // the canonical row is shared across launches.
-                            rememberVerdictInMemory(verdictKey, verdict)
+                            rememberVerdictInMemory("$normalized:$verdictId", verdict)
                         }
-                        rememberHomeAvailabilityVerdict(resolvedKey, verdict)
+                        rememberHomeAvailabilityVerdict(normalized, resolvedId, verdict)
                     }
 
                     when (verdict) {
@@ -4082,6 +4244,7 @@ class TmdbRepository private constructor(context: Context) :
             onStats?.invoke(
                 AvailabilityPassStats(
                     movies = movies.get(),
+                    series = series.get(),
                     yearSkipped = yearSkipped.get(),
                     storeAnswered = storeAnswered.get(),
                     fetched = fetched.get(),
@@ -4106,6 +4269,13 @@ class TmdbRepository private constructor(context: Context) :
      * row wrote. Null when the shape cannot be mapped without guessing; the
      * caller then asks with its raw id and files the answer under the resolved
      * id after the fetch.
+     *
+     * [type] is the NORMALIZED media type and is passed on to the resolution -
+     * an IMDb id resolves to a movie or a TV id, and the two namespaces collide
+     * numerically, so resolving a show as a movie files its verdict on a
+     * different title (2026-12-07, F3). The returned key still carries only the
+     * id; the type is added by [knownHomeAvailabilityVerdict] and
+     * [rememberHomeAvailabilityVerdict], which own the key space.
      */
     private suspend fun canonicalVerdictKey(rawId: String, type: String): String? {
         val id = rawId.trim()
@@ -4134,16 +4304,26 @@ class TmdbRepository private constructor(context: Context) :
      * signal to read its payload - the only correct thing to do when no answer
      * exists. A read that fails leaves no row, so a transient TMDB failure is
      * never filed as "not available" (the reason only an ANSWER is persisted).
+     *
+     * Both the memo and the row are keyed by ([type], [key]) together
+     * (2026-12-07, F3): TMDB's movie and TV ids are separate namespaces, so a
+     * movie's answer must never decide whether series `tmdb:123` has started
+     * airing, or the reverse.
      */
-    private suspend fun knownHomeAvailabilityVerdict(key: String, today: LocalDate): Boolean? {
-        homeAvailabilityVerdicts[key]?.let { return it }
+    private suspend fun knownHomeAvailabilityVerdict(
+        type: String,
+        key: String,
+        today: LocalDate
+    ): Boolean? {
+        val memoKey = "$type:$key"
+        homeAvailabilityVerdicts[memoKey]?.let { return it }
 
         val row = runCatchingCancellable {
-            tmdbJsonCacheDao.getByKey(HomeAvailabilityVerdict.key(key))
+            tmdbJsonCacheDao.getByKey(HomeAvailabilityVerdict.key(type, key))
         }.getOrNull()?.json ?: return null
 
         val known = HomeAvailabilityVerdict.decode(row, today.toEpochDay()) ?: return null
-        rememberVerdictInMemory(key, known)
+        rememberVerdictInMemory(memoKey, known)
         return known
     }
 
@@ -4154,10 +4334,14 @@ class TmdbRepository private constructor(context: Context) :
      * which is the case that mattered, because a Home rebuild (resume, add-on
      * refresh) threw the memo away and re-derived every answer from the payloads.
      */
-    private suspend fun rememberHomeAvailabilityVerdict(key: String, available: Boolean) {
-        rememberVerdictInMemory(key, available)
+    private suspend fun rememberHomeAvailabilityVerdict(
+        type: String,
+        key: String,
+        available: Boolean
+    ) {
+        rememberVerdictInMemory("$type:$key", available)
         cacheJson(
-            key = HomeAvailabilityVerdict.key(key),
+            key = HomeAvailabilityVerdict.key(type, key),
             json = HomeAvailabilityVerdict.encode(LocalDate.now().toEpochDay(), available),
             now = System.currentTimeMillis()
         )

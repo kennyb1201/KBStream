@@ -28,18 +28,19 @@ internal data class JsonCacheEntry(
  * Pinned rows still count against the budget, so a snapshot large enough to
  * fill it on its own would evict everything else rather than be evicted.
  *
- * `homeavail2:` (see `HomeAvailabilityVerdict`) is pinned for the same reason,
+ * `homeavail3:` (see `HomeAvailabilityVerdict`) is pinned for the same reason,
  * measured in the other direction: it was NOT, and the trim was eating it.
  *
- * The `2` is the namespace's version, and the pin follows it deliberately: the
- * rows written under `homeavail:` were derived by the rule that counted
- * television airings as home availability, so they are retired by never being
- * read — and, because only the current namespace is pinned, they are still the
- * first thing a full cache spends, which is how they leave. Re-pinning the old
- * prefix would keep unreadable rows alive for the rest of their 30 days.
+ * The `3` is the namespace's version, and the pin follows it deliberately: the
+ * rows written under `homeavail2:` were derived by a rule that never asked a
+ * series anything (and, before that, by one that counted television airings as
+ * home availability), so they are retired by never being read — and, because
+ * only the current namespace is pinned, they are still the first thing a full
+ * cache spends, which is how they leave. Re-pinning an old prefix would keep
+ * unreadable rows alive for the rest of their 30 days.
  *
  * A verdict row is a one-word answer — `{"available":false}` under
- * `homeavail2:tmdb:<n>`, tens of bytes against the 27-81 KB a rail payload
+ * `homeavail3:series:tmdb:<n>`, tens of bytes against the 27-81 KB a rail payload
  * costs — and it is written ONCE and never re-written, because a read does not
  * refresh [JsonCacheEntry.updatedAt]. The retention rule here is oldest-first,
  * so on a cache that has reached its budget every verdict row is the first
@@ -56,7 +57,7 @@ internal data class JsonCacheEntry(
  * honours (and "not available" is day-scoped by its own read rule, not by the
  * table).
  */
-internal val PINNED_JSON_CACHE_PREFIXES = listOf("mdblist:snapshot:", "homeavail2:")
+internal val PINNED_JSON_CACHE_PREFIXES = listOf("mdblist:snapshot:", "homeavail3:")
 
 /**
  * Which rows [rows] must give up to fit [maxBytes] and [maxEntries].

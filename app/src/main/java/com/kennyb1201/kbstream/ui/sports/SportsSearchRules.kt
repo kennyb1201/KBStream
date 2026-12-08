@@ -55,9 +55,12 @@ internal object SportsSearchRules {
      * Every section in [sections] is read together, which is the spec's one
      * behavior: searching covers all enabled leagues rather than only the tab
      * in front of the viewer, because \"which tab was that game on?\" is the
-     * question the field exists to avoid. A league the hub has not loaded yet
-     * simply is not in [sections] and cannot match, and no fetch is made to
-     * find out.
+     * question the field exists to avoid. Of the SELECTED DAY only: [sections]
+     * is one day's slate (see [SportsDayRules]), so a game on another day cannot
+     * match - the miss says which day it searched rather than implying the whole
+     * schedule (audit finding 12, 2026-12-01). A league the hub has not loaded
+     * yet simply is not in [sections] and cannot match, and no fetch is made to
+     * find out, on any day.
      *
      * Order is [sections]' own: results keep the leagues' (and the tab row's)
      * order, and within a league its games keep the order the hub built them

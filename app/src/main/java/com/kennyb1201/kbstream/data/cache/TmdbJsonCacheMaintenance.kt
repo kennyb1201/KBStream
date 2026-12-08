@@ -50,11 +50,11 @@ internal object TmdbJsonCacheMaintenance {
     /**
      * Payload budget for the whole table.
      *
-     * 64 MB holds roughly 250-400 detail rows (or ~1,000 season rows) — far
-     * more than the rails and a browsing session actually re-ask for, because
-     * the window that matters is what the user saw in the last few days and
-     * the rest is a re-fetch at worst. Sized against the observed 65-280 KB
-     * rows rather than by feel; the previous behavior was unbounded.
+     * 64 MB holds roughly 250-400 detail rows, or ~9,000 season rows: the
+     * 2026-12-07 paste reads `jsonCache=26MB/4007row` with `season=1946` of
+     * them, i.e. season payloads average ~6.5 KB, not the ~64 KB this note used
+     * to assume. Sized against the 65-280 KB detail rows rather than by feel;
+     * the previous behavior was unbounded.
      */
     const val MAX_BYTES = 64L * 1024 * 1024
 
@@ -62,8 +62,28 @@ internal object TmdbJsonCacheMaintenance {
      * Row ceiling. Secondary to [MAX_BYTES] — its job is to keep
      * [TmdbJsonCacheDao.sizeIndex] (which the budget needs to read in full)
      * cheap even when the rows are small season/genre entries.
+     *
+     * 4,000 was BELOW one session's working set, and the 0.9.696 paste of
+     * 2026-12-07 is the measurement: `jsonCache=26MB/4007row` pinned at the
+     * ceiling all session, `season=1946` season rows left, and `calls-tmdb-legs
+     * season=4464` — 4,464 season lookups that ended in the network, with
+     * `seasonSrc … disk:0` for the whole session. Nothing was wrong with the
+     * disk keys or the TTL: the table was full, so every write evicted the row
+     * an earlier lookup had just stored, and the cache could never be read back
+     * (the `evicted=… season:0` beside it is the MEMORY eviction count, which
+     * stayed zero at 1,946/3,000 — the two numbers together are what separates
+     * 'the cache churns' from 'the cache is never consulted'). The cost is not
+     * the rows: 4,464 season fetches is the traffic that starved the main thread
+     * on that device, which is the session whose Continue Watching rail took
+     * 115.9 s to compose and whose second guide open took 30.6 s.
+     *
+     * 10,000 rows is the working set with headroom, and it costs nothing in
+     * bytes: [MAX_BYTES] binds every case above ~6.5 KB/row first, so this only
+     * decides how many SMALL payloads may coexist — exactly the season lists the
+     * walks ask for. `sizeIndex` reads two short columns per row, so 10,000 is
+     * still cheap on the write path that calls it.
      */
-    const val MAX_ROWS = 4_000
+    const val MAX_ROWS = 10_000
 
     /**
      * Age cutoff. Rows past this are stale data rather than a cache: the

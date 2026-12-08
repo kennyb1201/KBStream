@@ -60,6 +60,18 @@ class EspnSportsRepository(
     private val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
+     * SECONDARY scoreboard windows that failed, keyed by the read that owns the
+     * list on screen: the league for [scoreboard]'s TODAY slate, `league@day` for
+     * [scoreboardForDay] - the same key shape [failed] uses since the day-chip
+     * fix, so the two sets read alike.
+     *
+     * Kept apart from [failed] so a window the feed is unhappy about never paints
+     * "Couldn't reach ESPN" over a primary list that answered fine; the hub turns
+     * it into a quiet note instead (see [lastWindowFetchFailed]).
+     */
+    private val windowFailed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
      * Team reads that failed, keyed (league, team). Kept apart from [failed] so a
      * team sheet's error never becomes a league tab's error - see [teamSchedule].
      */
@@ -79,6 +91,18 @@ class EspnSportsRepository(
         val cached = scoreboards[leaguePath]
         val now = clock()
         if (cached != null && now - cached.atMs < ttlMsForGames(cached.value, now)) {
+            // A cache hit has no failed attempt behind it, so the flag is cleared
+            // for the list being served: `failed` describes the attempt that
+            // produced the list just returned (see [lastFetchFailed]). The case
+            // this exists for is cross-read - a failed day-chip fetch left a
+            // stale entry behind, and serving TODAY's cached slate must not
+            // inherit it (audit findings 8, 2026-12-01).
+            //
+            // [windowFailed] is deliberately NOT cleared here: that flag describes
+            // the CONTENT of the list (a window that failed produced this short
+            // one), so it must outlive a serve of it and clear only when a
+            // refetch's windows all answer (audit findings 7).
+            failed -= leaguePath
             return cached.value
         }
         // The STRICT parse: a body that is not a scoreboard must take the
@@ -92,6 +116,14 @@ class EspnSportsRepository(
             return cached?.value.orEmpty()
         }
         failed -= leaguePath
+        // What this pass already had, for the windows that fail below: a stale
+        // game beats a silently missing one.
+        val before = cached?.value.orEmpty()
+        // Whether any secondary window failed this pass. Reported at the end, so
+        // the hub can say "some games may be missing" over a list that is real
+        // but short - the quiet note, never the error state (audit findings 7,
+        // 2026-12-01).
+        var windowFailedNow = false
         // ESPN's default college-football scoreboard is the FBS division; a game
         // between two FCS sides is only in the `groups=81` window, so both are
         // read and merged into the one list the hub and the guide already share.
@@ -99,32 +131,52 @@ class EspnSportsRepository(
         // Montana was live, 7-7, and in neither place, because nothing ever
         // asked for the window it lived in.
         val base = if (leaguePath == COLLEGE_FOOTBALL) {
+            val fcs = fcsWindow()
+            if (fcs == null) windowFailedNow = true
             EspnCacheRules.mergeSubdivision(
                 fetched,
                 // A failed second window keeps what the tab showed a minute ago
                 // instead of dropping a third of the slate: stale beats empty
                 // here for the reason it does for the whole list.
-                fcsWindow() ?: EspnCacheRules.carryStaleSubdivision(
-                    cached?.value.orEmpty(),
-                    fetched,
-                    now
-                )
+                fcs ?: EspnCacheRules.carryStaleSubdivision(before, fetched, now)
             )
         } else {
             fetched
         }
-        // A viewer west of Eastern watches the feed's day roll over in the
-        // middle of their evening, and from that moment the default window is
-        // tomorrow's: tonight's finished games are on a day the endpoint has
-        // stopped answering for. So the viewer's own day is read too, once, and
-        // only when it really is earlier than the feed's (see
-        // [EspnCacheRules.earlierViewerDay]); the two windows are merged by id,
-        // with the default window's copy winning because it is the one the
-        // endpoint just answered.
-        val viewerDayGames = EspnCacheRules.earlierViewerDay(now)
-            ?.let { day -> readWindow(leaguePath, day) }
-            .orEmpty()
-            .filter { game -> base.none { it.id == game.id } }
+        // Whenever the viewer's own calendar day differs from the feed's, one of
+        // the two days the TODAY tab claims to show is missing from the default
+        // window - so the viewer's day is read too, once.
+        //
+        // WEST of Eastern the viewer's evening is already tomorrow in the feed's
+        // calendar, and their finished games are on the day the endpoint has
+        // stopped answering for (see [EspnCacheRules.earlierViewerDay]). EAST of
+        // it the mirror case holds between their own midnight and midnight ET:
+        // the feed is still on yesterday, so its window answers yesterday's
+        // finals and tonight's fixtures - dated on the viewer's own day, which is
+        // ET today - are never asked for (see [EspnCacheRules.laterViewerDay])
+        // and audit finding 5, 2026-12-01. A 2 AM London refresh used to show
+        // nothing but yesterday until 5 AM local.
+        //
+        // Exactly one of the two can apply at an instant (the viewer's day is
+        // earlier, equal or later - never two of them), so a refresh still pays
+        // ONE extra read at most. The two windows are merged by id, with the
+        // default window's copy winning because it is the one the endpoint just
+        // answered.
+        //
+        // A window that FAILS here is carried, not dropped: tonight's finals are
+        // only in this read west of Eastern, so a timeout must cost minutes of
+        // freshness rather than the finals themselves (audit findings 7,
+        // 2026-12-01).
+        val viewerDay = EspnCacheRules.earlierViewerDay(now)
+            ?: EspnCacheRules.laterViewerDay(now)
+        val viewerDayGames: List<SportsGame>
+        if (viewerDay == null) {
+            viewerDayGames = emptyList()
+        } else {
+            val read = readWindow(leaguePath, viewerDay)
+            if (read.failed || read.fcsFailed) windowFailedNow = true
+            viewerDayGames = windowContribution(read, viewerDay, before, base)
+        }
         val fresh = if (viewerDayGames.isEmpty()) base else base + viewerDayGames
         // And a game still in play after midnight Eastern belongs to ESPN's
         // PREVIOUS day window too, which the default request stops asking for
@@ -134,13 +186,24 @@ class EspnSportsRepository(
         // that outlived its day by more than the viewer's own day, or a viewer
         // whose window was already the right one - and only for a game still in
         // play; the ones that finished with it are not resurrected.
-        val carried = EspnCacheRules
-            .carryOverDay(cached?.value.orEmpty(), fresh, now)
-            ?.let { day ->
-                readWindow(leaguePath, day).filter { game -> fresh.none { it.id == game.id } }
+        val carryDay = EspnCacheRules.carryOverDay(before, fresh, now)
+        val carried: List<SportsGame>
+        if (carryDay == null) {
+            carried = emptyList()
+        } else {
+            val read = readWindow(leaguePath, carryDay)
+            if (read.failed || read.fcsFailed) windowFailedNow = true
+            carried = if (read.failed) {
+                // LIVE only, and the game is already in hand: the carry-over names
+                // a game still in play, and the finals that finished with it must
+                // stay gone (the same rule the main read's FCS carry keeps).
+                EspnCacheRules.carryStaleSubdivision(before, fresh, now)
+            } else {
+                read.games.filter { game -> fresh.none { it.id == game.id } }
             }
-            .orEmpty()
+        }
         val merged = if (carried.isEmpty()) fresh else fresh + carried
+        if (windowFailedNow) windowFailed += leaguePath else windowFailed -= leaguePath
         scoreboards[leaguePath] = Cached(now, merged)
         return merged
     }
@@ -164,27 +227,50 @@ class EspnSportsRepository(
      *
      * College football goes through [readWindow], so its FCS half is read for the
      * same day through `groups=81`: an FCS game is on the day it is played.
+     *
+     * A failure is keyed `league@day` rather than by the league (see the
+     * two-argument [lastFetchFailed]): the day on screen is the only read that
+     * matters to THIS tab, and the TODAY tab - which reads the league key - must
+     * not inherit a failed Tomorrow chip's error.
      */
     suspend fun scoreboardForDay(leaguePath: String, day: String): List<SportsGame> {
         val key = "$leaguePath@$day"
         val cached = scoreboards[key]
         val now = clock()
-        if (cached != null && now - cached.atMs < DAY_WINDOW_TTL_MS) return cached.value
+        if (cached != null && now - cached.atMs < DAY_WINDOW_TTL_MS) {
+            failed -= key
+            return cached.value
+        }
         val fetched = fetch(leaguePath, day)
             ?.let { body -> parseScoreboardOrNull(body, leaguePath) }
         if (fetched == null) {
-            // `failed` stays keyed by the LEAGUE: every caller that asks whether
-            // this league is in trouble reads `lastFetchFailed(path)`, and the
-            // day on screen is the only read that matters to them.
-            failed += leaguePath
+            // Keyed by (league, day), not by the league: a failed Tomorrow read
+            // is TOMORROW's trouble. The TODAY tab and the tournament tab read
+            // the plain league key, and one day's failure stored under it painted
+            // "Couldn't reach ESPN" over a league that answered fine (audit
+            // findings 8, 2026-12-01). The key is the cache key this same read
+            // already uses.
+            failed += key
             return cached?.value.orEmpty()
         }
-        failed -= leaguePath
+        failed -= key
+        var windowFailedNow = false
         val games = if (leaguePath == COLLEGE_FOOTBALL) {
-            EspnCacheRules.mergeSubdivision(fetched, fcsWindow(day).orEmpty())
+            val fcs = fcsWindow(day)
+            if (fcs == null) windowFailedNow = true
+            EspnCacheRules.mergeSubdivision(
+                fetched,
+                // The day path's missing half of the main read's carry: an FCS
+                // read that blips must not take a day's FCS games off a tab that
+                // already showed them (audit findings 7, 2026-12-01). The stale
+                // source is this day's own cached list, and the window's day is
+                // what bars a broken window from resurrecting an older slate.
+                fcs ?: EspnCacheRules.carryStaleWindow(cached?.value.orEmpty(), fetched, day)
+            )
         } else {
             fetched
         }
+        if (windowFailedNow) windowFailed += key else windowFailed -= key
         scoreboards[key] = Cached(now, games)
         return games
     }
@@ -235,6 +321,11 @@ class EspnSportsRepository(
         val cached = tournaments[leaguePath]
         val now = clock()
         if (cached != null && now - cached.atMs < ttlMsForEvents(cached.value, now)) {
+            // Same clearing as the scoreboard's cache hit: a served tournament
+            // list is good, so the shared league key must not still claim a
+            // failure - and a failed day-chip read must not outlive a tournament
+            // serve either (audit findings 8, 2026-12-01).
+            failed -= leaguePath
             return cached.value
         }
         // The STRICT parse, for the same reason as the scoreboard's.
@@ -339,15 +430,52 @@ class EspnSportsRepository(
     fun lastSummaryFetchFailed(eventId: String): Boolean = eventId in summaryFailed
 
     /**
-     * Whether the last attempt for [leaguePath] failed.
+     * Whether the last TODAY attempt for [leaguePath] failed - [scoreboard]'s
+     * default window, or [tournamentEvents], which is TODAY-only by clock.
      *
      * An empty list alone cannot say why it is empty, and the difference
      * matters to the viewer: a league out of season has genuinely nothing on
      * ("No games today") while a league with a network error has to say so and
-     * offer a retry. Set on every fetch, so it always describes the attempt
-     * that produced the list just returned.
+     * offer a retry. Set on every fetch AND cleared on every cache hit, so it
+     * always describes the attempt that produced the list just returned.
+     *
+     * A chosen day's read is NOT this key - see the two-argument overload.
      */
     fun lastFetchFailed(leaguePath: String): Boolean = leaguePath in failed
+
+    /**
+     * Whether the last attempt for [leaguePath] on [day] failed, where [day] is
+     * ESPN's own `BASIC_ISO_DATE` (see `SportsDayRules.dayParam`).
+     *
+     * Keyed `league@day` - the same key [scoreboardForDay] caches under - because
+     * a failed day read is THAT day's trouble, not the league's: the TODAY tab
+     * must never inherit a failed Tomorrow chip and paint "Couldn't reach ESPN"
+     * over a league that answered fine (audit findings 8, 2026-12-01). The same
+     * reasoning that keeps a team sheet's failure out of [failed] (see
+     * [teamSchedule]), one level up.
+     */
+    fun lastFetchFailed(leaguePath: String, day: String): Boolean =
+        "$leaguePath@$day" in failed
+
+    /**
+     * Whether a SECONDARY window behind the last TODAY read failed - the viewer's
+     * own day, the carry-over day, or college football's FCS half.
+     *
+     * Never the league-level error: the primary list on screen is real, only short,
+     * so the hub draws a quiet "some games may be missing" note over the cards
+     * rather than the "Couldn't reach ESPN" state (audit findings 7, 2026-12-01).
+     * Set when a window fails and cleared when the read's windows all answer -
+     * including a genuinely-empty answer, which is an answer.
+     */
+    fun lastWindowFetchFailed(leaguePath: String): Boolean = leaguePath in windowFailed
+
+    /**
+     * The day-scoped twin: whether a secondary window behind the last read of
+     * [day] failed. Keyed `league@day`, the same shape [scoreboardForDay] caches
+     * that day under.
+     */
+    fun lastWindowFetchFailed(leaguePath: String, day: String): Boolean =
+        "$leaguePath@$day" in windowFailed
 
     /** Whether the last standings attempt for [leaguePath] failed. See above. */
     fun lastStandingsFetchFailed(leaguePath: String): Boolean = leaguePath in tableFailed
@@ -437,20 +565,70 @@ class EspnSportsRepository(
             ?.let { body -> parseScoreboardOrNull(body, COLLEGE_FOOTBALL) }
 
     /**
+     * One named ESPN day's slate, and which halves of it failed.
+     *
+     * [failed] is the WHOLE window: the `?dates=` body did not answer, so nothing
+     * of that day was read. [fcsFailed] is college football's subdivision half
+     * failing while the main body answered. A failed half is still never allowed
+     * to take the slate with it - [games] holds what was read either way.
+     */
+    private data class WindowRead(
+        val games: List<SportsGame> = emptyList(),
+        val failed: Boolean = false,
+        val fcsFailed: Boolean = false,
+    )
+
+    /**
      * One named ESPN day's slate, with the FCS window merged in for college
      * football.
      *
      * These reads are extras - they keep a game that outlived its day window on
-     * its tab - so a body that will not parse answers an empty list here, as the
-     * inline reads they replace did: a failed extra must never take the slate
-     * with it.
+     * its tab - so a failed extra never takes the slate with it. It used to also
+     * erase itself: the null from a failed body became `.orEmpty()`, which is
+     * how a window timeout silently removed games (audit findings 7,
+     * 2026-12-01). It answers [WindowRead] instead, so the caller can carry the
+     * stale slice and say the list is short.
      */
-    private suspend fun readWindow(leaguePath: String, day: String): List<SportsGame> {
+    private suspend fun readWindow(leaguePath: String, day: String): WindowRead {
         val main = fetch(leaguePath, day)
             ?.let { body -> parseScoreboardOrNull(body, leaguePath) }
-            .orEmpty()
-        if (leaguePath != COLLEGE_FOOTBALL) return main
-        return EspnCacheRules.mergeSubdivision(main, fcsWindow(day).orEmpty())
+            ?: return WindowRead(failed = true)
+        if (leaguePath != COLLEGE_FOOTBALL) return WindowRead(main)
+        val fcs = fcsWindow(day)
+        return WindowRead(
+            games = EspnCacheRules.mergeSubdivision(main, fcs.orEmpty()),
+            fcsFailed = fcs == null,
+        )
+    }
+
+    /**
+     * What one secondary window adds to the slate: the games it answered with, or
+     * - when it failed - the stale slice of it the tab already had.
+     *
+     * The stale source is the cached list, read through
+     * [EspnCacheRules.carryStaleWindow] for the window's OWN day, so tonight's
+     * finals west of Eastern are carried by the window that holds them while a
+     * window that stays broken past midnight cannot resurrect an older slate. The
+     * fresh copy wins a duplicate, so a game the window did answer is never
+     * duplicated or made stale (see [EspnCacheRules.mergeSubdivision]).
+     */
+    private fun windowContribution(
+        read: WindowRead,
+        day: String,
+        cached: List<SportsGame>,
+        fresh: List<SportsGame>,
+    ): List<SportsGame> {
+        if (read.failed) {
+            return EspnCacheRules.carryStaleWindow(cached, fresh, day)
+        }
+        val answered = read.games.filter { game -> fresh.none { it.id == game.id } }
+        if (!read.fcsFailed) return answered
+        // The main body answered and only the FCS half failed: keep both the
+        // games that came back and the subdivision games the tab already had.
+        return EspnCacheRules.mergeSubdivision(
+            answered,
+            EspnCacheRules.carryStaleWindow(cached, read.games, day),
+        )
     }
 
     private suspend fun fetchStandings(leaguePath: String, groups: String? = null): String? =
@@ -602,16 +780,24 @@ private const val STALE_STATE_BUFFER_MS = 6L * 60L * 60_000L
  *
  * [feedDetail] is the feed's own status text (`status.type.shortDetail`, then
  * `detail`) - the line a card prints as its clock or its result. It is read for
- * ONE case: a `state` of "in" whose text says the fixture is not being played.
- * A suspended MLB game keeps "in" for as long as the feed leaves it there - no
- * `endDate` to sanity-check, and the state word never flips - so the hub listed
- * it under LIVE NOW indefinitely (audit C4, 2026-10-23). FINAL would claim a
- * result that does not exist and LIVE claims play that is not happening, so it
- * reads as UPCOMING: the same answer the feed's own "post" + `completed=false`
- * postponed case gets below, and the one that keeps the card on the slate.
- * A rain DELAY is deliberately not in that list - a delayed game is a game in
- * progress that is paused - and a feed that ships no text at all keeps the
- * state word, because inventing a clock is how live games get ended early.
+ * two cases, through one guard ([espnStoppedPlay]):
+ *
+ * - a `state` of "in" whose text says the fixture is not being played. A
+ *   suspended MLB game keeps "in" for as long as the feed leaves it there - no
+ *   `endDate` to sanity-check, and the state word never flips - so the hub
+ *   listed it under LIVE NOW indefinitely (audit C4, 2026-10-23).
+ * - a `state` of "post" whose text says the same. A postponed or canceled game
+ *   keeps "post", and a league that omits `completed` leaves the flag with
+ *   nothing to say, so the game read as a scoreless FINAL - then aged out of the
+ *   slate and pinned it to the finished-slate TTL (audit finding 6, 2026-12-01).
+ *
+ * In both, FINAL would claim a result that does not exist and LIVE claims play
+ * that is not happening, so the game reads as UPCOMING: the answer the feed's
+ * own `completed=false` postponed case gets below, and the one that keeps the
+ * card on the slate. A rain DELAY is deliberately not in that list - a delayed
+ * game is a game in progress that is paused - and a feed that ships no text at
+ * all keeps the state word, because inventing a clock is how live games get
+ * ended early.
  */
 internal fun espnGameState(
     state: String?,
@@ -619,10 +805,10 @@ internal fun espnGameState(
     nowMs: Long = System.currentTimeMillis(),
     /**
      * ESPN's `status.type.completed`, where the feed publishes it: null when the
-     * field is absent, which is NOT the same as false. This is the only thing
-     * that separates a game that was played from one that was rained out - both
-     * carry state "post" - and the word alone used to send a postponed game to
-     * FINAL, with no score, indistinguishable from a real result.
+     * field is absent, which is NOT the same as false. Together with the status
+     * text this is what separates a game that was played from one that was rained
+     * out - both carry state "post" - and the word alone used to send a postponed
+     * game to FINAL, with no score, indistinguishable from a real result.
      */
     completed: Boolean? = null,
     feedDetail: String? = null,
@@ -634,10 +820,23 @@ internal fun espnGameState(
         "in" -> if (espnStoppedPlay(feedDetail)) GameState.UPCOMING else GameState.LIVE
         // "post" is the END of the scheduled slot, not proof the game was played:
         // a postponed or canceled game keeps the slot and carries the reason in
-        // its status detail. Only an explicitly un-completed post is UPCOMING;
-        // an absent field keeps today's FINAL, because inventing UPCOMING for
-        // every league that omits it would strand finished games on the slate.
-        "post" -> if (completed == false) GameState.UPCOMING else GameState.FINAL
+        // its status detail. Two signals say it was NOT played, and the feed's
+        // own text is the first - the same "suspend"/"postpon"/"cancel" stems the
+        // "in" branch above trusts (see [espnStoppedPlay]), because a rained-out
+        // game keeps "post" while a league that omits `completed` gives the flag
+        // nothing to say, which is how a postponed MLB game landed in FINAL with
+        // no score (audit finding 6, 2026-12-01). The flag is the second: an
+        // explicitly un-completed post is UPCOMING. With NEITHER, the answer
+        // stays FINAL - an absent field must not invent UPCOMING for every league
+        // that omits it, or finished games would be stranded on the slate. The
+        // text arm is narrow enough for that: a real final's detail is "Final" or
+        // a score line and never carries a stopped-play stem, so it can win even
+        // when a feed contradicts itself with `completed=true`.
+        "post" -> when {
+            espnStoppedPlay(feedDetail) -> GameState.UPCOMING
+            completed == false -> GameState.UPCOMING
+            else -> GameState.FINAL
+        }
         else -> GameState.UPCOMING
     }
 }
@@ -1373,8 +1572,8 @@ internal object EspnCacheRules {
             .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
 
     /**
-     * The feed day a read must ALSO ask for, or null when the default window is
-     * the whole story.
+     * The viewer's own day when it is EARLIER than the feed's, or null when the
+     * default window is the whole story.
      *
      * The scoreboard endpoint's default window is the current EASTERN day. It
      * rolls over at midnight ET - 9 PM in California - and from that moment the
@@ -1384,18 +1583,49 @@ internal object EspnCacheRules {
      * so the FINAL group emptied out and the evening's results vanished from a
      * tab that had just shown them (audit C1's second half, 2026-10-23).
      *
-     * Only an EARLIER local day can be the missing window: west of Eastern the
-     * viewer's calendar trails the feed's (that is the whole bug), while a
-     * viewer east of it is already on the feed's date or later, and asking for a
-     * LATER day would fetch a slate nobody is watching instead of the one that
-     * is already in hand. String comparison is chronological here because
-     * [espnDay] and [viewerDay] are both `BASIC_ISO_DATE`.
+     * The rule this and [laterViewerDay] keep between them is "the viewer's day
+     * differs from the feed's day", in either direction. West of Eastern the
+     * viewer's calendar trails the feed's, and the missing window holds games
+     * already played. East of Eastern it leads, and the missing window holds
+     * games not yet played - the case [laterViewerDay] reads. Neither direction
+     * may be dropped: the first is the 2026-10-23 finals that vanished, the
+     * second is a 2 AM London TODAY tab showing yesterday's slate (audit
+     * finding 5, 2026-12-01). Exactly one of the two is ever non-null, because
+     * the viewer's day is earlier, equal or later - never two of them - so a
+     * refresh reads at most one extra day.
+     *
+     * String comparison is chronological here because [espnDay] and [viewerDay]
+     * are both `BASIC_ISO_DATE`.
      */
     fun earlierViewerDay(
         dateMs: Long,
         zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     ): String? =
         viewerDay(dateMs, zone).takeIf { it < espnDay(dateMs) }
+
+    /**
+     * The viewer's own day when it is LATER than the feed's, or null when the
+     * default window is the whole story.
+     *
+     * The mirror of [earlierViewerDay], and the same arithmetic. Between the
+     * viewer's midnight and midnight ET, east of Eastern, their calendar is a day
+     * AHEAD of the feed's: at 2 AM in London the feed's day is still the previous
+     * ET date (9 PM ET; 10 PM in summer), so the default window answers
+     * yesterday's slate and every fixture of the viewer's own day - ET today, the
+     * day the hub's TODAY tab names - is never asked for. The tab then says the
+     * slate is over until midnight ET, 5 AM in London (audit finding 5,
+     * 2026-12-01).
+     *
+     * That later slate is the one the viewer is watching, not "a slate nobody is
+     * watching": it is the current ET day, which is exactly what the TODAY tab
+     * claims to show. It merges into the default window by id with the default
+     * copy winning, the same precedence [mergeSubdivision] states.
+     */
+    fun laterViewerDay(
+        dateMs: Long,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): String? =
+        viewerDay(dateMs, zone).takeIf { it > espnDay(dateMs) }
 
     /**
      * Two windows of one league's slate as a single list: the primary window
@@ -1431,12 +1661,26 @@ internal object EspnCacheRules {
         cached: List<SportsGame>,
         fresh: List<SportsGame>,
         nowMs: Long,
-    ): List<SportsGame> {
-        val today = espnDay(nowMs)
-        return cached.filter { game ->
-            fresh.none { it.id == game.id } &&
-                (game.state == GameState.LIVE || (game.dateMs > 0L && espnDay(game.dateMs) == today))
-        }
+    ): List<SportsGame> = carryStaleWindow(cached, fresh, espnDay(nowMs))
+
+    /**
+     * The stale slice of ONE window: the cached games it would have answered
+     * with, while they are still worth showing - in progress, or dated on that
+     * window's own day.
+     *
+     * [carryStaleSubdivision] is this function with today's ESPN day, which is
+     * the main read's FCS window; a viewer-day or chosen-day read passes the day
+     * it asked for instead, so tonight's finals are carried by the window that
+     * holds them (audit findings 7, 2026-12-01). The day is what bars a window
+     * that stays broken past midnight from resurrecting games nobody is watching.
+     */
+    fun carryStaleWindow(
+        cached: List<SportsGame>,
+        fresh: List<SportsGame>,
+        day: String,
+    ): List<SportsGame> = cached.filter { game ->
+        fresh.none { it.id == game.id } &&
+            (game.state == GameState.LIVE || (game.dateMs > 0L && espnDay(game.dateMs) == day))
     }
 
     /**

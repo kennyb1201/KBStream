@@ -101,15 +101,32 @@ class BillboardDigitalReleaseFilterContractTest {
         )
     }
 
-    // ── F4: series pass, unknowns are kept ────────────────────────────────
+    // ── F4: series are checked, unknowns are kept ─────────────────────────
 
+    /**
+     * The billboard regression that reopened this (Kenny, 2026-12-07: the Harry
+     * Potter series on the hero, premiering Dec 25).
+     *
+     * The pass ran on the pool and still let the show through, because the first
+     * branch of the shared implementation returned every non-movie before any
+     * lookup. "Series always pass" was written for RETURNING shows and did not
+     * distinguish a show whose first episode has never aired, so the pin has to
+     * be that the series is ASKED - not that a type test exists.
+     */
     @Test
-    fun `series pass and an unknown release status keeps the title`() {
+    fun `series are checked and an unknown release status keeps the title`() {
         val impl = filterImpl()
         assertTrue(
-            "only movies are verified; a series is returned before any lookup",
-            impl.contains("if (!type(item).equals(\"movie\", ignoreCase = true)) {") &&
-                impl.contains("return@async item")
+            "a series is normalized and asked about, and only a series whose first " +
+                "episode has not aired is dropped",
+            impl.contains("val normalized = availabilityType(type(item)) ?: return@async item") &&
+                impl.contains("isMovie -> detail.isAvailableAtHome(today)") &&
+                impl.contains("else -> detail.isSeriesReleased(today)")
+        )
+        assertFalse(
+            "the movie-only early return must never come back: it was the hole the " +
+                "billboard regression came through",
+            impl.contains("if (!type(item).equals(\"movie\", ignoreCase = true)) {")
         )
         assertTrue(
             "only a definite `not available` drops the title - null keeps it",
@@ -117,7 +134,8 @@ class BillboardDigitalReleaseFilterContractTest {
         )
         assertTrue(
             "and the verdict itself is nullable, so an unresolved title is kept",
-            impl.contains("?.isAvailableAtHome(today)") &&
+            impl.contains("when {") &&
+                impl.contains("detail == null -> null") &&
                 impl.contains(".getOrNull()")
         )
     }

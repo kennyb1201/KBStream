@@ -11,6 +11,10 @@ import com.kennyb1201.kbstream.data.sports.SportsGame
 import com.kennyb1201.kbstream.data.sports.SportsTeam
 import com.kennyb1201.kbstream.data.sports.SportsTier1Ledger
 import com.kennyb1201.kbstream.data.sports.SportsTier1Trace
+import com.kennyb1201.kbstream.data.sports.TIER1_GATE_GUIDE_INDEX
+import com.kennyb1201.kbstream.data.sports.TIER1_UNASKED_CEILING
+import com.kennyb1201.kbstream.data.sports.TIER1_UNASKED_TERMS
+import com.kennyb1201.kbstream.data.sports.TournamentEvent
 import com.kennyb1201.kbstream.data.sports.TeamVariants
 import com.kennyb1201.kbstream.data.sports.TIER1_GATE_CHANNEL_BY_ID
 import com.kennyb1201.kbstream.data.sports.TIER1_GATE_NONE_GRADE
@@ -292,6 +296,171 @@ class SportsTier1TraceTest {
         assertEquals("the block reads the trace exactly once", 1, reads)
     }
 
+    // ── Tournaments and the unasked tail (audit finding 18, 2026-12-01) ──
+    //
+    // A golf/F1 card reading "Not in your playlist" while Golf Channel carried
+    // it left NOTHING in the capture: the tournament lookup took no ledger, the
+    // events loop traced no card, and a matchup the 200-lookup ceiling never
+    // reached was indistinguishable from a slate the guide had no rows for.
+
+    @Test
+    fun `a tournament lookup that drops its only row leaves a named matchup line`() {
+        val ledger = SportsTier1Ledger()
+        val drop = Tier1Drop(TIER1_GATE_GUIDE_INDEX, "golf-guide-id", "The Players Championship - Round 3")
+        ledger.matchup(
+            label = "The Players Championship",
+            terms = listOf("the", "players", "championship"),
+            rows = 1,
+            kept = 0,
+            fallback = false,
+            drops = listOf(drop),
+        )
+        val block = ledger.render()
+
+        assertTrue(
+            "the event has its own matchup line - the lookup used to record none at all",
+            block.contains("matchup The Players Championship terms=the|players|championship rows=1 kept=0")
+        )
+        assertTrue(
+            "and the row it could not resolve names its gate, channel and title",
+            block.contains("drop GUIDE_INDEX ch=golf-guide-id \"The Players Championship - Round 3\"")
+        )
+    }
+
+    @Test
+    fun `a tournament card is traced with grades, listed feeds and displaced evidence`() {
+        val trace = golfTrace(
+            programs = listOf(
+                // The card's own listed feed, graded STRONG by its title.
+                program("The Players Championship - Round 3", "golf2"),
+                // A generic title, the event named only in the synopsis: WEAK.
+                program("Golf Today", "alt", description = "Live from The Players Championship."),
+                // Part of the name, never the whole of it: the near miss.
+                program("The Players", "golf3"),
+            )
+        )
+
+        assertEquals("a title carrying the whole event name grades STRONG", 1, trace.strong)
+        assertEquals("a description-only hit is WEAK", 1, trace.weak)
+        assertEquals("a title carrying part of the name is the near miss", 1, trace.near)
+        assertEquals(
+            "the card's own network is named with the tier that produced it",
+            listOf("Golf Channel" to "network", "Golf Extra" to "guide-title"),
+            trace.listed
+        )
+        assertEquals(listOf("Golf Channel"), trace.broadcasts)
+        assertEquals(
+            "and a graded feed the card did not list is the displaced evidence",
+            listOf("Golf Alt" to "guide-description"),
+            trace.lost
+        )
+
+        val ledger = SportsTier1Ledger()
+        ledger.event("The Players Championship", trace)
+        val block = ledger.render()
+        assertTrue(
+            "the event line reads like a game line, with the kind that says so",
+            block.contains("event The Players Championship strong=1 weak=1 near=1")
+        )
+        assertTrue(block.contains("Golf Extra=guide-title"))
+        assertTrue(block.contains("broadcasts=Golf Channel lost=Golf Alt:guide-description"))
+    }
+
+    @Test
+    fun `a tournament row whose channel is not in the playlist is a named drop`() {
+        val trace = golfTrace(
+            programs = listOf(program("The Players Championship", "golf-guide")),
+            channelId = "golf-guide",
+            inPlaylist = false,
+        )
+
+        assertEquals(
+            "the gate the game path names, for a tournament's row too",
+            listOf(Tier1Drop(TIER1_GATE_CHANNEL_BY_ID, "golf-guide", "The Players Championship")),
+            trace.drops
+        )
+        assertEquals(
+            "and the card's own feeds are still listed, with no guide grade to attribute",
+            listOf("network", "other"),
+            trace.listed.map { it.second }
+        )
+    }
+
+    @Test
+    fun `an event trace is not read until the block is rendered, and is read once`() {
+        val ledger = SportsTier1Ledger()
+        var reads = 0
+        ledger.event("The Players Championship") {
+            reads++
+            Tier1GameTrace(
+                strong = 1,
+                weak = 0,
+                near = 0,
+                drops = emptyList(),
+                listed = listOf("Golf Channel" to "guide-title"),
+            )
+        }
+        assertEquals("matching must not pay for diagnostics", 0, reads)
+        assertTrue(ledger.render().contains("event The Players Championship strong=1"))
+        assertEquals("the block reads the trace exactly once", 1, reads)
+    }
+
+    @Test
+    fun `a matchup the pass never asked is counted and named`() {
+        val ledger = SportsTier1Ledger()
+        ledger.notAsked("Jets @ Lightning", TIER1_UNASKED_CEILING)
+        ledger.notAsked("The Players Championship", TIER1_UNASKED_TERMS)
+        val block = ledger.render()
+
+        assertTrue("the header counts what was never asked", block.contains("unasked=2"))
+        assertTrue(
+            "newest first, each with its reason",
+            block.indexOf("unasked The Players Championship reason=terms") in 0 until
+                block.indexOf("unasked Jets @ Lightning reason=ceiling")
+        )
+        assertTrue(
+            "and it is not a matchup line - nothing was asked, so there are no rows to report",
+            !block.contains("matchup Jets @ Lightning")
+        )
+    }
+
+    @Test
+    fun `the unasked tail is capped, newest first, while its total stays exact`() {
+        val ledger = SportsTier1Ledger()
+        repeat(SportsTier1Ledger.MAX_LINES + 3) { index ->
+            ledger.notAsked("game-$index", TIER1_UNASKED_CEILING)
+        }
+        val block = ledger.render()
+
+        assertTrue("exact, uncapped total", block.contains("unasked=13"))
+        assertTrue(
+            "the newest is the first detail line",
+            block.indexOf("game-12") in 0 until block.indexOf("game-11")
+        )
+        assertTrue("and the oldest are left out", !block.contains("unasked game-0 "))
+    }
+
+    @Test
+    fun `the totals keep games, events and unasked apart`() {
+        val ledger = SportsTier1Ledger()
+        ledger.matchup("Jets @ Lightning", listOf("jets", "lightning"), 2, 1, false, emptyList())
+        ledger.matchup("The Players Championship", listOf("the", "players"), 1, 1, false, emptyList())
+        ledger.game("Jets @ Lightning", trace(strong = 1))
+        ledger.event("The Players Championship", trace(strong = 1))
+        ledger.notAsked("Sun @ Mercury", TIER1_UNASKED_CEILING)
+        val header = ledger.render().lineSequence().first()
+
+        assertTrue(
+            "matchups counts both kinds of question, games and events only their own lines",
+            header.startsWith("sports tier1: matchups=2 games=1 events=1 unasked=1 rows=3 kept=2")
+        )
+        assertTrue("and a game line still says game", ledger.render().contains("  · game Jets @ Lightning"))
+        assertTrue(
+            "while the event line is its own kind",
+            ledger.render().contains("  · event The Players Championship")
+        )
+    }
+
     @Test
     fun `a deferred pass block is built once, on first read`() {
         SportsTier1Trace.clear()
@@ -422,6 +591,35 @@ class SportsTier1TraceTest {
     }
 
     @Test
+    fun `the tournament lookup and the unasked returns are wired`() {
+        val viewModel = flat(VIEW_MODEL)
+        assertTrue(
+            "the tournament lookup takes the pass's ledger and records each ask",
+            viewModel.contains(
+                "epgTournamentCandidates(events, guideIndex, tournamentsBudget, tier1)"
+            ) && viewModel.contains("ledger.matchup( label = event.name,")
+        )
+        assertTrue(
+            "and its guide-index gate names the row it dropped, as the games path does",
+            viewModel.contains("drops += Tier1Drop(TIER1_GATE_GUIDE_INDEX, row.channelId, row.title)")
+        )
+        assertTrue(
+            "every tournament card is traced, lazily, with the event trace",
+            viewModel.contains("tier1.event(event.name) {") &&
+                viewModel.contains(
+                    "SportsChannelMatcher.traceTier1( event, programs, channelById, channelIndex, matchedFeeds,"
+                )
+        )
+        assertTrue(
+            "and both early returns record WHY a matchup was never asked",
+            viewModel.contains("ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_TERMS)") &&
+                viewModel.contains("ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_CEILING)") &&
+                viewModel.contains("ledger.notAsked(event.name, TIER1_UNASKED_TERMS)") &&
+                viewModel.contains("ledger.notAsked(event.name, TIER1_UNASKED_CEILING)")
+        )
+    }
+
+    @Test
     fun `the report carries the block`() {
         val diagnostics = flat(DIAGNOSTICS)
         assertTrue(
@@ -467,6 +665,49 @@ class SportsTier1TraceTest {
     private fun jets() = team("WPG", "Winnipeg Jets", "Jets", home = false)
 
     private fun lightning() = team("TB", "Tampa Bay Lightning", "Lightning", home = true)
+
+    private fun trace(strong: Int) = Tier1GameTrace(
+        strong = strong,
+        weak = 0,
+        near = 0,
+        drops = emptyList(),
+        listed = emptyList(),
+    )
+
+    private fun golfEvent() = TournamentEvent(
+        id = "golf-1",
+        league = "golf/pga",
+        name = "The Players Championship",
+        dateMs = puckDrop,
+        state = GameState.UPCOMING,
+        statusDetail = "Round 3",
+        leaders = emptyList(),
+        broadcastNames = listOf("Golf Channel"),
+    )
+
+    /**
+     * A tournament card's trace: the card lists Golf Channel (its broadcast) and
+     * Golf Extra (the guide's title row), with Golf Alt's description row graded
+     * but not listed.
+     */
+    private fun golfTrace(
+        programs: List<MatcherProgram>,
+        channelId: String = "golf",
+        inPlaylist: Boolean = true,
+    ): Tier1GameTrace {
+        val golf = channel("golf", "Golf Channel")
+        val extra = channel("golf2", "Golf Extra")
+        val alt = channel("alt", "Golf Alt")
+        val all = listOf(golf, extra, alt).associateBy { it.id }
+        val byId = if (inPlaylist) all else all - channelId
+        return SportsChannelMatcher.traceTier1(
+            event = golfEvent(),
+            programs = programs,
+            channelById = byId,
+            channelIndex = SportsChannelMatcher.ChannelIndex.of(byId.values.toList()),
+            listed = listOf(golf, extra),
+        )
+    }
 
     private fun game(
         away: SportsTeam = jets(),

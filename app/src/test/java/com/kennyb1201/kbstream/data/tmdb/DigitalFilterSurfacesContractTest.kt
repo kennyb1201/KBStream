@@ -74,6 +74,25 @@ class DigitalFilterSurfacesContractTest {
                 "every-country, type-4/6 answer on the non-Home surfaces",
             shared.contains("releaseDates") || shared.contains("type == 6")
         )
+        // Series are checked by the same shared filter (2026-12-07, F2). The
+        // movie-only early return was the reason an unreleased show reached the
+        // billboard, the KB folders and add-on search while the switch was on.
+        assertTrue(
+            "a series must be ASKED too, through its own verdict - a show has no " +
+                "home release to be judged by",
+            shared.contains("detail.isSeriesReleased(today)") &&
+                shared.contains("isMovie -> detail.isAvailableAtHome(today)")
+        )
+        assertFalse(
+            "and no surface may reintroduce the movie-only early return",
+            shared.contains("if (!type(item).equals(\"movie\", ignoreCase = true)) {")
+        )
+        assertTrue(
+            "the fetch asks for the item's OWN type: hard-coded \"movie\" was only " +
+                "safe while series never reached it, and asking a show as a movie " +
+                "answers a different question",
+            shared.contains("type = normalized")
+        )
     }
 
     @Test
@@ -110,7 +129,9 @@ class DigitalFilterSurfacesContractTest {
             .substringAfter("suspend fun <T> filterByHomeAvailabilityById(")
             .substringBefore("private fun rememberHomeAvailabilityVerdict(")
 
-        val recall = pass.indexOf("knownHomeAvailabilityVerdict(verdictKey, today)")
+        val recall = pass.indexOf(
+            "knownHomeAvailabilityVerdict(normalized, verdictId, today)"
+        )
         val yield = pass.indexOf("if (yieldBetweenItems())")
 
         assertTrue(
@@ -129,13 +150,13 @@ class DigitalFilterSurfacesContractTest {
             "only an ANSWER is remembered: a null is a read that failed, and filing " +
                 "it as unavailable would hide a released title for the whole session",
             pass.contains("if (verdict != null) {") &&
-                pass.contains("rememberHomeAvailabilityVerdict(resolvedKey, verdict)")
+                pass.contains("rememberHomeAvailabilityVerdict(normalized, resolvedId, verdict)")
         )
         assertTrue(
             "the memo alone dies with the process, which is why every rebuild re-read " +
                 "the payloads (`detailSrc disk:962`): the recall must consult the day's " +
                 "row as well",
-            repository.contains("homeAvailabilityVerdicts[key]?.let { return it }") &&
+            repository.contains("homeAvailabilityVerdicts[memoKey]?.let { return it }") &&
                 repository.contains("HomeAvailabilityVerdict.decode(row, today.toEpochDay())") &&
                 repository.contains("json = HomeAvailabilityVerdict.encode(")
         )

@@ -43,6 +43,27 @@ internal object SportsLivePollRules {
      */
     const val KICKOFF_ARM_MS = 5 * 60_000L
 
+    /**
+     * How far past its start time an UPCOMING game may still arm the tick.
+     *
+     * Six hours: long enough to cover a rain delay and an evening of failed polls
+     * recovering - the unbounded past existed for exactly that recovery, because a
+     * hub that missed kickoff must still arm when its polls come back - and short
+     * enough that a postponed game stops holding the loop in its 30s beat the same
+     * day (audit finding 17, 2026-12-01). Past this the game is stale, not late,
+     * and the loop falls through to the re-arm wait for the next real start (see
+     * [delayUntilNextStartMs], which already excludes a past start).
+     *
+     * The magnitude matches `STALE_STATE_BUFFER_MS` in EspnSportsRepository (six
+     * hours past the feed's own end time, a "live" event reads as finished) on
+     * purpose: the codebase already treats six hours as "stale" for a state word,
+     * and this is the same judgement applied to the arm. The anchors differ (end
+     * time there, start time here) because the arm has no end time to read for
+     * league games - a postponed NFL game carries none, so nothing else would ever
+     * stop it arming. If either number is ever retuned, retune both.
+     */
+    const val STALE_ARM_MS = 6L * 60L * 60_000L
+
     /** True when a section has anything in play right now. */
     fun hasLive(section: LeagueSection?): Boolean {
         if (section == null) return false
@@ -55,6 +76,13 @@ internal object SportsLivePollRules {
      * ESPN still reports as UPCOMING even though its start has passed, which is
      * exactly the state a hub sitting on the upcoming slate lands in at kickoff.
      *
+     * The past is bounded by [STALE_ARM_MS]: a start more than six hours behind
+     * now is stale, not late, and must not keep the loop in its 30s beat (a
+     * postponed game carries its original past date and ESPN never flips it, so
+     * nothing else would stop it). Inside the window the old rationale holds: a
+     * hub that missed kickoff because its polls were failing still arms when they
+     * recover.
+     *
      * An undated item (`dateMs <= 0`) cannot arm anything: there is no number to
      * compare, and treating "no date" as "now" would poll every TBD fixture for
      * ever. `nowMs <= 0` disables the arm entirely - it means "the caller has no
@@ -66,9 +94,17 @@ internal object SportsLivePollRules {
             section.tournaments.any { isKickoffArmed(it.state, it.dateMs, nowMs) }
     }
 
-    /** The one-item form of [hasKickoffArmed], for the favourites filter. */
+    /**
+     * The one-item form of [hasKickoffArmed], for the favourites filter.
+     *
+     * Both bounds matter: the start must be inside the next [KICKOFF_ARM_MS], and
+     * no further behind than [STALE_ARM_MS]. This single function is what the two
+     * keep-alives and [liveLeagues]' Favorites pick share, so the bound reaches
+     * all of them with no second copy (see the comment below).
+     */
     private fun isKickoffArmed(state: GameState, dateMs: Long, nowMs: Long): Boolean =
-        state == GameState.UPCOMING && dateMs > 0L && dateMs <= nowMs + KICKOFF_ARM_MS
+        state == GameState.UPCOMING && dateMs > 0L &&
+            dateMs <= nowMs + KICKOFF_ARM_MS && dateMs >= nowMs - STALE_ARM_MS
 
     /**
      * The Favorites test, in halves so that [liveLeagues]' pick and the tick's

@@ -144,8 +144,17 @@ class EspnFcsWindowTest {
         // The day windows (viewer's own day, a game that outlived its day) read
         // the same two groups, so an FCS game late at night is carried like an
         // FBS one instead of vanishing at midnight Eastern.
+        //
+        // Since audit findings 7 (2026-12-01) the read answers a WindowRead
+        // rather than a bare list, so a failed half is REPORTED to the caller
+        // (and carried stale) instead of being erased with `.orEmpty()` at the
+        // top level; the merge itself is unchanged.
         assertTrue(source.contains("private suspend fun readWindow(leaguePath: String, day: String)"))
-        assertTrue(source.contains("EspnCacheRules.mergeSubdivision(main, fcsWindow(day).orEmpty())"))
+        assertTrue(source.contains("EspnCacheRules.mergeSubdivision(main, fcs.orEmpty())"))
+        assertTrue(
+            "and the FCS half's failure is reported, not swallowed",
+            source.contains("fcsFailed = fcs == null,")
+        )
     }
 
     @Test

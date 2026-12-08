@@ -205,6 +205,20 @@ class IptvRepository(
     // repository) invalidates it too - see GuideRevision.
     private val guideSnapshots = ConcurrentHashMap<String, CachedGuideSnapshot>()
 
+    /**
+     * What the last [warmGuideSnapshot] did, for the diagnostics dump
+     * (2026-12-07).
+     *
+     * The 0.9.696 paste still paid `snapshot=2729ms` at the entry on a process
+     * whose warm was supposed to have built it 12 s in, and nothing in the dump
+     * said whether the warm ran, how long it took, or whether what it built was
+     * still cached when the entry asked. Without that the next fix is a guess
+     * between three answers - the warm never ran, it ran and lost, or it ran and
+     * its answer was dropped - so the `iptv:` line carries it.
+     */
+    @Volatile
+    private var lastWarmNote = "none"
+
     // Memoized lineup results. The guide flow is re-subscribed on every screen
     // recomposition and refresh tick, and each pass re-runs the entire
     // pipeline: match resolution plus a program query per 8 channels. The
@@ -249,7 +263,8 @@ class IptvRepository(
      */
     override fun cacheStats(): String =
         "iptv: guideSnapshots=${guideSnapshots.size}" +
-            " guideQueries=${guideQueryCache.size}/$MAX_CACHED_GUIDE_QUERIES"
+            " guideQueries=${guideQueryCache.size}/$MAX_CACHED_GUIDE_QUERIES" +
+            " warm=$lastWarmNote"
 
     /**
      * Forgets one playlist's own storage: its cached channel list and every
@@ -1295,9 +1310,15 @@ class IptvRepository(
     suspend fun warmGuideSnapshot(epgUrl: String) {
         val normalizedGuideUrl = epgUrl.trim()
         if (normalizedGuideUrl.isEmpty()) return
+        val startedAtMs = SystemClock.elapsedRealtime()
         withContext(Dispatchers.IO) {
             runCatchingCancellable { getOrCreateGuideSnapshot(normalizedGuideUrl) }
         }
+        // `(lost)` is the one that matters: the warm completed and did NOT leave
+        // a snapshot behind (an empty read, or a cancelled one), which is the
+        // only way the entry can still pay the full stage after a warm.
+        lastWarmNote = "${SystemClock.elapsedRealtime() - startedAtMs}ms" +
+            if (guideSnapshots.containsKey(normalizedGuideUrl)) "" else "(lost)"
     }
 
     private suspend fun invalidateGuideSnapshot(epgUrl: String) {

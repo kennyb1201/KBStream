@@ -52,6 +52,12 @@ internal object GuideEntryTrace {
     private var reported = false
 
     /**
+     * The names this entry has already stamped, so each of them writes once.
+     * Cleared with everything else in [markEntry].
+     */
+    private val marks = HashSet<String>()
+
+    /**
      * What the first window read spent its time in, in the order it spent it
      * (2026-12-07, the 0.9.692 paste).
      *
@@ -69,43 +75,77 @@ internal object GuideEntryTrace {
     fun markStage(name: String, ms: Long) {
         synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
+            if (!marks.add(name)) return
             stages.append(name).append('=').append(ms.coerceAtLeast(0L)).append("ms ")
         }
     }
 
     private val stages = StringBuilder()
 
-    /** Guards the one-shot "how long until we asked" mark. */
-    private var requestRecorded = false
-
     /**
-     * The wait BEFORE the read: compose → the first window request going out.
+     * "How long from the entry stamp to now", under [name], once per entry.
      *
-     * Added with the split itself, because the split alone could not close the
-     * entry. The 0.9.694 paste read `first-row=10986ms stages[snapshot=2960ms
-     * matchCache=27ms resolve=268ms query=2458ms]` - the four stages summed to
-     * 5,713 ms of 10,986, so two and a half seconds of the wait happened on
-     * either side of them and nothing said which. This mark splits that in two:
-     * request minus entry is composition (the grid builds its rows there), and
-     * first-row minus request minus the stages is what the answer's publish and
-     * merge cost.
+     * Added 2026-12-07, with `compose`, `grid` and `request` in that order. The
+     * 0.9.696 paste read `first-row=11175ms ... stages[request=5135ms
+     * snapshot=2729ms matchCache=11ms resolve=304ms query=2914ms]` - the stages
+     * now sum to the leg (11,093 of 11,175), so nothing is leaking - but the
+     * 5,135 ms in `request` was a single unknown, because the entry was stamped
+     * from a `LaunchedEffect`: that runs AFTER the screen has composed, so
+     * everything the screen does between the end of composition and the request
+     * - its effects - landed in one number, while the composition itself, where
+     * the grid builds its rows, happened BEFORE the stamp and was in no stage at
+     * all. That is exactly the half the lazy row build changed, so the paste
+     * could not say whether the fix worked.
+     *
+     * The three marks bracket it, all measured from the entry stamp:
+     *
+     *  - `grid` - the frame the grid's own body is reached. Well under `compose`
+     *    means the screen's derived lists above it own the wait.
+     *  - `compose` - the end of composition, stamped by the screen's first
+     *    effect. Equal to `grid` means the grid's composition owns it.
+     *  - `request` - the request going out. Far past `compose` means the screen's
+     *    effects own it, not its composition.
+     *
+     * Read by subtraction; [markStage] is a span of its own instead (the four
+     * repository stages, and the guide screen's `zap`).
      */
-    fun markRequestElapsed() {
+    fun markElapsed(name: String) {
         synchronized(lock) {
-            if (entryAtMs <= 0L || reported || requestRecorded) return
-            requestRecorded = true
-            stages.append("request=")
+            if (entryAtMs <= 0L || reported) return
+            if (!marks.add(name)) return
+            stages.append(name).append('=')
                 .append((SystemClock.elapsedRealtime() - entryAtMs).coerceAtLeast(0L))
                 .append("ms ")
         }
     }
+
+    /** Entry → the grid's body being reached (see [markElapsed]). */
+    fun markGridElapsed() = markElapsed("grid")
+
+    /**
+     * Entry → the end of composition, stamped by the guide screen's first effect
+     * (see [markElapsed]).
+     */
+    fun markComposeElapsed() = markElapsed("compose")
+
+    /**
+     * Entry → the first window request going out.
+     *
+     * Added with the stage split itself, because the split alone could not close
+     * the entry. The 0.9.694 paste read `first-row=10986ms stages[snapshot=2960ms
+     * matchCache=27ms resolve=268ms query=2458ms]` - the four stages summed to
+     * 5,713 ms of 10,986, so two and a half seconds of the wait happened on
+     * either side of them and nothing said which. `compose` and `grid` split
+     * what is left of that gap (above).
+     */
+    fun markRequestElapsed() = markElapsed("request")
 
     /** Stamps the entry, once per guide open. */
     fun markEntry(atMs: Long = SystemClock.elapsedRealtime()) {
         synchronized(lock) {
             entryAtMs = atMs
             reported = false
-            requestRecorded = false
+            marks.clear()
             stages.setLength(0)
         }
     }

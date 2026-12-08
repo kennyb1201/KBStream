@@ -966,6 +966,21 @@ object Diagnostics {
      * that gets pasted into a chat. Null until the hub has actually run a pass
      * (an empty slate returns before any of this is recorded), so a report from
      * a session that never opened Sports keeps the length it had.
+     *
+     * `EPG FAILED` is the one exception to "counts and timings": the guide stage
+     * failing used to read exactly like a slate no guide row names ("0
+     * programs"), and the two want opposite fixes - one is a retry, the other is
+     * a guide that does not carry the game (2026-12-01, audit finding 4). It is
+     * appended only for a pass whose guide stage threw, and the count it reads
+     * is recorded every pass, so a recovered pass drops the note again.
+     *
+     * `N UNDATED FINAL KEPT` is the other note, and it is deliberately unlike the
+     * stage lines: it is the count of finals the feed could not date, which the
+     * window keeps instead of aging out as ~56 years old (audit finding 11,
+     * 2026-12-01). It appears only when the last section pass kept at least one,
+     * so a clean slate reads exactly as it always did - the "sports: 0 cards"
+     * noise rule still holds - and a number above zero is the only trace such a
+     * final leaves, since the drop it escaped is silent by design.
      */
     internal fun sportsLine(): String? {
         val stages = PerfTrace.latestByPrefix(SPORTS_PREFIX).toMap()
@@ -981,6 +996,13 @@ object Diagnostics {
             append("guide_index ").append(ms("sports.match.guide_index")).append(", ")
             append("epg_query ").append(ms("sports.match.epg_query")).append(", ")
             append("match_loop ").append(ms("sports.match.match_loop"))
+            if (count("sports.match.epg_failed") > 0) {
+                append(" \u2014 EPG FAILED, tier 2/3 only")
+            }
+            if (count("sports.match.undated_final") > 0) {
+                append(" \u2014 ").append(count("sports.match.undated_final"))
+                    .append(" UNDATED FINAL KEPT")
+            }
         }
     }
 

@@ -15987,8 +15987,10 @@ private suspend fun calculateEpisodesRemaining(
      * not a home release and never make a title available (spec 2026-11-28,
      * F1/F2; see `TmdbDetail.isAvailableAtHome`). A movie still inside its
      * theatrical window with no home release — or one that hasn't released
-     * at all — is dropped. Series always pass (they are episodically
-     * available), and unknown results keep the title.
+     * at all — is dropped. A SERIES is dropped when its first episode has not
+     * aired yet (2026-12-07, Kenny's billboard report: an unreleased show was
+     * dealt onto the hero); a returning show keeps passing, because it has
+     * started. Unknown results keep the title.
      * Lookups go through the repository's 12h/30d cache and are throttled
      * so a cold first load doesn't stampede TMDB.
      */
@@ -16080,6 +16082,9 @@ private suspend fun calculateEpisodesRemaining(
 
         listOf("$label.all" to totals, label to stats).forEach { (prefix, legs) ->
             PerfTrace.recordCount("$prefix.movies", legs.movies.toLong())
+            // Series are examined by the same pass since 2026-12-07, and they are
+            // a separate counter so `movies` keeps meaning films.
+            PerfTrace.recordCount("$prefix.series", legs.series.toLong())
             PerfTrace.recordCount("$prefix.yearSkipped", legs.yearSkipped.toLong())
             PerfTrace.recordCount("$prefix.store", legs.storeAnswered.toLong())
             PerfTrace.recordCount("$prefix.fetched", legs.fetched.toLong())

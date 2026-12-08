@@ -77,16 +77,68 @@ class GuideEntryStageSplitTest {
             )
         }
         assertTrue(
-            "the wait before the read is timed too: compose -> the request going " +
-                "out is where the grid builds its rows, and the 0.9.694 split left " +
-                "it as the difference between the stages and the total",
-            trace.contains("fun markRequestElapsed()") &&
-                trace.contains("stages.append(\"request=\")") &&
+            "the wait before the read is timed too: the 0.9.694 split left it as " +
+                "the difference between the stages and the total",
+            trace.contains("fun markRequestElapsed() = markElapsed(\"request\")") &&
+                trace.contains("stages.append(name).append('=')") &&
                 viewModel.contains("GuideEntryTrace.markRequestElapsed()")
         )
         assertTrue(
             "and it is a one-shot like the rest, so a scroll's request writes nothing",
-            trace.contains("if (entryAtMs <= 0L || reported || requestRecorded) return")
+            trace.contains("if (!marks.add(name)) return")
+        )
+    }
+
+    /**
+     * 2026-12-07, the 0.9.696 paste: `first-row=11175ms` with
+     * `request=5135ms` - the stages now sum to the leg, so nothing leaks, and the
+     * whole unexplained half sat in one mark. It could not be split because the
+     * entry was stamped from a `LaunchedEffect`, which runs after the screen has
+     * composed: composition was outside every figure, and the screen's effects
+     * were inside `request`. These pin the three marks that bracket it.
+     */
+    @Test
+    fun `the entry is bracketed into composition, the grid, effects and the read`() {
+        val screen = source("com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt")
+        val grid = source("com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt")
+        assertTrue(
+            "the clock starts in the BODY, where composition starts, or the row " +
+                "build this week's fix touched is never measured",
+            screen.contains("remember { com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry() }")
+        )
+        assertTrue(
+            "the screen's first effect stamps the end of composition",
+            screen.contains("GuideEntryTrace.markComposeElapsed()")
+        )
+        assertTrue(
+            "and the grid's body stamps the frame between the two",
+            grid.contains("GuideEntryTrace.markGridElapsed()")
+        )
+        assertTrue(
+            "the zap publication - a descriptor per channel per group - is timed " +
+                "as its own span, because it is the largest thing in the effects gap",
+            screen.contains("val zapAtMs = android.os.SystemClock.elapsedRealtime()") &&
+                screen.contains("\"zap\",") &&
+                screen.contains("android.os.SystemClock.elapsedRealtime() - zapAtMs")
+        )
+        assertTrue(
+            "each mark writes once per entry, so a recomposition cannot double it",
+            trace.contains("private val marks = HashSet<String>()") &&
+                trace.contains("marks.clear()")
+        )
+    }
+
+    @Test
+    fun `the dump says what the snapshot warm did`() {
+        assertTrue(
+            "the `iptv:` line carries the warm's own figure, or the next paste " +
+                "cannot tell 'never ran' from 'ran and lost'",
+            repository.contains("\" warm=\$lastWarmNote\"") &&
+                repository.contains("private var lastWarmNote = \"none\"")
+        )
+        assertTrue(
+            "and it names a warm that left no snapshot behind",
+            repository.contains("if (guideSnapshots.containsKey(normalizedGuideUrl)) \"\" else \"(lost)\"")
         )
     }
 

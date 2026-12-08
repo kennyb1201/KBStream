@@ -135,6 +135,48 @@ class SportsDayRulesTest {
         )
     }
 
+    // ── The search miss (audit finding 12, 2026-12-01) ─────────────────────
+    //
+    // Search reads the SELECTED day's slate only, so a miss has to name the day
+    // it searched and offer the other two chips: a viewer whose team plays
+    // tomorrow was reading "nothing on the loaded schedule" as a broken hub.
+
+    @Test
+    fun `a search miss names the day it searched and offers the other two`() {
+        assertEquals(
+            "the reported miss: the day is named and tomorrow is offered",
+            "Nothing matching \"lakers\" on today. Try Yesterday or Tomorrow.",
+            SportsDayRules.searchEmptyMessage(SportsDayRules.TODAY, "lakers")
+        )
+    }
+
+    @Test
+    fun `the miss names its own day on every chip, and only the other two`() {
+        val expected = mapOf(
+            SportsDayRules.YESTERDAY to
+                "Nothing matching \"lakers\" on yesterday. Try Today or Tomorrow.",
+            SportsDayRules.TODAY to
+                "Nothing matching \"lakers\" on today. Try Yesterday or Tomorrow.",
+            SportsDayRules.TOMORROW to
+                "Nothing matching \"lakers\" on tomorrow. Try Yesterday or Today."
+        )
+        SportsDayRules.offsets.forEach { offset ->
+            assertEquals(
+                "${SportsDayRules.label(offset)} names itself and the other two in chip order",
+                expected[offset],
+                SportsDayRules.searchEmptyMessage(offset, "lakers")
+            )
+        }
+    }
+
+    @Test
+    fun `the miss trims the query itself, so the two screens cannot drift`() {
+        assertEquals(
+            SportsDayRules.searchEmptyMessage(SportsDayRules.TODAY, "lakers"),
+            SportsDayRules.searchEmptyMessage(SportsDayRules.TODAY, "  lakers  ")
+        )
+    }
+
     // ── The page's own input ───────────────────────────────────────────────
 
     @Test

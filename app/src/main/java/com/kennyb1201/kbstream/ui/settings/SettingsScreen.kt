@@ -4009,7 +4009,11 @@ fun SettingsScreen(
                 // poster is drawn, so they no longer sit under Posters.
                 ToggleRow(
                     label = "Hide Unreleased Titles",
-                    description = "Hides movies that are still in theaters or not yet digitally released, across all screens.",
+                    // Series, too, since 2026-12-07: the switch used to say
+                    // "movies" and exempt shows, which is how an unreleased
+                    // series reached the billboard. A series is hidden only
+                    // when it has not started airing.
+                    description = "Hides movies that are still in theaters or not yet digitally released, and series that have not started airing, across all screens.",
                     checked = railHideUpcoming,
                     onToggle = {
                         railHideUpcoming = it

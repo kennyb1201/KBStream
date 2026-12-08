@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.mobile
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -242,6 +243,73 @@ class SportsHubScreenMobileContractTest {
             "the LIVE beat is one shared value, paused while a sheet is open",
             mobile.contains("rememberLivePulseMobile(enabled = pulseEnabled)") &&
                 mobile.contains("rememberReducedMotion()")
+        )
+    }
+
+    @Test
+    fun `a search miss names the day on the phone, and a loading day shows the wait`() {
+        // Audit finding 12 (2026-12-01): the search reads the selected day's slate,
+        // so the miss has to say which day it searched and where to look next - and
+        // a query held across a day switch must show the wait, never "No games
+        // found" for the length of the load.
+        val mobile = mobileScreen()
+        assertTrue(
+            "the miss is the shared day sentence, so both surfaces say the same words",
+            mobile.contains("message = SportsDayRules.searchEmptyMessage(selectedDay, searchQuery)")
+        )
+        assertFalse(
+            "not the old whole-schedule wording",
+            mobile.contains("is on the loaded schedule.")
+        )
+        val miss = mobile.indexOf("if (results == null) {")
+        assertTrue("the search has its miss branch", miss >= 0)
+        val guard = mobile.indexOf("if (isLoading && sections.isEmpty()) {", miss)
+        val empty = mobile.indexOf("No games found", miss)
+        assertTrue("with the loading guard inside it", guard > miss)
+        assertTrue("before the empty state", guard < empty)
+        assertTrue(
+            "and the wait is the phone's own day-named status",
+            mobile.contains(
+                "title = \"Loading scores\", message = if (selectedDay == SportsDayRules.TODAY)"
+            )
+        )
+        assertEquals(
+            "one empty state, shared by both tabs",
+            1,
+            Regex("No games found").findAll(mobile).count()
+        )
+    }
+
+    @Test
+    fun `a short slate says so quietly on both surfaces, never as an error`() {
+        // Audit findings 7 (2026-12-01): a secondary scoreboard window (the
+        // viewer's own day, the carry-over day, the FCS half) failing leaves the
+        // cards on screen - so the hub says some may be missing instead of
+        // replacing the tab with "Couldn't reach ESPN".
+        val mobile = mobileScreen()
+        val tv = tvScreen()
+        assertTrue(
+            "the phone draws the note above the cards, and only when the section says it is short",
+            mobile.contains(
+                "if (section.partialFailed) { item(key = \"partial-slate\") " +
+                    "{ PartialSlateNoteMobile() } }"
+            )
+        )
+        assertTrue(
+            "the TV pane draws it in its grid, full width",
+            tv.contains(
+                "if (section.partialFailed) { item(key = \"partial-slate\", span = " +
+                    "{ GridItemSpan(maxLineSpan) }) { PartialSlateNote() } }"
+            )
+        )
+        assertTrue(
+            "both read the one shared sentence, so the two surfaces say the same words",
+            mobile.contains("text = PARTIAL_SLATE_NOTE") && tv.contains("text = PARTIAL_SLATE_NOTE")
+        )
+        assertFalse(
+            "and neither promotes it into the error state, which stays gated on failed",
+            mobile.contains("partialFailed -> SportsStatusMobile") ||
+                tv.contains("partialFailed -> KBStatusMessage")
         )
     }
 }

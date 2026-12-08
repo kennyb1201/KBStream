@@ -214,6 +214,14 @@ fun GuideScreen(
         return
     }
 
+    // 2026-12-07: the entry clock starts HERE, in the body, not in the effect
+    // below it. An effect runs after the screen has composed, so stamping it
+    // there left the composition - the part the grid's lazy row build changed,
+    // and 18,463 models of it - out of every `guide.entry` figure ever reported,
+    // and put the screen's effects into `request=` instead. See
+    // GuideEntryTrace.markElapsed for what the three marks then say.
+    remember { com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry() }
+
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()
     // Channels whose guide row has actually been queried. Used to keep a
@@ -357,12 +365,13 @@ fun GuideScreen(
      */
     var gridEntryFocusArmed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        // Guide entry starts here, for the entry-speed measurement (spec
-        // 2026-11-15, guide grid entry F1): the leg ends at the first window
-        // answer that carries programs, in IptvViewModel. The list view marks it
-        // too - the grid is what the spec is about, but an entry that opens on
-        // the list and is toggled to the grid is still one entry.
-        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry()
+        // Composition is over - this is the screen's first effect - so this is
+        // where `compose` is stamped (spec 2026-11-15, guide grid entry F1).
+        // The leg itself ends at the first window answer that carries programs,
+        // in IptvViewModel; the clock started in the body above. The list view
+        // marks it too - the grid is what the spec is about, but an entry that
+        // opens on the list and is toggled to the grid is still one entry.
+        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markComposeElapsed()
         // F2c: coming back from a player is not guide entry. The marker is
         // consumed either way, so a stale one cannot disarm a later entry.
         val fromPlayback = viewModel.consumeGuidePlaybackReturn()
@@ -844,6 +853,7 @@ fun GuideScreen(
                 )
             }
 
+        val zapAtMs = android.os.SystemClock.elapsedRealtime()
         LiveChannelZapRegistry.setGroups(
             groups = groups.map { label ->
                 LiveChannelZapRegistry.ZapGroup(
@@ -852,6 +862,14 @@ fun GuideScreen(
                 )
             },
             selected = selectedGroup
+        )
+        // How much of the entry this publication owns (2026-12-07). It runs in
+        // an effect - i.e. between `compose` and `request` - and builds one zap
+        // descriptor for every channel in every group, 18,463 of them on the
+        // Fire TV paste, so it is the largest thing in that gap by construction.
+        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markStage(
+            "zap",
+            android.os.SystemClock.elapsedRealtime() - zapAtMs
         )
     }
 

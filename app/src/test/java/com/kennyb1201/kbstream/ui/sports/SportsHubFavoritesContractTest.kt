@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.sports
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -145,11 +146,20 @@ class SportsHubFavoritesContractTest {
                 // The FINAL group is still cut (and date-ordered) before the
                 // favorites sort runs; the cut now also caps the section and is
                 // the rule's own call (spec 2026-11-15: newest first, at most
-                // twenty, so the star still leads and the tail is bounded).
-                hubFlat.contains(
-                    "SportsFinalWindowRules.finalCards(" +
-                        "section.games.filter { it.state == GameState.FINAL })"
-                )
+                // twenty, so the star still leads and the tail is bounded) - and
+                // since audit finding 9 (2026-12-01) it is handed the follow set,
+                // so the cap reserves the followed finals instead of dropping one
+                // for twenty newer strangers'.
+                hubFlat.contains("SportsFinalWindowRules.finalCards(") &&
+                hubFlat.contains("section.games.filter { it.state == GameState.FINAL },") &&
+                hubFlat.contains("favoriteKeys ), favoriteKeys )")
+        )
+        assertFalse(
+            "and the TV comment no longer claims the cap runs on the date order - that was the " +
+                "sentence that described the bug",
+            hubFlat.contains(
+                "favorites sort runs after it, so a followed team's final is never the one dropped"
+            )
         )
         assertTrue(
             "and each result is remembered on its own inputs, so a 30-second live pulse does not " +

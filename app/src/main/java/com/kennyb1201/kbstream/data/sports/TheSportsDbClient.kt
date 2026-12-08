@@ -119,8 +119,8 @@ class TheSportsDbClient(
             failed += leagueId
             return cached?.value.orEmpty()
         }
-        failed -= leagueId
         val round = nextBody.let { body -> body?.let(::theSportsDbRound) }
+        var roundEventCount = 0
         val roundGames = if (round == null) {
             emptyList()
         } else {
@@ -129,9 +129,29 @@ class TheSportsDbClient(
                 "eventsround.php?id=$leagueId&r=${round.round}&s=${round.season}",
                 "round $leagueId ${round.round}"
             )
+            roundEventCount = roundBody?.let(::theSportsDbEventsCount) ?: 0
             roundBody?.let { body -> strictEvents(body, "tsdb:$leagueId") }.orEmpty()
         }
         val merged = (next + roundGames).distinctBy { it.id }.sortedBy { it.dateMs }
+        // An events array whose rows ALL fail to parse is a FAILURE, not an empty
+        // matchday (2026-12-01, audit finding 3). Before this guard the body was
+        // cached as an empty slate with the midnight TTL, the failure flag was
+        // CLEARED, and the tab said "No games today" for the rest of the day - the
+        // hub's empty-vs-failed split reads both of those (`fixtures.isEmpty() &&
+        // lastFetchFailed(...)`). The ESPN side has had the same guard since its
+        // own A1 report (`parseScoreboardOrNull`).
+        //
+        // Judged on the MERGED list, not inside [strictEvents], for two reasons:
+        // the round follow-up is a real rescue (a next-body whose events all lack
+        // kickoffs still names a round whose answer parses fine), and a round read
+        // that loses SOME rows is not a failure - only an answer that produced no
+        // game at all, from a feed that sent events, is.
+        val nextEventCount = nextBody?.let(::theSportsDbEventsCount) ?: 0
+        if (merged.isEmpty() && (nextEventCount > 0 || roundEventCount > 0)) {
+            failed += leagueId
+            return cached?.value.orEmpty()
+        }
+        failed -= leagueId
         fixtures[cacheKey] = Cached(
             expiresAtMs = now + fixturesTtlMs(merged, now, theSportsDbNextDayStartMs(now, zone())),
             value = merged
@@ -175,6 +195,11 @@ class TheSportsDbClient(
         if (now < blockedUntilMs) return cached?.value.orEmpty()
 
         val body = httpGet(key, "lookuptable.php?l=$leagueId", "table $leagueId")
+        // The raw row count, read before the parse: a table whose rows all lack a
+        // team name parses to an empty table, and that must not be cached as "this
+        // league has no table" for six hours (2026-12-01, audit finding 3). The
+        // standings twin of the fixtures guard in [fixtures].
+        val tableRows = body?.let(::theSportsDbTableRowCount) ?: 0
         val parsedBody = body?.let { payload ->
             val hasTable = runCatching { JSONObject(payload).has("table") }.getOrNull()
             if (hasTable == true) {
@@ -184,6 +209,14 @@ class TheSportsDbClient(
             }
         }
         if (parsedBody == null) {
+            tableFailed += leagueId
+            return cached?.value.orEmpty()
+        }
+        if (parsedBody.isEmpty() && tableRows > 0) {
+            // Rows were sent and none could be read: the table is broken, not
+            // absent. Same failure path as a body that is not a table document,
+            // so the hub shows its error state over the last good table instead
+            // of a table that vanished.
             tableFailed += leagueId
             return cached?.value.orEmpty()
         }
@@ -367,6 +400,15 @@ class TheSportsDbClient(
  * The distinction is the whole "never blanks" rule: `{"events":""}` is a real
  * answer about an empty matchday and is cached as one; `error code: 1015` is a
  * failure and must leave the previous cache in place.
+ *
+ * THE THIRD CASE is deliberately not decided here (2026-12-01, audit finding 3):
+ * an events array whose rows ALL fail to parse answers an empty game list, and
+ * this function cannot tell that from an empty matchday without knowing what the
+ * caller still has to try - the round follow-up can rescue exactly such a body.
+ * So the caller compares the parsed games with the raw count
+ * ([theSportsDbEventsCount]) once everything has been merged, and an answer that
+ * produced no game at all from a feed that sent events is a failure, never a
+ * cached empty slate.
  */
 private fun strictEvents(body: String, leaguePath: String): List<SportsGame>? {
     val hasEvents = runCatching { JSONObject(body).has("events") }.getOrNull() ?: return null

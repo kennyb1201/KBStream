@@ -11,8 +11,10 @@ import org.junit.Test
  * Pure, and here rather than in the repository, because each is arithmetic a
  * unit test can pin exactly: one is a timezone, one is "a game in progress must
  * not vanish when the feed's day rolls over" (audit C1's first half,
- * 2026-10-23), and one is the other side of the same rollover - the viewer's own
- * day, whose evening the feed has already dated tomorrow (C1's second half).
+ * 2026-10-23), and two are the two directions in which the viewer's own day can
+ * differ from the feed's - west of Eastern the evening the feed already dated
+ * tomorrow (C1's second half), east of it the morning where the feed is still on
+ * yesterday while the viewer is on today (audit finding 5, 2026-12-01).
  */
 class EspnCacheRulesTest {
 
@@ -48,14 +50,106 @@ class EspnCacheRulesTest {
         assertEquals("20261023", EspnCacheRules.viewerDay(evening, pacific))
         assertEquals("20261023", EspnCacheRules.earlierViewerDay(evening, pacific))
 
-        // An Eastern viewer's day IS the feed's: no second window.
+        // An Eastern viewer's day IS the feed's: no second window, either way.
         assertNull(EspnCacheRules.earlierViewerDay(evening, eastern))
+        assertNull(EspnCacheRules.laterViewerDay(evening, eastern))
         // 6 PM Pacific is 9 PM Eastern - same date, and the default window
         // already answers that evening.
         assertNull(EspnCacheRules.earlierViewerDay(espnDateMs("2026-10-24T01:00Z"), pacific))
-        // East of the feed the viewer's date is AHEAD, so asking for their day
-        // would fetch a slate they are not watching.
-        assertNull(EspnCacheRules.earlierViewerDay(evening, java.time.ZoneId.of("Europe/London")))
+        // The Pacific evening has no LATER day to ask for either: the viewer is
+        // behind the feed, so the earlier window is the one that fires.
+        assertNull(EspnCacheRules.laterViewerDay(evening, pacific))
+        // This instant is NOT the east case, whatever the line here used to say:
+        // 05:30 BST and 00:30 EDT are both 24 October, so London's date is EQUAL
+        // to the feed's, not ahead of it - which is why the old assertion passed
+        // without ever exercising a viewer who is ahead. The ahead case needs an
+        // instant between the viewer's midnight and midnight ET; see
+        // `a London morning asks for the viewer's later day`.
+        val london = java.time.ZoneId.of("Europe/London")
+        assertEquals("20261024", EspnCacheRules.viewerDay(evening, london))
+        assertNull(EspnCacheRules.earlierViewerDay(evening, london))
+        assertNull(EspnCacheRules.laterViewerDay(evening, london))
+    }
+
+    /**
+     * The reported viewer (audit finding 5, 2026-12-01): 2 AM in London.
+     *
+     * The feed's day is still 14 January (9 PM ET), so the default window answers
+     * yesterday's finals and the TODAY tab has none of tonight's fixtures - while
+     * the viewer's own day, 15 January, is ET today and is never asked for. Before
+     * this fix no function returned it: `earlierViewerDay` is null here, and the
+     * later day was dismissed as "a slate nobody is watching".
+     */
+    @Test
+    fun `a London morning asks for the viewer's later day`() {
+        val london = java.time.ZoneId.of("Europe/London")
+        val at2am = espnDateMs("2026-01-15T02:00Z") // 21:00 EST on the 14th
+
+        assertEquals("the feed is still on yesterday", "20260114", EspnCacheRules.espnDay(at2am))
+        assertEquals("the viewer is on today", "20260115", EspnCacheRules.viewerDay(at2am, london))
+        assertEquals("20260115", EspnCacheRules.laterViewerDay(at2am, london))
+        assertNull(
+            "the earlier window is not the missing one here - the viewer is ahead, not behind",
+            EspnCacheRules.earlierViewerDay(at2am, london)
+        )
+    }
+
+    @Test
+    fun `any zone east of Eastern asks for the later day, not just London`() {
+        // The rule is "the viewer's day is ahead of the feed's", which is every
+        // zone east of Eastern for part of its morning - not a London special
+        // case and not a European one.
+        val paris = java.time.ZoneId.of("Europe/Paris")
+        val sydney = java.time.ZoneId.of("Australia/Sydney")
+
+        // 00:30 in Paris on the 15th, 18:30 ET on the 14th.
+        assertEquals(
+            "20260115",
+            EspnCacheRules.laterViewerDay(espnDateMs("2026-01-14T23:30Z"), paris)
+        )
+        // 01:00 in Sydney on the 15th (AEDT), 09:00 ET on the 14th.
+        assertEquals(
+            "20260115",
+            EspnCacheRules.laterViewerDay(espnDateMs("2026-01-14T14:00Z"), sydney)
+        )
+    }
+
+    @Test
+    fun `the later window opens at the viewer's midnight and closes at midnight Eastern`() {
+        val london = java.time.ZoneId.of("Europe/London")
+
+        // A millisecond before the viewer's own midnight the two dates are still
+        // the same, so the default window is the whole story.
+        assertNull(
+            EspnCacheRules.laterViewerDay(espnDateMs("2026-01-14T23:59:59.999Z"), london)
+        )
+        // Past it, the viewer's day is ahead all the way to midnight ET.
+        assertEquals(
+            "20260115",
+            EspnCacheRules.laterViewerDay(espnDateMs("2026-01-15T00:00:00.001Z"), london)
+        )
+        assertEquals(
+            "20260115",
+            EspnCacheRules.laterViewerDay(espnDateMs("2026-01-15T04:59:59.999Z"), london)
+        )
+        // At midnight ET the feed catches up: equal days, no second window.
+        assertNull(EspnCacheRules.laterViewerDay(espnDateMs("2026-01-15T05:00:00Z"), london))
+    }
+
+    @Test
+    fun `a game in both the default and the later window is one game, the default copy`() {
+        // What the later window is merged with: only the games the default window
+        // does not already carry, keeping the default copy - the same precedence
+        // the FCS window gets. One game is one card in the hub and one cell in
+        // the guide, whichever windows it appeared in.
+        val defaultCopy = game(id = "shared", dateMs = espnDateMs("2026-01-15T19:00Z"), GameState.LIVE)
+        val laterCopy = game(id = "shared", dateMs = espnDateMs("2026-01-15T19:00Z"), GameState.UPCOMING)
+        val laterOnly = game(id = "tonight", dateMs = espnDateMs("2026-01-15T23:30Z"), GameState.UPCOMING)
+
+        val merged = EspnCacheRules.mergeSubdivision(listOf(defaultCopy), listOf(laterCopy, laterOnly))
+
+        assertEquals(listOf("shared", "tonight"), merged.map { it.id })
+        assertSame("the default window's copy is the one kept", defaultCopy, merged[0])
     }
 
     @Test

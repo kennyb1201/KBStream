@@ -8,12 +8,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The live scores the guide grid draws (round-2 F9 / F3, F3m).
@@ -105,14 +108,28 @@ internal object LiveScoreFeed {
         }
         if (leagues.isEmpty()) return
 
-        val fresh = ArrayList<SportsGame>()
-        leagues.forEach { league ->
-            runCatchingCancellable {
-                EspnSportsRepository.shared().scoreboard(league.path)
-            }.getOrDefault(emptyList()).forEach { game ->
-                if (game.state != GameState.UPCOMING) fresh += game
-            }
-        }
+        // One async per league, joined once: the leagues share nothing, and the
+        // repository answers a repeat from its per-league cache, so the pass is
+        // bound by its SLOWEST feed rather than by the SUM of every league - the
+        // shape the hub's own section fetch and live tick already use (audit
+        // finding 14, 2026-12-01). Sequential, one hung league held every league
+        // behind it for up to its 15s read timeout, so a cold grid left the
+        // cells late in the enabled list a cycle or two behind.
+        //
+        // The guard stays INSIDE the async deliberately: `awaitAll` rethrows the
+        // first failed child, so a guard outside it would abort the whole pass
+        // and lose every league's scores on one failure - the failure the
+        // sequential version could not have. Inside, a failed league contributes
+        // an empty list and the others still land.
+        val fresh = withContext(Dispatchers.IO) {
+            leagues.map { league ->
+                async {
+                    runCatchingCancellable {
+                        EspnSportsRepository.shared().scoreboard(league.path)
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+        }.filter { it.state != GameState.UPCOMING }
 
         if (fresh.isEmpty()) {
             // Nothing cached anywhere and the fetch answered nothing: keep

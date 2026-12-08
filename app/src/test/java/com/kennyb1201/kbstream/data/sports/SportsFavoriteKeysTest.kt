@@ -12,10 +12,15 @@ import org.junit.Test
  * league's favourite from starring another league's team, but it also means an
  * old key would never match again - so without this rewrite a viewer's teams
  * would go quiet instead of following them onto the new format. What is pinned
- * here is therefore the two halves of that: a key that names a side on the
- * slate migrates to that side's scoped key (both of them when an id means a
- * team in two leagues), and a key that names nothing is handed back rather than
- * dropped.
+ * here is therefore the three answers: a key that names exactly one side on the
+ * slate migrates to that side's scoped key, and a key that names nothing - or
+ * that names a side in more than one league - is handed back rather than
+ * dropped or guessed at (defer until one of them is alone on the slate).
+ *
+ * The last of those is audit finding 15 (2026-12-01): expanding an ambiguous id
+ * to every league that publishes it starred a team the viewer never picked, and
+ * a wrong scoped key cannot be told apart from a real follow afterwards, so the
+ * mistake was permanent. Deferral is one day's delay at worst.
  */
 class SportsFavoriteKeysTest {
 
@@ -67,13 +72,93 @@ class SportsFavoriteKeysTest {
     }
 
     @Test
-    fun `an id that means a team in two leagues expands to both, not to one of them`() {
-        // The old store was ambiguous, and the rewrite resolves the ambiguity in
-        // the viewer's favour: it keeps exactly the set they had, now spelled
-        // out per league, rather than silently picking one team to keep.
+    fun `an id that means a team in two leagues is deferred, not expanded`() {
+        // The reported case: the viewer followed the Lakers (bare id 13) and the
+        // Raiders share the id. Expanding would star the Raiders too, and a wrong
+        // scoped key is indistinguishable from a real follow - permanent. So the
+        // bare key is handed back untouched and migrates on a day its team plays
+        // alone.
+        val stored = setOf("13")
+
+        assertSame(
+            stored,
+            SportsFavoriteKeys.migrate(stored, listOf(lakersGame, raidersGame))
+        )
+    }
+
+    @Test
+    fun `a deferred key migrates when its team appears alone`() {
+        // The self-healing half: the deferral is a wait, not a loss.
+        val deferred = SportsFavoriteKeys.migrate(setOf("13"), listOf(lakersGame, raidersGame))
+
         assertEquals(
-            setOf("basketball/nba:13", "football/nfl:13"),
-            SportsFavoriteKeys.migrate(setOf("13"), listOf(lakersGame, raidersGame))
+            setOf("basketball/nba:13"),
+            SportsFavoriteKeys.migrate(deferred, listOf(lakersGame))
+        )
+    }
+
+    @Test
+    fun `one deferred key does not stop an unambiguous one in the same store`() {
+        // Per key, not per store: bare id 2 is only the Celtics on this slate.
+        assertEquals(
+            setOf("13", "basketball/nba:2"),
+            SportsFavoriteKeys.migrate(setOf("13", "2"), listOf(lakersGame, raidersGame))
+        )
+    }
+
+    @Test
+    fun `an id that means a team in three leagues is deferred too`() {
+        // The rule is "exactly one distinct scoped key", not "at most two".
+        val mlbGame = game(
+            league = "baseball/mlb",
+            away = team(id = "13", displayName = "New York Yankees", league = "baseball/mlb"),
+            home = team(id = "14", displayName = "Boston Red Sox", league = "baseball/mlb"),
+        )
+        val stored = setOf("13")
+
+        assertSame(
+            stored,
+            SportsFavoriteKeys.migrate(stored, listOf(lakersGame, raidersGame, mlbGame))
+        )
+    }
+
+    @Test
+    fun `one team appearing twice is not ambiguity - it is the same scoped key`() {
+        // The Lakers are the away side of one game and the home side of another.
+        // The expansion is a SET of scoped keys, so it still holds exactly one.
+        val lakersHomeGame = game(
+            league = "basketball/nba",
+            away = team(id = "7", displayName = "Miami Heat"),
+            home = team(id = "13"),
+        )
+
+        assertEquals(
+            setOf("basketball/nba:13"),
+            SportsFavoriteKeys.migrate(setOf("13"), listOf(lakersGame, lakersHomeGame))
+        )
+    }
+
+    @Test
+    fun `display-name keys follow the same rule`() {
+        // The rule is the size of the expansion, not whether the bare key looks
+        // like an id: the same name in two leagues is the same ambiguity.
+        val atp = game(
+            league = "tennis/atp",
+            away = team(id = null, displayName = "Alex Smith", league = "tennis/atp"),
+            home = team(id = "901", displayName = "Player One", league = "tennis/atp"),
+        )
+        val wta = game(
+            league = "tennis/wta",
+            away = team(id = null, displayName = "Alex Smith", league = "tennis/wta"),
+            home = team(id = "902", displayName = "Player Two", league = "tennis/wta"),
+        )
+        val stored = setOf("alex smith")
+
+        assertSame(stored, SportsFavoriteKeys.migrate(stored, listOf(atp, wta)))
+        assertEquals(
+            "and alone on the slate it still migrates",
+            setOf("tennis/atp:alex smith"),
+            SportsFavoriteKeys.migrate(setOf("alex smith"), listOf(atp))
         )
     }
 
@@ -123,8 +208,15 @@ class SportsFavoriteKeysTest {
 
     @Test
     fun `the rewrite is idempotent, so a second refresh is a no-op`() {
-        val once = SportsFavoriteKeys.migrate(setOf("13"), listOf(lakersGame, raidersGame))
+        val once = SportsFavoriteKeys.migrate(setOf("13"), listOf(lakersGame))
+        assertSame(once, SportsFavoriteKeys.migrate(once, listOf(lakersGame)))
 
-        assertSame(once, SportsFavoriteKeys.migrate(once, listOf(lakersGame, raidersGame)))
+        // And a deferred store costs a comparison on every refresh, never a write:
+        // the identity return is what makes the retry loop free.
+        val deferred = SportsFavoriteKeys.migrate(setOf("13"), listOf(lakersGame, raidersGame))
+        assertSame(
+            deferred,
+            SportsFavoriteKeys.migrate(deferred, listOf(lakersGame, raidersGame))
+        )
     }
 }

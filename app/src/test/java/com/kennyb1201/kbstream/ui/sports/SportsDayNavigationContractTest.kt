@@ -40,8 +40,14 @@ class SportsDayNavigationContractTest {
             fn.contains("if (fetched == null) {") && fn.contains("return cached?.value.orEmpty()")
         )
         assertTrue(
+            // Since audit findings 7 (2026-12-01) the FCS half's failure is
+            // carried instead of erased: an FCS read that blips keeps the day's
+            // FCS games the tab already had, and the note says the list is short.
             "college football's FCS half is read for the same day",
-            fn.contains("EspnCacheRules.mergeSubdivision(fetched, fcsWindow(day).orEmpty())")
+            fn.contains("EspnCacheRules.mergeSubdivision(") &&
+                fn.contains(
+                    "fcs ?: EspnCacheRules.carryStaleWindow(cached?.value.orEmpty(), fetched, day)"
+                )
         )
     }
 
@@ -71,6 +77,34 @@ class SportsDayNavigationContractTest {
             "any other day goes through the per-day window",
             fetch.contains("espn.scoreboardForDay(") &&
                 fetch.contains("SportsDayRules.dayParam(day, System.currentTimeMillis())")
+        )
+        // Audit findings 8 (2026-12-01): the failure read asks about the day the
+        // list came FROM. `failed` was keyed by league alone, so a failed
+        // Tomorrow chip painted "Couldn't reach ESPN" over a TODAY tab that
+        // answered fine. The day is computed once and reused, so the read and
+        // the fetch can never disagree about which window they mean.
+        assertTrue(
+            "the day is computed once, beside the fetch that uses it",
+            fetch.contains("val dayParam = if (day == SportsDayRules.TODAY) {") &&
+                fetch.contains("espn.scoreboardForDay(league.path, dayParam)")
+        )
+        assertTrue(
+            "and the failure flag is read for that same day",
+            fetch.contains("failed = games.isEmpty() && if (dayParam == null) {") &&
+                fetch.contains("espn.lastFetchFailed(league.path, dayParam)")
+        )
+        assertTrue(
+            "while the tournament branch keeps the league key: its reads are today-only",
+            fetch.contains("failed = events.isEmpty() && espn.lastFetchFailed(league.path)")
+        )
+        // Audit findings 7 (2026-12-01): a secondary window that failed is a note
+        // on the section, never the error state - so it is read from the
+        // window accessor, for the same day the list came from.
+        assertTrue(
+            "a short slate is flagged separately from a failed one",
+            fetch.contains("partialFailed = if (dayParam == null) {") &&
+                fetch.contains("espn.lastWindowFetchFailed(league.path)") &&
+                fetch.contains("espn.lastWindowFetchFailed(league.path, dayParam)")
         )
         // TheSportsDB answers a whole round, so the day filter is what places a
         // fixture on a day. TODAY used to be exempt from it, which is the bug

@@ -96,6 +96,30 @@ class SportsDiagnosticsLineTest {
     }
 
     @Test
+    fun `finals the feed could not date are a count on the line, and absent when there are none`() {
+        // Audit finding 11 (2026-12-01): the window keeps a dateless final instead
+        // of aging it out as ~56 years old, and that keep is the only trace such a
+        // final leaves - the drop it escaped is silent by design. A count, never a
+        // game, and a clean pass reads exactly as it always did.
+        PerfTrace.reset()
+        PerfTrace.recordCount("sports.match.cards", 12L)
+        PerfTrace.recordCount("sports.match.undated_final", 0L)
+
+        assertFalse(
+            "no dateless finals means no note - the line keeps its old shape",
+            Diagnostics.sportsLine()!!.contains("UNDATED FINAL")
+        )
+
+        PerfTrace.recordCount("sports.match.undated_final", 2L)
+        val line = Diagnostics.sportsLine()!!
+        assertTrue(
+            "and a kept one is visible as a number, so a feed gap stops being invisible",
+            line.endsWith(" \u2014 2 UNDATED FINAL KEPT")
+        )
+        assertFalse("while carrying no team and no title", line.contains("vs"))
+    }
+
+    @Test
     fun `the line carries no lineup or game detail`() {
         // A report gets pasted into public issue threads, so the sports line is
         // counts and timings by construction: this pins that the function reads

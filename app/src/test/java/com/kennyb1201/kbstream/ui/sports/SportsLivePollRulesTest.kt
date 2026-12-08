@@ -220,6 +220,150 @@ class SportsLivePollRulesTest {
         )
     }
 
+    // ── Audit finding 17 (2026-12-01): the arm's lower bound ────────────────
+    //
+    // An UPCOMING game whose start is in the past is armed on purpose - a hub
+    // that missed kickoff because its polls were failing must still arm when
+    // they recover. Unbounded, though, a POSTPONED game (UPCOMING with its
+    // original past date, and no end time for ESPN's staleness check to work
+    // from) held the loop in its 30s beat for the rest of the day. Six hours is
+    // the bound: a rain delay or an evening's outage still wakes the tick, a
+    // postponement does not.
+
+    private fun upcomingAt(now: Long, dateMs: Long) = section(
+        "football/nfl",
+        games = listOf(game("p1", "football/nfl", GameState.UPCOMING).copy(dateMs = dateMs))
+    )
+
+    @Test
+    fun `a game whose start is seven hours past no longer arms the tick`() {
+        val now = 1_000_000_000L
+
+        assertFalse(
+            "the postponed-NFL shape: UPCOMING on its original past date, and nothing else stops it",
+            SportsLivePollRules.hasKickoffArmed(upcomingAt(now, now - 7 * hourMs), now)
+        )
+    }
+
+    @Test
+    fun `the stale window is six hours and its edge is inclusive`() {
+        assertEquals("the number is pinned, not just the comparison", 6L * hourMs, SportsLivePollRules.STALE_ARM_MS)
+        val now = 1_000_000_000L
+
+        assertTrue(
+            "one second inside the window still arms",
+            SportsLivePollRules.hasKickoffArmed(
+                upcomingAt(now, now - SportsLivePollRules.STALE_ARM_MS + 1_000L),
+                now
+            )
+        )
+        assertFalse(
+            "one second outside does not",
+            SportsLivePollRules.hasKickoffArmed(
+                upcomingAt(now, now - SportsLivePollRules.STALE_ARM_MS - 1_000L),
+                now
+            )
+        )
+    }
+
+    @Test
+    fun `a rain-delayed game two hours past its start still arms`() {
+        // The rationale the unbounded past existed for, kept.
+        val now = 1_000_000_000L
+        assertTrue(SportsLivePollRules.hasKickoffArmed(upcomingAt(now, now - 2 * hourMs), now))
+    }
+
+    @Test
+    fun `an evening of failed polls recovering five hours later still arms`() {
+        // A hub that missed kickoff must still arm when its polls come back - do
+        // not "fix" this bound down to the five-minute arm.
+        val now = 1_000_000_000L
+        assertTrue(SportsLivePollRules.hasKickoffArmed(upcomingAt(now, now - 5 * hourMs), now))
+    }
+
+    @Test
+    fun `the arm itself is unchanged - ahead of the start, undated, or no clock`() {
+        val now = 1_000_000_000L
+
+        assertTrue(
+            "four minutes to kickoff arms",
+            SportsLivePollRules.hasKickoffArmed(upcomingAt(now, now + 4 * 60_000L), now)
+        )
+        assertFalse(
+            "six minutes out does not - the five-minute window is untouched",
+            SportsLivePollRules.hasKickoffArmed(upcomingAt(now, now + 6 * 60_000L), now)
+        )
+        assertFalse(
+            "an undated game cannot arm",
+            SportsLivePollRules.hasKickoffArmed(upcomingAt(now, 0L), now)
+        )
+        assertFalse(
+            "and no clock is no answer",
+            SportsLivePollRules.hasKickoffArmed(upcomingAt(now, now - hourMs), 0L)
+        )
+    }
+
+    @Test
+    fun `favorites inherits the bound, and the poll set drops the league`() {
+        val now = 1_000_000_000L
+        val followed = team("LV", id = "14")
+        fun staleGameAt(dateMs: Long) = section(
+            "football/nfl",
+            games = listOf(
+                game("f1", "football/nfl", GameState.UPCOMING, away = followed, home = team("KC", id = "17"))
+                    .copy(dateMs = dateMs)
+            )
+        )
+        val keys = setOf("14")
+
+        assertFalse(
+            "a followed game seven hours past its start does not arm the favourites tick",
+            SportsLivePollRules.hasFavoriteKickoffArmed(staleGameAt(now - 7 * hourMs), keys, now)
+        )
+        assertTrue(
+            "and its league is not picked for the favourites poll on that game alone",
+            SportsLivePollRules.liveLeagues(
+                listOf(staleGameAt(now - 7 * hourMs)),
+                SportsLeagues.FAVORITES_PATH,
+                keys,
+                now
+            ).isEmpty()
+        )
+        assertTrue(
+            "while the two-hour rain delay still arms and still keeps the league",
+            SportsLivePollRules.hasFavoriteKickoffArmed(staleGameAt(now - 2 * hourMs), keys, now) &&
+                SportsLivePollRules.liveLeagues(
+                    listOf(staleGameAt(now - 2 * hourMs)),
+                    SportsLeagues.FAVORITES_PATH,
+                    keys,
+                    now
+                ) == listOf("football/nfl")
+        )
+    }
+
+    @Test
+    fun `a disarmed stale game falls through to the existing wait, not a spin`() {
+        val now = 1_000_000_000L
+        val staleOnly = upcomingAt(now, now - 7 * hourMs)
+        assertNull(
+            "the wait already excludes a past start, so the loop breaks instead of waiting on it",
+            SportsLivePollRules.delayUntilNextStartMs(listOf(staleOnly), listOf("football/nfl"), now)
+        )
+
+        val tomorrow = section(
+            "football/nfl",
+            games = listOf(
+                game("p1", "football/nfl", GameState.UPCOMING).copy(dateMs = now - 7 * hourMs),
+                game("p2", "football/nfl", GameState.UPCOMING).copy(dateMs = now + hourMs)
+            )
+        )
+        assertEquals(
+            "and a real next start is what it waits for",
+            hourMs,
+            SportsLivePollRules.delayUntilNextStartMs(listOf(tomorrow), listOf("football/nfl"), now)
+        )
+    }
+
     @Test
     fun `the waits differ only by whose games they are`() {
         val now = 1_000_000_000L
@@ -272,6 +416,174 @@ class SportsLivePollRulesTest {
         assertEquals(
             "while a league tab still takes the nearest game",
             10 * 60_000L,
+            SportsLivePollRules.delayUntilNextStartMs(listOf(league), listOf("baseball/mlb"), now)
+        )
+    }
+
+    // ── Audit finding 13 (2026-12-01): the WAIT spans the tab's whole scope ─
+    //
+    // The loop captured its league set at arming and computed its sleep over that
+    // same capture. Favorites, asleep after the Lakers' 9pm final, could not be
+    // woken by the followed Raiders' 10pm kickoff in the NFL: the league was
+    // never in the set, so no wake was ever computed for it - the game played out
+    // unscored until a tab switch. The rules below are the pairs the ViewModel
+    // now asks: the set per wake, and the wait over every enabled league on this
+    // tab (a league tab keeps its own league).
+
+    private val hourMs = 60L * 60_000L
+
+    /**
+     * The reported 9pm: the Lakers' game already final, their next start
+     * tomorrow, and a FOLLOWED Raiders kickoff in one hour - in another league.
+     */
+    private fun fridayNight(): Triple<List<LeagueSection>, Set<String>, Long> {
+        val now = 1_000_000_000L
+        val lakers = team("LAL", id = "13")
+        val raiders = team("LV", id = "14")
+        val nba = section(
+            "basketball/nba",
+            games = listOf(
+                game("n1", "basketball/nba", GameState.FINAL, away = lakers, home = team("BOS", id = "15"))
+                    .copy(dateMs = now - hourMs),
+                game("n2", "basketball/nba", GameState.UPCOMING, away = lakers, home = team("MIA", id = "16"))
+                    .copy(dateMs = now + 24 * hourMs)
+            )
+        )
+        val nfl = section(
+            "football/nfl",
+            games = listOf(
+                game("f1", "football/nfl", GameState.UPCOMING, away = raiders, home = team("KC", id = "17"))
+                    .copy(dateMs = now + hourMs)
+            )
+        )
+        return Triple(listOf(nba, nfl), setOf("13", "14"), now)
+    }
+
+    @Test
+    fun `favorites wakes for a followed start in a league it was not polling`() {
+        val (sections, keys, now) = fridayNight()
+
+        assertTrue(
+            "nothing is live or armed once the followed game is final - the loop must sleep, not end",
+            SportsLivePollRules.liveLeagues(sections, SportsLeagues.FAVORITES_PATH, keys, now).isEmpty()
+        )
+        assertEquals(
+            "the frozen wait: the one league the loop had captured, clamped to six hours",
+            SportsLivePollRules.MAX_REARM_MS,
+            SportsLivePollRules.delayUntilNextStartMs(
+                sections = sections,
+                paths = listOf("basketball/nba"),
+                nowMs = now,
+                favoriteKeys = keys,
+                favoritesOnly = true,
+            )
+        )
+        assertEquals(
+            "and the fixed wait: the NFL's followed kickoff, an hour out",
+            hourMs,
+            SportsLivePollRules.delayUntilNextStartMs(
+                sections = sections,
+                paths = sections.map { it.league.path },
+                nowMs = now,
+                favoriteKeys = keys,
+                favoritesOnly = true,
+            )
+        )
+    }
+
+    @Test
+    fun `a league tab still waits for its own league`() {
+        val now = 1_000_000_000L
+        val lakers = team("LAL", id = "13")
+        val nba = section(
+            "basketball/nba",
+            games = listOf(
+                game("n1", "basketball/nba", GameState.FINAL, away = lakers, home = team("BOS", id = "15"))
+                    .copy(dateMs = now - hourMs),
+                game("n2", "basketball/nba", GameState.UPCOMING, away = lakers, home = team("MIA", id = "16"))
+                    .copy(dateMs = now + 40 * 60_000L)
+            )
+        )
+        val nfl = section(
+            "football/nfl",
+            games = listOf(
+                game("f1", "football/nfl", GameState.UPCOMING, away = team("LV", id = "14"), home = team("KC", id = "17"))
+                    .copy(dateMs = now + 10 * 60_000L)
+            )
+        )
+
+        assertEquals(
+            "the NBA's own next tip, not the NFL's nearer kickoff",
+            40 * 60_000L,
+            SportsLivePollRules.delayUntilNextStartMs(
+                sections = listOf(nba, nfl),
+                paths = listOf("basketball/nba"),
+                nowMs = now,
+            )
+        )
+    }
+
+    @Test
+    fun `a stranger's start still does not wake favorites`() {
+        val now = 1_000_000_000L
+        val nfl = section(
+            "football/nfl",
+            games = listOf(
+                game("f1", "football/nfl", GameState.UPCOMING, away = team("LV", id = "14"), home = team("KC", id = "17"))
+                    .copy(dateMs = now + 30 * 60_000L)
+            )
+        )
+
+        assertNull(
+            "widening the SCOPE must not widen the wake: nobody follows this game",
+            SportsLivePollRules.delayUntilNextStartMs(
+                sections = listOf(nfl),
+                paths = listOf("football/nfl"),
+                nowMs = now,
+                favoriteKeys = setOf("99"),
+                favoritesOnly = true,
+            )
+        )
+    }
+
+    @Test
+    fun `the widened wait is still clamped to six hours`() {
+        val now = 1_000_000_000L
+        val mlb = section(
+            "baseball/mlb",
+            games = listOf(
+                game("m1", "baseball/mlb", GameState.UPCOMING, away = team("NYY", id = "10"), home = team("BOS", id = "11"))
+                    .copy(dateMs = now + 2 * 24 * hourMs)
+            )
+        )
+
+        assertEquals(
+            "a game two days out is re-checked, not slept through - an ESPN date can move",
+            SportsLivePollRules.MAX_REARM_MS,
+            SportsLivePollRules.delayUntilNextStartMs(
+                sections = listOf(mlb),
+                paths = listOf("baseball/mlb"),
+                nowMs = now,
+                favoriteKeys = setOf("10"),
+                favoritesOnly = true,
+            )
+        )
+    }
+
+    @Test
+    fun `the doubleheader wait is unchanged on a league tab`() {
+        val now = 1_000_000_000L
+        val league = section(
+            "baseball/mlb",
+            games = listOf(
+                game("a1", "baseball/mlb", GameState.FINAL).copy(dateMs = now - hourMs),
+                game("a2", "baseball/mlb", GameState.UPCOMING).copy(dateMs = now + 40 * 60_000L)
+            )
+        )
+
+        assertEquals(
+            "game 2 tips in forty minutes and the loop wakes for it, exactly as the 2026-10-23 fix left it",
+            40 * 60_000L,
             SportsLivePollRules.delayUntilNextStartMs(listOf(league), listOf("baseball/mlb"), now)
         )
     }

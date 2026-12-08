@@ -96,10 +96,11 @@ class SportsMatchDiagnosticsContractTest {
         )
         assertTrue(
             "and resolves them through the ordered matcher",
-            // Both card shapes are matched with the correction memory handed in
-            // (the viewer's own past pick beats the tiers): a game keyed by its
-            // teams, a tournament by its own stable name.
-            model.contains("SportsChannelMatcher.matches(game, channels, programs, remembered,") &&
+            // Both card shapes are matched with the correction memory handed in:
+            // a game with the matchup scope AND the per-team fallback (2026-12-01),
+            // a tournament with its own stable name.
+            model.contains("rememberedMatchup = rememberedMatchup") &&
+                model.contains("remembered = remembered,") &&
                 model.contains("SportsChannelMatcher.matches(event, channels, programs, remembered,")
         )
         assertTrue(

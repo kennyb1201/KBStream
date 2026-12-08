@@ -77,12 +77,31 @@ class HomeAvailabilityVerdictTest {
 
     @Test
     fun `verdict rows live in their own namespace`() {
-        val key = HomeAvailabilityVerdict.key("tt123")
-        assertEquals("homeavail2:tt123", key)
+        val key = HomeAvailabilityVerdict.key("movie", "tt123")
+        assertEquals("homeavail3:movie:tt123", key)
         assertTrue(HomeAvailabilityVerdict.isVerdictKey(key))
         // The payload keys this cache also holds must not be mistaken for one.
         assertFalse(HomeAvailabilityVerdict.isVerdictKey("detail_en:tt123"))
         assertFalse(HomeAvailabilityVerdict.isVerdictKey("rail_en:tt123"))
+    }
+
+    /**
+     * F3 of the 2026-12-07 spec, and the reason the key changed at all: TMDB's
+     * movie and TV id namespaces are separate and collide numerically, so the
+     * same number means a different title on each side. A verdict derived from
+     * `release_dates` must never answer "has this show started airing?".
+     */
+    @Test
+    fun `a movie and a series with the same TMDB id do not share a verdict`() {
+        val id = "tmdb:123"
+
+        assertEquals("homeavail3:movie:tmdb:123", HomeAvailabilityVerdict.key("movie", id))
+        assertEquals("homeavail3:series:tmdb:123", HomeAvailabilityVerdict.key("series", id))
+        assertFalse(
+            "the two key spaces must not meet",
+            HomeAvailabilityVerdict.key("movie", id) == HomeAvailabilityVerdict.key("series", id)
+        )
+        assertTrue(HomeAvailabilityVerdict.isVerdictKey(HomeAvailabilityVerdict.key("series", id)))
     }
 
     /**
@@ -98,10 +117,12 @@ class HomeAvailabilityVerdictTest {
     @Test
     fun `a row from the pre-fix namespace is never read`() {
         val id = "tmdb:1"
-        assertEquals("homeavail2:$id", HomeAvailabilityVerdict.key(id))
+        assertEquals("homeavail3:movie:$id", HomeAvailabilityVerdict.key("movie", id))
         assertFalse(
-            "the old key is not a verdict key any more, so nothing routes to it",
-            HomeAvailabilityVerdict.isVerdictKey("homeavail:$id")
+            "neither retirement is a verdict key any more, so nothing routes to them",
+            HomeAvailabilityVerdict.isVerdictKey("homeavail:$id") ||
+                HomeAvailabilityVerdict.isVerdictKey("homeavail2:movie:$id") ||
+                HomeAvailabilityVerdict.isVerdictKey("homeavail2:$id")
         )
         assertEquals(
             "the stale row itself still decodes - which is exactly why it must " +
@@ -120,16 +141,18 @@ class HomeAvailabilityVerdictTest {
             .substringAfter("private suspend fun rememberHomeAvailabilityVerdict(")
             .substringBefore("private fun rememberVerdictInMemory(")
         assertTrue(
-            "the reader resolves the current namespace",
-            reader.contains("getByKey(HomeAvailabilityVerdict.key(key))")
+            "the reader resolves the current namespace, type included",
+            reader.contains("getByKey(HomeAvailabilityVerdict.key(type, key))")
         )
         assertTrue(
             "and so does the writer",
-            writer.contains("key = HomeAvailabilityVerdict.key(key)")
+            writer.contains("key = HomeAvailabilityVerdict.key(type, key)")
         )
         assertFalse(
-            "no caller may spell the prefix itself",
-            repository.contains("\"homeavail:")
+            "no caller may spell a prefix itself",
+            repository.contains("\"homeavail:") ||
+                repository.contains("\"homeavail2:") ||
+                repository.contains("\"homeavail3:")
         )
     }
 

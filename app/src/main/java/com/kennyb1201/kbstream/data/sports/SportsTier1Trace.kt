@@ -24,7 +24,8 @@ import android.util.Log
  * Bounded on purpose: a pass over a sixteen-league slate asks hundreds of
  * questions and matches a hundred cards, and a diagnostics block has to stay
  * something a person can read. The counters are exact; the per-line detail is
- * capped ([MAX_LINES] matchups and games, newest first, [MAX_DROPS] drops each).
+ * capped ([MAX_LINES] matchups, games, events and unasked entries, newest first,
+ * [MAX_DROPS] drops each).
  */
 internal class SportsTier1Ledger {
 
@@ -34,6 +35,20 @@ internal class SportsTier1Ledger {
     // build a diagnostics block most passes never read. The lambda runs once,
     // only when render() is asked for the block.
     private val games = ArrayList<() -> Tier1Game>(MAX_LINES * 2)
+    // Tournament cards, in their OWN list (audit finding 18, 2026-12-01). A golf
+    // or F1 card used to leave no line at all, so a card reading "not in your
+    // playlist" while Golf Channel carried it had nothing to explain it - the
+    // exact capture the ledger exists for. Separate from [games] so `games=`
+    // stays a game count: a capture's totals must not move because tournaments
+    // started being traced.
+    private val events = ArrayList<() -> Tier1Game>(MAX_LINES * 2)
+    // Matchups the pass never asked the guide about, and why. Recorded on the
+    // early returns (too few terms, the lookup ceiling) which used to be silent -
+    // a pass that hit MAX_EPG_LOOKUPS read exactly like a slate the guide had no
+    // rows for. Their own list, so they cannot evict the asked matchups from the
+    // capped window: the ceiling is reached at the tail of the pass, so the
+    // unasked ARE the tail.
+    private val unasked = ArrayList<Tier1NotAsked>(MAX_LINES * 2)
 
     /** One matchup was asked. [rows] is what the search answered, [kept] what survived the guide gate. */
     fun matchup(
@@ -73,23 +88,63 @@ internal class SportsTier1Ledger {
     }
 
     /**
+     * One tournament card was matched. The [Tier1GameTrace] shape is the mine as
+     * a game's - it grades rows, names listed feeds and displaced ones - so the
+     * line reads the same way with a different kind prefix.
+     */
+    fun event(label: String, trace: Tier1GameTrace) = event(label) { trace }
+
+    /** The lazy form of [event], for the reason [game]'s is lazy. */
+    fun event(label: String, trace: () -> Tier1GameTrace) {
+        events += {
+            val read = trace()
+            Tier1Game(
+                label = label,
+                strong = read.strong,
+                weak = read.weak,
+                near = read.near,
+                listed = read.listed,
+                drops = read.drops,
+                broadcasts = read.broadcasts,
+                lost = read.lost,
+            )
+        }
+    }
+
+    /**
+     * A matchup the pass never asked the guide about, and why: [TIER1_UNASKED_TERMS]
+     * (fewer than two team terms, or no event words) or [TIER1_UNASKED_CEILING]
+     * (`MAX_EPG_LOOKUPS` reached). Recorded before any search, so it carries no
+     * rows and costs nothing.
+     */
+    fun notAsked(label: String, reason: String) {
+        unasked += Tier1NotAsked(label, reason)
+    }
+
+    /**
      * The `sports tier1:` block for COPY DIAGNOSTICS.
      *
      * The header line is exact totals for the whole pass; the detail lines are
-     * the LAST [MAX_LINES] entries, newest first, so the tail of a big pass -
-     * where the game the viewer reported usually sits - is what survives the cap.
+     * the LAST [MAX_LINES] entries of each kind, newest first, so the tail of a
+     * big pass - where the game the viewer reported usually sits - is what
+     * survives the cap.
      */
     fun render(): String {
         // Materialize once: the header totals and the detail tail must read the
         // same lazy answers, and a provider is allowed to be expensive.
         val resolvedGames = games.map { it() }
+        val resolvedEvents = events.map { it() }
         return buildString {
         append("sports tier1: matchups=").append(matchups.size)
         append(" games=").append(resolvedGames.size)
+        append(" events=").append(resolvedEvents.size)
+        append(" unasked=").append(unasked.size)
         append(" rows=").append(matchups.sumOf { it.rows })
         append(" kept=").append(matchups.sumOf { it.kept })
         append(" dropped=").append(
-            matchups.sumOf { it.drops.size } + resolvedGames.sumOf { it.drops.size }
+            matchups.sumOf { it.drops.size } +
+                resolvedGames.sumOf { it.drops.size } +
+                resolvedEvents.sumOf { it.drops.size }
         )
         append(" fallback=").append(matchups.count { it.fallback })
         matchups.takeLast(MAX_LINES).reversed().forEach { matchup ->
@@ -106,38 +161,54 @@ internal class SportsTier1Ledger {
                 append(" \"").append(drop.title).append("\"")
             }
         }
-        resolvedGames.takeLast(MAX_LINES).reversed().forEach { game ->
+        resolvedGames.takeLast(MAX_LINES).reversed().forEach { appendCardLine("game", it) }
+        resolvedEvents.takeLast(MAX_LINES).reversed().forEach { appendCardLine("event", it) }
+        // The unasked tail, newest first under the same cap. A capture reads
+        // "these were never asked, and here is why" instead of seeing the slate
+        // the guide did not answer for.
+        unasked.takeLast(MAX_LINES).reversed().forEach { entry ->
             appendLine()
-            append("  · game ").append(game.label)
-            append(" strong=").append(game.strong)
-            append(" weak=").append(game.weak)
-            append(" near=").append(game.near)
-            if (game.listed.isEmpty()) append(" listed=none")
-            game.listed.forEach { (name, tier) ->
-                append(" ").append(name).append("=").append(tier)
-            }
-            // What the game says it is carried on, and what the guide graded that
-            // the list does not carry. Printed on every game line: the capture
-            // that needs it is the one where the sheet listed weaker feeds than
-            // the guide held, and that capture has no way to ask for more.
-            append(" broadcasts=")
-            if (game.broadcasts.isEmpty()) append("none") else append(game.broadcasts.joinToString("|"))
-            append(" lost=")
-            if (game.lost.isEmpty()) {
-                append("none")
-            } else {
-                game.lost.take(MAX_LOST_CHANNELS).forEachIndexed { index, (name, grade) ->
-                    if (index > 0) append(" ")
-                    append(name).append(":").append(grade)
-                }
-            }
-            game.drops.take(MAX_DROPS).forEach { drop ->
-                appendLine()
-                append("    drop ").append(drop.gate)
-                append(" ch=").append(drop.channelId)
-                append(" \"").append(drop.title).append("\"")
+            append("  · unasked ").append(entry.label)
+            append(" reason=").append(entry.reason)
+        }
+        }
+    }
+
+    /**
+     * One card's detail line and its drops. Shared by games and events so the two
+     * kinds cannot drift apart in what they print - only the `game`/`event` word
+     * differs, and that is the word a capture is read for.
+     */
+    private fun StringBuilder.appendCardLine(kind: String, card: Tier1Game) {
+        appendLine()
+        append("  · ").append(kind).append(' ').append(card.label)
+        append(" strong=").append(card.strong)
+        append(" weak=").append(card.weak)
+        append(" near=").append(card.near)
+        if (card.listed.isEmpty()) append(" listed=none")
+        card.listed.forEach { (name, tier) ->
+            append(" ").append(name).append("=").append(tier)
+        }
+        // What the card says it is carried on, and what the guide graded that the
+        // list does not carry. Printed on every card line: the capture that needs
+        // it is the one where the sheet listed weaker feeds than the guide held,
+        // and that capture has no way to ask for more.
+        append(" broadcasts=")
+        if (card.broadcasts.isEmpty()) append("none") else append(card.broadcasts.joinToString("|"))
+        append(" lost=")
+        if (card.lost.isEmpty()) {
+            append("none")
+        } else {
+            card.lost.take(MAX_LOST_CHANNELS).forEachIndexed { index, (name, grade) ->
+                if (index > 0) append(" ")
+                append(name).append(":").append(grade)
             }
         }
+        card.drops.take(MAX_DROPS).forEach { drop ->
+            appendLine()
+            append("    drop ").append(drop.gate)
+            append(" ch=").append(drop.channelId)
+            append(" \"").append(drop.title).append("\"")
         }
     }
 
@@ -174,6 +245,19 @@ internal data class Tier1Drop(
     val channelId: String,
     val title: String,
 )
+
+/** One matchup the pass never asked the guide about, and the reason it was skipped. */
+internal data class Tier1NotAsked(
+    val label: String,
+    /** One of [TIER1_UNASKED_TERMS] or [TIER1_UNASKED_CEILING]. */
+    val reason: String,
+)
+
+/** Fewer than two team terms, or no event words: not a matchup question. */
+internal const val TIER1_UNASKED_TERMS = "terms"
+
+/** The pass's lookup ceiling was reached before this matchup was asked. */
+internal const val TIER1_UNASKED_CEILING = "ceiling"
 
 /** One matchup the pass asked the guide about. */
 internal data class Tier1Matchup(

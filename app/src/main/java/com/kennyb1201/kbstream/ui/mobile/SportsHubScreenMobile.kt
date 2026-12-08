@@ -106,6 +106,7 @@ import com.kennyb1201.kbstream.ui.sports.GameDetailRow
 import com.kennyb1201.kbstream.ui.sports.LeagueSection
 import com.kennyb1201.kbstream.ui.sports.LeagueView
 import com.kennyb1201.kbstream.ui.sports.LineupStatus
+import com.kennyb1201.kbstream.ui.sports.PARTIAL_SLATE_NOTE
 import com.kennyb1201.kbstream.ui.sports.SportsDayRules
 import com.kennyb1201.kbstream.ui.sports.SportsDetailRules
 import com.kennyb1201.kbstream.ui.sports.SportsFinalWindowRules
@@ -427,12 +428,30 @@ fun SportsHubScreenMobile(
                     val results =
                         SportsSearchRules.results(searchSections, searchQuery, searchLeague)
                     if (results == null) {
-                        SportsStatusMobile(
-                            title = "No games found",
-                            message = "Nothing matching \"${searchQuery.trim()}\" is on " +
-                                "the loaded schedule.",
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (isLoading && sections.isEmpty()) {
+                            // A day switch emptied the sections and the new day is
+                            // still loading: the slate has not failed to match,
+                            // it has not arrived - the same wait the branches
+                            // below show (audit finding 12, 2026-12-01).
+                            SportsStatusMobile(
+                                title = "Loading scores",
+                                message = if (selectedDay == SportsDayRules.TODAY) {
+                                    "Fetching today's games…"
+                                } else {
+                                    "Fetching ${SportsDayRules.label(selectedDay).lowercase()}'s games…"
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            // The miss names the day it searched (audit finding 12):
+                            // the search is scoped to the selected day, so a hit
+                            // that is simply "tomorrow" must not read as nothing.
+                            SportsStatusMobile(
+                                title = "No games found",
+                                message = SportsDayRules.searchEmptyMessage(selectedDay, searchQuery),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     } else {
                         Column(
                             modifier = Modifier
@@ -1085,11 +1104,17 @@ private fun LeagueBodyMobile(
         favoriteKeys
     )
     // Newest first and capped, the same rule the TV body draws (spec 2026-11-15,
-    // F2): the age-out lives in the merge, so both surfaces lost the stale finals
+    // F2; cap reserves the followed finals since audit finding 9, 2026-12-01):
+    // the age-out lives in the merge, so both surfaces lost the stale finals
     // together - this keeps the two sections identical rather than leaving the
-    // phone to render an uncapped list of the same games.
+    // phone to render an uncapped list of the same games. The keys go in for the
+    // same reason: a followed final must not be capped out on one surface and
+    // kept on the other.
     val final = SportsGameOrder.favoritesFirst(
-        SportsFinalWindowRules.finalCards(section.games.filter { it.state == GameState.FINAL }),
+        SportsFinalWindowRules.finalCards(
+            section.games.filter { it.state == GameState.FINAL },
+            favoriteKeys
+        ),
         favoriteKeys
     )
 
@@ -1127,6 +1152,11 @@ private fun LeagueBodyMobile(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        // A short slate says so, quietly, above the cards it is short of - never
+        // in place of them (audit findings 7, 2026-12-01).
+        if (section.partialFailed) {
+            item(key = "partial-slate") { PartialSlateNoteMobile() }
+        }
         if (live.isNotEmpty()) {
             item(key = "header-live") {
                 SportsSectionHeaderMobile(title = "LIVE NOW", accent = true, count = live.size)
@@ -1202,6 +1232,26 @@ private fun LeagueBodyMobile(
             )
         }
     }
+}
+
+/**
+ * The quiet note for a slate that is real but SHORT: a secondary scoreboard
+ * window (the viewer's own day, the carry-over day, college football's FCS half)
+ * failed while the primary list answered.
+ *
+ * Not the "Couldn't reach ESPN" state, and not an empty state: the cards below
+ * it are good, only some are missing, and the note clears itself as soon as the
+ * window answers (audit findings 7, 2026-12-01). The words come from
+ * [PARTIAL_SLATE_NOTE] so the TV pane says exactly the same thing.
+ */
+@Composable
+private fun PartialSlateNoteMobile() {
+    Text(
+        text = PARTIAL_SLATE_NOTE,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 /**

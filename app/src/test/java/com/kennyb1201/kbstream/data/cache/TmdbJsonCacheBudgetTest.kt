@@ -168,6 +168,35 @@ class TmdbJsonCacheBudgetTest {
         assertTrue(evicted.contains("detail1"))
     }
 
+    /**
+     * 2026-12-07, 0.9.696: `calls-tmdb-legs season=4464` with `seasonSrc …
+     * disk:0` and `jsonCache=26MB/4007row` pinned at the ceiling for the whole
+     * session. The row ceiling was smaller than ONE session's season working set,
+     * so each write evicted a row an earlier lookup had just stored and the disk
+     * half of the season cache could never be read back - the churn is what made
+     * the app re-fetch 4,464 seasons and starve its own main thread.
+     *
+     * The floor is the measured working set, at the measured season payload size
+     * (26 MB / 4,007 rows ≈ 6.5 KB), not a round number: this is the case the
+     * ceiling exists for, and it has to hold inside the byte budget too.
+     */
+    @Test
+    fun `the row ceiling holds one session's season working set`() {
+        val rows = (1..4_464).map { i -> entry("season:$i", 7, i.toLong()) }
+
+        val evicted = jsonCacheEvictions(
+            rows,
+            maxBytes = TMDB_JSON_CACHE_MAX_BYTES,
+            maxEntries = TMDB_JSON_CACHE_MAX_ROWS
+        )
+
+        assertEquals(
+            "4,464 season rows must fit both caps, or the disk cache churns",
+            emptyList<String>(),
+            evicted
+        )
+    }
+
     private companion object {
         /** Mirrors [TmdbJsonCacheMaintenance]'s budget, in bytes. */
         val TMDB_JSON_CACHE_MAX_BYTES = TmdbJsonCacheMaintenance.MAX_BYTES

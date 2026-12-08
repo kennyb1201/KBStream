@@ -63,10 +63,15 @@ internal object HomeAvailabilityVerdict {
      * byte budget (they are no longer pinned - see `PINNED_JSON_CACHE_PREFIXES`)
      * while the new ones take the reserved space.
      *
+     * Bumped to `homeavail3:` on 2026-12-07, when the switch stopped exempting
+     * series: every row written before that was derived from a rule that never
+     * asked a show anything, and an "available" answer is honoured for 30 days.
+     * The type is part of the key from this version on (see [key]).
+     *
      * The next rule change bumps it again. The in-memory memo needs nothing:
      * it dies with the process.
      */
-    const val KEY_PREFIX = "homeavail2:"
+    const val KEY_PREFIX = "homeavail3:"
 
     /**
      * How long an "available" answer is honoured after the day it was derived.
@@ -77,8 +82,19 @@ internal object HomeAvailabilityVerdict {
      */
     const val AVAILABLE_MAX_AGE_DAYS = 30L
 
-    /** The cache key for one title's verdict. */
-    fun key(id: String): String = KEY_PREFIX + id
+    /**
+     * The cache key for one title's verdict.
+     *
+     * [type] is the NORMALIZED media type ("movie" or "series") and is part of
+     * the key, not decoration: TMDB's movie and TV ids are separate namespaces
+     * that collide numerically, so `homeavail3:tmdb:123` alone would let a
+     * movie's answer decide whether a show has started - and the two answers are
+     * derived from different fields (release_dates vs first_air_date).
+     *
+     * [id] is the id shape the caller resolved, e.g. `tmdb:123` or a raw `tt...`
+     * row whose resolution table did not answer.
+     */
+    fun key(type: String, id: String): String = KEY_PREFIX + type + ":" + id
 
     /** Whether [key] is a verdict row rather than a payload. */
     fun isVerdictKey(key: String): Boolean = key.startsWith(KEY_PREFIX)

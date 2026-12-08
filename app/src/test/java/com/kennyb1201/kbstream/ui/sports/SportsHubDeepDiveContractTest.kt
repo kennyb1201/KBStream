@@ -63,7 +63,7 @@ class SportsHubDeepDiveContractTest {
                 viewModel.contains("val epgUrls = allEpgUrls()") &&
                 viewModel.contains(
                     "if (guideIndexSourceKey == sourceKey) { " +
-                        "guideIndexCache?.let { return it } }"
+                        "guideIndexCache?.let { return Result.success(it) } }"
                 ) &&
                 viewModel.contains("guideChannelIndex(channels, epgUrls)")
         )
@@ -233,8 +233,10 @@ class SportsHubDeepDiveContractTest {
                 // The trailing argument is the pass's diagnostics-only tier-1
                 // ledger (2026-10-29); the two ceilings are untouched.
                 viewModel.contains("epgCandidates(games, guideIndex, gamesBudget, tier1)") &&
+                // The tournament lookup takes the same ledger since audit
+                // finding 18 (2026-12-01); the two ceilings are untouched.
                 viewModel.contains(
-                    "epgTournamentCandidates(events, guideIndex, tournamentsBudget)"
+                    "epgTournamentCandidates(events, guideIndex, tournamentsBudget, tier1)"
                 )
         )
         val candidates = slice(
@@ -270,20 +272,60 @@ class SportsHubDeepDiveContractTest {
                 "games are in",
             scoreboard.contains("EspnCacheRules.earlierViewerDay(now)") &&
                 // The read is a helper now because it also carries the league's
-                // second subdivision window (FCS, spec 2026-11-14); the day it
-                // is asked for is unchanged.
-                scoreboard.contains("?.let { day -> readWindow(leaguePath, day) }")
+                // second subdivision window (FCS, spec 2026-11-14), and since
+                // audit findings 7 it reports which halves failed; the day it is
+                // asked for is unchanged.
+                scoreboard.contains("readWindow(leaguePath, viewerDay)")
         )
         assertTrue(
             "the two windows are merged by id, so a game in both is not listed twice",
-            scoreboard.contains("filter { game -> base.none { it.id == game.id } }") &&
+            scoreboard.contains("windowContribution(read, viewerDay, before, base)") &&
                 scoreboard.contains("val fresh = if (viewerDayGames.isEmpty()) base else base + viewerDayGames")
         )
         assertTrue(
             "and the carry-over now compares against both windows, so it only " +
                 "reads a third day for a game neither one carries",
-            scoreboard.contains("carryOverDay(cached?.value.orEmpty(), fresh, now)") &&
-                scoreboard.contains("filter { game -> fresh.none { it.id == game.id } }")
+            scoreboard.contains("carryOverDay(before, fresh, now)") &&
+                scoreboard.contains("read.games.filter { game -> fresh.none { it.id == game.id } }")
+        )
+    }
+
+    /**
+     * Audit finding 5 (2026-12-01): the mirror of the Pacific evening.
+     *
+     * A viewer east of Eastern is on the feed's NEXT day between their own
+     * midnight and midnight ET, so the default window answers yesterday's slate
+     * and the viewer's own day - ET today, the one carrying tonight's fixtures -
+     * was never asked for. The pure [EspnCacheRules.laterViewerDay] arithmetic is
+     * pinned in EspnCacheRulesTest; what this reads is the WIRING: that the
+     * repository asks for the later day at the same call site, one read at most,
+     * and merges it with the default window's copy winning.
+     */
+    @Test
+    fun `an eastern morning is read from the viewer's later day too`() {
+        val scoreboard = slice(
+            repository,
+            "suspend fun scoreboard(",
+            "suspend fun tournamentEvents("
+        )
+        assertTrue(
+            "the later local day is asked for when the feed's day is still yesterday",
+            scoreboard.contains(
+                "EspnCacheRules.earlierViewerDay(now) ?: EspnCacheRules.laterViewerDay(now)"
+            )
+        )
+        assertTrue(
+            "through the same single read and the same one-extra-window merge, so a " +
+                "refresh pays at most one extra request",
+            scoreboard.contains("readWindow(leaguePath, viewerDay)") &&
+                scoreboard.contains("windowContribution(read, viewerDay, before, base)") &&
+                scoreboard.contains("val fresh = if (viewerDayGames.isEmpty()) base else base + viewerDayGames")
+        )
+        assertTrue(
+            "and the later window is read BEFORE the carry-over, which must keep " +
+                "comparing against the merged list",
+            scoreboard.indexOf("laterViewerDay(now)") <
+                scoreboard.indexOf("carryOverDay(before, fresh, now)")
         )
     }
 

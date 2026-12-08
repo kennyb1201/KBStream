@@ -1,6 +1,15 @@
 package com.kennyb1201.kbstream.data.sports
 
+import com.kennyb1201.kbstream.ui.sports.SportsDayRules
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,6 +126,157 @@ class EspnSportsRepositoryTest {
         // on the card, which is the only record a suspended game has.
         assertEquals("2", game.away.score)
         assertEquals("3", game.home.score)
+    }
+
+    // ── Audit finding 6 (2026-12-01): a postponed game is not a scoreless final ─
+    //
+    // The "post" branch looked only at `completed`. A league that omits the field
+    // gives null, null is not false, so a rained-out game read as a FINAL with no
+    // score - aged out of the slate after the seven-day final window and pinning
+    // the slate to the finished-slate TTL until the ET rollover. The feed's own
+    // status text is the second signal, and it is the one the "in" branch above
+    // already trusts (audit C4), through the same `espnStoppedPlay` stems.
+
+    @Test
+    fun `a postponed game stops reading as final`() {
+        // The reported game: rained out, state "post", no `completed`, and the
+        // reason in the detail - which used to mean FINAL with an empty score.
+        assertEquals(
+            GameState.UPCOMING,
+            espnGameState("post", completed = null, feedDetail = "Postponed")
+        )
+    }
+
+    @Test
+    fun `every stopped-play shape the feed writes keeps a post upcoming`() {
+        // The same shapes the "in" branch is tested with: stems, not words, and
+        // the same list for both branches. The stems are "suspend", "postpon" and
+        // "cancel" (see espnStoppedPlay), so the abbreviated form here is
+        // "Suspend. Bottom 5th" - the same string the "in" case uses - and not
+        // "Susp.", which no stem matches.
+        listOf("Postponement", "Canceled", "Cancelled", "Suspended", "Suspend. Bottom 5th")
+            .forEach { detail ->
+                assertEquals(
+                    "post + '$detail' is a game that was not played",
+                    GameState.UPCOMING,
+                    espnGameState("post", completed = null, feedDetail = detail)
+                )
+            }
+    }
+
+    @Test
+    fun `a postponed scoreboard event parses as upcoming, not as a scoreless final`() {
+        val postponed = """
+            {
+              "events": [
+                {
+                  "id": "778",
+                  "name": "Yankees at Red Sox",
+                  "date": "2026-10-24T23:05Z",
+                  "status": {
+                    "type": { "state": "post", "detail": "Postponed" }
+                  },
+                  "competitions": [
+                    {
+                      "competitors": [
+                        { "homeAway": "home", "team": { "abbreviation": "BOS", "displayName": "Boston Red Sox" } },
+                        { "homeAway": "away", "team": { "abbreviation": "NYY", "displayName": "New York Yankees" } }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val game = parseScoreboard(postponed, "baseball/mlb").single()
+
+        assertEquals(GameState.UPCOMING, game.state)
+        assertEquals("Postponed", game.statusDetail)
+        // No score was invented for it either: a game that was never played has
+        // no result to show, and the card says so by carrying none.
+        assertNull(game.away.score)
+        assertNull(game.home.score)
+    }
+
+    @Test
+    fun `the feed's text wins a feed that contradicts itself`() {
+        // `completed = true` AND "Postponed" is a contradictory payload. The text
+        // is what the card prints, and no real final's detail carries a
+        // stopped-play stem, so the text arm is the safe one to trust.
+        assertEquals(
+            GameState.UPCOMING,
+            espnGameState("post", completed = true, feedDetail = "Postponed")
+        )
+    }
+
+    @Test
+    fun `a finished game in a league that omits completed is still a final`() {
+        // The invariant the old comment protected, and it still holds: an absent
+        // field must not invent UPCOMING for a league that never sends it, or
+        // every finished game would be stranded on the slate.
+        assertEquals(GameState.FINAL, espnGameState("post"))
+        assertEquals(GameState.FINAL, espnGameState("post", completed = null, feedDetail = "Final"))
+        assertEquals(
+            GameState.FINAL,
+            espnGameState("post", completed = null, feedDetail = "Yankees 5, Red Sox 3 - Final")
+        )
+        assertEquals(GameState.FINAL, espnGameState("post", completed = null, feedDetail = ""))
+    }
+
+    @Test
+    fun `the completed flag still decides when the text says nothing`() {
+        assertEquals(GameState.UPCOMING, espnGameState("post", completed = false))
+        assertEquals(GameState.FINAL, espnGameState("post", completed = true))
+    }
+
+    @Test
+    fun `a delayed game posted is still a final`() {
+        // "Delay" is deliberately not a stopped-play stem: a delayed game is live
+        // and paused, so the post + delayed combination keeps the old answer
+        // rather than inventing a fourth reading of the word.
+        assertEquals(GameState.FINAL, espnGameState("post", completed = null, feedDetail = "Delayed"))
+        assertEquals(GameState.FINAL, espnGameState("post", completed = null, feedDetail = "Rain Delay"))
+    }
+
+    @Test
+    fun `the end-time check still wins over the text`() {
+        // The sanity check runs before the `when`: a dated event more than the
+        // six-hour buffer past its own end reads FINAL whatever its text says.
+        assertEquals(
+            GameState.FINAL,
+            espnGameState(
+                "post",
+                eventEndMs = NOW - 7 * hour,
+                nowMs = NOW,
+                completed = null,
+                feedDetail = "Postponed"
+            )
+        )
+    }
+
+    @Test
+    fun `a postponed tournament event parses as upcoming too`() {
+        // The tournament path gets the fix for free because it is the same
+        // function - this pins that it keeps passing the same status text.
+        val postponed = """
+            {
+              "events": [
+                {
+                  "id": "g9",
+                  "name": "Waste Management Open",
+                  "date": "2026-10-24T16:00Z",
+                  "status": { "type": { "state": "post", "shortDetail": "Postponed" } },
+                  "competitions": [ { "competitors": [] } ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val event = parseTournamentEvents(postponed, "golf/pga", nowMs = NOW).single()
+
+        assertEquals(GameState.UPCOMING, event.state)
+        assertEquals("Postponed", event.statusDetail)
     }
 
     @Test
@@ -1896,5 +2056,543 @@ class EspnSportsRepositoryTest {
         // A stat the feed omits its display string for still reads its value.
         assertEquals("0", espnStatText(stats, "ties"))
         assertEquals("", espnStatText(stats, "streak"))
+    }
+
+    // ── Audit findings 8 (2026-12-01): a day read's failure is that day's ──
+    //
+    // `failed` was keyed by league alone, so a failed Tomorrow chip stored its
+    // error under the league key and the TODAY tab - which reads the same flag -
+    // painted "Couldn't reach ESPN" over a league that answered fine. The
+    // cache-hit serve made it worse: it never cleared the entry, so the poison
+    // outlived the read that produced it. These drive the REAL repository through
+    // a stubbed feed that can fail one kind of request at a time.
+
+    /**
+     * Stubs every request with a body per WINDOW, and can fail one kind at a
+     * time: the primary read, the `?dates=` reads, and college football's
+     * `groups=81` read - the three shapes a refresh makes (audit findings 7).
+     */
+    private class StubFeed(
+        var body: String,
+        var dayBody: String = body,
+        var fcsBody: String = body,
+    ) {
+        var failPrimary = false
+        var failDay = false
+        var failFcs = false
+        val urls = mutableListOf<String>()
+
+        val client: OkHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                urls += url
+                val isFcs = url.contains("groups=81")
+                val isDay = url.contains("dates=")
+                if ((isFcs && failFcs) ||
+                    (!isFcs && isDay && failDay) ||
+                    (!isFcs && !isDay && failPrimary)
+                ) {
+                    throw IOException("timed out")
+                }
+                val served = when {
+                    isFcs -> fcsBody
+                    isDay -> dayBody
+                    else -> body
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(served.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        fun dayReads(): Int = urls.count { it.contains("dates=") }
+    }
+
+    /** An out-of-season league: a valid scoreboard with no events. */
+    private val emptySlate = """{"events": []}"""
+
+    /** One upcoming fixture, so a served list is visibly not empty. */
+    private val oneGameSlate = """
+        {
+          "events": [
+            {
+              "id": "401",
+              "name": "Buffalo Bills at New England Patriots",
+              "date": "2024-11-17T18:00Z",
+              "status": { "type": { "state": "pre", "shortDetail": "8:20 PM" } },
+              "competitions": [
+                {
+                  "competitors": [
+                    { "homeAway": "home", "team": { "abbreviation": "NE", "displayName": "Patriots" } },
+                    { "homeAway": "away", "team": { "abbreviation": "BUF", "displayName": "Bills" } }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+    """.trimIndent()
+
+    private fun repository(feed: StubFeed, clock: () -> Long): EspnSportsRepository =
+        EspnSportsRepository(client = feed.client, clock = clock)
+
+    @Test
+    fun `a failed tomorrow read does not poison the today tab`() = runBlocking {
+        var now = 1_760_000_000_000L
+        val feed = StubFeed(emptySlate)
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+        val tomorrow = SportsDayRules.dayParam(SportsDayRules.TOMORROW, now)
+
+        // TODAY answers, emptily: a league out of season, nothing failed.
+        assertTrue(espn.scoreboard(league).isEmpty())
+        assertFalse(espn.lastFetchFailed(league))
+
+        // The viewer taps Tomorrow, and that one read fails.
+        feed.failDay = true
+        assertTrue(espn.scoreboardForDay(league, tomorrow).isEmpty())
+        assertTrue(espn.lastFetchFailed(league, tomorrow))
+
+        // Back to TODAY inside the TTL: scoreboard() serves the cache.
+        feed.failDay = false
+        now += 60_000L
+        assertTrue(espn.scoreboard(league).isEmpty())
+        assertFalse(
+            "the TODAY tab must not inherit a failed Tomorrow chip's error",
+            espn.lastFetchFailed(league)
+        )
+    }
+
+    @Test
+    fun `a day read's failure is keyed to its own day`() = runBlocking {
+        var now = 1_760_000_000_000L
+        val feed = StubFeed(emptySlate)
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+        val tomorrow = SportsDayRules.dayParam(SportsDayRules.TOMORROW, now)
+
+        feed.failDay = true
+        espn.scoreboardForDay(league, tomorrow)
+        assertTrue("the day itself is in trouble", espn.lastFetchFailed(league, tomorrow))
+        assertFalse("and the league is not", espn.lastFetchFailed(league))
+
+        // A good read of the same day clears it - an empty day is an answer, not
+        // a failure, so it clears too.
+        feed.failDay = false
+        now += 6 * 60_000L // past the day window's five minutes
+        assertTrue(espn.scoreboardForDay(league, tomorrow).isEmpty())
+        assertFalse(espn.lastFetchFailed(league, tomorrow))
+    }
+
+    @Test
+    fun `the two keys are cleared only by their own read`() = runBlocking {
+        var now = 1_760_000_000_000L
+        val feed = StubFeed(emptySlate)
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+        val tomorrow = SportsDayRules.dayParam(SportsDayRules.TOMORROW, now)
+
+        // A failed TODAY read sets the league key...
+        feed.failPrimary = true
+        assertTrue(espn.scoreboard(league).isEmpty())
+        assertTrue(espn.lastFetchFailed(league))
+
+        // ...and a successful day read is a DIFFERENT read: it does not vouch
+        // for TODAY.
+        feed.failPrimary = false
+        assertTrue(espn.scoreboardForDay(league, tomorrow).isEmpty())
+        assertTrue(espn.lastFetchFailed(league))
+        assertFalse(espn.lastFetchFailed(league, tomorrow))
+
+        // The other direction: a failed day read leaves the league key alone.
+        feed.failDay = true
+        now += 6 * 60_000L
+        espn.scoreboardForDay(league, tomorrow)
+        assertTrue(espn.lastFetchFailed(league, tomorrow))
+        assertTrue("the TODAY key is untouched by a day read", espn.lastFetchFailed(league))
+    }
+
+    @Test
+    fun `serving today's cached slate clears a tournament read's failure`() = runBlocking {
+        val now = 1_760_000_000_000L
+        val feed = StubFeed(oneGameSlate)
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        // TODAY caches a good slate.
+        assertEquals(1, espn.scoreboard(league).size)
+        assertFalse(espn.lastFetchFailed(league))
+
+        // A tournament read for the same league fails, on the shared league key.
+        feed.failPrimary = true
+        espn.tournamentEvents(league)
+        assertTrue(espn.lastFetchFailed(league))
+
+        // The cache-hit serve of TODAY's slate is a good answer, and it says so.
+        feed.failPrimary = false
+        assertEquals(1, espn.scoreboard(league).size)
+        assertFalse(
+            "a served list has no failed attempt behind it, so the flag describes the serve",
+            espn.lastFetchFailed(league)
+        )
+    }
+
+    @Test
+    fun `a failed day chip cannot paint the tournament tab`() = runBlocking {
+        val now = 1_760_000_000_000L
+        val feed = StubFeed(emptySlate)
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        feed.failDay = true
+        espn.scoreboardForDay(league, SportsDayRules.dayParam(SportsDayRules.TOMORROW, now))
+
+        assertFalse(
+            "the tournament branch's gate reads this league key",
+            espn.lastFetchFailed(league)
+        )
+    }
+
+    @Test
+    fun `a genuinely failed today read still reports the failure`() = runBlocking {
+        val now = 1_760_000_000_000L
+        val feed = StubFeed(oneGameSlate)
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        // Nothing cached and the feed is down: an empty list, and the flag that
+        // makes the tab say "Couldn't reach ESPN" rather than "No games today".
+        feed.failPrimary = true
+        assertTrue(espn.scoreboard(league).isEmpty())
+        assertTrue(espn.lastFetchFailed(league))
+    }
+
+    // ── Audit finding 11 (2026-12-01): a final ESPN could not date ──
+    //
+    // The state comes from the status alone (`post` with no `completed` is FINAL
+    // by design), the date from a two-rung chain that ends in `espnDateMs`, which
+    // answers 0 when unparseable - so a league whose event and competition both
+    // lack a usable date handed the hub a FINAL dated 1970, and the 7-day window
+    // aged it out as ~56 years old on arrival. This pins the producer half: the
+    // object really does reach the rule as FINAL with dateMs 0, not dropped and
+    // not throwing first.
+
+    private val undatedFinal = """
+        {
+          "events": [
+            {
+              "id": "901",
+              "name": "Away at Home",
+              "status": { "type": { "state": "post", "shortDetail": "Final" } },
+              "competitions": [
+                {
+                  "competitors": [
+                    { "homeAway": "home", "score": "21", "team": { "abbreviation": "H", "displayName": "Home" } },
+                    { "homeAway": "away", "score": "17", "team": { "abbreviation": "A", "displayName": "Away" } }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+    """.trimIndent()
+
+    /** The same event, with a non-ISO string where each of the two dates would be. */
+    private val malformedFinalDates = undatedFinal
+        .replace("\"status\": {", "\"date\": \"not-a-date\", \"status\": {")
+        .replace("\"competitors\": [", "\"date\": \"TBD\", \"competitors\": [")
+
+    @Test
+    fun `a final with no usable date is still a final, dated at zero`() {
+        listOf("the dates are absent" to undatedFinal, "the dates are malformed" to malformedFinalDates)
+            .forEach { (label, body) ->
+                val game = parseScoreboard(body, "football/nfl").single()
+                assertEquals(
+                    "$label: the state comes from the status alone",
+                    GameState.FINAL,
+                    game.state
+                )
+                assertEquals(
+                    "$label: and the window is handed a 0, which it must read as a gap",
+                    0L,
+                    game.dateMs
+                )
+                assertEquals(
+                    "$label: the score is there - which is exactly what the window must not drop",
+                    "21",
+                    game.home.score
+                )
+            }
+    }
+
+    // ── Audit findings 7 (2026-12-01): a secondary window must not fail silently ──
+    //
+    // `scoreboard()` reads up to four windows and only the primary one touched a
+    // failure flag: every secondary read erased its own failure with `.orEmpty()`,
+    // so tonight's finals (viewer-day) or a day's FCS games (chosen day) could
+    // vanish with no error state and stay vanished in the cached short list. These
+    // pin the stale carry (F2) and the per-window flag (F3).
+
+    private val noEvents = """{"events":[]}"""
+
+    private fun event(id: String, dateIso: String, state: String): String =
+        """{"id":"$id","name":"$id at $id","date":"$dateIso","status":{"type":{"state":"$state","shortDetail":"8:00 PM"}},"competitions":[{"competitors":[{"homeAway":"home","team":{"abbreviation":"H","displayName":"Home $id"}},{"homeAway":"away","team":{"abbreviation":"A","displayName":"Away $id"}}]}]}"""
+
+    private fun slateOf(vararg events: String): String =
+        """{"events":[${events.joinToString(",")}]}"""
+
+    /** An instant on ESPN day [dayParam] (`BASIC_ISO_DATE`): 15:00/16:00 Eastern. */
+    private fun kickoffOn(dayParam: String): String =
+        "${dayParam.substring(0, 4)}-${dayParam.substring(4, 6)}-${dayParam.substring(6, 8)}T20:00Z"
+
+    private fun espnDayBack(nowMs: Long, days: Long): String =
+        java.time.Instant.ofEpochMilli(nowMs)
+            .atZone(java.time.ZoneId.of("America/New_York"))
+            .toLocalDate()
+            .minusDays(days)
+            .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+
+    /**
+     * An instant at which the viewer-day window EXISTS in this JVM's zone, and the
+     * day it asks for. Zone-dependent by nature (the window is "the viewer's day
+     * differs from the feed's"), so it is found rather than assumed - and skipped
+     * in a zone where the two calendars never differ, i.e. Eastern.
+     */
+    private fun instantWithAViewerDayWindow(): Pair<Long, String> {
+        listOf(
+            "2026-10-23T02:00Z", "2026-10-23T04:30Z", "2026-10-23T07:00Z",
+            "2026-10-23T12:00Z", "2026-10-23T22:00Z", "2026-10-23T23:30Z",
+            "2026-10-24T02:00Z", "2026-10-24T04:30Z"
+        ).forEach { iso ->
+            val ms = espnDateMs(iso)
+            val day = EspnCacheRules.earlierViewerDay(ms) ?: EspnCacheRules.laterViewerDay(ms)
+            if (day != null) return ms to day
+        }
+        throw AssertionError(
+            "no instant yields a viewer-day window in " +
+                java.time.ZoneId.systemDefault() +
+                " - the two calendars never differ there, so there is no window to test"
+        )
+    }
+
+    @Test
+    fun `a failed fcs half of a chosen day keeps the fcs games`() = runBlocking {
+        var now = espnDateMs("2026-11-18T12:00Z")
+        val day = SportsDayRules.dayParam(SportsDayRules.TOMORROW, now)
+        val kickoff = kickoffOn(day)
+        val feed = StubFeed(
+            body = slateOf(event("fbs1", kickoff, "pre")),
+            fcsBody = slateOf(event("fcs1", kickoff, "pre")),
+        )
+        val espn = repository(feed) { now }
+        val league = "football/college-football"
+
+        // Both halves answer first, so the day's FCS game is on the tab.
+        assertEquals(listOf("fbs1", "fcs1"), espn.scoreboardForDay(league, day).map { it.id })
+        assertFalse(espn.lastWindowFetchFailed(league, day))
+
+        // Past the day window with the groups=81 read failing: the FCS game is
+        // carried instead of silently dropped...
+        feed.failFcs = true
+        now += 6 * 60_000L
+        assertEquals(listOf("fbs1", "fcs1"), espn.scoreboardForDay(league, day).map { it.id })
+        // ...and the hub is told the list is short, without it becoming an error.
+        assertTrue(espn.lastWindowFetchFailed(league, day))
+        assertFalse("never the league-level error", espn.lastFetchFailed(league, day))
+    }
+
+    @Test
+    fun `a failed fcs half does not resurrect an older fcs slate`() = runBlocking {
+        var now = espnDateMs("2026-11-18T12:00Z")
+        val day = SportsDayRules.dayParam(SportsDayRules.TOMORROW, now)
+        val yesterday = espnDayBack(espnDateMs(kickoffOn(day)) + 60_000L, 1)
+        val feed = StubFeed(
+            body = slateOf(event("fbs1", kickoffOn(day), "pre")),
+            fcsBody = slateOf(event("oldFinal", kickoffOn(yesterday), "post")),
+        )
+        val espn = repository(feed) { now }
+        val league = "football/college-football"
+
+        espn.scoreboardForDay(league, day)
+        feed.failFcs = true
+        now += 6 * 60_000L
+        val served = espn.scoreboardForDay(league, day)
+
+        assertFalse(
+            "a finished game dated on another day is not carried back onto this one",
+            served.any { it.id == "oldFinal" }
+        )
+        assertTrue(espn.lastWindowFetchFailed(league, day))
+    }
+
+    @Test
+    fun `a failed viewer-day window keeps tonight's finals`() = runBlocking {
+        val (start, viewerDay) = instantWithAViewerDayWindow()
+        var now = start
+        val tonight = event("tonight", kickoffOn(viewerDay), "post")
+        // A filler upcoming game keeps the cached slate on the idle TTL (a slate
+        // that is ALL finals is held to its own, much longer, one).
+        val filler = event("filler", kickoffOn("20261101"), "pre")
+        val tomorrow = event("tomorrow", kickoffOn("20261102"), "pre")
+        val feed = StubFeed(body = slateOf(tonight, filler))
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        // The tab already has tonight's final.
+        assertEquals(listOf("tonight", "filler"), espn.scoreboard(league).map { it.id })
+
+        // The feed's day rolls over, and the viewer-day ?dates= read times out.
+        feed.body = slateOf(tomorrow)
+        feed.failDay = true
+        now += 20 * 60_000L
+        val served = espn.scoreboard(league)
+
+        assertEquals(
+            "the fresh window's game, then the stale final the failed window holds",
+            listOf("tomorrow", "tonight"),
+            served.map { it.id }
+        )
+        assertTrue("the short slate is reported as such", espn.lastWindowFetchFailed(league))
+        assertFalse("and not as the league's error", espn.lastFetchFailed(league))
+    }
+
+    @Test
+    fun `a failed carry-over window keeps the live game and not a final`() = runBlocking {
+        var now = espnDateMs("2026-11-18T12:00Z")
+        val oldDay = espnDayBack(now, 3)
+        val live = event("liveOld", kickoffOn(oldDay), "in")
+        val finalOld = event("finalOld", kickoffOn(oldDay), "post")
+        val fresh = event("fresh", kickoffOn(espnDayBack(now, 0)), "pre")
+        val feed = StubFeed(body = slateOf(live, finalOld))
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        // The cached slate holds a game that outlived its day, and a final beside it.
+        assertEquals(listOf("liveOld", "finalOld"), espn.scoreboard(league).map { it.id })
+
+        feed.body = slateOf(fresh)
+        feed.failDay = true
+        now += 20 * 60_000L
+        val served = espn.scoreboard(league).map { it.id }
+
+        assertTrue("the live game the carry-over names stays on the tab", "liveOld" in served)
+        assertFalse(
+            "while the final that finished with it is not resurrected",
+            "finalOld" in served
+        )
+        assertTrue(espn.lastWindowFetchFailed(league))
+    }
+
+    @Test
+    fun `a secondary window that answers empty is not a failure`() = runBlocking {
+        val (start, _) = instantWithAViewerDayWindow()
+        val now = start
+        val feed = StubFeed(
+            body = slateOf(event("g1", "2026-10-23T20:00Z", "pre")),
+            dayBody = noEvents,
+        )
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        assertEquals(listOf("g1"), espn.scoreboard(league).map { it.id })
+        assertFalse(
+            "an empty window is an answer, so the note must not show",
+            espn.lastWindowFetchFailed(league)
+        )
+    }
+
+    @Test
+    fun `a failed extra never takes the slate with it`() = runBlocking {
+        val (start, _) = instantWithAViewerDayWindow()
+        val now = start
+        val feed = StubFeed(body = slateOf(event("g1", "2026-10-23T20:00Z", "pre")))
+        feed.failDay = true
+        val espn = repository(feed) { now }
+
+        assertEquals(
+            "exactly the primary list - no throw, nothing emptied",
+            listOf("g1"),
+            espn.scoreboard("football/nfl").map { it.id }
+        )
+        assertTrue(espn.lastWindowFetchFailed("football/nfl"))
+    }
+
+    @Test
+    fun `a game the failed window would carry is not duplicated`() = runBlocking {
+        var now = espnDateMs("2026-11-18T12:00Z")
+        val day = SportsDayRules.dayParam(SportsDayRules.TOMORROW, now)
+        val kickoff = kickoffOn(day)
+        val staleCopy = event("shared", kickoff, "post")
+        val feed = StubFeed(
+            body = slateOf(event("fbs1", kickoff, "pre")),
+            fcsBody = slateOf(staleCopy),
+        )
+        val espn = repository(feed) { now }
+        val league = "football/college-football"
+
+        espn.scoreboardForDay(league, day)
+
+        // The fresh primary list now carries the same id, and the FCS read fails.
+        feed.dayBody = slateOf(event("fbs1", kickoff, "pre"), event("shared", kickoff, "in"))
+        feed.failFcs = true
+        now += 6 * 60_000L
+        val served = espn.scoreboardForDay(league, day)
+
+        assertEquals("one game is one card", 1, served.count { it.id == "shared" })
+        assertEquals(
+            "and the copy kept is the fresh window's",
+            GameState.LIVE,
+            served.first { it.id == "shared" }.state
+        )
+    }
+
+    @Test
+    fun `a failed main fcs read still carries the stale subdivision`() = runBlocking {
+        var now = espnDateMs("2026-11-18T12:00Z")
+        val today = espnDayBack(now, 0)
+        val feed = StubFeed(
+            body = slateOf(event("fbs1", kickoffOn(today), "pre")),
+            fcsBody = slateOf(event("fcs1", kickoffOn(today), "pre")),
+        )
+        val espn = repository(feed) { now }
+        val league = "football/college-football"
+
+        assertEquals(listOf("fbs1", "fcs1"), espn.scoreboard(league).map { it.id })
+
+        // The main path's own carry (:107-111 shape): the FCS read fails, the
+        // cached subdivision stays, and the note is raised.
+        feed.failFcs = true
+        now += 20 * 60_000L
+        assertEquals(listOf("fbs1", "fcs1"), espn.scoreboard(league).map { it.id })
+        assertTrue(espn.lastWindowFetchFailed(league))
+        assertFalse("the primary answered, so this is not the league's error", espn.lastFetchFailed(league))
+    }
+
+    @Test
+    fun `a ttl expiry refetches and clears the failure`() = runBlocking {
+        var now = 1_760_000_000_000L
+        val feed = StubFeed(oneGameSlate)
+        val espn = repository(feed) { now }
+        val league = "football/nfl"
+
+        assertEquals(1, espn.scoreboard(league).size)
+        assertFalse(espn.lastFetchFailed(league))
+
+        // Past the idle TTL with the feed down: the stale list stays, the flag
+        // says why it is stale.
+        feed.failPrimary = true
+        now += 20 * 60_000L
+        assertEquals("stale beats empty", 1, espn.scoreboard(league).size)
+        assertTrue(espn.lastFetchFailed(league))
+
+        // Past it again with the feed back: a fresh list, and the flag clears.
+        feed.failPrimary = false
+        now += 20 * 60_000L
+        assertEquals(1, espn.scoreboard(league).size)
+        assertFalse(espn.lastFetchFailed(league))
     }
 }

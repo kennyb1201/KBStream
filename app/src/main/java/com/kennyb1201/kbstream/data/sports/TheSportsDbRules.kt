@@ -114,6 +114,21 @@ internal fun theSportsDbGames(
 }
 
 /**
+ * How many rows the `events` array of one V1 body carries; 0 when it carries
+ * none at all.
+ *
+ * The client's failure test needs the RAW count, not the parsed games (2026-12-01,
+ * audit finding 3): a body whose events all fail to parse answers an empty game
+ * list, and the only way to tell that from `{"events":""}` - a real answer about
+ * an empty matchday - is to compare what the feed SENT with what survived.
+ * `{"events":""}` and `{"events":[]}` are both 0; a body that is not JSON at all
+ * is 0 too, which is harmless because it never reaches here (the strict parse has
+ * already failed it).
+ */
+internal fun theSportsDbEventsCount(body: String): Int =
+    runCatching { JSONObject(body).optJSONArray("events")?.length() ?: 0 }.getOrDefault(0)
+
+/**
  * One V1 event as a [SportsGame], or null when it cannot be drawn honestly.
  *
  * No live leg: the free key has no livescore endpoint, so a status this leg has
@@ -248,6 +263,18 @@ internal fun theSportsDbStartMs(event: JSONObject): Long? {
  */
 internal fun theSportsDbAbbreviation(name: String): String =
     name.trim().takeWhile { !it.isWhitespace() }.take(3).uppercase(Locale.US)
+
+/**
+ * How many rows the `table` array of one `lookuptable` body carries; 0 when it
+ * carries none.
+ *
+ * The standings twin of [theSportsDbEventsCount], and for the same reason: a
+ * table whose rows all lack a team name parses to an empty table, and that must
+ * not be confused with `{"table":""}` - the league genuinely having no table
+ * (2026-12-01, audit finding 3).
+ */
+internal fun theSportsDbTableRowCount(body: String): Int =
+    runCatching { JSONObject(body).optJSONArray("table")?.length() ?: 0 }.getOrDefault(0)
 
 /**
  * A league table from one `lookuptable` payload.

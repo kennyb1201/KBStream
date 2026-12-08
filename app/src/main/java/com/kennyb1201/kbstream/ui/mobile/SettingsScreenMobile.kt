@@ -3340,7 +3340,11 @@ private fun InterfacePaneMobile() {
         // Home") described something this switch no longer does.
         SettingsToggleMobile(
             label = "Hide Unreleased Titles",
-            description = "Hides movies that are still in theaters or not yet digitally released, across all screens.",
+            // "movies" only until 2026-12-07, when the switch stopped
+            // exempting series: a show that has not started airing is
+            // unreleased too, and the copy must not promise less than the
+            // filter does.
+            description = "Hides movies that are still in theaters or not yet digitally released, and series that have not started airing, across all screens.",
             checked = hideUpcoming,
             onChange = {
                 hideUpcoming = it

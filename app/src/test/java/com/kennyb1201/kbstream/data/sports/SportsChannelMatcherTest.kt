@@ -1671,23 +1671,171 @@ class SportsChannelMatcherTest {
     }
 
     // ── The viewer's own correction memory ──────────────────────────
+    //
+    // Two scopes since 2026-12-01, and the difference between them is the fix: a
+    // MATCHUP pick is the correction the viewer actually made and still wins
+    // outright; a TEAM pick cannot tell a provider mapping from a one-game
+    // carriage fact, so it only leads where the guide has no strong row. See
+    // [SportsChannelMatcher.compose] and SportsChannelMemoryTest T1-T3.
+
+    private val lightning = team("TB", "Tampa Bay Lightning", home = false)
+    private val panthers = team("FLA", "Florida Panthers", home = true)
+    private val bruins = team("BOS", "Boston Bruins", home = true)
 
     @Test
-    fun `a remembered channel wins over every tier`() {
-        // Tier 2 would answer "ESPN"; the viewer's own past pick overrides it.
+    fun `a remembered matchup wins over every tier`() {
+        // Tier 2 would answer "ESPN"; the viewer's own past pick on THIS matchup
+        // overrides it.
         val yes = channel("yes", "YES Network")
         val espn = channel("espn", "ESPN")
         val game = game(yankees, redSox, broadcasts = listOf("ESPN"))
-        val remembered: (String) -> IptvChannel? = { key -> yes.takeIf { key == game.home.favoriteKey } }
+        val rememberedMatchup: (SportsGame) -> IptvChannel? = { yes }
 
         val hit = SportsChannelMatcher.match(
             game = game,
             channels = listOf(espn, yes),
             programs = emptyList(),
-            remembered = remembered,
+            rememberedMatchup = rememberedMatchup,
         )
 
         assertEquals(yes, hit)
+    }
+
+    /**
+     * T7 - the reported game (2026-12-01).
+     *
+     * Lightning-Panthers was corrected to the regional feed. Next week
+     * Lightning-Bruins is on ESPN nationally and the guide names BOTH teams
+     * there, but the per-team record still says "the Lightning are on the
+     * regional" - filed from a game that had nothing to do with this one. The
+     * guide's row must lead; the regional is still offered as a backup, because a
+     * correction reorders and never deletes.
+     */
+    @Test
+    fun `a per-team pick cannot displace a strong guide row`() {
+        val espn = channel("espn", "ESPN")
+        val regional = channel("rsn", "FanDuel Sports Network Sun")
+        val game = game(lightning, bruins, broadcasts = listOf("ESPN"))
+        val remembered: (String) -> IptvChannel? =
+            { key -> regional.takeIf { key == lightning.favoriteKey || key == panthers.favoriteKey } }
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espn, regional),
+            programs = listOf(
+                program("espn", "Lightning vs. Bruins", firstPitch, firstPitch + 180 * minute)
+            ),
+            remembered = remembered,
+            rememberedMatchup = { null },
+        )
+
+        assertEquals(
+            "the guide named both teams on the national channel; a correction made on " +
+                "a different matchup must not open the regional feed",
+            espn,
+            feeds.first()
+        )
+        assertEquals(
+            "and the pick is still listed, behind the guide, so the sheet keeps its backup",
+            listOf(espn, regional),
+            feeds
+        )
+    }
+
+    /** T8 - the same bleed through the OTHER team, which is how Panthers-Bruins opened it. */
+    @Test
+    fun `the bleed through the other team is closed too`() {
+        val espn = channel("espn", "ESPN")
+        val regional = channel("rsn", "FanDuel Sports Network Sun")
+        val game = game(panthers, bruins, broadcasts = listOf("ESPN"))
+        val remembered: (String) -> IptvChannel? =
+            { key -> regional.takeIf { key == panthers.favoriteKey } }
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espn, regional),
+            programs = listOf(
+                program("espn", "Panthers vs. Bruins", firstPitch, firstPitch + 180 * minute)
+            ),
+            remembered = remembered,
+            rememberedMatchup = { null },
+        )
+
+        assertEquals(espn, feeds.first())
+    }
+
+    /**
+     * T9 - the fix SCOPED the memory, it did not delete it.
+     *
+     * The same two teams meeting again - a playoff series on the same regional
+     * feed - still opens where the viewer put it, even beside a guide row that
+     * names both teams on ESPN.
+     */
+    @Test
+    fun `a remembered matchup still beats the guide for the matchup it was made on`() {
+        val espn = channel("espn", "ESPN")
+        val regional = channel("rsn", "FanDuel Sports Network Sun")
+        val game = game(lightning, panthers, broadcasts = listOf("ESPN"))
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espn, regional),
+            programs = listOf(
+                program("espn", "Lightning vs. Panthers", firstPitch, firstPitch + 180 * minute)
+            ),
+            remembered = { key -> regional.takeIf { key == lightning.favoriteKey } },
+            rememberedMatchup = { regional },
+        )
+
+        assertEquals(
+            "the matchup correction is the head, and the guide's own row is behind it",
+            listOf(regional, espn),
+            feeds
+        )
+    }
+
+    /** T10 - the provider-mapping case is untouched where the guide has nothing strong. */
+    @Test
+    fun `a per-team pick still leads when the guide has no strong row`() {
+        val espn = channel("espn", "ESPN")
+        val regional = channel("rsn", "FanDuel Sports Network Sun")
+        val game = game(lightning, bruins, broadcasts = listOf("ESPN"))
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espn, regional),
+            // City-only: a WEAK guide row, which is weaker than the viewer's own
+            // mapping (see guideFeeds rule C).
+            programs = listOf(
+                program("espn", "Tampa Bay vs Boston", firstPitch, firstPitch + 180 * minute)
+            ),
+            remembered = { key -> regional.takeIf { key == lightning.favoriteKey } },
+            rememberedMatchup = { null },
+        )
+
+        assertEquals(
+            "with nothing strong in the guide, \"the Lightning are on the regional\" still " +
+                "beats a city-only row",
+            regional,
+            feeds.first()
+        )
+    }
+
+    /** T11 - a matchup pick whose channel left the playlist falls through, like any other. */
+    @Test
+    fun `a remembered matchup that is gone falls through to the tiers`() {
+        val espn = channel("espn", "ESPN")
+        val dead = channel("dead", "Gone Channel")
+        val game = game(lightning, panthers, broadcasts = listOf("ESPN"))
+
+        val feeds = SportsChannelMatcher.matches(
+            game = game,
+            channels = listOf(espn),
+            programs = emptyList(),
+            rememberedMatchup = { dead },
+        )
+
+        assertEquals(listOf(espn), feeds)
     }
 
     @Test
@@ -1735,13 +1883,12 @@ class SportsChannelMatcherTest {
     }
 
     @Test
-    fun `a remembered channel leads the guide's own hits too`() {
+    fun `a remembered matchup leads the guide's own hits too`() {
         // The same rule when the tier that answers is the guide rather than the
-        // network name: the correction reorders, it does not prune.
+        // network name: the matchup correction reorders, it does not prune.
         val yes = channel("yes", "YES Network")
         val espn = channel("espn", "ESPN")
         val game = game(yankees, redSox)
-        val remembered: (String) -> IptvChannel? = { key -> yes.takeIf { key == game.home.favoriteKey } }
 
         val feeds = SportsChannelMatcher.matches(
             game = game,
@@ -1749,7 +1896,7 @@ class SportsChannelMatcherTest {
             programs = listOf(
                 program("espn", "Yankees vs. Red Sox", firstPitch, firstPitch + 180 * minute)
             ),
-            remembered = remembered,
+            rememberedMatchup = { yes },
         )
 
         assertEquals(listOf(yes, espn), feeds)

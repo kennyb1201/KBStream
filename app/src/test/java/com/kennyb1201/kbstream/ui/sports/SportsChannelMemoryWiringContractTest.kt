@@ -23,11 +23,19 @@ class SportsChannelMemoryWiringContractTest {
             vm.contains("SportsChannelMemory.recall(getApplication(), key, channels)")
         )
         assertTrue(
-            "and the lambda is passed into the match call",
-            vm.contains("SportsChannelMatcher.matches(game, channels, programs, remembered,")
+            "the MATCHUP half is read too, and handed to the game matcher beside it " +
+                "(2026-12-01): a pick made on one game is a fact about that matchup, not " +
+                "about either team's every later game",
+            vm.contains("SportsChannelMemory.recallMatchup(getApplication(), game, channels)") &&
+                vm.contains("rememberedMatchup = rememberedMatchup")
         )
         assertTrue(
-            "the write path: a manual pick records BOTH teams",
+            "and both lambdas are passed into the match call",
+            vm.contains("SportsChannelMatcher.matches(") &&
+                vm.contains("remembered = remembered,")
+        )
+        assertTrue(
+            "the write path: a manual pick records the matchup and both teams",
             vm.contains("SportsChannelMemory.rememberPick(getApplication(), game, channelId)")
         )
         assertTrue(
@@ -40,8 +48,11 @@ class SportsChannelMemoryWiringContractTest {
     fun `a tournament's own pick is remembered and consulted too`() {
         val vm = source(VIEW_MODEL)
         assertTrue(
-            "the tournament matcher is handed the same memory, keyed by the event",
-            vm.contains("SportsChannelMatcher.matches(event, channels, programs, remembered,")
+            "the tournament matcher is handed the same memory, keyed by the event - and only " +
+                "that: an event has no opponent to scope it by, so the matchup scope is the " +
+                "game path's alone",
+            vm.contains("SportsChannelMatcher.matches(event, channels, programs, remembered,") &&
+                !vm.contains("matches(event, channels, programs, remembered, rememberedMatchup")
         )
         assertTrue(
             "and a manual tournament pick has a write path of its own",

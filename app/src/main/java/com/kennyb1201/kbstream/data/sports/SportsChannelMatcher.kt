@@ -68,10 +68,21 @@ data class TeamVariants(
  * Tiers, strongest first, and it never guesses past them: a wrong game on the
  * wrong channel is worse than "Not in your playlist".
  *
- *  0. **The viewer's own past pick.** If they once chose a channel for a game
- *     involving either team, that choice is remembered and wins outright (see
- *     the `remembered` argument). A pick that is gone from the playlist falls
- *     through to the tiers below.
+ *  0. **The viewer's own past pick**, in two scopes since 2026-12-01.
+ *     A pick made on THIS matchup (the `rememberedMatchup` argument) wins
+ *     outright: the same two teams meeting again - a playoff series on the same
+ *     regional feed - is what the correction was made for, so it leads the
+ *     guide's own rows too. A pick made on a TEAM (`remembered`) is the weaker
+ *     record: it cannot tell a provider mapping ("the Lightning are on 2100")
+ *     from a game-carriage fact ("the regional carried Lightning-Panthers
+ *     tonight"), so it leads only where the guide has no STRONG row naming both
+ *     teams. Beside a strong row it is offered BEHIND the tiers as a backup,
+ *     never as the head - which is the fix for a one-game correction that used
+ *     to win every later game of both teams, including a national broadcast the
+ *     guide matched by both real names.
+ *
+ *     Either pick that is gone from the playlist falls through to the tiers
+ *     below.
  *  1. **EPG program match.** The program airing at the game's start names BOTH
  *     teams - first in its TITLE, and then in its DESCRIPTION (a synopsis can
  *     be a preview show, so it is the weaker text). This finds the game on any
@@ -342,7 +353,9 @@ internal object SportsChannelMatcher {
         channels: List<IptvChannel>,
         programs: List<MatcherProgram>,
         remembered: (String) -> IptvChannel? = { null },
-    ): IptvChannel? = matches(game, channels, programs, remembered).firstOrNull()
+        rememberedMatchup: (SportsGame) -> IptvChannel? = { null },
+    ): IptvChannel? =
+        matches(game, channels, programs, remembered, rememberedMatchup).firstOrNull()
 
     /**
      * Every channel the playlist carries [game] on, strongest first.
@@ -363,17 +376,26 @@ internal object SportsChannelMatcher {
      * be why the channel the game actually names is missing (field report
      * 2026-12-01, see [fillFor]).
      *
-     * [remembered] is the viewer's own correction memory, keyed by a team's
-     * [SportsTeam.favoriteKey]. It is a lambda so the matcher stays pure - the
-     * caller owns the storage - and a hit LEADs the list: the tiers below still
-     * run, so the other feeds the playlist holds for the same game stay behind
-     * it and the sheet still has backups to offer (see [leadWith]).
+     * [rememberedMatchup] is the viewer's own correction for THIS matchup (see
+     * `SportsChannelMemory.matchupKey`), and it leads outright. [remembered] is
+     * the per-TEAM memory, kept as the provider-mapping fallback: it leads only
+     * when the guide has no strong row, and is otherwise offered behind the
+     * tiers (see [compose]). Both are lambdas so the matcher stays pure - the
+     * caller owns the storage - and a hit still LEADs rather than replacing: the
+     * tiers below run, so the other feeds the playlist holds for the same game
+     * stay behind it and the sheet still has backups to offer (see [leadWith]).
      */
     fun matches(
         game: SportsGame,
         channels: List<IptvChannel>,
         programs: List<MatcherProgram>,
         remembered: (String) -> IptvChannel? = { null },
+        /**
+         * The viewer's own pick for THIS matchup, or null. A second lambda rather
+         * than a widened `remembered` so a caller that only has the team memory
+         * keeps compiling, and so the two scopes stay visibly different things.
+         */
+        rememberedMatchup: (SportsGame) -> IptvChannel? = { null },
         /**
          * The id -> channel map the caller already built for this pass. Defaults
          * to building it here, which is what a one-off call wants; a pass over a
@@ -411,6 +433,17 @@ internal object SportsChannelMatcher {
         // wont let me see them now". A pick that is gone from the playlist is
         // ignored and the tiers answer as they always did.
         val present = channelIndex.ids
+        // The viewer's own pick, in its two scopes (2026-12-01).
+        //
+        // The MATCHUP pick is what a correction is: "this game was on that feed".
+        // It leads outright, exactly as every remembered pick used to - the same
+        // two teams meeting again is the case it was made for.
+        val recalledMatchup = listOfNotNull(rememberedMatchup(game)).filter { it.id in present }
+        // The TEAM pick is the demoted one. Filed under both sides, it carries a
+        // one-game fact into every later game of both teams - the field report:
+        // a regional pick made on Lightning-Panthers opened Lightning-Bruins,
+        // whose guide row named both teams on the national channel, and
+        // Panthers-Bruins with it. See [compose] for where it may lead.
         val recalled = listOfNotNull(
             remembered(game.home.favoriteKey),
             remembered(game.away.favoriteKey),
@@ -474,7 +507,7 @@ internal object SportsChannelMatcher {
                 named.strong + guide.primaryFill + guide.primary + guide.fill +
                     guide.strangers
             }
-            return leadWith(recalled, cap(ordered))
+            return compose(recalledMatchup, recalled, ordered, guide.strong)
         }
         // Home before away: a regional playlist is likelier to carry the home
         // broadcast. Within a family, the best-named channel comes first.
@@ -498,7 +531,48 @@ internal object SportsChannelMatcher {
         // A matchup name leads the networks (the provider asserted this game),
         // and a lone team channel trails them - a 24/7 channel is a viewer's
         // last resort, never a fabrication.
-        return leadWith(recalled, cap(named.strong + networkHits + named.weak))
+        //
+        // No guide row answered, so there is no strong claim for a team pick to
+        // give way to: the viewer's own mapping leads, as it always has, with
+        // the matchup pick ahead of it when both exist.
+        return leadWith(
+            recalledMatchup + recalled,
+            cap(named.strong + networkHits + named.weak)
+        )
+    }
+
+    /**
+     * The recalled picks in front of the guide's ordered tiers (2026-12-01).
+     *
+     * Three cases, and the difference between the last two is the whole fix:
+     *
+     *  - **A matchup pick answers.** It is the head, whatever the guide says:
+     *    the viewer corrected THIS pairing, and a recurring matchup (a playoff
+     *    series on a regional feed) is exactly what that record is for. The
+     *    tiers still run behind it, so the sheet keeps its backups.
+     *  - **Only a team pick answers, and the guide has no strong row**
+     *    (`!strongGuide`): it is the head, exactly as before. This is the
+     *    provider-mapping case - "my provider puts the Lightning on 2100" - and
+     *    the guide has nothing better to say than a city-only row or nothing at
+     *    all.
+     *  - **Only a team pick answers, and the guide named both teams** (a STRONG
+     *    row): the guide leads. The team pick is appended BEHIND the ordered
+     *    tiers - still offered, deduped by id, and dropped only if the cap
+     *    fills - so a correction made on one game can never displace a row that
+     *    names both teams on the national channel.
+     *
+     * A per-team pick that differs from the matchup pick is still appended as a
+     * backup in the first case, never ahead of a strong guide row.
+     */
+    private fun compose(
+        recalledMatchup: List<IptvChannel>,
+        recalledTeam: List<IptvChannel>,
+        ordered: List<IptvChannel>,
+        strongGuide: Boolean,
+    ): List<IptvChannel> = when {
+        recalledMatchup.isNotEmpty() -> leadWith(recalledMatchup, cap(ordered + recalledTeam))
+        strongGuide -> cap(ordered + recalledTeam)
+        else -> leadWith(recalledTeam, cap(ordered))
     }
 
     /**
@@ -1088,6 +1162,102 @@ internal object SportsChannelMatcher {
             drops = drops,
             listed = listedTiers,
             broadcasts = game.broadcastNames,
+            lost = lost,
+        )
+    }
+
+    /**
+     * What tier 1 SAW for a TOURNAMENT card, and where each of [listed] came
+     * from - the [traceTier1] twin an event needs (audit finding 18, 2026-12-01).
+     *
+     * A golf or F1 card used to leave no ledger line at all: the match loop traced
+     * games only, so the card shape that most often reads "not in your playlist"
+     * was the one the capture could say nothing about. The grades are the rule
+     * [epgNameHits] already matches on, read from this side: a row whose TITLE
+     * contains the whole event name in sequence is STRONG, a row whose
+     * DESCRIPTION does is WEAK, and a title carrying only part of the name is the
+     * near miss a viewer expects to have matched. There is no window: a
+     * tournament's rows are not one slot (see [epgNameHits]).
+     *
+     * [drops] names a graded row whose channel the playlist map cannot resolve
+     * ([TIER1_GATE_CHANNEL_BY_ID]); [listed] labels each feed by what produced
+     * it; [lost] is every graded channel the card did not list, best grade first
+     * and nearest the event's own slot first inside a grade.
+     */
+    internal fun traceTier1(
+        event: TournamentEvent,
+        programs: List<MatcherProgram>,
+        channelById: Map<String, IptvChannel>,
+        channelIndex: ChannelIndex,
+        listed: List<IptvChannel>,
+    ): Tier1GameTrace {
+        val eventWords = words(event.name)
+        var strong = 0
+        var weak = 0
+        var near = 0
+        val drops = ArrayList<Tier1Drop>()
+        // Best grade per channel: 3 a title hit, 2 a description hit.
+        val guideGrade = HashMap<String, Int>()
+        val guideDistance = HashMap<String, Long>()
+        if (eventWords.isNotEmpty()) {
+            programs.forEach { program ->
+                val titleHit = program.titleTokens.containsSequence(eventWords)
+                val descriptionHit = !titleHit &&
+                    program.descriptionTokens.containsSequence(eventWords)
+                if (!titleHit && !descriptionHit) {
+                    // Part of the name, not all of it: the near miss, counted the
+                    // way the game path counts one side. Rows naming none of it
+                    // are never this event's, so they are not counted.
+                    if (eventWords.any { it in program.titleTokens }) near++
+                    return@forEach
+                }
+                if (channelById[program.channelId] == null) {
+                    drops += Tier1Drop(TIER1_GATE_CHANNEL_BY_ID, program.channelId, program.title)
+                    return@forEach
+                }
+                val grade = if (titleHit) 3 else 2
+                if (titleHit) strong++ else weak++
+                val distance = abs(program.startMs - event.dateMs)
+                val best = guideGrade[program.channelId] ?: 0
+                val bestDistance = guideDistance[program.channelId] ?: Long.MAX_VALUE
+                if (grade > best || (grade == best && distance < bestDistance)) {
+                    guideGrade[program.channelId] = grade
+                    guideDistance[program.channelId] = distance
+                }
+            }
+        }
+        val networkIds = event.broadcastNames
+            .flatMap { channelIndex.channelsFor(it) }
+            .mapTo(HashSet()) { it.id }
+        val listedIds = HashSet<String>(listed.size)
+        val listedTiers = listed.map { channel ->
+            listedIds += channel.id
+            val grade = guideGrade[channel.id]
+            val tier = when {
+                grade != null -> guideGradeLabel(grade)
+                channel.id in networkIds -> "network"
+                else -> "other"
+            }
+            (channel.displayName.ifBlank { channel.name }) to tier
+        }
+        val lost = guideGrade.entries
+            .filter { it.key !in listedIds && channelById.containsKey(it.key) }
+            .sortedWith(
+                compareByDescending<Map.Entry<String, Int>> { it.value }
+                    .thenBy { guideDistance[it.key] ?: Long.MAX_VALUE }
+            )
+            .take(MAX_LOST_CHANNELS)
+            .map { (id, grade) ->
+                val channel = channelById.getValue(id)
+                channel.displayName.ifBlank { channel.name } to guideGradeLabel(grade)
+            }
+        return Tier1GameTrace(
+            strong = strong,
+            weak = weak,
+            near = near,
+            drops = drops,
+            listed = listedTiers,
+            broadcasts = event.broadcastNames,
             lost = lost,
         )
     }

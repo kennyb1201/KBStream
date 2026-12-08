@@ -61,7 +61,11 @@ class SportsMatchCoverageContractTest {
         )
         assertTrue(
             "and the ceiling that remains is a safety net, shared by games and tournaments",
-            candidates.contains("if (!budget.take()) return@forEach")
+            // A block since audit finding 18: the ceiling's return now also files
+            // an `unasked` reason, so a pass that hit it stops reading like a
+            // slate the guide had nothing for.
+            candidates.contains("if (!budget.take()) {") &&
+                candidates.contains("ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_CEILING)")
         )
         val ceiling = Regex("const val MAX_EPG_LOOKUPS = (\\d+)")
             .find(model)?.groupValues?.get(1)?.toInt()
@@ -94,7 +98,8 @@ class SportsMatchCoverageContractTest {
         assertTrue(
             "and it draws from the SAME budget the games pass does",
             candidates.contains("budget: EpgLookups,") &&
-                candidates.contains("if (!budget.take()) return@forEach")
+                candidates.contains("if (!budget.take()) {") &&
+                candidates.contains("ledger.notAsked(event.name, TIER1_UNASKED_CEILING)")
         )
     }
 
@@ -106,8 +111,10 @@ class SportsMatchCoverageContractTest {
         )
         assertTrue("the set it dedupes into exists", candidates.contains("val asked = HashSet<String>()"))
         assertTrue(
-            "both teams must be searchable, or the lookup is a single-team query",
-            candidates.contains("if (terms.size < 2) return@forEach")
+            "both teams must be searchable, or the lookup is a single-team query - and since " +
+                "audit finding 18 that skip is recorded rather than silent",
+            candidates.contains("if (terms.size < 2) {") &&
+                candidates.contains("ledger.notAsked(gameTraceLabel(game), TIER1_UNASKED_TERMS)")
         )
     }
 

@@ -153,10 +153,17 @@ class SportsMatchSpeedContractTest {
         )
         assertTrue(
             "both card shapes hand that one index to the matcher rather than letting each call build its own",
+            // The game call is written with named arguments since the 2026-12-01
+            // matchup scopes (it takes `rememberedMatchup` and `variants`), so
+            // the pin reads the names rather than an argument order that no
+            // longer exists. What it is pinning is unchanged: the SAME hoisted
+            // index reaches both loops.
             resolve.contains(
-                "matches(game, channels, programs, remembered, channelById, " +
-                    "gameVariants.getValue(game.id), channelIndex)"
+                "SportsChannelMatcher.matches( game = game, channels = channels, programs = programs,"
             ) &&
+                resolve.contains(
+                    "variants = gameVariants.getValue(game.id), channelIndex = channelIndex"
+                ) &&
                 resolve.contains(
                     "matches(event, channels, programs, remembered, channelById, channelIndex)"
                 )
@@ -256,7 +263,7 @@ class SportsMatchSpeedContractTest {
         )
         assertTrue(
             "the guide index stays cached for the ViewModel's life - it was the second stage the spec named",
-            model.contains("private suspend fun cachedGuideIndex(channels: List<IptvChannel>): Map<String, IptvChannel> { val epgUrls = allEpgUrls()")
+            model.contains("private suspend fun cachedGuideIndex(channels: List<IptvChannel>): Result<Map<String, IptvChannel>> { val epgUrls = allEpgUrls()")
         )
         // The cache's identity, widened deliberately: the hub is activity-scoped,
         // so a guide source can be added while it is open (Playlist Setup's Extra
@@ -266,7 +273,7 @@ class SportsMatchSpeedContractTest {
         assertTrue(
             "the cache is reusable only for the source set it was built from",
             model.contains("val sourceKey = epgUrls.joinToString(\"\\n\")") &&
-                model.contains("if (guideIndexSourceKey == sourceKey) { guideIndexCache?.let { return it } }") &&
+                model.contains("if (guideIndexSourceKey == sourceKey) { guideIndexCache?.let { return Result.success(it) } }") &&
                 model.contains("guideIndexSourceKey = sourceKey")
         )
         assertFalse(

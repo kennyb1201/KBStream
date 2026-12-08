@@ -158,6 +158,46 @@ class SearchPagingContractTest {
         )
     }
 
+    /**
+     * F4 of the 2026-12-07 spec: the TV half of this rail was the one title-search
+     * path with NO availability filter at all, so a query hid an unreleased movie
+     * and returned an unreleased series - the same query answering differently
+     * depending on the tab.
+     */
+    @Test
+    fun `the TV page is filtered exactly as the movie page is`() {
+        val moviePage = repository.substringAfter("suspend fun searchMoviesPage(")
+            .substringBefore("suspend fun searchTvPage(")
+        val tvPage = repository.substringAfter("suspend fun searchTvPage(")
+            .substringBefore("A movie search that keeps FAILURE distinct")
+
+        assertTrue(
+            "the switch still returns the RAW page when it is off, in both halves",
+            moviePage.contains("if (!isDigitalFilterEnabled())") &&
+                tvPage.contains("if (!isDigitalFilterEnabled())")
+        )
+        assertTrue(
+            "the TV page hands its results to the same shared filter, asking as a " +
+                "series - asking as a movie would answer a different question",
+            tvPage.contains("filterByHomeAvailability(") &&
+                tvPage.contains("it.id to \"series\"")
+        )
+        assertTrue(
+            "in the search-only pool, so it cannot queue behind Home's catalogue pass",
+            tvPage.contains("permits = searchAvailabilitySemaphore")
+        )
+        assertTrue(
+            "and TMDB's own totals survive the filter: filtering decides which rows of " +
+                "the page are shown, not what the result set contains",
+            tvPage.contains("totalResults = response.totalResults") &&
+                tvPage.contains("totalPages = response.totalPages")
+        )
+        assertFalse(
+            "the old \"no availability filter\" shape must not come back",
+            tvPage.contains("items = response.results,")
+        )
+    }
+
     @Test
     fun `page 1 and every later page go through the same paging state`() {
         assertTrue(

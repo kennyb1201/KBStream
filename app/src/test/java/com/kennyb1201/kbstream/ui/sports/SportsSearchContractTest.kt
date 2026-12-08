@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.sports
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -158,8 +159,77 @@ class SportsSearchContractTest {
             hub.contains("No games found")
         )
         assertTrue(
-            "and it says what it looked for, so the query can be corrected rather than retyped blind",
-            hub.contains("Nothing matching") && hub.contains("is on the loaded schedule.")
+            "and it names the day it searched, from the day rules - the query is still in it, so it " +
+                "can be corrected rather than retyped blind (audit finding 12, 2026-12-01)",
+            hub.contains("message = SportsDayRules.searchEmptyMessage(selectedDay, searchQuery)")
+        )
+        assertFalse(
+            "while the old wording, which read as the whole schedule, is gone",
+            hub.contains("is on the loaded schedule.")
+        )
+    }
+
+    @Test
+    fun `a query held across a day switch shows the wait, not a miss`() {
+        // A day switch empties the sections and the new day has not arrived yet
+        // (setDay), so the search branch would announce "No games found" for the
+        // length of the load. The non-search paths already guard this; the search
+        // branch now does too.
+        val branch = slice(hub, SEARCH_BRANCH, STANDINGS_MARKER)
+        val miss = branch.indexOf("if (results == null) {")
+        assertTrue("the miss has its own branch", miss >= 0)
+        val guard = branch.indexOf("if (isLoading && sections.isEmpty()) {", miss)
+        val empty = branch.indexOf("No games found", miss)
+        assertTrue("the loading guard sits inside that branch", guard > miss)
+        assertTrue("and it comes before the empty state", guard < empty)
+        assertTrue(
+            "the wait is the screen's own loading status, not a second spinner",
+            branch.contains("message = \"Loading scores\u2026\", loading = true,")
+        )
+    }
+
+    @Test
+    fun `there is one empty state, after the split that chooses the sections`() {
+        assertEquals(
+            "one empty-state site serves both tabs - the Favorites tab is day-scoped too",
+            1,
+            Regex("title = \"No games found\"").findAll(hub).count()
+        )
+        val split = hub.indexOf("val searchSections = if (favoritesTab)")
+        val empty = hub.indexOf("title = \"No games found\"")
+        assertTrue("the split comes first", split >= 0)
+        assertTrue("and the one empty state follows it", empty > split)
+    }
+
+    @Test
+    fun `a hit still shows the same results line, with no day appended`() {
+        val line = slice(hub, "private fun SearchResultsLine(", "private fun LeagueTab(")
+        assertTrue(
+            "results and leagues, exactly as before - the day chip already names the day",
+            line.contains("RESULT\${") && line.contains("LEAGUE\${")
+        )
+        assertFalse(
+            "and nothing about the day crept into it",
+            line.contains("SportsDayRules")
+        )
+    }
+
+    @Test
+    fun `the day rules stay pure, so the sentence needs no project`() {
+        val rules = flat("com/kennyb1201/kbstream/ui/sports/SportsDayRules.kt")
+        val imports = Regex("import ([a-zA-Z0-9_.]+)").findAll(rules)
+            .map { it.groupValues[1] }
+            .toList()
+        assertTrue(
+            "the new miss sentence is built from label, offsets and clamp only - no project import"
+                + " (found: $imports)",
+            imports.isNotEmpty() && imports.all { it.startsWith("java.time.") }
+        )
+        assertTrue(
+            "and it uses those three, nothing else from the file",
+            rules.contains("fun searchEmptyMessage(offset: Int, query: String)") &&
+                rules.contains("offsets.filter { it != clamp(offset) }") &&
+                rules.contains("label(it)")
         )
     }
 

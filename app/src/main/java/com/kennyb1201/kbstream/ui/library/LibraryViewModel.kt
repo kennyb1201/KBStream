@@ -2575,8 +2575,9 @@ class LibraryViewModel @Inject constructor(
      * membership is untouched, nothing leaves a list, sync is unaffected, and
      * switching the toggle off reveals every row again. The order between the
      * two does not matter - the ceiling drops titles by certification, the
-     * release pass drops movies by availability, and neither can rescue a row
-     * the other removed.
+     * release pass drops titles by availability (a movie by home release, a
+     * series that has not started airing since 2026-12-07), and neither can
+     * rescue a row the other removed.
      */
     private suspend fun kidsFiltered(items: List<LibraryItem>): List<LibraryItem> {
         if (items.isEmpty()) return items
@@ -2591,7 +2592,8 @@ class LibraryViewModel @Inject constructor(
     }
 
     /**
-     * Drops movie rows the digital-release switch says are not at home yet.
+     * Drops rows the digital-release switch says are not out yet: a movie that
+     * is not at home yet, a series whose first episode has not aired.
      *
      * The shared raw-id entry point, the same one the KB folder, add-on search
      * and now the pinned Home rails use - there is no second verdict path here.

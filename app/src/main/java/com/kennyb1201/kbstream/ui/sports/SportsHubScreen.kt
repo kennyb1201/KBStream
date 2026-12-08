@@ -822,8 +822,9 @@ fun SportsHubScreen(
             //
             // One behavior, as the spec asks: the favourites tab searches the
             // followed list, and every other tab searches ALL of the enabled
-            // leagues - "which tab was that game on?" is the question this field
-            // exists to save the viewer from answering by hand.
+            // leagues FOR THE SELECTED DAY - "which tab was that game on?" is the
+            // question this field exists to save the viewer from answering by
+            // hand, and the day is the scope the sections already have.
             //
             // It reads the loaded sections and nothing else: a league the hub
             // has not fetched yet cannot match, and is never fetched on the
@@ -847,12 +848,30 @@ fun SportsHubScreen(
                     SportsSearchRules.leaguesWithHits(searchSections, searchQuery)
                 }
                 if (results == null) {
-                    KBStatusMessage(
-                        title = "No games found",
-                        message = "Nothing matching \"${searchQuery.trim()}\" is on the loaded schedule.",
-                        icon = KB_STATUS_ICON_EMPTY,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (isLoading && sections.isEmpty()) {
+                        // A day switch emptied the sections and the new day has
+                        // not arrived yet (see setDay): the slate has not failed
+                        // to match, it is not here - so show the wait, the same
+                        // status the favourites branch shows below, rather than
+                        // the no-results sentence for the length of the load
+                        // (audit finding 12, 2026-12-01).
+                        KBStatusMessage(
+                            message = "Loading scores…",
+                            loading = true,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        // The miss names the day it searched (audit finding 12):
+                        // search reads the selected day's slate, so the old
+                        // "on the loaded schedule" read as a failure when the
+                        // game was simply tomorrow.
+                        KBStatusMessage(
+                            title = "No games found",
+                            message = SportsDayRules.searchEmptyMessage(selectedDay, searchQuery),
+                            icon = KB_STATUS_ICON_EMPTY,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 } else {
                     SearchResultsLine(
                         games = results.games.size,
@@ -1902,12 +1921,16 @@ private fun LeagueBody(
         // Newest first, and capped (spec 2026-11-15, F2): the merge already drops
         // finals past the seven-day window, so this holds a heavy weekend inside
         // it - many followed teams, many finals - rather than the accumulation the
-        // field saw. The cap is applied to the DATE order (newest kept), and the
-        // favorites sort runs after it, so a followed team's final is never the
-        // one dropped in favour of a stranger's. The section's count is the
-        // capped size, so the cap is visible rather than hidden.
+        // field saw. The cap is applied AFTER the favorites partition (the keys
+        // are passed in), so a followed team's final is dropped only for a newer
+        // followed final, never in favour of a stranger's (audit finding 9,
+        // 2026-12-01). The section's count is the capped size, so the cap is
+        // visible rather than hidden.
         SportsGameOrder.favoritesFirst(
-            SportsFinalWindowRules.finalCards(section.games.filter { it.state == GameState.FINAL }),
+            SportsFinalWindowRules.finalCards(
+                section.games.filter { it.state == GameState.FINAL },
+                favoriteKeys
+            ),
             favoriteKeys
         )
     }
@@ -2107,6 +2130,13 @@ private fun LeagueBody(
                 onGridFocusChanged(it.hasFocus)
             }
     ) {
+        // A short slate says so, quietly, above the cards it is short of - never
+        // in place of them (audit findings 7, 2026-12-01).
+        if (section.partialFailed) {
+            item(key = "partial-slate", span = { GridItemSpan(maxLineSpan) }) {
+                PartialSlateNote()
+            }
+        }
         if (live.isNotEmpty()) {
             item(key = "header-live", span = { GridItemSpan(maxLineSpan) }) {
                 SportsSectionHeader(title = "LIVE NOW", accent = true, count = live.size)
@@ -2317,6 +2347,26 @@ private fun SportsSectionHeader(
  */
 private fun Map<String, List<IptvChannel>>.primaryChannel(id: String): IptvChannel? =
     this[id]?.firstOrNull()
+
+/**
+ * The quiet note for a slate that is real but SHORT: a secondary scoreboard
+ * window (the viewer's own day, the carry-over day, college football's FCS half)
+ * failed while the primary list answered.
+ *
+ * Not the "Couldn't reach ESPN" state, and not an empty state: the cards above
+ * it are good, only some are missing, and the note clears itself as soon as the
+ * window answers (audit findings 7, 2026-12-01). The words come from
+ * [PARTIAL_SLATE_NOTE] so the phone says exactly the same thing.
+ */
+@Composable
+private fun PartialSlateNote() {
+    Text(
+        text = PARTIAL_SLATE_NOTE,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
 
 /**
  * The notice for a hub with no lineup to match against.

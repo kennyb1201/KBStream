@@ -9,9 +9,12 @@ package com.kennyb1201.kbstream.data.tmdb
  * start), and that figure beside a call count cannot separate the three costs
  * that want three different fixes:
  *
- *  - **[movies] / [yearSkipped]** — how much of the row the cheap gates
- *    answered. A pass asking about twice the movies it must is a gate bug, not
- *    a queue bug, and no amount of concurrency would hide it.
+ *  - **[movies] / [series] / [yearSkipped]** — how much of the row the cheap
+ *    gates answered. A pass asking about twice the titles it must is a gate
+ *    bug, not a queue bug, and no amount of concurrency would hide it.
+ *    [movies] and [series] are split because they are asked different
+ *    questions (a home release vs. whether an episode has aired, 2026-12-07),
+ *    so a pass dominated by one of them says where a regression would be.
  *  - **[storeAnswered]** — titles the session memo or the persisted verdict row
  *    ([HomeAvailabilityVerdict]) already answered. These cost no request and no
  *    permit, so their share is the only measure of whether the answers are
@@ -28,13 +31,20 @@ package com.kennyb1201.kbstream.data.tmdb
  * and read once, so the instrumentation cannot become the cost it measures.
  */
 data class AvailabilityPassStats(
-    /** Movie items the pass examined (series return before this). */
+    /** Film items the pass examined (a movie is asked about its home release). */
     val movies: Int = 0,
-    /** Movies [ReleaseAgeGate] answered from the row's own year. */
+    /**
+     * Series items the pass examined (asked only whether they have started
+     * airing). Added 2026-12-07, when series stopped returning before the pass:
+     * before that this counter would have been a lie about a number that
+     * includes shows.
+     */
+    val series: Int = 0,
+    /** Items — film or series — [ReleaseAgeGate] answered from the row's own year. */
     val yearSkipped: Int = 0,
-    /** Movies answered by the memo or a persisted verdict row. */
+    /** Items answered by the memo or a persisted verdict row. */
     val storeAnswered: Int = 0,
-    /** Movies whose payload was read — cache or network. */
+    /** Items whose payload was read — cache or network. */
     val fetched: Int = 0,
     /** Of [fetched], the ones that reached the network (or shared a request). */
     val netFetches: Int = 0,
@@ -59,6 +69,7 @@ data class AvailabilityPassStats(
 
     operator fun plus(other: AvailabilityPassStats) = AvailabilityPassStats(
         movies = movies + other.movies,
+        series = series + other.series,
         yearSkipped = yearSkipped + other.yearSkipped,
         storeAnswered = storeAnswered + other.storeAnswered,
         fetched = fetched + other.fetched,

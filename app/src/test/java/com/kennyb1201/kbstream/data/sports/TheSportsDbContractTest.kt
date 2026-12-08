@@ -3,6 +3,12 @@ package com.kennyb1201.kbstream.data.sports
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -245,6 +251,196 @@ class TheSportsDbContractTest {
             emptyList<StandingGroup>(),
             theSportsDbTable("""{"player":""}""", "Serie A", "tsdb:4332")
         )
+    }
+
+    // ── F5: a body that parses to nothing is a FAILURE, not an empty slate ──
+    //
+    // Audit finding 3 (2026-12-01): a TSDB tab said "No games today" for the rest
+    // of the day while the ESPN leagues worked. The feed WAS answering - with an
+    // `events` array whose rows all failed the draw rules - and that parses to an
+    // empty list, which is non-null: the failure flag was cleared and the empty
+    // slate was cached with the midnight TTL, so the hub's own empty-vs-failed
+    // split (`fixtures.isEmpty() && lastFetchFailed(...)`) read "no games" with no
+    // error and no retry until local midnight. ESPN has had this guard since its
+    // own A1 report (`parseScoreboardOrNull`); these are the TSDB cases, driven
+    // through the client's existing constructor seam - canned bodies per URL, a
+    // clock the test owns - so no network, no key and no Android context.
+
+    @Test
+    fun `a feed whose events all fail to parse is a failure, not an empty matchday`() = runBlocking {
+        val feed = FakeFeed(next = UNDRAWABLE_EVENTS)
+
+        assertEquals(
+            "nothing can be drawn from it",
+            emptyList<SportsGame>(),
+            feed.client.fixtures("123", "4332")
+        )
+        assertTrue(
+            "and the tab must say it could not read the feed, not that there are no games",
+            feed.client.lastFetchFailed("4332")
+        )
+        assertEquals(
+            "the payload names no round, so there is no second call to make",
+            0,
+            feed.hits("eventsround.php")
+        )
+        assertEquals(1, feed.hits("eventsnextleague.php"))
+    }
+
+    @Test
+    fun `a bad read leaves the last good slate in place, and still reports the failure`() = runBlocking {
+        val feed = FakeFeed(next = FIXTURES)
+        assertEquals(2, feed.client.fixtures("123", "4332").size)
+        assertFalse(feed.client.lastFetchFailed("4332"))
+
+        // Next day: the cached slate expired at midnight, and the feed now answers
+        // rows no card can be drawn from.
+        feed.nowMs = NEXT_DAY_MS
+        feed.next = UNDRAWABLE_EVENTS
+
+        val games = feed.client.fixtures("123", "4332")
+        assertEquals(
+            "the primed slate is returned rather than a blank tab",
+            listOf("2482248", "2482249"),
+            games.map { it.id }
+        )
+        assertTrue("and the hub is told the read failed", feed.client.lastFetchFailed("4332"))
+    }
+
+    @Test
+    fun `a genuinely empty matchday is still an answer, and is still cached`() = runBlocking {
+        listOf("""{"events":""}""", """{"events":[]}""").forEach { body ->
+            val feed = FakeFeed(next = body)
+
+            assertEquals(emptyList<SportsGame>(), feed.client.fixtures("123", "4332"))
+            assertFalse("$body is an answer, not a failure", feed.client.lastFetchFailed("4332"))
+            feed.client.fixtures("123", "4332")
+            assertEquals(
+                "and the empty answer is cached for the day, not re-asked",
+                1,
+                feed.hits("eventsnextleague.php")
+            )
+        }
+    }
+
+    @Test
+    fun `the round follow-up still rescues a next-body with no kickoffs`() = runBlocking {
+        val feed = FakeFeed(next = NEXT_WITHOUT_KICKOFFS, round = FIXTURES)
+
+        val games = feed.client.fixtures("123", "4332")
+
+        assertEquals(
+            "the round the next-body names is the matchday that is drawn",
+            listOf("2482248", "2482249"),
+            games.map { it.id }
+        )
+        assertFalse(
+            "a rescue is a success: the guard is on the merged list, not on one body",
+            feed.client.lastFetchFailed("4332")
+        )
+        assertEquals(1, feed.hits("eventsround.php"))
+    }
+
+    @Test
+    fun `a round read that loses some rows is not a failure`() = runBlocking {
+        val feed = FakeFeed(next = FIXTURES, round = UNDRAWABLE_EVENTS)
+
+        val games = feed.client.fixtures("123", "4332")
+
+        assertEquals("the next-body's own fixtures still stand", 2, games.size)
+        assertFalse(
+            "a partial loss is not an empty answer, so nothing failed",
+            feed.client.lastFetchFailed("4332")
+        )
+    }
+
+    @Test
+    fun `a table whose rows all lack a team is a failure, not a league with no table`() = runBlocking {
+        val feed = FakeFeed(table = NAMELESS_TABLE)
+
+        assertEquals(emptyList<StandingGroup>(), feed.client.standings("123", serieA))
+        assertTrue(
+            "the table is broken, not absent: the hub shows its error state over the last good one",
+            feed.client.lastStandingsFetchFailed("4332")
+        )
+    }
+
+    @Test
+    fun `a league with no table still answers nothing, and caches it`() = runBlocking {
+        val feed = FakeFeed(table = """{"table":""}""")
+
+        assertEquals(emptyList<StandingGroup>(), feed.client.standings("123", serieA))
+        assertFalse(feed.client.lastStandingsFetchFailed("4332"))
+        feed.client.standings("123", serieA)
+        assertEquals("the six-hour cache answers", 1, feed.hits("lookuptable.php"))
+    }
+
+    @Test
+    fun `a body that is not an events document still fails as before`() = runBlocking {
+        val feed = FakeFeed(next = "error code: 1015")
+
+        assertEquals(emptyList<SportsGame>(), feed.client.fixtures("123", "4332"))
+        assertTrue(
+            "the strict-parse distinction this fix extends is unchanged",
+            feed.client.lastFetchFailed("4332")
+        )
+    }
+
+    @Test
+    fun `a recovered feed clears the failure and caches its games`() = runBlocking {
+        val feed = FakeFeed(next = UNDRAWABLE_EVENTS)
+        feed.client.fixtures("123", "4332")
+        assertTrue(feed.client.lastFetchFailed("4332"))
+
+        feed.next = FIXTURES
+        val games = feed.client.fixtures("123", "4332")
+
+        assertEquals("the league's fixtures are back", 2, games.size)
+        assertFalse("the error state is transient, not sticky", feed.client.lastFetchFailed("4332"))
+    }
+
+    /** The TSDB league every fixture/table case here is filed against. */
+    private val serieA: SportsLeague = requireNotNull(SportsLeagues.byPath("tsdb:4332"))
+
+    /**
+     * The client with a canned answer per endpoint and a clock the test owns.
+     *
+     * Both are the class's own constructor seam - no new one was added for this:
+     * [TheSportsDbClient] takes the OkHttp client, the clock and the zone, which is
+     * what makes the TTLs and the failure paths testable with no network, no key
+     * and no Android context.
+     */
+    private class FakeFeed(
+        var next: String = EMPTY_EVENTS,
+        var round: String = EMPTY_EVENTS,
+        var table: String = EMPTY_TABLE,
+    ) {
+        var nowMs: Long = DAY_MS
+        private val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+        val client: TheSportsDbClient = TheSportsDbClient(
+            client = OkHttpClient.Builder().addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                calls += url
+                val body = when {
+                    url.contains("eventsnextleague.php") -> next
+                    url.contains("eventsround.php") -> round
+                    url.contains("lookuptable.php") -> table
+                    else -> ""
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody(JSON_MEDIA_TYPE))
+                    .build()
+            }.build(),
+            clock = { nowMs },
+            zone = { ZoneId.of("UTC") },
+        )
+
+        fun hits(endpoint: String): Int = calls.count { it.contains(endpoint) }
     }
 
     // ── F1: the clock the caches run on ─────────────────────────────────
@@ -540,6 +736,47 @@ class TheSportsDbContractTest {
              "strHomeTeamBadge":"https://r2.thesportsdb.com/badge/udinese.png",
              "strAwayTeamBadge":"https://r2.thesportsdb.com/badge/como.png",
              "strStatus":"FT"}
+        ]}"""
+
+        /** A fixed clock: midday UTC, so the fixtures TTL is the next midnight. */
+        val DAY_MS: Long = Instant.parse("2026-11-14T12:00:00Z").toEpochMilli()
+
+        /** A second past that midnight: every fixture and table entry is stale. */
+        val NEXT_DAY_MS: Long = Instant.parse("2026-11-15T00:00:01Z").toEpochMilli()
+
+        val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+        const val EMPTY_EVENTS = """{"events":""}"""
+        const val EMPTY_TABLE = """{"table":""}"""
+
+        /**
+         * Events the feed sent that no card can be drawn from, one per drop rule:
+         * a blank `idEvent`, a blank team name, and a kickoff that cannot be read.
+         * All three of `theSportsDbGame`'s refusals, and none of them names a round,
+         * so the round follow-up is not part of this case.
+         */
+        const val UNDRAWABLE_EVENTS = """{"events":[
+            {"idEvent":"","strHomeTeam":"Lazio","strAwayTeam":"Lecce","strTimestamp":"2026-11-21T14:00:00"},
+            {"idEvent":"2482250","strHomeTeam":"","strAwayTeam":"Roma","strTimestamp":"2026-11-21T14:00:00"},
+            {"idEvent":"2482251","strHomeTeam":"Inter Milan","strAwayTeam":"Napoli","strTimestamp":"not a time"}
+        ]}"""
+
+        /**
+         * A next-body whose events carry no kickoff at all - so every row drops -
+         * but which names round 12 of 2026-2027, the round `eventsround` can still
+         * answer for. The rescue the merged-level guard exists to preserve.
+         */
+        const val NEXT_WITHOUT_KICKOFFS = """{"events":[
+            {"idEvent":"2482252","strHomeTeam":"Lazio","strAwayTeam":"Lecce",
+             "intRound":"12","strSeason":"2026-2027"},
+            {"idEvent":"2482253","strHomeTeam":"Inter Milan","strAwayTeam":"Roma",
+             "intRound":"12","strSeason":"2026-2027"}
+        ]}"""
+
+        /** A table whose rows were sent but carry no `strTeam`: unreadable, not absent. */
+        const val NAMELESS_TABLE = """{"table":[
+            {"intRank":"1","intWin":"27","intDraw":"6","intLoss":"5","intPoints":"87"},
+            {"intRank":"2","intWin":"23","intDraw":"7","intLoss":"8","intPoints":"76"}
         ]}"""
 
         /** The top of Serie A's table, as `lookuptable` answers it. */

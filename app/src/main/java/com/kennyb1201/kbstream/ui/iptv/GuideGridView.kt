@@ -291,6 +291,12 @@ internal fun GuideGridView(
     onRequestWindow: (List<String>, Long, Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 2026-12-07: the one point between "the screen started composing" and "the
+    // screen stopped composing" - the frame this body is reached. With
+    // `compose` (stamped by the screen's first effect) and `request` (stamped by
+    // the window read) it says which of the three owns the entry's unexplained
+    // 5,135 ms. See GuideEntryTrace.markElapsed.
+    remember { com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markGridElapsed() }
     val density = LocalDensity.current
     val reducedMotion = rememberReducedMotion()
     // The direct handoffs scroll the time axis from a key handler, which cannot

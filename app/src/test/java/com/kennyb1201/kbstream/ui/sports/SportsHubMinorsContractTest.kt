@@ -174,7 +174,12 @@ class SportsHubMinorsContractTest {
             "F2: the loop knows which tab it was armed for, once",
             viewModel.contains(
                 "val favoritesOnly = _selectedLeaguePath.value == SportsLeagues.FAVORITES_PATH"
-            ) && viewModel.contains("if (refreshLeagues(paths, favoritesOnly, favoriteKeys)) continue")
+            ) && viewModel.contains(
+                // The league set is re-derived per wake since audit finding 13
+                // (2026-12-01); the tab is the one thing the loop still takes
+                // once, because a tab switch cancels and re-arms it.
+                "if (paths.isNotEmpty() && refreshLeagues(paths, favoritesOnly, keys)) continue"
+            )
         )
         val poll = viewModel
             .substringAfter("private suspend fun refreshLeagues(")
@@ -193,8 +198,9 @@ class SportsHubMinorsContractTest {
                 poll.contains("SportsLivePollRules.hasKickoffArmed(section, now)")
         )
         assertTrue(
-            "F2: and the wait is asked with the same scope, or the two disagree",
-            viewModel.contains("favoriteKeys = favoriteKeys,") &&
+            "F2: and the wait is asked with the same scope, or the two disagree - with the keys " +
+                "read per wake (audit finding 13), so a stale capture cannot decide a wake",
+            viewModel.contains("favoriteKeys = keys,") &&
                 viewModel.contains("favoritesOnly = favoritesOnly,")
         )
     }

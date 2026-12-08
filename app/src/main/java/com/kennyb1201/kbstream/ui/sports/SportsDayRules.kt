@@ -120,4 +120,27 @@ internal object SportsDayRules {
         else -> "None of your teams are playing ${label(offset).lowercase()}. " +
             "Pick TODAY to come back."
     }
+
+    /**
+     * The sentence a SEARCH with no hits shows, e.g. `Nothing matching "lakers"
+     * on today. Try Yesterday or Tomorrow.`
+     *
+     * Search reads the selected day's slate only (see [SportsSearchRules]), so a
+     * miss has to name the day it searched: "nothing on the loaded schedule"
+     * sounded like the whole schedule, and a viewer whose team plays tomorrow was
+     * left unable to tell a wrong-day miss from a broken hub (audit finding 12,
+     * 2026-12-01). The other two days are the answer, and they are the chips
+     * directly above this message - the copy points at them, it does not add a
+     * second way to switch.
+     *
+     * [query] is trimmed HERE, so the two screens cannot drift on it. Built only
+     * from [label], [offsets] and [clamp], so this file stays free of project
+     * imports.
+     */
+    fun searchEmptyMessage(offset: Int, query: String): String {
+        val day = label(offset).lowercase()
+        val others = offsets.filter { it != clamp(offset) }
+            .joinToString(" or ") { label(it) }
+        return "Nothing matching \"${query.trim()}\" on $day. Try $others."
+    }
 }

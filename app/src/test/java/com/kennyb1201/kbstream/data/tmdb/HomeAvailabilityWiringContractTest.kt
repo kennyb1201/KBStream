@@ -53,8 +53,10 @@ class HomeAvailabilityWiringContractTest {
             repo.contains("HomeAvailabilityVerdict.decode(row, today.toEpochDay())")
         )
         assertTrue(
-            "the lookup must be the persisted one, not the bare memo map",
-            repo.contains("knownHomeAvailabilityVerdict(verdictKey, today)") &&
+            "the lookup must be the persisted one, not the bare memo map - and it " +
+                "carries the NORMALIZED type since 2026-12-07, because a movie and a " +
+                "series can share a TMDB id",
+            repo.contains("knownHomeAvailabilityVerdict(normalized, verdictId, today)") &&
                 !repo.contains("homeAvailabilityVerdicts[verdictKey]?.let")
         )
     }
@@ -64,13 +66,16 @@ class HomeAvailabilityWiringContractTest {
         val repo = source("com/kennyb1201/kbstream/data/tmdb/TmdbRepository.kt")
 
         assertTrue(
-            "the pre-fetch lookup must canonicalise the row's id flavor",
-            repo.contains("canonicalVerdictKey(id(item), \"movie\") ?: id(item)")
+            "the pre-fetch lookup must canonicalise the row's id flavor - under the " +
+                "item's own type, since resolving a show as a movie lands on a " +
+                "different title",
+            repo.contains("canonicalVerdictKey(id(item), normalized) ?: id(item)") &&
+                !repo.contains("canonicalVerdictKey(id(item), \"movie\")")
         )
         assertTrue(
             "and the answer must be filed under the id the payload resolved to, " +
                 "or a pinned tt... row and a catalog tmdb: row still pay twice",
-            repo.contains("val resolvedKey =") &&
+            repo.contains("val resolvedId =") &&
                 repo.contains("?.let { tmdbId -> \"tmdb:\$tmdbId\" }")
         )
     }
