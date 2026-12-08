@@ -293,6 +293,20 @@ private val HomeRailGap = 12.dp
 private const val HERO_RESOLVE_DEBOUNCE_MS = 150L
 
 /**
+ * Where the hero's left scrim stops painting (spec 2026-12-08, F4).
+ *
+ * The scrim is transparent past this point, so the layer it draws into ends
+ * here too instead of covering the whole hero - see the box that uses it.
+ */
+private const val HERO_LEFT_SCRIM_WIDTH = 0.36f
+
+/**
+ * Where the hero's bottom seam starts painting, as a fraction of the hero's
+ * height. Above it the seam is fully transparent, so its layer starts here.
+ */
+private const val HERO_SEAM_START = 0.45f
+
+/**
  * How long a Spotlight entry may keep the rails list at the hero (spec 2026-11-13, F1).
  *
  * It is a CAP, not the gate: the hold ends when the billboard has settled, when
@@ -2853,9 +2867,18 @@ private fun HomeHero(
                     }
                 }
 
+                // Overdraw (spec 2026-12-08, F4): this scrim is transparent
+                // from 0.36 to 1.00 of its width, i.e. it used to blend a
+                // full-screen layer every frame to paint nothing over the right
+                // 64% of the hero. The stops below are the SAME stops rescaled
+                // into 0..0.36 (x' = x / 0.36), and the box now covers only
+                // that strip, so the pixels are identical and the per-frame
+                // blend is 36% of the width instead of 100%.
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxHeight()
+                        .fillMaxWidth(HERO_LEFT_SCRIM_WIDTH)
+                        .align(Alignment.CenterStart)
                         .background(
                             Brush.horizontalGradient(
                                 colorStops = arrayOf(
@@ -2875,13 +2898,12 @@ private fun HomeHero(
                                     // that makes the seam into that column
                                     // invisible -- this is a lighter middle,
                                     // not a lighter edge.
-                                    0.00f to Color.Black.copy(alpha = 1.00f),
-                                    0.06f to Color.Black.copy(alpha = 0.55f),
-                                    0.14f to Color.Black.copy(alpha = 0.30f),
-                                    0.22f to Color.Black.copy(alpha = 0.12f),
-                                    0.32f to Color.Black.copy(alpha = 0.04f),
-                                    0.36f to Color.Transparent,
-                                    1.00f to Color.Transparent
+                                    0.000f to Color.Black.copy(alpha = 1.00f),
+                                    0.167f to Color.Black.copy(alpha = 0.55f),
+                                    0.389f to Color.Black.copy(alpha = 0.30f),
+                                    0.611f to Color.Black.copy(alpha = 0.12f),
+                                    0.889f to Color.Black.copy(alpha = 0.04f),
+                                    1.000f to Color.Transparent
                                 )
                             )
                         )
@@ -2892,26 +2914,34 @@ private fun HomeHero(
         // Bottom seam gradient: blends the backdrop into the rails below.
         // Skipped while an inline trailer is playing — otherwise its fully
         // opaque bottom edge paints a dark band across the video.
+        // Overdraw (spec 2026-12-08, F4): the ramp is fully transparent down to
+        // 0.45 of the height, so the full-screen layer blended its top 45% to
+        // paint nothing. The box now covers the bottom 55% and the stops are the
+        // same stops rescaled into it (y' = (y - 0.45) / 0.55), which is the
+        // same linear function of the same pixel row - identical output, 45%
+        // fewer blended pixels on every frame the backdrop or a cross-fade
+        // repaints.
         if (resolvedTrailer == null) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .fillMaxHeight(1f - HERO_SEAM_START)
+                    .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                .45f to Color.Transparent,
-                                .62f to Color.Black.copy(alpha = .04f),
-                                .72f to Color.Black.copy(alpha = .12f),
-                                .82f to Color.Black.copy(alpha = .26f),
-                                .90f to Color.Black.copy(alpha = .45f),
+                                0.000f to Color.Transparent,
+                                0.309f to Color.Black.copy(alpha = .04f),
+                                0.491f to Color.Black.copy(alpha = .12f),
+                                0.673f to Color.Black.copy(alpha = .26f),
+                                0.818f to Color.Black.copy(alpha = .45f),
                                 // Ramps the rest of the way to fully opaque
                                 // right at the bottom edge so it matches the
                                 // solid black behind the rails below exactly --
                                 // everything above stays light so most of the
                                 // hero isn't darkened just to blend this seam.
-                                .96f to Color.Black.copy(alpha = .78f),
-                                1f to Color.Black.copy(alpha = 1.00f)
+                                0.927f to Color.Black.copy(alpha = .78f),
+                                1.000f to Color.Black.copy(alpha = 1.00f)
                             )
                         )
                     )

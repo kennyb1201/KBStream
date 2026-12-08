@@ -49,6 +49,49 @@ permissions:
   pull-requests: write
 
 jobs:
+  # A refresh nobody merges is no refresh at all (spec 2026-12-08, F3). The
+  # December 1 2026 run captured a fresh profile and pushed it to the branch -
+  # and then discovered that this repository does not let Actions open pull
+  # requests (Settings > Actions > General), so the only signal was a
+  # `::warning::` inside a successful run nobody re-reads. The profile sat on
+  # the branch for a week while every build kept shipping the November one.
+  #
+  # So the waiting state now has a loud, failing job of its own. It runs with
+  # the schedule (seconds, not the 30-minute capture) and fails once a captured
+  # refresh has been waiting more than a week: the run list then shows a red
+  # workflow whose log names the branch and the two commands to land it.
+  unmerged-refresh:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fail when a captured refresh has waited more than a week
+        run: |
+          set -euo pipefail
+          BRANCH="baseline-profile/refresh"
+          PROFILE="app/src/release/generated/baselineProfiles/baseline-prof.txt"
+          if ! git fetch --depth=1 origin "$BRANCH"; then
+            echo "No $BRANCH on the remote - nothing is waiting to be merged."
+            exit 0
+          fi
+          if ! git diff --quiet origin/main FETCH_HEAD -- "$PROFILE"; then
+            CAPTURED=$(git log -1 --format=%ct FETCH_HEAD)
+            NOW=$(date +%s)
+            AGE_DAYS=$(( (NOW - CAPTURED) / 86400 ))
+            echo "The profile on $BRANCH differs from main and is $AGE_DAYS day(s) old."
+            if [ "$AGE_DAYS" -ge 7 ]; then
+              echo "::error::A refreshed baseline profile has been unmerged for $AGE_DAYS days."
+              echo "Land it from a checkout:  git fetch origin $BRANCH && git checkout FETCH_HEAD -- $PROFILE"
+              echo "then commit and push, or merge the branch. Until then every build ships the stale profile."
+              exit 1
+            fi
+          fi
+          echo "No unmerged refresh is older than a week."
+
   generate:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -182,6 +225,21 @@ jobs:
             echo "The generated profile matches the committed one - nothing to refresh."
             exit 0
           fi
+          # The delta, so merging is a reviewed decision rather than a rubber
+          # stamp (spec 2026-12-08, F3): lines and distinct classes, before and
+          # after. A profile that shrank by thousands of lines is either a real
+          # journey change or a capture that stopped visiting a screen - the
+          # number is the reviewer's first question either way.
+          # One HSPL line per method, and the class is what precedes the arrow;
+          # counting distinct classes is the cheapest honest coverage number
+          # this file has.
+          class_count() { grep -oE '^HSPL[^ ]*' | sed -E 's/^HSPL//; s/->.*//' | sort -u | grep -c . || true; }
+          BEFORE_LINES=$(git show "HEAD:$PROFILE" | wc -l | tr -d ' ')
+          AFTER_LINES=$(grep -c . "$PROFILE" || true)
+          BEFORE_CLASSES=$(git show "HEAD:$PROFILE" | class_count)
+          AFTER_CLASSES=$(class_count < "$PROFILE")
+          DELTA="Profile: **$AFTER_LINES lines** (was $BEFORE_LINES, $((AFTER_LINES - BEFORE_LINES))), **$AFTER_CLASSES classes** (was $BEFORE_CLASSES, $((AFTER_CLASSES - BEFORE_CLASSES)))."
+          echo "$DELTA"
           BRANCH="baseline-profile/refresh"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -193,7 +251,7 @@ jobs:
             echo "A refresh pull request is already open; this run's profile is on its branch."
           elif out=$(gh pr create --base "$BASE" --head "$BRANCH" \
               --title "Refresh the baseline profile" \
-              --body "Generated on the emulator by the Baseline profile workflow.\n\nMerging this is what makes the next build ship \`assets/dexopt/baseline.prof\`; without it the app still works, it just runs its first frames interpreted. A TV-captured profile is more faithful for D-pad traversal - run \`:app:generateBaselineProfile\` with the box attached if a capture matters more than freshness." 2>&1); then
+              --body "$DELTA\n\nGenerated on the emulator by the Baseline profile workflow.\n\nMerging this is what makes the next build ship \`assets/dexopt/baseline.prof\`; without it the app still works, it just runs its first frames interpreted. A TV-captured profile is more faithful for D-pad traversal - run \`:app:generateBaselineProfile\` with the box attached if a capture matters more than freshness." 2>&1); then
             echo "$out"
           else
             # Repositories that do not permit workflows to open pull requests

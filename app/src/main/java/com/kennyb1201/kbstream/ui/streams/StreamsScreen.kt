@@ -70,6 +70,7 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.network.ConnectionWarmer
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
@@ -206,6 +207,17 @@ fun StreamsScreen(
     // The one discreet row that says a TorBox cloud file exists for this
     // episode while the feature is switched off (spec F4c).
     val cloudOffer by viewModel.cloudOffer.collectAsStateWithLifecycle()
+
+    // Warm the sockets Play is about to need, while the list is on screen
+    // (spec 2026-12-08, F2). Handshake only - DNS + TCP + TLS, then stop, no
+    // request and nothing that spends quota (see [ConnectionWarmer]) - and
+    // cancelled by this effect the moment the list leaves composition, so a
+    // warm can never outlive the screen it belongs to. The hosts are the ones
+    // the rows name, i.e. the CDN/debrid endpoints a Play press opens.
+    LaunchedEffect(streams) {
+        val urls = streams.mapNotNull { it.url }
+        if (urls.isNotEmpty()) ConnectionWarmer.warmFor(emptyList(), urls)
+    }
     val context = LocalContext.current
     // A synced preference: re-seed it when a payload pulled from another box
     // lands, not only when this screen first composes.

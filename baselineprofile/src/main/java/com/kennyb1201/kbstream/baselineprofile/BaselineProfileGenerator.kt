@@ -27,11 +27,13 @@ import org.junit.runner.RunWith
  *
  * What the profile covers is decided by what this test touches, so the
  * traversal below is the interesting part, not the test: it must reach the code
- * the user waits for. Currently that is app start plus the Home rails, which is
- * where virtually all of the cold-start cost sits (Application.onCreate
- * enqueues WorkManager jobs and builds the Coil loader, then the rail build
- * fans out over network and database work). Extend it - and re-run it - when a
- * screen gets slower, or when a new one joins the startup path.
+ * the user waits for. That is app start, the Home rails (where virtually all of
+ * the cold-start cost sits: Application.onCreate enqueues WorkManager jobs and
+ * builds the Coil loader, then the rail build fans out over network and
+ * database work), a first Detail open, and - since spec 2026-12-08 (F3) - the
+ * other top-level screens plus a second rail walk on a warm Home. Extend it -
+ * and re-run it - when a screen gets slower, or when a new one joins the
+ * startup path.
  *
  * `pressHome()` first is deliberate: it clears whatever the device was showing
  * (the launcher's own work is not ours to profile) so the capture starts from a
@@ -78,7 +80,59 @@ class BaselineProfileGenerator {
             device.waitForIdle(DETAIL_IDLE_MS)
             device.pressKeyCode(KeyEvent.KEYCODE_BACK)
             device.waitForIdle(STEP_IDLE_MS)
+
+            // ── The four other top-level screens (spec 2026-12-08, F3) ────
+            //
+            // Home was the whole journey, so Search, Library and Settings ran
+            // interpreted on every box even though they are one chip away and
+            // Settings is where a viewer spends a minute at a time. Each leg
+            // opens the destination and comes straight back, so the capture
+            // stays on the cold-start path: no typing, no account, no player
+            // session (a session would outlive the test).
+            //
+            // Found by LABEL, not by D-pad arithmetic, and skipped when the chip
+            // is not there: Home's bar depends on the profile and on which
+            // destinations the build shows, and a leg that cannot be reached
+            // deterministically gets dropped rather than retried into green.
+            listOf("SEARCH", "LIBRARY", "SETTINGS").forEach { device.openChip(it) }
+
+            // ── Second rail walk ──────────────────────────────────────────
+            //
+            // The first walk composed the rail from nothing; this one runs with
+            // Home already built and populated, which is the viewer's second
+            // pass (and the one where the art is in the disk cache rather than
+            // coming off the network). UP leaves the rail for the top bar,
+            // DOWN drops back into the rail, and the RIGHTs are the walk.
+            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_UP)
+            device.waitForIdle(STEP_IDLE_MS)
+            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
+            device.waitForIdle(STEP_IDLE_MS)
+            repeat(RAIL_STEPS) {
+                device.pressKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT)
+                device.waitForIdle(STEP_IDLE_MS)
+            }
         }
+    }
+
+    /**
+     * Opens a Home top-bar chip by its label, then comes back.
+     *
+     * UiAutomator's click drives the chip's own accessibility action, which is
+     * the same onClick the D-pad fires - no focus counting, so the leg does not
+     * care where the bar starts or which chips precede it. Home is the only
+     * screen with these labels in its bar, so the bar disappearing is the app
+     * saying the destination opened; if it does not disappear the click did not
+     * navigate and the leg is dropped WITHOUT pressing BACK (Back on Home would
+     * leave the app and break every later leg).
+     */
+    private fun androidx.test.uiautomator.UiDevice.openChip(label: String): Boolean {
+        val chip = wait(Until.findObject(By.text(label)), CHIP_TIMEOUT_MS) ?: return false
+        chip.click()
+        if (!wait(Until.gone(By.text("SEARCH")), NAV_TIMEOUT_MS)) return false
+        waitForIdle(DETAIL_IDLE_MS)
+        pressKeyCode(KeyEvent.KEYCODE_BACK)
+        waitForIdle(STEP_IDLE_MS)
+        return wait(Until.hasObject(By.text("SEARCH")), NAV_TIMEOUT_MS)
     }
 
     private companion object {
@@ -90,5 +144,11 @@ class BaselineProfileGenerator {
         /** The Detail page's first paint, which is the part worth profiling. */
         const val DETAIL_IDLE_MS = 2_500L
         const val RAIL_STEPS = 6
+
+        /** How long to look for a top-bar chip before dropping that leg. */
+        const val CHIP_TIMEOUT_MS = 4_000L
+
+        /** A destination's first paint, or the way back from it. */
+        const val NAV_TIMEOUT_MS = 8_000L
     }
 }
