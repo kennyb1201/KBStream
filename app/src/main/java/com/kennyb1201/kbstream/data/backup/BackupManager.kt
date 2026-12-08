@@ -59,11 +59,38 @@ object BackupManager {
     private fun scopedPrefs(context: Context, baseName: String) =
         Prefs.file(context, com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(context, baseName))
 
+    /** The document this class exports, and the two counts its summary reads. */
+    data class Document(val text: String, val titles: Int, val markers: Int)
+
     /** Serializes current state and writes it to [uri]. Returns a summary. */
     suspend fun export(context: Context, uri: Uri): String =
         withContext(Dispatchers.IO) { exportBlocking(context, uri) }
 
+    /**
+     * The same document [export] writes, in memory (spec 2026-12-08, QR setup).
+     *
+     * The device-to-device transfer is a TRANSPORT, not a second backup
+     * format: it seals exactly what the file holds, so a restored setup is the
+     * same restore either way and an old backup file can still be read. Kept
+     * here rather than duplicated in the setup package for that reason - one
+     * serializer, two ways of moving its bytes.
+     */
+    suspend fun exportJson(context: Context): String =
+        withContext(Dispatchers.IO) { exportDocument(context).text }
+
     private suspend fun exportBlocking(context: Context, uri: Uri): String {
+        val document = exportDocument(context)
+        val bytes = document.text.toByteArray(Charsets.UTF_8)
+        val stream = context.contentResolver.openOutputStream(uri)
+            ?: error("Could not open the chosen file for writing")
+        stream.use { it.write(bytes) }
+
+        return "Backup saved — " +
+            "${document.titles} title${if (document.titles == 1) "" else "s"}, " +
+            "${document.markers} watched marker${if (document.markers == 1) "" else "s"}"
+    }
+
+    private suspend fun exportDocument(context: Context): Document {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         // getAllRows(): completions are stored with positionMs = 0, so the
         // launcher-shaped getAll() left every finished title out of the
@@ -100,14 +127,7 @@ object BackupManager {
             })
         }
 
-        val bytes = json.toString().toByteArray(Charsets.UTF_8)
-        val stream = context.contentResolver.openOutputStream(uri)
-            ?: error("Could not open the chosen file for writing")
-        stream.use { it.write(bytes) }
-
-        return "Backup saved — " +
-            "${history.size} title${if (history.size == 1) "" else "s"}, " +
-            "${watched.size} watched marker${if (watched.size == 1) "" else "s"}"
+        return Document(json.toString(), history.size, watched.size)
     }
 
     /** Reads [uri], validates it, and replaces local state with its contents. */
@@ -138,6 +158,21 @@ object BackupManager {
             out.toString()
         }
 
+        return importDocument(context, text)
+    }
+
+    /**
+     * The import [import] performs, from a document already in memory.
+     *
+     * Same validation, same order, same single transaction as the file path:
+     * the QR transfer hands its payload to this, so "it worked from a file" and
+     * "it worked from a phone" cannot drift into two restores. Everything below
+     * the read is the file importer's own body, moved, not rewritten.
+     */
+    suspend fun importJson(context: Context, text: String): String =
+        withContext(Dispatchers.IO) { importDocument(context, text) }
+
+    private suspend fun importDocument(context: Context, text: String): String {
         val json = runCatching { JSONObject(text) }
             .getOrElse { error("Not a valid backup file") }
 

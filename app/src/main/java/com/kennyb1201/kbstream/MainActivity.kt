@@ -174,6 +174,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.kennyb1201.kbstream.ui.kb.KBFolderScreen
 import com.kennyb1201.kbstream.ui.library.LibraryScreen
+import com.kennyb1201.kbstream.data.backup.setup.SetupTransfer
+import com.kennyb1201.kbstream.ui.settings.SetupApprovalDialog
 import com.kennyb1201.kbstream.ui.settings.SettingsScreen
 import com.kennyb1201.kbstream.ui.search.SearchScreen
 import com.kennyb1201.kbstream.ui.search.SearchSeed
@@ -2617,6 +2619,11 @@ fun AppRoot(
     // Warm arrival: the running activity was handed the link by onNewIntent.
     // Both OAuth schemes arrive the same way, so this one effect routes for both.
     LaunchedEffect(incomingIntent) {
+        // A scanned setup QR (spec 2026-12-08): `kbstream://setup?code=…&device=…`
+        // opens this app to the approval screen. Its own router, beside the two
+        // OAuth ones, and it answers false for any other link - so the order
+        // here cannot swallow a callback meant for them.
+        SetupTransfer.offerLink(context, incomingIntent?.data?.toString())
         // AniList first: the MAL router returns early when there is no link, and
         // a link that is not MAL's must still reach the AniList router.
         routeAniListLink(incomingIntent?.data?.toString())
@@ -2650,6 +2657,9 @@ fun AppRoot(
         // arrival is recorded first (spec 2026-11-14, F1) - including the
         // no-data one, which is what a launcher start looks like.
         recordOAuthArrival(warm = false, link = hostActivity?.intent?.data?.toString())
+        // A setup QR can start the app cold just as easily as a tracker's
+        // callback (the camera hands it to VIEW), so the cold door routes it too.
+        SetupTransfer.offerLink(context, hostActivity?.intent?.data?.toString())
         routeMalLink(hostActivity?.intent?.data?.toString())
         routeAniListLink(hostActivity?.intent?.data?.toString())
 
@@ -2849,6 +2859,15 @@ fun AppRoot(
         // Play on the spot, which restarted the app unannounced - and, on the
         // devices this was reported from, did not bring it back at all.
         PlayUpdatePrompt()
+
+        // A scanned setup code waiting for Approve/Deny (spec 2026-12-08). Drawn
+        // here rather than in Settings because a QR is scanned with a camera app,
+        // so the link can arrive over any screen - and the payload is built only
+        // after APPROVE, so this dialog is the transfer's one gate.
+        val setupApproval by SetupTransfer.approval.collectAsStateWithLifecycle()
+        if (setupApproval != null) {
+            SetupApprovalDialog(onDismiss = { SetupTransfer.dismissApproval() })
+        }
 
         if (installedUpdatePrompt) {
             UpdateInstalledPrompt(

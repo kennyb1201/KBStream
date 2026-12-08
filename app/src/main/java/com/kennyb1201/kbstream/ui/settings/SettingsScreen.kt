@@ -798,6 +798,9 @@ fun SettingsScreen(
         mutableIntStateOf(SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(context)))
     }
     var backupStatus by remember { mutableStateOf<String?>(null) }
+    // The QR setup transfer (spec 2026-12-08): its own sheet, because it is a
+    // live five-minute attempt with a listener behind it, not a one-shot action.
+    var showSetupTransfer by remember { mutableStateOf(false) }
     // Each key's saved state is SEEDED from the profile's own store. The four
     // flags used to start `false` and only flip when this pane itself saved
     // something, so every re-entry into Settings said "MDBList — Not connected"
@@ -2663,6 +2666,20 @@ fun SettingsScreen(
                     description = "Restore from a KBStream backup file",
                     onClick = {
                         launchImportBackup()
+                    }
+                )
+
+                // The third way a setup arrives (spec 2026-12-08): a QR and a
+                // one-time code instead of a file picker, so a fresh TV can be
+                // set up from the phone that already has everything without
+                // typing a manifest URL or a tracker code on a remote.
+                NavigationRow(
+                    label = "Set Up From Another Device",
+                    description = "Show a code and scan it on the device that has " +
+                        "your setup",
+                    onClick = {
+                        backupStatus = null
+                        showSetupTransfer = true
                     }
                 )
 
@@ -4978,6 +4995,10 @@ fun SettingsScreen(
             },
             onDismiss = { showCustomPlayerPicker = false }
         )
+    }
+
+    if (showSetupTransfer) {
+        SetupFromDeviceDialog(onDismiss = { showSetupTransfer = false })
     }
 
     if (pendingImportUri != null) {

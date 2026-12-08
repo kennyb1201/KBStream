@@ -799,6 +799,12 @@ internal object SettingsSearchIndex {
             "backup import restore file settings addons watched"
         ),
         SettingSearchEntry(
+            "data.setup-from-device",
+            SettingsPane.DATA,
+            "Set Up From Another Device",
+            "setup qr code scan pair phone tv transfer move copy device another new"
+        ),
+        SettingSearchEntry(
             "data.viewing-stats",
             SettingsPane.DATA,
             "Viewing stats",

@@ -328,6 +328,21 @@
                     android:host="oauth"
                     android:pathPrefix="/anilist" />
             </intent-filter>
+            <!-- The QR setup transfer (spec 2026-12-08): the already-set-up
+                 device scans the new device's code with its CAMERA app, and the
+                 camera hands this scheme to VIEW. BROWSABLE is what lets that
+                 happen at all; DEFAULT is what makes the link resolvable. The
+                 link carries a one-time code and a device id only - never a
+                 setting, a key or a payload - and MainActivity routes it to the
+                 approval screen, which sends nothing until the viewer approves. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="kbstream"
+                    android:host="setup" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />

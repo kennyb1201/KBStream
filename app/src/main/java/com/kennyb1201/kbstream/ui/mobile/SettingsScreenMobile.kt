@@ -119,6 +119,7 @@ import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
 import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
+import com.kennyb1201.kbstream.ui.settings.SetupFromDeviceDialog
 import com.kennyb1201.kbstream.ui.settings.SettingsGroup
 import com.kennyb1201.kbstream.ui.settings.SettingsPane
 import com.kennyb1201.kbstream.ui.settings.LocalFlashingSetting
@@ -3543,6 +3544,9 @@ private fun DataPaneMobile(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    // The QR setup transfer (spec 2026-12-08): a live five-minute attempt with a
+    // listener behind it, so it is a sheet of its own rather than an action.
+    var showSetupTransfer by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var clearedAt by remember { mutableStateOf<Long?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -3615,7 +3619,24 @@ private fun DataPaneMobile(
             }
         )
 
-        // The outcome line reports on the two rows above, so it renders under
+        // The third way a setup arrives (spec 2026-12-08): a phone can be the
+        // NEW device too, so the QR row is here as well as on the TV - and the
+        // already-set-up device never needs this screen at all, because a scan
+        // opens the approval dialog from whatever is on screen.
+        SettingsNavRowMobile(
+            label = "Set up from another device",
+            description = "Show a code and scan it on the device that has your setup",
+            // The phone words it as a sentence and the index records the TV's
+            // title case, so the row passes its key instead of renaming either
+            // (the `playback.anime-mpv` pattern).
+            searchKey = "data.setup-from-device",
+            onClick = {
+                status = null
+                showSetupTransfer = true
+            }
+        )
+
+        // The outcome line reports on the rows above, so it renders under
         // them rather than under History (settings reorg §9.1, O4).
         status?.let { message ->
             Text(
@@ -3708,6 +3729,10 @@ private fun DataPaneMobile(
                 }
             }
         }
+    }
+
+    if (showSetupTransfer) {
+        SetupFromDeviceDialog(onDismiss = { showSetupTransfer = false })
     }
 
     if (pendingImport != null) {
