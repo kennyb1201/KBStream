@@ -329,7 +329,10 @@ class DetailScreenMobileContractTest {
                 "card opens the viewer",
             mobile.contains(
                 "DetailTrailerLaunch.play( context, scope, video, imdbId = trailerImdbId, " +
-                    "tmdbId = tmdbDetail?.id, type = normalizedType,"
+                    "tmdbId = tmdbDetail?.id, type = normalizedType, " +
+                    // The title travels too, so the player names the trailer
+                    // instead of showing the bare word (2026-12-07).
+                    "titleName = tmdbDetail?.title ?: tmdbDetail?.name,"
             ) &&
                 mobile.contains(
                     "onFailure = { Toast.makeText( context, \"Couldn't play trailer\", " +
@@ -352,7 +355,9 @@ class DetailScreenMobileContractTest {
             "the trailer intents live in one place, shared with the TV page",
             details().contains("fun intent(") &&
                 details().contains("EXTRA_TRAILER_VIDEO_ID") &&
-                detailScreen().contains("DetailTrailerLaunch.intent(context, source, videoId)")
+                // Wrapped since 2026-12-07: the call also carries the title and
+                // the video's own name, for the trailer's display name.
+                detailScreen().contains("DetailTrailerLaunch.intent( context, source, videoId")
         )
     }
 

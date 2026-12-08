@@ -201,8 +201,11 @@ class TrailerIdentityRefreshContractTest {
         assertTrue(
             "the TV page must still build its trailer intent through that one " +
                 "place, so the tag cannot go missing on one form factor",
+            // Wrapped at the call site since 2026-12-07: the intent also carries
+            // the title and the video's own name, so the player can name the
+            // trailer instead of showing the bare word.
             flat(detail).contains(
-                "DetailTrailerLaunch.intent(context, source, videoId)"
+                "DetailTrailerLaunch.intent( context, source, videoId"
             )
         )
         assertTrue(

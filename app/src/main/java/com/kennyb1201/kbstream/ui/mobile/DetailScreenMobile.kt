@@ -2988,6 +2988,8 @@ fun DetailScreenMobile(
                                                 // building a YouTube URL out of a
                                                 // Vimeo key.
                                                 video != null && !card.playable -> Unit
+                                                // The title goes with it so the player
+                                                // names the trailer after it (2026-12-07).
                                                 video != null ->
                                                     DetailTrailerLaunch.play(
                                                         context,
@@ -2996,9 +2998,6 @@ fun DetailScreenMobile(
                                                         imdbId = trailerImdbId,
                                                         tmdbId = tmdbDetail?.id,
                                                         type = normalizedType,
-                                                        // The player names the
-                                                        // trailer after the
-                                                        // title (2026-12-07).
                                                         titleName = tmdbDetail?.title
                                                             ?: tmdbDetail?.name,
                                                         // The phone's channel (see

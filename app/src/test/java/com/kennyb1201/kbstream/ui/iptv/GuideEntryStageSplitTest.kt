@@ -104,7 +104,14 @@ class GuideEntryStageSplitTest {
         assertTrue(
             "the clock starts in the BODY, where composition starts, or the row " +
                 "build this week's fix touched is never measured",
-            screen.contains("remember { com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry() }")
+            // The block returns a marker nobody reads: lint rejects a `remember`
+            // whose body is Unit (RememberReturnType), and the effects that would
+            // satisfy it run after the moment this mark exists to measure.
+            screen.contains("remember {") &&
+                screen.contains(
+                    "com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry()\n" +
+                        "        true\n    }"
+                )
         )
         assertTrue(
             "the screen's first effect stamps the end of composition",

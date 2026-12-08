@@ -5333,6 +5333,8 @@ fun DetailScreen(
      * handled by the player's own single-class resume (see TrailerPlayerLauncher).
      */
     fun playTrailer(context: Context, video: TmdbVideo?) {
+        // The title travels with the trailer so the player names it after the
+        // title instead of showing the bare word (2026-12-07).
         DetailTrailerLaunch.play(
             context,
             scope,
@@ -5340,8 +5342,6 @@ fun DetailScreen(
             imdbId = detailImdbId,
             tmdbId = tmdbDetail?.id,
             type = normalizedType,
-            // The player names the trailer after the title it belongs to
-            // (2026-12-07): "Dune: Part Two — Official Trailer", not "Trailer".
             titleName = tmdbDetail?.title ?: tmdbDetail?.name,
             // One funnel for the header button and the media-row cards: a
             // playable video whose resolve dies says so in the screen's own

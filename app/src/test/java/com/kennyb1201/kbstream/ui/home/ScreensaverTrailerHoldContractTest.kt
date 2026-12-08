@@ -170,8 +170,10 @@ class ScreensaverTrailerHoldContractTest {
         // one on screen: leaving for the player is what pauses it, and the
         // host's resumed gate (plus the restart on resume) is the whole answer.
         assertTrue(
+            // The call is wrapped since 2026-12-07: it also hands over the title
+            // and the video's own name, so the player can name the trailer.
             "Detail's trailers are the player's, launched rather than drawn in place",
-            squash(detail).contains("DetailTrailerLaunch.intent(context, source, videoId)")
+            squash(detail).contains("DetailTrailerLaunch.intent( context, source, videoId")
         )
         assertTrue(
             "so the page reports no trailer of its own to the gate",

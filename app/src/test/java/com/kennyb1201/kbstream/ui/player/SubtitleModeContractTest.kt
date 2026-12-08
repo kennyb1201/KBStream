@@ -90,9 +90,19 @@ class SubtitleModeContractTest {
     @Test
     fun `the mpv engine applies the mode at open time`() {
         assertTrue(
+            // The preference is still what opens an ordinary session; a trailer
+            // forces OFF regardless of it (2026-12-07), so the mode handed over
+            // before initialize() is that decision rather than the raw pref.
             "the mode must be set before initialize()",
-            readSource(MPV_PLAYER)
-                .contains("view.setSubtitleMode(AppPreferences.getSubtitleMode(this))")
+            readSource(MPV_PLAYER).contains(
+                "view.setSubtitleMode(\n" +
+                    "            if (isTrailerSession) {\n" +
+                    "                SubtitleModeRules.OFF\n" +
+                    "            } else {\n" +
+                    "                AppPreferences.getSubtitleMode(this)\n" +
+                    "            }\n" +
+                    "        )"
+            )
         )
         val view = readSource(MPV_VIEW)
         assertTrue(
