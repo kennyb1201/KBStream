@@ -1181,15 +1181,27 @@ jobs:
               exit 1
             fi
             [ -d "$work/check/lib/$abi" ] || { echo "::error::$abi asset lost its own libraries"; exit 1; }
-            while IFS= read -r so; do
-              while IFS= read -r align; do
-                case "$align" in 0x*|0X*) ;; *) continue ;; esac
-                if (( align < 0x4000 )); then
-                  echo "::error file=$so::LOAD segment aligned ${align}, not 16 KB (needs >= 0x4000)"
-                  exit 1
-                fi
-              done < <(readelf -lW "$so" | awk '/^[[:space:]]*LOAD/{print $NF}')
-            done < <(find "$work/check/lib/$abi" -name '*.so' | sort)
+            # 64-bit ABIs only, for the reason the universal gate above states:
+            # a 32-bit library legitimately carries 4 KB LOAD segments, so
+            # demanding 0x4000 of armeabi-v7a fails on every release over
+            # libplayer.so / libffmpegJNI.so / libc++_shared.so. That is exactly
+            # what happened here: v0.9.707, v0.9.708 and v0.9.709 each went red
+            # in this step seconds after "arm64-v8a asset ok", with the comment
+            # above promising 64-bit-only and the loop below checking both.
+            case "$abi" in
+              arm64-v8a|x86_64)
+                while IFS= read -r so; do
+                  while IFS= read -r align; do
+                    case "$align" in 0x*|0X*) ;; *) continue ;; esac
+                    if (( align < 0x4000 )); then
+                      echo "::error file=$so::LOAD segment aligned ${align}, not 16 KB (needs >= 0x4000)"
+                      exit 1
+                    fi
+                  done < <(readelf -lW "$so" | awk '/^[[:space:]]*LOAD/{print $NF}')
+                done < <(find "$work/check/lib/$abi" -name '*.so' | sort)
+                ;;
+              *) ;;
+            esac
             echo "$abi asset ok: $(stat -c%s "$out") bytes"
           done
         env:
