@@ -320,7 +320,7 @@ internal object SetupTransfer {
         }
     }
 
-    private suspend fun sendNow(context: Context, current: Approval): String {
+    private suspend fun sendNow(context: Context, current: Approval): String =
         run {
             val payload = BackupManager.exportJson(context)
             if (payload.length > SetupPairingRules.MAX_PAYLOAD_CHARS) {
@@ -332,7 +332,6 @@ internal object SetupTransfer {
             Log.i(TAG, "setup sent to ${current.deviceId}")
             reply
         }
-    }
 
     /**
      * One framed request, one framed reply.

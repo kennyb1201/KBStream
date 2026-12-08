@@ -98,11 +98,7 @@ internal fun PickerScreen(
             .background(KBVoid)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            PickerHeader(
-                count = offer.size,
-                loading = catalogLoading,
-                onClose = onClose
-            )
+            PickerHeader(loading = catalogLoading, onClose = onClose)
             PickerChipRow(
                 options = PickerRuntime.entries,
                 label = { it.label },
@@ -159,7 +155,7 @@ internal fun PickerScreen(
 }
 
 @Composable
-private fun PickerHeader(count: Int, loading: Boolean, onClose: () -> Unit) {
+private fun PickerHeader(loading: Boolean, onClose: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
