@@ -100,6 +100,8 @@ import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.data.reporting.GuideTrace
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
+import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
+import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
@@ -111,6 +113,7 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -377,6 +380,30 @@ internal fun GuideGridView(
     // the grid from the header toggle, which is where focus already was - so
     // there is no home to reclaim and the reclaim must not run.
     var gridOwnedFocus by remember { mutableStateOf(false) }
+    // Whether a press the viewer just made owns focus (spec 2026-12-08, F2).
+    //
+    // TCL paste: every ordinary `cell-right` handoff that reported `direct=true`
+    // was followed by a `grid focus-reclaim` - a header gain the grid never asked
+    // for, arriving right after a press had successfully put focus on the cell
+    // the viewer aimed at. The reclaim is not wrong about what it saw; it is
+    // wrong about what it means. A landing is not complete when requestFocus()
+    // returns - the reveal scroll then re-composes the row, the focused cell's
+    // node is replaced, and the platform re-seats focus by picking the screen's
+    // first focusable subtree, which is the header. For a short window after a
+    // press, that gain is the press still settling, so the grid puts focus back
+    // on the target cheaply (no scroll, no reclaim line) instead of treating it
+    // as a loss.
+    var pressOwnsLanding by remember { mutableStateOf(false) }
+    var pressLandingToken by remember { mutableStateOf(0) }
+    // Regains within one press's window: bounded so a target that cannot be
+    // asked cannot turn the settle window into a loop.
+    var pressRegains by remember { mutableStateOf(0) }
+
+    LaunchedEffect(pressLandingToken) {
+        if (pressLandingToken == 0) return@LaunchedEffect
+        delay(PRESS_OWN_MS)
+        pressOwnsLanding = false
+    }
 
     val rowListState = rememberLazyListState()
     val timeScroll = rememberScrollState()
@@ -384,6 +411,16 @@ internal fun GuideGridView(
     val cellRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val channelRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val sidebarRequesters = remember { mutableMapOf<String, FocusRequester>() }
+
+    // Guide scroll/walk frames in COPY DIAGNOSTICS (spec 2026-12-08, F5). The
+    // TV grid had no `frame:` line at all - the 2026-12-08 paste that reported
+    // "scrolling through the guide is all messed up" carried no guide frame
+    // measurement, so any claim about it was an argument from code shape. The
+    // scroll line covers the row fling; the walk line covers the D-pad walk the
+    // viewer actually makes (a focus step inside a rail moves no scroll state),
+    // and both carry the decode-during-frame counts the session already keeps.
+    TrackScrollFrames(label = "guide", state = rowListState)
+    TrackFocusSteps(label = "guide", step = { focusedCellId ?: focusedRow })
 
     // The row models are reused across page merges (round four F6a). Dig four
     // put this list under a `remember` keyed on items + programs + window, which
@@ -586,11 +623,13 @@ internal fun GuideGridView(
         landingInFlight = true
 
         val row = liveRows[target.rowIndex]
+        val edge = target.edgeUtcMillis
         val cell =
-            when (target.landing) {
-                GridLanding.FIRST -> row.cells.firstOrNull { !it.isGap }
-                GridLanding.LAST -> row.cells.lastOrNull { !it.isGap }
-                null -> target.cellId?.let { id -> row.cells.firstOrNull { it.id == id } }
+            when {
+                edge != null -> cellAtEdge(row.cells, edge)
+                target.landing == GridLanding.FIRST -> row.cells.firstOrNull { !it.isGap }
+                target.landing == GridLanding.LAST -> row.cells.lastOrNull { !it.isGap }
+                else -> target.cellId?.let { id -> row.cells.firstOrNull { it.id == id } }
             }
         // A page landing names no cell: which one it lands on is a question
         // about the rows the page PRODUCES, and those can still be arriving
@@ -598,12 +637,14 @@ internal fun GuideGridView(
         // the first frame, so a landing follows its own page instead of asking
         // a cell from the window it just left.
         fun liveLandingCell(): GridCell? =
-            when (target.landing) {
-                GridLanding.FIRST ->
+            when {
+                edge != null ->
+                    liveRows.getOrNull(target.rowIndex)?.cells?.let { cellAtEdge(it, edge) }
+                target.landing == GridLanding.FIRST ->
                     liveRows.getOrNull(target.rowIndex)?.cells?.firstOrNull { !it.isGap }
-                GridLanding.LAST ->
+                target.landing == GridLanding.LAST ->
                     liveRows.getOrNull(target.rowIndex)?.cells?.lastOrNull { !it.isGap }
-                null -> null
+                else -> null
             }
 
         var attempts = 0
@@ -640,6 +681,13 @@ internal fun GuideGridView(
                     focusedRow = target.rowIndex
                     focusedCellId = askCell?.id
                     landed = true
+                    // A landing that worked used to be silent, so a paste could
+                    // not tell "landed where the press meant" from "landed
+                    // somewhere" (spec 2026-12-08, F2/F3).
+                    GuideTrace.note(
+                        "grid landing row=${target.rowIndex} cell=${askCell?.id} " +
+                            "edge=${target.edgeUtcMillis ?: "none"} attempts=$attempts"
+                    )
                     break
                 }
                 withFrameNanos { }
@@ -777,11 +825,35 @@ internal fun GuideGridView(
         // The grid never held focus: nothing was lost (a list->grid toggle keeps
         // the header toggle focused, by design), so there is nothing to reclaim.
         if (!gridOwnedFocus || rows.isEmpty()) return@LaunchedEffect
+        // A press that has just landed still owns focus (spec 2026-12-08, F2).
+        // The gain here is the platform re-seating focus after the reveal
+        // replaced the cell's node - not a loss the viewer caused - so put focus
+        // straight back on the press's own target: one request, no scroll, and
+        // no reclaim line. If that cheap ask fails the window is closed and the
+        // ordinary repair below runs exactly once, so this cannot loop.
+        if (pressOwnsLanding) {
+            val ownRow = focusedRow.coerceIn(0, rows.lastIndex)
+            val ownCell = focusedCellId?.let { id ->
+                rows.getOrNull(ownRow)?.cells?.firstOrNull { it.id == id }
+            }
+            val ownRequester = ownCell?.let { cellRequesters[it.id] }
+                ?: rows.getOrNull(ownRow)?.let { channelRequesters[it.channelKey] }
+            val direct = ownRequester != null &&
+                runCatching { ownRequester.requestFocus() }.getOrDefault(false)
+            pressRegains += 1
+            GuideTrace.note(
+                "grid focus-regain signal=$headerGainSignal row=$ownRow " +
+                    "cell=${ownCell?.id} direct=$direct regain=$pressRegains reason=press-own"
+            )
+            if (direct) return@LaunchedEffect
+            pressOwnsLanding = false
+        }
         // The sidebar is its own home (F1e): a reclaim while the viewer was in
         // the group list belongs back there, not in a grid row.
         if (sidebarVisible && focusHome == GridFocusHome.SIDEBAR) {
             pendingSidebarFocus = true
-            val guideLine = "grid focus-reclaim signal=$headerGainSignal home=sidebar"
+            val guideLine = "grid focus-reclaim signal=$headerGainSignal home=sidebar " +
+                "reason=asked"
             Log.i(
                 "GUIDE",
                 guideLine
@@ -792,6 +864,19 @@ internal fun GuideGridView(
         val rowIndex = focusedRow.coerceIn(0, rows.lastIndex)
         val cell = focusedCellId?.let { id ->
             rows.getOrNull(rowIndex)?.cells?.firstOrNull { it.id == id }
+        }
+        // What the gain says about the focus that was lost (spec 2026-12-08,
+        // F2). The header is where the platform puts focus when it has to pick a
+        // node, and the evidence available here separates the two ways that can
+        // happen: the remembered cell is still in its row and can be asked
+        // (revocation - something took focus from a live node), or it is gone
+        // from the rebuilt window (disposal - the focused node was composed
+        // away), or there is no remembered cell at all (unknown). A paste with
+        // reason=unknown after an ordinary press is a bug report, not a datum.
+        val reclaimReason = when {
+            cell != null -> "revocation"
+            focusedCellId != null -> "disposal"
+            else -> "unknown"
         }
         // 2026-12-05: the reclaim asks the remembered cell DIRECTLY first. The
         // pending landing below is a scroll - it animates the row list and the
@@ -809,7 +894,7 @@ internal fun GuideGridView(
             focusHome = GridFocusHome.CELL
             pendingFocus = null
             val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
-                "cell=${cell.id} home=cell direct=true"
+                "cell=${cell.id} home=cell direct=true reason=$reclaimReason"
             Log.i(
                 "GUIDE",
                 guideLine
@@ -837,7 +922,7 @@ internal fun GuideGridView(
             focusedCellId = null
             pendingFocus = null
             val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
-                "cell=${cell?.id} home=channel direct=true"
+                "cell=${cell?.id} home=channel direct=true reason=$reclaimReason"
             Log.i(
                 "GUIDE",
                 guideLine
@@ -847,7 +932,8 @@ internal fun GuideGridView(
         }
         pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)
         val guideLine = "grid focus-reclaim signal=$headerGainSignal row=$rowIndex " +
-            "cell=${cell?.id} home=${if (cell == null) "channel" else "cell"} direct=false"
+            "cell=${cell?.id} home=${if (cell == null) "channel" else "cell"} direct=false " +
+            "reason=$reclaimReason"
         Log.i(
             "GUIDE",
             guideLine
@@ -1089,6 +1175,21 @@ internal fun GuideGridView(
     }
 
     /**
+     * Arms the settle window a press owns (spec 2026-12-08, F2).
+     *
+     * Called by every press that moves focus in the grid. While it is open, a
+     * header gain is the landing still settling rather than a loss: see
+     * [pressOwnsLanding]. A new press restarts the window and the regain count,
+     * so a viewer walking with the D-pad keeps the cheap repair for the whole
+     * walk, and a press that never settles is bounded rather than looping.
+     */
+    fun ownLandingForPress() {
+        pressLandingToken += 1
+        pressOwnsLanding = true
+        pressRegains = 0
+    }
+
+    /**
      * F1a/F1b: delivers one in-grid move the way [enterGrid] already delivers a
      * sidebar one - the target's own requester FIRST, the pending path as the
      * fallback, one GUIDE line either way.
@@ -1106,6 +1207,7 @@ internal fun GuideGridView(
      * past the right edge would focus something off screen.
      */
     fun handoffFocus(rowIndex: Int, cell: GridCell?, direction: String) {
+        ownLandingForPress()
         val row = rows.getOrNull(rowIndex)
         if (row == null) {
             val guideLine = "grid handoff $direction row=$rowIndex dropped=no-row"
@@ -1128,7 +1230,24 @@ internal fun GuideGridView(
             focusedRow = rowIndex
             focusedCellId = cell?.id
             focusHome = if (cell == null) GridFocusHome.CHANNEL else GridFocusHome.CELL
-            if (cell != null) scope.launch { scrollTimeTo(row, cell, animate = !reducedMotion) }
+            if (cell != null) {
+                // The focused cell stays ANCHORED in its row while the reveal
+                // scrolls the axis (spec 2026-12-08, F2). Anchoring is what the
+                // pending landing already does for the same reason: the row
+                // composes its viewport plus slack, so a cell that scrolls out
+                // of that slice is disposed - and a disposed focused node is how
+                // the header ends up with focus a frame after a press that
+                // worked. [pendingScrollCellId] is the slice's anchor, not a
+                // scroll request, so this does not move anything by itself.
+                pendingScrollCellId = cell.id
+                scope.launch {
+                    try {
+                        scrollTimeTo(row, cell, animate = !reducedMotion)
+                    } finally {
+                        if (pendingScrollCellId == cell.id) pendingScrollCellId = null
+                    }
+                }
+            }
         } else {
             pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)
         }
@@ -1153,6 +1272,7 @@ internal fun GuideGridView(
      * line records which path ran and what it returned.
      */
     fun enterGrid(rowIndex: Int) {
+        ownLandingForPress()
         val row = rows.getOrNull(rowIndex) ?: return
         val requester = channelRequesters[row.channelKey]
         val direct = requester != null &&
@@ -1245,10 +1365,11 @@ internal fun GuideGridView(
                 if (back != window) {
                     window = back
                     pagedByViewer = true
-                    // Land on the LAST cell the new window produces - the press
-                    // was moving towards earlier time, and the same program has
-                    // a different cell id on the other side of a page, so the
-                    // target is resolved after the rebuild (see GridLanding).
+                    ownLandingForPress()
+                    // Mirror of the right page: land on the LAST cell the new
+                    // window produces, which is the continuation towards
+                    // earlier time. Resolved after the rebuild, because the
+                    // same programme has a different clipped id across a page.
                     pendingFocus = GridPendingFocus(
                         rowIndex,
                         cellId = null,
@@ -1281,17 +1402,24 @@ internal fun GuideGridView(
                 // The viewer placed this window; the hour rollover must not
                 // drag it back (2026-11-26).
                 pagedByViewer = true
-                // Same landing rule as the left page, mirrored: the first cell
-                // the NEW window produces, resolved after it is built. A cell id
-                // taken from the old rows is what used to leave this press with
-                // no requester and focus nowhere.
+                ownLandingForPress()
+                // Land on the CONTINUATION cell: the programme covering the new
+                // page's own left edge (spec 2026-12-08, F3). `landing=FIRST`
+                // was the row's first programme in the window, which for a
+                // channel that starts later than the page edge is a different
+                // time entirely - the press then read as a jump. Resolved after
+                // the page is built, because a clipped cell has a different id
+                // on the other side of a page.
                 pendingFocus = GridPendingFocus(
                     rowIndex,
                     cellId = null,
                     channelFocus = false,
-                    landing = GridLanding.FIRST,
+                    edgeUtcMillis = next.startUtcMillis,
                 )
-                GuideTrace.note("grid handoff cell-right-page row=$rowIndex landing=first")
+                GuideTrace.note(
+                    "grid handoff cell-right-page row=$rowIndex landing=edge " +
+                        "t=${next.startUtcMillis}"
+                )
                 return true
             }
             Key.DirectionUp, Key.DirectionDown -> {
@@ -1772,10 +1900,31 @@ private data class GridPendingFocus(
      * [GridLanding].
      */
     val landing: GridLanding? = null,
+
+    /**
+     * For a press that PAGED the axis: the time the new page starts at, whose
+     * programme is the continuation cell to land on (spec 2026-12-08, F3).
+     *
+     * Resolved against the rows the new window produces, for the same reason
+     * [landing] is: a clipped cell has a different id on each side of a page.
+     * `landing = FIRST` was the row's first programme in the window, which for a
+     * channel that has nothing at the page edge is minutes away - the press read
+     * as a jump rather than a page.
+     */
+    val edgeUtcMillis: Long? = null,
 )
 
 /** Which cell of the row a paged press lands on, resolved after the page. */
 private enum class GridLanding { FIRST, LAST }
+
+/**
+ * How long a press owns focus after it lands (spec 2026-12-08, F2).
+ *
+ * The reveal scroll and the re-compose it triggers settle inside a few frames;
+ * a third of a second covers that on a TV box and ends long before the next
+ * deliberate press (a held key repeats at ~2/s, which is 500 ms).
+ */
+private const val PRESS_OWN_MS = 320L
 
 /**
  * Where focus was last: what the header's Down returns to (F1e). The sidebar

@@ -737,6 +737,30 @@ internal fun horizontalTarget(
 }
 
 /**
+ * The cell a paged press lands on: the programme covering [edgeUtcMillis], or
+ * the first one that starts after it, or the last programme in the row (spec
+ * 2026-12-08, F3).
+ *
+ * The edge is the new page's own left edge, so this is the continuation of the
+ * press: a viewer who paged right sees the schedule they were reading shifted a
+ * page over and lands on what sits under that edge in the row they were on. The
+ * old landing was the row's FIRST programme in the window, which for a channel
+ * with a gap at the edge is a different time entirely - the press then looked
+ * like a jump rather than a page. The fallbacks keep the landing inside the grid
+ * when the row has nothing at the edge: next programme, else the last one, else
+ * null (a row with no programmes has nothing to land on, and the handoff falls
+ * back to the channel column).
+ */
+internal fun cellAtEdge(cells: List<GridCell>, edgeUtcMillis: Long): GridCell? {
+    val programs = cells.filter { !it.isGap }
+    if (programs.isEmpty()) return null
+    return programs.firstOrNull {
+        edgeUtcMillis >= it.startUtcMillis && edgeUtcMillis < it.endUtcMillis
+    } ?: programs.firstOrNull { it.startUtcMillis >= edgeUtcMillis }
+        ?: programs.last()
+}
+
+/**
  * The group labels with a saved order applied (F2k-g / T7).
  *
  * All, Recent and Favorites are pinned: they lead in that order, and only when
