@@ -34,6 +34,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.home.PinnedRailsSpec
+import com.kennyb1201.kbstream.data.home.PinnedTopToday
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.widget.CwWidgetPublisher
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -18707,46 +18708,53 @@ private suspend fun calculateEpisodesRemaining(
                                 return@async null
                             }
 
-                            // The row publishes on the LOCAL filters: the
-                            // upcoming-date pass and the distinct-by. The verdicts
-                            // behind them - digital availability (one TMDB detail
-                            // fetch per movie) and the kids ceiling - are OWED,
-                            // not paid here (0.9.397).
+                            // The row publishes the feed AS SENT (spec
+                            // 2026-12-08): no upcoming-date pass, no verdicts -
+                            // the row is a ranking, and a filter that removes one
+                            // of the ten misreports it rather than tightening it.
+                            // See [PinnedTopToday] for the field report and the
+                            // one cut that remains (a repeated id, which is a
+                            // crash guard, not a content decision).
                             //
-                            // The 2026-11-19 paste priced them: `pinned=
-                            // 10ms` from the snapshot, then `pinnedRefined=
-                            // 17115ms` whose whole cost was `pinnedTopToday=
-                            // 17090ms` with `http.toptoday` at 104ms and
-                            // `pinnedCustomCatalogs`/`pinnedPublish` at 7ms and
-                            // 2ms. In other words the batch was a TMDB detail
-                            // call per row item, standing in front of the row it
-                            // belonged to - the same shape the catalog rows had
-                            // before `filterCatalogRowBehind` moved them behind
-                            // their publish.
-                            //
-                            // The releasedYear shortcut cannot help THIS row:
-                            // "Top ... Today" is current-year titles by
-                            // construction, so the one case it skips is the one
-                            // this feed never carries.
-                            val distinct =
-                                (if (hideUpcoming) filterUpcoming(metas) else metas)
-                                    .distinctBy { it.id }
+                            // The verdicts this row used to owe - digital
+                            // availability (one TMDB detail fetch per movie) and
+                            // the kids ceiling - are not owed any more, so
+                            // nothing is registered in `verdictsBehind`. That
+                            // also retires the cost the 2026-11-19 paste
+                            // attributed to this leg (`pinnedTopToday=17090ms`
+                            // against `http.toptoday=104ms`): it was one TMDB
+                            // detail call per row item, and the row no longer
+                            // asks for one.
+                            val published = PinnedTopToday.publish(metas)
+
+                            // A repeated id is the one remaining way this row
+                            // can publish fewer than ten, so it is said out
+                            // loud: the feed sent it, dedupe took it.
+                            if (published.repeated.isNotEmpty()) {
+                                Log.w(
+                                    "HOME_RAILS",
+                                    "pinnedTopToday rail=$catalogId repeated ids " +
+                                        "dropped: " + published.repeated.joinToString(",")
+                                )
+                            }
 
                             if (
-                                distinct.isEmpty()
+                                published.items.isEmpty()
                             ) {
                                 return@async null
                             }
 
-                            val railKey =
-                                railKeyOf(PinnedRailsSpec.ADDON_NAME, catalogId, type)
-                            val visible = withCatalogVerdicts(railKey, distinct)
-
-                            if (
-                                visible.isEmpty()
-                            ) {
-                                return@async null
-                            }
+                            // No verdict pass and no catalog-hide pass: both are
+                            // content filters, and this row is exempt.
+                            val visible = published.items
+                            // Feed count against published count, per row: the
+                            // next short rail is then either "the feed sent
+                            // fewer" or "dedupe took one" from one paste.
+                            Log.i(
+                                "HOME_RAILS",
+                                "pinnedTopToday rail=$catalogId feed=" +
+                                    "${metas.size} published=${visible.size}"
+                            )
 
                             val rail =
                                 Rail(
@@ -18779,10 +18787,12 @@ private suspend fun calculateEpisodesRemaining(
 
                             railSourceOffset[railKeyOf(rail)] = metas.size
 
-                            // Owed to this batch's behind pass, with the items the
-                            // row was built from rather than the ones it shows: the
-                            // pass has to be able to see what the filters took out.
-                            verdictsBehind += PinnedVerdictsBehind(railKey, metas)
+                            // The ranking is the ten the feed sent, so there is no
+                            // page two: without this, scrolling past the row would
+                            // load #11+ (through the very filters this row no
+                            // longer runs), which is neither "the original ten"
+                            // nor the ranking's order.
+                            exhaustedRails.add(railKeyOf(rail))
 
                             rail
                         } catch (e: Exception) {

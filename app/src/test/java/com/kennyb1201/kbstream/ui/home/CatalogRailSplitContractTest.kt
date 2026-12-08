@@ -115,30 +115,33 @@ class CatalogRailSplitContractTest {
     // ── The same pass, owed instead of paid, for the pinned rows ──────────
 
     @Test
-    fun `a pinned Top Today row publishes on the local filters and owes its verdicts`() {
+    fun `a pinned Top Today row publishes the feed as sent`() {
         val pinned = vm.substringAfter("private suspend fun loadPinnedTopTodayRails(")
             .substringBefore("private val _libraryRailItems")
 
+        // Spec 2026-12-08: the row is a RANKING, so nothing content-filters it.
+        // It owed its verdicts from 0.9.397 (that is what kept `pinnedTopToday`
+        // at 17s), and the date pass was the other local filter - the field
+        // report was those filters leaving "Top 10" rows with seven cards.
         assertTrue(
-            "the row is built on the date pass and the distinct-by, which are the " +
-                "two local comparisons a row can be drawn on",
-            pinned.contains("(if (hideUpcoming) filterUpcoming(metas) else metas)") &&
-                pinned.contains(".distinctBy { it.id }")
+            "the row is the ranking the feed sent, in its order",
+            pinned.contains("PinnedTopToday.publish(metas)")
         )
         assertFalse(
-            "and NOT on the verdicts. The 2026-11-19 paste priced this leg: " +
-                "`pinnedTopToday=17090ms` with the addon fetch at 104ms, " +
-                "`pinnedCustomCatalogs` at 7ms and `pinnedPublish` at 2ms - the " +
-                "whole batch was a TMDB detail call per row item standing in front " +
-                "of the row. `Top ... Today` is current-year titles, so the " +
-                "releasedYear shortcut could never skip one of them",
+            "no date pass: a card the feed ranked is not dropped for being upcoming",
+            pinned.contains("filterUpcoming")
+        )
+        assertFalse(
+            "and no verdicts, paid here or owed behind the publish",
             pinned.contains("applyDigitalAvailabilityFilter") ||
-                pinned.contains("kidsFilterMetas")
+                pinned.contains("kidsFilterMetas") ||
+                pinned.contains("PinnedVerdictsBehind(")
         )
         assertTrue(
-            "what it owes is handed back with the items the row was BUILT from, " +
-                "not the ones it shows - the pass has to see what was filtered out",
-            pinned.contains("verdictsBehind += PinnedVerdictsBehind(railKey, metas)")
+            "the behind pass and its snapshot write still exist for the rows that " +
+                "owe them, so the exemption stayed local to this row",
+            vm.contains("private fun deferPinnedVerdicts(") &&
+                vm.contains("verdictsBehind += PinnedVerdictsBehind(")
         )
     }
 

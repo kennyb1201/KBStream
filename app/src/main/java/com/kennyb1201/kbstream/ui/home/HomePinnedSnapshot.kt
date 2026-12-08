@@ -45,9 +45,21 @@ internal object HomePinnedSnapshot {
     private const val ITEM = "I"
     private const val NONE = "~"
 
+    /**
+     * The blob's shape. Bumped when what a rail MEANS changes, so a blob
+     * written under the old meaning cannot be painted under the new one.
+     *
+     * 1 -> 2 (spec 2026-12-08): the built-in "Top ... Today" rows stopped being
+     * content-filtered, so a level-1 blob can hold a shortened row (seven of
+     * ten, say). Painting it would show exactly the field report this change
+     * fixes for one more cold start, so the key moved and the old file is simply
+     * never read again. It is replaced by the first build's unfiltered rows.
+     */
+    private const val BLOB_VERSION = 2
+
     /** The scope key: one profile's ceiling is the other's poison. */
     fun scopeOf(profileId: String, kidsCeiling: Boolean): String =
-        "$profileId|kids=$kidsCeiling"
+        "$profileId|kids=$kidsCeiling|v$BLOB_VERSION"
 
     /** The rails last written for [scope], or empty when there is none. */
     fun load(context: Context, scope: String): List<Rail> {

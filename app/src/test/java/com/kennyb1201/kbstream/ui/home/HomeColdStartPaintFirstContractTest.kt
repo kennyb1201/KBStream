@@ -116,17 +116,20 @@ class HomeColdStartPaintFirstContractTest {
     }
 
     @Test
-    fun `a hidden Top Today row is skipped before it owes a verdict`() {
+    fun `a hidden Top Today row is skipped before it is fetched`() {
         val vm = source(VIEW_MODEL)
         val body = memberBody(vm, "private suspend fun loadPinnedTopTodayRails(")
         val filter = body.indexOf("builtinKeyForCatalogId(")
-        val verdict = body.indexOf("verdictsBehind += ")
+        val fetch = body.indexOf("fetchCatalogThrottled(")
         assertTrue("the hidden filter is missing", filter >= 0)
-        assertTrue("the verdict registration is missing", verdict > 0)
+        assertTrue("the catalog fetch is missing", fetch > 0)
+        // The row registers no verdicts any more (spec 2026-12-08: these two rows
+        // publish the feed as sent), so the thing a hidden row must come before
+        // is the request it would otherwise cost.
         assertTrue(
-            "the row must be dropped before it registers PinnedVerdictsBehind, " +
-                "or a row nobody sees can veto the snapshot rewrite",
-            filter < verdict
+            "the row must be dropped before its catalog request, so hiding a rail " +
+                "still saves the fetch",
+            filter < fetch
         )
         assertTrue(
             "and the parallel map must run over the visible rows only",
