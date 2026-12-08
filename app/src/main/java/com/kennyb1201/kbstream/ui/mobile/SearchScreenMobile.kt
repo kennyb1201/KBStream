@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,8 @@ import com.kennyb1201.kbstream.ui.search.BROWSE_FILTER_MIN_ENTRIES
 import com.kennyb1201.kbstream.ui.search.BrowseCategory
 import com.kennyb1201.kbstream.ui.search.BrowseChipVisibility
 import com.kennyb1201.kbstream.ui.search.BrowseEntry
+import com.kennyb1201.kbstream.ui.search.PickerEntry
+import com.kennyb1201.kbstream.ui.search.PickerScreen
 import com.kennyb1201.kbstream.ui.search.SearchSeed
 import com.kennyb1201.kbstream.ui.search.SearchTitleResult
 import com.kennyb1201.kbstream.ui.search.SearchViewModel
@@ -176,6 +179,27 @@ fun SearchScreenMobile(
         // AOSP build) draws no dead button - the same rule the TV hero uses.
         val focusManager = LocalFocusManager.current
         val voiceSearchHere = remember(context) { voiceSearchAvailable(context) }
+
+        // Search's "Pick something" (spec 2026-12-08): the same overlay the
+        // television page opens, over the same query and chips. Back closes it
+        // onto Search exactly as it was left.
+        var pickerOpen by rememberSaveable { mutableStateOf(false) }
+        if (pickerOpen) {
+            PickerScreen(
+                onClose = { pickerOpen = false },
+                onOpenTitle = { candidate ->
+                    pickerOpen = false
+                    onItemClick(
+                        MetaPreview(
+                            id = candidate.id,
+                            type = candidate.type,
+                            name = candidate.name
+                        )
+                    )
+                }
+            )
+            return@MobileTheme
+        }
 
         val query by viewModel.searchQuery.collectAsStateWithLifecycle()
         val resultsRaw by viewModel.results.collectAsStateWithLifecycle()
@@ -425,6 +449,13 @@ fun SearchScreenMobile(
                             )
                         }
                     }
+                }
+
+                item(key = "pick-something") {
+                    PickerEntry(
+                        onOpen = { pickerOpen = true },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp)
+                    )
                 }
 
                 val statusText = when {

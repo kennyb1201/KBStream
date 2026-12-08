@@ -1,0 +1,390 @@
+package com.kennyb1201.kbstream.ui.search
+
+/**
+ * The rules behind Search's "Pick something" screen (spec 2026-12-08, picker).
+ *
+ * The screen exists to answer one question - "what do I watch right now?" - and
+ * everything that decides the answer is here, pure and free of Android, so a
+ * plain-JVM test pins it rather than a device. The UI is a view of three
+ * choices (runtime, mood, sources) and one list of candidates; the shuffle
+ * dialogue, the empty state and the per-profile "not tonight" list are all
+ * derived from these functions.
+ *
+ * Deliberately NOT on Home: Home's rows and rails are untouched, and nothing
+ * here is reachable from it (the entry lives at the top of Search).
+ */
+
+/**
+ * The runtime chips.
+ *
+ * [capMinutes] is the ceiling, in minutes, applied to a MOVIE's runtime or a
+ * SERIES' typical episode runtime - the only runtime TMDB has for a show. A
+ * candidate with no known runtime is excluded once a cap is chosen and kept
+ * when the choice is [ANY]: "Under 90" is a promise about the number, and a
+ * title whose number nobody knows cannot keep it, while "Any" promises nothing.
+ */
+internal enum class PickerRuntime(val label: String, val capMinutes: Int?) {
+    ANY("Any", null),
+    UNDER_60("Under 60", 60),
+    UNDER_90("Under 90", 90),
+    UNDER_2H("Under 2h", 120);
+
+    /**
+     * The next looser chip, for the empty state's "try …" sentence.
+     *
+     * Looser for "Under 60" is "Under 90" (the example in the spec), because a
+     * shorter ceiling is the stricter promise; past the widest cap the answer
+     * is the unconstrained one.
+     */
+    val looser: PickerRuntime
+        get() = entries.getOrNull(ordinal + 1) ?: ANY
+}
+
+/**
+ * The mood chips, and the only place a mood is defined.
+ *
+ * TMDB genre names, lower-cased, plus the keywords the two moods that no genre
+ * alone describes are built from. A mood matches on genre OR keyword, so
+ * "Mind-bending" reaches a science-fiction film by its genre and a twist-led
+ * thriller by its keyword. Genres are matched by name rather than id on
+ * purpose: the ids differ between the movie and TV namespaces while the names
+ * this app already stores do not, and a name table is testable as text.
+ *
+ * [BACKGROUND] is the "something on while I do something else" mood: it uses
+ * the light, familiar genres and asks the ordering to put what the viewer has
+ * already started first ([prefersStarted]), which is the "rewatchable" half of
+ * the promise - the picker never invents a rewatch, it just sorts one up.
+ */
+internal enum class PickerMood(
+    val label: String,
+    val genres: Set<String>,
+    val keywords: Set<String> = emptySet(),
+    val prefersStarted: Boolean = false
+) {
+    ANY("Any", emptySet()),
+    LIGHT("Light", setOf("comedy", "family", "romance")),
+    TENSE("Tense", setOf("thriller", "horror", "crime")),
+    FUNNY("Funny", setOf("comedy")),
+    FAMILY("Family", setOf("family", "animation")),
+    MIND_BENDING(
+        "Mind-bending",
+        setOf("science fiction", "mystery"),
+        setOf("twist", "mind bending", "time loop", "parallel world", "unreliable narrator", "puzzle")
+    ),
+    BACKGROUND(
+        "Background",
+        setOf("comedy", "family", "romance", "documentary"),
+        prefersStarted = true
+    )
+}
+
+/**
+ * Where the picker is allowed to look.
+ *
+ * [LIBRARY] and [WATCHLIST] are the defaults: the spec's starting point is
+ * "stuff already meant to be watched", so a picker open on a full library can
+ * be answered without spending a single lookup. [CONTINUE] is the only source
+ * under which a WATCHED title may appear (the picker is for deciding, not
+ * re-deciding), and [EVERYWHERE] is the widening to the catalog through the
+ * reads Search already makes.
+ */
+internal enum class PickerSource(val label: String, val defaultOn: Boolean) {
+    LIBRARY("My Library", true),
+    WATCHLIST("Watchlist", true),
+    CONTINUE("Continue Watching", false),
+    EVERYWHERE("Everywhere", false);
+
+    companion object {
+        /** What a fresh profile's picker opens with. */
+        val defaults: Set<PickerSource> = entries.filter { it.defaultOn }.toSet()
+    }
+}
+
+/**
+ * TMDB genre ids, by the same lower-cased names [PickerMood] is written in.
+ *
+ * Needed only by [PickerSource.EVERYWHERE], whose catalog read is a /discover
+ * query and takes ids rather than names. Kept beside the name table so the two
+ * cannot disagree about what a mood means.
+ */
+private val TMDB_GENRE_IDS = mapOf(
+    "action" to 28,
+    "adventure" to 12,
+    "animation" to 16,
+    "comedy" to 35,
+    "crime" to 80,
+    "documentary" to 99,
+    "drama" to 18,
+    "family" to 10751,
+    "fantasy" to 14,
+    "history" to 36,
+    "horror" to 27,
+    "music" to 10402,
+    "mystery" to 9648,
+    "romance" to 10749,
+    "science fiction" to 878,
+    "thriller" to 53,
+    "war" to 10752,
+    "western" to 37
+)
+
+/**
+ * The TV namespace's ids for the names whose movie id is not the TV one.
+ *
+ * /discover/tv is a different catalogue: "Action" and "Adventure" are one
+ * genre there (10759), science fiction and fantasy are one (10765), and war is
+ * war-and-politics (10768). Asking TV for the movie ids returns nothing.
+ */
+private val TMDB_TV_GENRE_IDS = mapOf(
+    "action" to 10759,
+    "adventure" to 10759,
+    "science fiction" to 10765,
+    "fantasy" to 10765,
+    "war" to 10768
+)
+
+/**
+ * The /discover genre ids for [mood], or null when it constrains nothing.
+ *
+ * `|` joins them because that is TMDB's OR separator: "Light" has to mean
+ * comedy OR family OR romance, not films that are all three.
+ */
+internal fun moodGenreIds(mood: PickerMood, isTv: Boolean): String? =
+    genreIdsOf(mood.genres, isTv)
+
+/** The same mapping for arbitrary names, so the ids are testable on their own. */
+internal fun genreIdsOf(names: Collection<String>, isTv: Boolean): String? {
+    if (names.isEmpty()) return null
+    val ids = names.mapNotNull { name ->
+        (if (isTv) TMDB_TV_GENRE_IDS[name] else null) ?: TMDB_GENRE_IDS[name]
+    }.distinct()
+    return ids.takeIf { it.isNotEmpty() }?.joinToString("|")
+}
+
+/**
+ * One thing the picker may choose.
+ *
+ * [key] is the dismissal identity (the "not tonight" list) and is deliberately
+ * wider than [id]: the same title arrives as `tmdb:6032` from the catalog and as
+ * a bare catalogue id from the library, and a dismissal has to mean the title.
+ * Keys are built by the callers that DO know the spellings (see `pickerKey`),
+ * exactly as HiddenTitles' identity set is.
+ *
+ * [rating] and [popular] exist for one ordering rule (taste/rating first); a
+ * missing value sorts last rather than as zero, because "unknown" is not "bad".
+ */
+internal data class PickerCandidate(
+    val key: String,
+    val id: String,
+    val name: String,
+    val type: String,
+    val year: Int? = null,
+    val posterUrl: String? = null,
+    val runtimeMinutes: Int? = null,
+    val genres: Set<String> = emptySet(),
+    val keywords: Set<String> = emptySet(),
+    val rating: Double? = null,
+    val popular: Double? = null,
+    val watched: Boolean = false,
+    val inLibrary: Boolean = false,
+    val inWatchlist: Boolean = false,
+    val inContinue: Boolean = false,
+    val inCatalog: Boolean = false,
+    /**
+     * The runtime promise was applied by the READ that produced this row (a
+     * /discover query with a runtime ceiling), not by a number this build has.
+     * Only [PickerSource.EVERYWHERE] sets it, and only for the filters its own
+     * query carried - see [PickerViewModel], which reloads when they change.
+     */
+    val runtimeVerified: Boolean = false,
+
+    /** The mood was applied by the read that produced this row (a genre query). */
+    val moodVerified: Boolean = false
+)
+
+/** The three chips, as one value. */
+internal data class PickerFilters(
+    val runtime: PickerRuntime = PickerRuntime.ANY,
+    val mood: PickerMood = PickerMood.ANY,
+    val sources: Set<PickerSource> = PickerSource.defaults
+)
+
+/** True when [candidate] has the genre or keyword [mood] is made of. */
+internal fun moodMatches(
+    mood: PickerMood,
+    genres: Collection<String>,
+    keywords: Collection<String>
+): Boolean {
+    // A mood with neither a genre nor a keyword cannot match anything; the
+    // table above never creates one, and this keeps a future entry that does
+    // from silently emptying the grid.
+    if (mood.genres.isEmpty() && mood.keywords.isEmpty()) return false
+    val genreNames = genres.mapTo(HashSet()) { it.trim().lowercase() }
+    if (mood.genres.any { it in genreNames }) return true
+    if (mood.keywords.isEmpty()) return false
+    val keywordNames = keywords.mapTo(HashSet()) { it.trim().lowercase() }
+    return mood.keywords.any { it in keywordNames }
+}
+
+/**
+ * True when the runtime promise holds; see [PickerRuntime].
+ *
+ * [verified] is the catalog's case: a /discover query that carried the ceiling
+ * has already answered the question for every row it returned, and those rows
+ * carry no runtime field to re-check.
+ */
+internal fun runtimeAllows(
+    runtime: PickerRuntime,
+    minutes: Int?,
+    verified: Boolean = false
+): Boolean {
+    val cap = runtime.capMinutes ?: return true
+    if (verified) return true
+    return minutes != null && minutes <= cap
+}
+
+/** True when [candidate] belongs to [source]. */
+internal fun inSource(candidate: PickerCandidate, source: PickerSource): Boolean = when (source) {
+    PickerSource.LIBRARY -> candidate.inLibrary
+    PickerSource.WATCHLIST -> candidate.inWatchlist
+    PickerSource.CONTINUE -> candidate.inContinue
+    PickerSource.EVERYWHERE -> true
+}
+
+/**
+ * The source rule, watched exclusion included.
+ *
+ * A watched title is picked only when [PickerSource.CONTINUE] is one of the
+ * chosen sources: the picker decides what to start, and a title the viewer has
+ * already finished is not a decision - except that "Continue Watching" is a
+ * source whose rows ARE the started ones, so selecting it is the viewer asking
+ * for exactly those.
+ */
+internal fun sourcesAllow(candidate: PickerCandidate, sources: Set<PickerSource>): Boolean {
+    if (sources.isEmpty()) return false
+    if (candidate.watched && PickerSource.CONTINUE !in sources) return false
+    return sources.any { inSource(candidate, it) }
+}
+
+/** The one predicate every grid, shuffle and respin shares. */
+internal fun pickerMatches(candidate: PickerCandidate, filters: PickerFilters): Boolean {
+    if (!sourcesAllow(candidate, filters.sources)) return false
+    if (!runtimeAllows(filters.runtime, candidate.runtimeMinutes, candidate.runtimeVerified)) {
+        return false
+    }
+    return filters.mood == PickerMood.ANY ||
+        candidate.moodVerified ||
+        moodMatches(filters.mood, candidate.genres, candidate.keywords)
+}
+
+/**
+ * Taste/rating order first, then popularity, then the name.
+ *
+ * [PickerMood.BACKGROUND] is the one mood that reorders before the rating: a
+ * half-watched show is what "something on in the background" most often means,
+ * so the started titles come first inside the same matches.
+ */
+internal fun pickerOrder(
+    candidates: List<PickerCandidate>,
+    mood: PickerMood = PickerMood.ANY
+): List<PickerCandidate> {
+    val comparators = mutableListOf<Comparator<PickerCandidate>>()
+    if (mood.prefersStarted) {
+        comparators += compareByDescending<PickerCandidate> { it.inContinue || it.watched }
+    }
+    comparators += compareByDescending<PickerCandidate> { it.rating ?: -1.0 }
+    comparators += compareByDescending<PickerCandidate> { it.popular ?: -1.0 }
+    comparators += compareBy { it.name.lowercase() }
+    return candidates.sortedWith(comparators.reduce { a, b -> a.then(b) })
+}
+
+/**
+ * What the viewer may be offered: the matches, minus what is hidden "tonight",
+ * in order.
+ *
+ * [hiddenUntil] maps a dismissal key to the wall-clock millisecond it lapses at;
+ * an entry that has lapsed is treated as absent (and pruned by the store), so
+ * the list cannot drift into a permanent ban by accident.
+ */
+internal fun pickerOffer(
+    candidates: List<PickerCandidate>,
+    filters: PickerFilters,
+    hiddenUntil: Map<String, Long> = emptyMap(),
+    nowMs: Long = 0L
+): List<PickerCandidate> = pickerOrder(
+    candidates.filter {
+        pickerMatches(it, filters) && !stillHidden(hiddenUntil[it.key], nowMs)
+    },
+    filters.mood
+)
+
+/**
+ * Which chip to loosen when nothing matches.
+ *
+ * The spec's empty state names the filter to loosen rather than drawing a blank
+ * grid ("Nothing under 60 in Tense — try Under 90"), so the sentence is derived
+ * from the same values the chips show and can never name a chip that is not on
+ * screen.
+ */
+internal fun pickerEmptyHint(filters: PickerFilters): String = when {
+    filters.runtime != PickerRuntime.ANY && filters.mood != PickerMood.ANY ->
+        "Nothing ${filters.runtime.label.lowercase()} in ${filters.mood.label} — " +
+            "try ${filters.runtime.looser.label}"
+
+    filters.runtime != PickerRuntime.ANY ->
+        "Nothing ${filters.runtime.label.lowercase()} — try ${filters.runtime.looser.label}"
+
+    filters.mood != PickerMood.ANY ->
+        "Nothing in ${filters.mood.label} — try Any mood"
+
+    filters.sources != PickerSource.defaults ->
+        "Nothing in ${filters.sources.joinToString(", ") { it.label }} — try Everywhere"
+
+    else ->
+        "Nothing to pick from yet — add a few titles to My Library or your watchlist"
+}
+
+/**
+ * The identity a dismissal is kept under.
+ *
+ * Deliberately the TMDB id when there is one and the IMDb id otherwise: the
+ * same film arrives as `tmdb:603` from the catalog, a bare `603` from the
+ * library and a `tt0133093` from an add-on, and "not tonight" has to mean the
+ * title rather than the spelling. A row with neither falls back to type+name,
+ * which is still stable for the week the dismissal lives.
+ */
+internal fun pickerKey(
+    type: String,
+    imdbId: String? = null,
+    tmdbId: Int? = null,
+    name: String = ""
+): String {
+    val kind = if (type.equals("series", true) || type.equals("tv", true)) "series" else "movie"
+    return when {
+        tmdbId != null -> "$kind:tmdb:$tmdbId"
+        !imdbId.isNullOrBlank() -> "$kind:$imdbId"
+        else -> "$kind:${name.trim().lowercase()}"
+    }
+}
+
+/** How long "Not tonight" hides a title: the spec's seven days, in millis. */
+internal const val NOT_TONIGHT_MS = 7L * 24L * 60L * 60L * 1000L
+
+/** True while a dismissal has not lapsed; null (never dismissed) is false. */
+internal fun stillHidden(untilMs: Long?, nowMs: Long): Boolean =
+    untilMs != null && untilMs > nowMs
+
+/**
+ * The shuffle's own index choice.
+ *
+ * [exclude] is the title just rejected: a Respin must land on a DIFFERENT match
+ * (with one match it has nowhere else to go, so it lands there and the dialogue
+ * says so). [draw] takes a bound and returns 0 until it - injected so the rule
+ * is testable without a random source.
+ */
+internal fun shuffleIndex(size: Int, exclude: Int = -1, draw: (Int) -> Int): Int {
+    if (size <= 0) return -1
+    val choices = (0 until size).filter { it != exclude }
+    if (choices.isEmpty()) return -1
+    return choices[draw(choices.size).coerceIn(0, choices.size - 1)]
+}

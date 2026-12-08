@@ -640,6 +640,15 @@ object PrefsPayloadBuilder {
      * would put a title back on the device that just unhid it.
      */
     const val KEY_HIDDEN_TITLES = "hidden_titles"
+
+    /**
+     * The Search picker's "Not tonight" list (spec 2026-12-08, picker).
+     *
+     * Per profile like every other dismissal: a title the television turned down
+     * is not offered by the phone's picker for the same profile either. Skipped
+     * by the push when it holds nothing live (see [buildPickerNotTonight]).
+     */
+    const val KEY_PICKER_NOT_TONIGHT = "picker_not_tonight"
     const val KEY_PROFILES = "profiles"
 
     fun buildAll(context: Context): List<Pair<String, JsonObject>> = listOf(
@@ -700,6 +709,7 @@ object PrefsPayloadBuilder {
         // SupabaseSync.pushPrefsBlobs): a fresh device publishing its empty set
         // would erase the account's hidden titles on every sibling.
         KEY_HIDDEN_TITLES to buildHiddenTitles(context),
+        KEY_PICKER_NOT_TONIGHT to buildPickerNotTonight(context),
         KEY_PROFILES to com.kennyb1201.kbstream.data.sync.ProfileManager.profilesSyncBlob(context)
     )
 
@@ -1811,6 +1821,13 @@ object PrefsPayloadBuilder {
         ) {
             keys += KEY_HIDDEN_TITLES
         }
+        // Same rule for the picker's dismissals: a profile that never said
+        // "not tonight" must not publish an empty blob over a sibling's week.
+        if (com.kennyb1201.kbstream.data.library.PickerNotTonight
+                .encodedForSync(context, profileId) != null
+        ) {
+            keys += KEY_PICKER_NOT_TONIGHT
+        }
 
         STORE_KEYS.forEach { (key, stores) ->
             if (stores.any { store -> hasLocalPrefs(context, profileId, store) }) keys += key
@@ -1848,6 +1865,22 @@ object PrefsPayloadBuilder {
         KEY_DISMISSALS to listOf("continue_watching_dismissals"),
         KEY_BINGECAT_PROFILE_MAP to listOf(BINGECAT_MAP_SYNC_STORE)
     )
+
+    /**
+     * The picker's "Not tonight" blob: the store's own encoded map, plus the
+     * moment this copy was built. Blank entries mean this profile has nothing to
+     * say, which the push path skips.
+     */
+    fun buildPickerNotTonight(context: Context): JsonObject =
+        buildJsonObject {
+            put("updatedAt", System.currentTimeMillis())
+            put(
+                "entries",
+                com.kennyb1201.kbstream.data.library.PickerNotTonight
+                    .encodedForSync(context)
+                    .orEmpty()
+            )
+        }
 }
 
 /**
@@ -2103,6 +2136,8 @@ object PrefsPayloadApplier {
                 applyTasteSignals(context, payload, profileId)
             PrefsPayloadBuilder.KEY_HIDDEN_TITLES ->
                 applyHiddenTitles(context, payload, profileId)
+            PrefsPayloadBuilder.KEY_PICKER_NOT_TONIGHT ->
+                applyPickerNotTonight(context, payload, profileId)
             PrefsPayloadBuilder.KEY_PROFILES ->
                 com.kennyb1201.kbstream.data.sync.ProfileManager.applyProfilesPayload(
                     context, payload
@@ -2452,6 +2487,26 @@ object PrefsPayloadApplier {
             .mergeFromSync(context, entries, removed, profileId)
         if (changed > 0) {
             android.util.Log.i(TAG, "hidden titles: merged $changed row(s) from the account")
+        }
+    }
+
+    /**
+     * A sibling's dismissals, MERGED rather than adopted: the later lapse time
+     * wins per title, and a lapsed entry is not resurrected.
+     */
+    private fun applyPickerNotTonight(
+        context: Context,
+        payload: JsonObject,
+        profileId: String?
+    ) {
+        val entries = (payload["entries"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.content
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        val changed = com.kennyb1201.kbstream.data.library.PickerNotTonight
+            .mergeFromSync(context, entries, profileId)
+        if (changed > 0) {
+            android.util.Log.i(TAG, "picker not-tonight: merged $changed title(s) from the account")
         }
     }
 

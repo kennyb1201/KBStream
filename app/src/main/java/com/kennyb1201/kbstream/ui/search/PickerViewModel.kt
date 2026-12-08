@@ -1,0 +1,436 @@
+package com.kennyb1201.kbstream.ui.search
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
+import com.kennyb1201.kbstream.data.kb.KBFilters
+import com.kennyb1201.kbstream.data.library.LibraryItem
+import com.kennyb1201.kbstream.data.library.PickerNotTonight
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
+import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
+import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * The state behind Search's "Pick something" screen (spec 2026-12-08, picker).
+ *
+ * What this owns is the WIRING, not the rules: which reads feed the candidate
+ * list, how a title is decomposed into the facts the rules filter on, and what a
+ * tap does. Every decision (what a mood means, what a runtime cap excludes, what
+ * the empty state says, which index a Respin lands on) lives in [PickerRules]
+ * and is pinned by a plain-JVM test.
+ *
+ * Sources, and why each is cheap:
+ *
+ *  - LIBRARY and WATCHLIST are the rows the Library tab has already read. The
+ *    screen hands them in ([setLibraryRows]) rather than this class making a
+ *    second set of tracker calls, so a picker open costs exactly what opening
+ *    the Library costs - nothing new.
+ *  - CONTINUE is the watch-history database, already local.
+ *  - EVERYWHERE is a /discover read through [TmdbRepository.discoverKB], the
+ *    same catalog path Search and Home use: it carries the active profile's kids
+ *    ceiling and the digital-release filter itself, is cached for ten minutes,
+ *    and is skipped entirely unless the viewer turns the chip on.
+ *
+ * Metadata (runtime, genres, keywords) is only asked for when a chip that needs
+ * it is on: with "Any / Any" the grid is the rows themselves. A request per
+ * title is bounded ([DECORATE_LIMIT]) and goes through the repository's cached
+ * enriched read, which is the same 12 h memory / 30 d disk detail cache the
+ * Detail screen fills - so a library the viewer browses is usually already
+ * answered.
+ */
+@HiltViewModel
+class PickerViewModel @Inject constructor(
+    application: Application,
+    private val tmdb: TmdbRepository
+) : AndroidViewModel(application) {
+
+    private val context = application.applicationContext
+
+    private val _filters = MutableStateFlow(loadFilters())
+    val filters: StateFlow<PickerFilters> = _filters.asStateFlow()
+
+    /** Library + watchlist rows, handed in by the screen (see [setLibraryRows]). */
+    private val _local = MutableStateFlow<List<PickerCandidate>>(emptyList())
+
+    /** Continue Watching parents, watched by definition. */
+    private val _continue = MutableStateFlow<List<PickerCandidate>>(emptyList())
+
+    /** The Everywhere batch, valid only for the filters its query carried. */
+    private val _catalog = MutableStateFlow<List<PickerCandidate>>(emptyList())
+
+    private val _hidden = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    private val _catalogLoading = MutableStateFlow(false)
+    val catalogLoading: StateFlow<Boolean> = _catalogLoading.asStateFlow()
+
+    /** The shuffle's current title, or null when it is not up. */
+    private val _picked = MutableStateFlow<PickerCandidate?>(null)
+    val picked: StateFlow<PickerCandidate?> = _picked.asStateFlow()
+
+    /** The offer: matches, minus tonight's dismissals, in taste/rating order. */
+    val offer: StateFlow<List<PickerCandidate>> = combine(
+        _local,
+        _continue,
+        _catalog,
+        combine(_filters, _hidden) { filters, hidden -> filters to hidden }
+    ) { local, cont, catalog, (filters, hidden) ->
+        pickerOffer(
+            candidates = local + cont + catalog,
+            filters = filters,
+            hiddenUntil = hidden,
+            nowMs = System.currentTimeMillis()
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The same answer as [offer], for a caller that needs it right now. */
+    private fun currentOffer(): List<PickerCandidate> = offer.value
+
+    init {
+        _hidden.value = PickerNotTonight.live(context)
+        watchContinueWatching()
+    }
+
+    // ── rows handed in by the screen ───────────────────────────────────────
+
+    /**
+     * Feeds the Library tab's rows in.
+     *
+     * The rows arrive as [LibraryItem]s because that is what the Library screen
+     * read; the keys are the same identity the dismissals use ([pickerKey]), so
+     * a title that is both in the library and in the watchlist is one card, not
+     * two.
+     */
+    fun setLibraryRows(library: List<LibraryItem>, watchlist: List<LibraryItem>) {
+        val byName = LinkedHashMap<String, PickerCandidate>()
+        fun add(item: LibraryItem, inLibrary: Boolean, inWatchlist: Boolean) {
+            val type = item.mediaType.ifBlank { "movie" }
+            val key = pickerKey(type, item.imdbId, item.tmdbId, item.title)
+            val existing = byName[key]
+            val merged = if (existing == null) {
+                PickerCandidate(
+                    key = key,
+                    id = item.navigationId ?: item.imdbId ?: key,
+                    name = item.title,
+                    type = type,
+                    year = item.year,
+                    posterUrl = item.posterUrl,
+                    inLibrary = inLibrary,
+                    inWatchlist = inWatchlist
+                )
+            } else {
+                existing.copy(
+                    inLibrary = existing.inLibrary || inLibrary,
+                    inWatchlist = existing.inWatchlist || inWatchlist,
+                    posterUrl = existing.posterUrl ?: item.posterUrl,
+                    year = existing.year ?: item.year
+                )
+            }
+            byName[key] = merged
+        }
+        library.forEach { add(it, inLibrary = true, inWatchlist = false) }
+        watchlist.forEach { add(it, inLibrary = false, inWatchlist = true) }
+        _local.value = byName.values.toList()
+        gateForKids()
+        decorateIfNeeded()
+    }
+
+    /**
+     * The kids ceiling, applied to the rows the picker was handed.
+     *
+     * The spec's rule is that a kids profile gets no picker path around the
+     * certification gate, and the picker is a surface the ceiling had never
+     * seen: the Library rows are read for a profile, not vetted for one. So the
+     * same repository call the app's other out-of-screen surfaces use
+     * ([TmdbRepository.kidsFilterMetas], which owns the known-unknown rule and
+     * fails closed on a strict ceiling) vets every local row before it can be
+     * offered. Nothing happens at all on a profile with no ceiling: this is one
+     * lookup per row and only for kids. The Everywhere catalog needs no pass
+     * here - [TmdbRepository.discoverKB] applies the ceiling itself.
+     */
+    private fun gateForKids() {
+        if (tmdb.kidsMaxAge() == null) return
+        val rows = _local.value
+        if (rows.isEmpty()) return
+        viewModelScope.launch {
+            val allowed = runCatching {
+                tmdb.kidsFilterMetas(
+                    rows.map { MetaPreview(id = it.id, type = it.type, name = it.name) }
+                )
+            }.getOrNull() ?: return@launch
+            val keep = allowed.mapTo(HashSet()) { it.id }
+            _local.update { list -> list.filter { it.id in keep } }
+        }
+    }
+
+    private fun watchContinueWatching() {
+        viewModelScope.launch {
+            runCatching {
+                WatchHistoryRepository(context).continueWatchingParentsFlow().collect { rows ->
+                    _continue.value = rows.map(::continueCandidate)
+                    decorateIfNeeded()
+                }
+            }
+        }
+    }
+
+    private fun continueCandidate(row: WatchHistoryEntity): PickerCandidate {
+        val type = row.type.ifBlank { "series" }
+        val tmdbId = row.parentId.removePrefix("tmdb:").toIntOrNull()
+        val imdb = row.parentId.takeIf { it.startsWith("tt") }
+        val key = pickerKey(type, imdb, tmdbId, row.name)
+        return PickerCandidate(
+            key = key,
+            id = row.parentId,
+            name = row.name,
+            type = type,
+            posterUrl = row.poster ?: row.backdropUrl,
+            // A Continue Watching row is what "started" means; the picker may
+            // only offer it when the Continue Watching source is on (see
+            // sourcesAllow), which is exactly the spec's rule.
+            watched = true,
+            inContinue = true
+        )
+    }
+
+    // ── chips ──────────────────────────────────────────────────────────────
+
+    fun setRuntime(runtime: PickerRuntime) {
+        if (_filters.value.runtime == runtime) return
+        updateFilters(_filters.value.copy(runtime = runtime))
+    }
+
+    fun setMood(mood: PickerMood) {
+        if (_filters.value.mood == mood) return
+        updateFilters(_filters.value.copy(mood = mood))
+    }
+
+    /** A source chip toggles; the last one cannot be switched off. */
+    fun toggleSource(source: PickerSource) {
+        val current = _filters.value.sources
+        val next = if (source in current) {
+            if (current.size <= 1) return else current - source
+        } else {
+            current + source
+        }
+        updateFilters(_filters.value.copy(sources = next))
+    }
+
+    private fun updateFilters(filters: PickerFilters) {
+        // A catalog batch is only valid for the query that asked for it, so any
+        // change drops it instead of re-verifying rows against new chips.
+        _catalog.value = emptyList()
+        _filters.value = filters
+        saveFilters(filters)
+        decorateIfNeeded()
+        if (PickerSource.EVERYWHERE in filters.sources) loadCatalog()
+    }
+
+    // ── shuffle ────────────────────────────────────────────────────────────
+
+    /**
+     * Lands on a match.
+     *
+     * [respin] excludes the title already on screen, which is the difference
+     * between the two buttons: Play starts it, Respin asks for another.
+     */
+    fun shuffle(respin: Boolean = false) {
+        val matches = currentOffer()
+        if (matches.isEmpty()) {
+            _picked.value = null
+            return
+        }
+        val onScreen = _picked.value
+        val exclude = if (respin && onScreen != null) matches.indexOfFirst { it.key == onScreen.key } else -1
+        val index = shuffleIndex(matches.size, exclude) { kotlin.random.Random.nextInt(it) }
+        // -1 is \"no alternative\" (one match, already on screen): the dialogue
+        // keeps the title it is showing rather than closing on a respin.
+        if (index >= 0) _picked.value = matches[index]
+    }
+
+    /** "Not tonight": seven days out of the picker, and nothing else. */
+    fun notTonight() {
+        val current = _picked.value ?: return
+        PickerNotTonight.hide(context, current.key)
+        _hidden.value = PickerNotTonight.live(context)
+        _picked.value = null
+    }
+
+    fun dismissShuffle() {
+        _picked.value = null
+    }
+
+    // ── catalog (Everywhere) ───────────────────────────────────────────────
+
+    /**
+     * Loads the Everywhere batch for the CURRENT chips.
+     *
+     * Both namespaces are asked for, because a picker that answered with films
+     * only would quietly drop every show. The kids ceiling and the
+     * digital-release filter ride inside [TmdbRepository.discoverKB]; nothing
+     * here re-implements either. A failure is an empty batch, never an error
+     * state: the local sources still answer.
+     */
+    fun loadCatalog() {
+        val filters = _filters.value
+        if (PickerSource.EVERYWHERE !in filters.sources) return
+        if (_catalogLoading.value) return
+        _catalogLoading.value = true
+        viewModelScope.launch {
+            val cap = filters.runtime.capMinutes
+            val loaded = mutableListOf<PickerCandidate>()
+            for (isTv in listOf(false, true)) {
+                val page = runCatching {
+                    tmdb.discoverKB(
+                        mediaType = if (isTv) "tv" else "movie",
+                        sortBy = "vote_average.desc",
+                        filters = KBFilters(
+                            withGenres = moodGenreIds(filters.mood, isTv),
+                            withRuntimeLte = cap,
+                            // Keeps a one-vote outlier from leading the grid.
+                            voteCountGte = VOTE_FLOOR
+                        )
+                    )
+                }.getOrNull().orEmpty()
+                loaded += page.map { it.toCandidate(isTv, filters) }
+            }
+            // Only apply if the chips that asked for this are still the chips.
+            if (_filters.value == filters) _catalog.value = loaded
+            _catalogLoading.value = false
+        }
+    }
+
+    private fun TmdbDiscoverItem.toCandidate(
+        isTv: Boolean,
+        filters: PickerFilters
+    ): PickerCandidate {
+        val type = if (isTv) "series" else "movie"
+        return PickerCandidate(
+            key = pickerKey(type, tmdbId = id),
+            id = "tmdb:$id",
+            name = (if (isTv) name else title).orEmpty(),
+            type = type,
+            year = (if (isTv) firstAirDate else releaseDate)
+                ?.take(4)?.toIntOrNull(),
+            posterUrl = posterPath,
+            rating = voteAverage,
+            popular = voteCount?.toDouble(),
+            inCatalog = true,
+            // The query carried them, and these rows carry no field to re-check.
+            runtimeVerified = filters.runtime.capMinutes != null,
+            moodVerified = filters.mood != PickerMood.ANY
+        )
+    }
+
+    // ── metadata for the local rows ────────────────────────────────────────
+
+    /** Keys already asked about, so a chip change never re-asks. */
+    private val decorated = HashSet<String>()
+    private var decorating = false
+
+    /**
+     * Fills in runtime/genres/keywords for the local rows, when a chip needs them.
+     *
+     * Bounded by [DECORATE_LIMIT] and by the repository's own cache: the first
+     * open of a fresh profile may ask about a handful of titles, and every open
+     * after that is served from the detail cache. A failed or unknown title is
+     * simply left unknown - which is what [runtimeAllows] and [moodMatches] are
+     * written to cope with.
+     */
+    private fun decorateIfNeeded() {
+        val filters = _filters.value
+        if (filters.runtime == PickerRuntime.ANY && filters.mood == PickerMood.ANY) return
+        if (decorating) return
+        val pending = (_local.value + _continue.value)
+            .filter { it.key !in decorated && it.runtimeMinutes == null }
+            .take(DECORATE_LIMIT)
+        if (pending.isEmpty()) return
+        decorating = true
+        viewModelScope.launch {
+            pending.forEach { candidate ->
+                decorated += candidate.key
+                val detail = runCatching {
+                    tmdb.fetchEnrichedMetaCached(
+                        imdbId = candidate.id,
+                        type = candidate.type
+                    )
+                }.getOrNull() ?: return@forEach
+                applyMetadata(candidate.key, detail)
+            }
+            decorating = false
+        }
+    }
+
+    private fun applyMetadata(key: String, detail: TmdbDetail) {
+        val isTv = detail.episodeRunTime.isNotEmpty() || detail.firstAirDate != null
+        val runtime = (if (isTv) detail.episodeRunTime.firstOrNull() else detail.runtime)
+        val genres = detail.genres.mapTo(HashSet()) { it.name }
+        val keywords = detail.keywords?.keywords?.mapTo(HashSet()) { it.name }.orEmpty()
+        fun enrich(candidate: PickerCandidate) = candidate.copy(
+            runtimeMinutes = candidate.runtimeMinutes ?: runtime,
+            genres = candidate.genres + genres,
+            keywords = candidate.keywords + keywords,
+            rating = candidate.rating ?: detail.voteAverage
+        )
+        _local.update { rows -> rows.map { if (it.key == key) enrich(it) else it } }
+        _continue.update { rows -> rows.map { if (it.key == key) enrich(it) else it } }
+    }
+
+    // ── remembered chips ───────────────────────────────────────────────────
+
+    private fun prefs() = Prefs.file(context, ProfileStorage.prefsName(context, PREFS_BASE))
+
+    private fun loadFilters(): PickerFilters {
+        val store = runCatching { prefs() }.getOrNull() ?: return PickerFilters()
+        val runtime = store.getString(KEY_RUNTIME, null)
+            ?.let { name -> PickerRuntime.entries.firstOrNull { it.name == name } }
+            ?: PickerRuntime.ANY
+        val mood = store.getString(KEY_MOOD, null)
+            ?.let { name -> PickerMood.entries.firstOrNull { it.name == name } }
+            ?: PickerMood.ANY
+        val sources = store.getString(KEY_SOURCES, null)
+            ?.split(',')
+            ?.mapNotNull { name -> PickerSource.entries.firstOrNull { it.name == name } }
+            ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
+            ?: PickerSource.defaults
+        return PickerFilters(runtime = runtime, mood = mood, sources = sources)
+    }
+
+    private fun saveFilters(filters: PickerFilters) {
+        runCatching {
+            prefs().edit()
+                .putString(KEY_RUNTIME, filters.runtime.name)
+                .putString(KEY_MOOD, filters.mood.name)
+                .putString(KEY_SOURCES, filters.sources.joinToString(",") { it.name })
+                .apply()
+        }
+    }
+
+    private companion object {
+        const val PREFS_BASE = "kbstream_picker"
+        const val KEY_RUNTIME = "runtime"
+        const val KEY_MOOD = "mood"
+        const val KEY_SOURCES = "sources"
+
+        /** How many local rows the first mood/runtime open may ask TMDB about. */
+        const val DECORATE_LIMIT = 40
+
+        /** The catalog's popularity floor, so a one-vote title cannot lead. */
+        const val VOTE_FLOOR = 50
+    }
+}

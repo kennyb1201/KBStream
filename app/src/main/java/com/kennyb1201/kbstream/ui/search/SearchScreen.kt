@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -115,6 +116,31 @@ fun SearchScreen(
             onOpenDecadeScreen = onOpenDecadeScreen,
             listState = listState,
             viewModel = viewModel
+        )
+        return
+    }
+
+    // Search's "Pick something" screen (spec 2026-12-08, picker). It is a
+    // surface of THIS page rather than a navigation destination: Back closes it
+    // onto the query, chips and scroll position exactly as they were left, and
+    // nothing in the nav stack, no route and no Home surface is involved.
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    if (pickerOpen) {
+        PickerScreen(
+            onClose = { pickerOpen = false },
+            onOpenTitle = { candidate ->
+                pickerOpen = false
+                // The picker decides WHAT to watch; the normal path decides how
+                // to play it, so this is an ordinary title open and never a
+                // bypass of the streams picker.
+                onItemClick(
+                    MetaPreview(
+                        id = candidate.id,
+                        type = candidate.type,
+                        name = candidate.name
+                    )
+                )
+            }
         )
         return
     }
@@ -535,6 +561,13 @@ fun SearchScreen(
                     // the D-pad never reaches this screen's key handler.
                     onEditingChanged = { heroSearchEditing = it }
                 )
+            }
+
+            // The picker's entry, directly under the field: one press from the
+            // search bar into "just decide for me", and nothing above it but
+            // the field itself.
+            item(key = "pick-something") {
+                PickerEntry(onOpen = { pickerOpen = true })
             }
 
             if (suggestions.isNotEmpty()) {

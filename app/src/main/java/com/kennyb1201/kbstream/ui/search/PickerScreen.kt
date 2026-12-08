@@ -1,0 +1,428 @@
+package com.kennyb1201.kbstream.ui.search
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
+import com.kennyb1201.kbstream.ui.components.PosterCaptions
+import com.kennyb1201.kbstream.ui.components.rememberPosterSize
+import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
+import com.kennyb1201.kbstream.ui.library.LibraryViewModel
+import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBVoid
+
+/**
+ * Search's "Pick something" screen (spec 2026-12-08, picker).
+ *
+ * One screen over the Search page, opened from the entry at the top of it, on
+ * the television and on a phone alike: three chip rows, a shuffle, and a grid of
+ * what is left. The chips are the whole interface - every rule behind them lives
+ * in [PickerRules], and this file only draws their current answer.
+ *
+ * The library and watchlist rows are the Library tab's own read
+ * ([LibraryViewModel]), fed in rather than re-fetched: the picker must not be a
+ * second set of tracker calls, and the rows it draws are exactly the rows the
+ * Library screen would show for the same profile. Continue Watching and the
+ * Everywhere catalog live in [PickerViewModel].
+ *
+ * Back is the screen's own: the shuffle dialogue closes first, then the picker
+ * returns to Search with the query and filters exactly as they were left, which
+ * is what "Back returns to Search intact" means and why the picker is an
+ * overlay of the Search page rather than a navigation destination.
+ */
+@Composable
+internal fun PickerScreen(
+    onClose: () -> Unit,
+    onOpenTitle: (PickerCandidate) -> Unit
+) {
+    val picker: PickerViewModel = hiltViewModel()
+    val library: LibraryViewModel = hiltViewModel()
+
+    // The Library tab's own read. refresh() is the same call opening the
+    // Library makes; the rows it answers with are handed to the picker.
+    LaunchedEffect(Unit) { library.refresh() }
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(libraryState.localItems, libraryState.watchlistItems) {
+        picker.setLibraryRows(libraryState.localItems, libraryState.watchlistItems)
+    }
+
+    val filters by picker.filters.collectAsStateWithLifecycle()
+    val offer by picker.offer.collectAsStateWithLifecycle()
+    val picked by picker.picked.collectAsStateWithLifecycle()
+    val catalogLoading by picker.catalogLoading.collectAsStateWithLifecycle()
+
+    BackHandler {
+        if (picked != null) picker.dismissShuffle() else onClose()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KBVoid)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            PickerHeader(
+                count = offer.size,
+                loading = catalogLoading,
+                onClose = onClose
+            )
+            PickerChipRow(
+                options = PickerRuntime.entries,
+                label = { it.label },
+                selected = filters.runtime,
+                onSelect = picker::setRuntime
+            )
+            PickerChipRow(
+                options = PickerMood.entries,
+                label = { it.label },
+                selected = filters.mood,
+                onSelect = picker::setMood
+            )
+            PickerSourceRow(
+                sources = filters.sources,
+                onToggle = picker::toggleSource
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PickerChip(
+                    label = "Shuffle",
+                    selected = true,
+                    onClick = { picker.shuffle() }
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = if (offer.isEmpty()) "" else "${offer.size} to pick from",
+                    color = Color(0xFF9AA4B2),
+                    fontSize = 13.sp
+                )
+            }
+
+            if (offer.isEmpty()) {
+                PickerEmpty(hint = pickerEmptyHint(filters))
+            } else {
+                PickerGrid(
+                    candidates = offer,
+                    onOpen = onOpenTitle
+                )
+            }
+        }
+
+        picked?.let { candidate ->
+            PickerShuffleOverlay(
+                candidate = candidate,
+                onPlay = { onOpenTitle(candidate) },
+                onRespin = { picker.shuffle(respin = true) },
+                onNotTonight = { picker.notTonight() },
+                onClose = { picker.dismissShuffle() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PickerHeader(count: Int, loading: Boolean, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Pick something",
+                color = Color.White,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (loading) "Looking through the catalog…" else
+                    "Runtime, mood and where to look — then shuffle.",
+                color = Color(0xFF9AA4B2),
+                fontSize = 13.sp
+            )
+        }
+        PickerChip(label = "Back to Search", selected = false, onClick = onClose)
+    }
+}
+
+@Composable
+private fun <T> PickerChipRow(
+    options: List<T>,
+    label: (T) -> String,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(options) { option ->
+            PickerChip(
+                label = label(option),
+                selected = option == selected,
+                onClick = { onSelect(option) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PickerSourceRow(sources: Set<PickerSource>, onToggle: (PickerSource) -> Unit) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(PickerSource.entries) { source ->
+            PickerChip(
+                label = source.label,
+                selected = source in sources,
+                onClick = { onToggle(source) }
+            )
+        }
+    }
+}
+
+/**
+ * One chip. Focus is what a D-pad is on: the ring is the only affordance a
+ * television has, so it is drawn from the focus state rather than from hover.
+ */
+@Composable
+private fun PickerChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .onFocusChanged { focused = it.hasFocus }
+            .background(if (selected) KBAccent.copy(alpha = 0.22f) else KBSurface, shape)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color.White else if (selected) KBAccent else KBSurfaceRaised,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected || focused) Color.White else Color(0xFFC3CAD4),
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+private fun PickerEmpty(hint: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp, vertical = 48.dp),
+        contentAlignment = Alignment.TopStart
+    ) {
+        Column {
+            Text(
+                text = "Nothing matches",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(text = hint, color = Color(0xFF9AA4B2), fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun PickerGrid(candidates: List<PickerCandidate>, onOpen: (PickerCandidate) -> Unit) {
+    val posterSize = rememberPosterSize()
+    val tileWidth = rememberPosterTileWidth(posterSize.width)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = tileWidth),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        items(candidates, key = { it.key }) { candidate ->
+            PickerTile(candidate = candidate, posterSize = posterSize, onOpen = onOpen)
+        }
+    }
+}
+
+@Composable
+private fun PickerTile(
+    candidate: PickerCandidate,
+    posterSize: com.kennyb1201.kbstream.ui.components.PosterSize,
+    onOpen: (PickerCandidate) -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .width(rememberPosterTileWidth(posterSize.width))
+            .onFocusChanged { focused = it.hasFocus }
+    ) {
+        GlobalPosterCard(
+            posterUrl = posterUrlOf(candidate),
+            contentDescription = candidate.name,
+            isWatched = candidate.watched,
+            onClick = { onOpen(candidate) },
+            posterWidth = posterSize.width,
+            posterHeight = posterSize.height,
+            // Its own id and type, so the shared art resolver fills in the
+            // backdrop and clearlogo the same way every other tile does.
+            artId = candidate.id,
+            artType = candidate.type
+        )
+        PosterCaptions(
+            title = candidate.name,
+            focused = focused,
+            year = candidate.year?.toString(),
+            rating = candidate.rating,
+            modifier = Modifier.padding(top = 5.dp)
+        )
+    }
+}
+
+/**
+ * The shuffle's landing page: one title, and the three answers to it.
+ *
+ * Play leaves the picker for the title's Detail (the picker decides WHAT to
+ * watch; the normal play path then resolves a source, so a shuffle never
+ * bypasses the streams picker or the add-on rules). Respin lands on another
+ * match. Not tonight hides this one from the picker for seven days.
+ */
+@Composable
+private fun PickerShuffleOverlay(
+    candidate: PickerCandidate,
+    onPlay: () -> Unit,
+    onRespin: () -> Unit,
+    onNotTonight: () -> Unit,
+    onClose: () -> Unit
+) {
+    val posterSize = rememberPosterSize()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xE60A0E14)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(360.dp)
+                .background(KBSurfaceRaised, RoundedCornerShape(18.dp))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Tonight's pick",
+                color = Color(0xFF9AA4B2),
+                fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            GlobalPosterCard(
+                posterUrl = posterUrlOf(candidate),
+                contentDescription = candidate.name,
+                isWatched = candidate.watched,
+                onClick = onPlay,
+                posterWidth = posterSize.width * 0.8f,
+                posterHeight = posterSize.height * 0.8f,
+                artId = candidate.id,
+                artType = candidate.type
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = candidate.name,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            val facts = listOfNotNull(
+                candidate.year?.toString(),
+                candidate.runtimeMinutes?.let { "$it min" },
+                candidate.genres.firstOrNull()?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+            if (facts.isNotEmpty()) {
+                Text(text = facts, color = Color(0xFF9AA4B2), fontSize = 12.sp)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PickerChip(label = "Play", selected = true, onClick = onPlay)
+                PickerChip(label = "Respin", selected = false, onClick = onRespin)
+                PickerChip(label = "Not tonight", selected = false, onClick = onNotTonight)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            PickerChip(label = "Close", selected = false, onClick = onClose)
+        }
+    }
+}
+
+/**
+ * The entry at the top of Search (TV and phone alike).
+ *
+ * Deliberately HERE and nowhere else: Home has no picker row, rail, chip or
+ * billboard entry (spec 2026-12-08), and sharing the composable between the two
+ * Search pages is what keeps the entry from quietly appearing on a third
+ * surface.
+ */
+@Composable
+internal fun PickerEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        PickerChip(label = "Pick something", selected = false, onClick = onOpen)
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = "Runtime, mood and source — let the app choose.",
+            color = Color(0xFF9AA4B2),
+            fontSize = 13.sp
+        )
+    }
+}
+
+/**
+ * A poster for the card: the catalog carries a TMDB path, the local rows a full
+ * URL. One conversion, so no caller has to know which source a row came from.
+ */
+private fun posterUrlOf(candidate: PickerCandidate): String? {
+    val url = candidate.posterUrl?.takeIf { it.isNotBlank() } ?: return null
+    return if (url.startsWith("http")) url else TmdbRepository.POSTER_BASE + url
+}
