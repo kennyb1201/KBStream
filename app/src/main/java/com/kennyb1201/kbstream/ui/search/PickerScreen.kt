@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +47,7 @@ import com.kennyb1201.kbstream.ui.library.LibraryViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
@@ -66,6 +68,11 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
  * returns to Search with the query and filters exactly as they were left, which
  * is what "Back returns to Search intact" means and why the picker is an
  * overlay of the Search page rather than a navigation destination.
+ *
+ * Type comes from the scale rather than from sizes: a meta line is bodyMedium,
+ * a chip label labelMedium, a heading the plain size it already was - the app
+ * has no 13sp slot and a surface that invents one is the one the uniformity
+ * test is there to catch.
  */
 @Composable
 internal fun PickerScreen(
@@ -127,8 +134,8 @@ internal fun PickerScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = if (offer.isEmpty()) "" else "${offer.size} to pick from",
-                    color = Color(0xFF9AA4B2),
-                    fontSize = 13.sp
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
 
@@ -172,8 +179,8 @@ private fun PickerHeader(loading: Boolean, onClose: () -> Unit) {
             Text(
                 text = if (loading) "Looking through the catalog…" else
                     "Runtime, mood and where to look — then shuffle.",
-                color = Color(0xFF9AA4B2),
-                fontSize = 13.sp
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
             )
         }
         PickerChip(label = "Back to Search", selected = false, onClick = onClose)
@@ -241,8 +248,8 @@ private fun PickerChip(label: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = label,
-            color = if (selected || focused) Color.White else Color(0xFFC3CAD4),
-            fontSize = 13.sp,
+            color = if (selected || focused) Color.White else KBTextLo,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
     }
@@ -264,7 +271,7 @@ private fun PickerEmpty(hint: String) {
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Text(text = hint, color = Color(0xFF9AA4B2), fontSize = 14.sp)
+            Text(text = hint, color = KBTextLo, fontSize = 14.sp)
         }
     }
 }
@@ -352,7 +359,7 @@ private fun PickerShuffleOverlay(
         ) {
             Text(
                 text = "Tonight's pick",
-                color = Color(0xFF9AA4B2),
+                color = KBTextLo,
                 fontSize = 12.sp
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -379,7 +386,7 @@ private fun PickerShuffleOverlay(
                 candidate.genres.firstOrNull()?.takeIf { it.isNotBlank() }
             ).joinToString(" · ")
             if (facts.isNotEmpty()) {
-                Text(text = facts, color = Color(0xFF9AA4B2), fontSize = 12.sp)
+                Text(text = facts, color = KBTextLo, fontSize = 12.sp)
             }
             Spacer(modifier = Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -408,8 +415,8 @@ internal fun PickerEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = "Runtime, mood and source — let the app choose.",
-            color = Color(0xFF9AA4B2),
-            fontSize = 13.sp
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodyMedium
         )
     }
 }
