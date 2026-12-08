@@ -1924,6 +1924,10 @@ private fun PlaybackPaneMobile() {
     var stripHdr10Plus by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getStripHdr10Plus(context))
     }
+    // Synced like the rest of player chrome, so a pull can change it under us.
+    var hdrChromeDim by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getHdrChromeDim(context))
+    }
 
     var autoPlayNext by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoPlayNext(context))
@@ -2292,6 +2296,17 @@ private fun PlaybackPaneMobile() {
             onChange = {
                 stripHdr10Plus = it
                 AppPreferences.setStripHdr10Plus(context, it)
+            }
+        )
+        // The player chrome is shared, so the one switch covers both engines;
+        // it is off by default (the F7 round's verdict on the dimming).
+        SettingsToggleMobile(
+            label = "Dim Controls on HDR",
+            description = "Lower the player overlay's brightness while HDR is engaged.",
+            checked = hdrChromeDim,
+            onChange = {
+                hdrChromeDim = it
+                AppPreferences.setHdrChromeDim(context, it)
             }
         )
         // "Match display frame rate" is deliberately absent: it switches the

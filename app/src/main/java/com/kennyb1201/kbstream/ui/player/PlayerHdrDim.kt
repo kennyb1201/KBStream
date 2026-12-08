@@ -17,12 +17,20 @@ package com.kennyb1201.kbstream.ui.player
  *    is what "engaged" means here: an SDR TV showing tonemapped HDR has no
  *    bloom to fight, and `hdrCapabilities` is empty exactly then.
  *
- * The level is fixed - no setting (the spec's non-goal) - and deliberately not
- * too dim: [CHROME_ALPHA] is above [MIN_ALPHA], the floor the focus ring needs
- * to stay visible on a dark TV at ten feet. Dimmed is not invisible.
+ * The level is fixed and deliberately not too dim: [CHROME_ALPHA] is above
+ * [MIN_ALPHA], the floor the focus ring needs to stay visible on a dark TV at
+ * ten feet. Dimmed is not invisible.
+ *
+ * Whether it happens at ALL is now the viewer's setting (spec 2026-12-08, F7
+ * follow-up, "Make it a setting, off by default"): F7 shipped the dim always
+ * on, and the field said "i dont think i like the player overlay getting
+ * dimmed". [shouldDim] takes that switch as [dimEnabled], so OFF is the
+ * identity - the chrome draws exactly as it does on SDR - and no engine can
+ * reach the dim around it.
  *
  * Pure so the decision is testable without a display; the activities supply the
- * transfer from the decoder and the types from `Display.hdrCapabilities`.
+ * transfer from the decoder, the types from `Display.hdrCapabilities`, and the
+ * switch from [com.kennyb1201.kbstream.data.settings.AppPreferences.getHdrChromeDim].
  */
 internal object PlayerHdrDim {
 
@@ -49,12 +57,17 @@ internal object PlayerHdrDim {
         colorTransfer == TRANSFER_ST2084 || colorTransfer == TRANSFER_HLG
 
     /**
-     * Whether the chrome should be dimmed: HDR content on a display that
-     * reports HDR support. An empty or missing type list is an SDR display (or
-     * a device that will not say), and neither dims.
+     * Whether the chrome should be dimmed: the viewer's switch is on, the
+     * content is HDR, and the display reports HDR support. An empty or missing
+     * type list is an SDR display (or a device that will not say), and neither
+     * dims. [dimEnabled] comes first because it is the last word: with the
+     * setting off, no HDR state can put a dim on the controls.
      */
-    fun shouldDim(contentHdr: Boolean, displayHdrTypes: IntArray?): Boolean =
-        contentHdr && displayHdrTypes != null && displayHdrTypes.isNotEmpty()
+    fun shouldDim(
+        contentHdr: Boolean,
+        displayHdrTypes: IntArray?,
+        dimEnabled: Boolean
+    ): Boolean = dimEnabled && contentHdr && displayHdrTypes != null && displayHdrTypes.isNotEmpty()
 
     /** The alpha to apply: [CHROME_ALPHA] dimmed, fully opaque otherwise. */
     fun chromeAlpha(dimmed: Boolean): Float = if (dimmed) CHROME_ALPHA else 1f

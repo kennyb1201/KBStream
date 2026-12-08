@@ -371,6 +371,16 @@ internal object SettingsSearchIndex {
             "Strip HDR10+",
             "hdr10+ hdr plus strip playback picture"
         ),
+        // The chrome dim that used to have no switch (spec 2026-12-08, F7
+        // follow-up). It sits in the same Dolby Vision & HDR cluster on both
+        // pages, and off is the default.
+        SettingSearchEntry(
+            "playback.dim-hdr-controls",
+            SettingsPane.PLAYBACK,
+            "Dim Controls on HDR",
+            "dim dimming dimmed overlay controls chrome player hdr brightness brightness " +
+                "bloom oled overlay bar"
+        ),
         SettingSearchEntry(
             "playback.auto-select-stream",
             SettingsPane.PLAYBACK,

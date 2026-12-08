@@ -3522,11 +3522,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * The transfer comes from the video format the decoder selected - which is
      * the honest answer for a DV file stripped to HDR10 - and the display's own
      * `hdrCapabilities` decide whether anything is engaged at all: an SDR panel
-     * tone-maps with no bloom to fight, so it is left exactly as it was.
+     * tone-maps with no bloom to fight, so it is left exactly as it was. Neither
+     * decides it alone any more: the viewer's "Dim controls on HDR" setting has
+     * the last word and is OFF by default (F7 follow-up), so an update comes up
+     * with the same full-brightness chrome as SDR until it is turned on.
      */
     private fun applyHdrDim(colorTransfer: Int) {
         val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
-        chrome?.setHdrDim(PlayerHdrDim.shouldDim(PlayerHdrDim.isHdrTransfer(colorTransfer), types))
+        chrome?.setHdrDim(
+            PlayerHdrDim.shouldDim(
+                contentHdr = PlayerHdrDim.isHdrTransfer(colorTransfer),
+                displayHdrTypes = types,
+                dimEnabled = AppPreferences.getHdrChromeDim(this)
+            )
+        )
     }
 
     private fun effectiveIntroStamps(): List<IntroDbStamp> {

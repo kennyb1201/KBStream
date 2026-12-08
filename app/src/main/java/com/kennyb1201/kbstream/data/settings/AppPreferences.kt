@@ -130,6 +130,7 @@ object AppPreferences {
     private const val KEY_AUDIO_OUTPUT = "audio_output_mode"                 // 0=auto, 1=passthrough, 2=decode (see PlayerAudioTuning)
     private const val KEY_DV_COMPAT_MODE = "dv_compat_mode"                  // 0=p7->8.1, 1=none, 3=strip all (2=legacy auto+hdr10+, 4=legacy combined 8.1)
     private const val KEY_STRIP_HDR10_PLUS = "strip_hdr10_plus"             // independent of the DV mode
+    private const val KEY_HDR_CHROME_DIM = "hdr_chrome_dim"                 // dim the player chrome while HDR is engaged (off by default)
     private const val KEY_CONVERT_P7_TO_81 = "dv_convert_p7_to_81"          // P7 → Profile 8.1 (independent of the DV mode)
     private const val KEY_CONVERT_P5_TO_81 = "dv_convert_p5_to_81"          // P5 → Profile 8.1 (independent of the DV mode)
     private const val KEY_DV_PASSTHROUGH_FAILED_AT = "dv_passthrough_failed_at" // learned: box's DV decoder failed, 0 = none
@@ -1678,6 +1679,25 @@ object AppPreferences {
 
     fun setStripHdr10Plus(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_STRIP_HDR10_PLUS, enabled).apply()
+    }
+
+    // ── Dimming the player chrome on HDR ─────────────────────────────
+    // The chrome drew itself at 72% while HDR was engaged (spec 2026-12-08,
+    // F7), on the reasoning that a full-white bar over a tone-mapped OLED
+    // fights the picture. Field verdict on round 3: "i dont think i like the
+    // player overlay getting dimmed" - so what was a fixed level is now the
+    // viewer's choice, and OFF is the default for everyone, including an
+    // install that has been dimming since F7 (no migration preserves it).
+    //
+    // It follows the display-pref class like the rest of player chrome: the
+    // profile's own `kbstream_player_prefs` file, pushed as part of the display
+    // blob, so turning it on in the living room brings it on at the other TV.
+    fun getHdrChromeDim(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HDR_CHROME_DIM, false)
+
+    fun setHdrChromeDim(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_HDR_CHROME_DIM, enabled).apply()
+        syncDisplayPrefsBlob(context)
     }
 
     // ── Default aspect ratio ─────────────────────────────────────────

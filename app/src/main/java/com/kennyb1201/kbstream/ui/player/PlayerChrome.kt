@@ -495,10 +495,11 @@ class PlayerChrome(
     /**
      * Whether the chrome is dimmed because HDR is engaged (spec 2026-12-08, F7).
      *
-     * True while the decoder says the picture is HDR *and* the display reports
-     * HDR support - see [PlayerHdrDim]. Fixed level, no setting: the viewer
-     * never asked for this, and a bright control bar over a tone-mapped film is
-     * the thing being fixed, not a taste.
+     * True only while the viewer's "Dim controls on HDR" setting is ON, the
+     * decoder says the picture is HDR, *and* the display reports HDR support -
+     * see [PlayerHdrDim]. The switch is OFF by default (F7 follow-up: the field
+     * did not want a player overlay that dims itself), so the chrome here is
+     * bright on HDR exactly as it is on SDR unless the viewer asked otherwise.
      */
     private var hdrDim = false
 

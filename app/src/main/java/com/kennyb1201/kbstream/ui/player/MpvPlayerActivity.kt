@@ -1048,7 +1048,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * the panel is really showing, and the display's own `hdrCapabilities`
      * decide whether HDR is engaged at all. Both are needed: an SDR TV
      * tone-mapping HDR content has no bloom for a bright bar to fight, and the
-     * spec is explicit that a claimed HDR file is not an engaged one.
+     * spec is explicit that a claimed HDR file is not an engaged one. The
+     * viewer's setting gates the pair (F7 follow-up, off by default), so OFF
+     * leaves this chrome exactly as bright as it is on SDR.
      */
     private fun applyHdrDim() {
         val gamma = runCatching { MpvBackend.getPropertyString("video-params/gamma") }
@@ -1056,7 +1058,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             ?.lowercase(java.util.Locale.ROOT)
         val contentHdr = gamma == "pq" || gamma == "hlg"
         val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
-        chrome?.setHdrDim(PlayerHdrDim.shouldDim(contentHdr, types))
+        chrome?.setHdrDim(
+            PlayerHdrDim.shouldDim(
+                contentHdr = contentHdr,
+                displayHdrTypes = types,
+                dimEnabled = AppPreferences.getHdrChromeDim(this)
+            )
+        )
     }
 
     /**

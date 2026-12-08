@@ -349,6 +349,12 @@ object PrefsPayloadBuilder {
         // volume boost stay device-local (they answer the speakers and the
         // room), which is why they are not here.
         "audio_night_mode",
+        // Dimming the player chrome on HDR (spec 2026-12-08, F7 follow-up): a
+        // statement about the picture and the panel, not about this box's
+        // decoders, so the household's screens agree. Off unless the viewer
+        // turns it on; a device that never touched it publishes nothing, which
+        // is how an existing install comes up undimmed after the update.
+        "hdr_chrome_dim",
         "subtitle_mode",                     // off / forced only / on: a viewing preference
         "auto_fetch_subtitles",              // subtitle auto-fetch: a viewing preference
         "spoiler_free",                      // spoiler-free browsing: how much of a show's

@@ -8,10 +8,12 @@ import org.junit.Test
 /**
  * The HDR chrome dim (spec 2026-12-08, F7).
  *
- * Two facts have to agree before the controls go dim: the decoder says the
- * picture is HDR, and the display says it can show HDR. "A dvhe file" is
- * neither on its own - a DV title stripped to SDR, or an SDR panel tone-mapping
- * an HDR stream, must keep today's chrome exactly.
+ * Three facts have to agree before the controls go dim: the viewer turned the
+ * setting on, the decoder says the picture is HDR, and the display says it can
+ * show HDR. "A dvhe file" is not either of the last two on its own - a DV title
+ * stripped to SDR, or an SDR panel tone-mapping an HDR stream, must keep today's
+ * chrome exactly - and the setting is OFF by default (F7 follow-up), so an
+ * install that never touched it comes up undimmed on HDR too.
  */
 class PlayerHdrDimTest {
 
@@ -31,18 +33,59 @@ class PlayerHdrDimTest {
 
     @Test
     fun `hdr content on an hdr display is the only dimming case`() {
-        assertTrue(PlayerHdrDim.shouldDim(contentHdr = true, displayHdrTypes = hdrDisplay))
+        assertTrue(
+            PlayerHdrDim.shouldDim(
+                contentHdr = true,
+                displayHdrTypes = hdrDisplay,
+                dimEnabled = true
+            )
+        )
         assertFalse(
             "HDR content on an SDR panel: tone-mapped, no bloom to fight",
-            PlayerHdrDim.shouldDim(contentHdr = true, displayHdrTypes = sdrDisplay)
+            PlayerHdrDim.shouldDim(
+                contentHdr = true,
+                displayHdrTypes = sdrDisplay,
+                dimEnabled = true
+            )
         )
         assertFalse(
             "an HDR panel showing SDR is the ordinary picture",
-            PlayerHdrDim.shouldDim(contentHdr = false, displayHdrTypes = hdrDisplay)
+            PlayerHdrDim.shouldDim(
+                contentHdr = false,
+                displayHdrTypes = hdrDisplay,
+                dimEnabled = true
+            )
         )
         assertFalse(
             "a device that will not say is not dimmed",
-            PlayerHdrDim.shouldDim(contentHdr = true, displayHdrTypes = null)
+            PlayerHdrDim.shouldDim(contentHdr = true, displayHdrTypes = null, dimEnabled = true)
+        )
+    }
+
+    @Test
+    fun `the setting off means no dim, whatever hdr is engaged`() {
+        // The whole point of the follow-up: OFF is the identity. Every state
+        // that would dim with the setting on must draw the chrome at full
+        // brightness with it off.
+        assertFalse(
+            "HDR content on an HDR display, setting off",
+            PlayerHdrDim.shouldDim(
+                contentHdr = true,
+                displayHdrTypes = hdrDisplay,
+                dimEnabled = false
+            )
+        )
+        assertFalse(
+            "and the same on an SDR panel",
+            PlayerHdrDim.shouldDim(
+                contentHdr = true,
+                displayHdrTypes = sdrDisplay,
+                dimEnabled = false
+            )
+        )
+        assertFalse(
+            "a device that will not say, setting off",
+            PlayerHdrDim.shouldDim(contentHdr = true, displayHdrTypes = null, dimEnabled = false)
         )
     }
 

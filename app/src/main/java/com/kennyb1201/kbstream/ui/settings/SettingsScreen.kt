@@ -785,6 +785,10 @@ fun SettingsScreen(
     var stripHdr10Plus by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getStripHdr10Plus(context))
     }
+    // Synced like the rest of player chrome, so a pull can change it under us.
+    var hdrChromeDim by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getHdrChromeDim(context))
+    }
     var aspectRatio by remember(profileRowKey) {
         mutableIntStateOf(AppPreferences.getDefaultAspectRatio(context))
     }
@@ -3222,6 +3226,22 @@ fun SettingsScreen(
                     onToggle = {
                         stripHdr10Plus = it
                         AppPreferences.setStripHdr10Plus(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Off by default (field verdict on the F7 borrows round: the
+                // overlay dimming was the thing they did not like). Both engines
+                // share this chrome, so the one switch gates Exo and mpv alike.
+                ToggleRow(
+                    label = "Dim Controls on HDR",
+                    description = "Lower the player overlay's brightness while HDR is " +
+                        "engaged, so a bright bar stops blooming over the picture.",
+                    checked = hdrChromeDim,
+                    onToggle = {
+                        hdrChromeDim = it
+                        AppPreferences.setHdrChromeDim(context, it)
                     }
                 )
 
