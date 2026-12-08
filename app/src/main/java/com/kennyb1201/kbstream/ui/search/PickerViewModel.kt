@@ -62,7 +62,10 @@ class PickerViewModel @Inject constructor(
     private val context = application.applicationContext
 
     private val _filters = MutableStateFlow(loadFilters())
-    val filters: StateFlow<PickerFilters> = _filters.asStateFlow()
+
+    // Internal, with the rules' own types: the picker's vocabulary is not part
+    // of the app's public surface, and the screen that uses it lives beside it.
+    internal val filters: StateFlow<PickerFilters> = _filters.asStateFlow()
 
     /** Library + watchlist rows, handed in by the screen (see [setLibraryRows]). */
     private val _local = MutableStateFlow<List<PickerCandidate>>(emptyList())
@@ -76,14 +79,14 @@ class PickerViewModel @Inject constructor(
     private val _hidden = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     private val _catalogLoading = MutableStateFlow(false)
-    val catalogLoading: StateFlow<Boolean> = _catalogLoading.asStateFlow()
+    internal val catalogLoading: StateFlow<Boolean> = _catalogLoading.asStateFlow()
 
     /** The shuffle's current title, or null when it is not up. */
     private val _picked = MutableStateFlow<PickerCandidate?>(null)
-    val picked: StateFlow<PickerCandidate?> = _picked.asStateFlow()
+    internal val picked: StateFlow<PickerCandidate?> = _picked.asStateFlow()
 
     /** The offer: matches, minus tonight's dismissals, in taste/rating order. */
-    val offer: StateFlow<List<PickerCandidate>> = combine(
+    internal val offer: StateFlow<List<PickerCandidate>> = combine(
         _local,
         _continue,
         _catalog,
@@ -115,7 +118,7 @@ class PickerViewModel @Inject constructor(
      * a title that is both in the library and in the watchlist is one card, not
      * two.
      */
-    fun setLibraryRows(library: List<LibraryItem>, watchlist: List<LibraryItem>) {
+    internal fun setLibraryRows(library: List<LibraryItem>, watchlist: List<LibraryItem>) {
         val byName = LinkedHashMap<String, PickerCandidate>()
         fun add(item: LibraryItem, inLibrary: Boolean, inWatchlist: Boolean) {
             val type = item.mediaType.ifBlank { "movie" }
@@ -209,18 +212,18 @@ class PickerViewModel @Inject constructor(
 
     // ── chips ──────────────────────────────────────────────────────────────
 
-    fun setRuntime(runtime: PickerRuntime) {
+    internal fun setRuntime(runtime: PickerRuntime) {
         if (_filters.value.runtime == runtime) return
         updateFilters(_filters.value.copy(runtime = runtime))
     }
 
-    fun setMood(mood: PickerMood) {
+    internal fun setMood(mood: PickerMood) {
         if (_filters.value.mood == mood) return
         updateFilters(_filters.value.copy(mood = mood))
     }
 
     /** A source chip toggles; the last one cannot be switched off. */
-    fun toggleSource(source: PickerSource) {
+    internal fun toggleSource(source: PickerSource) {
         val current = _filters.value.sources
         val next = if (source in current) {
             if (current.size <= 1) return else current - source
@@ -248,7 +251,7 @@ class PickerViewModel @Inject constructor(
      * [respin] excludes the title already on screen, which is the difference
      * between the two buttons: Play starts it, Respin asks for another.
      */
-    fun shuffle(respin: Boolean = false) {
+    internal fun shuffle(respin: Boolean = false) {
         val matches = currentOffer()
         if (matches.isEmpty()) {
             _picked.value = null
@@ -263,14 +266,14 @@ class PickerViewModel @Inject constructor(
     }
 
     /** "Not tonight": seven days out of the picker, and nothing else. */
-    fun notTonight() {
+    internal fun notTonight() {
         val current = _picked.value ?: return
         PickerNotTonight.hide(context, current.key)
         _hidden.value = PickerNotTonight.live(context)
         _picked.value = null
     }
 
-    fun dismissShuffle() {
+    internal fun dismissShuffle() {
         _picked.value = null
     }
 
@@ -285,7 +288,7 @@ class PickerViewModel @Inject constructor(
      * here re-implements either. A failure is an empty batch, never an error
      * state: the local sources still answer.
      */
-    fun loadCatalog() {
+    internal fun loadCatalog() {
         val filters = _filters.value
         if (PickerSource.EVERYWHERE !in filters.sources) return
         if (_catalogLoading.value) return
