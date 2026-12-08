@@ -142,10 +142,16 @@ class InterTypefaceContractTest {
             .filter { it.isFile && it.extension == "ttf" }
             .map { it.nameWithoutExtension }
             .toSet()
-        val shipped = textFiles(File(projectRoot, "app/src/main")).joinToString("\n") { it.readText() }
+        // One file at a time, never the whole tree in one string: the release
+        // variant's unit-test JVM ran out of heap reading every main source as a
+        // single concatenation (2026-12-08), and the scan only needs each file's
+        // references, not their concatenation.
         val referenced = buildSet {
-            Regex("R\\.font\\.(\\w+)").findAll(shipped).forEach { add(it.groupValues[1]) }
-            Regex("@font/(\\w+)").findAll(shipped).forEach { add(it.groupValues[1]) }
+            textFiles(File(projectRoot, "app/src/main")).forEach { file ->
+                val text = file.readText()
+                Regex("R\\.font\\.(\\w+)").findAll(text).forEach { add(it.groupValues[1]) }
+                Regex("@font/(\\w+)").findAll(text).forEach { add(it.groupValues[1]) }
+            }
         }
 
         assertEquals(
