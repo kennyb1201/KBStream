@@ -75,11 +75,37 @@ internal object GuideEntryTrace {
 
     private val stages = StringBuilder()
 
+    /** Guards the one-shot "how long until we asked" mark. */
+    private var requestRecorded = false
+
+    /**
+     * The wait BEFORE the read: compose → the first window request going out.
+     *
+     * Added with the split itself, because the split alone could not close the
+     * entry. The 0.9.694 paste read `first-row=10986ms stages[snapshot=2960ms
+     * matchCache=27ms resolve=268ms query=2458ms]` - the four stages summed to
+     * 5,713 ms of 10,986, so two and a half seconds of the wait happened on
+     * either side of them and nothing said which. This mark splits that in two:
+     * request minus entry is composition (the grid builds its rows there), and
+     * first-row minus request minus the stages is what the answer's publish and
+     * merge cost.
+     */
+    fun markRequestElapsed() {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported || requestRecorded) return
+            requestRecorded = true
+            stages.append("request=")
+                .append((SystemClock.elapsedRealtime() - entryAtMs).coerceAtLeast(0L))
+                .append("ms ")
+        }
+    }
+
     /** Stamps the entry, once per guide open. */
     fun markEntry(atMs: Long = SystemClock.elapsedRealtime()) {
         synchronized(lock) {
             entryAtMs = atMs
             reported = false
+            requestRecorded = false
             stages.setLength(0)
         }
     }

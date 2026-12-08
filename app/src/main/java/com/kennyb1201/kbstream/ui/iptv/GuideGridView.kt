@@ -380,55 +380,38 @@ internal fun GuideGridView(
     // item and cells are unchanged is what makes a merge cost the channels it
     // carried rather than the whole lineup.
     val previousRows = remember { mutableMapOf<String, GridRowModel>() }
-    // The inputs of the previous cells, per channel. Without these, an unchanged
-    // channel still had to go through GuideRowCellMemo on every merge just to be
-    // told its answer was the same - and on a five-figure lineup the memo cannot
-    // hold every channel, so that call was a full rowCells rebuild for most of
-    // them. Comparing the inputs first lets the unchanged rows skip the memo
-    // entirely; a page merge then pays for the channels it carried.
-    val previousPrograms = remember { mutableMapOf<String, List<GridProgram>>() }
-    val previousWindow = remember { arrayOfNulls<GridWindow>(1) }
     val rows = remember(items, programsVersion, window) {
         val next = ArrayList<GridRowModel>(items.size)
         items.forEach { item ->
             val channelKey = gridChannelKey(item)
             val programs = programsByChannel[item.channel.id].orEmpty()
             val existing = previousRows[channelKey]
-            // Unchanged inputs reuse the exact cell list the row already has.
-            // Only a channel whose programs or window actually moved reaches
-            // the memo (dig four §2b).
-            val cells = if (
+            // Unchanged inputs reuse the exact model, and with it the very cell
+            // list the row already has; only a channel whose programs or window
+            // actually moved becomes a new model. The inputs travel ON the model
+            // now: comparing them used to need a per-channel side table, and the
+            // build still called GuideRowCellMemo for every channel that missed
+            // it - a full rowCells rebuild for most of a five-figure lineup. A
+            // new model builds nothing until its cells are read (see
+            // [GridRowModel]).
+            next += if (
                 existing != null &&
                 existing.item == item &&
-                previousWindow[0] == window &&
-                previousPrograms[channelKey] == programs
+                existing.window == window &&
+                existing.programs == programs
             ) {
-                existing.cells
+                existing
             } else {
-                GuideRowCellMemo.cells(
+                GridRowModel(
+                    item = item,
                     channelKey = channelKey,
                     programs = programs,
                     window = window,
                 )
             }
-            next += if (
-                existing != null &&
-                existing.item == item &&
-                existing.cells === cells
-            ) {
-                existing
-            } else {
-                GridRowModel(item = item, channelKey = channelKey, cells = cells)
-            }
         }
         previousRows.clear()
-        previousPrograms.clear()
-        next.forEach { row ->
-            previousRows[row.channelKey] = row
-            previousPrograms[row.channelKey] =
-                programsByChannel[row.item.channel.id].orEmpty()
-        }
-        previousWindow[0] = window
+        next.forEach { row -> previousRows[row.channelKey] = row }
         next
     }
 
@@ -474,7 +457,14 @@ internal fun GuideGridView(
     // every node files and withdraws its own requester through
     // [RegisterGridRequester].
     LaunchedEffect(rows) {
-        val liveCells = rows.asSequence().flatMap { it.cells.asSequence() }.map { it.id }.toHashSet()
+        // Only a row whose cells were BUILT can hold a cell node, so only those
+        // contribute live ids - and asking every row for its cells here would
+        // have forced the whole lineup to build them on every window slide,
+        // which is exactly what the lazy build exists to avoid (2026-12-07).
+        val liveCells = HashSet<String>(cellRequesters.size * 2)
+        rows.forEach { row ->
+            if (row.cellsBuilt) row.cells.forEach { liveCells += it.id }
+        }
         cellRequesters.keys.retainAll(liveCells)
         channelRequesters.keys.retainAll(rows.mapTo(HashSet()) { it.channelKey })
         sidebarRequesters.keys.retainAll(groups.toHashSet())
@@ -1714,12 +1704,42 @@ private fun RegisterGridRequester(
     }
 }
 
-/** One grid row: the channel and its cells for the current window. */
-private data class GridRowModel(
+/**
+ * One channel's row: the lineup row and the cells the timeline draws for it.
+ *
+ * [cells] is built on FIRST READ, not with the row (2026-12-07). The rows list
+ * covers the whole lineup - 18,463 channels on the Fire TV paste that found this,
+ * where a screen composes about fifteen - and the list is rebuilt whenever the
+ * window slides. Building every row's cells there meant the guide paid for the
+ * whole lineup on entry AND on every page of the axis, on the main thread:
+ * `guide.entry first-row=10986ms` with the four window-read stages summing to
+ * 5,713ms says the rest was composition, and this was it. Only a composed row, or
+ * the single row a handoff resolves against, reads [cells] now.
+ *
+ * [cellsBuilt] exists for the one effect that has to look at the cell ids the
+ * grid holds: it must be able to ask "did this row build yet" without forcing the
+ * build, which is the whole point.
+ */
+private class GridRowModel(
     val item: IptvChannelWithEpg,
     val channelKey: String,
-    val cells: List<GridCell>,
-)
+    /** The cell inputs this model was built from - compared on a merge, never mutated. */
+    val programs: List<GridProgram>,
+    val window: GridWindow,
+) {
+    private val cellsLazy = lazy {
+        GuideRowCellMemo.cells(
+            channelKey = channelKey,
+            programs = programs,
+            window = window,
+        )
+    }
+
+    val cells: List<GridCell> get() = cellsLazy.value
+
+    /** Whether [cells] has been built yet (see the requester prune). */
+    val cellsBuilt: Boolean get() = cellsLazy.isInitialized()
+}
 
 private data class GridPendingFocus(
     val rowIndex: Int,

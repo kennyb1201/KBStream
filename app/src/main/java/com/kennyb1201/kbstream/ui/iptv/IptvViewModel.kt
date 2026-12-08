@@ -1232,6 +1232,10 @@ class IptvViewModel @Inject constructor(
         if (missing.isEmpty()) return
 
         val missingIds = missing.map { it.id }.toSet()
+        // Compose -> the request going out: this is where the grid's own row
+        // build sits, and on the 0.9.694 paste it was the half of the entry the
+        // window read could not account for (see GuideEntryTrace).
+        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markRequestElapsed()
         _gridLoadingChannelIds.value = _gridLoadingChannelIds.value + missingIds
 
         viewModelScope.launch {
@@ -1525,6 +1529,38 @@ class IptvViewModel @Inject constructor(
         startGuideClockRefresh()
         restoreCachedPlaylist()
         observeProfileSwitches()
+        warmGuideSnapshots()
+    }
+
+    /**
+     * Builds the guide's per-source channel index before the guide is opened
+     * (2026-12-07).
+     *
+     * The snapshot is the entry's largest stage - `snapshot=2960ms` of a
+     * `first-row=10986ms` entry in the Fire TV paste of 2026-12-07 - and it is a
+     * pure read of the imported channel table: 15,837 rows, needed in full the
+     * first time any window is asked for in a process. Doing it here instead of
+     * at entry removes it from what the viewer waits for on the one open that
+     * pays it.
+     *
+     * Held back by [GUIDE_SNAPSHOT_WARM_DELAY_MS] on purpose: the same capture has
+     * `homeRailReconcile=7117ms` and a caught-up walk still publishing at +77 s,
+     * and a 16,000-row read queued behind them would trade the guide's wait for
+     * the home screen's. A warm that loses to memory pressure changes nothing
+     * (the entry pays the read, exactly as today).
+     */
+    private fun warmGuideSnapshots() {
+        viewModelScope.launch {
+            delay(GUIDE_SNAPSHOT_WARM_DELAY_MS)
+            // A pass in flight invalidates every snapshot when it lands, and a
+            // build that overlapped one could cache a half-imported table under
+            // the new revision. The next process (or the entry itself) builds it
+            // instead.
+            if (_isImportingGuide.value) return@launch
+            allEpgUrls().forEach { url ->
+                runCatching { repository.warmGuideSnapshot(url) }
+            }
+        }
     }
 
     /**
@@ -3107,6 +3143,15 @@ class IptvViewModel @Inject constructor(
         // The age rule's value lives with the rest of the entry policy, so the
         // diagnostics line and this gate cannot disagree about what "stale" is.
         const val EPG_REFRESH_MS = GuideRefreshPolicy.AGE_STALE_MS
+
+        /**
+         * How long after this ViewModel is built the guide's channel snapshot is
+         * built ahead of the first entry. Long enough to be behind app startup
+         * (the paste that motivated it had the caught-up walk still publishing at
+         * +77 s), short enough that a viewer who opens the guide a minute in finds
+         * it cached - which is when the TV in that capture opened it.
+         */
+        const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 12_000L
 
         // First catch-up refresh after the guide pipeline starts, and the
         // recurring cadence for recomputing now/next with a fresh clock.

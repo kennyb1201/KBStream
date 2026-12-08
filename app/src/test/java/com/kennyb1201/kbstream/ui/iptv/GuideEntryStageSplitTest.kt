@@ -31,6 +31,7 @@ class GuideEntryStageSplitTest {
     private companion object {
         const val TRACE = "com/kennyb1201/kbstream/data/iptv/GuideEntryTrace.kt"
         const val REPOSITORY = "com/kennyb1201/kbstream/data/iptv/IptvRepository.kt"
+        const val VIEWMODEL = "com/kennyb1201/kbstream/ui/iptv/IptvViewModel.kt"
     }
 
     private fun source(path: String): String {
@@ -49,6 +50,7 @@ class GuideEntryStageSplitTest {
 
     private val trace = source(TRACE)
     private val repository = source(REPOSITORY)
+    private val viewModel = source(VIEWMODEL)
 
     @Test
     fun `the entry line names the stage that spent the time`() {
@@ -74,6 +76,50 @@ class GuideEntryStageSplitTest {
                 repository.contains("GuideEntryTrace.markStage(\"$stage\"")
             )
         }
+        assertTrue(
+            "the wait before the read is timed too: compose -> the request going " +
+                "out is where the grid builds its rows, and the 0.9.694 split left " +
+                "it as the difference between the stages and the total",
+            trace.contains("fun markRequestElapsed()") &&
+                trace.contains("stages.append(\"request=\")") &&
+                viewModel.contains("GuideEntryTrace.markRequestElapsed()")
+        )
+        assertTrue(
+            "and it is a one-shot like the rest, so a scroll's request writes nothing",
+            trace.contains("if (entryAtMs <= 0L || reported || requestRecorded) return")
+        )
+    }
+
+    @Test
+    fun `the snapshot the entry used to build is built ahead of it`() {
+        assertTrue(
+            "the repository can build a snapshot without reading programs",
+            repository.contains("suspend fun warmGuideSnapshot(epgUrl: String)") &&
+                repository.contains("getOrCreateGuideSnapshot(normalizedGuideUrl)")
+        )
+        assertTrue(
+            "an EMPTY snapshot is never memoized: a warm that loses the race with " +
+                "the first import would otherwise leave the grid blank for the life " +
+                "of the process",
+            repository.contains("if (guideChannels.isNotEmpty()) {") &&
+                repository.contains(
+                    "guideSnapshots[normalizedGuideUrl] = CachedGuideSnapshot(revision, snapshot)"
+                )
+        )
+        assertTrue(
+            "the warm is held back so the queue of startup IO gets the disk first",
+            viewModel.contains("delay(GUIDE_SNAPSHOT_WARM_DELAY_MS)") &&
+                viewModel.contains("const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 12_000L")
+        )
+        assertTrue(
+            "a pass in flight is left alone: a build that overlapped an import " +
+                "could cache a half-imported table under the new revision",
+            viewModel.contains("if (_isImportingGuide.value) return@launch")
+        )
+        assertTrue(
+            "and it is wired to the ViewModel's construction, or it never runs",
+            viewModel.contains("warmGuideSnapshots()")
+        )
     }
 
     @Test

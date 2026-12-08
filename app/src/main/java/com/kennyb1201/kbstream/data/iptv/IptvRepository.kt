@@ -1260,13 +1260,43 @@ class IptvRepository(
                 guideChannels = guideChannels,
                 guideById = guideById
             ).also { snapshot ->
-                guideSnapshots[normalizedGuideUrl] = CachedGuideSnapshot(revision, snapshot)
+                // An EMPTY answer is not memoized (2026-12-07). The guide's first
+                // window read would take an empty snapshot as "this source has no
+                // channels" and return no programs at all, and with the revision
+                // unchanged nothing would ever rebuild it - so a warm that ran
+                // before the first import would have left the grid blank for the
+                // life of the process. [warmGuideSnapshot] makes that race routine
+                // rather than theoretical.
+                if (guideChannels.isNotEmpty()) {
+                    guideSnapshots[normalizedGuideUrl] = CachedGuideSnapshot(revision, snapshot)
+                }
                 Log.w(
                     TAG,
                     "GUIDE SNAPSHOT BUILT channels=${guideChannels.size} " +
                         "epgUrl=${Redaction.url(normalizedGuideUrl)}"
                 )
             }
+        }
+    }
+
+    /**
+     * Builds [epgUrl]'s channel snapshot and leaves it cached, reading no programs.
+     *
+     * The snapshot is the guide entry's biggest stage: `snapshot=2960ms` of a
+     * `first-row=10986ms` entry on the Fire TV paste of 2026-12-07, for a source
+     * whose 15,837 channels are read in full the first time any window is
+     * requested in a process. Nothing about it needs to happen at entry - it is a
+     * pure function of the imported channel table - so the app builds it ahead of
+     * time and the entry finds it cached. A concurrent entry is not duplicated
+     * work: both go through [guideSnapshotMutex] and the second finds the first's
+     * answer. [releaseCaches] still drops it under memory pressure, which costs a
+     * later entry the same 2.9 s it costs today and nothing more.
+     */
+    suspend fun warmGuideSnapshot(epgUrl: String) {
+        val normalizedGuideUrl = epgUrl.trim()
+        if (normalizedGuideUrl.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            runCatchingCancellable { getOrCreateGuideSnapshot(normalizedGuideUrl) }
         }
     }
 
