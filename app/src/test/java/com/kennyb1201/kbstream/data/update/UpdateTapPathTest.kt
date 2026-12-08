@@ -192,11 +192,11 @@ class UpdateTapPathTest {
     fun `4 - the press installs a staged file before it downloads anything`() {
         val press = bodyOf(updater, "fun downloadAndInstall(")
         val reuse = press.indexOf("UpdateTapReuse.stagedFor(")
-        val downloadState = press.indexOf("UpdateState.Downloading(")
+        val download = press.indexOf("beginDownload(context, dir, available)")
         assertTrue("the press asks what is staged", reuse >= 0)
         assertTrue(
-            "and asks before it commits to a download",
-            reuse in 0 until downloadState
+            "and asks before it starts a download of its own",
+            reuse in 0 until download
         )
         assertTrue(
             "a staged hit installs and returns, never falling into the download",
@@ -254,6 +254,54 @@ class UpdateTapPathTest {
                 text.contains("AppUpdater.installStagedNow(context)")
             )
         }
+    }
+
+    @Test
+    fun `7 - the launch popup's accept is a press whose outcome stays on screen`() {
+        val offer = activity.substringAfter("UpdatePhase.Offer -> available?.let { offer ->")
+            .substringBefore("UpdatePhase.Downloading ->")
+        assertTrue(
+            "the accept marks the attempt before it starts, so a refusal in the " +
+                "same frame is still drawn as UPDATE FAILED: $offer",
+            offer.contains("installStarted = true")
+        )
+        assertTrue(
+            "and it starts the manual path - the one that bypasses the idle gate",
+            offer.contains("AppUpdater.downloadAndInstall(context, offer)")
+        )
+        assertFalse(
+            "it no longer hides the popup before the outcome is known: hiding is " +
+                "what a first press that resolved instantly could vanish behind",
+            offer.contains("hidden = true\n                                AppUpdater.downloadAndInstall")
+        )
+
+        // The second launch-specific stop: at a launch the popup and the
+        // background download start together, so the press must ride that
+        // download rather than restart it.
+        val press = bodyOf(updater, "fun downloadAndInstall(")
+        val adopt = press.indexOf("adoptBackgroundDownload(context, dir, available, inFlight)")
+        assertTrue("the press adopts a running background download", adopt >= 0)
+        assertTrue(
+            "and does so before it decides to download on its own",
+            adopt < press.indexOf("Connected over cellular")
+        )
+        val adoptBody = bodyOf(updater, "private fun adoptBackgroundDownload(")
+        assertTrue(
+            "adopting cancels the queued idle INSTALL, and only that",
+            adoptBody.contains("UpdateInstallWorker.cancel(context)") &&
+                !adoptBody.contains("UpdateDownloadWorker.cancel(")
+        )
+        val background = bodyOf(updater, "internal suspend fun runBackgroundDownload(")
+        assertTrue(
+            "the worker releases an adopting press on success, failure and " +
+                "cancellation alike",
+            background.contains("handle.finished.complete(apk)") &&
+                background.contains("handle.finished.complete(null)")
+        )
+        assertTrue(
+            "and leaves the install to the press that adopted it",
+            background.contains("if (handle.adoptedByPress)")
+        )
     }
 
     @Test

@@ -6133,7 +6133,20 @@ private fun UpdateAvailablePopup(
                                 // No dismissPopup here: if the download/install
                                 // fails the popup must re-offer this version on
                                 // the next launch.
-                                hidden = true
+                                //
+                                // And no `hidden = true` either (spec
+                                // 2026-12-08, the launch popup): hiding before
+                                // the outcome is known is how a first press that
+                                // resolved instantly - the data saver refusing, a
+                                // staged file being handed over, a commit that
+                                // threw - made the dialog vanish with nothing
+                                // shown, which is the field report's "nothing
+                                // happens, select update again". The phase takes
+                                // over from here: Downloading, Installing, or
+                                // Failed with TRY AGAIN. installStarted is set
+                                // synchronously (not by the LaunchedEffect) so a
+                                // failure in the same frame is still drawn.
+                                installStarted = true
                                 AppUpdater.downloadAndInstall(context, offer)
                             }
                         ) {

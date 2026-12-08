@@ -237,6 +237,33 @@ object AppUpdater {
     @Volatile
     private var tapTrace = TapTrace()
 
+    /**
+     * A background download a press can adopt (spec 2026-12-08, the launch
+     * popup).
+     *
+     * At a launch the check raises the popup and queues the download in the same
+     * breath, so the viewer's INSTALL NOW usually lands while the box is already
+     * fetching the APK - that is the flow the report was about. Cancelling and
+     * restarting it threw away every byte already fetched, which on a TV stick
+     * is the prompt "taking forever"; this handle lets the press wait for the
+     * very download that is running, with the progress it already has.
+     *
+     * [finished] is completed on EVERY exit of the worker - success, failure and
+     * cancellation - so an adopting press can never be left waiting on a dead
+     * download. Its result is the verified APK, or null when the attempt gave up
+     * (the press then runs its own download, which is the only retry it needs).
+     */
+    private class BackgroundDownload(val versionCode: Long) {
+        val finished = kotlinx.coroutines.CompletableDeferred<File?>()
+
+        /** Set by the press; the worker then skips its idle install. */
+        @Volatile
+        var adoptedByPress = false
+    }
+
+    @Volatile
+    private var backgroundDownload: BackgroundDownload? = null
+
     private fun startTapTrace(assetName: String, sizeBytes: Long) {
         tapTrace = TapTrace().apply {
             tapAt = System.currentTimeMillis()
@@ -693,6 +720,12 @@ object AppUpdater {
      *   first. Cancelling is cheap and idempotent; the background path
      *   re-queues itself on the next check.
      *
+     * And a third, from the launch-popup report: it may not restart a download
+     * that is already running. At a launch the check raises the popup and
+     * queues the background download at the same moment, so the press lands
+     * mid-fetch; adopting that download (see [BackgroundDownload]) is what keeps
+     * the flow continuous instead of starting the tens of megabytes again.
+     *
      * The idle gate is not consulted anywhere here: it exists for an install
      * nobody asked for, and this one was asked for.
      */
@@ -710,6 +743,16 @@ object AppUpdater {
             handOff(context, staged, available.notes)
             return
         }
+        // A background download for this exact build may already be running -
+        // at a launch it almost always is, because the check that raises the
+        // popup also queues one. Ride it: the press waits for the same file,
+        // keeps its progress on screen, and installs the moment it verifies.
+        backgroundDownload
+            ?.takeIf { it.versionCode == available.versionCode }
+            ?.let { inFlight ->
+                adoptBackgroundDownload(context, dir, available, inFlight)
+                return
+            }
         // The cellular data saver covers the self-update as well as playback: an
         // APK is tens of megabytes, and starting one on a phone's data plan
         // without being asked is exactly what the saver exists to prevent (see
@@ -729,44 +772,102 @@ object AppUpdater {
         }
         startTapTrace(available.downloadUrl.substringAfterLast('/'), available.sizeBytes)
         cancelBackgroundWork(context, available.versionCode)
+        beginDownload(context, dir, available)
+    }
+
+    /** Puts the press's own download on screen (0%) and starts it. */
+    private fun beginDownload(context: Context, dir: File, available: UpdateState.Available) {
         state.value = UpdateState.Downloading(
             percent = 0,
             versionName = available.versionName,
             versionCode = available.versionCode
         )
+        scope.launch { downloadNow(context, dir, available) }
+    }
+
+    /** The press's own download: fetch, verify, hand to the installer. */
+    private suspend fun downloadNow(
+        context: Context,
+        dir: File,
+        available: UpdateState.Available
+    ) {
+        try {
+            dir.apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            noteDownloadStart()
+            // Whatever was pending is being replaced by this download.
+            clearPendingInstall(Prefs.file(context, PREFS))
+            val apk = File(
+                dir,
+                "kbstream-${available.versionName}-build${available.versionCode}.apk"
+            )
+            download(
+                url = available.downloadUrl,
+                target = apk,
+                expectedSha256 = available.sha256,
+                versionName = available.versionName,
+                versionCode = available.versionCode
+            )
+            state.value = UpdateState.ReadyToInstall(
+                apkFile = apk,
+                versionName = available.versionName,
+                versionCode = available.versionCode
+            )
+            noteDownloadEnd()
+            handOff(context, apk, available.notes)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            // A failed attempt still reports its stages: the line is the only
+            // way the next report can tell a slow download from a slow
+            // installer without guessing.
+            noteDownloadEnd()
+            logTapTrace(System.currentTimeMillis())
+            state.value = UpdateState.Failed(t.message ?: "Download failed")
+        }
+    }
+
+    /**
+     * Waits for the running background download instead of starting a second one
+     * (spec 2026-12-08, the launch popup).
+     *
+     * The queued idle INSTALL is cancelled - it is the one that must never race
+     * this - but the download is not: it becomes the press's download. Its
+     * percent reports keep reaching the dialog through [state], so the flow is
+     * continuous, and the install happens the moment the file verifies, with no
+     * idle gate and no second attempt.
+     */
+    private fun adoptBackgroundDownload(
+        context: Context,
+        dir: File,
+        available: UpdateState.Available,
+        inFlight: BackgroundDownload
+    ) {
+        inFlight.adoptedByPress = true
+        startTapTrace(available.downloadUrl.substringAfterLast('/'), available.sizeBytes)
+        com.kennyb1201.kbstream.work.UpdateInstallWorker.cancel(context)
+        if (state.value !is UpdateState.Downloading) {
+            state.value = UpdateState.Downloading(
+                percent = 0,
+                versionName = available.versionName,
+                versionCode = available.versionCode
+            )
+        }
         scope.launch {
-            try {
-                dir.apply { mkdirs() }
-                dir.listFiles()?.forEach { it.delete() }
-                noteDownloadStart()
-                // Whatever was pending is being replaced by this download.
-                clearPendingInstall(Prefs.file(context, PREFS))
-                val apk = File(
-                    dir,
-                    "kbstream-${available.versionName}-build${available.versionCode}.apk"
-                )
-                download(
-                    url = available.downloadUrl,
-                    target = apk,
-                    expectedSha256 = available.sha256,
-                    versionName = available.versionName,
-                    versionCode = available.versionCode
-                )
+            val apk = inFlight.finished.await()
+            if (apk != null) {
                 state.value = UpdateState.ReadyToInstall(
                     apkFile = apk,
                     versionName = available.versionName,
                     versionCode = available.versionCode
                 )
+                // The tap-to-file wait is this attempt's download, as far as
+                // anyone reading the timing line is concerned.
                 noteDownloadEnd()
                 handOff(context, apk, available.notes)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                // A failed attempt still reports its stages: the line is the
-                // only way the next report can tell a slow download from a slow
-                // installer without guessing.
-                noteDownloadEnd()
-                logTapTrace(System.currentTimeMillis())
-                state.value = UpdateState.Failed(t.message ?: "Download failed")
+            } else {
+                // The background attempt gave up. The press's own download is
+                // the retry, and the only one it needs.
+                beginDownload(context, dir, available)
             }
         }
     }
@@ -882,6 +983,10 @@ object AppUpdater {
         // One attempt, spent up front: a retry storm is the failure mode the
         // budget exists to prevent, and WorkManager would happily retry.
         recordBackgroundAttempt(context, offer.versionCode)
+        // Registered before the first byte is requested, so a press that lands
+        // while this runs adopts the download instead of restarting it.
+        val handle = BackgroundDownload(offer.versionCode)
+        backgroundDownload = handle
         val apk = try {
             withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
@@ -906,11 +1011,23 @@ object AppUpdater {
                 }
             }
         } catch (t: Throwable) {
+            if (backgroundDownload === handle) backgroundDownload = null
+            // Released before the cancellation is rethrown: an adopting press
+            // must never be left waiting on a worker that is going away.
+            handle.finished.complete(null)
             if (t is CancellationException) throw t
             Log.w(TAG, "background update download failed: ${t.message}")
             com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
                 t, mapOf("source" to "app_updater_background_download")
             )
+            return false
+        }
+        if (backgroundDownload === handle) backgroundDownload = null
+        if (handle.adoptedByPress) {
+            // The viewer's press owns the flow: it installs from this file
+            // itself, so nothing is written on its behalf and the idle gate is
+            // not consulted at all.
+            handle.finished.complete(apk)
             return false
         }
         state.value = UpdateState.ReadyToInstall(
@@ -919,7 +1036,9 @@ object AppUpdater {
             versionCode = offer.versionCode,
             waitingForIdle = true
         )
-        return installIfIdle(context)
+        val handed = installIfIdle(context)
+        handle.finished.complete(apk)
+        return handed
     }
 
     private fun shaMatches(file: File, expected: String?): Boolean = runCatching {

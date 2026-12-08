@@ -204,8 +204,11 @@ class UpdateDialogLabelContractTest {
             row.contains("hidden = true AppUpdater.dismissPopup(context, offer)")
         )
         assertTrue(
-            "INSTALL NOW still starts the install: $row",
-            row.contains("hidden = true AppUpdater.downloadAndInstall(context, offer)")
+            "INSTALL NOW still starts the install, and no longer hides the dialog " +
+                "before the outcome is known - a press that resolved in the same " +
+                "frame (spec 2026-12-08: the launch popup) used to make the whole " +
+                "popup vanish with nothing shown: $row",
+            row.contains("installStarted = true AppUpdater.downloadAndInstall(context, offer)")
         )
         // The install plate runs from its own DialogPlate call up to its label;
         // the label closes the plate, so slicing label-to-label would walk into
