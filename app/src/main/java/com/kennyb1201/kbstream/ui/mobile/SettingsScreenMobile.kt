@@ -4758,7 +4758,9 @@ private fun AboutPaneMobile() {
     val label = when (val s = state) {
         is AppUpdater.UpdateState.Available -> "Update available — ${s.versionName}"
         is AppUpdater.UpdateState.Downloading -> "Downloading update… ${s.percent}%"
-        is AppUpdater.UpdateState.ReadyToInstall -> "Update ready — installing…"
+        is AppUpdater.UpdateState.ReadyToInstall ->
+            if (s.waitingForIdle) "Update ready — installs when idle"
+            else "Update ready — installing…"
         is AppUpdater.UpdateState.Checking -> "Checking for updates…"
         is AppUpdater.UpdateState.Updated -> "Updated to ${s.versionName}"
         is AppUpdater.UpdateState.Failed -> "Update check failed — tap to retry"
@@ -4770,7 +4772,13 @@ private fun AboutPaneMobile() {
             "New KBStream ${s.versionName} is available — select to download and install"
         is AppUpdater.UpdateState.Downloading ->
             "Fetching the new APK — the app relaunches when done"
-        is AppUpdater.UpdateState.ReadyToInstall -> "Handing the file to the system installer…"
+        is AppUpdater.UpdateState.ReadyToInstall ->
+            if (s.waitingForIdle) {
+                "Downloaded in the background — it installs once playback and the guide are idle. " +
+                    "Tap to install now."
+            } else {
+                "Handing the file to the system installer…"
+            }
         is AppUpdater.UpdateState.Updated -> "The last install finished — this is the new build"
         is AppUpdater.UpdateState.Failed -> s.message
         else -> "KBStream updates are published with each build"
@@ -4810,10 +4818,14 @@ private fun AboutPaneMobile() {
                         is AppUpdater.UpdateState.Available ->
                             AppUpdater.downloadAndInstall(context, s)
 
+                        is AppUpdater.UpdateState.ReadyToInstall ->
+                            if (s.waitingForIdle) {
+                                AppUpdater.installApk(context, s.apkFile)
+                            }
+
                         is AppUpdater.UpdateState.Downloading,
                         is AppUpdater.UpdateState.Checking,
-                        is AppUpdater.UpdateState.Updated,
-                        is AppUpdater.UpdateState.ReadyToInstall -> Unit
+                        is AppUpdater.UpdateState.Updated -> Unit
 
                         else -> AppUpdater.checkForUpdate(context)
                     }

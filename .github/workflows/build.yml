@@ -1127,6 +1127,76 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # ─── Per-ABI APKs (spec 2026-12-08, F3) ─────────────────────────────
+      #
+      # The release carries arm64-v8a AND armeabi-v7a native code, so every
+      # install downloads and stores the libraries its box will never load.
+      # These two assets are the SAME build the gates above approved - same
+      # versionCode, same resources, same manifest - with the other ABI's
+      # library directory removed, re-zipped so the .so files stay STORED, page
+      # aligned, and re-signed with the release keystore. No second Gradle
+      # build, so the published bytes are the tested bytes.
+      #
+      # Gates run PER ASSET, not just on the universal APK: exactly one ABI's
+      # libraries present, every 64-bit one 16 KB page aligned (the same
+      # allowlist the universal gate uses), and a signature that verifies. A
+      # per-ABI asset that fails any of these fails the run - the smaller
+      # download must never be a worse artifact.
+      - name: Build per-ABI release APKs
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          APK=/tmp/publish/app-release.apk
+          [ -e "$APK" ] || { echo "::error::no signed release APK to split"; exit 1; }
+          mapfile -t BT_DIRS < <(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V)
+          BT="${BT_DIRS[-1]}"
+          echo "build-tools: $BT"
+          for abi in arm64-v8a armeabi-v7a; do
+            case "$abi" in
+              arm64-v8a) other=armeabi-v7a ;;
+              *) other=arm64-v8a ;;
+            esac
+            work="/tmp/abi-$abi"
+            rm -rf "$work" && mkdir -p "$work/base"
+            unzip -q "$APK" -d "$work/base"
+            if [ ! -d "$work/base/lib/$abi" ]; then
+              echo "::error::the release APK carries no lib/$abi; cannot publish a $abi asset"
+              exit 1
+            fi
+            rm -rf "$work/base/lib/$other"
+            ( cd "$work/base" && zip -q -X -0 -r "$work/unsigned.apk" . )
+            "$BT/zipalign" -P 16 -f -v 4 "$work/unsigned.apk" "$work/aligned.apk" >/dev/null
+            out="/tmp/publish/kbstream-${VERSION_NAME}-build${GITHUB_RUN_NUMBER}-${abi}.apk"
+            "$BT/apksigner" sign \
+              --ks app/kbstream-release.jks \
+              --ks-pass "pass:${KBSTREAM_STORE_PASSWORD}" \
+              --ks-key-alias "${KBSTREAM_KEY_ALIAS}" \
+              --key-pass "pass:${KBSTREAM_KEY_PASSWORD}" \
+              --out "$out" "$work/aligned.apk"
+            "$BT/apksigner" verify "$out" >/dev/null
+            rm -rf "$work/check" && mkdir -p "$work/check"
+            unzip -o -q "$out" 'lib/*' -d "$work/check"
+            if [ -d "$work/check/lib/$other" ]; then
+              echo "::error::$abi asset still carries lib/$other"
+              exit 1
+            fi
+            [ -d "$work/check/lib/$abi" ] || { echo "::error::$abi asset lost its own libraries"; exit 1; }
+            while IFS= read -r so; do
+              while IFS= read -r align; do
+                case "$align" in 0x*|0X*) ;; *) continue ;; esac
+                if (( align < 0x4000 )); then
+                  echo "::error file=$so::LOAD segment aligned ${align}, not 16 KB (needs >= 0x4000)"
+                  exit 1
+                fi
+              done < <(readelf -lW "$so" | awk '/^[[:space:]]*LOAD/{print $NF}')
+            done < <(find "$work/check/lib/$abi" -name '*.so' | sort)
+            echo "$abi asset ok: $(stat -c%s "$out") bytes"
+          done
+        env:
+          KBSTREAM_STORE_PASSWORD: ${{ secrets.KBSTREAM_KEYSTORE_PASSWORD }}
+          KBSTREAM_KEY_ALIAS: ${{ secrets.KBSTREAM_KEY_ALIAS }}
+          KBSTREAM_KEY_PASSWORD: ${{ secrets.KBSTREAM_KEY_PASSWORD }}
+
       # ─── Self-update feed ────────────────────────────────────────────────
       # This is the only way a build reaches installs: the "latest" GitHub
       # release carries the signed APK + metadata.json, which the app's
@@ -1280,8 +1350,46 @@ jobs:
           # above reads it back on the next publish.
           # git rev-parse HEAD, not GITHUB_SHA: for an annotated tag GITHUB_SHA
           # is the tag object, which is not a commit for the ancestor check.
-          echo "{\"versionCode\": ${GITHUB_RUN_NUMBER}, \"versionName\": \"${VERSION_NAME}\", \"sha256\": \"$SHA\", \"gitSha\": \"$(git rev-parse HEAD)\"}" > metadata.json
+          #
+          # `assets` is the per-ABI list (spec 2026-12-08, F3). The top-level
+          # fields stay exactly as they were and still name the UNIVERSAL APK,
+          # so an install that predates the list keeps updating the way it did.
+          ASSETS="[]"
+          for f in /tmp/publish/*.apk; do
+            [ -e "$f" ] || continue
+            base="$(basename "$f")"
+            case "$base" in
+              *-arm64-v8a.apk) abi=arm64-v8a ;;
+              *-armeabi-v7a.apk) abi=armeabi-v7a ;;
+              *) abi=universal ;;
+            esac
+            entry="$(jq -n \
+              --arg name "$base" \
+              --arg abi "$abi" \
+              --argjson size "$(stat -c%s "$f")" \
+              --arg sha "$(sha256sum "$f" | awk '{print $1}')" \
+              '{name: $name, abi: $abi, size: $size, sha256: $sha}')"
+            ASSETS="$(jq --argjson entry "$entry" '. + [$entry]' <<<"$ASSETS")"
+          done
+          jq -n \
+            --argjson code "${GITHUB_RUN_NUMBER}" \
+            --arg name "${VERSION_NAME}" \
+            --arg sha "$SHA" \
+            --arg git "$(git rev-parse HEAD)" \
+            --argjson assets "$ASSETS" \
+            '{versionCode: $code, versionName: $name, sha256: $sha, gitSha: $git, assets: $assets}' \
+            > metadata.json
           cat metadata.json
+          # The size delta the release notes have to report (F3): the point of
+          # the split is a smaller download, and a number is what proves it.
+          {
+            echo
+            echo "### APK sizes"
+            for f in /tmp/publish/*.apk; do
+              [ -e "$f" ] || continue
+              echo "- $(basename "$f"): $(( $(stat -c%s "$f") / 1048576 )) MB"
+            done
+          } >> /tmp/release-notes.md
 
       - name: Publish latest release (self-update feed)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -1323,6 +1431,14 @@ jobs:
             --title "KBStream ${VERSION_NAME}" \
             --notes-file /tmp/release-notes.md \
             --latest
+          # Universal FIRST, then the per-ABI assets: an install old enough to
+          # predate metadata.json's `assets` list picks the first `.apk` it sees,
+          # and that must be the universal one rather than an ABI it may not be
+          # able to run (F3).
           gh release upload latest "$APK" metadata.json
+          for f in /tmp/publish/kbstream-*.apk; do
+            [ -e "$f" ] || continue
+            gh release upload latest "$f"
+          done
         env:
           GH_TOKEN: ${{ github.token }}

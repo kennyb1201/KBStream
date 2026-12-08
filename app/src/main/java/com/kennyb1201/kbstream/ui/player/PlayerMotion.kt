@@ -51,20 +51,30 @@ internal object KbViewMotion {
      * `visibility != View.VISIBLE` check reads exactly what it did before - and
      * only the alpha is animated.
      */
-    fun fadeIn(view: View?, baseMs: Long = KB_CHROME_FADE_MS.toLong()) {
+    fun fadeIn(
+        view: View?,
+        baseMs: Long = KB_CHROME_FADE_MS.toLong(),
+        /**
+         * The alpha the fade ends on. 1 for everything except the chrome while
+         * HDR is engaged, which fades to its dimmed level instead (spec
+         * 2026-12-08, F7) - without this the fade would undo the dim on every
+         * raise of the bar.
+         */
+        targetAlpha: Float = 1f
+    ) {
         val target = view ?: return
         val ms = durationFor(target.context, baseMs)
         target.animate().cancel()
-        if (target.visibility != View.VISIBLE) {
-            target.alpha = if (ms > 0L) 0f else 1f
+        if (target.visibility != View.VISIBLE || targetAlpha < target.alpha) {
+            target.alpha = if (ms > 0L) 0f else targetAlpha
             target.visibility = View.VISIBLE
         }
         if (ms <= 0L) {
-            target.alpha = 1f
+            target.alpha = targetAlpha
             return
         }
         target.animate()
-            .alpha(1f)
+            .alpha(targetAlpha)
             .setDuration(ms)
             .setInterpolator(DecelerateInterpolator())
             .start()

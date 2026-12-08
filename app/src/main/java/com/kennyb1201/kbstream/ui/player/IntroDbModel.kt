@@ -31,7 +31,27 @@ internal enum class IntroDbSource(val label: String) {
      * states no confidence at all, and the show is identified by an external id
      * or a title match.
      */
-    AnimeSkip("anime-skip")
+    AnimeSkip("anime-skip"),
+
+    /**
+     * Derived from the file's own chapter titles (spec 2026-12-08, F4). Not a
+     * service: the last leg of the chain, filling only the kinds every real
+     * source missed, and [buttonOnly] like the two anime legs - a title match
+     * is a guess and a wrong automatic skip eats story.
+     */
+    ChapterTitles("chapters");
+
+    /**
+     * Whether rows from this source may only ever be offered, never applied
+     * without a press.
+     *
+     * The two anime legs and chapter titles identify a segment indirectly (an
+     * id resolved from a title match, or the wording of a chapter name) and
+     * state no confidence, so [AutoSkipRules.MIN_CONFIDENCE] cannot protect
+     * them. [AutoSkipRules.shouldAutoSkip] reads this before the toggles.
+     */
+    val buttonOnly: Boolean
+        get() = this == AniSkip || this == AnimeSkip || this == ChapterTitles
 }
 
 internal enum class IntroDbMarkerType(val buttonLabel: String) {

@@ -33,6 +33,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import android.content.ComponentCallbacks2
+import android.app.ActivityManager
 import android.content.Intent
 import android.util.TypedValue
 import androidx.media3.common.AudioAttributes
@@ -165,6 +166,10 @@ private const val MIN_RESUME_POSITION_MS = 10_000L
 // or an offset nudge still lands on screen.
 private const val ASS_FRAME_INTERVAL_MS = 33L
 private const val ASS_IDLE_INTERVAL_MS = 250L
+// How long the tick waits when a render is still running (spec 2026-12-08, F6):
+// the frame that is late is dropped, and this is how soon the next tick asks
+// whether the render thread has caught up.
+private const val ASS_BUSY_INTERVAL_MS = 50L
 // m18: the cadence while a cue is HELD - the render reports no change. Between
 // the two above: slow enough to stop re-rendering a still frame at refresh rate,
 // fast enough that a new line or a karaoke step appears without visible lag.
@@ -1800,6 +1805,38 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * overlay tick and the sample feed drive the same native state.
      */
     private val assRenderer: AssSubtitleRenderer by lazy { AssSubtitleRenderer() }
+
+    /**
+     * The one render thread for the libass overlay (spec 2026-12-08, F6).
+     *
+     * libass layout plus glyph rasterisation for a styled script is real CPU
+     * work, and it used to run on the main thread from the frame tick: a
+     * pathological script there stalls the UI and the overlay's own cadence, on
+     * a box whose whole job is the picture. One thread, so renders never
+     * overlap, and the buffer they share is only touched by that thread until
+     * the finished frame is posted back.
+     */
+    private val assRenderExecutor: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "ass-render").apply { isDaemon = true }
+        }
+
+    /**
+     * True while a render is on [assRenderExecutor]. The tick DROPS a frame
+     * rather than queueing one behind it, so a slow script costs subtitle
+     * frames and never a backlog.
+     */
+    private val assRenderBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The rectangle libass renders against, capped per device tier (F6): full
+     * 1080p on an ordinary box, 720p on a low-RAM one, where the glyphs are the
+     * frame budget. The view scales the buffer to the video either way.
+     */
+    private val assRenderCap: Pair<Int, Int> by lazy {
+        val manager = getSystemService(ActivityManager::class.java)
+        AssRenderScale.capFor(manager?.isLowRamDevice == true)
+    }
 
     /**
      * True while a script load is running off the main thread (see
@@ -3447,6 +3484,42 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // IntroDB
     private var introDbStamps = emptyList<IntroDbStamp>()
+
+    /**
+     * What the skip button and auto-skip read: the network chain's rows plus a
+     * stamp derived from any chapter title that names a kind the chain left
+     * empty (spec 2026-12-08, F4).
+     *
+     * Computed here rather than at the end of the fetch because the two arrive
+     * in either order: the chapter read starts when the source is READY, the
+     * stamp chain when the title is, and a chapter-derived kind must still show
+     * up when the chapters land after the network answer. Chapter rows are
+     * button-only ([IntroDbSource.ChapterTitles]), and the merge keeps any real
+     * source's row for the same kind. Cheap enough for the 1 Hz poll: a handful
+     * of chapters, string compares, already-filtered lists.
+     */
+    /**
+     * Dims the chrome while HDR is actually engaged (spec 2026-12-08, F7).
+     *
+     * The transfer comes from the video format the decoder selected - which is
+     * the honest answer for a DV file stripped to HDR10 - and the display's own
+     * `hdrCapabilities` decide whether anything is engaged at all: an SDR panel
+     * tone-maps with no bloom to fight, so it is left exactly as it was.
+     */
+    private fun applyHdrDim(colorTransfer: Int) {
+        val types = display?.hdrCapabilities?.supportedHdrTypes
+        chrome?.setHdrDim(PlayerHdrDim.shouldDim(PlayerHdrDim.isHdrTransfer(colorTransfer), types))
+    }
+
+    private fun effectiveIntroStamps(): List<IntroDbStamp> {
+        if (chapterMarks.isEmpty()) return introDbStamps
+        val durationMs = exoPlayer?.duration
+            ?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        return introDbStamps.withChapterStamps(
+            chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
+            durationMs
+        )
+    }
 
     // Auto-skip (Settings > Playback). The intro poller only ever *offers* a
     // segment; these decide whether it is taken without a press.
@@ -5193,7 +5266,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!AutoSkipRules.shouldAutoSkip(stamp, settings, durationMs)) return
         runCatching {
             if (autoSkippedSegments.add(AutoSkipRules.key(stamp))) {
-                val target = AutoSkipRules.targetMs(stamp, introDbStamps, durationMs)
+                val target = AutoSkipRules.targetMs(stamp, effectiveIntroStamps(), durationMs)
                 exoPlayer?.seekTo(target)
                 Log.i(
                     "INTRO_DB",
@@ -8619,6 +8692,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                 "${fmt.width}x${fmt.height} color=${colorInfo?.colorTransfer ?: -1}" +
                                 (streamDeclaredDvCodec?.let { " rewrittenFrom=$it" } ?: "")
                         )
+                        // HDR-dim (spec 2026-12-08, F7): the decoder's own
+                        // transfer, not the codec label - a dvhe file decoded
+                        // as SDR must not dim the chrome.
+                        applyHdrDim(colorInfo?.colorTransfer ?: -1)
                     }
                 }
             }
@@ -13112,27 +13189,100 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // typesets the selected track it owns the subtitle area.
             externalSubtitleCues = emptyList()
             if (subtitleText.visibility != View.GONE) subtitleText.visibility = View.GONE
-            val changed = drawAssFrame()
-            // m18: a frame per refresh only while something MOVES. The native
-            // render still runs on every tick - detect_change is only known
-            // after it - so a 5-second held line cost ~150 full-frame renders at
-            // 30 fps on a 1.7 GB box. Backing off to 100 ms when the render
-            // reports no change cut that ~3x.
-            //
-            // Dig five closed the rest of it: a held line can only change again
-            // at an event boundary, and those are known from the script, so the
-            // tick sleeps to the next one instead of asking libass ten times a
-            // second whether a picture it already knows is static has moved. The
-            // 500 ms cap keeps a plain recovery from ever feeling stuck.
-            val delay = when {
-                exoPlayer?.isPlaying != true -> ASS_IDLE_INTERVAL_MS
-                changed -> ASS_FRAME_INTERVAL_MS
-                else -> assStaticHoldMs(
-                    (exoPlayer?.currentPosition ?: 0L) + subtitleOffsetMs
-                )
+            // The render itself is off the main thread now (spec 2026-12-08,
+            // F6), and one frame at a time: a heavy styled script that takes
+            // longer than a tick must cost subtitle frames, never the picture's
+            // - so a tick that arrives while a render is still running is
+            // DROPPED rather than queued behind it. The completion re-arms this
+            // tick, which is why nothing is posted here.
+            if (assRenderBusy.get()) {
+                handler.postDelayed(this, ASS_BUSY_INTERVAL_MS)
+                return
             }
-            handler.postDelayed(this, delay)
+            scheduleAssFrame()
         }
+    }
+
+    /**
+     * The ASS frame scheduler: one bounded render, applied and re-timed on the
+     * main thread.
+     *
+     * Everything libass does (layout, glyph rasterisation into its own glyph
+     * cache, compositing into the reused buffer) happens on the single
+     * `ass-render` thread. The main thread only hands over the viewport and the
+     * playhead, then applies the finished buffer and decides the next tick's
+     * delay - the m18 cadence (a frame per refresh while something moves, the
+     * next event boundary while nothing does), unchanged.
+     *
+     * The trade this makes is the spec's: a pathological script degrades the
+     * SUBTITLE frame rate (late frames are dropped, never queued), while video
+     * decoding and the UI keep their threads. A second render is never started
+     * while one is in flight - see the tick's `assRenderBusy` guard.
+     */
+    private fun scheduleAssFrame() {
+        val renderer = assRenderer.takeIf { it.active } ?: return
+        val player = exoPlayer ?: return
+        val size = player.videoSize
+        if (size.width > 0 && size.height > 0) {
+            val cap = assRenderCap
+            val viewport = AssSubtitleSource.viewport(
+                size.width,
+                size.height,
+                maxWidth = cap.first,
+                maxHeight = cap.second
+            )
+            renderer.setViewport(viewport[0], viewport[1])
+        }
+        // The user's offset shifts ASS exactly as it shifts text cues.
+        val timeMs = (player.currentPosition + subtitleOffsetMs).coerceAtLeast(0L)
+        if (!assRenderBusy.compareAndSet(false, true)) return
+        assRenderExecutor.execute {
+            val frame = runCatching { renderer.render(timeMs) }.getOrNull()
+            handler.post {
+                assRenderBusy.set(false)
+                if (isFinishing || isDestroyed) return@post
+                val changed = if (frame != null) applyAssFrame(frame) else false
+                // m18: a frame per refresh only while something MOVES. The
+                // native render still runs on every tick - detect_change is
+                // only known after it - so a 5-second held line cost ~150
+                // full-frame renders at 30 fps on a 1.7 GB box. Backing off to
+                // 100 ms when the render reports no change cut that ~3x.
+                //
+                // Dig five closed the rest of it: a held line can only change
+                // again at an event boundary, and those are known from the
+                // script, so the tick sleeps to the next one instead of asking
+                // libass ten times a second whether a picture it already knows
+                // is static has moved. The 500 ms cap keeps a plain recovery
+                // from ever feeling stuck.
+                val delay = when {
+                    exoPlayer?.isPlaying != true -> ASS_IDLE_INTERVAL_MS
+                    changed -> ASS_FRAME_INTERVAL_MS
+                    else -> assStaticHoldMs(
+                        (exoPlayer?.currentPosition ?: 0L) + subtitleOffsetMs
+                    )
+                }
+                handler.removeCallbacks(assFrameTick)
+                handler.postDelayed(assFrameTick, delay)
+            }
+        }
+    }
+
+    /**
+     * Puts a finished frame on screen and reports whether it moved.
+     *
+     * Main thread only. The buffer is reused across renders, so the ImageView
+     * must be invalidated whenever libass says the pixels changed - a held cue
+     * keeps the same drawable identity.
+     */
+    private fun applyAssFrame(frame: AssSubtitleRenderer.Rendered): Boolean {
+        // Coming back from hidden (a fresh attach, a rebuild, a source switch)
+        // needs the draw regardless of what libass says about this tick.
+        val becomingVisible = subtitleAssImage.visibility != View.VISIBLE
+        subtitleAssImage.setImageBitmap(frame.bitmap)
+        applyAssOverlayStyle()
+        if (becomingVisible) subtitleAssImage.visibility = View.VISIBLE
+        if (frame.changed || becomingVisible) subtitleAssImage.invalidate()
+        return frame.changed || becomingVisible
     }
 
     /**
@@ -13228,50 +13378,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         releaseAssRenderer()
         externalSubtitleCues = SubtitleFileParser.parse(content)
         subtitleCueHandler?.updateFromPosition()
-    }
-
-    /**
-     * Draws the frame for the current playback position. Nothing to do until
-     * the player has told us the video's size: libass lays out against that
-     * rectangle, and rendering before it is known would place every line
-     * against the cap rectangle instead of the video's aspect ratio.
-     */
-    /**
-     * Draws the ASS overlay at the playhead.
-     *
-     * @return true when libass reported a changed picture (or the overlay had to
-     * be made visible), false for a held frame - the tick's cadence reads it (m18).
-     */
-    private fun drawAssFrame(): Boolean {
-        val renderer = assRenderer.takeIf { it.active } ?: return false
-        val player = exoPlayer ?: return false
-        val size = player.videoSize
-        if (size.width > 0 && size.height > 0) {
-            val viewport = AssSubtitleSource.viewport(size.width, size.height)
-            renderer.setViewport(viewport[0], viewport[1])
-        }
-        // The user's offset shifts ASS exactly as it shifts text cues.
-        val timeMs = (player.currentPosition + subtitleOffsetMs).coerceAtLeast(0L)
-        val frame = renderer.render(timeMs) ?: return false
-        // Coming back from hidden (a fresh attach, a rebuild, a source switch)
-        // needs the draw regardless of what libass says about this tick.
-        val becomingVisible = subtitleAssImage.visibility != View.VISIBLE
-        subtitleAssImage.setImageBitmap(frame.bitmap)
-        applyAssOverlayStyle()
-        if (becomingVisible) subtitleAssImage.visibility = View.VISIBLE
-        // Size/position are applied to the view, not the script: a fresh frame
-        // is exactly when a rebuilt view has lost them (and when a first one
-        // has a height to scale against).
-        // Audit P5: only repaint when the picture actually changed. The buffer
-        // is reused and re-rendered every tick, so this flag is the only way a
-        // static cue avoids a full-frame GPU composite at 30 fps.
-        if (frame.changed || becomingVisible) {
-            // The frame buffer is reused across ticks, so its pixels changed
-            // while the drawable did not: without this the view has no reason
-            // to redraw.
-            subtitleAssImage.invalidate()
-        }
-        return frame.changed || becomingVisible
     }
 
     /**
@@ -15851,7 +15957,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // roll runs well past the 10-minute length cap the button needs, and
         // gating the panel on it was what pushed long-credits titles to the 98%
         // fallback (spec 2026-11-29). The panel only needs a start.
-        val creditsStart = introDbStamps
+        val creditsStart = effectiveIntroStamps()
             .filter {
                 (it.type == IntroDbMarkerType.Credits ||
                     it.type == IntroDbMarkerType.Outro) &&
@@ -17158,7 +17264,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // lookup simply waits for it instead of guessing an end.
             val durationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
             val matching = if (player.isPlaying && player.playbackState == Player.STATE_READY) {
-                introDbStamps.firstOrNull { stamp ->
+                effectiveIntroStamps().firstOrNull { stamp ->
                     AutoSkipRules.isInside(stamp, posMs) &&
                         AutoSkipRules.isSkippableSegment(stamp, durationMs)
                 }
@@ -18299,6 +18405,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStart() {
         super.onStart()
+        // A playback session is alive: the idle update install must not fire
+        // underneath it (spec 2026-12-08, F2).
+        com.kennyb1201.kbstream.data.update.PlaybackPresence.enter()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) requestAudioFocus()
         resumeAfterBackgroundReturn()
     }
@@ -18334,6 +18443,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStop() {
         super.onStop()
+        // The session is over for this screen. Note it even while playback is
+        // technically torn down below: the install gate asks about the SESSION,
+        // not about a player object (spec 2026-12-08, F2).
+        com.kennyb1201.kbstream.data.update.PlaybackPresence.exit()
         // Off screen, so the session stops asking for the speaker (Player M3):
         // a gain that arrives while the app is in the background must not start
         // audio behind it. The next onStart asks again.
@@ -18522,6 +18635,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // the safety net under onStop's cancel, and release() is a no-op when
         // there is nothing pending.
         chrome?.release()
+        // The render thread goes with the activity (spec 2026-12-08, F6). Its
+        // pending frame is dropped by shutdownNow, and nothing is left holding
+        // the recycled overlay buffer.
+        assRenderExecutor.shutdownNow()
         handler.removeCallbacksAndMessages(null)
         scrubHintHandler.removeCallbacksAndMessages(null)
         channelNumberHandler.removeCallbacksAndMessages(null)

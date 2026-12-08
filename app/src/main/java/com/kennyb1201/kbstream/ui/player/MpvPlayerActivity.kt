@@ -1012,6 +1012,96 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // here just as it does in the main player.
     private var introDbStamps = emptyList<IntroDbStamp>()
 
+    /**
+     * The rows the prompt reads: the network chain's, plus one derived from any
+     * chapter title that names a kind the chain left empty (spec 2026-12-08,
+     * F4). Computed at read time because the chapter list and the chain answer
+     * in either order; chapter rows are button-only and never override a real
+     * source's kind.
+     */
+    private fun effectiveIntroStamps(): List<IntroDbStamp> {
+        if (chapterMarks.isEmpty()) return introDbStamps
+        val runtimeMs = durationMs.takeIf { it > 0L } ?: 0L
+        return introDbStamps.withChapterStamps(
+            chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
+            runtimeMs
+        )
+    }
+
+    /**
+     * Dims the chrome while HDR is actually engaged (spec 2026-12-08, F7).
+     *
+     * mpv reports the DECODED picture's gamma - `pq` or `hlg` - which is what
+     * the panel is really showing, and the display's own `hdrCapabilities`
+     * decide whether HDR is engaged at all. Both are needed: an SDR TV
+     * tone-mapping HDR content has no bloom for a bright bar to fight, and the
+     * spec is explicit that a claimed HDR file is not an engaged one.
+     */
+    private fun applyHdrDim() {
+        val gamma = runCatching { MpvBackend.getPropertyString("video-params/gamma") }
+            .getOrNull()
+            ?.lowercase(java.util.Locale.ROOT)
+        val contentHdr = gamma == "pq" || gamma == "hlg"
+        val types = display?.hdrCapabilities?.supportedHdrTypes
+        chrome?.setHdrDim(PlayerHdrDim.shouldDim(contentHdr, types))
+    }
+
+    /**
+     * The `vid` this session had before it went off screen (spec 2026-12-08,
+     * F7). Null when nothing was released.
+     *
+     * Decoder-pool exhaustion is a known failure class on these boxes, and a
+     * backgrounded session that keeps its hardware decoder starves the next one
+     * - the reason the Exo engine already tears its player down in onStop. mpv
+     * is not torn down here (its position/tracks are the session), so the video
+     * decode itself is what is handed back: `vid=no` closes the decoder and
+     * leaves demux/audio/position exactly where they were, and the explicit id
+     * is put back on return.
+     */
+    private var backgroundVidRestore: String? = null
+
+    /** Releases mpv's video decoder while the session is off screen, paused. */
+    private fun releaseMpvVideoDecoderForBackground() {
+        // Picture-in-Picture is still drawing: there is nothing to give back.
+        if (isInPictureInPictureMode) return
+        if (surface == null) return
+        if (backgroundVidRestore != null) return
+        val vid = runCatching { MpvBackend.getPropertyString("vid") }.getOrNull()
+        if (vid.isNullOrBlank() || vid == "no") return
+        backgroundVidRestore = vid
+        runCatching { MpvBackend.setPropertyString("vid", "no") }
+            .onSuccess {
+                com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                    "background: released the mpv video decoder (vid=$vid)"
+                )
+            }
+            .onFailure {
+                // Nothing was released, so nothing must be restored.
+                backgroundVidRestore = null
+                android.util.Log.w("PLAYER_BG", "could not release the mpv decoder", it)
+            }
+    }
+
+    /**
+     * Puts the video track back after a background release.
+     *
+     * `auto` is the fallback and not the first choice: the viewer may have
+     * picked a track by hand, and the id restores exactly that one. If mpv will
+     * not take the id (the source was replaced while away), `auto` is the
+     * engine's own choice and is always a picture rather than a black screen
+     * with audio - the failure the spec names.
+     */
+    private fun restoreMpvVideoDecoderAfterBackground() {
+        val vid = backgroundVidRestore ?: return
+        backgroundVidRestore = null
+        if (surface == null) return
+        val restored = runCatching { MpvBackend.setPropertyString("vid", vid) }.isSuccess
+        if (!restored) runCatching { MpvBackend.command("set", "vid", "auto") }
+        com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+            "foreground: resumed the mpv video decoder (vid=$vid restored=$restored)"
+        )
+    }
+
     /** The segment the playhead is inside, as last offered by [updateSkipPrompt]. */
     private var activeSkipStamp: IntroDbStamp? = null
 
@@ -1467,6 +1557,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     SystemClock.elapsedRealtime() + SPURIOUS_PAUSE_GUARD_MS
             }
             firstFrameRendered = true
+            applyHdrDim()
             // First checkpoint for the death marker: a picture exists, so a
             // death from here is a running session (see PlaybackDeathMarker).
             playbackDeathToken?.let {
@@ -5537,7 +5628,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // movie's credits roll runs past the 10-minute length cap the skip
         // button needs, and that cap is what pushed long-credits titles to the
         // BYW point (spec 2026-11-29). The panel only needs a start.
-        val creditsStart = introDbStamps
+        val creditsStart = effectiveIntroStamps()
             .filter {
                 (it.type == IntroDbMarkerType.Credits ||
                     it.type == IntroDbMarkerType.Outro) &&
@@ -6278,7 +6369,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpPanel?.visibility != View.VISIBLE &&
             bywUi?.isVisible != true
         val matching = if (offers) {
-            introDbStamps.firstOrNull { stamp ->
+            effectiveIntroStamps().firstOrNull { stamp ->
                 AutoSkipRules.isInside(stamp, positionMs) &&
                     AutoSkipRules.isSkippableSegment(stamp, durationMs)
             }
@@ -6332,7 +6423,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * the viewer is waiting for.
      */
     private fun seekPastSegment(stamp: IntroDbStamp, durationMs: Long) {
-        val target = AutoSkipRules.targetMs(stamp, introDbStamps, durationMs)
+        val target = AutoSkipRules.targetMs(stamp, effectiveIntroStamps(), durationMs)
         seekTo(target)
     }
 
@@ -6503,6 +6594,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // the strip for a file that has none) before the first frame.
         chapterResyncs = 0
         syncChapters()
+        // HDR-dim (spec 2026-12-08, F7): mpv knows the picture's transfer once
+        // the decoder is configured; tried here and again at the first frame,
+        // because a slow open can answer nothing at file-loaded.
+        applyHdrDim()
         // ...and now that its tracks exist, say so if this box's video output
         // cannot draw them (audit M-F4).
         runOnUiThread { maybeWarnNoSubtitleRendering() }
@@ -8765,7 +8860,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStart() {
         super.onStart()
+        // A playback session is alive: the idle update install must not fire
+        // underneath it (spec 2026-12-08, F2).
+        com.kennyb1201.kbstream.data.update.PlaybackPresence.enter()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) requestAudioFocus()
+        // Hand the video track back before anything draws (spec 2026-12-08, F7):
+        // the decoder was released on the way out, and the session's own
+        // position, source and track selections are untouched.
+        restoreMpvVideoDecoderAfterBackground()
         // Coming back to a session whose panel was left at the film rate (see
         // onStop): mpv reported its rate when the file loaded, which has already
         // happened, so it is re-offered here rather than waited for. The engage
@@ -8843,6 +8945,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStop() {
         super.onStop()
+        com.kennyb1201.kbstream.data.update.PlaybackPresence.exit()
         // Second checkpoint for the death marker: from here the ordinary outcome
         // is the system reclaiming a paused player, which the stage records (see
         // PlaybackDeathMarker).
@@ -8923,6 +9026,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // background is where a call ending would otherwise start audio.
             pausedByFocusLoss = false
             surface?.setPaused(true)
+            // Off screen and paused: the hardware decoder goes back to the
+            // pool so the next session can have it (spec 2026-12-08, F7). The
+            // session itself stays - position, source and tracks are the
+            // reason this is a `vid` release rather than a teardown.
+            releaseMpvVideoDecoderForBackground()
         }
         // Not when this session is being continued in another engine (the
         // ExoPlayer switch or an installed external player). That engine

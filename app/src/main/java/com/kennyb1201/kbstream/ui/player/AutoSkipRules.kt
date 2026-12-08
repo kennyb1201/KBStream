@@ -76,11 +76,11 @@ internal object AutoSkipRules {
         settings: Settings,
         durationMs: Long
     ): Boolean {
-        // Button-only sources (see [autoSkipsType]): the viewer presses them.
-        // Anime Skip is here for the same two reasons, and its API confirms the
-        // first: `GqlTimestamp` carries no confidence or vote field at all.
-        if (stamp.source == IntroDbSource.AniSkip) return false
-        if (stamp.source == IntroDbSource.AnimeSkip) return false
+        // Button-only sources (see [IntroDbSource.buttonOnly]): the viewer
+        // presses them. AniSkip/Anime Skip resolve a show through a title
+        // match, and a chapter title is a guess about wording - neither states
+        // a confidence the threshold below could act on.
+        if (stamp.source.buttonOnly) return false
         if (!autoSkipsType(stamp.type, settings)) return false
         val confidence = stamp.confidence
         if (confidence != null && confidence < MIN_CONFIDENCE) return false

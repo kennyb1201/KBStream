@@ -12,6 +12,7 @@ import androidx.core.content.IntentCompat
 import com.kennyb1201.kbstream.BuildConfig
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.notifications.NotificationCenter
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.settings.NetworkMetering
 import kotlinx.coroutines.CancellationException
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -114,7 +116,13 @@ object AppUpdater {
         data class ReadyToInstall(
             val apkFile: File,
             val versionName: String = "",
-            val versionCode: Long = 0L
+            val versionCode: Long = 0L,
+            /**
+             * True when the download finished by itself and the install is
+             * waiting for the box to go idle (spec 2026-12-08, F2): the UI says
+             * "downloaded, installs when idle" and Install still installs now.
+             */
+            val waitingForIdle: Boolean = false
         ) : UpdateState
 
         data object UpToDate : UpdateState
@@ -162,6 +170,49 @@ object AppUpdater {
     private const val KEY_PENDING_INSTALL_NAME = "pending_install_name"
     private const val KEY_PENDING_INSTALL_AT = "pending_install_at"
     private const val KEY_PENDING_INSTALL_NOTES = "pending_install_notes"
+
+    /**
+     * The offer, persisted (spec 2026-12-08, F2).
+     *
+     * The background download runs in a WorkManager-spawned process where
+     * `state` is freshly Idle, so what to download has to travel in prefs. The
+     * URL and hash come straight from the check that found the release; a hash
+     * is still required, so a persisted offer cannot become an unverified
+     * install.
+     */
+    private const val KEY_OFFER_CODE = "offer_code"
+    private const val KEY_OFFER_NAME = "offer_name"
+    private const val KEY_OFFER_URL = "offer_url"
+    private const val KEY_OFFER_SHA = "offer_sha"
+    private const val KEY_OFFER_NOTES = "offer_notes"
+
+    /** One background attempt per version per day: code, and when it was spent. */
+    private const val KEY_ATTEMPT_CODE = "attempt_code"
+    private const val KEY_ATTEMPT_AT = "attempt_at"
+
+    /**
+     * When the app last left the foreground (spec 2026-12-08, F2).
+     *
+     * Persisted because the idle install can run in a WorkManager process where
+     * nothing of the app's own session exists: an in-memory clock would read 0
+     * and the gate would refuse forever, which is the same as not implementing
+     * it.
+     */
+    private const val KEY_LEFT_FOREGROUND_AT = "left_foreground_at"
+    internal const val BACKGROUND_ATTEMPT_INTERVAL_MS = 24L * 60 * 60 * 1000
+
+    /**
+     * Set while a SILENT install session is committing (F2).
+     *
+     * Android answers PENDING_USER_ACTION when the session is not allowed to
+     * install silently - the app is not the update owner yet. A foreground
+     * install launches that prompt; a background one must not (a dialog from a
+     * background receiver is dropped by API 29+, and dragging the app to the
+     * front over Home was the 2026-12-03 complaint). The flag is how the
+     * receiver tells the two apart.
+     */
+    @Volatile
+    private var silentInstallInFlight = false
 
     /**
      * How long a handoff stays claimable. After this the marker cannot be
@@ -222,6 +273,25 @@ object AppUpdater {
                         Intent.EXTRA_INTENT,
                         Intent::class.java
                     )
+                    if (silentInstallInFlight) {
+                        // A background install that Android would not take
+                        // silently: leave the staged APK exactly where it is and
+                        // hand the decision back to the viewer. The tap path is
+                        // unchanged, so nothing is lost but the convenience.
+                        silentInstallInFlight = false
+                        Log.i(TAG, "background install needs the user: leaving it staged")
+                        val apk = stagedApk(context)
+                        if (apk != null) {
+                            state.value = UpdateState.ReadyToInstall(
+                                apkFile = apk,
+                                versionName = apk.name.removePrefix("kbstream-")
+                                    .substringBefore("-build"),
+                                versionCode = BUILD_NUMBER.find(apk.name)
+                                    ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                            )
+                        }
+                        return
+                    }
                     if (confirm != null) {
                         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         try {
@@ -461,14 +531,45 @@ object AppUpdater {
                     state.value = UpdateState.UpToDate
                     return@launch
                 }
+                // Per-ABI feed (spec 2026-12-08, F3): the metadata names one
+                // APK per ABI plus a universal fallback, and this device takes
+                // the first of ITS OWN ABIs that is published. A release with
+                // no such list (any release before this one) keeps exactly the
+                // old choice - the first `.apk` asset and the top-level hash.
+                val pick = UpdateAssetSelection.pick(
+                    Build.SUPPORTED_ABIS.toList(),
+                    meta.assets
+                )
+                val chosen = pick?.let { wanted ->
+                    assets(release).firstOrNull {
+                        it.optString("name") == wanted.name &&
+                            it.optString("browser_download_url").isNotBlank()
+                    }
+                }
                 state.value = UpdateState.Available(
                     versionName = meta.versionName,
                     versionCode = meta.versionCode,
                     notes = releaseNotes(release),
-                    downloadUrl = apkAsset.optString("browser_download_url"),
-                    sizeBytes = apkAsset.optLong("size", -1L),
-                    sha256 = meta.sha256
+                    downloadUrl = (chosen ?: apkAsset).optString("browser_download_url"),
+                    sizeBytes = when {
+                        chosen != null && pick.sizeBytes > 0L -> pick.sizeBytes
+                        else -> apkAsset.optLong("size", -1L)
+                    },
+                    sha256 = pick?.sha256 ?: meta.sha256
                 )
+                rememberOffer(
+                    context,
+                    meta.versionCode,
+                    meta.versionName,
+                    (chosen ?: apkAsset).optString("browser_download_url"),
+                    pick?.sha256 ?: meta.sha256,
+                    releaseNotes(release)
+                )
+                // The download nobody has to watch for (spec 2026-12-08, F2).
+                // Enqueued, not started: WorkManager owns the retry, the network
+                // constraint and the wake-up, and an update check must never
+                // leave a socket open behind the viewer's back.
+                scheduleBackgroundDownload(context)
             } catch (t: Throwable) {
                 // A canceled check is not a failed one: let the cancellation
                 // through instead of parking a Failed state the UI would show.
@@ -529,11 +630,269 @@ object AppUpdater {
         }
     }
 
+    // ── Background download and the idle install (spec 2026-12-08, F2) ──
+
+    /** Persists what a later (possibly new) process should download. */
+    private fun rememberOffer(
+        context: Context,
+        versionCode: Long,
+        versionName: String,
+        url: String,
+        sha256: String?,
+        notes: String
+    ) {
+        if (url.isBlank() || sha256.isNullOrBlank()) return
+        Prefs.file(context, PREFS).edit()
+            .putLong(KEY_OFFER_CODE, versionCode)
+            .putString(KEY_OFFER_NAME, versionName)
+            .putString(KEY_OFFER_URL, url)
+            .putString(KEY_OFFER_SHA, sha256)
+            .putString(KEY_OFFER_NOTES, clampNotes(notes))
+            .apply()
+    }
+
+    /** The persisted offer, or null when there is nothing worth downloading. */
+    internal fun persistedOffer(context: Context): UpdateState.Available? {
+        val prefs = Prefs.file(context, PREFS)
+        val code = prefs.getLong(KEY_OFFER_CODE, 0L)
+        if (code <= 0L) return null
+        val url = prefs.getString(KEY_OFFER_URL, null).orEmpty()
+        val sha = prefs.getString(KEY_OFFER_SHA, null).orEmpty()
+        if (url.isBlank() || sha.isBlank()) return null
+        val installed = runCatching { installedVersionCode(context) }.getOrNull() ?: 0L
+        if (code <= installed) {
+            clearOffer(prefs)
+            return null
+        }
+        return UpdateState.Available(
+            versionName = prefs.getString(KEY_OFFER_NAME, null).orEmpty(),
+            versionCode = code,
+            notes = prefs.getString(KEY_OFFER_NOTES, null).orEmpty(),
+            downloadUrl = url,
+            sizeBytes = -1L,
+            sha256 = sha
+        )
+    }
+
+    private fun clearOffer(prefs: android.content.SharedPreferences) {
+        prefs.edit()
+            .remove(KEY_OFFER_CODE)
+            .remove(KEY_OFFER_NAME)
+            .remove(KEY_OFFER_URL)
+            .remove(KEY_OFFER_SHA)
+            .remove(KEY_OFFER_NOTES)
+            .apply()
+    }
+
+    /**
+     * Whether a background attempt may be spent on [versionCode] right now.
+     *
+     * One attempt per version per [BACKGROUND_ATTEMPT_INTERVAL_MS], and the
+     * marker is written when the attempt is SPENT, not when it succeeds: a
+     * failure that is retried forever is exactly the loop the spec forbids. The
+     * tap path is untouched by it - a viewer who wants it now just presses
+     * Install.
+     */
+    internal fun backgroundAttemptAllowed(context: Context, versionCode: Long): Boolean {
+        val prefs = Prefs.file(context, PREFS)
+        return UpdateIdleGate.attemptAllowed(
+            lastVersionCode = prefs.getLong(KEY_ATTEMPT_CODE, 0L),
+            lastAttemptAtMs = prefs.getLong(KEY_ATTEMPT_AT, 0L),
+            versionCode = versionCode,
+            nowMs = System.currentTimeMillis(),
+            intervalMs = BACKGROUND_ATTEMPT_INTERVAL_MS
+        )
+    }
+
+    internal fun recordBackgroundAttempt(context: Context, versionCode: Long) {
+        Prefs.file(context, PREFS).edit()
+            .putLong(KEY_ATTEMPT_CODE, versionCode)
+            .putLong(KEY_ATTEMPT_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Queues the background download for the persisted offer, at most one per day per version. */
+    private fun scheduleBackgroundDownload(context: Context) {
+        val offer = persistedOffer(context) ?: return
+        if (!backgroundAttemptAllowed(context, offer.versionCode)) return
+        // Cellular data saver covers this too; the worker re-checks, because the
+        // network can change between the enqueue and the run.
+        com.kennyb1201.kbstream.work.UpdateDownloadWorker.enqueue(context, offer.versionCode)
+    }
+
+    /**
+     * The background download itself, run by [com.kennyb1201.kbstream.work.UpdateDownloadWorker].
+     *
+     * Downloads the persisted offer to the same staging directory the tap path
+     * uses (so a tap while it runs simply finds the file), verifies the hash
+     * exactly as [download] does, and only then asks whether the box is idle
+     * enough to install. Any failure leaves the offer in place for tomorrow and
+     * the tap path untouched.
+     *
+     * Returns true when an install was handed to the system installer.
+     */
+    internal suspend fun runBackgroundDownload(context: Context): Boolean {
+        if (BuildConfig.PLAY_BUILD || BuildConfig.DEBUG) return false
+        val offer = persistedOffer(context) ?: return false
+        if (!backgroundAttemptAllowed(context, offer.versionCode)) return false
+        if (AppPreferences.getCellularDataSaver(context) &&
+            NetworkMetering.isMetered(context)
+        ) return false
+        // One attempt, spent up front: a retry storm is the failure mode the
+        // budget exists to prevent, and WorkManager would happily retry.
+        recordBackgroundAttempt(context, offer.versionCode)
+        val apk = try {
+            withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
+                val target = File(
+                    dir,
+                    "kbstream-${offer.versionName}-build${offer.versionCode}.apk"
+                )
+                // A file already staged for this exact version is the previous
+                // attempt's success - nothing to re-download.
+                if (target.isFile && target.length() > 0L && shaMatches(target, offer.sha256)) {
+                    target
+                } else {
+                    dir.listFiles()?.forEach { it.delete() }
+                    download(
+                        url = offer.downloadUrl,
+                        target = target,
+                        expectedSha256 = offer.sha256,
+                        versionName = offer.versionName,
+                        versionCode = offer.versionCode
+                    )
+                    target
+                }
+            }
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            Log.w(TAG, "background update download failed: ${t.message}")
+            com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
+                t, mapOf("source" to "app_updater_background_download")
+            )
+            return false
+        }
+        state.value = UpdateState.ReadyToInstall(
+            apkFile = apk,
+            versionName = offer.versionName,
+            versionCode = offer.versionCode,
+            waitingForIdle = true
+        )
+        return installIfIdle(context)
+    }
+
+    private fun shaMatches(file: File, expected: String?): Boolean = runCatching {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+            .equals(expected.orEmpty().trim(), ignoreCase = true)
+    }.getOrDefault(false)
+
+    /**
+     * Installs the staged update when nothing the viewer cares about is running
+     * (spec 2026-12-08, F2).
+     *
+     * The gate is [UpdateIdleGate]: no playback, no player session, not in the
+     * foreground, and at least its grace period away from the screen. When any
+     * of that is unknown the answer is "not now", which costs nothing - the
+     * download is staged and the tap path still installs it.
+     *
+     * Returns true when an install was started.
+     */
+    fun installIfIdle(context: Context): Boolean {
+        if (BuildConfig.PLAY_BUILD) return false
+        val apk = stagedApk(context) ?: return false
+        val code = BUILD_NUMBER.find(apk.name)?.groupValues?.get(1)?.toLongOrNull()
+            ?: return false
+        val installed = runCatching { installedVersionCode(context) }.getOrNull() ?: return false
+        if (installed >= code) return false
+        val idle = UpdateIdleState(
+            playbackActive = PlaybackPresence.isActive,
+            playerSessionActive = PlaybackPresence.isActive,
+            appForeground = AppPresence.isForeground,
+            backgroundedForMs = backgroundedForMs(context)
+        )
+        if (!UpdateIdleGate.mayInstall(idle)) {
+            val versionName = apk.name.removePrefix("kbstream-").substringBefore("-build")
+            state.value = UpdateState.ReadyToInstall(
+                apkFile = apk,
+                versionName = versionName,
+                versionCode = code,
+                waitingForIdle = true
+            )
+            return false
+        }
+        PlaybackSessionTrace.note("update: installing build $code while idle")
+        val notes = Prefs.file(context, PREFS).getString(KEY_OFFER_NOTES, null).orEmpty()
+        installApk(context, apk, notes = notes, silent = true)
+        return true
+    }
+
+    /**
+     * How long the app has been out of the foreground, from the persisted
+     * marker first (the only clock a worker process has) and the in-process one
+     * as the fallback.
+     */
+    private fun backgroundedForMs(context: Context): Long {
+        if (AppPresence.isForeground) return 0L
+        val leftAt = Prefs.file(context, PREFS).getLong(KEY_LEFT_FOREGROUND_AT, 0L)
+        if (leftAt > 0L) {
+            return (System.currentTimeMillis() - leftAt).coerceAtLeast(0L)
+        }
+        return AppPresence.backgroundedForMs()
+    }
+
+    /** The app came to the front: the idle clock stops. */
+    fun noteForeground(context: Context) {
+        Prefs.file(context, PREFS).edit().putLong(KEY_LEFT_FOREGROUND_AT, 0L).apply()
+    }
+
+    /**
+     * The app left the front (spec 2026-12-08, F2).
+     *
+     * Records when, and - when a download is already staged - queues the one
+     * post-grace install attempt. Waiting that long in-process is not an option:
+     * an idle TV box gets its app process reclaimed, and the install then never
+     * runs. WorkManager wakes for it instead.
+     */
+    fun noteBackground(context: Context) {
+        Prefs.file(context, PREFS).edit()
+            .putLong(KEY_LEFT_FOREGROUND_AT, System.currentTimeMillis())
+            .apply()
+        if (BuildConfig.PLAY_BUILD || BuildConfig.DEBUG) return
+        if (persistedOffer(context) == null && stagedApk(context) == null) return
+        com.kennyb1201.kbstream.work.UpdateInstallWorker.enqueue(context)
+    }
+
+    /** The one staged APK in the update directory, or null. */
+    internal fun stagedApk(context: Context): File? =
+        File(context.cacheDir, UPDATES_DIR)
+            .listFiles()
+            ?.firstOrNull { it.isFile && it.name.endsWith(".apk") && it.length() > 0L }
+
     /**
      * Installs a downloaded APK. PackageInstaller session first; falls back to
      * the system install prompt when the session is denied (update-ownership).
      */
-    fun installApk(context: Context, apk: File, notes: String = "") {
+    fun installApk(
+        context: Context,
+        apk: File,
+        notes: String = "",
+        /**
+         * True when nobody is at the screen (the idle install). Android then
+         * decides whether the session may land silently; if it asks for a
+         * confirmation instead, the receiver leaves the APK staged rather than
+         * opening a dialog from the background.
+         */
+        silent: Boolean = false
+    ) {
         // The install kills this process. Persist the CURRENT Supabase
         // refresh token first — a background auto-refresh since the last
         // save would leave the stored token spent, and the post-update cold
@@ -544,6 +903,7 @@ object AppUpdater {
         // install works is only knowable from the next launch, and this marker
         // is what lets that launch say so.
         recordPendingInstall(context, apk, notes = notes)
+        silentInstallInFlight = silent
         try {
             sessionInstall(context, apk)
         } catch (denied: SecurityException) {
@@ -796,7 +1156,12 @@ object AppUpdater {
     private data class ReleaseMeta(
         val versionCode: Long,
         val versionName: String,
-        val sha256: String?
+        val sha256: String?,
+        /**
+         * The per-ABI APKs the release publishes, empty for a feed written
+         * before they existed (spec 2026-12-08, F3). Order is the file's.
+         */
+        val assets: List<UpdateApkAsset> = emptyList()
     )
 
     /**
@@ -822,7 +1187,12 @@ object AppUpdater {
                             val code = obj.getLong("versionCode")
                             val name = obj.optString("versionName", "unknown")
                             val sha = obj.optString("sha256", "").trim()
-                            return ReleaseMeta(code, name, sha.takeIf { it.isNotBlank() })
+                            return ReleaseMeta(
+                                code,
+                                name,
+                                sha.takeIf { it.isNotBlank() },
+                                readAssets(obj)
+                            )
                         }
                     }
                 }
@@ -837,6 +1207,26 @@ object AppUpdater {
         val code = match.groupValues[1].toLongOrNull() ?: return null
         // No metadata.json means no published hash: filename fallback only.
         return ReleaseMeta(code, apkName.substringBefore("-build"), null)
+    }
+
+    /**
+     * The `assets` array of metadata.json, skipping anything malformed - the
+     * same tolerant read [assets] gives the release payload, because a broken
+     * entry must not fail an otherwise usable update.
+     */
+    private fun readAssets(meta: JSONObject): List<UpdateApkAsset> {
+        val arr = meta.optJSONArray("assets") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { index ->
+            val obj = arr.optJSONObject(index) ?: return@mapNotNull null
+            val name = obj.optString("name").trim()
+            if (name.isEmpty()) return@mapNotNull null
+            UpdateApkAsset(
+                name = name,
+                abi = obj.optString("abi").trim().takeIf { it.isNotEmpty() },
+                sha256 = obj.optString("sha256").trim().takeIf { it.isNotEmpty() },
+                sizeBytes = obj.optLong("size", -1L)
+            )
+        }
     }
 
     /**

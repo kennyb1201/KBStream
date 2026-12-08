@@ -118,6 +118,42 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         )
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext =
             applicationContext
+        // Foreground presence for the idle update install (spec 2026-12-08,
+        // F2). Application-level, not MainActivity's own onStart/onStop: the
+        // player is a separate Activity, so MainActivity stops on every
+        // playback start - exactly the confusion KidsTimeGuard's callbacks
+        // already avoid. Cheap (two counter writes), and it has to be installed
+        // before the first activity starts.
+        runCatching {
+            registerActivityLifecycleCallbacks(
+                object : Application.ActivityLifecycleCallbacks {
+                    override fun onActivityStarted(activity: android.app.Activity) {
+                        com.kennyb1201.kbstream.data.update.AppPresence.enter()
+                        com.kennyb1201.kbstream.data.update.AppUpdater.noteForeground(this@MainApplication)
+                    }
+
+                    override fun onActivityStopped(activity: android.app.Activity) {
+                        com.kennyb1201.kbstream.data.update.AppPresence.exit()
+                        if (!com.kennyb1201.kbstream.data.update.AppPresence.isForeground) {
+                            com.kennyb1201.kbstream.data.update.AppUpdater.noteBackground(this@MainApplication)
+                        }
+                    }
+
+                    override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
+
+                    override fun onActivityResumed(activity: android.app.Activity) = Unit
+
+                    override fun onActivityPaused(activity: android.app.Activity) = Unit
+
+                    override fun onActivitySaveInstanceState(
+                        activity: android.app.Activity,
+                        state: android.os.Bundle
+                    ) = Unit
+
+                    override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+                }
+            )
+        }.onFailure { Log.w("APP_START", "update presence callbacks not installed", it) }
         com.kennyb1201.kbstream.data.sync.SupabaseSync.appContextRef =
             java.lang.ref.WeakReference(applicationContext)
         // Crash reporting FIRST so every step below is observable.

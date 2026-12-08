@@ -55,7 +55,8 @@ class PlayerMinorsContractTest {
         )
         assertTrue(
             "F1: and raising the bar does not fade a hidden estimate back in for a frame",
-            chrome.contains("if (endsAt?.visibility != View.GONE) KbViewMotion.fadeIn(endsAt)")
+            chrome.contains("if (endsAt?.visibility != View.GONE) KbViewMotion.fadeIn(") &&
+                chrome.contains("endsAt, targetAlpha = alpha)")
         )
     }
 

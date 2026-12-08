@@ -6224,7 +6224,10 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
         is AppUpdater.UpdateState.Downloading ->
             "Downloading update… ${s.percent}%"
         is AppUpdater.UpdateState.ReadyToInstall ->
-            "Update ready — installing…"
+            // A background download that is waiting for an idle box says so
+            // (spec 2026-12-08, F2) instead of pretending it is installing now.
+            if (s.waitingForIdle) "Update ready — installs when idle"
+            else "Update ready — installing…"
         is AppUpdater.UpdateState.Checking -> "Checking for updates…"
         is AppUpdater.UpdateState.Updated -> "Updated to ${s.versionName}"
         is AppUpdater.UpdateState.Failed -> "Update check failed — tap to retry"
@@ -6237,7 +6240,12 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
         is AppUpdater.UpdateState.Downloading ->
             "Fetching the new APK — the app relaunches when done"
         is AppUpdater.UpdateState.ReadyToInstall ->
-            "Handing the file to the system installer…"
+            if (s.waitingForIdle) {
+                "Downloaded in the background — it installs once playback and the guide are idle. " +
+                    "Select to install now."
+            } else {
+                "Handing the file to the system installer…"
+            }
         is AppUpdater.UpdateState.Updated ->
             "The last install finished — this is the new build"
         is AppUpdater.UpdateState.Failed ->
@@ -6250,10 +6258,15 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
                 when (val s = updateState) {
                     is AppUpdater.UpdateState.Available ->
                         AppUpdater.downloadAndInstall(context, s)
+                    // A download the background fetched is installed by this
+                    // press, exactly as the tap path always did (F2).
+                    is AppUpdater.UpdateState.ReadyToInstall ->
+                        if (s.waitingForIdle) {
+                            AppUpdater.installApk(context, s.apkFile)
+                        }
                     is AppUpdater.UpdateState.Downloading,
                     is AppUpdater.UpdateState.Checking,
-                    is AppUpdater.UpdateState.Updated,
-                    is AppUpdater.UpdateState.ReadyToInstall -> Unit
+                    is AppUpdater.UpdateState.Updated -> Unit
                     else -> AppUpdater.checkForUpdate(context)
                 }
             },

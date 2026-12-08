@@ -1,0 +1,44 @@
+package com.kennyb1201.kbstream.data.update
+
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Whether a playback session exists right now, process-wide (spec 2026-12-08,
+ * F2).
+ *
+ * The background updater must never install over a running film, and installing
+ * over one is not the engine's problem to avoid - the updater needs to ask a
+ * question no player activity can answer for it from another thread. Both
+ * players [enter] on start and [exit] on stop, and the count survives the
+ * hand-over between them (an engine switch, a source change) where there is
+ * briefly no player at all but the viewer is still mid-session.
+ *
+ * A counter rather than a boolean: two activities can legitimately overlap during
+ * a hand-off, and the second one's stop must not clear the first one's claim.
+ */
+internal object PlaybackPresence {
+
+    private val active = AtomicInteger(0)
+
+    /** A player session started (either engine, live included). */
+    fun enter() {
+        active.incrementAndGet()
+    }
+
+    /** A player session stopped. Never goes negative, so a double exit cannot poison it. */
+    fun exit() {
+        while (true) {
+            val current = active.get()
+            if (current <= 0) return
+            if (active.compareAndSet(current, current - 1)) return
+        }
+    }
+
+    /** Whether any player session is alive. */
+    val isActive: Boolean get() = active.get() > 0
+
+    /** Test seam: the counter outlives a test's process otherwise. */
+    internal fun reset() {
+        active.set(0)
+    }
+}

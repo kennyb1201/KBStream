@@ -442,20 +442,25 @@ class PlayerChrome(
      */
     fun show() {
         hiding = false
-        KbViewMotion.fadeIn(overlay)
+        // HDR dim (spec 2026-12-08, F7): the bar rises to the dimmed level, not
+        // to opaque, so a dimmed chrome does not flash back for the fade's
+        // duration on every D-pad press. SDR is the identity.
+        val alpha = PlayerHdrDim.chromeAlpha(hdrDim)
+        KbViewMotion.fadeIn(overlay, targetAlpha = alpha)
         // The seek row rides the overlay: it carries the bar both engines land
         // the D-pad on, so it is up exactly while the bar is.
         // ...unless the session has nothing to scrub: live television keeps the
         // row GONE, and a fade-in would bring it back (see setSeekAvailable).
-        if (seekAvailable) KbViewMotion.fadeIn(seekRow) else seekRow?.visibility = View.GONE
+        if (seekAvailable) KbViewMotion.fadeIn(seekRow, targetAlpha = alpha)
+        else seekRow?.visibility = View.GONE
         // The clock rides the overlay's visibility, the way both activities kept
         // it: shown and ticking exactly while the bar is, gone otherwise.
-        KbViewMotion.fadeIn(clock)
+        KbViewMotion.fadeIn(clock, targetAlpha = alpha)
         // The "Ends at" estimate is hidden by [refreshClock] when there is no
         // duration to count from (a live channel, a VOD that has not loaded).
         // Fading it in unconditionally would bring a stale line back for the
         // frame before the next tick hides it again.
-        if (endsAt?.visibility != View.GONE) KbViewMotion.fadeIn(endsAt)
+        if (endsAt?.visibility != View.GONE) KbViewMotion.fadeIn(endsAt, targetAlpha = alpha)
         // Which stop is above the bar can change between one raise and the next
         // (the live program block appears only once the channel has a lineup),
         // so the targets are re-applied on every show.
@@ -485,6 +490,27 @@ class PlayerChrome(
         KbViewMotion.fadeOut(seekRow)
         KbViewMotion.fadeOut(clock)
         KbViewMotion.fadeOut(endsAt)
+    }
+
+    /**
+     * Whether the chrome is dimmed because HDR is engaged (spec 2026-12-08, F7).
+     *
+     * True while the decoder says the picture is HDR *and* the display reports
+     * HDR support - see [PlayerHdrDim]. Fixed level, no setting: the viewer
+     * never asked for this, and a bright control bar over a tone-mapped film is
+     * the thing being fixed, not a taste.
+     */
+    private var hdrDim = false
+
+    /** Applies (or lifts) the HDR dim to the chrome that is already on screen. */
+    fun setHdrDim(dimmed: Boolean) {
+        if (hdrDim == dimmed) return
+        hdrDim = dimmed
+        val alpha = PlayerHdrDim.chromeAlpha(dimmed)
+        listOfNotNull(overlay, seekRow, clock, endsAt).forEach { view ->
+            view.animate().cancel()
+            if (view.visibility == View.VISIBLE) view.alpha = alpha
+        }
     }
 
     /** Restarts the auto-hide countdown (a press that expects the bar to linger). */
