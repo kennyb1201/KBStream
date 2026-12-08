@@ -1335,13 +1335,15 @@ class SportsHubViewModel @Inject constructor(
                 // not. A league tab keeps its own league, exactly as the
                 // doubleheader fix intended. This widens a sleep, never a fetch:
                 // [refreshLeagues] above still reads only `paths`.
+                //
+                // A league tab's own path is nullable (no tab selected yet), so
+                // it is filtered: no selected league is the same empty scope as
+                // the empty-sections case, and never a null in the wait.
                 val waitMs = SportsLivePollRules.delayUntilNextStartMs(
                     sections = _sections.value,
                     paths = if (favoritesOnly) {
                         _sections.value.map { it.league.path }
                     } else {
-                        // The tab's own league; no tab selected reads as no path,
-                        // which is the same wait the empty scope above gets.
                         listOfNotNull(_selectedLeaguePath.value)
                     },
                     nowMs = System.currentTimeMillis(),

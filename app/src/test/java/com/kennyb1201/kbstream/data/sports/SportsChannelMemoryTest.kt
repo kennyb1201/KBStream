@@ -150,7 +150,7 @@ class SportsChannelMemoryTest {
         )
         assertEquals(
             "both favoriteKeys, sorted, is the key itself",
-            "FLA|TB",
+            listOf(panthers.favoriteKey, lightning.favoriteKey).sorted().joinToString("|"),
             SportsChannelMemory.matchupKey(game(panthers, lightning))
         )
         assertEquals(

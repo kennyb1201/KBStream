@@ -71,7 +71,9 @@ class SportsHubPollLeagueSetContractTest {
             "Favorites waits over every enabled league, and a league tab over its own league",
             args.contains(
                 "paths = if (favoritesOnly) { _sections.value.map { it.league.path } } else " +
-                    "{ listOf(_selectedLeaguePath.value) }"
+                    // listOfNotNull, not listOf: the selected path is a String?,
+                    // and no tab selected reads as no path at all.
+                    "{ listOfNotNull(_selectedLeaguePath.value) }"
             )
         )
         assertTrue(

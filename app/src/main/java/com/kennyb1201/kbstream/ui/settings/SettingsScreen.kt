@@ -4013,7 +4013,7 @@ fun SettingsScreen(
                     // "movies" and exempt shows, which is how an unreleased
                     // series reached the billboard. A series is hidden only
                     // when it has not started airing.
-                    description = "Hides movies that are still in theaters or not yet digitally released, and series that have not started airing, across all screens.",
+                    description = "Hides movies still in theaters or not yet released digitally, and series that have not started airing, across all screens.",
                     checked = railHideUpcoming,
                     onToggle = {
                         railHideUpcoming = it

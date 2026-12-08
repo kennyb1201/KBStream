@@ -3344,7 +3344,7 @@ private fun InterfacePaneMobile() {
             // exempting series: a show that has not started airing is
             // unreleased too, and the copy must not promise less than the
             // filter does.
-            description = "Hides movies that are still in theaters or not yet digitally released, and series that have not started airing, across all screens.",
+            description = "Hides movies still in theaters or not yet released digitally, and series that have not started airing, across all screens.",
             checked = hideUpcoming,
             onChange = {
                 hideUpcoming = it
