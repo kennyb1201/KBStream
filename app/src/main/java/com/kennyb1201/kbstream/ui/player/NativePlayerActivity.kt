@@ -90,9 +90,9 @@ import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace
 import com.kennyb1201.kbstream.data.reporting.Redaction
-import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.youtube.InnerTubeExtractor
 import com.kennyb1201.kbstream.data.youtube.PlayableSource
 import com.kennyb1201.kbstream.data.youtube.PoTokenTrace
@@ -1649,6 +1649,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // The URL a read is currently in flight for, so the retry allowance above
     // cannot turn into two concurrent reads of the same file.
     private var chapterReadInFlightFor: String? = null
+
+    // The URL one timed retry is owed for (spec 2026-12-08, F3). One per source:
+    // the retry itself never sets it again.
+    private var chapterRetryFor: String? = null
     private var chapterRow: View? = null
     private var chapterNow: TextView? = null
 
@@ -11443,7 +11447,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * and no later trigger could re-read. A refused source is still marked, since
      * no retry could ever succeed there; a null read is not.
      */
-    private fun startChapterRead() {
+    private fun startChapterRead(retryBudgetMs: Long? = null) {
         val url = currentUrl
         if (url.isEmpty() || chaptersReadFor == url || chapterReadInFlightFor == url) return
         // A different source: the previous file's marks are not this one's.
@@ -11465,7 +11469,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val duration = chromeDurationMs()
         chapterReadInFlightFor = readUrl
         lifecycleScope.launch {
-            val marks = ContainerChapters.read(readUrl, readHeaders, cacheDir, duration)
+            val marks = ContainerChapters.read(
+                readUrl,
+                readHeaders,
+                cacheDir,
+                duration,
+                budgetOverrideMs = retryBudgetMs
+            )
             // A source switch while this read was in flight owns the strips now.
             if (readUrl != currentUrl) {
                 if (chapterReadInFlightFor == readUrl) chapterReadInFlightFor = null
@@ -11485,7 +11495,37 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             chapterMarks = marks.orEmpty()
             applyChapterStrip()
             refreshChapterTitle(exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L)
+            // A failed read used to wait for another READY, which a clean
+            // session never delivers (spec 2026-12-08, F3): one timed retry per
+            // source, with the larger cold-host budget, once playback has
+            // settled. A retry never schedules another, so there is no loop.
+            if (marks == null && retryBudgetMs == null) scheduleChapterRetry(readUrl)
         }
+    }
+
+    /**
+     * The one timed chapter-read retry for [url] (F3).
+     *
+     * The first read races playback start on a 6 s budget; this runs 20 s later,
+     * when the stream has proved it can carry bytes, and gets
+     * [ContainerChapters.RETRY_BUDGET_MS]. A source switch makes it a no-op: it
+     * re-enters [startChapterRead], which owns the per-URL guards.
+     */
+    private fun scheduleChapterRetry(url: String) {
+        if (chapterRetryFor == url) return
+        chapterRetryFor = url
+        handler.postDelayed(chapterRetryRunnable, CHAPTER_RETRY_DELAY_MS)
+    }
+
+    private val chapterRetryRunnable = Runnable {
+        val url = chapterRetryFor ?: return@Runnable
+        chapterRetryFor = null
+        // Only while the SAME source is still the one playing.
+        if (url != currentUrl || isLiveChannel || !ContainerChapters.isReadable(url)) {
+            return@Runnable
+        }
+        if (chaptersReadFor == url || chapterReadInFlightFor == url) return@Runnable
+        startChapterRead(ContainerChapters.RETRY_BUDGET_MS)
     }
 
     /**
@@ -19408,6 +19448,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     companion object {
+
+        /**
+         * How long after a failed chapter read the one retry runs (F3).
+         *
+         * Long enough for playback start to finish competing for the host's
+         * bandwidth, short enough that a viewer who wants chapters sees them
+         * inside the first half-minute.
+         */
+        private const val CHAPTER_RETRY_DELAY_MS = 20_000L
 
         private val sessionSequence = java.util.concurrent.atomic.AtomicInteger(0)
 

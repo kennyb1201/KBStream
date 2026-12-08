@@ -55,6 +55,7 @@ import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.cache.DiskSweep
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
@@ -333,6 +334,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * and "does this file have chapters at all".
      */
     private var nativeChapterCount = 0
+
+    /**
+     * How many times the 1 Hz tick has re-read the chapter list for THIS file.
+     *
+     * A list that lands without a track-list change still has to complete: mpv
+     * reports the count first and the per-index times after, so the first read
+     * can catch one mark of twelve (the 2026-11-30 "only 1 chapter, NEXT dead"
+     * report). Bounded so a file whose per-index reads never land does not cost
+     * a property read every second for the whole session (spec 2026-12-08, F6).
+     */
+    private var chapterResyncs = 0
     private var playPauseButton: ImageView? = null
     // Icon buttons, like the main player's bar (see NativePlayerActivity): this
     // one used to draw "⏭" and "⇄" as font glyphs while SOURCE beside them was a
@@ -5020,7 +5032,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // exposes `chapters` once it has parsed the container, and the one read
         // at file-loaded can find it missing (spec 2026-11-30, F2.2.1). Re-run
         // while this session has no marks; once it has some, this is a no-op.
-        if (chapterMarks.isEmpty()) syncChapters()
+        // Re-run while the marks are INCOMPLETE, not only while there are none
+        // (spec 2026-12-08, F6): a first read that caught the list mid-arrival
+        // left one mark of twelve and made that final for the session.
+        if (chapterMarks.size < nativeChapterCount || chapterMarks.isEmpty()) syncChapters()
         if (!audioSelectionWaitingForTracks) return
         if (view.audioTracks().isEmpty()) return
         audioSelectionWaitingForTracks = false
@@ -6486,6 +6501,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         handler.postDelayed(noVideoCheck, PlaybackRecoveryRules.MPV_NO_VIDEO_GRACE_MS)
         // The file is open, so mpv can report its chapters; resync (and hide
         // the strip for a file that has none) before the first frame.
+        chapterResyncs = 0
         syncChapters()
         // ...and now that its tracks exist, say so if this box's video output
         // cannot draw them (audit M-F4).
@@ -6588,6 +6604,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 if (!scrubbing && chapterMarks.isNotEmpty()) {
                     chrome?.setChapters(chapterMarks, durationMs)
                     refreshChapterTitle(positionMs)
+                }
+                // A chapter list that is still short of mpv's own count gets a
+                // few more reads from this tick, so a list that lands without a
+                // track-list change completes too (spec 2026-12-08, F6). Bounded:
+                // after [CHAPTER_RESYNCS] the strip keeps what it has.
+                if (chapterMarks.size < nativeChapterCount && chapterResyncs < CHAPTER_RESYNCS) {
+                    chapterResyncs++
+                    syncChapters()
                 }
             }
 
@@ -8963,6 +8987,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         chapterMarks = surface?.readChapters().orEmpty()
         nativeChapterCount = surface?.readChapterCount() ?: 0
         val hasChapters = chapterMarks.isNotEmpty() || nativeChapterCount > 0
+        // A partial read is never a final answer (F6), and the paste has to see
+        // it: mark count vs mpv's own count, host-free (spec 2026-12-08, F5).
+        if (nativeChapterCount > 0 && chapterMarks.size != nativeChapterCount) {
+            PlaybackSessionTrace.note(
+                "CHAPTERS: mpv marks=${chapterMarks.size} chapters=$nativeChapterCount"
+            )
+        }
         chapterRow?.visibility = if (hasChapters) View.VISIBLE else View.GONE
         if (hasChapters) wireChapterButtons()
         chrome?.setChapters(chapterMarks, durationMs)
@@ -9086,6 +9117,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun clearChapters() {
         chapterMarks = emptyList()
         nativeChapterCount = 0
+        chapterResyncs = 0
         chapterRow?.visibility = View.GONE
         chrome?.setChapters(emptyList(), 0L)
         chrome?.setChapterStripVisible(false)
@@ -9550,6 +9582,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         private const val COMPLETION_THRESHOLD_RATIO = 0.95f
         private const val MIN_RESUME_POSITION_MS = 10_000L
         private const val SEEK_STEP_MS = 10_000L
+
+        /**
+         * How many 1 Hz ticks may re-read an incomplete chapter list (F6).
+         *
+         * Enough for a list whose per-index properties arrive a beat after the
+         * count, few enough that a file whose reads never land stops asking.
+         */
+        private const val CHAPTER_RESYNCS = 10
 
         /**
          * How long a hold-scrub's readout stays up after the release, and the

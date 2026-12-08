@@ -204,7 +204,17 @@ class ChapterSeekBarWiringContractTest {
         )
         assertTrue(
             "and go through the container reader with the stream's own headers",
-            activity.contains("ContainerChapters.read(readUrl, readHeaders, cacheDir, duration)")
+            // The call carries the read's budget now (spec 2026-12-08, F3): the
+            // first read competes with playback start, the retry asks for more.
+            activity.replace(Regex("\\s+"), " ").contains(
+                "ContainerChapters.read( readUrl, readHeaders, cacheDir, duration, " +
+                    "budgetOverrideMs = retryBudgetMs )"
+            )
+        )
+        assertTrue(
+            "and a failed read schedules exactly one timed retry, with the larger budget",
+            activity.contains("scheduleChapterRetry(readUrl)") &&
+                activity.contains("startChapterRead(ContainerChapters.RETRY_BUDGET_MS)")
         )
         assertTrue(
             "one read per source: a repeat READY for the same URL must not re-fetch, " +

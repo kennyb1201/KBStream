@@ -18,11 +18,14 @@ import org.junit.Test
  *
  * What is pinned: the ms conversion runs through the file's own TimestampScale;
  * the walk stops at the first cluster instead of chasing media; a truncated
- * buffer is "cannot say" (so the orchestrator fetches more) while a walked file
- * with no Chapters is an empty list (so it is cached as "no chapters"); a
- * malformed container is null, never a throw; `chpl` titles survive, including
- * an untitled chapter; and the three seek rules (current / PREV with its one
- * second of grace / NEXT) land on the right mark.
+ * buffer is "cannot say" (so the orchestrator fetches more); a segment with no
+ * Chapters and no index is cannot-say too, never a false-empty, while an index
+ * that names none IS an empty answer (spec 2026-12-08); chapters after the
+ * clusters are found through the SeekHead; a QuickTime chapter track's times
+ * come from `stts` and its titles from the samples; a malformed container is
+ * null, never a throw; `chpl` titles survive, including an untitled chapter; and
+ * the three seek rules (current / PREV with its one second of grace / NEXT) land
+ * on the right mark.
  */
 class ChapterReaderTest {
 
@@ -60,20 +63,118 @@ class ChapterReaderTest {
     }
 
     @Test
-    fun `a Chapters element after the first cluster reads as no chapters`() {
-        // Pathological muxing: the walk stops at the cluster rather than
-        // ranged-reading the media to find the metadata behind it.
+    fun `a Chapters element after the first cluster with no index is cannot-say`() {
+        // Chapters behind the media and no SeekHead to say where they are
+        // (spec 2026-12-08, F1). This used to be cached as "no chapters",
+        // which is the false-empty that hid a real chapter list on Exo.
         val bytes = matroska(
             chapters = clusterElement() + chaptersElement(defaultEdition = true),
             scale = 1_000_000L
         )
-        assertEquals(emptyList<ChapterMark>(), parseMatroskaChapters(bytes))
+        assertNull(parseMatroskaChapters(bytes))
+        assertEquals(ChapterScan.Unindexed, scanMatroska(bytes))
     }
 
     @Test
-    fun `a file with no Chapters element reads as no chapters, not as a failure`() {
+    fun `a segment with no Chapters and no index is cannot-say, not an empty answer`() {
         val bytes = matroska(chapters = ByteArray(0), scale = 1_000_000L)
-        assertEquals(emptyList<ChapterMark>(), parseMatroskaChapters(bytes))
+        assertNull(parseMatroskaChapters(bytes))
+        assertEquals(ChapterScan.Unindexed, scanMatroska(bytes))
+    }
+
+    @Test
+    fun `chapters after the clusters are FOUND through the SeekHead`() {
+        // Legal Matroska: the muxer appends the Chapters element and indexes it
+        // from the front. MPV reads it (libmpv walks the container); this is
+        // the head-only reader learning to follow the index (F1).
+        val chapters = chaptersElement(defaultEdition = true)
+        val cluster = clusterElement()
+        val info = element(ID_INFO, ByteArray(0))
+        // SeekPosition is measured from the Segment's payload, and the index's
+        // own size is part of that, so the position is computed against a
+        // same-sized placeholder first.
+        val placeholder = element(ID_SEEK_HEAD, seekEntry(ID_CHAPTERS, 0L))
+        val chaptersAt = (info.size + placeholder.size + cluster.size).toLong()
+        val seekHead = element(ID_SEEK_HEAD, seekEntry(ID_CHAPTERS, chaptersAt))
+        val payload = info + seekHead + cluster + chapters
+        val file = element(ID_EBML_HEADER, byteArrayOf(0x42, 0x82.toByte())) +
+            element(ID_SEGMENT, payload)
+
+        val scan = scanMatroska(file)
+        assertTrue("the index must be followed, not the head given up on", scan is ChapterScan.Elsewhere)
+        val elsewhere = scan as ChapterScan.Elsewhere
+        assertEquals(
+            "the offset is ABSOLUTE, so the fetch half can read exactly it",
+            (file.size - payload.size).toLong() + chaptersAt,
+            elsewhere.chaptersAt
+        )
+        // And the element the fetch would read is the chapter list itself.
+        val marks = parseChaptersElementAt(chapters, 0, MATROSKA_DEFAULT_TIMESTAMP_SCALE)
+            ?: error("the indexed element must parse")
+        assertEquals(listOf(0L, 5_000L, 6_000L), marks.map { it.timeMs })
+        assertEquals(listOf("Intro", "Part Two", "Nested"), marks.map { it.title })
+    }
+
+    @Test
+    fun `an index that names no Chapters is a real empty answer`() {
+        // Walked, and the file's own index says there are none: cacheable.
+        val info = element(ID_INFO, ByteArray(0))
+        val seekHead = element(ID_SEEK_HEAD, seekEntry(ID_INFO, 0L))
+        val payload = info + seekHead + clusterElement()
+        val file = element(ID_EBML_HEADER, byteArrayOf(0x42, 0x82.toByte())) +
+            element(ID_SEGMENT, payload)
+        assertEquals(emptyList<ChapterMark>(), parseMatroskaChapters(file))
+    }
+
+    // ── MP4 chapter TRACK (spec 2026-12-08, F2) ────────────────────
+
+    @Test
+    fun `a QuickTime chapter track's times come from stts`() {
+        val samples = parseMp4ChapterSamples(mp4WithChapterTrack())!!
+        assertEquals(2, samples.size)
+        assertEquals(listOf(0L, 1_000L), samples.map { it.startMs })
+        assertEquals(
+            "chunk 1000 holds both samples: the second follows the first by its size",
+            listOf(1_000L, 1_005L),
+            samples.map { it.offset }
+        )
+        assertEquals(listOf(5, 7), samples.map { it.size })
+    }
+
+    @Test
+    fun `a chapter track's samples carry the titles`() {
+        val samples = parseMp4ChapterSamples(mp4WithChapterTrack())!!
+        val window = ByteArray(16)
+        // sample 1 at window offset 0: 16-bit length 3, then "One".
+        window[1] = 3
+        "One".toByteArray().copyInto(window, 2)
+        // sample 2 at window offset 5: length 3, then "Two".
+        window[6] = 3
+        "Two".toByteArray().copyInto(window, 7)
+        val marks = mp4ChapterMarks(samples, window, windowStart = 1_000L)
+        assertEquals(listOf("One", "Two"), marks.map { it.title })
+        assertEquals(listOf(0L, 1_000L), marks.map { it.timeMs })
+    }
+
+    @Test
+    fun `a title window that is too big is not read`() {
+        val samples = parseMp4ChapterSamples(mp4WithChapterTrack())!!
+        assertNull(mp4ChapterTitleWindow(samples, cap = 4L))
+        assertEquals(1_000L to 1_011L, mp4ChapterTitleWindow(samples, cap = 1_024L))
+    }
+
+    @Test
+    fun `a text sample with no readable title is untitled, never a failure`() {
+        assertNull(decodeQuickTimeTitle(ByteArray(0)))
+        assertNull(decodeQuickTimeTitle(byteArrayOf(0, 0)))
+        assertEquals("Chapter", decodeQuickTimeTitle(byteArrayOf(0, 0) + "Chapter".toByteArray()))
+    }
+
+    @Test
+    fun `a Chapter element's declared size is readable for the ranged fetch`() {
+        val element = chaptersElement(defaultEdition = true)
+        // Four id bytes + the four-byte size vint the fixture writes.
+        assertEquals((element.size - 8).toLong(), ebmlElementPayloadSize(element, 0))
     }
 
     @Test
@@ -368,6 +469,84 @@ class ChapterReaderTest {
 
     private fun ascii(value: String): ByteArray = value.toByteArray()
 
+    /** One `Seek` entry: the element it points at, and where it starts. */
+    private fun seekEntry(id: Long, position: Long): ByteArray =
+        element(
+            ID_SEEK,
+            element(ID_SEEK_ID, idBytes(id)) + element(ID_SEEK_POSITION, u64Bytes(position))
+        )
+
+    /**
+     * A faststart MP4 with a QuickTime chapter track: track 1's `tref/chap`
+     * names track 2, a text track with two 1-second samples (titles "One" and
+     * "Two" in the offsets [mp4ChapterTitleWindow] would read).
+     */
+    private fun mp4WithChapterTrack(): ByteArray {
+        val chapterTrak = box(
+            TYPE_TRAK,
+            tkhd(trackId = 2L) +
+                box(
+                    TYPE_MDIA,
+                    mdhd(timescale = 1_000L) +
+                        box(
+                            TYPE_MINF,
+                            box(
+                                TYPE_STBL,
+                                stts(deltas = listOf(1_000L, 1_000L)) +
+                                    stsz(sizes = listOf(5, 7)) +
+                                    stsc(samplesPerChunk = 2) +
+                                    stco(offsets = listOf(1_000L))
+                            )
+                        )
+                )
+        )
+        val videoTrak = box(
+            TYPE_TRAK,
+            tkhd(trackId = 1L) + box(TYPE_TREF, box(TYPE_CHAP, u32Bytes(2L)))
+        )
+        val moov = box(TYPE_MOOV, videoTrak + chapterTrak)
+        return box(TYPE_FTYP, byteArrayOf(0x69, 0x73, 0x6F, 0x6D)) + moov
+    }
+
+    private fun tkhd(trackId: Long): ByteArray =
+        box(
+            TYPE_TKHD,
+            // version+flags, creation, modification, then the track id.
+            ByteArray(4) + u32Bytes(0L) + u32Bytes(0L) + u32Bytes(trackId)
+        )
+
+    private fun mdhd(timescale: Long): ByteArray =
+        box(
+            TYPE_MDHD,
+            // version+flags, creation, modification, timescale, duration.
+            ByteArray(4) + u32Bytes(0L) + u32Bytes(0L) + u32Bytes(timescale) + u32Bytes(0L)
+        )
+
+    private fun stts(deltas: List<Long>): ByteArray {
+        var payload = ByteArray(4) + u32Bytes(deltas.size.toLong())
+        deltas.forEach { delta -> payload += u32Bytes(1L) + u32Bytes(delta) }
+        return box(TYPE_STTS, payload)
+    }
+
+    private fun stsz(sizes: List<Int>): ByteArray {
+        var payload = ByteArray(4) + u32Bytes(0L) + u32Bytes(sizes.size.toLong())
+        sizes.forEach { size -> payload += u32Bytes(size.toLong()) }
+        return box(TYPE_STSZ, payload)
+    }
+
+    private fun stsc(samplesPerChunk: Int): ByteArray =
+        box(
+            TYPE_STSC,
+            ByteArray(4) + u32Bytes(1L) +
+                u32Bytes(1L) + u32Bytes(samplesPerChunk.toLong()) + u32Bytes(1L)
+        )
+
+    private fun stco(offsets: List<Long>): ByteArray {
+        var payload = ByteArray(4) + u32Bytes(offsets.size.toLong())
+        offsets.forEach { offset -> payload += u32Bytes(offset) }
+        return box(TYPE_STCO, payload)
+    }
+
     private fun element(id: Long, payload: ByteArray): ByteArray =
         idBytes(id) + sizeBytes(payload.size) + payload
 
@@ -432,6 +611,18 @@ class ChapterReaderTest {
         const val TYPE_FTYP = 0x66747970L
         const val TYPE_MOOV = 0x6D6F6F76L
         const val TYPE_UDTA = 0x75647461L
+        const val TYPE_TRAK = 0x7472616BL
+        const val TYPE_TREF = 0x74726566L
+        const val TYPE_CHAP = 0x63686170L
+        const val TYPE_TKHD = 0x746B6864L
+        const val TYPE_MDIA = 0x6D646961L
+        const val TYPE_MDHD = 0x6D646864L
+        const val TYPE_MINF = 0x6D696E66L
+        const val TYPE_STBL = 0x7374626CL
+        const val TYPE_STTS = 0x73747473L
+        const val TYPE_STSZ = 0x7374737AL
+        const val TYPE_STSC = 0x73747363L
+        const val TYPE_STCO = 0x7374636FL
         const val TYPE_META = 0x6D657461L
         const val TYPE_CHPL = 0x6368706CL
         const val TYPE_FREE = 0x66726565L

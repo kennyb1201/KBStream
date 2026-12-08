@@ -215,8 +215,11 @@ class PlayerChapterStripWiringContractTest {
             .substringBefore("private fun applyRememberedTracks()")
 
         assertTrue(
-            "the track-list callback re-runs the chapter sync while the app has no marks",
-            trackList.contains("if (chapterMarks.isEmpty()) syncChapters()")
+            "the track-list callback re-runs the chapter sync while the marks are incomplete",
+            // Not only while they are EMPTY (spec 2026-12-08, F6): a first read
+            // that caught the list mid-arrival used to make one mark of twelve
+            // final for the session.
+            trackList.contains("if (chapterMarks.size < nativeChapterCount || chapterMarks.isEmpty()) syncChapters()")
         )
         assertTrue(
             "and that re-run happens before the audio-only early returns",

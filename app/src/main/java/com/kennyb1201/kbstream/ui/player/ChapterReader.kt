@@ -46,6 +46,38 @@ internal sealed interface ChapterScan {
 
     /** These bytes are not the container they were expected to be, or malformed. */
     data object Unreadable : ChapterScan
+
+    /**
+     * The Segment's chapters sit past this head, and its index says where
+     * (spec 2026-12-08, F1).
+     *
+     * The offsets are ABSOLUTE file offsets, so the fetch half can read them
+     * without knowing where this buffer started. [chaptersAt] names the
+     * Chapters element's first header byte; [seekHeadAt] names a second
+     * SeekHead to consult (one hop, when the first named no Chapters);
+     * [infoAt] names the Info element, for its TimestampScale.
+     *
+     * This is "cannot say" until the fetch answers: a file whose index points
+     * at an element that is not there is not a file with no chapters.
+     */
+    data class Elsewhere(
+        val chaptersAt: Long?,
+        val infoAt: Long? = null,
+        val seekHeadAt: Long? = null,
+        val timestampScale: Long = MATROSKA_DEFAULT_TIMESTAMP_SCALE,
+        /** Where the Segment's payload starts; a hopped SeekHead is measured from it. */
+        val segmentDataStart: Long = 0L,
+    ) : ChapterScan
+
+    /**
+     * The segment reached its media with no chapters and no index to say where
+     * they are (spec 2026-12-08, F1).
+     *
+     * Deliberately NOT an empty [Marks]: some remuxers write Chapters after the
+     * clusters, and answering "no chapters" for such a file is the false-empty
+     * this whole spec is about. Nothing is cached for it.
+     */
+    data object Unindexed : ChapterScan
 }
 
 /**
@@ -198,12 +230,20 @@ internal suspend fun chapterReadCached(
 // ── Matroska (EBML) ──────────────────────────────────────────────────────
 
 /*
- * The walk is bounded on purpose. A Matroska file's Chapters element sits
- * before its clusters in every well-formed file (the muxer writes the metadata
- * up front), so the reader walks the Segment's top-level children in order and
- * STOPS at the first Cluster: a file that puts chapters after the media is
- * pathological, and chasing it means ranged-reading gigabytes of video to find
- * a handful of marks. Such a file reads as "no chapters" — today's chrome.
+ * The walk is bounded on purpose: the Segment's top-level children are walked in
+ * order and the walk STOPS at the first Cluster, because chasing gigabytes of
+ * video for a handful of marks is not a chapter read.
+ *
+ * Stopping is no longer the end of the answer, though (spec 2026-12-08, F1).
+ * Chapters are written before the media by well-behaved muxers, but the format
+ * allows them anywhere, and a remuxer that appends them writes them AFTER the
+ * clusters. Matroska's own answer to that is the SeekHead index at the front of
+ * the Segment: it names the offset of each top-level element, Chapters
+ * included. So the walk reads the SeekHead, and when it reaches the clusters
+ * without having seen Chapters it answers [ChapterScan.Elsewhere] with the
+ * indexed offset - the fetch half reads exactly that element. A file with
+ * neither chapters in the head nor an index naming them is
+ * [ChapterScan.Unindexed], a cannot-say, never a false-empty.
  *
  * Anything malformed is a null, never a throw: a truncated varint, an element
  * size that runs past the buffer, an absurd length. The only state that asks
@@ -213,6 +253,10 @@ internal suspend fun chapterReadCached(
 
 private const val ID_EBML_HEADER = 0x1A45DFA3L
 private const val ID_SEGMENT = 0x18538067L
+internal const val ID_SEEK_HEAD = 0x114D9B74L
+internal const val ID_SEEK = 0x4DBBL
+internal const val ID_SEEK_ID = 0x53ABL
+internal const val ID_SEEK_POSITION = 0x53ACL
 private const val ID_INFO = 0x1549A966L
 private const val ID_TIMESTAMP_SCALE = 0x2AD7B1L
 private const val ID_CHAPTERS = 0x1043A770L
@@ -335,8 +379,12 @@ private class Ebml(private val data: ByteArray) {
 /**
  * Scans [bytes] as a Matroska file: the EBML header, then the Segment's own
  * children, bounded at the first cluster.
+ *
+ * [fileOffset] is the absolute file offset of [bytes]`[0]`, so an index entry
+ * can be answered as an absolute offset by the fetch half. It is 0 for a head
+ * read, which is the only case that has one.
  */
-internal fun scanMatroska(bytes: ByteArray): ChapterScan =
+internal fun scanMatroska(bytes: ByteArray, fileOffset: Long = 0L): ChapterScan =
     try {
         val reader = Ebml(bytes)
         var result: ChapterScan? = null
@@ -353,8 +401,9 @@ internal fun scanMatroska(bytes: ByteArray): ChapterScan =
                 continue
             }
             sawSegment = true
-            val segmentEnd = if (size < 0L) bytes.size.toLong() else reader.pos + size
-            result = scanSegment(reader, segmentEnd)
+            val segmentDataStart = fileOffset + reader.pos
+            val segmentEnd = if (size < 0L) fileOffset + bytes.size.toLong() else reader.pos + size
+            result = scanSegment(reader, segmentDataStart, segmentEnd)
             break
         }
         result ?: if (sawSegment) ChapterScan.Truncated else ChapterScan.Unreadable
@@ -364,10 +413,18 @@ internal fun scanMatroska(bytes: ByteArray): ChapterScan =
         ChapterScan.Unreadable
     }
 
-/** One Segment's top-level children: Info first (for its timescale), then Chapters. */
-private fun scanSegment(reader: Ebml, segmentEnd: Long): ChapterScan {
+/**
+ * One Segment's top-level children: Info (for its timescale), the SeekHead
+ * index, then Chapters.
+ *
+ * [segmentDataStart] is the absolute file offset of the Segment's payload; a
+ * SeekPosition is measured from it, so every indexed offset is answered as an
+ * absolute one.
+ */
+private fun scanSegment(reader: Ebml, segmentDataStart: Long, segmentEnd: Long): ChapterScan {
     var timestampScale = MATROSKA_DEFAULT_TIMESTAMP_SCALE
     var chapters: List<ChapterMark>? = null
+    var index: SeekIndex? = null
     while (reader.pos < segmentEnd) {
         if (reader.pos >= reader.dataSize) throw TruncatedHead()
         val id = reader.id()
@@ -376,17 +433,176 @@ private fun scanSegment(reader: Ebml, segmentEnd: Long): ChapterScan {
             ID_INFO -> {
                 timestampScale = readTimestampScale(reader.bytes(size)) ?: timestampScale
             }
+            ID_SEEK_HEAD -> {
+                // The FIRST head is the one followed (F1): a later one is at
+                // most a pointer to another, and one hop is enough.
+                val found = readSeekHead(reader.bytes(size))
+                if (index == null) index = found
+            }
             ID_CHAPTERS -> {
                 chapters = parseChapterElements(reader.bytes(size), timestampScale)
             }
-            // Chapters live before the media in every well-formed file; a file
-            // that puts them after is read as "no chapters" rather than chased
-            // through gigabytes.
-            ID_CLUSTER -> return ChapterScan.Marks(chapters.orEmpty())
+            ID_CLUSTER -> {
+                // The media starts here. Chapters were not in the head, so the
+                // index decides: answer where they are, or say that the file
+                // gave no answer at all.
+                val found = chapters
+                if (found != null) {
+                    return ChapterScan.Marks(found)
+                }
+                val head = index
+                if (head != null) {
+                    if (head.chaptersAt != null || head.seekHeadAt != null) {
+                        return ChapterScan.Elsewhere(
+                            chaptersAt = head.chaptersAt?.let { segmentDataStart + it },
+                            infoAt = head.infoAt?.let { segmentDataStart + it },
+                            seekHeadAt = head.seekHeadAt?.let { segmentDataStart + it },
+                            timestampScale = timestampScale,
+                            segmentDataStart = segmentDataStart,
+                        )
+                    }
+                    // Walked, and the index names no Chapters: a real answer.
+                    return ChapterScan.Marks(emptyList())
+                }
+                // Neither in the head nor indexed: cannot say.
+                return ChapterScan.Unindexed
+            }
             else -> reader.skip(size)
         }
     }
-    return ChapterScan.Marks(chapters.orEmpty())
+    return if (chapters != null || index != null) {
+        ChapterScan.Marks(chapters.orEmpty())
+    } else {
+        ChapterScan.Unindexed
+    }
+}
+
+/**
+ * A SeekHead's entries: the requirements the fetch half may need, as offsets
+ * from the Segment's payload start, plus one hop to a further SeekHead.
+ */
+internal data class SeekIndex(
+    val chaptersAt: Long? = null,
+    val infoAt: Long? = null,
+    val seekHeadAt: Long? = null,
+)
+
+/** Every Seek entry the head names, by the id it points at (F1). */
+internal fun readSeekHead(payload: ByteArray): SeekIndex {
+    val reader = Ebml(payload)
+    var chaptersAt: Long? = null
+    var infoAt: Long? = null
+    var seekHeadAt: Long? = null
+    while (!reader.eof()) {
+        val id = reader.id()
+        val size = reader.size()
+        if (id != ID_SEEK) {
+            reader.skip(size)
+            continue
+        }
+        val seek = Ebml(reader.bytes(size))
+        var seekId: Long? = null
+        var position: Long? = null
+        while (!seek.eof()) {
+            val childId = seek.id()
+            val childSize = seek.size()
+            when (childId) {
+                ID_SEEK_ID -> seekId = seek.uint(childSize.toInt())
+                ID_SEEK_POSITION -> position = seek.uint(childSize.toInt())
+                else -> seek.skip(childSize)
+            }
+        }
+        val at = position ?: continue
+        when (seekId) {
+            ID_CHAPTERS -> if (chaptersAt == null) chaptersAt = at
+            ID_INFO -> if (infoAt == null) infoAt = at
+            ID_SEEK_HEAD -> if (seekHeadAt == null) seekHeadAt = at
+        }
+    }
+    return SeekIndex(chaptersAt = chaptersAt, infoAt = infoAt, seekHeadAt = seekHeadAt)
+}
+
+/**
+ * The declared payload size of the EBML element at [offset] in [bytes]`[0]`, or
+ * null when the header is not wholly inside the buffer.
+ *
+ * The fetch half uses it to read exactly a Chapters element it located through
+ * the SeekHead instead of asking for a window and hoping.
+ */
+internal fun ebmlElementPayloadSize(bytes: ByteArray, offset: Int = 0): Long? {
+    return try {
+        val reader = Ebml(bytes)
+        reader.pos = offset.toLong()
+        reader.id()
+        reader.size().takeIf { it >= 0L }
+    } catch (truncated: TruncatedHead) {
+        null
+    } catch (malformed: MalformedHead) {
+        null
+    }
+}
+
+/**
+ * Parses the Chapters element at [offset] in [bytes], with [timestampScale] from
+ * the file's Info - the ranged-fetch half's entry point (F1).
+ */
+internal fun parseChaptersElementAt(
+    bytes: ByteArray,
+    offset: Int = 0,
+    timestampScale: Long = MATROSKA_DEFAULT_TIMESTAMP_SCALE,
+): List<ChapterMark>? {
+    return try {
+        val reader = Ebml(bytes)
+        reader.pos = offset.toLong()
+        val id = reader.id()
+        if (id != ID_CHAPTERS) return null
+        val size = reader.size()
+        if (size < 0L || size > MAX_ELEMENT_BYTES) return null
+        parseChapterElements(reader.bytes(size), timestampScale)
+    } catch (truncated: TruncatedHead) {
+        null
+    } catch (malformed: MalformedHead) {
+        null
+    }
+}
+
+/**
+ * The SeekHead element at [offset], parsed, or null when it is not one.
+ *
+ * Used for the one-hop case: a head whose first SeekHead points at a second one
+ * (spec 2026-12-08, F1).
+ */
+internal fun parseSeekHeadAt(bytes: ByteArray, offset: Int = 0): SeekIndex? {
+    return try {
+        val reader = Ebml(bytes)
+        reader.pos = offset.toLong()
+        val id = reader.id()
+        if (id != ID_SEEK_HEAD) return null
+        val size = reader.size()
+        if (size < 0L || size > MAX_ELEMENT_BYTES) return null
+        readSeekHead(reader.bytes(size))
+    } catch (truncated: TruncatedHead) {
+        null
+    } catch (malformed: MalformedHead) {
+        null
+    }
+}
+
+/** The TimestampScale declared by the Info element at [offset], or null. */
+internal fun parseInfoTimestampScaleAt(bytes: ByteArray, offset: Int = 0): Long? {
+    return try {
+        val reader = Ebml(bytes)
+        reader.pos = offset.toLong()
+        val id = reader.id()
+        if (id != ID_INFO) return null
+        val size = reader.size()
+        if (size < 0L || size > MAX_ELEMENT_BYTES) return null
+        readTimestampScale(reader.bytes(size))
+    } catch (truncated: TruncatedHead) {
+        null
+    } catch (malformed: MalformedHead) {
+        null
+    }
 }
 
 /** Info's TimestampScale, or null when it does not declare one. */
@@ -509,6 +725,24 @@ private const val BOX_UDTA = 0x75647461L
 private const val BOX_META = 0x6D657461L
 private const val BOX_CHPL = 0x6368706CL
 
+// ── The QuickTime chapter track (spec 2026-12-08, F2) ─────────────────
+
+private const val BOX_TRAK = 0x7472616BL
+private const val BOX_TREF = 0x74726566L
+private const val BOX_CHAP = 0x63686170L
+private const val BOX_TKHD = 0x746B6864L
+private const val BOX_EDTS = 0x65647473L
+private const val BOX_ELST = 0x656C7374L
+private const val BOX_MDIA = 0x6D646961L
+private const val BOX_MDHD = 0x6D646864L
+private const val BOX_MINF = 0x6D696E66L
+private const val BOX_STBL = 0x7374626CL
+private const val BOX_STTS = 0x73747473L
+private const val BOX_STSZ = 0x7374737AL
+private const val BOX_STSC = 0x73747363L
+private const val BOX_STCO = 0x7374636FL
+private const val BOX_CO64 = 0x636F3634L
+
 /** The `ftyp` box's type — how an MP4 announces itself at offset 4. */
 internal const val MP4_FTYP = 0x66747970L
 
@@ -572,6 +806,7 @@ internal fun parseMp4MoovBox(box: ByteArray): ChapterScan {
 
 /** The `moov` payload: `udta.chpl`, or `udta.meta.chpl` one level deeper. */
 private fun parseMp4Moov(bytes: ByteArray, start: Long, end: Long): ChapterScan {
+    var chpl: ChapterScan.Marks? = null
     var pos = start
     while (pos + 8L <= end) {
         val size32 = readU32(bytes, pos)
@@ -587,12 +822,368 @@ private fun parseMp4Moov(bytes: ByteArray, start: Long, end: Long): ChapterScan 
         if (boxEnd > end) return ChapterScan.Unreadable
         if (type == BOX_UDTA) {
             val found = findChplIn(bytes, pos + headerSize, boxEnd)
-            if (found != null) return found
+            if (found != null && chpl == null) chpl = found
         }
         pos = boxEnd
     }
-    // A `moov` this reader walked whole carries no chapter list.
-    return ChapterScan.Marks(emptyList())
+    // Nero `chpl` first, then the QuickTime chapter TRACK (F2): the other
+    // standard MP4 chapter form, which lives in a text track another track's
+    // `tref/chap` names. Times come from `stts` alone, so the marks are usable
+    // with no further fetch; the titles live in the track's samples and are
+    // read in by the fetch half when it still has budget.
+    if (chpl != null) return chpl
+    val samples = parseMp4ChapterSamples(bytes, start, end).orEmpty()
+    return ChapterScan.Marks(mp4ChapterMarks(samples, window = null, windowStart = 0L))
+}
+
+/** One chapter sample of a QuickTime chapter track, in file terms. */
+internal data class Mp4ChapterSample(val startMs: Long, val offset: Long, val size: Int)
+
+/**
+ * The QuickTime chapter track's samples - times from `stts`, and where each
+ * sample's own bytes sit in the file (spec 2026-12-08, F2).
+ *
+ * [moovPayloadStart]/[moovPayloadEnd] bound the `moov` payload inside [bytes];
+ * omit them and the box is located in the buffer.
+ *
+ * Null when the file carries no chapter track. An empty list is not returned for
+ * a track with no samples; that track still has nothing to show.
+ */
+internal fun parseMp4ChapterSamples(
+    bytes: ByteArray,
+    moovPayloadStart: Long = -1L,
+    moovPayloadEnd: Long = -1L,
+): List<Mp4ChapterSample>? {
+    return try {
+        var start = moovPayloadStart
+        var end = moovPayloadEnd
+        if (start < 0L || end <= start) {
+            var pos = 0L
+            start = -1L
+            end = -1L
+            while (pos + 8L <= bytes.size.toLong()) {
+                val size32 = readU32(bytes, pos)
+                val type = readU32(bytes, pos + 4)
+                val headerSize = if (size32 == 1L) 16L else 8L
+                val boxSize = when {
+                    size32 == 1L -> readU64(bytes, pos + 8)
+                    size32 == 0L -> bytes.size.toLong() - pos
+                    else -> size32
+                }
+                if (boxSize < headerSize) break
+                val boxEnd = pos + boxSize
+                if (boxEnd > bytes.size.toLong()) break
+                if (type == BOX_MOOV) {
+                    start = pos + headerSize
+                    end = boxEnd
+                    break
+                }
+                pos = boxEnd
+            }
+            if (start < 0L || end <= start) return null
+        }
+        val traks = boxesIn(bytes, start, end).filter { it.type == BOX_TRAK }
+        if (traks.isEmpty()) return null
+        // The standard marker: another track's `tref/chap` names this track's id.
+        val referenced = HashSet<Long>()
+        traks.forEach { trak ->
+            boxesIn(bytes, trak.payloadStart, trak.end)
+                .filter { it.type == BOX_TREF }
+                .forEach { tref ->
+                    boxesIn(bytes, tref.payloadStart, tref.end)
+                        .filter { it.type == BOX_CHAP }
+                        .forEach { chap ->
+                            if (chap.payloadStart + 4 <= chap.end) {
+                                referenced += readU32(bytes, chap.payloadStart)
+                            }
+                        }
+                }
+        }
+        if (referenced.isEmpty()) return null
+        traks.forEach { trak ->
+            val id = trackIdOf(bytes, trak) ?: return@forEach
+            if (id !in referenced) return@forEach
+            val samples = chapterSamplesOfTrak(bytes, trak)
+            if (samples != null) return samples
+        }
+        null
+    } catch (truncated: TruncatedHead) {
+        null
+    } catch (malformed: MalformedHead) {
+        null
+    }
+}
+
+/** One MP4 box: its type, where its payload starts, and where the box ends. */
+private class Mp4Box(val type: Long, val payloadStart: Long, val end: Long)
+
+/** The well-formed boxes of one range; stops at the first broken or overlong one. */
+private fun boxesIn(bytes: ByteArray, start: Long, end: Long): List<Mp4Box> {
+    val out = ArrayList<Mp4Box>()
+    var pos = start
+    while (pos + 8L <= end) {
+        val size32 = readU32(bytes, pos)
+        val type = readU32(bytes, pos + 4)
+        val headerSize = if (size32 == 1L) 16L else 8L
+        val boxSize = when {
+            size32 == 1L -> readU64(bytes, pos + 8)
+            size32 == 0L -> end - pos
+            else -> size32
+        }
+        if (boxSize < headerSize) break
+        val boxEnd = pos + boxSize
+        if (boxEnd > end) break
+        out += Mp4Box(type, pos + headerSize, boxEnd)
+        pos = boxEnd
+    }
+    return out
+}
+
+/** The track's own id from its `tkhd`, or null when it has none. */
+private fun trackIdOf(bytes: ByteArray, trak: Mp4Box): Long? {
+    val tkhd = boxesIn(bytes, trak.payloadStart, trak.end).firstOrNull { it.type == BOX_TKHD }
+        ?: return null
+    val version = (bytes[tkhd.payloadStart.toInt()].toInt() and 0xFF)
+    // version+flags are four bytes; v0 then has two 32-bit times before the id,
+    // v1 two 64-bit ones.
+    val idAt = tkhd.payloadStart + 4L + if (version == 1) 16L else 8L
+    if (idAt + 4 > tkhd.end) return null
+    return readU32(bytes, idAt)
+}
+
+/**
+ * One chapter track's samples: `stts` for the times, `stsz`/`stsc`/`stco` for
+ * where each sample's text lives, and a single-entry `elst` for the shift a
+ * chapter track usually carries.
+ *
+ * A complex edit list is left unshifted rather than guessed (F2).
+ */
+private fun chapterSamplesOfTrak(bytes: ByteArray, trak: Mp4Box): List<Mp4ChapterSample>? {
+    val mdia = boxesIn(bytes, trak.payloadStart, trak.end).firstOrNull { it.type == BOX_MDIA }
+        ?: return null
+    val mdiaChildren = boxesIn(bytes, mdia.payloadStart, mdia.end)
+    val mdhd = mdiaChildren.firstOrNull { it.type == BOX_MDHD } ?: return null
+    val timescale = timescaleOf(bytes, mdhd) ?: return null
+    if (timescale <= 0L) return null
+    val minf = mdiaChildren.firstOrNull { it.type == BOX_MINF } ?: return null
+    val stbl = boxesIn(bytes, minf.payloadStart, minf.end).firstOrNull { it.type == BOX_STBL }
+        ?: return null
+    val stblChildren = boxesIn(bytes, stbl.payloadStart, stbl.end)
+    val starts = sampleStartsMs(bytes, stblChildren.firstOrNull { it.type == BOX_STTS } ?: return null, timescale)
+    val sizes = sampleSizes(bytes, stblChildren.firstOrNull { it.type == BOX_STSZ } ?: return null)
+    val offsets = sampleOffsets(bytes, stblChildren, sizes)
+    if (starts.isEmpty() || sizes.size != starts.size || offsets.size != starts.size) {
+        // A layout this reader cannot line up exactly is not a chapter list:
+        // a wrong count would paint ticks the file does not have.
+        return null
+    }
+    val shiftMs = editShiftMs(bytes, trak, timescale)
+    return starts.indices.map { index ->
+        Mp4ChapterSample(
+            startMs = (starts[index] - shiftMs).coerceAtLeast(0L),
+            offset = offsets[index],
+            size = sizes[index]
+        )
+    }
+}
+
+/** `mdhd`'s media timescale. */
+private fun timescaleOf(bytes: ByteArray, mdhd: Mp4Box): Long? {
+    val version = (bytes[mdhd.payloadStart.toInt()].toInt() and 0xFF)
+    val at = mdhd.payloadStart + if (version == 1) 20L else 12L
+    if (at + 4 > mdhd.end) return null
+    return readU32(bytes, at)
+}
+
+/**
+ * Per-sample start times from `stts`, as milliseconds from the track's start.
+ * Sample deltas are in media timescale units.
+ */
+private fun sampleStartsMs(bytes: ByteArray, stts: Mp4Box, timescale: Long): List<Long> {
+    val count = readU32(bytes, stts.payloadStart + 4L).toInt()
+    var pos = stts.payloadStart + 8L
+    val out = ArrayList<Long>()
+    var units = 0L
+    repeat(count) {
+        if (pos + 8 > stts.end) return out
+        val sampleCount = readU32(bytes, pos)
+        val delta = readU32(bytes, pos + 4)
+        pos += 8
+        repeat(sampleCount.coerceAtMost(100_000L).toInt()) {
+            out += units * 1_000L / timescale
+            units += delta
+        }
+    }
+    return out
+}
+
+/** Every sample's size, from a uniform `stsz` or its table. */
+private fun sampleSizes(bytes: ByteArray, stsz: Mp4Box): List<Int> {
+    val uniform = readU32(bytes, stsz.payloadStart + 4L)
+    val count = readU32(bytes, stsz.payloadStart + 8L).toInt()
+    val capped = count.coerceIn(0, 100_000)
+    if (uniform != 0L) return List(capped) { uniform.toInt() }
+    var pos = stsz.payloadStart + 12L
+    val out = ArrayList<Int>(capped)
+    repeat(capped) {
+        if (pos + 4 > stsz.end) return out
+        out += readU32(bytes, pos).toInt()
+        pos += 4
+    }
+    return out
+}
+
+/**
+ * Every sample's absolute file offset, from `stsc` + `stco`/`co64` and the
+ * sizes: a chunk names where its first sample starts, and each sibling follows
+ * the one before by its own size.
+ */
+private fun sampleOffsets(
+    bytes: ByteArray,
+    stblChildren: List<Mp4Box>,
+    sizes: List<Int>
+): List<Long> {
+    val stsc = stblChildren.firstOrNull { it.type == BOX_STSC } ?: return emptyList()
+    val chunkOffsets = stblChildren.firstOrNull { it.type == BOX_STCO }?.let { readChunkOffsets(bytes, it, wide = false) }
+        ?: stblChildren.firstOrNull { it.type == BOX_CO64 }?.let { readChunkOffsets(bytes, it, wide = true) }
+        ?: return emptyList()
+    val stscCount = readU32(bytes, stsc.payloadStart + 4L).toInt()
+    var pos = stsc.payloadStart + 8L
+    // firstChunk is 1-based; a run says how many samples each chunk holds.
+    val runs = ArrayList<Triple<Int, Int, Int>>()
+    repeat(stscCount.coerceIn(0, 100_000)) {
+        if (pos + 12 > stsc.end) return emptyList()
+        val firstChunk = readU32(bytes, pos).toInt()
+        val samplesPerChunk = readU32(bytes, pos + 4).toInt()
+        pos += 12
+        runs += Triple(firstChunk, samplesPerChunk, 0)
+    }
+    if (runs.isEmpty()) return emptyList()
+    val out = ArrayList<Long>(sizes.size)
+    var sampleIndex = 0
+    chunkOffsets.forEachIndexed { chunkIndex, chunkOffset ->
+        val chunkNumber = chunkIndex + 1
+        val run = runs.lastOrNull { it.first <= chunkNumber } ?: return@forEachIndexed
+        var cursor = chunkOffset
+        repeat(run.second.coerceIn(0, 100_000)) {
+            if (sampleIndex >= sizes.size) return out
+            out += cursor
+            cursor += sizes[sampleIndex]
+            sampleIndex++
+        }
+    }
+    return out
+}
+
+/** A `stco`/`co64` table's chunk offsets. */
+private fun readChunkOffsets(bytes: ByteArray, box: Mp4Box, wide: Boolean): List<Long> {
+    val count = readU32(bytes, box.payloadStart + 4L).toInt().coerceIn(0, 100_000)
+    var pos = box.payloadStart + 8L
+    val out = ArrayList<Long>(count)
+    repeat(count) {
+        val width = if (wide) 8L else 4L
+        if (pos + width > box.end) return out
+        out += if (wide) readU64(bytes, pos) else readU32(bytes, pos)
+        pos += width
+    }
+    return out
+}
+
+/**
+ * The shift a single-entry edit list applies, in milliseconds.
+ *
+ * Chapter tracks are written with a media-time offset of 0 for the track's own
+ * timeline, and files that put mediaTime > 0 mean "this track starts that far
+ * into the media". A list with more than one entry is left alone: a complex
+ * edit list is not a single shift, and guessing one would be worse than none.
+ */
+private fun editShiftMs(bytes: ByteArray, trak: Mp4Box, timescale: Long): Long {
+    return try {
+        val edts = boxesIn(bytes, trak.payloadStart, trak.end).firstOrNull { it.type == BOX_EDTS }
+            ?: return 0L
+        val elst = boxesIn(bytes, edts.payloadStart, edts.end).firstOrNull { it.type == BOX_ELST }
+            ?: return 0L
+        val version = (bytes[elst.payloadStart.toInt()].toInt() and 0xFF)
+        val entryCount = readU32(bytes, elst.payloadStart + 4L).toInt()
+        if (entryCount != 1) return 0L
+        val mediaTimeAt = if (version == 1) elst.payloadStart + 8L + 8L else elst.payloadStart + 8L + 4L
+        if (mediaTimeAt + 4 > elst.end) return 0L
+        val mediaTime = if (version == 1) {
+            if (mediaTimeAt + 8 > elst.end) return 0L else readU64(bytes, mediaTimeAt)
+        } else {
+            readU32(bytes, mediaTimeAt)
+        }
+        if (mediaTime <= 0L) 0L else mediaTime * 1_000L / timescale
+    } catch (truncated: TruncatedHead) {
+        0L
+    } catch (malformed: MalformedHead) {
+        0L
+    }
+}
+
+/**
+ * The marks a chapter track's samples make, with titles decoded from [window]
+ * when it covers them (see [mp4ChapterTitleWindow]).
+ *
+ * A sample the window does not cover keeps `title = null`: a title fetch that
+ * failed or was skipped degrades to untitled marks, never to no marks (F2).
+ */
+internal fun mp4ChapterMarks(
+    samples: List<Mp4ChapterSample>,
+    window: ByteArray?,
+    windowStart: Long
+): List<ChapterMark> = samples.map { sample ->
+    ChapterMark(
+        timeMs = sample.startMs,
+        title = window?.let { bytes ->
+            val at = sample.offset - windowStart
+            if (at < 0L || at + sample.size > bytes.size || sample.size <= 0) {
+                null
+            } else {
+                decodeQuickTimeTitle(bytes.copyOfRange(at.toInt(), at.toInt() + sample.size))
+            }
+        }
+    )
+}
+
+/**
+ * The one range that holds every chapter sample's bytes, or null when it is
+ * bigger than [cap] (a title read is a nicety, never a download).
+ */
+internal fun mp4ChapterTitleWindow(
+    samples: List<Mp4ChapterSample>,
+    cap: Long
+): Pair<Long, Long>? {
+    if (samples.isEmpty()) return null
+    val start = samples.minOf { it.offset }
+    val end = samples.maxOf { it.offset + it.size }
+    if (start < 0L || end <= start || end - start > cap) return null
+    return start to end - 1L
+}
+
+/**
+ * One QuickTime text sample as a title: a 16-bit big-endian length, then that
+ * many UTF-8 bytes. A sample whose prefix does not fit is decoded whole with
+ * trailing NULs trimmed, which is how some muxers write it.
+ */
+internal fun decodeQuickTimeTitle(sample: ByteArray): String? {
+    if (sample.isEmpty()) return null
+    var text: String = if (sample.size > 2) {
+        val length = ((sample[0].toInt() and 0xFF) shl 8) or (sample[1].toInt() and 0xFF)
+        if (length > 0 && length <= sample.size - 2) {
+            String(sample, 2, length, Charsets.UTF_8)
+        } else {
+            String(sample, Charsets.UTF_8)
+        }
+    } else {
+        String(sample, Charsets.UTF_8)
+    }
+    text = text.trim('\u0000').trim()
+    // A style atom or a stray control byte is not a title.
+    if (text.any { it.code in 1..31 }) {
+        text = text.filter { it.code !in 1..31 }
+    }
+    return text.takeIf { it.isNotBlank() }
 }
 
 /** Looks for `chpl` in a `udta`, directly or under its `meta`. */

@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.player
 import android.util.Log
 import androidx.media3.common.MimeTypes
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import java.io.File
 import java.io.FileOutputStream
@@ -70,6 +71,29 @@ internal object ContainerChapters {
     @Volatile
     internal var budgetMs: Long = 6_000L
 
+    /**
+     * The budget for the one timed retry (spec 2026-12-08, F3).
+     *
+     * The first read runs while playback is starting, so it is sized for a warm
+     * host; the retry runs once playback is established, on a host that has
+     * already proved it can be slow - the same cold/warm pair the AFR probe's
+     * retry uses. Deliberately still a bounded read, never a whole file.
+     */
+    internal const val RETRY_BUDGET_MS = 12_000L
+
+    /** The most a chapter TRACK's title samples may add up to (F2). */
+    private const val TITLE_WINDOW_CAP = 262_144L
+
+    /** One window big enough for a SeekHead / Info / Chapters element header. */
+    private const val INDEX_WINDOW_BYTES = 65_536L
+
+    /** The largest Chapters element this reader will fetch whole (F1). */
+    private const val MAX_CHAPTERS_ELEMENT = 2_097_152L
+
+    /** The HTTP status of the last refused ranged request, for the trace (F5). */
+    @Volatile
+    private var lastHttpCode: Int = 0
+
     /** Process-lifetime results, keyed by URL — see [ChapterCache]. */
     internal val cache = ChapterCache()
 
@@ -110,8 +134,11 @@ internal object ContainerChapters {
         url: String,
         headers: Map<String, String>,
         cacheDir: File?,
-        durationMs: Long = 0L
+        durationMs: Long = 0L,
+        /** Overrides [budgetMs]: the retry asks for the larger one (F3). */
+        budgetOverrideMs: Long? = null
     ): List<ChapterMark>? {
+        val budget = budgetOverrideMs ?: budgetMs
         if (!isReadable(url)) {
             Log.i(TAG, "read skipped: URL not a file (host=${hostOf(url)})")
             return null
@@ -123,8 +150,8 @@ internal object ContainerChapters {
         // The cache write is [chapterReadCached]'s: it stores a real answer and
         // never a failure, which is the rule the whole retry story rests on.
         val loaded = chapterReadCached(url, cache) {
-            withTimeoutOrNull(budgetMs) {
-                runCatchingCancellable { downloadAndRead(url, headers, cacheDir, budgetMs, durationMs) }
+            withTimeoutOrNull(budget) {
+                runCatchingCancellable { downloadAndRead(url, headers, cacheDir, budget, durationMs) }
                     .onFailure { Log.w(TAG, "chapter read failed", it) }
                     .getOrNull()
             } ?: ChapterLoad.Network
@@ -133,11 +160,21 @@ internal object ContainerChapters {
             ChapterLoad.Network -> {
                 record(url, ChapterFailure.NETWORK)
                 Log.w(TAG, "read: bytes never arrived (host=${hostOf(url)})")
+                // The paste-visible twin of the line above (spec 2026-12-08,
+                // F5). Host only: a signed URL's query string is a credential.
+                note(
+                    "network host=${hostOf(url)}" +
+                        (if (lastHttpCode != 0) " http=$lastHttpCode" else "")
+                )
                 null
             }
             ChapterLoad.Unusable -> {
                 record(url, ChapterFailure.UNUSABLE)
                 Log.w(TAG, "read: head arrived, carries no usable chapters (host=${hostOf(url)})")
+                note(
+                    "unusable host=${hostOf(url)}" +
+                        (if (lastHttpCode != 0) " http=$lastHttpCode" else "")
+                )
                 null
             }
             is ChapterLoad.Marks -> {
@@ -147,9 +184,15 @@ internal object ContainerChapters {
                     "read: ${loaded.marks.size} chapter mark(s) from the container " +
                         "(host=${hostOf(url)})"
                 )
+                note("marks=${loaded.marks.size} host=${hostOf(url)}")
                 loaded.marks
             }
         }
+    }
+
+    /** One chapter-read outcome, into the session trace COPY DIAGNOSTICS shows. */
+    private fun note(line: String) {
+        PlaybackSessionTrace.note("CHAPTERS: $line")
     }
 
     /** The recorded failure kind for [url], without consuming it. Test seam. */
@@ -177,6 +220,7 @@ internal object ContainerChapters {
         budgetMs: Long,
         durationMs: Long
     ): ChapterLoad = withContext(Dispatchers.IO) {
+        lastHttpCode = 0
         val dir = cacheDir?.takeIf { it.isDirectory }
             ?: File(System.getProperty("java.io.tmpdir") ?: ".")
         // Warm the origin with a single byte: some CDNs need the connection (or
@@ -231,15 +275,35 @@ internal object ContainerChapters {
             // MP4: a head that could not find its `moov` means the box is at the
             // tail. Read the tail and, when the box is bigger than the window,
             // exactly the box.
+            var moovBytes: ByteArray? = if (scan is ChapterScan.Marks) bytes else null
             if (kind == ContainerKind.MP4 || (kind == ContainerKind.UNKNOWN && looksLikeMp4(bytes))) {
                 if (scan !is ChapterScan.Marks) {
-                    scan = moovFromTail(url, headers, first, temp, deadlineAt) ?: scan
+                    val fromTail = moovFromTail(url, headers, first, temp, deadlineAt)
+                    if (fromTail != null) {
+                        scan = fromTail.scan
+                        moovBytes = fromTail.moovBytes
+                    }
                 }
             }
+            // Matroska: the head's SeekHead named where the chapters are, so
+            // read exactly that element (spec 2026-12-08, F1). A file with
+            // chapters after its clusters used to answer "no chapters" here.
+            val hint = scan as? ChapterScan.Elsewhere
+            if (hint != null) {
+                scan = chaptersThroughIndex(url, headers, hint, temp, deadlineAt)
+            }
+            // MP4: the chapter TRACK's times are in the moov; its titles are
+            // the track's own samples, read in one bounded range (F2).
+            val marksScan = scan as? ChapterScan.Marks
+            val moov = moovBytes
+            if (marksScan != null && moov != null) {
+                scan = withMp4Titles(marksScan, moov, url, headers, temp, deadlineAt)
+            }
             when (scan) {
-                is ChapterScan.Marks -> ChapterLoad.Marks(
-                    normaliseChapters(scan.marks, durationMs)
-                )
+                is ChapterScan.Marks ->{
+                    note("bytes=${temp.length()} container=${kind.name.lowercase()}")
+                    ChapterLoad.Marks(normaliseChapters(scan.marks, durationMs))
+                }
                 else -> ChapterLoad.Unusable
             }
         } finally {
@@ -261,7 +325,7 @@ internal object ContainerChapters {
         first: Slice,
         head: File,
         deadlineAt: Long
-    ): ChapterScan? {
+    ): MoovScan? {
         val fileSize = first.totalBytes?.takeIf { it > 0L } ?: return null
         val windowStart = (fileSize - TAIL_BYTES).coerceAtLeast(0L)
         val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineAt - System.nanoTime())
@@ -282,7 +346,8 @@ internal object ContainerChapters {
             val boxSize = span.endExclusive - span.start
             if (span.start >= windowStart && boxSize <= tailBytes.size.toLong()) {
                 val offset = (span.start - windowStart).toInt()
-                return parseMp4MoovBox(tailBytes.copyOfRange(offset, offset + boxSize.toInt()))
+                val box = tailBytes.copyOfRange(offset, offset + boxSize.toInt())
+                return MoovScan(parseMp4MoovBox(box), box)
             }
             // The box is bigger than the window: fetch exactly it.
             val exactMs = TimeUnit.NANOSECONDS.toMillis(deadlineAt - System.nanoTime())
@@ -298,12 +363,138 @@ internal object ContainerChapters {
                     budgetMs = exactMs,
                     append = false
                 ) ?: return null
-                return parseMp4MoovBox(box.readBytes())
+                val read = box.readBytes()
+                return MoovScan(parseMp4MoovBox(read), read)
             } finally {
                 runCatching { box.delete() }
             }
         } finally {
             runCatching { tail.delete() }
+        }
+    }
+
+    /** What the tail hunt found: the scan, and the `moov` box's own bytes. */
+    private class MoovScan(val scan: ChapterScan, val moovBytes: ByteArray?)
+
+    /**
+     * Answers a Matroska head's [ChapterScan.Elsewhere]: read the indexed
+     * Chapters element (one busy/hop SeekHead is followed first), with the
+     * file's own TimestampScale from its indexed Info.
+     *
+     * Any failure here is Unusable - cannot-say - and so is never cached (F4).
+     */
+    private suspend fun chaptersThroughIndex(
+        url: String,
+        headers: Map<String, String>,
+        hint: ChapterScan.Elsewhere,
+        head: File,
+        deadlineAt: Long
+    ): ChapterScan {
+        var chaptersAt = hint.chaptersAt
+        var infoAt = hint.infoAt
+        var scale = hint.timestampScale
+        // One hop: a first SeekHead may point at a second one, which is legal
+        // when the head's own index table is full. Never an unbounded chain.
+        val hopAt = hint.seekHeadAt
+        if (chaptersAt == null && hopAt != null) {
+            val hopBytes = fetchWindow(url, headers, head, hopAt, INDEX_WINDOW_BYTES, deadlineAt)
+                ?: return ChapterScan.Unreadable
+            val hop = parseSeekHeadAt(hopBytes, 0) ?: return ChapterScan.Unreadable
+            chaptersAt = hop.chaptersAt?.let { hint.segmentDataStart + it }
+            infoAt = infoAt ?: hop.infoAt?.let { hint.segmentDataStart + it }
+        }
+        if (infoAt != null) {
+            fetchWindow(url, headers, head, infoAt, INDEX_WINDOW_BYTES, deadlineAt)
+                ?.let { infoBytes -> parseInfoTimestampScaleAt(infoBytes, 0) }
+                ?.takeIf { it > 0L }
+                ?.let { scale = it }
+        }
+        val at = chaptersAt ?: return ChapterScan.Marks(emptyList())
+        val header = fetchWindow(url, headers, head, at, INDEX_WINDOW_BYTES, deadlineAt)
+            ?: return ChapterScan.Unreadable
+        val declared = ebmlElementPayloadSize(header, 0) ?: return ChapterScan.Unreadable
+        if (declared > MAX_CHAPTERS_ELEMENT) {
+            // A Chapters element this big is not a chapter list worth the bytes.
+            return ChapterScan.Unreadable
+        }
+        val marks = if (declared > header.size - 2) {
+            val exact = fetchWindow(
+                url = url,
+                headers = headers,
+                head = head,
+                from = at,
+                length = declared + 32L,
+                deadlineAt = deadlineAt
+            ) ?: return ChapterScan.Unreadable
+            parseChaptersElementAt(exact, 0, scale)
+        } else {
+            parseChaptersElementAt(header, 0, scale)
+        }
+        return marks?.let { ChapterScan.Marks(it) } ?: ChapterScan.Unreadable
+    }
+
+    /**
+     * The MP4 chapter track's titles, read in one bounded range (F2).
+     *
+     * A title read that fails, or a track whose samples are too spread out to
+     * be worth one range, leaves the marks untitled - never absent.
+     */
+    private suspend fun withMp4Titles(
+        scan: ChapterScan.Marks,
+        moovBytes: ByteArray,
+        url: String,
+        headers: Map<String, String>,
+        head: File,
+        deadlineAt: Long
+    ): ChapterScan {
+        val samples = parseMp4ChapterSamples(moovBytes) ?: return scan
+        if (samples.isEmpty()) return scan
+        val window = mp4ChapterTitleWindow(samples, TITLE_WINDOW_CAP) ?: return scan
+        val titleBytes = fetchWindow(
+            url = url,
+            headers = headers,
+            head = head,
+            from = window.first,
+            length = window.second - window.first + 1L,
+            deadlineAt = deadlineAt
+        )
+        return ChapterScan.Marks(
+            mp4ChapterMarks(samples, titleBytes, window.first)
+        )
+    }
+
+    /**
+     * One bounded read of [length] bytes at [from], or null when they did not
+     * arrive inside the deadline.
+     *
+     * Every fetch here is ranged and capped; there is no path that downloads a
+     * film to find its chapters.
+     */
+    private suspend fun fetchWindow(
+        url: String,
+        headers: Map<String, String>,
+        head: File,
+        from: Long,
+        length: Long,
+        deadlineAt: Long
+    ): ByteArray? {
+        if (length <= 0L || length > MAX_BODY_BYTES) return null
+        val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineAt - System.nanoTime())
+        if (remainingMs <= 0L) return null
+        val file = File.createTempFile("chapters", ".window", head.parentFile ?: return null)
+        return try {
+            fetch(
+                url = url,
+                headers = headers,
+                into = file,
+                from = from,
+                to = from + length - 1L,
+                budgetMs = remainingMs,
+                append = false
+            )
+            file.takeIf { it.length() > 0L }?.readBytes()
+        } finally {
+            runCatching { file.delete() }
         }
     }
 
@@ -346,8 +537,24 @@ internal object ContainerChapters {
         } else {
             executeWithTimeout(request(url, headers, from = from, to = to), budgetMs)
                 .use { response ->
-                    if (response.code != 206 && !response.isSuccessful) {
+                    lastHttpCode = response.code
+                    if (response.code == 200 && from > 0L) {
+                        // The host IGNORED the Range and is sending the whole
+                        // entity where a slice was asked for. Parsing it as the
+                        // requested bytes would read a wrong offset as a head
+                        // (spec 2026-12-08, F3), so it is dropped.
+                        Log.w(TAG, "chapter range ignored: HTTP 200 for bytes=$from-")
+                        null
+                    } else if (response.code != 206 && !response.isSuccessful) {
                         Log.w(TAG, "chapter head request: HTTP ${response.code}")
+                        null
+                    } else if (
+                        response.code == 206 &&
+                        !rangeStartsAt(response.header("Content-Range"), from)
+                    ) {
+                        // A 206 for a DIFFERENT slice is a host error, not this
+                        // file's head: never parsed as if it were (F3).
+                        Log.w(TAG, "chapter range mismatch for bytes=$from-")
                         null
                     } else {
                         var written = 0L
@@ -383,6 +590,24 @@ internal object ContainerChapters {
             if (room < read) break
         }
         return written
+    }
+
+    /**
+     * Whether a `Content-Range` header starts at [from].
+     *
+     * A header that is absent (some CDNs omit it) or unparseable is accepted:
+     * there is nothing to check it against, and the byte cap is the remaining
+     * guard.
+     */
+    private fun rangeStartsAt(header: String?, from: Long): Boolean {
+        if (header.isNullOrBlank()) return true
+        val start = header.substringAfter("bytes", "")
+            .trim()
+            .substringBefore('-')
+            .trim()
+            .toLongOrNull()
+            ?: return true
+        return start == from
     }
 
     /**
