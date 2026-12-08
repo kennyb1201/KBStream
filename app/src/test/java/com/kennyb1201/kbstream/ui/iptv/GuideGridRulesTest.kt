@@ -24,6 +24,43 @@ class GuideGridRulesTest {
     private val minute = 60_000L
     private val hour = GuideGrid.HOUR_MS
 
+    /**
+     * Down out of the header lands where focus came from (spec 2026-12-08).
+     *
+     * The 0.9.718 TCL paste: a viewer walked cells, went UP to the header and
+     * pressed DOWN, and landed in the groups sidebar - because the grid's rule
+     * gave the sidebar to anything it could see, and the sidebar is showing
+     * whenever the header holds focus. The viewer's home is the one focus left.
+     */
+    @Test
+    fun `a header Down returns to the home focus left, not to the visible sidebar`() {
+        assertEquals(
+            "a cell walk comes back to the same cell",
+            "cell",
+            headerReturnHome(fromSidebar = false, sidebarVisible = true, hasFocusedCell = true)
+        )
+        assertEquals(
+            "a channel-column visit comes back to the column",
+            "channel",
+            headerReturnHome(fromSidebar = false, sidebarVisible = true, hasFocusedCell = false)
+        )
+        assertEquals(
+            "the sidebar is a home only for a viewer who was in it",
+            "sidebar",
+            headerReturnHome(fromSidebar = true, sidebarVisible = true, hasFocusedCell = false)
+        )
+        assertEquals(
+            "and a sidebar the viewer closed stays closed under the press",
+            "channel",
+            headerReturnHome(fromSidebar = true, sidebarVisible = false, hasFocusedCell = false)
+        )
+        assertEquals(
+            "a hidden sidebar does not steal a cell home either",
+            "cell",
+            headerReturnHome(fromSidebar = true, sidebarVisible = false, hasFocusedCell = true)
+        )
+    }
+
     private fun at(hour: Int, minuteOfHour: Int = 0, dayOfMonth: Int = 7): Long {
         val cal = Calendar.getInstance()
         cal.set(2026, Calendar.NOVEMBER, dayOfMonth, hour, minuteOfHour, 0)

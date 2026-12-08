@@ -28,6 +28,9 @@ class GuideGridHeaderTrapContractTest {
     private val grid = source("com/kennyb1201/kbstream/ui/iptv/GuideGridView.kt")
     private val screen = source("com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt")
 
+    /** The pure rules the grid reads its decisions from (2026-12-08). */
+    private val rules = source("com/kennyb1201/kbstream/ui/iptv/GuideGridRules.kt")
+
     private val header = screen.slice("private fun GuideHeader(", "private fun GuideHeaderClock(")
 
     /** The screen's GuideHeader call: its modifier carries the shared handler. */
@@ -97,10 +100,12 @@ class GuideGridHeaderTrapContractTest {
     @Test
     fun `the return asks the remembered home directly before anything else`() {
         assertTrue(
-            "F2a: sidebar while it is showing, else the cell/channel focus left",
-            returnEffect.contains("sidebarVisible -> \"sidebar\"") &&
-                returnEffect.contains("cell != null -> \"cell\"") &&
-                returnEffect.contains("else -> \"channel\"")
+            "F2a, revised 2026-12-08: the home focus LEFT, not the one that is " +
+                "showing - the 0.9.718 paste landed a Down in the sidebar after " +
+                "a cell walk",
+            returnEffect.contains("val home = headerReturnHome(") &&
+                returnEffect.contains("fromSidebar = focusHome == GridFocusHome.SIDEBAR") &&
+                returnEffect.contains("hasFocusedCell = cell != null")
         )
         assertTrue(
             "the requester is the target's own: sidebar row, cell, channel",
@@ -114,6 +119,13 @@ class GuideGridHeaderTrapContractTest {
                 "val wanted = requesterFor(home)\n" +
                     "        if (wanted != null && runCatching { wanted.requestFocus() }.getOrDefault(false)) {"
             )
+        )
+        assertTrue(
+            "and the table itself is the one the paste asked for",
+            rules.contains("internal fun headerReturnHome(") &&
+                rules.contains("fromSidebar && sidebarVisible -> \"sidebar\"") &&
+                rules.contains("hasFocusedCell -> \"cell\"") &&
+                rules.contains("else -> \"channel\"")
         )
         assertTrue(
             "lands the home in the same state the in-grid moves do",

@@ -998,11 +998,17 @@ internal fun GuideGridView(
         } else {
             null
         }
-        val home = when {
-            sidebarVisible -> "sidebar"
-            cell != null -> "cell"
-            else -> "channel"
-        }
+        // The home focus LEFT, not the home that happens to be visible (spec
+        // 2026-12-08): the 0.9.718 paste had a Down from the header landing in
+        // the sidebar for a viewer who had been walking cells, because the
+        // sidebar wins whenever it is showing - and it is showing again by the
+        // time the header holds focus. [headerReturnHome] is the table; the
+        // sidebar is only a home for a viewer who was in it.
+        val home = headerReturnHome(
+            fromSidebar = focusHome == GridFocusHome.SIDEBAR,
+            sidebarVisible = sidebarVisible,
+            hasFocusedCell = cell != null
+        )
         val label = groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))
 
         // The target's requester, or null while that target is not composed.

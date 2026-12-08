@@ -239,9 +239,10 @@ class GuideGridFieldFixesContractTest {
             screen.contains("guideView == GuideViewMode.GRID &&\n                                event.type == KeyEventType.KeyDown")
         )
         assertTrue(
-            "a sidebar that is still showing gets the sidebar, asked directly " +
-                "since the header-trap fix",
-            headerReturn.contains("sidebarVisible -> \"sidebar\"") &&
+            "the home focus LEFT wins over the sidebar that is merely showing " +
+                "(revised 2026-12-08: the 0.9.718 paste landed in the sidebar " +
+                "after a cell walk)",
+            headerReturn.contains("val home = headerReturnHome(") &&
                 headerReturn.contains("label?.let { sidebarRequesters[it] }")
         )
         assertTrue(

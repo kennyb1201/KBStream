@@ -1191,6 +1191,35 @@ internal fun previewCanPlay(
 ): Boolean = inForeground && !playerActive && !failed
 
 /**
+ * Where Down out of the guide's header lands (spec 2026-12-08).
+ *
+ * The TCL paste of 2026-12-08 (build 0.9.718) had `header->grid ... landed=sidebar`
+ * for a viewer who had walked cells, gone UP into the header and come back DOWN:
+ * the press landed in the groups sidebar instead of on the cell it left. The
+ * rule the grid ran was "a sidebar that is showing gets the sidebar, asked
+ * directly" - and the sidebar is showing again by the time the header holds
+ * focus, so it always won, whether or not the viewer had ever been in it.
+ *
+ * The home is what focus LEFT, not what happens to be visible: the sidebar only
+ * when the viewer was in the sidebar, otherwise the cell it was on, and the
+ * channel column when there is no cell to return to (a row of gaps, or a home
+ * that was never a cell). A sidebar that is hidden stays hidden - a group list
+ * the viewer closed must not reopen itself under the Down press.
+ *
+ * Pure, and separate from the effect that acts on it, so the table is pinned
+ * without a focus system: the field report is a table error, not a plumbing one.
+ */
+internal fun headerReturnHome(
+    fromSidebar: Boolean,
+    sidebarVisible: Boolean,
+    hasFocusedCell: Boolean
+): String = when {
+    fromSidebar && sidebarVisible -> "sidebar"
+    hasFocusedCell -> "cell"
+    else -> "channel"
+}
+
+/**
  * Whether a cell in the window read should still be held for the new window.
  *
  * The sliding window keeps what it already has (F1c): a program whose span
