@@ -108,6 +108,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -1057,6 +1058,16 @@ internal fun HeroInlineTrailerPlayer(
 
         exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
         exoPlayer.volume = if (muted) 0f else 1f
+        // A trailer shows no subtitles, inline as well as fullscreen
+        // (2026-12-07). Re-asserted on EVERY mount rather than once when the
+        // pooled player is built: the instance is shared across hero crossfades
+        // and Detail's hero, so anything that ever re-enabled text on it would
+        // otherwise stay enabled for the next trailer. A default-flagged HLS
+        // caption rendition would then paint itself over the hero.
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
         // Only autoplay while the owner is still started: mounting into a
         // paused/stopped app (the resolve finished behind the launcher) leaves
         // the pool silent until HomeHero's resume epoch re-resolves it.
@@ -1349,6 +1360,10 @@ internal fun HeroInlineTrailerPlayer(
 
                 player = exoPlayer
                 keepScreenOn = true
+                // Nothing may draw captions over the hero: the text track is
+                // disabled above, and the view's own cue surface is hidden with
+                // it (2026-12-07).
+                subtitleView?.visibility = android.view.View.GONE
             }
         },
         modifier = modifier

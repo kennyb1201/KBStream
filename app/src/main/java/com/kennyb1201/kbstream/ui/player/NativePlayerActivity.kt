@@ -2218,6 +2218,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var trailerVideoId: String? = null
 
     /**
+     * True when this session is a TRAILER - the one fact the subtitle stack
+     * reads (2026-12-07).
+     *
+     * Derived once, from [trailerVideoId], and never from the item's NAME or a
+     * blank `parent_id`: the name is now the trailer's real title (see
+     * DetailTrailerLaunch.displayName), and a theme video shares the blank-parent
+     * shape without being a trailer.
+     *
+     * A trailer plays NO subtitles, by any route: no embedded track armed on
+     * READY, no OpenSubtitles fetch (whose query used to be the literal word
+     * "Trailer", which is where the wrong-subtitle reports came from), no
+     * remembered sidecar, no addon track, no manual pick. Set in onCreate before
+     * the player is built.
+     */
+    private var isTrailerSession = false
+
+    /**
      * The client that signed the trailer source this session was launched with,
      * or null when it names none (IMDb, NewPipe/Piped, a non-trailer session).
      *
@@ -3656,6 +3673,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // ActivityNotFoundException at launch time. Fall back to a generic
     // GET_CONTENT picker before giving up with an explanatory toast.
     private fun launchExternalSubtitlePicker() {
+        // A trailer has no subtitle control (F3), and this is the belt to that
+        // brace: even a route that reached it attaches nothing.
+        if (isTrailerSession) return
         val mimeTypes = arrayOf("text/plain", "text/*", "application/octet-stream")
         try {
             externalSubtitlePicker.launch(mimeTypes)
@@ -3743,6 +3763,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         source: String? = null,
         fetchedFor: String? = null
     ) {
+        // No sidecar attaches to a trailer, from any route (2026-12-07).
+        if (isTrailerSession) return
         externalSubtitleUri = uri
         // Kept beside the URI because that is the only thing the attach retains:
         // INFO could say "external subtitle file" and nothing else, so the
@@ -3810,6 +3832,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * picker with the results as rows. Empty result set surfaces a toast.
      */
     private fun startOnlineSubtitleSearch() {
+        // An online search for a trailer would query the movie's whole subtitle
+        // set and attach it to a two-minute clip (2026-12-07).
+        if (isTrailerSession) return
         if (onlineSubLoading) return
         val queryTitle = itemName
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
@@ -3848,6 +3873,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * answers, and this used to show "Subtitle download failed" for all three.
      */
     private fun downloadOnlineSubtitle(hit: SubtitleSearchResult) {
+        if (isTrailerSession) return
         Toast.makeText(this, "Loading subtitle…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             when (val result = SubtitleSearchHelper.download(this@NativePlayerActivity, hit)) {
@@ -4601,6 +4627,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         trailerVideoId = intent
             .getStringExtra(TrailerPlayerLauncher.EXTRA_TRAILER_VIDEO_ID)
             ?.takeIf { it.isNotBlank() }
+        // Read ONCE, and used by every subtitle gate below (F1).
+        isTrailerSession = trailerVideoId != null
+        if (isTrailerSession) {
+            // A trailer has no subtitle control at all (F3): the button leaves
+            // the bar, so there is nothing to open and nothing that appears to
+            // work and does nothing.
+            chrome?.setSubtitlesAvailable(false)
+        }
         trailerSigningClient = intent
             .getStringExtra(DetailTrailerLaunch.EXTRA_TRAILER_CLIENT)
             ?.takeIf { it.isNotBlank() }
@@ -4714,7 +4748,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // without this its subtitle-language step re-armed a caption on
             // every live READY - the disable in autoSelectPreferredLanguages
             // held only until the next ready transition.
-            isLive = isLiveChannel
+            isLive = isLiveChannel,
+            // The same shape for a trailer (2026-12-07): the bridge's pass runs
+            // after this activity's on every READY, so without this it would
+            // re-arm a caption the trailer may never have.
+            isTrailer = isTrailerSession
         )
         preferredAudioLang = PlayerTrackBridge.audioLanguage.ifBlank { globalAudioLang }
         preferredSubtitleLang = PlayerTrackBridge.subtitleLanguage.ifBlank { globalSubtitleLang }
@@ -4779,7 +4817,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // URI is seeded here: createPlayer() turns it into the sidecar
         // SubtitleConfiguration, and setting it early is what makes the
         // restored track appear without a second player rebuild.
-        if (!isLiveChannel) {
+        if (!isLiveChannel && !isTrailerSession) {
             PlayerTrackMemory.rememberedSubtitle(this, subtitleMemoryKey())
                 ?.uri
                 ?.let { remembered ->
@@ -4811,7 +4849,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // The session's own episode id goes along: it is the video the stream
         // was resolved with, which is what an add-on publishes its subtitles
         // against - the TMDB number is not (see addonSubtitleVideoId).
-        if (!isLiveChannel) {
+        if (!isLiveChannel && !isTrailerSession) {
             addonSubtitleController.bind(
                 view = playerView,
                 parentId = parentId,
@@ -5053,6 +5091,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Subtitle language chosen in the panel (blank = subtitles off). */
     private fun applyChosenSubtitleLanguage(code: String) {
+        // The panel must not re-arm text on a trailer (F2): its subtitle rows are
+        // hidden, and this is the guard for anything that still calls it.
+        if (isTrailerSession) return
         preferredSubtitleLang = code
         // The proven-bitmap set travels with the language pass for the same
         // reason the initial selection reads it: this pass re-arms a track on
@@ -7561,6 +7602,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     .setFallbackMinPlaybackSpeed(0.97f).setFallbackMaxPlaybackSpeed(1.03f)
                     .setMinUpdateIntervalMs(100).setProportionalControlFactor(0.1f).build()
             ).build().apply {
+                // A trailer is built with text DISABLED, before any track list
+                // exists: the READY pass below is the minimum, but a
+                // default-flagged HLS caption can paint on the very first
+                // frame, before that pass runs (2026-12-07).
+                if (isTrailerSession) {
+                    trackSelectionParameters = trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                }
                 val audioAttrs = AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
                 // Audio focus is OURS, not ExoPlayer's (spec audit 2026-11-18,
@@ -10998,7 +11049,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // a track anyway - the "it keeps turning subtitles back on" report.
         // Forced needs no language to run; On is the old language rules.
         val subtitleMode = SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this))
-        if (isLiveChannel) {
+        if (isTrailerSession) {
+            // A trailer never arms a subtitle, in any mode and with any language
+            // configured (2026-12-07). Stronger than the live branch below,
+            // because a live session may still be given a caption by hand -
+            // a trailer may not. Disabled before the mode is consulted at all,
+            // so no branch after this one can undo it in the same pass.
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            changed = true
+            Log.i("PLAYER_LANG", "Trailer: text track disabled")
+        } else if (isLiveChannel) {
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -11209,7 +11272,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun prefetchNextEpisodeSubtitle(nextSeason: Int, nextEpisode: Int) {
         if (subtitlePrefetchStarted || !autoSubtitleFetchTried) return
-        if (isLiveChannel) return
+        if (isLiveChannel || isTrailerSession) return
         val queryTitle = itemName
         if (queryTitle.isBlank()) return
         val lang = AppPreferences.getPreferredSubtitleLanguage(this)
@@ -11232,6 +11295,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // attach/rebuild, or the toast - the same gate its sibling
         // [prefetchNextEpisodeSubtitle] already applies.
         if (isLiveChannel) return
+        // A trailer fetches NOTHING (2026-12-07). This is the wrong-subtitles
+        // path the field report named: the query title used to be the literal
+        // word "Trailer", so OpenSubtitles answered with some other title's
+        // subtitles and they were attached to a two-minute clip. The guard sits
+        // first, before every preference is even read, so no configuration can
+        // reach the network.
+        if (isTrailerSession) return
         // Only the language mode fetches. In Forced mode a full translation is
         // exactly what the viewer did not ask for, and Off asked for nothing.
         if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this)) !=
@@ -13341,6 +13411,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Whether the overlay is typesetting the track that is selected right now. */
     private fun assOverlayClaimsSelection(): Boolean {
+        // A trailer claims no text track, so the libass overlay never takes the
+        // subtitle area (2026-12-07).
+        if (isTrailerSession) return false
         val tracks = exoPlayer?.currentTracks ?: return false
         return assClaimCovers(assSelection(tracks))
     }
@@ -13674,6 +13747,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun showPicker(mode: PickerMode) {
+        // A trailer has no subtitle picker: the button is gone, and this refuses
+        // the route anyway (F3).
+        if (mode == PickerMode.SUBTITLE && isTrailerSession) return
         // The rows are built BEFORE anything becomes visible, and an empty list
         // abandons the whole call. The order used to be the other way round -
         // container and scrim VISIBLE, isPickerShowing up (which is what stops
@@ -19159,7 +19235,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onChromeOpenAudioPicker() = showPicker(PickerMode.AUDIO)
 
-    override fun onChromeOpenSubtitlePicker() = showPicker(PickerMode.SUBTITLE)
+    override fun onChromeOpenSubtitlePicker() {
+        // No subtitle picker in a trailer session - the button is hidden, and
+        // this answers for a route that somehow reached it (F3).
+        if (isTrailerSession) return
+        showPicker(PickerMode.SUBTITLE)
+    }
 
     override fun onChromeOpenSpeedPicker() = showPicker(PickerMode.SPEED)
 

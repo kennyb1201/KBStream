@@ -220,7 +220,17 @@ fun GuideScreen(
     // and 18,463 models of it - out of every `guide.entry` figure ever reported,
     // and put the screen's effects into `request=` instead. See
     // GuideEntryTrace.markElapsed for what the three marks then say.
-    remember { com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry() }
+    //
+    // The mark is a side effect, not a remembered value, but the block has to
+    // return something: lint rejects a `remember` that returns Unit
+    // (RememberReturnType), and both alternatives that satisfy it - LaunchedEffect,
+    // DisposableEffect - run AFTER composition, which is exactly the moment this
+    // is measuring. So the block returns a marker nobody reads, the same shape
+    // the grid's own mark carries.
+    remember {
+        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry()
+        true
+    }
 
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()

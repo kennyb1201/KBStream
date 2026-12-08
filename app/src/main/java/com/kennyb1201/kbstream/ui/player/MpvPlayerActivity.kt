@@ -85,6 +85,7 @@ import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import kotlinx.coroutines.withContext
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
+import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerPool
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -1094,6 +1095,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var parentType = ""
 
     /**
+     * True when this session is a TRAILER (2026-12-07), read from the extra the
+     * handoff forwards unchanged (see [readIntent]).
+     *
+     * A trailer plays no subtitles at all: `sid=no` on every file load, no
+     * auto-fetch (whose query used to be the literal word "Trailer"), no addon
+     * download, no online search or external attach, and no subtitle control in
+     * the bar.
+     */
+    private var isTrailerSession = false
+
+    /**
      * The profile this playback session belongs to, pinned at launch and
      * carried in the launch intent (see [PlaybackHistoryWriter]). Read from
      * the launch intent rather than the active profile so that switching
@@ -1720,10 +1732,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // applies it inside applyOptions() from those same preferences. Setting
         // it here would also be a call against an mpv instance that mpv does not
         // create until initialize().
-        view.setLanguagePreferences(effectiveAudioLanguage(), effectiveSubtitleLanguage())
+        view.setLanguagePreferences(
+            effectiveAudioLanguage(),
+            // No `slang` for a trailer (2026-12-07): the demuxer honors it at
+            // open time, before any `sid=no` pass could undo it.
+            if (isTrailerSession) "" else effectiveSubtitleLanguage()
+        )
         // Off / forced only / on, the global subtitle mode: also an open-time
         // choice, so it is set before initialize() beside the languages above.
-        view.setSubtitleMode(AppPreferences.getSubtitleMode(this))
+        // A trailer is OFF regardless of the preference, so the open-time
+        // options carry it too and not only the file-load pass.
+        view.setSubtitleMode(
+            if (isTrailerSession) {
+                SubtitleModeRules.OFF
+            } else {
+                AppPreferences.getSubtitleMode(this)
+            }
+        )
         // Output layout and decode-vs-passthrough: both are open-time options on
         // this engine (mpv fixes its conversion chain and its decoders when the
         // file opens), so like the languages above they are handed over before
@@ -2042,6 +2067,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentAudioUrl = intent.getStringExtra("audio_url")
         parentId = intent.getStringExtra("parent_id").orEmpty()
         parentType = intent.getStringExtra("parent_type").orEmpty()
+        // A trailer handed over by the engine switch or the Exo fallback carries
+        // the same extra the main player reads (2026-12-07). Derived once, from
+        // the extra - never from the item's name, which is the trailer's real
+        // title now, nor from a blank parent, which a theme video shares.
+        isTrailerSession = intent
+            .getStringExtra(TrailerPlayerLauncher.EXTRA_TRAILER_VIDEO_ID)
+            ?.isNotBlank() == true
         sessionProfileId = PlaybackHistoryWriter.sessionProfileId(this, intent)
         season = intent.getIntExtra("season", -1).takeIf { it >= 0 }
         // A launch carrying 0 as its episode is carrying "no episode": see
@@ -2238,6 +2270,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         chrome?.setEpisodesAvailable(
             parentType != "channel" && parentType.equals("series", ignoreCase = true)
         )
+        // A trailer has no subtitles to pick, so the control leaves the bar with
+        // them (2026-12-07) - the same availability fact the Exo engine uses.
+        if (isTrailerSession) chrome?.setSubtitlesAvailable(false)
         // The shared bar, kept only for this engine's own key handling.
         seekBar = findViewById(R.id.chrome_seekbar)
         playPauseButton = findViewById(R.id.chrome_btn_play_pause)
@@ -3163,6 +3198,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * same here as they do there, down to the selection mark.
      */
     private fun showPicker(mode: PickerMode) {
+        // A trailer has no subtitle picker (2026-12-07): the button is hidden,
+        // and every programmatic route lands here too.
+        if (mode == PickerMode.SUBTITLE && isTrailerSession) return
         currentPickerMode = mode
         val items = when (mode) {
             PickerMode.SOURCE -> {
@@ -4036,6 +4074,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Opens the device's file picker on the subtitle types it can deliver. */
     private fun launchExternalSubtitlePicker() {
+        if (isTrailerSession) return
         runCatching {
             externalSubtitlePicker.launch(subtitleMimeTypes)
         }.onFailure {
@@ -4100,6 +4139,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * unreadable part-way through an episode.
      */
     private fun attachExternalSubtitle(uri: Uri, announce: Boolean = true) {
+        // No sidecar attaches to a trailer, from any route (2026-12-07).
+        if (isTrailerSession) return
         if (announce) showToast("Loading subtitle\u2026")
         lifecycleScope.launch {
             val copied = runCatchingCancellable {
@@ -4181,6 +4222,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * an ASS body always counts here.
      */
     private fun downloadAddonSubtitle(offer: SubtitleEntry) {
+        if (isTrailerSession) return
         val url = offer.url
         if (url.isBlank()) return
         lifecycleScope.launch {
@@ -4241,6 +4283,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun loadAddonSubtitleOffers() {
         if (parentType == "channel") return
+        // A trailer has no addon subtitles either (2026-12-07): no offers, no
+        // download, no row.
+        if (isTrailerSession) return
         val contentType = if (parentType == "series") "series" else "movie"
         addonSubtitleFetchJob = lifecycleScope.launch {
             // A session with no episode id of its own - a deep link, an older
@@ -4290,6 +4335,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * picker with the hits as rows - the main player's own search, over mpv.
      */
     private fun startOnlineSubtitleSearch() {
+        if (isTrailerSession) return
         if (onlineSubLoading) return
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
             showToast("Add an OpenSubtitles API key in Settings", 4_000L)
@@ -4417,6 +4463,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun maybeAutoFetchSubtitle() {
+        // A trailer fetches nothing (2026-12-07): the query used to be the
+        // literal word "Trailer", which is where the wrong subtitles came from.
+        if (isTrailerSession) return
         if (autoSubtitleFetchTried || autoSubtitleFetchInFlight) return
         // Only the language mode fetches: Forced wants foreign-dialogue cues,
         // not a full translation, and Off wants nothing.
@@ -5022,7 +5071,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // report). Only then does the global On mode re-assert a language. OFF
         // wins over a remembered sidecar too: the external subtitle is attached
         // before this runs, and clearSubtitles (sid=no) deselects it.
-        if (subtitlesOff) {
+        if (isTrailerSession) {
+            // A trailer plays NO subtitles, whatever the global mode, the
+            // language or a remembered pick says (2026-12-07): sid=no on every
+            // file load, so no `slang`/`sub-auto` selection can arm one.
+            view.clearSubtitles()
+        } else if (subtitlesOff) {
             view.clearSubtitles()
         } else if (subtitleTrackSignature.isNotBlank()) {
             // A remembered pick this file does not carry falls THROUGH to the
@@ -9424,7 +9478,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onChromeOpenAudioPicker() = showPicker(PickerMode.AUDIO)
 
-    override fun onChromeOpenSubtitlePicker() = showPicker(PickerMode.SUBTITLE)
+    override fun onChromeOpenSubtitlePicker() {
+        if (isTrailerSession) return
+        showPicker(PickerMode.SUBTITLE)
+    }
 
     override fun onChromeOpenSpeedPicker() = showPicker(PickerMode.SPEED)
 

@@ -5298,9 +5298,17 @@ fun DetailScreen(
     fun trailerPlayerIntent(
         context: Context,
         source: PlayableSource,
-        videoId: String
+        videoId: String,
+        titleName: String? = null,
+        videoName: String? = null
     ): Intent =
-        DetailTrailerLaunch.intent(context, source, videoId)
+        DetailTrailerLaunch.intent(
+            context,
+            source,
+            videoId,
+            titleName = titleName,
+            videoName = videoName
+        )
 
     /**
      * Plays ONE of the title's videos, which is what the [DetailRow.MEDIA]
@@ -5332,6 +5340,9 @@ fun DetailScreen(
             imdbId = detailImdbId,
             tmdbId = tmdbDetail?.id,
             type = normalizedType,
+            // The player names the trailer after the title it belongs to
+            // (2026-12-07): "Dune: Part Two — Official Trailer", not "Trailer".
+            titleName = tmdbDetail?.title ?: tmdbDetail?.name,
             // One funnel for the header button and the media-row cards: a
             // playable video whose resolve dies says so in the screen's own
             // channel, the way a title that cannot be resolved already does.

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import com.kennyb1201.kbstream.data.tmdb.TmdbVideo
 import com.kennyb1201.kbstream.data.youtube.PlayableSource
+import com.kennyb1201.kbstream.data.youtube.TrailerDisplayName
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
 import kotlinx.coroutines.CoroutineScope
@@ -58,14 +59,37 @@ object DetailTrailerLaunch {
      */
     const val EXTRA_TRAILER_CLIENT = "trailer_client"
 
-    /** The intent that hands [source] to the player for [videoId]. */
+/**
+     * What the player's own overlay calls this trailer (2026-12-07).
+     *
+     * Delegated to [TrailerDisplayName], where the rule is pure and pinned
+     * branch by branch: title + video name -> `<Title> — <video name>` (or the
+     * video name alone when it already contains the title), title only -> `<Title>
+     * — Trailer`, video name only -> the video name, neither -> "Trailer".
+     *
+     * Presentation only: the name does NOT make the session a playback session.
+     * The history/resume/Continue-Watching/scrobble gates key on a blank parent
+     * id (see [playUrl]), which [intent] still never sets.
+     */
+    fun displayName(titleName: String?, videoName: String?): String =
+        TrailerDisplayName.of(titleName, videoName)
+
+    /**
+     * The intent that hands [source] to the player for [videoId].
+     *
+     * [titleName] is the movie/show the trailer belongs to and [videoName] the
+     * TMDB video's own name; together they are what [displayName] composes into
+     * `item_name`.
+     */
     fun intent(
         context: Context,
         source: PlayableSource,
         videoId: String,
         imdbId: String? = null,
         tmdbId: Int? = null,
-        type: String? = null
+        type: String? = null,
+        titleName: String? = null,
+        videoName: String? = null
     ): Intent =
         Intent(context, NativePlayerActivity::class.java).apply {
             val userAgent = when (source) {
@@ -88,7 +112,7 @@ object DetailTrailerLaunch {
             source.client?.let { putExtra(EXTRA_TRAILER_CLIENT, it) }
 
             putExtra("parent_type", "movie")
-            putExtra("item_name", "Trailer")
+            putExtra("item_name", displayName(titleName, videoName))
             // Identifies the session as a trailer so a player-visible 403 can
             // invalidate the cached YouTube watch config (see
             // TrailerPlayerLauncher.isYouTubeIdentityBlocked's callers).
@@ -153,6 +177,8 @@ object DetailTrailerLaunch {
         tmdbId: Int? = null,
         /** `movie` / `series`, for the TMDB-to-IMDb mapping. */
         type: String? = null,
+        /** The movie/show the trailer belongs to, for the player's title. */
+        titleName: String? = null,
         /**
          * What the caller's surface says when the resolve fails - the TV's
          * feedback banner, the phone's toast. Default null so a caller with no
@@ -182,7 +208,11 @@ object DetailTrailerLaunch {
                     key,
                     imdbId = imdbId,
                     tmdbId = tmdbId,
-                    type = type
+                    type = type,
+                    titleName = titleName,
+                    // TMDB's own name for the video ("Official Trailer 2"): the
+                    // player names the trailer by it, never by the bare word.
+                    videoName = video?.name
                 )
             )
         }

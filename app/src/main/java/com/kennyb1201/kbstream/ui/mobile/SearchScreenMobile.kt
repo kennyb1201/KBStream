@@ -1206,6 +1206,7 @@ fun SearchScreenMobile(
                             tmdbId = resultIds.tmdbId,
                             type = result.type,
                             imdbId = resultIds.imdbId,
+                            titleName = result.meta.name,
                             onDismissFirst = { menuResult = null }
                         ),
                         PosterContextAction(

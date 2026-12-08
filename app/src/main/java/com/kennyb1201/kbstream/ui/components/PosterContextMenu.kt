@@ -156,6 +156,14 @@ fun trailerMenuAction(
     tmdbId: Int?,
     type: String?,
     imdbId: String?,
+    /**
+     * The title the row was long-pressed on, so the player names the trailer
+     * after it instead of showing the bare word "Trailer" (2026-12-07).
+     *
+     * Required rather than defaulted: a caller that forgot it would silently
+     * fall back to that bare word, which is the report this parameter fixes.
+     */
+    titleName: String?,
     /** The caller's own dismiss: clears its menu state before the fetch runs. */
     onDismissFirst: () -> Unit
 ): PosterContextAction = PosterContextAction(
@@ -186,7 +194,8 @@ fun trailerMenuAction(
             video = video,
             imdbId = imdbId,
             tmdbId = tmdbId,
-            type = type
+            type = type,
+            titleName = titleName
         )
     }
 }

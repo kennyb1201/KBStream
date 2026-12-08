@@ -126,6 +126,27 @@ internal object PlayerTrackBridge {
     @Volatile
     private var live = false
 
+    /**
+     * True when this session is a TRAILER (2026-12-07).
+     *
+     * The same shape as [live], and for the same reason: this object's READY
+     * listener is registered after the activity's own pass, so whatever it does
+     * here WINS. A trailer may play no subtitle by any route - not the global
+     * mode, not the subtitle language, not a remembered pick, not a
+     * fall-through - so the text half of every pass is a hard disable and the
+     * two remembered-track passes are skipped outright. Unlike live, a manual
+     * pick is not preserved: there is no manual pick to preserve, because the
+     * player hides the control.
+     *
+     * Read by the playback panel too, so the subtitle rows leave with the button
+     * ([PlayerPanelSection]).
+     */
+    @Volatile
+    private var trailer = false
+
+    /** Whether this session is a trailer, for the panel's own gating. */
+    val isTrailerSession: Boolean get() = trailer
+
     /** One audio track of the playing file, as the panel lists it. */
     data class AudioTrackOption(
         val signature: String,
@@ -304,10 +325,15 @@ internal object PlayerTrackBridge {
         // The activity's `isLiveChannel`. Not derivable from a null titleKey:
         // that also means "a title with no id yet", and the two need opposite
         // subtitle behavior (see [live]).
-        isLive: Boolean = false
+        isLive: Boolean = false,
+        // The activity's `isTrailerSession`, likewise not derivable from the
+        // name: the player names a trailer after its title now, so the word
+        // "Trailer" is no longer a marker (see [trailer]).
+        isTrailer: Boolean = false
     ) {
         this.titleKey = titleKey
         live = isLive
+        trailer = isTrailer
         val remembered = PlayerTitlePrefs.get(context, titleKey)
 
         // "" is "Auto" = follow the global Language settings, which is exactly
@@ -323,6 +349,16 @@ internal object PlayerTrackBridge {
         audioTrackSignature = remembered?.audioTrackSignature.orEmpty()
         subtitleTrackSignature = remembered?.subtitleTrackSignature.orEmpty()
         subtitlesOff = remembered?.subtitleOff == true
+        if (trailer) {
+            // No remembered subtitle survives into a trailer: the title's own
+            // language, the specific track and any per-show OFF are all about
+            // the movie, not about its two-minute trailer. [reapplyLanguageSelection]
+            // treats the session as off for text regardless; blanking these
+            // keeps the panel from showing a choice that cannot apply.
+            subtitleLanguage = ""
+            subtitleTrackSignature = ""
+            subtitlesOff = true
+        }
         // -1 means "no override": the session then uses the global setting.
         audioDownmix = remembered?.audioDownmix ?: -1
         audioDialogueBoost = remembered?.audioDialogueBoost ?: -1
@@ -533,6 +569,14 @@ internal object PlayerTrackBridge {
         // choice. [applyRememberedAudioTrack] re-asserts that one instead.
         if (audioTrackSignature.isBlank()) {
             applyLanguage(player, C.TRACK_TYPE_AUDIO, effectiveAudioLanguage())
+        }
+        // 0. A trailer plays NO subtitle, ever (2026-12-07). Hard disable, then
+        //    return: the mode, the language, a remembered track and the
+        //    fall-through are all irrelevant to a trailer. Audio above still
+        //    applies - a trailer's sound is ordinary playback.
+        if (trailer) {
+            applyLanguage(player, C.TRACK_TYPE_TEXT, "")
+            return
         }
         // Subtitles, in priority order.
         //
@@ -788,6 +832,7 @@ internal object PlayerTrackBridge {
         if (rememberedSubtitleTrackApplied) return
         if (subtitlesOff) return
         if (live) return
+        if (trailer) return
         if (SubtitleModeRules.normalized(subtitleMode) != SubtitleModeRules.ON) return
         if (effectiveSubtitleLanguage().isBlank()) return
         subtitleFallThroughApplied = true
@@ -954,6 +999,9 @@ internal object PlayerTrackBridge {
      */
     private fun applyRememberedSubtitleTrack(player: Player?): Boolean {
         if (player == null) return false
+        // A trailer arms nothing here: there is no remembered pick, and nothing
+        // may put text on the file (2026-12-07).
+        if (trailer) return false
         val signature = subtitleTrackSignature
         if (signature.isBlank() || rememberedSubtitleTrackApplied) return false
         val match = findTrack(player, C.TRACK_TYPE_TEXT, signature) ?: return false

@@ -804,6 +804,7 @@ fun CollectionScreen(
                         imdbId = resolvedIds[
                             viewModel.lookupKey(part.id, "movie")
                         ],
+                        titleName = part.title ?: part.name,
                         onDismissFirst = { menuPart = null }
                     ),
                     PosterContextAction(

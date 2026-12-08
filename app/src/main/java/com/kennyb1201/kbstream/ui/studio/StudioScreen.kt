@@ -854,6 +854,7 @@ fun StudioScreen(
                                 menuMediaType
                             )
                         ],
+                        titleName = studioItem.item.title ?: studioItem.item.name,
                         // Same dismiss as the scrim and Back: it hands the
                         // focus back to the rail, so the viewer returns from
                         // the trailer to the card the menu was opened on.

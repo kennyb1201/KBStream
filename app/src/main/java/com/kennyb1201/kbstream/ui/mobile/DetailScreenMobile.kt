@@ -2996,6 +2996,11 @@ fun DetailScreenMobile(
                                                         imdbId = trailerImdbId,
                                                         tmdbId = tmdbDetail?.id,
                                                         type = normalizedType,
+                                                        // The player names the
+                                                        // trailer after the
+                                                        // title (2026-12-07).
+                                                        titleName = tmdbDetail?.title
+                                                            ?: tmdbDetail?.name,
                                                         // The phone's channel (see
                                                         // pressTaste): a trailer that
                                                         // cannot resolve says so

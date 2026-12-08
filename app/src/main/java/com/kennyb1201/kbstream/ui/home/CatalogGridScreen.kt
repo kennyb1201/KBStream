@@ -836,6 +836,7 @@ fun CatalogGridScreen(
                     tmdbId = gridIds.tmdbId,
                     type = target.type,
                     imdbId = gridIds.imdbId,
+                    titleName = target.name,
                     // The watched row's dismiss, not a bare state clear: this
                     // grid is driven by a D-pad, and the tile has to get the
                     // focus back before the player covers the screen so Back

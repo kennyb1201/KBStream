@@ -1653,6 +1653,7 @@ fun SearchScreen(
                         tmdbId = resultIds.tmdbId,
                         type = result.type,
                         imdbId = resultIds.imdbId,
+                        titleName = result.meta.name,
                         // The menu's own state clear, like every other row here:
                         // this surface's dismiss is not a focus hand-off (see
                         // the menu's dismissTitleMenu), so nothing more is owed.

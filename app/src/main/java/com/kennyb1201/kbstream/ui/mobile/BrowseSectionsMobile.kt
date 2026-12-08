@@ -662,6 +662,7 @@ internal fun SectionsBrowseMobile(
                         tmdbId = selected.item.id,
                         type = mediaType,
                         imdbId = imdbId,
+                        titleName = selected.item.title ?: selected.item.name,
                         onDismissFirst = { menu = null }
                     ),
                     PosterContextAction(

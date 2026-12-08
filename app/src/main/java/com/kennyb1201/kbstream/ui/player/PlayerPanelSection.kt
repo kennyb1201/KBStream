@@ -90,10 +90,15 @@ internal class PlayerPanelSection(
             )
         }.also { column.addView(it) }
 
-        column.addView(label("Subtitles", topMarginDp = 10))
-        addPillGrid(column, 4, subtitleLanguageEntries, subtitlePills) { code ->
-            PlayerTrackBridge.chooseSubtitleLanguage(context, code)
-            refresh()
+        // A trailer plays no subtitles at all (2026-12-07), so the row leaves
+        // with the control-bar button: a language pill that cannot apply is
+        // worse than no pill, because it appears to work and does nothing.
+        if (!PlayerTrackBridge.isTrailerSession) {
+            column.addView(label("Subtitles", topMarginDp = 10))
+            addPillGrid(column, 4, subtitleLanguageEntries, subtitlePills) { code ->
+                PlayerTrackBridge.chooseSubtitleLanguage(context, code)
+                refresh()
+            }
         }
 
         // ── A/V SYNC ───────────────────────────────────────────────────

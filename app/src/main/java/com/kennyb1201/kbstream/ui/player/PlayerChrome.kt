@@ -1092,6 +1092,21 @@ class PlayerChrome(
     }
 
     /**
+     * Shows or hides the Subtitles button.
+     *
+     * A trailer has no subtitles to pick and no picker to open, so the button
+     * leaves the bar rather than opening a panel that could only say "nothing
+     * here" (2026-12-07). The focus walk skips a GONE control on its own, so
+     * hiding it needs nothing else - the same rule as [setEpisodesAvailable].
+     * Ordinary playback keeps it visible.
+     */
+    fun setSubtitlesAvailable(available: Boolean) {
+        val button = subtitleButton ?: return
+        val target = if (available) View.VISIBLE else View.GONE
+        if (button.visibility != target) button.visibility = target
+    }
+
+    /**
      * Shows or hides the scrub row - the bar and its elapsed / total readouts.
      *
      * Live television has no timeline to scrub: the bar was drawn but could not

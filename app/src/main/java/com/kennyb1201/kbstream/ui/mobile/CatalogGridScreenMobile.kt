@@ -629,6 +629,7 @@ fun CatalogGridScreenMobile(
                             tmdbId = gridIds.tmdbId,
                             type = target.type,
                             imdbId = gridIds.imdbId,
+                            titleName = target.name,
                             onDismissFirst = { menuTarget = null }
                         ),
                         PosterContextAction(
