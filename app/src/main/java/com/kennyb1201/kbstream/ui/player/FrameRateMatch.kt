@@ -1870,7 +1870,7 @@ internal object FrameRateDiagnostics {
  * is why every caller treats a null as "cannot say" rather than an error.
  */
 @Suppress("DEPRECATION")
-private fun displayFor(context: Context): Display? {
+internal fun displayFor(context: Context): Display? {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         return runCatching { context.display }.getOrNull()
     }

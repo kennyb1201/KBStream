@@ -1055,7 +1055,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             .getOrNull()
             ?.lowercase(java.util.Locale.ROOT)
         val contentHdr = gamma == "pq" || gamma == "hlg"
-        val types = display?.hdrCapabilities?.supportedHdrTypes
+        val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
         chrome?.setHdrDim(PlayerHdrDim.shouldDim(contentHdr, types))
     }
 
@@ -5012,7 +5012,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * formatter still writes every row; this only gathers the numbers.
      */
     private fun panelSession(): MpvInfoLines.PlaybackSession {
-        val mode = runCatching { display?.mode }.getOrNull()
+        val mode = runCatching { displayFor(this)?.mode }.getOrNull()
         val matcher = frameRateMatcher
         // The rate this session actually holds once a match landed - the film's
         // own rate, whether it was taken by a display mode or by the surface
@@ -5051,7 +5051,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             afrMatchedHz = matchedHz,
             afrWhy = why,
             displayHdrTypes = runCatching {
-                display?.hdrCapabilities?.supportedHdrTypes
+                displayFor(this)?.hdrCapabilities?.supportedHdrTypes
             }.getOrNull(),
             rebufferCount = sessionRebufferCount,
             rebufferTotalMs = sessionRebufferTotalMs,

@@ -3525,7 +3525,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * tone-maps with no bloom to fight, so it is left exactly as it was.
      */
     private fun applyHdrDim(colorTransfer: Int) {
-        val types = display?.hdrCapabilities?.supportedHdrTypes
+        val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
         chrome?.setHdrDim(PlayerHdrDim.shouldDim(PlayerHdrDim.isHdrTransfer(colorTransfer), types))
     }
 
@@ -10890,7 +10890,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // ([MpvInfoLines.playbackBlock]), so every shared row reads identically
         // on the two engines (spec 2026-12-08).
         val livePositionMs = exoPlayer?.currentPosition ?: 0L
-        val displayMode = runCatching { display?.mode }.getOrNull()
+        val displayMode = runCatching { displayFor(this)?.mode }.getOrNull()
         val matcher = frameRateMatcher
         val (freeRam, heapUsed, thermal) = deviceReads()
         val playbackBlock = PlayerInfoStats.playbackBlock(
@@ -10939,7 +10939,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // (see dvPassthroughActive and the DV strip modes).
                 dvPassthrough = dvPassthroughActive,
                 displayHdrTypes = runCatching {
-                    display?.hdrCapabilities?.supportedHdrTypes
+                    displayFor(this)?.hdrCapabilities?.supportedHdrTypes
                 }.getOrNull(),
                 sourceUrl = currentUrl,
                 // The lane pool exists only on the heavy-source path; anything
