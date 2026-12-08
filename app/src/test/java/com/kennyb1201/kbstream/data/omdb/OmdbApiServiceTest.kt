@@ -102,6 +102,7 @@ class OmdbApiServiceTest {
         override suspend fun sizeIndex() =
             emptyList<com.kennyb1201.kbstream.data.cache.TmdbJsonCacheSizeRow>()
         override suspend fun count() = 0
+        override suspend fun countByPattern(pattern: String) = 0
         override suspend fun totalBytes(): Long? = null
     }
 }

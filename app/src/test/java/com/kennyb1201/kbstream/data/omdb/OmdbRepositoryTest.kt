@@ -226,6 +226,10 @@ class OmdbRepositoryTest {
 
         override suspend fun count(): Int = rows.size
 
+        /** The diagnostics ask for a `prefix%` pattern; a prefix match is the fake. */
+        override suspend fun countByPattern(pattern: String): Int =
+            rows.keys.count { key -> key.startsWith(pattern.removeSuffix("%")) }
+
         override suspend fun totalBytes(): Long? =
             if (rows.isEmpty()) null else rows.values.sumOf { it.json.length.toLong() }
     }
