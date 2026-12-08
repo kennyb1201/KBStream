@@ -296,7 +296,16 @@ internal fun GuideGridView(
     // `compose` (stamped by the screen's first effect) and `request` (stamped by
     // the window read) it says which of the three owns the entry's unexplained
     // 5,135 ms. See GuideEntryTrace.markElapsed.
-    remember { com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markGridElapsed() }
+    //
+    // The mark is a side effect, not a remembered value, but the block has to
+    // return something: lint rejects a `remember` that returns Unit
+    // (RememberReturnType), and the alternatives that satisfy it - LaunchedEffect,
+    // DisposableEffect - run AFTER composition, which is later than the moment
+    // this is measuring. So the block returns a marker nobody reads.
+    remember {
+        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markGridElapsed()
+        true
+    }
     val density = LocalDensity.current
     val reducedMotion = rememberReducedMotion()
     // The direct handoffs scroll the time axis from a key handler, which cannot
