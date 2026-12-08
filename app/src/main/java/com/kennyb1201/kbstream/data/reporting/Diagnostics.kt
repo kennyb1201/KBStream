@@ -1187,6 +1187,15 @@ object Diagnostics {
             val cache = WatchHistoryDatabase.getInstance(context).tmdbJsonCacheDao()
             val jsonBytes = cache.totalBytes() ?: 0L
             val jsonRows = cache.count()
+            // The season prefix's share of the table (2026-12-07). The Fire TV
+            // paste of that day had `seasonSrc mem:12228 disk:0 net:7208` beside
+            // `jsonCache=26MB/4038row`: no season list ever came back off disk,
+            // and the total could not say whether the rows were never written,
+            // written and evicted at the 4,000-row ceiling, or present under keys
+            // a later session does not ask for. Only the prefix can.
+            val jsonSeasonRows = runCatchingCancellable {
+                cache.countByPattern("season:%")
+            }.getOrDefault(0)
 
             buildString {
                 append("storage: code=").append(mb(codeBytes(context)))
@@ -1195,6 +1204,7 @@ object Diagnostics {
                 appendLine()
                 append("storage stores: jsonCache=").append(mb(jsonBytes))
                     .append("/").append(jsonRows).append("row")
+                    .append(" season=").append(jsonSeasonRows)
                 append(" files=").append(mb(dirBytes(context.filesDir)))
                 append(" prefs=").append(mb(dirBytes(java.io.File(dataDir, "shared_prefs"))))
                     .append(" datastore=").append(mb(dirBytes(java.io.File(context.filesDir, "datastore"))))

@@ -52,6 +52,21 @@ interface TmdbJsonCacheDao {
     @Query("SELECT COUNT(*) FROM tmdb_json_cache")
     suspend fun count(): Int
 
+    /**
+     * How many rows a key PREFIX owns (2026-12-07).
+     *
+     * The storage line reports the table's total rows and bytes, and on the Fire
+     * TV paste of 2026-12-07 that pair read `jsonCache=26MB/4038row` while the
+     * RAM half of the same report read `seasonSrc mem:12228 disk:0 net:7208` -
+     * not one season list had ever come back off this table. A total cannot say
+     * why: rows never written, rows written and evicted, or rows present under
+     * keys a later session does not look up are three different bugs. This count
+     * for one prefix separates them - see the `season=` figure on the storage
+     * line in Diagnostics.
+     */
+    @Query("SELECT COUNT(*) FROM tmdb_json_cache WHERE key LIKE :pattern")
+    suspend fun countByPattern(pattern: String): Int
+
     /** Total payload bytes, or null when the table is empty (SUM over no rows). */
     @Query("SELECT SUM(LENGTH(CAST(json AS BLOB))) FROM tmdb_json_cache")
     suspend fun totalBytes(): Long?
