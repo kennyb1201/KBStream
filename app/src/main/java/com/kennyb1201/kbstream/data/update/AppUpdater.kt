@@ -215,6 +215,93 @@ object AppUpdater {
     private var silentInstallInFlight = false
 
     /**
+     * The current attempt's clock (spec 2026-12-08): when the viewer pressed,
+     * when the download started and ended, and when the session was committed.
+     *
+     * One attempt at a time is the whole reason this is a field and not a
+     * parameter: the three observers (the press, the download coroutine, the
+     * broadcast receiver) are in different frames, and the line they complete
+     * together is the one the next slow prompt is read from. A second press
+     * simply restarts the clock, which is the attempt worth measuring.
+     */
+    private class TapTrace {
+        var tapAt = 0L
+        var downloadStartAt = 0L
+        var downloadEndAt = 0L
+        var commitAt = 0L
+        var assetName = ""
+        var sizeBytes = 0L
+        var abi = ""
+    }
+
+    @Volatile
+    private var tapTrace = TapTrace()
+
+    private fun startTapTrace(assetName: String, sizeBytes: Long) {
+        tapTrace = TapTrace().apply {
+            tapAt = System.currentTimeMillis()
+            downloadStartAt = tapAt
+            downloadEndAt = tapAt
+            this.assetName = assetName
+            this.sizeBytes = sizeBytes
+            abi = runCatching { Build.SUPPORTED_ABIS.firstOrNull().orEmpty() }
+                .getOrDefault("")
+        }
+    }
+
+    private fun noteDownloadStart() {
+        tapTrace.downloadStartAt = System.currentTimeMillis()
+    }
+
+    private fun noteDownloadEnd() {
+        tapTrace.downloadEndAt = System.currentTimeMillis()
+    }
+
+    /** Stamped by [installApk] itself, so the silent path is measured too. */
+    private fun noteCommit() {
+        tapTrace.commitAt = System.currentTimeMillis()
+    }
+
+    /**
+     * Writes the one line [UpdateTapTiming] formats. Called where the prompt is
+     * opened (the end of the flow the report was about) and on a failure, so a
+     * prompt that never comes still says how far the attempt got.
+     */
+    private fun logTapTrace(now: Long) {
+        val trace = tapTrace
+        if (trace.tapAt <= 0L) return
+        Log.i(
+            TAG,
+            UpdateTapTiming.line(
+                assetName = trace.assetName,
+                abi = trace.abi,
+                sizeBytes = trace.sizeBytes,
+                // A reused staged file never downloaded: "n/a", not 0ms.
+                tapToDownloadMs = if (trace.downloadEndAt > trace.downloadStartAt) {
+                    trace.downloadStartAt - trace.tapAt
+                } else {
+                    -1L
+                },
+                downloadMs = if (trace.downloadEndAt > trace.downloadStartAt) {
+                    trace.downloadEndAt - trace.downloadStartAt
+                } else {
+                    -1L
+                },
+                stagedToCommitMs = if (trace.commitAt > 0L) {
+                    trace.commitAt - trace.downloadEndAt
+                } else {
+                    -1L
+                },
+                commitToPromptMs = if (trace.commitAt > 0L) {
+                    now - trace.commitAt
+                } else {
+                    -1L
+                }
+            )
+        )
+    }
+
+    /**
      * How long a handoff stays claimable. After this the marker cannot be
      * assumed to describe what the user just launched into — a prompt waved
      * away and forgotten must not announce a success weeks later.
@@ -282,18 +369,28 @@ object AppUpdater {
                         Log.i(TAG, "background install needs the user: leaving it staged")
                         val apk = stagedApk(context)
                         if (apk != null) {
+                            // waitingForIdle = true, because nothing was handed
+                            // over: Android asked for the viewer and did not get
+                            // them. It is exactly the state a press installs
+                            // from, and the dialog reads it as "ready" rather
+                            // than as "installing" (the dead end of the
+                            // 2026-12-08 field report: a dialog that said it was
+                            // installing while the file sat there waiting).
                             state.value = UpdateState.ReadyToInstall(
                                 apkFile = apk,
                                 versionName = apk.name.removePrefix("kbstream-")
                                     .substringBefore("-build"),
-                                versionCode = BUILD_NUMBER.find(apk.name)
-                                    ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                                versionCode = versionCodeOf(apk),
+                                waitingForIdle = true
                             )
                         }
                         return
                     }
                     if (confirm != null) {
                         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        // The end of the flow the field report was about, so the
+                        // timing line is complete here.
+                        logTapTrace(System.currentTimeMillis())
                         try {
                             context.startActivity(confirm)
                         } catch (t: Throwable) {
@@ -579,14 +676,49 @@ object AppUpdater {
         }
     }
 
+    /**
+     * The viewer's own press (spec 2026-12-08: "one tap on Update/Install ->
+     * download -> Android's prompt, in one continuous flow").
+     *
+     * Two things the press may never do, both of them field reports of
+     * 2026-12-08:
+     *
+     * - Download what is already here. The background download stages the APK
+     *   under this exact name, and the old code deleted that directory and
+     *   re-fetched it, which is the prompt "taking forever". [UpdateTapReuse]
+     *   answers whether the staged file is the offered build, and a yes goes
+     *   straight to the installer.
+     * - Race the background. A queued download would write the same path (and
+     *   a second session would install it), so the press cancels that work
+     *   first. Cancelling is cheap and idempotent; the background path
+     *   re-queues itself on the next check.
+     *
+     * The idle gate is not consulted anywhere here: it exists for an install
+     * nobody asked for, and this one was asked for.
+     */
     fun downloadAndInstall(context: Context, available: UpdateState.Available) {
+        val dir = File(context.cacheDir, UPDATES_DIR)
+        val staged = UpdateTapReuse.stagedFor(dir, available.versionCode, available.sha256)
+        if (staged != null) {
+            startTapTrace(staged.name, staged.length())
+            cancelBackgroundWork(context, available.versionCode)
+            state.value = UpdateState.ReadyToInstall(
+                apkFile = staged,
+                versionName = available.versionName,
+                versionCode = available.versionCode
+            )
+            handOff(context, staged, available.notes)
+            return
+        }
         // The cellular data saver covers the self-update as well as playback: an
         // APK is tens of megabytes, and starting one on a phone's data plan
         // without being asked is exactly what the saver exists to prevent (see
         // AppPreferences.getCellularDataSaver). The refusal is loud - a Failed
         // state carrying the reason, which the Settings row and the popup both
         // show - because a silent no-op on an Update press reads as a broken
-        // updater, and the viewer can simply turn the saver off.
+        // updater, and the viewer can simply turn the saver off. Checked after
+        // the staged-file shortcut: installing a file already on disk spends no
+        // data at all.
         if (AppPreferences.getCellularDataSaver(context) &&
             NetworkMetering.isMetered(context)
         ) {
@@ -595,6 +727,8 @@ object AppUpdater {
             )
             return
         }
+        startTapTrace(available.downloadUrl.substringAfterLast('/'), available.sizeBytes)
+        cancelBackgroundWork(context, available.versionCode)
         state.value = UpdateState.Downloading(
             percent = 0,
             versionName = available.versionName,
@@ -602,8 +736,9 @@ object AppUpdater {
         )
         scope.launch {
             try {
-                val dir = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
+                dir.apply { mkdirs() }
                 dir.listFiles()?.forEach { it.delete() }
+                noteDownloadStart()
                 // Whatever was pending is being replaced by this download.
                 clearPendingInstall(Prefs.file(context, PREFS))
                 val apk = File(
@@ -622,9 +757,15 @@ object AppUpdater {
                     versionName = available.versionName,
                     versionCode = available.versionCode
                 )
-                installApk(context, apk, notes = available.notes)
+                noteDownloadEnd()
+                handOff(context, apk, available.notes)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
+                // A failed attempt still reports its stages: the line is the
+                // only way the next report can tell a slow download from a slow
+                // installer without guessing.
+                noteDownloadEnd()
+                logTapTrace(System.currentTimeMillis())
                 state.value = UpdateState.Failed(t.message ?: "Download failed")
             }
         }
@@ -831,8 +972,7 @@ object AppUpdater {
         }
         PlaybackSessionTrace.note("update: installing build $code while idle")
         val notes = Prefs.file(context, PREFS).getString(KEY_OFFER_NOTES, null).orEmpty()
-        installApk(context, apk, notes = notes, silent = true)
-        return true
+        return handOff(context, apk, notes, silent = true)
     }
 
     /**
@@ -878,6 +1018,74 @@ object AppUpdater {
             ?.firstOrNull { it.isFile && it.name.endsWith(".apk") && it.length() > 0L }
 
     /**
+     * Installs a staged APK because the viewer pressed something - the Settings
+     * row or the dialog's INSTALL NOW while the file is waiting.
+     *
+     * The same two rules as [downloadAndInstall]: the idle gate is not
+     * consulted (this install was asked for), and the background queue for that
+     * version is cancelled first, so a queued install worker cannot open a
+     * second session onto the same file. Returns false when nothing is staged,
+     * which lets the caller fall back to a fresh download.
+     */
+    fun installStagedNow(context: Context): Boolean {
+        val apk = stagedApk(context) ?: return false
+        startTapTrace(apk.name, apk.length())
+        cancelBackgroundWork(context, versionCodeOf(apk))
+        state.value = UpdateState.ReadyToInstall(
+            apkFile = apk,
+            versionName = apk.name.removePrefix("kbstream-").substringBefore("-build"),
+            versionCode = versionCodeOf(apk)
+        )
+        val notes = Prefs.file(context, PREFS).getString(KEY_OFFER_NOTES, null).orEmpty()
+        handOff(context, apk, notes)
+        return true
+    }
+
+    /**
+     * Hands an APK to the installer, turning a failure into a named state.
+     *
+     * [installApk] falls back to the system prompt when the session is denied,
+     * but a session that cannot even be created (or a copy that runs out of
+     * space) throws, and an exception on a press is a crash - never a state the
+     * viewer can retry from. The message names the stage that failed, and the
+     * Retry is the same press again: the APK is still staged, so it costs
+     * nothing.
+     *
+     * Returns true when the handoff was made.
+     */
+    private fun handOff(
+        context: Context,
+        apk: File,
+        notes: String,
+        silent: Boolean = false
+    ): Boolean = try {
+        installApk(context, apk, notes = notes, silent = silent)
+        true
+    } catch (t: Throwable) {
+        Log.e(TAG, "install handoff failed", t)
+        logTapTrace(System.currentTimeMillis())
+        state.value = UpdateState.Failed(
+            "Couldn't hand the update to the installer: " +
+                "${t.message ?: "unknown error"} - select update to try again"
+        )
+        false
+    }
+
+    /** The build number in a staged APK's name (`build<n>`), or 0. */
+    private fun versionCodeOf(apk: File): Long =
+        BUILD_NUMBER.find(apk.name)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+
+    /**
+     * Stops the background pipeline for [versionCode] before a manual install
+     * starts. Two downloaders writing one path is how a verified APK becomes a
+     * hash mismatch, and two sessions is two prompts.
+     */
+    private fun cancelBackgroundWork(context: Context, versionCode: Long) {
+        com.kennyb1201.kbstream.work.UpdateDownloadWorker.cancel(context, versionCode)
+        com.kennyb1201.kbstream.work.UpdateInstallWorker.cancel(context)
+    }
+
+    /**
      * Installs a downloaded APK. PackageInstaller session first; falls back to
      * the system install prompt when the session is denied (update-ownership).
      */
@@ -903,6 +1111,7 @@ object AppUpdater {
         // install works is only knowable from the next launch, and this marker
         // is what lets that launch say so.
         recordPendingInstall(context, apk, notes = notes)
+        noteCommit()
         silentInstallInFlight = silent
         try {
             sessionInstall(context, apk)

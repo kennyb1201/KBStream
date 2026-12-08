@@ -79,6 +79,17 @@ class UpdateDownloadWorker(
                 request
             )
         }
+
+        /**
+         * Drops the queued download for [versionCode] (spec 2026-12-08: the
+         * manual press owns the flow once it starts). A worker that is already
+         * running is stopped as well - it writes the same staging path the
+         * press is about to install, and two writers there are how a verified
+         * APK turns into a hash mismatch.
+         */
+        fun cancel(context: Context, versionCode: Long) {
+            WorkManager.getInstance(context).cancelUniqueWork(workName(versionCode))
+        }
     }
 }
 
@@ -121,6 +132,15 @@ class UpdateInstallWorker(
                 ExistingWorkPolicy.REPLACE,
                 request
             )
+        }
+
+        /**
+         * Drops the queued idle attempt. Called by the manual press: it installs
+         * now, and the delayed worker would later ask for a second session on a
+         * file that is already gone or already installing.
+         */
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         }
     }
 }

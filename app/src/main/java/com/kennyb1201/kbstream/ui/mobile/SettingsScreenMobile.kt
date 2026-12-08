@@ -4859,8 +4859,11 @@ private fun AboutPaneMobile() {
                         is AppUpdater.UpdateState.Available ->
                             AppUpdater.downloadAndInstall(context, s)
 
+                        // A press on a staged download installs it now, not
+                        // when the box goes idle: the idle gate is for installs
+                        // nobody asked for (spec 2026-12-08).
                         is AppUpdater.UpdateState.ReadyToInstall ->
-                            if (s.waitingForIdle) {
+                            if (!AppUpdater.installStagedNow(context)) {
                                 AppUpdater.installApk(context, s.apkFile)
                             }
 

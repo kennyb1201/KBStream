@@ -6300,9 +6300,13 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
                     is AppUpdater.UpdateState.Available ->
                         AppUpdater.downloadAndInstall(context, s)
                     // A download the background fetched is installed by this
-                    // press, exactly as the tap path always did (F2).
+                    // press, exactly as the tap path always did (F2) - and it
+                    // is installed NOW: no idle gate, no worker delay, and the
+                    // queued background pipeline is cancelled (spec
+                    // 2026-12-08). The stashed apkFile is the fallback for the
+                    // case where the directory has been cleaned since.
                     is AppUpdater.UpdateState.ReadyToInstall ->
-                        if (s.waitingForIdle) {
+                        if (!AppUpdater.installStagedNow(context)) {
                             AppUpdater.installApk(context, s.apkFile)
                         }
                     is AppUpdater.UpdateState.Downloading,

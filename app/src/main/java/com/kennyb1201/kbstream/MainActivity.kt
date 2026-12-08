@@ -6175,12 +6175,29 @@ private fun UpdateAvailablePopup(
                 }
 
                 UpdatePhase.Installing -> installing?.let { s ->
-                    UpdateDialogTitle("INSTALLING UPDATE")
-                    UpdateDialogBody(
-                        "Android is replacing KBStream with " +
-                            "${s.versionName} (build ${s.versionCode})."
-                    )
-                    UpdateProgressBar(1f)
+                    // A file the background fetched and left for the viewer is
+                    // NOT installing. The 2026-12-08 field report is exactly
+                    // this screen: it announced "INSTALLING UPDATE" for a
+                    // staged APK that was waiting out the idle gate, its only
+                    // action was HIDE, and the prompt the viewer was waiting
+                    // for could not arrive until they selected update again.
+                    // The waiting state therefore says so and offers the press
+                    // that installs it.
+                    if (s.waitingForIdle) {
+                        UpdateDialogTitle("UPDATE READY")
+                        UpdateDialogBody(
+                            "KBStream ${s.versionName} (build ${s.versionCode}) is " +
+                                "downloaded. It installs on its own once playback " +
+                                "and the guide are idle - or now, if you install it."
+                        )
+                    } else {
+                        UpdateDialogTitle("INSTALLING UPDATE")
+                        UpdateDialogBody(
+                            "Android is replacing KBStream with " +
+                                "${s.versionName} (build ${s.versionCode})."
+                        )
+                        UpdateProgressBar(1f)
+                    }
                     UpdateDialogFootnote(
                         "Confirm Android's prompt if it appears. KBStream restarts " +
                             "itself when the install finishes."
@@ -6189,6 +6206,18 @@ private fun UpdateAvailablePopup(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 18.dp)
                     ) {
+                        if (s.waitingForIdle) {
+                            DialogPlate(mobile = mobile, onClick = {
+                                // The manual press: installs now, cancels the
+                                // queued idle attempt, and leaves the dialog on
+                                // INSTALLING until Android's prompt opens.
+                                if (!AppUpdater.installStagedNow(context)) {
+                                    AppUpdater.installApk(context, s.apkFile)
+                                }
+                            }) {
+                                UpdateDialogButton("INSTALL NOW", KBAccent, bold = true)
+                            }
+                        }
                         DialogPlate(mobile = mobile, onClick = { AppUpdater.acknowledge() }) {
                             UpdateDialogButton("HIDE", KBTextHi)
                         }

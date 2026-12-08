@@ -64,10 +64,12 @@ class UpdatePopupMobileInputContractTest {
             popup.contains("val mobile = !FormFactor.isTv")
         )
         assertEquals(
-            "every one of the six buttons (INSTALL NOW / LATER / HIDE / DONE / " +
-                "TRY AGAIN / CLOSE) has to go through the plate, or the one left " +
-                "behind is the one a finger cannot press",
-            6,
+            "every button (INSTALL NOW / LATER / HIDE / DONE / TRY AGAIN / CLOSE, " +
+                "plus the waiting state's own INSTALL NOW - spec 2026-12-08: a " +
+                "staged file is installed by a press, not by going idle) has to go " +
+                "through the plate, or the one left behind is the one a finger " +
+                "cannot press",
+            7,
             // Counted by substring rather than by regex so the paren needs no
             // escaping: a call site that wraps its arguments across lines still
             // reads "DialogPlate(" once the whitespace is collapsed.
