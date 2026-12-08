@@ -151,10 +151,16 @@ class DebugSideBySideContractTest {
             "if \\(BuildConfig\\.PLAY_BUILD \\|\\| BuildConfig\\.DEBUG\\) return"
         ).findAll(updater).count()
         assertEquals(
-            "both the launch check and the manual check must refuse on debug, " +
+            "every way into the release feed must refuse on debug - the launch " +
+                "check, the manual check, the background download, and the " +
+                "background install note that a debug build must not enqueue - " +
                 "because a release APK cannot install over the debug key",
-            2,
+            4,
             guards
+        )
+        assertTrue(
+            "and the background download refuses too, with its own false",
+            updater.contains("if (BuildConfig.PLAY_BUILD || BuildConfig.DEBUG) return false")
         )
         assertTrue(
             "and the Settings row must not be composed on a debug build",

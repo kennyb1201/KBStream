@@ -103,12 +103,22 @@ class AudioFocusParityContractTest {
 
     @Test
     fun `focus is asked for only while the session is on screen`() {
+        // onStart does one thing before the focus request now: it tells the
+        // idle update installer a session is alive (spec 2026-12-08, F2), which
+        // must happen on the same edge. Pin the edge, not the line count.
+        val onStart = native.substringAfter("override fun onStart() {")
+            .substringBefore("override fun ")
         assertTrue(
             "asked for on start",
-            native.contains(
-                "override fun onStart() { super.onStart() " +
+            onStart.contains("super.onStart()") &&
+                onStart.contains(
                     "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) requestAudioFocus()"
-            )
+                )
+        )
+        assertTrue(
+            "and the session is announced to the update installer on that same edge",
+            onStart.indexOf("PlaybackPresence.enter()") <
+                onStart.indexOf("requestAudioFocus()")
         )
         assertTrue(
             "and released on stop, so a gain in the background cannot start audio",

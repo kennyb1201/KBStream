@@ -51,7 +51,11 @@ class FailureNotEmptinessContractTest {
         assertTrue(
             "the asset's own fields are read the same way",
             updater.contains("it.optString(\"name\").endsWith(\".apk\")") &&
-                updater.contains("downloadUrl = apkAsset.optString(\"browser_download_url\")")
+                // The URL can come from a picked asset now (a release carries
+                // per-ABI APKs), and both candidates are read optionally.
+                updater.contains(
+                    "downloadUrl = (chosen ?: apkAsset).optString(\"browser_download_url\")"
+                )
         )
     }
 

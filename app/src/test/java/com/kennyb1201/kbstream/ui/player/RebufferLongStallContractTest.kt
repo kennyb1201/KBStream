@@ -68,7 +68,10 @@ class RebufferLongStallContractTest {
         )
         assertTrue(
             "and the length it records is the one it measured for the minimum",
-            mpv.indexOf("val stalledMs = System.currentTimeMillis() - startedAt") in
+            // The measurement is clamped at zero now (the clock can step back),
+            // which is the same number this pin wanted: the one compared against
+            // the minimum, recorded before any of the early returns.
+            mpv.indexOf("val stalledMs = (System.currentTimeMillis() - startedAt)") in
                 0 until mpv.indexOf("rebufferDownshift.record(now, stalledMs)")
         )
         assertTrue(

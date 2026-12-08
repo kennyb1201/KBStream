@@ -279,14 +279,18 @@ class IntroDbSourcesContractTest {
             .substringBefore("fun isSkippableSegment(")
         assertTrue(
             "the source check runs before the kind check, so no toggle can reach it",
-            rule.indexOf("stamp.source == IntroDbSource.AniSkip") in 0 until
+            rule.indexOf("stamp.source.buttonOnly") in 0 until
                 rule.indexOf("autoSkipsType(stamp.type, settings)")
         )
+        // The decision names no source any more: which sources are guesses is a
+        // property of the SOURCE, so the third one (chapter titles) is covered
+        // by the same line and cannot be forgotten here.
         assertTrue(
-            "and the only sources named in the decision are the two anime legs",
-            rule.windowed("IntroDbSource.".length)
-                .count { it == "IntroDbSource." } == 2 &&
-                rule.contains("if (stamp.source == IntroDbSource.AnimeSkip) return false")
+            "and button-only is the source's own answer, not a list in the rule",
+            model.contains("val buttonOnly: Boolean") &&
+                model.contains(
+                    "get() = this == AniSkip || this == AnimeSkip || this == ChapterTitles"
+                )
         )
         assertTrue(
             "the source marker is what makes it checkable after the merge",
