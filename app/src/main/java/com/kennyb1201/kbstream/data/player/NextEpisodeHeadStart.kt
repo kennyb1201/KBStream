@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
+import com.kennyb1201.kbstream.data.network.PlaybackSocketTuning
 import okhttp3.OkHttpClient
 
 private const val TAG = "HEAD_START"
@@ -198,6 +199,10 @@ internal object NextEpisodeHeadStart {
             // answer the session's.
             val upstream = OkHttpDataSource.Factory(
                 OkHttpClient.Builder()
+                    // A head start reads the real stream ahead of the player, so
+                    // it wants the playback receive window too (spec
+                    // 2026-12-08, F1).
+                    .socketFactory(PlaybackSocketTuning.socketFactory)
                     .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
                     .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
                     .build()

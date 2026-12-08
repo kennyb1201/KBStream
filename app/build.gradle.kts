@@ -26,6 +26,22 @@ ktlint {
     ignoreFailures.set(false)
 }
 
+// Compose compiler reports (F2, spec 2026-12-08).
+//
+// Off by default: they write a file per module on every build and say nothing
+// at ship time. `./gradlew :app:compileDebugKotlin -PcomposeReports=true`
+// writes `app/build/compose_reports/{composables,classes,module}.txt`; the
+// `classes` report is the one that lists a class as unstable and names the
+// property responsible, which is what a stability entry has to be justified
+// against. A class is only declared stable in the config file when that report
+// (and its constructors) prove it, never from another app's list.
+composeCompiler {
+    if (providers.gradleProperty("composeReports").orNull == "true") {
+        reportsDestination = layout.buildDirectory.dir("compose_reports")
+        metricsDestination = layout.buildDirectory.dir("compose_reports")
+    }
+}
+
 // Room's exported schemas. Every @Database with exportSchema = true writes its
 // shape here, one JSON per released version, and those files are committed:
 // that is what makes a Migration reviewable against the schema it has to carry

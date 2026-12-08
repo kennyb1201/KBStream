@@ -19,6 +19,7 @@ import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.network.PlaybackSocketTuning
 import com.kennyb1201.kbstream.data.player.StreamUserAgent
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -691,6 +692,9 @@ object DownloadsManager {
      */
     private fun downloadClient(context: Context) =
         BaseHttpClient.derived {
+            // A download is a whole-file playback read, so it takes the
+            // playback receive window (spec 2026-12-08, F1).
+            socketFactory(PlaybackSocketTuning.socketFactory)
             addInterceptor(RecordHeaderInterceptor { url -> recordHeaders(context, url) })
         }
 

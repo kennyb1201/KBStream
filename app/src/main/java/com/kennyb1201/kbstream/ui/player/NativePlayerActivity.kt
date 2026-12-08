@@ -87,6 +87,7 @@ import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
+import com.kennyb1201.kbstream.data.network.PlaybackSocketTuning
 import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
@@ -1400,7 +1401,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * and the point.
      */
     private val httpClient: OkHttpClient by lazy {
+        // The receive-window decision is made once per process; recording it in
+        // the trace is what makes a field paste say which of the two engines it
+        // came from (spec 2026-12-08, F1 - libmpv has its own networking).
+        PlaybackSessionTrace.note(PlaybackSocketTuning.decision.line)
         OkHttpClient.Builder()
+            .socketFactory(PlaybackSocketTuning.socketFactory)
             .connectTimeout(30L, TimeUnit.SECONDS)
             .readTimeout(60L, TimeUnit.SECONDS)
             .build()
@@ -18548,6 +18554,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun oneLaneHttpClient(): okhttp3.OkHttpClient =
         okhttp3.OkHttpClient.Builder()
+            // Same receive window as the shared client (F1): a lane is a
+            // playback read like any other.
+            .socketFactory(PlaybackSocketTuning.socketFactory)
             .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .build()

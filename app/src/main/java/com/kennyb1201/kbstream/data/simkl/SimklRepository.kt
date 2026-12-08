@@ -2844,18 +2844,39 @@ class SimklRepository(
     private fun SimklAllShowsResponse.matchShow(
         imdbId: String,
         tmdbId: Int?
-    ): SimklWatchingShowDetailedItem? =
-        shows.firstOrNull { item ->
-            item.show
-                ?.ids
-                ?.imdb == imdbId ||
-                (
-                    tmdbId != null &&
-                        item.show
-                            ?.ids
-                            ?.tmdb == tmdbId
-                    )
+    ): SimklWatchingShowDetailedItem? = indexOf(this).find(imdbId, tmdbId)
+
+    // The body this process last indexed, and its maps (F4, spec 2026-12-08).
+    // Identity, not equality: the cached body is replaced whole on refresh, and
+    // a replaced body must never be answered from its predecessor's index.
+    @Volatile
+    private var indexedBody: SimklAllShowsResponse? = null
+
+    @Volatile
+    private var bodyIndex: SimklShowIndex? = null
+
+    /**
+     * The id maps for [body], built on first use and kept while the cache keeps
+     * returning that same instance.
+     *
+     * One index per body, not per lookup: Detail, watched ticks and the scrobble
+     * reconciliation all ask the same body the same question.
+     */
+    private fun indexOf(body: SimklAllShowsResponse): SimklShowIndex {
+        val cached = bodyIndex
+        if (cached != null && indexedBody === body) return cached
+        return synchronized(this) {
+            val again = bodyIndex
+            if (again != null && indexedBody === body) {
+                again
+            } else {
+                SimklShowIndex.of(body.shows).also {
+                    indexedBody = body
+                    bodyIndex = it
+                }
+            }
         }
+    }
 
     /**
      * Simkl's own identity for one show - its id and its slug - read from the
@@ -3052,23 +3073,9 @@ class SimklRepository(
 
         // The same identity order as matchShow, except that either id may
         // answer: a local card carries only its TMDB id, and a Simkl card's
-        // parent is its IMDb id.
-        val match =
-            body.shows.firstOrNull { item ->
-                (
-                    !imdbId.isNullOrBlank() &&
-                        item.show
-                            ?.ids
-                            ?.imdb == imdbId
-                    ) ||
-                    (
-                        tmdbId != null &&
-                            item.show
-                                ?.ids
-                                ?.tmdb == tmdbId
-                        )
-            }
-                ?: return null
+        // parent is its IMDb id. Indexed rather than walked (F4, spec
+        // 2026-12-08) - this runs per season page and per badge refresh.
+        val match = indexOf(body).find(imdbId, tmdbId) ?: return null
 
         return match.seasons
             .firstOrNull { it.number == season }
