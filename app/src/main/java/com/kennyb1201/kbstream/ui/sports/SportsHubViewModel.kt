@@ -1340,7 +1340,9 @@ class SportsHubViewModel @Inject constructor(
                     paths = if (favoritesOnly) {
                         _sections.value.map { it.league.path }
                     } else {
-                        listOf(_selectedLeaguePath.value)
+                        // The tab's own league; no tab selected reads as no path,
+                        // which is the same wait the empty scope above gets.
+                        listOfNotNull(_selectedLeaguePath.value)
                     },
                     nowMs = System.currentTimeMillis(),
                     // Same scope as the return above: Favorites wakes for its own
