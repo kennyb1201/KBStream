@@ -64,6 +64,33 @@ internal object ProcessExitRecord {
     private const val EXIT_RECORD_LIMIT = 8
 
     /**
+     * The platform's description for a launch it gave up on.
+     *
+     * AOSP's `ActivityTaskSupervisor` calls `ProcessRecord.appDied("2nd-crash")`
+     * after the launch transaction has failed TWICE in a row, which is what a
+     * process that keeps dying while its activity starts looks like from the
+     * system's side. `REASON_OTHER` is the bucket it lands in, and this string is
+     * its only explanation.
+     *
+     * Field 2026-12-08 (Sentry ANDROID-1S): a TV reported a splash death reading
+     * `exit: other (2nd-crash)`, which by this class's own rule is the benign
+     * "the system did something, not actionable by the app" bucket - and it is
+     * not that. On Android 12 the note OVERWRITES the record held for that pid
+     * (later releases preserve a crash record and add the kill beside it), so a
+     * low-memory kill or the crash behind the second failure is already gone by
+     * the time this reads the history: naming the launch failure is all the
+     * platform has left, and the only honest label is one that says so.
+     *
+     * Matched exactly because it is an internal string and [describe]'s fallback
+     * keeps every other description reading as `other (…)`.
+     */
+    private const val LAUNCH_FAILED_TWICE = "2nd-crash"
+
+    /** Reads after `exit: ` when [LAUNCH_FAILED_TWICE] is the description. */
+    private const val LAUNCH_FAILED_TWICE_LABEL =
+        "the launch failed twice (the process died while it was starting)"
+
+    /**
      * The most recent termination of this package's main process, or null when
      * the platform has none recorded (a first launch, or pre-API 30).
      *
@@ -119,14 +146,25 @@ internal object ProcessExitRecord {
         ApplicationExitInfo.REASON_PERMISSION_CHANGE -> ProcessExit("permissions changed", true)
         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> ProcessExit("failed to start", true)
         ApplicationExitInfo.REASON_EXIT_SELF -> ProcessExit("exited on its own", true)
-        else -> ProcessExit(
-            // The system's own sentence is the only useful thing left for a
-            // reason this build does not know ("Reboot", "force-stop"), and it
-            // is also the answer for REASON_OTHER, which is where a reboot
-            // lands - so it is carried rather than dropped.
-            description?.trim()?.takeIf { it.isNotBlank() }?.let { "other ($it)" } ?: "other",
-            false
-        )
+        else -> other(description)
+    }
+
+    /**
+     * The answer for a reason this build does not know, and for `REASON_OTHER`.
+     *
+     * The system's own sentence is the only useful thing left for those
+     * ("Reboot", "force-stop", an AM kill), so it is carried rather than
+     * dropped - except for [LAUNCH_FAILED_TWICE], where the sentence is a launch
+     * failure wearing the "other" bucket's clothes.
+     */
+    private fun other(description: String?): ProcessExit {
+        val text = description?.trim().orEmpty()
+        val label = when {
+            text == LAUNCH_FAILED_TWICE -> LAUNCH_FAILED_TWICE_LABEL
+            text.isNotBlank() -> "other ($text)"
+            else -> "other"
+        }
+        return ProcessExit(label, false)
     }
 
     /** ` (signal 11)`, or nothing when the platform recorded no signal. */

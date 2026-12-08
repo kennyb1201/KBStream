@@ -39,6 +39,7 @@ internal object PlaybackDeathMarker {
     private const val PREFS = "playback_death_marker"
     private const val KEY_TOKEN = "token"
     private const val KEY_ENGINE = "engine"
+    private const val KEY_PHASE = "phase"
     private const val KEY_LABEL = "label"
     private const val KEY_STAGE = "stage"
     private const val KEY_POSITION_MS = "position_ms"
@@ -65,6 +66,25 @@ internal object PlaybackDeathMarker {
      */
     const val ENGINE_SPLASH = "splash"
 
+    /**
+     * Which wait of a splash attempt it was, for the three phases that share
+     * [ENGINE_SPLASH].
+     *
+     * The phases are not interchangeable: a Continue Watching press spends most
+     * of its wait resolving the title ([PHASE_TITLE]), an ordinary press spends
+     * it walking the add-ons ([PHASE_SOURCES]), and a picker pick spends it starting the
+     * activity ([PHASE_PLAYER_LAUNCH]). Before these, all three reported as
+     * "splash playback ... still loading", so a death could not be read back to
+     * the wait that caused it (Sentry ANDROID-1S, 2026-12-08).
+     */
+    const val PHASE_TITLE = "resolving the title"
+
+    /** The add-on walk behind "Finding sources…". */
+    const val PHASE_SOURCES = "finding sources"
+
+    /** The player Activity's own start, before it exists to arm a marker. */
+    const val PHASE_PLAYER_LAUNCH = "the player launch"
+
     /** No picture yet: the death happened on the way in. */
     const val STAGE_LOADING = "loading"
 
@@ -87,7 +107,14 @@ internal object PlaybackDeathMarker {
         val stage: String,
         val positionMs: Long,
         val openForMs: Long,
-        val sourceHost: String
+        val sourceHost: String,
+        /**
+         * Which wait of a splash attempt it was, or blank for a playback one.
+         *
+         * Blank by default so every attempt that predates the field, and every
+         * engine's own arm, reads exactly as it did before.
+         */
+        val phase: String = ""
     ) {
         /**
          * Whether the player was on screen when the process died.
@@ -138,6 +165,9 @@ internal object PlaybackDeathMarker {
      * [sourceUrl] is reduced to its host here rather than at the call site: a
      * stream URL can carry a token in its query, and only the host answers the
      * question this asks ("was it one add-on's links").
+     *
+     * [phase] names which wait of a splash attempt this is (see [PHASE_TITLE])
+     * and is blank for an engine's own arm, which has a single wait to report.
      */
     fun arm(
         context: Context,
@@ -145,7 +175,8 @@ internal object PlaybackDeathMarker {
         title: String,
         season: Int?,
         episode: Int?,
-        sourceUrl: String?
+        sourceUrl: String?,
+        phase: String = ""
     ): String {
         val token = UUID.randomUUID().toString().take(8)
         // A new session owns its own cadence; the previous session's checkpoint
@@ -161,6 +192,7 @@ internal object PlaybackDeathMarker {
                 .putLong(KEY_OPEN_FOR_MS, 0L)
                 .putLong(KEY_ARMED_ELAPSED_MS, SystemClock.elapsedRealtime())
                 .putString(KEY_SOURCE_HOST, hostOf(sourceUrl))
+                .putString(KEY_PHASE, phase)
                 .commit()
         }
         return token
@@ -276,7 +308,8 @@ internal object PlaybackDeathMarker {
             stage = store.getString(KEY_STAGE, null).orEmpty().ifBlank { STAGE_LOADING },
             positionMs = store.getLong(KEY_POSITION_MS, 0L),
             openForMs = store.getLong(KEY_OPEN_FOR_MS, 0L),
-            sourceHost = store.getString(KEY_SOURCE_HOST, null).orEmpty()
+            sourceHost = store.getString(KEY_SOURCE_HOST, null).orEmpty(),
+            phase = store.getString(KEY_PHASE, null).orEmpty()
         )
         runCatching { store.edit().clear().commit() }
         lastProgressAtMs = 0L
@@ -300,7 +333,15 @@ internal object PlaybackDeathMarker {
         }
         val source = death.sourceHost.ifBlank { "unknown" }
         val cause = exit?.let { " — exit: ${it.label}" }.orEmpty()
-        return "${death.engine} playback: the process died with the player $doing — " +
+        // The phase rides the engine's own name: a splash has three waits, and
+        // "died on the splash" alone was as un-actionable as the 0:00 playhead
+        // [noteProgress] exists for (Sentry ANDROID-1S, 2026-12-08).
+        val engine = if (death.phase.isBlank()) {
+            death.engine
+        } else {
+            "${death.engine} (${death.phase})"
+        }
+        return "$engine playback: the process died with the player $doing — " +
             "\"${death.label}\" at ${clock(death.positionMs)}, " +
             "open ${clock(death.openForMs)}, source $source$cause"
     }

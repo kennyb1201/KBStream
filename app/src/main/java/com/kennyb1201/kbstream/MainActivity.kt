@@ -5344,7 +5344,8 @@ fun AppRoot(
                 season = detailAutoPlay.pendingTarget?.season,
                 episode = detailAutoPlay.pendingTarget?.episode,
                 // No source yet: this phase IS the search for one.
-                sourceUrl = null
+                sourceUrl = null,
+                phase = PlaybackDeathMarker.PHASE_TITLE
             )
             pending != null -> PlaybackDeathMarker.arm(
                 context = context,
@@ -5352,7 +5353,8 @@ fun AppRoot(
                 title = pending.target.displayName,
                 season = pending.target.season,
                 episode = pending.target.episode,
-                sourceUrl = null
+                sourceUrl = null,
+                phase = PlaybackDeathMarker.PHASE_SOURCES
             )
             playerSplash != null -> PlaybackDeathMarker.arm(
                 context = context,
@@ -5362,7 +5364,8 @@ fun AppRoot(
                 episode = playerSplash.episode,
                 // This phase has the source: the marker keeps only its host, so
                 // a death here says which add-on's link the launch was on.
-                sourceUrl = playerSplash.url
+                sourceUrl = playerSplash.url,
+                phase = PlaybackDeathMarker.PHASE_PLAYER_LAUNCH
             )
             else -> null
         }

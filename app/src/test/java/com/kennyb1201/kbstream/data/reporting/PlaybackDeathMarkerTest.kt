@@ -93,6 +93,56 @@ class PlaybackDeathMarkerTest {
         assertTrue(death.copy(sourceHost = "").sentence().endsWith("source unknown"))
     }
 
+    // ── the splash's three waits ────────────────────────────────────────────
+
+    @Test
+    fun `a splash death names the wait it died in`() {
+        val splash = death.copy(
+            engine = PlaybackDeathMarker.ENGINE_SPLASH,
+            phase = PlaybackDeathMarker.PHASE_SOURCES,
+            sourceHost = ""
+        )
+
+        assertEquals(
+            "all three waits of a hand-off report as `splash playback` unless the " +
+                "phase rides the engine's own name (Sentry ANDROID-1S)",
+            "splash (finding sources) playback: the process died with the player " +
+                "still loading (no picture yet) — \"Severance S2E5\" at 0:00, " +
+                "open 0:02, source unknown",
+            splash.sentence()
+        )
+        assertEquals(
+            "and an attempt that never had a phase reads exactly as it did before",
+            splash.copy(phase = "").sentence(),
+            "splash playback: the process died with the player still loading " +
+                "(no picture yet) — \"Severance S2E5\" at 0:00, open 0:02, " +
+                "source unknown"
+        )
+    }
+
+    @Test
+    fun `each splash phase is armed with its own name, and the tag can filter them`() {
+        val handoff = read("com/kennyb1201/kbstream/MainActivity.kt")
+            .substringAfter("val handoffAttemptKey = when {")
+            .substringBefore("AutoPlayLoadSplash(")
+        val application = read("com/kennyb1201/kbstream/MainApplication.kt")
+
+        listOf(
+            "PHASE_TITLE",
+            "PHASE_SOURCES",
+            "PHASE_PLAYER_LAUNCH"
+        ).forEach { phase ->
+            assertTrue(
+                "$phase has to reach the marker, or the wait it names is not in the report",
+                handoff.contains("phase = PlaybackDeathMarker.$phase")
+            )
+        }
+        assertTrue(
+            "a Sentry tag is what makes the phases comparable across issues",
+            application.contains("\"phase\" to death.phase.ifBlank { \"none\" }")
+        )
+    }
+
     @Test
     fun `clock reads mm-ss and h-mm-ss, and never goes negative`() {
         assertEquals("0:00", PlaybackDeathMarker.clock(0L))
@@ -207,6 +257,39 @@ class PlaybackDeathMarkerTest {
                 "marker is its only report and must not be suppressed",
             3,
             record.split("alreadyReported = true").size - 1
+        )
+    }
+
+    @Test
+    fun `a launch the system gave up on is named, not filed under other`() {
+        val record = read("com/kennyb1201/kbstream/data/reporting/ProcessExitRecord.kt")
+
+        assertTrue(
+            "REASON_OTHER + \"2nd-crash\" is AOSP's `appDied(\"2nd-crash\")` after a " +
+                "launch failed twice - a launch failure, not the benign system-kill " +
+                "bucket (Sentry ANDROID-1S, 2026-12-08)",
+            record.contains("private const val LAUNCH_FAILED_TWICE = \"2nd-crash\"") &&
+                record.contains("text == LAUNCH_FAILED_TWICE -> LAUNCH_FAILED_TWICE_LABEL")
+        )
+        assertTrue(
+            "and the sentence has to say what it means, because the platform has " +
+                "already overwritten the kill or crash behind it on Android 12",
+            record.contains(
+                "\"the launch failed twice (the process died while it was starting)\""
+            )
+        )
+        assertEquals(
+            "the label reads at the end of the death sentence",
+            "exo playback: the process died with the player still loading " +
+                "(no picture yet) — \"Severance S2E5\" at 0:00, open 0:02, " +
+                "source cdn.example.com — exit: the launch failed twice " +
+                "(the process died while it was starting)",
+            death.sentence(
+                ProcessExit(
+                    "the launch failed twice (the process died while it was starting)",
+                    deliberate = false
+                )
+            )
         )
     }
 

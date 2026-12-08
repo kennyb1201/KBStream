@@ -381,6 +381,11 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                                 "source" to "playback_process_death",
                                 "engine" to death.engine,
                                 "stage" to death.stage,
+                                // A splash has three waits and the sentence says
+                                // which one; the tag makes them filterable, so
+                                // the next death of this class can be read
+                                // against its own phase (ANDROID-1S).
+                                "phase" to death.phase.ifBlank { "none" },
                                 "process_exit" to (exit?.label ?: "unknown")
                             )
                         )
