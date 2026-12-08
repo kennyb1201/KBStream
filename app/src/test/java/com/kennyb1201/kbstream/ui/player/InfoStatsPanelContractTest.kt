@@ -72,7 +72,9 @@ class InfoStatsPanelContractTest {
             "rebufferTotalMs = sessionRebufferTotalMs",
             "displayMode?.refreshRate",
             "panelAfrWhy(matcher)",
-            "display?.hdrCapabilities?.supportedHdrTypes",
+            // Through the guarded lookup both players use (2026-12-08): the
+            // platform's default-display API needs 30 and this app ships to 26.
+            "displayFor(this)?.hdrCapabilities?.supportedHdrTypes",
             "lanePool?.laneCount",
             "PlaybackSocketTuning.decision.used",
             "PlaybackSocketTuning.decision.granted",
@@ -106,7 +108,7 @@ class InfoStatsPanelContractTest {
         val session = mpv.substringAfter("private fun panelSession(): MpvInfoLines.PlaybackSession {")
             .substringBefore("\n    private fun deviceReads()")
         listOf(
-            "display?.mode",
+            "displayFor(this)?.mode",
             "matcher?.hasEngaged",
             "FrameRateDiagnostics.report.value.outcome",
             "sessionRebufferCount",
