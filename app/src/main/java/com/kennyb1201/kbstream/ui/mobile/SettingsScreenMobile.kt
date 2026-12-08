@@ -2302,7 +2302,8 @@ private fun PlaybackPaneMobile() {
         // it is off by default (the F7 round's verdict on the dimming).
         SettingsToggleMobile(
             label = "Dim Controls on HDR",
-            description = "Lower the player overlay's brightness while HDR is engaged.",
+            description = "Lower the player overlay's brightness while HDR is engaged, " +
+                "so a bright bar stops blooming over the picture.",
             checked = hdrChromeDim,
             onChange = {
                 hdrChromeDim = it
