@@ -1374,6 +1374,37 @@ class MpvPlayerView @JvmOverloads constructor(
         /** `video-bitrate`, bits per second; 0 until mpv has a keyframe to read. */
         val videoBitrate: Int,
         /**
+         * `current-tracks/video/decoder`: the decoder mpv resolved for the
+         * selected video track ("hevc", "h264"), or null on a build that does
+         * not expose the field. Named beside [hwdec] because the two answer
+         * different halves of "what is decoding this": which codec, and
+         * whether it is on the hardware.
+         */
+        val videoDecoder: String? = null,
+        /**
+         * `current-tracks/video/dolby-vision-profile`, or null for a file that
+         * is not Dolby Vision (or a container that does not say). The panel
+         * needs it to tell DV content from plain HDR10 before it claims which
+         * one the display engaged.
+         */
+        val dolbyVisionProfile: Int? = null,
+        /**
+         * `demuxer-cache-state/fw-bytes`: forward-buffered bytes, when mpv has
+         * a cache. Null on a low-latency or uncached session - the panel omits
+         * the byte row rather than printing 0.
+         */
+        val cacheBytes: Long? = null,
+        /** `demuxer-max-bytes`: the cache target this session opened with. */
+        val cacheTargetBytes: Int? = null,
+        /**
+         * `demuxer-cache-state/raw-input-rate`: the measured input rate in
+         * bytes per second. This is mpv's own throughput number, distinct from
+         * the file's `video-bitrate`.
+         */
+        val inputRateBps: Double? = null,
+        /** `avsync`: audio-vs-video drift in seconds, mpv's own measurement. */
+        val avsyncSec: Double? = null,
+        /**
          * `demuxer-cache-duration`: seconds buffered ahead of the playhead.
          *
          * Null when mpv reports none (it has no cache, or the property is not
@@ -1424,6 +1455,14 @@ class MpvPlayerView @JvmOverloads constructor(
             gamma = getPropertyStringOrNull("video-params/gamma"),
             sigPeak = getPropertyDoubleOrNull("video-params/sig-peak"),
             videoBitrate = getPropertyIntOrNull("video-bitrate") ?: 0,
+            videoDecoder = getPropertyStringOrNull("current-tracks/video/decoder"),
+            dolbyVisionProfile = getPropertyIntOrNull("current-tracks/video/dolby-vision-profile"),
+            cacheBytes = getPropertyDoubleOrNull("demuxer-cache-state/fw-bytes")
+                ?.takeIf { it.isFinite() && it >= 0.0 }
+                ?.toLong(),
+            cacheTargetBytes = getPropertyIntOrNull("demuxer-max-bytes"),
+            inputRateBps = getPropertyDoubleOrNull("demuxer-cache-state/raw-input-rate"),
+            avsyncSec = getPropertyDoubleOrNull("avsync"),
             cacheDurationSec = getPropertyDoubleOrNull("demuxer-cache-duration"),
             estimatedFps = getPropertyDoubleOrNull("estimated-vf-fps"),
             frameDropCount = getPropertyIntOrNull("frame-drop-count"),

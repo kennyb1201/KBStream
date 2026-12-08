@@ -277,6 +277,15 @@ class MpvInfoPanelContractTest {
             "estimated-vf-fps",
             "frame-drop-count",
             "speed",
+            // The stats-for-nerds rows (spec 2026-12-08): the decoder's own
+            // name, the demuxer cache's bytes and target, mpv's measured
+            // input rate, its A/V drift, and the track's DV profile.
+            "current-tracks/video/decoder",
+            "current-tracks/video/dolby-vision-profile",
+            "demuxer-cache-state/fw-bytes",
+            "demuxer-max-bytes",
+            "demuxer-cache-state/raw-input-rate",
+            "avsync",
             "audio-codec",
             "audio-params/channel-count",
             "audio-params/samplerate"

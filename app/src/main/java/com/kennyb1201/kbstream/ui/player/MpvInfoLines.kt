@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.player
 
 import java.net.URLDecoder
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * The MPV engine's INFO panel, as text: every row the main player's panel
@@ -81,18 +82,23 @@ internal object MpvInfoLines {
     fun codecLine(videoFormat: String?): String = "Codec: ${normalizeCodec(videoFormat)}"
 
     /**
-     * `Decode: mediacodec` — the decoder mpv is actually using
-     * (`hwdec-current`).
+     * `Decoder: hevc via mediacodec (hardware)` — the decoder mpv is actually
+     * using (`current-tracks/video/decoder` on `hwdec-current`).
      *
      * Named here rather than in the engine row because it is per-file, not
      * per-session: the same session can open one file on the MediaTek decoder
      * and the next in software, and "why is this one dropping frames" is
      * answered by this line. mpv reports "no" (or nothing) when hardware
-     * decoding is off, which reads as the honest word for it: software.
+     * decoding is off, which reads as the honest word for it: software. The
+     * decoder name is optional (older builds do not expose it), so a build that
+     * cannot name it still reports the hardware/software half.
      */
-    fun decodeLine(hwdec: String?): String {
+    fun decodeLine(hwdec: String?, decoder: String? = null): String {
         val value = hwdec?.trim()?.lowercase().orEmpty()
-        return "Decode: " + if (value.isEmpty() || value in SOFTWARE_HWDEC) "software" else value
+        val hardware = value.isNotEmpty() && value !in SOFTWARE_HWDEC
+        val path = if (hardware) "$value (hardware)" else "software"
+        val named = decoder?.trim()?.takeIf { it.isNotBlank() }
+        return "Decoder: " + (named?.let { "$it via $path" } ?: path)
     }
 
     /** `Pixel format: yuv420p10`, or null when mpv reports none. */
@@ -147,7 +153,7 @@ internal object MpvInfoLines {
         // Null (not "Bitrate: 0 kbps") until mpv has one: the shared helper's
         // own contract, and the main player's wording with it.
         bitrateLabel(report.videoBitrate, 0L),
-        decodeLine(report.hwdec),
+        decodeLine(report.hwdec, report.videoDecoder),
         outputLine(report.vo),
         pixelFormatLine(report.pixelFormat),
         colorMatrixLine(report.colorMatrix),
@@ -159,23 +165,19 @@ internal object MpvInfoLines {
     /**
      * `Buffer: 8.2s ahead`, or `Buffer: —` when mpv reports no cache.
      *
-     * One decimal, because a buffer is read to decide whether a stall is about
-     * to happen; whole seconds hide the difference between 0 and 1 (2026-12-06,
-     * the live playback rows borrowed from SmartTube's stats readout).
+     * Delegates to the shared formatter so the row is word-for-word the main
+     * player's (2026-12-06, the live playback rows borrowed from SmartTube's
+     * stats readout).
      */
-    fun bufferLine(cacheDurationSec: Double?): String {
-        val ahead = cacheDurationSec?.takeIf { it.isFinite() && it > 0.0 } ?: return "Buffer: $NONE"
-        val rounded = kotlin.math.round(ahead * 10.0) / 10.0
-        return "Buffer: ${rounded}s ahead"
-    }
+    fun bufferLine(cacheDurationSec: Double?): String =
+        PlayerInfoStats.bufferLine(
+            cacheDurationSec?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * 1000.0).roundToLong() } ?: 0L
+        )
 
     /** `Frame rate: 23.98 fps` — what mpv is releasing, not what the file claims. */
-    fun frameRateLine(estimatedFps: Double?): String {
-        val fps = estimatedFps?.takeIf { it.isFinite() && it > 0.0 } ?: return "Frame rate: $NONE"
-        val rounded = kotlin.math.round(fps * 100.0) / 100.0
-        val text = if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
-        return "Frame rate: $text fps"
-    }
+    fun frameRateLine(estimatedFps: Double?): String =
+        PlayerInfoStats.frameRateLine(estimatedFps) ?: "Frame rate: $NONE"
 
     /**
      * `Dropped frames: 14`, or null when nothing has been dropped.
@@ -186,24 +188,93 @@ internal object MpvInfoLines {
      * [PlayerInfoStats]).
      */
     fun droppedLine(frameDropCount: Int?): String? =
-        frameDropCount?.takeIf { it > 0 }?.let { "Dropped frames: $it" }
+        PlayerInfoStats.droppedLine(frameDropCount?.toLong() ?: 0L, positionMs = 0L)
 
     /** `Speed: 1.25×`, or null at normal speed, where the row would be noise. */
-    fun speedLine(speed: Double?): String? {
-        val value = speed?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-        if (kotlin.math.abs(value - 1.0) < 0.005) return null
-        val rounded = kotlin.math.round(value * 100.0) / 100.0
-        val text = if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
-        return "Speed: $text×"
-    }
+    fun speedLine(speed: Double?): String? =
+        PlayerInfoStats.speedLine(speed?.takeIf { it.isFinite() }?.toFloat())
 
-    /** The whole PLAYBACK block: the live half of the readout. */
-    fun playbackBlock(report: MpvPlayerView.FileReport): String = listOfNotNull(
-        bufferLine(report.cacheDurationSec),
-        frameRateLine(report.estimatedFps),
-        droppedLine(report.frameDropCount),
-        speedLine(report.speed)
-    ).joinToString("\n")
+    /**
+     * The session facts the PLAYBACK block shows that are NOT mpv properties:
+     * the display's mode, the AFR outcome, the host, and this activity's own
+     * rebuffer tally and device reads.
+     *
+     * Defaults are the "nothing to say" values, so the block can be built from
+     * a [FileReport] alone (the formatter tests do exactly that, and only mpv's
+     * rows appear).
+     */
+    data class PlaybackSession(
+        val sourceUrl: String? = null,
+        val displayWidth: Int = 0,
+        val displayHeight: Int = 0,
+        val displayRefreshHz: Double? = null,
+        val afrMatchedHz: Double? = null,
+        val afrWhy: String? = null,
+        val displayHdrTypes: IntArray? = null,
+        val rebufferCount: Int = 0,
+        val rebufferTotalMs: Long = 0L,
+        val freeRamBytes: Long? = null,
+        val heapUsedBytes: Long? = null,
+        val thermalStatus: Int? = null
+    )
+
+    /**
+     * The whole PLAYBACK block: the live half of the readout, composed by the
+     * SAME builder the main player uses ([PlayerInfoStats.playbackBlock]), so
+     * the shared rows cannot drift in wording or order between the engines.
+     *
+     * Everything mpv can answer comes from [report]; everything that is this
+     * session's own fact (display, AFR, host, rebuffers, device) comes from
+     * [session]. A number mpv does not expose stays absent rather than being
+     * guessed from another property.
+     */
+    fun playbackBlock(
+        report: MpvPlayerView.FileReport,
+        session: PlaybackSession = PlaybackSession()
+    ): String = PlayerInfoStats.playbackBlock(
+        PlayerInfoStats.PlaybackFacts(
+            // mpv reports raw-input-rate in BYTES per second; the block is
+            // written in bits, the same unit as the file's declared bitrate.
+            throughputNowBps = report.inputRateBps
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * 8.0).toLong() },
+            bufferAheadMs = report.cacheDurationSec
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * 1000.0).roundToLong() } ?: 0L,
+            bufferedBytes = report.cacheBytes?.takeIf { it > 0L },
+            bufferTargetBytes = report.cacheTargetBytes?.takeIf { it > 0 }?.toLong(),
+            rebufferCount = session.rebufferCount,
+            rebufferTotalMs = session.rebufferTotalMs,
+            frameRate = report.estimatedFps,
+            avSyncSec = report.avsyncSec,
+            droppedFrames = report.frameDropCount?.toLong() ?: 0L,
+            speed = report.speed?.takeIf { it.isFinite() }?.toFloat(),
+            displayWidth = session.displayWidth,
+            displayHeight = session.displayHeight,
+            displayRefreshHz = session.displayRefreshHz,
+            afrMatchedHz = session.afrMatchedHz,
+            afrWhy = session.afrWhy,
+            contentHdr = hdrGamma(report.gamma),
+            // Content identity, not a passthrough claim: this engine reshapes DV
+            // to HDR10 through libplacebo, so [dvPassthrough] stays false and
+            // the row reads as the conversion it is.
+            contentDv = report.dolbyVisionProfile != null,
+            displayHdrTypes = session.displayHdrTypes,
+            sourceUrl = session.sourceUrl,
+            freeRamBytes = session.freeRamBytes,
+            heapUsedBytes = session.heapUsedBytes,
+            thermalStatus = session.thermalStatus
+        )
+    )
+
+    /**
+     * Whether mpv's transfer function is an HDR one (PQ or HLG), or null while
+     * mpv has not reported one - an unknown gamma must not read as "SDR".
+     */
+    private fun hdrGamma(gamma: String?): Boolean? {
+        val value = gamma?.trim()?.lowercase() ?: return null
+        return value == "pq" || value == "hlg"
+    }
 
     // ── AUDIO ─────────────────────────────────────────────────────────────
 

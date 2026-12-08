@@ -38,7 +38,13 @@ class MpvInfoLinesTest {
         cacheDurationSec: Double? = null,
         estimatedFps: Double? = null,
         frameDropCount: Int? = null,
-        speed: Double? = null
+        speed: Double? = null,
+        videoDecoder: String? = null,
+        dolbyVisionProfile: Int? = null,
+        cacheBytes: Long? = null,
+        cacheTargetBytes: Int? = null,
+        inputRateBps: Double? = null,
+        avsyncSec: Double? = null
     ) = FileReport(
         videoFormat = videoFormat,
         width = width,
@@ -59,7 +65,13 @@ class MpvInfoLinesTest {
         cacheDurationSec = cacheDurationSec,
         estimatedFps = estimatedFps,
         frameDropCount = frameDropCount,
-        speed = speed
+        speed = speed,
+        videoDecoder = videoDecoder,
+        dolbyVisionProfile = dolbyVisionProfile,
+        cacheBytes = cacheBytes,
+        cacheTargetBytes = cacheTargetBytes,
+        inputRateBps = inputRateBps,
+        avsyncSec = avsyncSec
     )
 
     // ── the engine row ────────────────────────────────────────────────────
@@ -104,13 +116,21 @@ class MpvInfoLinesTest {
     }
 
     @Test
-    fun `the decode line names the decoder in use and calls no-decoder software`() {
-        assertEquals("Decode: mediacodec", MpvInfoLines.decodeLine("mediacodec"))
+    fun `the decoder line names the decoder in use and calls no-decoder software`() {
+        assertEquals(
+            "Decoder: mediacodec (hardware)",
+            MpvInfoLines.decodeLine("mediacodec")
+        )
+        // The track's own decoder name, when the build reports one.
+        assertEquals(
+            "Decoder: hevc via mediacodec (hardware)",
+            MpvInfoLines.decodeLine("mediacodec", "hevc")
+        )
         // mpv's own way of saying hardware decoding is off.
-        assertEquals("Decode: software", MpvInfoLines.decodeLine("no"))
-        assertEquals("Decode: software", MpvInfoLines.decodeLine("none"))
-        assertEquals("Decode: software", MpvInfoLines.decodeLine(null))
-        assertEquals("Decode: software", MpvInfoLines.decodeLine("  "))
+        assertEquals("Decoder: software", MpvInfoLines.decodeLine("no"))
+        assertEquals("Decoder: software", MpvInfoLines.decodeLine("none"))
+        assertEquals("Decoder: software", MpvInfoLines.decodeLine(null))
+        assertEquals("Decoder: software", MpvInfoLines.decodeLine("  "))
     }
 
     @Test
@@ -149,7 +169,7 @@ class MpvInfoLinesTest {
             "Resolution: 1920×800 (1080p)\n" +
                 "Codec: H.264\n" +
                 "Bitrate: 8163 kbps\n" +
-                "Decode: mediacodec\n" +
+                "Decoder: mediacodec (hardware)\n" +
                 "Output: —\n" +
                 "Pixel format: yuv420p10\n" +
                 "HDR: pq • bt.2020 • peak 1000 nits",
@@ -175,7 +195,7 @@ class MpvInfoLinesTest {
         assertEquals(
             "Resolution: —\n" +
                 "Codec: —\n" +
-                "Decode: software\n" +
+                "Decoder: software\n" +
                 "Output: —",
             block
         )
@@ -359,7 +379,7 @@ class MpvInfoLinesTest {
     }
 
     @Test
-    fun `the playback block is the four live rows, in a fixed order`() {
+    fun `the playback block is the live rows, in a fixed order`() {
         val block = MpvInfoLines.playbackBlock(
             report(
                 cacheDurationSec = 8.24,
@@ -369,11 +389,121 @@ class MpvInfoLinesTest {
             )
         )
         assertEquals(
-            "Buffer: 8.2s ahead\n" +
+            "Throughput: —\n" +
+                "Buffer: 8.2s ahead\n" +
                 "Frame rate: 23.98 fps\n" +
                 "Dropped frames: 2\n" +
                 "Speed: 1.25×",
             block
         )
+    }
+
+    // ── the stats-for-nerds rows (spec 2026-12-08) ────────────────────────
+
+    @Test
+    fun `mpv's measured input rate is the throughput row`() {
+        // raw-input-rate is bytes per second; the panel writes bits per second.
+        val block = MpvInfoLines.playbackBlock(report(inputRateBps = 6_037_500.0))
+        assertTrue("no throughput row: $block", block.contains("Throughput: 48.3 Mbps now"))
+    }
+
+    @Test
+    fun `the demuxer cache gives buffered bytes and the target`() {
+        val block = MpvInfoLines.playbackBlock(
+            report(
+                cacheDurationSec = 12.4,
+                cacheBytes = 432_013_312L,
+                cacheTargetBytes = 67_108_864
+            )
+        )
+        assertTrue(
+            "the byte row is missing or malformed: $block",
+            block.contains("Buffered: 412 MB / 64 MB target")
+        )
+    }
+
+    @Test
+    fun `a session with no cache bytes has no buffered row`() {
+        val block = MpvInfoLines.playbackBlock(report(cacheDurationSec = 4.0))
+        assertTrue("a byte row was invented: $block", !block.contains("Buffered:"))
+    }
+
+    @Test
+    fun `rebuffers and A-V drift come from this session's own tally`() {
+        val block = MpvInfoLines.playbackBlock(
+            report(avsyncSec = -0.04),
+            MpvInfoLines.PlaybackSession(rebufferCount = 2, rebufferTotalMs = 5_400L)
+        )
+        assertTrue("no rebuffer row: $block", block.contains("Rebuffers: 2 (5.4s total)"))
+        assertTrue("no measured drift row: $block", block.contains("A/V sync: -40 ms"))
+    }
+
+    @Test
+    fun `the session half fills the display, AFR, HDR, host and device rows`() {
+        val block = MpvInfoLines.playbackBlock(
+            report(
+                gamma = "pq",
+                primaries = "bt.2020",
+                dolbyVisionProfile = 8,
+                inputRateBps = 6_037_500.0,
+                cacheDurationSec = 12.4,
+                cacheBytes = 432_013_312L,
+                cacheTargetBytes = 67_108_864,
+                estimatedFps = 23.976,
+                avsyncSec = -0.04
+            ),
+            MpvInfoLines.PlaybackSession(
+                sourceUrl = "https://cdn.example/Movie.mkv?token=secret",
+                displayWidth = 3840,
+                displayHeight = 2160,
+                displayRefreshHz = 59.94,
+                afrMatchedHz = 23.976,
+                displayHdrTypes = intArrayOf(1, 2),
+                rebufferCount = 2,
+                rebufferTotalMs = 5_400L,
+                freeRamBytes = 851_443_712L,
+                heapUsedBytes = 1_288_490_188L,
+                thermalStatus = 0
+            )
+        )
+        assertEquals(
+            "Throughput: 48.3 Mbps now\n" +
+                "Buffer: 12.4s ahead\n" +
+                "Buffered: 412 MB / 64 MB target\n" +
+                "Rebuffers: 2 (5.4s total)\n" +
+                "Frame rate: 23.98 fps\n" +
+                "A/V sync: -40 ms\n" +
+                "Display: 3840×2160 • 59.94 Hz\n" +
+                "AFR: 23.98 Hz matched\n" +
+                // mpv reshapes DV to HDR10; it is not passed through.
+                "Display HDR: Dolby Vision → HDR10\n" +
+                "Host: cdn.example\n" +
+                "Device: 812 MB free RAM • heap 1.2 GB • thermal none",
+            block
+        )
+        // The panel is meant to be pasted: the source's signed query must not
+        // be in it.
+        assertTrue("the block leaked the URL: $block", !block.contains("?"))
+        assertTrue("the block leaked a token: $block", !block.contains("token"))
+    }
+
+    @Test
+    fun `a plain HDR10 file is not labelled Dolby Vision`() {
+        val block = MpvInfoLines.playbackBlock(
+            report(gamma = "pq", primaries = "bt.2020"),
+            MpvInfoLines.PlaybackSession(displayHdrTypes = intArrayOf(2))
+        )
+        assertTrue("HDR10 was not named: $block", block.contains("Display HDR: HDR10 engaged"))
+        assertTrue("a DV row was invented: $block", !block.contains("Dolby Vision"))
+    }
+
+    @Test
+    fun `no gamma reported means no display-HDR claim`() {
+        // mpv has not decoded a frame yet: an unknown transfer is not "SDR".
+        val block = MpvInfoLines.playbackBlock(
+            report(gamma = null),
+            MpvInfoLines.PlaybackSession(displayHdrTypes = intArrayOf(2))
+        )
+        assertTrue("an HDR claim was invented: $block", !block.contains("Display HDR:"))
     }
 }

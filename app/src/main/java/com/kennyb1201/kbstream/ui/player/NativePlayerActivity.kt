@@ -1868,6 +1868,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * none (see [measuredBitrateBps]). Reset wherever the stream's identity is.
      */
     private var measuredVideoBytes = 0L
+
+    /**
+     * The INFO panel's measured throughput (spec 2026-12-08): the last sample's
+     * clock and cumulative fetched bytes, and the rate between them.
+     *
+     * Sampled only while the panel is open - [sampleThroughput] runs from the
+     * 1 s refresh - so a closed panel costs nothing, and the window starts
+     * fresh when the panel is raised rather than averaging the whole gap it was
+     * closed for. [throughputNowBps] is 0 until two samples a moment apart
+     * exist, which the formatter shows as no "now" half rather than as a rate.
+     */
+    private var throughputSampleAtMs = 0L
+    private var throughputSampleBytes = 0L
+    private var throughputNowBps = 0L
+
     private var streamCodec: String? = null
     // Original declared codec of the current video track (e.g. "dvhe.07.06")
     // before any DV→HDR10 rewrite. Used for P5 detection to select correction path.
@@ -2623,6 +2638,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // must not stand in for the incoming one's.
         streamBitrate = 0
         measuredVideoBytes = 0L
+        resetThroughputWindow()
+        sessionRebufferCount = 0
+        sessionRebufferTotalMs = 0L
 
         // Always show the banner immediately with cached/known info — the
         // EPG row fills in async a moment later. Rapid-fire zapping re-shows
@@ -8361,6 +8379,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         // reports — counting it here would make every session
                         // look like it stalled.
                         if (firstFrameRendered) {
+                            // The INFO panel's session tally (spec 2026-12-08):
+                            // the same stall the trace below records, so the two
+                            // numbers cannot drift.
+                            sessionRebufferCount++
+                            sessionRebufferTotalMs += stalledMs
                             com.kennyb1201.kbstream.data.reporting.PerfTrace.record(
                                 "playback.stall",
                                 stalledMs
@@ -10715,6 +10738,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var droppedFrameCount = 0L
 
+    /**
+     * Completed mid-playback rebuffers this session, and the time they cost
+     * (spec 2026-12-08). Counted where the existing stall trace already reads
+     * the same start/end pair, so the panel and `PLAYER_PERF` cannot disagree.
+     *
+     * The initial load is deliberately not counted (it is not a rebuffer); a
+     * rebuffer after a seek is, because the viewer sat through it. media3's
+     * PlaybackStats would answer the same question but only settles its totals
+     * at session end, and the panel needs them while the film is running.
+     */
+    private var sessionRebufferCount = 0
+    private var sessionRebufferTotalMs = 0L
+
     /** The add-on logo the panel last asked Glide for (see buildInfoPanel). */
     private var infoLogoShown: String? = null
 
@@ -10744,6 +10780,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         } else {
             dismissPicker()
             dismissSettingsPanel()
+            // A fresh throughput window: the first tick after opening measures
+            // the seconds since the panel appeared, not the gap it was shut.
+            resetThroughputWindow()
             buildInfoPanel()
             KbViewMotion.slideFadeIn(
                 infoPanel,
@@ -10831,6 +10870,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     exoPlayer?.currentPosition ?: 0L
                 )
             )?.let { appendLine(it) }
+            // Which decoder the platform will hand this track to, and whether
+            // that is the hardware or software path (spec 2026-12-08). Same row
+            // and same position as the MPV panel's Decoder line, so the two
+            // readouts can be compared without translating.
+            val (decoderName, decoderHardware) = videoDecoderInfo(selectedVideoFormat)
+            PlayerInfoStats.decoderLine(decoderName, decoderHardware)?.let { appendLine(it) }
             exoPlayer?.videoSize?.pixelWidthHeightRatio?.takeIf { it != 1f }?.let {
                 appendLine("Pixel ratio: $it")
             }
@@ -10840,28 +10885,74 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         // PLAYBACK block: the session, not the file (see [PlayerInfoStats]).
         // Rebuilt by the one-second tick while the panel is open, so these are
-        // the numbers NOW rather than when the panel was raised.
+        // the numbers NOW rather than when the panel was raised. The block is
+        // composed by the same builder the MPV panel uses
+        // ([MpvInfoLines.playbackBlock]), so every shared row reads identically
+        // on the two engines (spec 2026-12-08).
         val livePositionMs = exoPlayer?.currentPosition ?: 0L
-        val playbackLines = buildList {
-            add(
-                PlayerInfoStats.bufferLine(
-                    PlayerInfoStats.bufferAheadMs(
-                        bufferedPositionMs = exoPlayer?.bufferedPosition ?: 0L,
-                        positionMs = livePositionMs
-                    )
-                )
-            )
-            selectedVideoFormat?.frameRate?.let { rate ->
-                PlayerInfoStats.frameRateLine(rate)?.let { add(it) }
-            }
-            PlayerInfoStats.droppedLine(
+        val displayMode = runCatching { display?.mode }.getOrNull()
+        val matcher = frameRateMatcher
+        val (freeRam, heapUsed, thermal) = deviceReads()
+        val playbackBlock = PlayerInfoStats.playbackBlock(
+            PlayerInfoStats.PlaybackFacts(
+                throughputNowBps = sampleThroughput(),
+                throughputAvgBps = measuredBitrateBps(
+                    measuredVideoBytes,
+                    livePositionMs
+                ).takeIf { it > 0L },
+                bufferAheadMs = PlayerInfoStats.bufferAheadMs(
+                    bufferedPositionMs = exoPlayer?.bufferedPosition ?: 0L,
+                    positionMs = livePositionMs
+                ),
+                // Counted at the same stall boundary the PLAYER_PERF trace
+                // uses (see onPlaybackStateChanged/STATE_READY).
+                rebufferCount = sessionRebufferCount,
+                rebufferTotalMs = sessionRebufferTotalMs,
+                frameRate = selectedVideoFormat?.frameRate?.toDouble(),
+                audioOffsetMs = PlayerTrackBridge.audioDelayMs,
                 droppedFrames = droppedFrameCount,
-                positionMs = livePositionMs
-            )?.let { add(it) }
-            PlayerInfoStats.speedLine(exoPlayer?.playbackParameters?.speed ?: 1f)?.let { add(it) }
-            PlayerInfoStats.audioOffsetLine(PlayerTrackBridge.audioDelayMs)?.let { add(it) }
-        }
-        infoPlayback.text = playbackLines.joinToString("\n")
+                positionMs = livePositionMs,
+                speed = exoPlayer?.playbackParameters?.speed ?: 1f,
+                displayWidth = displayMode?.physicalWidth ?: 0,
+                displayHeight = displayMode?.physicalHeight ?: 0,
+                displayRefreshHz = displayMode?.refreshRate?.toDouble(),
+                // The rate this session actually holds once a match landed -
+                // the film's own rate, by mode or by surface hint - not the
+                // rate that was merely requested (see FrameRateMatcher).
+                afrMatchedHz = if (matcher?.hasEngaged == true) {
+                    FrameRateMatch.resumeRate(lastContentFps)
+                } else {
+                    null
+                },
+                afrWhy = panelAfrWhy(matcher),
+                // Null (no row) until the track reports a transfer: an
+                // unknown transfer must not be printed as "SDR".
+                contentHdr = selectedVideoFormat?.colorInfo?.colorTransfer?.let {
+                    PlayerHdrDim.isHdrTransfer(it)
+                },
+                contentDv = streamDeclaredDvCodec != null ||
+                    selectedVideoFormat?.codecs?.trim()?.lowercase()?.let { codecs ->
+                        codecs.startsWith("dvhe") || codecs.startsWith("dvh1")
+                    } == true,
+                // Whether THIS session's DV actually reached the sink, so the
+                // row says "engaged" only when the picture is DV end to end
+                // (see dvPassthroughActive and the DV strip modes).
+                dvPassthrough = dvPassthroughActive,
+                displayHdrTypes = runCatching {
+                    display?.hdrCapabilities?.supportedHdrTypes
+                }.getOrNull(),
+                sourceUrl = currentUrl,
+                // The lane pool exists only on the heavy-source path; anything
+                // else is the app's single shared connection.
+                fetchLanes = lanePool?.laneCount ?: 1,
+                receiveWindowUsed = PlaybackSocketTuning.decision.used,
+                receiveWindowGrantedBytes = PlaybackSocketTuning.decision.granted,
+                freeRamBytes = freeRam,
+                heapUsedBytes = heapUsed,
+                thermalStatus = thermal
+            )
+        )
+        infoPlayback.text = playbackBlock.ifBlank { PlayerInfoStats.NONE }
 
         // AUDIO block: every selected audio track's format details
         val audioLines = mutableListOf<String>()
@@ -10988,6 +11079,112 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         infoSubtitles.text =
             (subtitleLines + subtitleSource + subtitleStyle + listOfNotNull(bitmapNote))
                 .joinToString("\n")
+    }
+
+    /**
+     * The decoder media3's own selector would hand this video track to, and
+     * whether that decoder is hardware-accelerated (spec 2026-12-08).
+     *
+     * Asked of the selector rather than guessed from the codec name: the same
+     * HEVC track lands on `c2.mtk.hevc.decoder` on one box and a software
+     * decoder on the next, and that difference IS the answer to "why is this
+     * one dropping frames". The selector caches its codec-list read inside
+     * media3, so the one-second panel tick does not re-enumerate the platform.
+     * Null name means there is nothing to report yet (no video track, or the
+     * platform will not name a decoder) and the row is simply absent.
+     */
+    private fun videoDecoderInfo(format: Format?): Pair<String?, Boolean?> {
+        val mime = format?.sampleMimeType ?: return null to null
+        val infos = runCatching {
+            androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                .getDecoderInfos(mime, false, false)
+        }.getOrNull().orEmpty()
+        val chosen = infos.firstOrNull() ?: return null to null
+        return chosen.name to chosen.hardwareAccelerated
+    }
+
+    /**
+     * One throughput sample over the panel's own window (spec 2026-12-08).
+     *
+     * [measuredVideoBytes] is cumulative, so the rate is the delta between two
+     * samples divided by the wall time between them. The first call after the
+     * panel opens only records the anchor (the next tick, a second later,
+     * produces the rate), and a window shorter than half a second is ignored
+     * rather than inflated by a jittery clock. Null until there is a rate.
+     */
+    private fun sampleThroughput(): Long? {
+        val now = System.currentTimeMillis()
+        val bytes = measuredVideoBytes
+        if (throughputSampleAtMs > 0L) {
+            val elapsed = now - throughputSampleAtMs
+            if (elapsed >= 500L) {
+                throughputNowBps = ((bytes - throughputSampleBytes).coerceAtLeast(0L) * 8_000L) / elapsed
+            }
+        }
+        throughputSampleAtMs = now
+        throughputSampleBytes = bytes
+        return throughputNowBps.takeIf { it > 0L }
+    }
+
+    /** Drops the throughput window: a new stream, or a freshly opened panel. */
+    private fun resetThroughputWindow() {
+        throughputSampleAtMs = 0L
+        throughputSampleBytes = measuredVideoBytes
+        throughputNowBps = 0L
+    }
+
+    /**
+     * Why the AFR row is not showing a matched rate (spec 2026-12-08).
+     *
+     * No matcher means matching is off (or this box is not a TV); a matcher
+     * with nothing to offer means no frame rate was ever measured or declared;
+     * otherwise the last recorded outcome decides whether the panel refused the
+     * mode or the request simply has not landed yet. The reasons are the shared
+     * constants so the MPV panel names the same states the same way.
+     */
+    private fun panelAfrWhy(matcher: FrameRateMatcher?): String = when {
+        // No matcher can mean "switched off" or "this box is not a TV" - both
+        // are the honest word "off". A TV with matching on and no matcher yet
+        // simply has no rate to work with.
+        matcher == null -> {
+            if (
+                AppPreferences.getMatchFrameRate(this) &&
+                com.kennyb1201.kbstream.FormFactor.isTv
+            ) {
+                PlayerInfoStats.AFR_NO_RATE
+            } else {
+                PlayerInfoStats.AFR_OFF
+            }
+        }
+        lastContentFps == null -> PlayerInfoStats.AFR_NO_RATE
+        FrameRateDiagnostics.report.value.outcome
+            ?.contains("refus", ignoreCase = true) == true -> PlayerInfoStats.AFR_REFUSED
+        else -> PlayerInfoStats.AFR_NOT_ENGAGED
+    }
+
+    /**
+     * The three device numbers the INFO panel shows: free system RAM, this
+     * process's used heap, and the platform's thermal verdict where it has one
+     * (API 29+; older boxes simply get no thermal part). Cheap property reads,
+     * and only while the panel is open.
+     */
+    private fun deviceReads(): Triple<Long?, Long?, Int?> {
+        val runtime = Runtime.getRuntime()
+        val heapUsed = (runtime.totalMemory() - runtime.freeMemory()).takeIf { it > 0L }
+        val freeRam = runCatching {
+            val manager = getSystemService(ActivityManager::class.java)
+            val info = ActivityManager.MemoryInfo()
+            manager?.getMemoryInfo(info)
+            info.availMem.takeIf { it > 0L }
+        }.getOrNull()
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus
+            }.getOrNull()
+        } else {
+            null
+        }
+        return Triple(freeRam, heapUsed, thermal)
     }
 
 
@@ -18777,6 +18974,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         streamHeight = 0
         streamBitrate = 0
         measuredVideoBytes = 0L
+        resetThroughputWindow()
+        sessionRebufferCount = 0
+        sessionRebufferTotalMs = 0L
         currentSourceIndex = sources.indexOfFirst { it.url == newUrl }
         // The downshift window is per source: the one just left cannot make the
         // next one look like it is already stalling, and a source switch is a

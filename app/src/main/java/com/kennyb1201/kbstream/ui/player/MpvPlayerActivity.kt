@@ -521,6 +521,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** When the current mid-playback buffer began, or 0 while not buffering. */
     private var bufferingStartedAtMs = 0L
 
+    /**
+     * Completed rebuffers this session, and how long they held the picture.
+     *
+     * The INFO panel's `Rebuffers:` row (spec 2026-12-08). Counted here rather
+     * than read from mpv because mpv has no session rebuffer tally, and kept
+     * separately from [rebufferDownshift] because that tracker only counts the
+     * stalls that are evidence about the SOURCE (short blips and a seek's own
+     * refill are deliberately excluded); the panel reports every stall the
+     * viewer sat through.
+     */
+    private var sessionRebufferCount = 0
+    private var sessionRebufferTotalMs = 0L
+
     /** End of the last user seek, so its own buffering is not counted as a stall. */
     private var lastSeekAtMs = 0L
 
@@ -4705,6 +4718,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         rebufferDownshift.reset()
         rebufferDownshiftGivenUp = false
         bufferingStartedAtMs = 0L
+        // A different file's stalls are not this one's (same split as the
+        // downshift window above).
+        sessionRebufferCount = 0
+        sessionRebufferTotalMs = 0L
         lastSeekAtMs = 0L
         // A different file is about to be read, so the stalled one's watchdog
         // state goes with it: the tick chain is disarmed here and the recovery
@@ -4970,7 +4987,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // it is, an unknown value is a dash per row rather than a missing block.
         infoVideo?.text = report?.let { MpvInfoLines.videoBlock(it) }
             ?: WAITING_FOR_FILE
-        infoPlayback?.text = report?.let { MpvInfoLines.playbackBlock(it) }
+        // The live half now carries the whole stats-for-nerds block (spec
+        // 2026-12-08): mpv's measured throughput, cache bytes and A/V drift,
+        // plus the session's own display mode, AFR outcome, rebuffer tally and
+        // device reads. It is the SAME composer the main player uses, so the
+        // shared rows read identically on both engines.
+        val session = panelSession()
+        infoPlayback?.text = report?.let { MpvInfoLines.playbackBlock(it, session) }
             ?: WAITING_FOR_FILE
         infoAudio?.text = report?.let { MpvInfoLines.audioBlock(it) }
             ?: WAITING_FOR_FILE
@@ -4978,6 +5001,91 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             embedded = report?.subtitle,
             sidecar = externalSubtitleNote()
         )
+    }
+
+    /**
+     * The INFO panel's session half (spec 2026-12-08): the display's current
+     * mode, whether AFR is holding a rate, this session's rebuffer tally and
+     * one line of device memory/thermal reads.
+     *
+     * Kept out of [MpvInfoLines] because none of it is an mpv property - the
+     * formatter still writes every row; this only gathers the numbers.
+     */
+    private fun panelSession(): MpvInfoLines.PlaybackSession {
+        val mode = runCatching { display?.mode }.getOrNull()
+        val matcher = frameRateMatcher
+        // The rate this session actually holds once a match landed - the film's
+        // own rate, whether it was taken by a display mode or by the surface
+        // hint - not the rate that was merely asked for (a request is not a
+        // fact, see FrameRateMatcher). Normalised like any offered rate.
+        val matchedHz = if (matcher?.hasEngaged == true) {
+            FrameRateMatch.resumeRate(lastContentFps)
+        } else {
+            null
+        }
+        val why = when {
+            // Same split as the main player's row: no matcher is "off" only
+            // when matching could not be on at all; otherwise there was simply
+            // no rate to offer.
+            matcher == null -> {
+                if (
+                    AppPreferences.getMatchFrameRate(this) &&
+                    com.kennyb1201.kbstream.FormFactor.isTv
+                ) {
+                    PlayerInfoStats.AFR_NO_RATE
+                } else {
+                    PlayerInfoStats.AFR_OFF
+                }
+            }
+            lastContentFps == null -> PlayerInfoStats.AFR_NO_RATE
+            FrameRateDiagnostics.report.value.outcome
+                ?.contains("refus", ignoreCase = true) == true -> PlayerInfoStats.AFR_REFUSED
+            else -> PlayerInfoStats.AFR_NOT_ENGAGED
+        }
+        val (freeRam, heapUsed, thermal) = deviceReads()
+        return MpvInfoLines.PlaybackSession(
+            sourceUrl = currentUrl,
+            displayWidth = mode?.physicalWidth ?: 0,
+            displayHeight = mode?.physicalHeight ?: 0,
+            displayRefreshHz = mode?.refreshRate?.toDouble(),
+            afrMatchedHz = matchedHz,
+            afrWhy = why,
+            displayHdrTypes = runCatching {
+                display?.hdrCapabilities?.supportedHdrTypes
+            }.getOrNull(),
+            rebufferCount = sessionRebufferCount,
+            rebufferTotalMs = sessionRebufferTotalMs,
+            freeRamBytes = freeRam,
+            heapUsedBytes = heapUsed,
+            thermalStatus = thermal
+        )
+    }
+
+    /**
+     * The three device numbers the INFO panel shows: free system RAM, this
+     * process's used heap, and the platform's thermal verdict where it has one
+     * (API 29+; older boxes simply get no thermal part).
+     *
+     * Cheap property reads, and only while the panel is open - the 1 s tick
+     * that calls this does not run on a closed panel.
+     */
+    private fun deviceReads(): Triple<Long?, Long?, Int?> {
+        val runtime = Runtime.getRuntime()
+        val heapUsed = (runtime.totalMemory() - runtime.freeMemory()).takeIf { it > 0L }
+        val freeRam = runCatching {
+            val manager = getSystemService(android.app.ActivityManager::class.java)
+            val info = android.app.ActivityManager.MemoryInfo()
+            manager?.getMemoryInfo(info)
+            info.availMem.takeIf { it > 0L }
+        }.getOrNull()
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus
+            }.getOrNull()
+        } else {
+            null
+        }
+        return Triple(freeRam, heapUsed, thermal)
     }
 
     private fun refreshSettings() {
@@ -6456,6 +6564,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val startedAt = bufferingStartedAtMs
         bufferingStartedAtMs = 0L
         if (startedAt == 0L) return
+        val stalledMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        // The session tally comes FIRST, before the downshift's own guards: the
+        // INFO panel reports every stall the viewer sat through, including a
+        // short blip and a seek's own refill, while the downshift below wants
+        // only the stalls that are evidence about the source.
+        if (stalledMs > 0L && positionMs > 0L && !endedHandled &&
+            errorContainer?.visibility != View.VISIBLE && surface?.isPaused() != true
+        ) {
+            sessionRebufferCount++
+            sessionRebufferTotalMs += stalledMs
+        }
         if (rebufferDownshiftGivenUp) return
         if (rebufferFollowsSeek(startedAt, lastSeekAtMs)) return
         // Only a mid-playback stall counts: the buffer that covers the initial
@@ -6463,7 +6582,6 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (positionMs <= 0L) return
         if (endedHandled || errorContainer?.visibility == View.VISIBLE) return
         if (surface?.isPaused() == true) return
-        val stalledMs = System.currentTimeMillis() - startedAt
         if (stalledMs < REBUFFER_DOWNSHIFT_MIN_STALL_MS) return
         val now = System.currentTimeMillis()
         // The duration goes in with the timestamp: one stall this long is
@@ -8205,6 +8323,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         rebufferDownshift.reset()
         rebufferDownshiftGivenUp = false
         bufferingStartedAtMs = 0L
+        sessionRebufferCount = 0
+        sessionRebufferTotalMs = 0L
         lastSeekAtMs = 0L
         hideEndPanels()
         val resumeAt = positionMs.coerceAtLeast(0L)
