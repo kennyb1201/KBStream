@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.iptv
 
+import com.kennyb1201.kbstream.data.reporting.PollerRegistry
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.async
@@ -145,6 +146,11 @@ class EpgImportWatchdog(
         val aborted = AtomicBoolean(false)
         val work = async { workBlock() }
 
+        // The watchdog exists only for the length of an import (spec 2026-12-08):
+        // an idle guide must not wake a five-second loop, and a paste has to say
+        // whether this one is running. The completion handler below stops it on
+        // every way out - a stall abort, a finished import, the caller leaving.
+        PollerRegistry.start(POLLER)
         val watcher = launch {
             var lastBytes: Long? = null
             var lastRows: Int? = null
@@ -153,6 +159,7 @@ class EpgImportWatchdog(
             var elapsedMs = 0L
             while (isActive) {
                 delay(pollMs)
+                PollerRegistry.fire(POLLER)
                 elapsedMs += pollMs
                 // A queued import (blocked on the process-wide import mutex)
                 // reads the OTHER import's counters, which are legitimately
@@ -190,6 +197,7 @@ class EpgImportWatchdog(
                 }
             }
         }
+        watcher.invokeOnCompletion { PollerRegistry.stop(POLLER) }
 
         try {
             work.await()
@@ -208,6 +216,9 @@ class EpgImportWatchdog(
     private class EpgStallAbort : Exception("guide import stalled")
 
     private companion object {
+        /** This watchdog's name in the diagnostics paste (see [PollerRegistry]). */
+        const val POLLER = "epg-watchdog"
+
         /** First run plus one retry on a fresh connection. */
         const val ATTEMPTS = 2
 

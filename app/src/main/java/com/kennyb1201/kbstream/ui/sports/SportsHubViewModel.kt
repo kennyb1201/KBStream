@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.kennyb1201.kbstream.data.reporting.PollerRegistry
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -854,6 +855,7 @@ class SportsHubViewModel @Inject constructor(
         pollPaused = true
         livePollJob?.cancel()
         livePollJob = null
+        PollerRegistry.stop(POLLER)
     }
 
     /**
@@ -1271,6 +1273,9 @@ class SportsHubViewModel @Inject constructor(
     private fun syncLivePoll() {
         livePollJob?.cancel()
         livePollJob = null
+        // Everything below is a reason NOT to poll, so the paste starts from
+        // "stopped" and only a loop that is really armed flips it back.
+        PollerRegistry.stop(POLLER)
         // Nothing polls while the hub is not the screen in front of the viewer.
         if (pollPaused) return
         // ...and nothing polls a day that cannot have a game in play (Sports
@@ -1294,9 +1299,23 @@ class SportsHubViewModel @Inject constructor(
             nowMs = System.currentTimeMillis(),
         )
         if (paths.isEmpty()) return
+        PollerRegistry.start(POLLER)
         livePollJob = viewModelScope.launch {
             while (isActive) {
                 delay(SportsLivePollRules.POLL_INTERVAL_MS)
+                // A beat nobody can see costs a request and buys nothing (spec
+                // 2026-12-08). With the app in the background or a film playing
+                // the tick parks: no fetch, and the diagnostics paste says
+                // stopped. It is not cancelled, because returning to the hub is
+                // the common case and [resumeLivePoll] re-reads the slate anyway.
+                if (
+                    !com.kennyb1201.kbstream.data.update.AppPresence.isForeground ||
+                    com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive
+                ) {
+                    PollerRegistry.stop(POLLER)
+                    continue
+                }
+                PollerRegistry.start(POLLER)
                 // The set is re-derived on EVERY wake, not captured at arming
                 // (audit finding 13, 2026-12-01). The field: Favorites asleep
                 // after the Lakers' 9pm final, the followed Raiders kicking off
@@ -1394,6 +1413,9 @@ class SportsHubViewModel @Inject constructor(
                 }
             }.awaitAll().toMap()
         }
+        // A pass ran, whatever it answered: the diagnostics line's "last fire"
+        // is this moment, not the moment the loop was armed (spec 2026-12-08).
+        PollerRegistry.fire(POLLER)
         if (fresh.isEmpty()) return false
         val updated = _sections.value.map { fresh[it.league.path] ?: it }
         // Dig four §2c (rank 9): a poll that changed nothing must not republish.
@@ -2531,6 +2553,9 @@ class SportsHubViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "SPORTS_HUB"
+
+        /** This tick's name in the diagnostics paste (see [PollerRegistry]). */
+        const val POLLER = "sports-hub"
 
         /** The IPTV store the playlist and guide URLs live in. */
         const val GuideFilesPrefs = "iptv_prefs"

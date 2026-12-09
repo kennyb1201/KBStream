@@ -55,9 +55,13 @@ class LiveScoreFeedContractTest {
         val join = body.indexOf(".awaitAll()")
         val publish = body.indexOf("_games.value = fresh")
         assertTrue("the join happens before the pass is published", join > 0 && publish > join)
+        // The pass now RETURNS its joined answer so the caller can set the next
+        // beat from it (spec 2026-12-08, polling only while visible), and the
+        // upcoming filter still runs over that one joined list - not per league.
         assertTrue(
             "and the leaks-free filter still runs over the joined answer, not per league",
-            body.contains("}.filter { it.state != GameState.UPCOMING }")
+            body.contains("_games.value = fresh.filter { it.state != GameState.UPCOMING }") &&
+                body.contains("return fresh")
         )
     }
 
@@ -113,9 +117,14 @@ class LiveScoreFeedContractTest {
             .substringAfter("fun attach(context: Context) {")
             .substringBefore("/** Releases the caller's interest")
         val poll = attach.indexOf("pollOnce(app)")
-        val sleep = attach.indexOf("delay(POLL_INTERVAL_MS)", poll)
+        // The sleep after the pass is the slate's now (spec 2026-12-08: a final
+        // score is not re-read every 30s), and a failed pass keeps the old beat.
+        val sleep = attach.indexOf("LiveScorePollWindow.nextDelayMs(", poll)
         assertTrue("attach still polls", poll >= 0)
-        assertTrue("then sleeps - a fixed-rate timer would let two passes double-spend a cold cache", sleep > poll)
+        assertTrue(
+            "then sleeps - a fixed-rate timer would let two passes double-spend a cold cache",
+            sleep > poll && attach.contains("if (slate == null)")
+        )
         assertEquals("one pass per beat", 1, Regex("pollOnce\\(").findAll(attach).count())
         assertFalse("no fixed-rate timer crept in", feed.contains("fixedRateTimer"))
     }

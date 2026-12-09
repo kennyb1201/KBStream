@@ -175,6 +175,12 @@ object Diagnostics {
         report.appendLine(accountLine())
         report.appendLine(profileLine())
         report.appendLine(cleanupLine(app))
+        // What each repeating poll is doing, and when it last fired (spec
+        // 2026-12-08). Beside cleanup and sync because that is the question it
+        // answers: a paste taken after a viewer left a screen says whether a
+        // loop stayed behind, and a battery or data complaint has one line to
+        // point at instead of every poller at once.
+        report.appendLine(PollerRegistry.line())
         report.appendLine(syncLine(app))
         // The MDBList key's day (counts only, never key material), directly
         // after sync: that is where a capture's reader looks for it, and the

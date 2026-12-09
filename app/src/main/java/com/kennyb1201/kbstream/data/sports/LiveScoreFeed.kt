@@ -2,8 +2,11 @@ package com.kennyb1201.kbstream.data.sports
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.reporting.PollerRegistry
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.update.AppPresence
+import com.kennyb1201.kbstream.data.update.PlaybackPresence
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +54,12 @@ internal object LiveScoreFeed {
      */
     private const val POLL_INTERVAL_MS = 30_000L
 
+    /** The poller's name in the diagnostics paste (see [PollerRegistry]). */
+    private const val POLLER = "live-scores"
+
+    /** How often a parked loop looks up to see whether the grid is visible again. */
+    private const val PARKED_RECHECK_MS = 5_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _games = MutableStateFlow<List<SportsGame>>(emptyList())
@@ -72,10 +81,41 @@ internal object LiveScoreFeed {
         consumers++
         if (loop != null) return
         val app = context.applicationContext
+        PollerRegistry.start(POLLER)
         loop = scope.launch {
             while (isActive) {
-                pollOnce(app)
-                delay(POLL_INTERVAL_MS)
+                // Nobody can see the grid's scores - the app is in the
+                // background, or a film is playing - so this pass is not spent
+                // (spec 2026-12-08: a score poll never competes with playback,
+                // and a hidden surface does not poll). The loop itself stays
+                // parked so a return is free; the registry says "stopped" while
+                // it is parked, because nothing is being asked for.
+                if (!AppPresence.isForeground || PlaybackPresence.isActive) {
+                    PollerRegistry.stop(POLLER)
+                    // A short park, not the beat: coming back to the guide must
+                    // not wait half a minute for a score, and the check itself
+                    // is two atomics, not a request.
+                    delay(PARKED_RECHECK_MS)
+                    continue
+                }
+                PollerRegistry.start(POLLER)
+                val slate = pollOnce(app)
+                PollerRegistry.fire(POLLER)
+                // The beat is the slate's to set (spec 2026-12-08): a final
+                // score does not move, so a guide left on one polls far less
+                // often than a guide with a game in play. A failed pass keeps
+                // the beat - a dead network must not become a long sleep.
+                delay(
+                    if (slate == null) {
+                        POLL_INTERVAL_MS
+                    } else {
+                        LiveScorePollWindow.nextDelayMs(
+                            games = slate,
+                            nowMs = System.currentTimeMillis(),
+                            intervalMs = POLL_INTERVAL_MS
+                        )
+                    }
+                )
             }
         }
     }
@@ -85,6 +125,7 @@ internal object LiveScoreFeed {
     fun detach() {
         consumers = (consumers - 1).coerceAtLeast(0)
         if (consumers > 0) return
+        PollerRegistry.stop(POLLER)
         loop?.cancel()
         loop = null
     }
@@ -96,8 +137,11 @@ internal object LiveScoreFeed {
      * fails, so a dropped network keeps the scores that were already on screen.
      * A league that is not an ESPN head-to-head league (a golf round, a race)
      * has nothing a per-channel cell could show, so it is not asked at all.
+     *
+     * Returns the slate it answered with (or null when it answered nothing) so
+     * the caller can set the next beat from it (spec 2026-12-08).
      */
-    private suspend fun pollOnce(context: Context) {
+    private suspend fun pollOnce(context: Context): List<SportsGame>? {
         val enabled = AppPreferences.getSportsEnabledLeagues(context)
         // ESPN head-to-head leagues only. A `tsdb:` league is head-to-head too,
         // but its free source has no livescore leg (spec 2026-11-13 §5), so asking
@@ -106,7 +150,7 @@ internal object LiveScoreFeed {
         val leagues = SportsLeagues.enabled(enabled).filter {
             it.kind == SportsKind.HEAD_TO_HEAD && !it.isTheSportsDb
         }
-        if (leagues.isEmpty()) return
+        if (leagues.isEmpty()) return null
 
         // One async per league, joined once: the leagues share nothing, and the
         // repository answers a repeat from its per-league cache, so the pass is
@@ -129,7 +173,7 @@ internal object LiveScoreFeed {
                     }.getOrDefault(emptyList())
                 }
             }.awaitAll().flatten()
-        }.filter { it.state != GameState.UPCOMING }
+        }
 
         if (fresh.isEmpty()) {
             // Nothing cached anywhere and the fetch answered nothing: keep
@@ -137,8 +181,9 @@ internal object LiveScoreFeed {
             if (_games.value.isNotEmpty()) {
                 Log.i(TAG, "scores poll answered nothing; keeping ${_games.value.size} last-good")
             }
-            return
+            return null
         }
-        _games.value = fresh
+        _games.value = fresh.filter { it.state != GameState.UPCOMING }
+        return fresh
     }
 }
