@@ -149,9 +149,9 @@ class GuideScrollSettleTest {
         assertTrue(
             "and the direct path keeps the target in the row's composed slice while " +
                 "the reveal scrolls, so the focused node is not disposed under it",
-            handoff.contains("pendingScrollCellId = cell.id") &&
-                handoff.contains("scrollTimeTo(row, cell, animate = !reducedMotion)") &&
-                handoff.contains("if (pendingScrollCellId == cell.id) pendingScrollCellId = null")
+            handoff.contains("pendingScrollCellId = landing.id") &&
+                handoff.contains("scrollTimeTo(row, landing, animate = !reducedMotion)") &&
+                handoff.contains("if (pendingScrollCellId == landing.id) pendingScrollCellId = null")
         )
         assertTrue(
             "paging right is a press too",

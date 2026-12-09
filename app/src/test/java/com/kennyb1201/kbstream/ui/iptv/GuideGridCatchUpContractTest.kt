@@ -240,8 +240,11 @@ class GuideGridCatchUpContractTest {
 
         assertTrue("the target's own requester is asked", handoff.contains("requester.requestFocus()"))
         assertTrue(
-            "the direct answer moves the focused state itself",
-            handoff.contains("focusedRow = rowIndex") && handoff.contains("focusedCellId = cell?.id")
+            "the direct answer moves the focused state itself, to the cell the " +
+                "landing rule resolved (2026-12-09: a hole is never the landing)",
+            handoff.contains("focusedRow = rowIndex") &&
+                handoff.contains("val landing = cell?.let { landingCell(row.cells, it) }") &&
+                handoff.contains("focusedCellId = landing?.id")
         )
         assertTrue(
             "and a failure posts the pending target as the fallback",
