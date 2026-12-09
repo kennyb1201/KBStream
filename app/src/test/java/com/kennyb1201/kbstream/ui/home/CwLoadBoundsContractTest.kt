@@ -161,7 +161,10 @@ class CwLoadBoundsContractTest {
         )
         assertTrue(
             "the publish, the first paint and the settle each report",
-            squash(viewModel).contains("noteCwPublished(items, source = \"publish\")") &&
+            // The call names what changed it since spec 2026-12-08, so the
+            // pin is the publish and its source rather than the one-line call.
+            squash(viewModel).contains("noteCwPublished(") &&
+                squash(viewModel).contains("source = \"publish\"") &&
                 squash(viewModel).contains("fun noteContinueWatchingFirstPaint(") &&
                 squash(viewModel).contains("\"artTimeout cards=\$cards art=\$withArt late=\$late\"")
         )

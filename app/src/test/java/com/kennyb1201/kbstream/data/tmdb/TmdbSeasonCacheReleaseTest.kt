@@ -66,9 +66,13 @@ class TmdbSeasonCacheReleaseTest {
         assertTrue(
             "an entry older than the TTL is not served (except while TMDB's read " +
                 "bucket is parked, where F1.2 of the 2026-11-30 spec serves the " +
-                "stale row instead of spending a request)",
+                "stale row instead of spending a request, and except a fully aired " +
+                "season, whose list cannot change - F3 of 2026-12-08)",
             repository.contains(
-                "if (cached != null && (parked || now - cached.first < seasonEpisodesCacheTtlMs))"
+                "if (cached != null && (parked || cachedIsFinal || " +
+                    "now - cached.first < seasonEpisodesCacheTtlMs))"
+            ) && repository.contains(
+                "val cachedIsFinal = cached != null && seasonFullyAired(cached.second, now)"
             )
         )
         assertTrue(

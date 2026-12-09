@@ -159,7 +159,13 @@ class TmdbRequestCutsContractTest {
         )
         assertTrue(
             "the season walk serves its memory and disk rows while parked",
-            repository.contains("(parked || now - cached.first < seasonEpisodesCacheTtlMs)") &&
+            // `cachedIsFinal` (spec 2026-12-08, F3): a season whose episodes
+            // have all aired cannot change, so its memory row is served past
+            // the TTL as well - the 12h re-ask of a finished season was one of
+            // the 5,645 season calls in that paste.
+            repository.contains(
+                "(parked || cachedIsFinal || now - cached.first < seasonEpisodesCacheTtlMs)"
+            ) &&
                 repository.contains("(parked || now - diskCached.updatedAt < seasonEpisodesDiskTtlMs)")
         )
         assertTrue(

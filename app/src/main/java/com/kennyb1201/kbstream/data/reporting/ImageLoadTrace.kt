@@ -550,7 +550,7 @@ internal object ImageLoadTrace {
         return "hero: lookahead arrivals=$heroFocusArrivals " +
             "hits=$heroDrawHits misses=$heroDrawMisses rate=$rate% " +
             "skippedWalk=$heroWarmSkippedWalk skippedNoArt=$heroWarmSkippedNoArt" +
-                        "skippedInFlight=$heroWarmSkippedInFlight skippedCached=$heroWarmCached" +
+            " skippedInFlight=$heroWarmSkippedInFlight skippedCached=$heroWarmCached" +
             latency +
             heroBudgetSuffix()
     }

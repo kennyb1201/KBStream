@@ -452,9 +452,12 @@ class StaleDetailRefetchTest {
             // walked, so the call carries the callback the load line's counts
             // come from. The two arguments that matter to this pin are
             // unchanged: the local rows, and the finished-shows map.
+            // The walk is the cache MISS branch now (spec 2026-12-08: a
+            // rebuild reuses its own last walk instead of paying for it
+            // twice), so the call is no longer the first thing after the
+            // assignment - its arguments and callbacks are what this pins.
             squash.contains(
-                "val freshNextUp = loadLocalNextUpItems( localItems, " +
-                    "locallyFinishedShows,"
+                "loadLocalNextUpItems( localItems, locallyFinishedShows,"
             ) &&
                 squash.contains("onCandidates = { localCandidateCount = it }") &&
                 squash.contains(

@@ -42,7 +42,9 @@ class RailSeasonCacheContractTest {
         assertTrue(
             "the first caller loads and a concurrent caller waits for its answer",
             repository.contains("return lock.withLock {") &&
-                repository.contains("loadSeasonEpisodes(tvId, season, imdbId)")
+                // The load names its leg since spec 2026-12-08 (F3), so the
+                // `seasonLegs=` diagnostic can attribute the volume.
+                repository.contains("loadSeasonEpisodes(tvId, season, imdbId, leg)")
         )
     }
 
