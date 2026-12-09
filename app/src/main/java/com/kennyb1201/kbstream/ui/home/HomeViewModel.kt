@@ -6734,7 +6734,10 @@ Log.d(
         // a single show's walk taking most of the pass; the rest of its seasons
         // are deferred to the next build, and the card publishes with the date
         // it has rather than holding the rail for it.
-        val showKey = item.parentId.orEmpty()
+        // Keyed on the SHOW's own tmdb id: this leg receives the resolved
+        // detail, not the card, so the detail is the identity it has. Two cards
+        // of one show share the budget, which is what "per show" means here.
+        val showKey = "show:${detail.id}"
         val spent = repairFetchesThisBuild[showKey] ?: 0
         if (spent >= UPCOMING_REPAIR_PER_SHOW_BUDGET) return captured
         repairFetchesThisBuild[showKey] = spent + 1
