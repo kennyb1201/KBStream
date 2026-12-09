@@ -7037,16 +7037,28 @@ Log.d(
         // same ids and reads them warm from this same cache.
         val flavorDetails =
             HashMap<String, TmdbDetail?>()
-        // S2 (spec 2026-11-28): sequential, one semaphore-gated lookup per
-        // distinct raw id, over the WHOLE completed history - not over the
-        // 25-capped selection below. Its width is `flavors`, the multiplier
-        // that turns a per-lookup cost into the walk's total.
+        // S2 (spec 2026-11-28): one semaphore-gated lookup per distinct raw id,
+        // over the WHOLE completed history - not over the 25-capped selection
+        // below. Its width is `flavors`, the multiplier that turns a per-lookup
+        // cost into the walk's total; it fans out since 2026-12-09 (F3).
         val flavorIds =
             completedRows
                 .map { row -> row.parentId.trim().ifBlank { row.id.trim() } }
                 .toSet()
         val flavorStartedMs = clockMs()
-        flavorIds.forEach { rawId -> flavorDetails[rawId] = seriesDetailFor(rawId) }
+        // 2026-12-09 (round 6, F3): `flavorMs=17806` on the 11:34 paste is this
+        // loop - 101 distinct ids, one detail lookup after another, all of it on
+        // the walk's critical path. The build below already fans its candidates
+        // out behind [tmdbLookupSemaphore]; the flavor pass now does the same.
+        // The semaphore still bounds the requests (seriesDetailFor takes its own
+        // permit), the answer is the same because the map is filled by id, and an
+        // unchanged input now costs the slowest lookup instead of their sum.
+        coroutineScope {
+            flavorIds
+                .map { rawId -> async { rawId to seriesDetailFor(rawId) } }
+                .awaitAll()
+                .forEach { (rawId, detail) -> flavorDetails[rawId] = detail }
+        }
         val flavorMs = clockMs() - flavorStartedMs
 
         // The furthest episode this device has completed, per show. The build
