@@ -134,7 +134,11 @@ class PickerMoreResultsContractTest {
         )
         assertTrue(
             "and the popup's Play chip follows the same rule",
-            screen.contains("PickerChip(label = \"Play\", selected = false, onClick = onPlay)")
+            // The chip names its D-pad edges now (focus spec 2026-12-09), so the
+            // call carries more arguments than it did; the rule is the same.
+            screen.contains("label = \"Play\",") &&
+                screen.contains("selected = false,") &&
+                screen.contains("onClick = onPlay,")
         )
         assertTrue(
             "focus is what draws the highlight",

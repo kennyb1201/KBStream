@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +17,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,15 +34,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
@@ -130,12 +137,23 @@ internal fun PickerScreen(
         returnPulse++
     }
 
+    // The Shuffle chip is the popup's way home (focus spec 2026-12-09, point
+    // 4): closing the popup hands the D-pad back to the chip that opened it,
+    // through the app's verified hand-back rather than a single ask - the popup
+    // is a window of its own, so the ask has to survive that window going away.
+    val shuffleFocus = remember { FocusRequester() }
+    val handFocusBack = rememberFocusHandBack()
+    val closeShuffle: () -> Unit = {
+        picker.dismissShuffle()
+        handFocusBack(shuffleFocus)
+    }
+
     BackHandler {
         when {
             // Back closes the menu before it closes what the menu is over: the
             // order every other surface uses.
             menuFor != null -> closeMenu()
-            picked != null -> picker.dismissShuffle()
+            picked != null -> closeShuffle()
             else -> onClose()
         }
     }
@@ -145,23 +163,47 @@ internal fun PickerScreen(
             .fillMaxSize()
             .background(KBVoid)
     ) {
+        // The chip rows' requesters, one list per row, in the order the rows
+        // are drawn. The screen names every vertical edge with them instead of
+        // letting directional search guess - the guess is what skipped the mood
+        // and source rows (focus spec 2026-12-09, point 6).
+        val runtimeFocus = remember { List(PickerRuntime.entries.size) { FocusRequester() } }
+        val moodFocus = remember { List(PickerMood.entries.size) { FocusRequester() } }
+        val sourceFocus = remember { List(PickerSource.entries.size) { FocusRequester() } }
+
+        // Entry lands in the same place every time: the first runtime chip
+        // (point 5). Driven through the app's landing rule, because the chip
+        // attaches a frame after the screen does and one ask can miss.
+        LaunchedEffect(Unit) { landFocusOn(runtimeFocus.firstOrNull()) }
+
         Column(modifier = Modifier.fillMaxSize()) {
             PickerHeader(loading = catalogLoading, onClose = onClose)
             PickerChipRow(
                 options = PickerRuntime.entries,
                 label = { it.label },
                 selected = filters.runtime,
-                onSelect = picker::setRuntime
+                onSelect = picker::setRuntime,
+                focusRequesters = runtimeFocus,
+                // Empty: the top row holds Up rather than letting search find
+                // the header behind the chain (point 6).
+                upRow = emptyList(),
+                downRow = moodFocus
             )
             PickerChipRow(
                 options = PickerMood.entries,
                 label = { it.label },
                 selected = filters.mood,
-                onSelect = picker::setMood
+                onSelect = picker::setMood,
+                focusRequesters = moodFocus,
+                upRow = runtimeFocus,
+                downRow = sourceFocus
             )
             PickerSourceRow(
                 sources = filters.sources,
-                onToggle = picker::toggleSource
+                onToggle = picker::toggleSource,
+                focusRequesters = sourceFocus,
+                upRow = moodFocus,
+                downRow = listOf(shuffleFocus)
             )
             Row(
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
@@ -174,7 +216,18 @@ internal fun PickerScreen(
                     // always lit gives the D-pad viewer no way to tell where
                     // they are.
                     selected = false,
-                    onClick = { picker.shuffle() }
+                    onClick = { picker.shuffle() },
+                    modifier = Modifier
+                        .focusRequester(shuffleFocus)
+                        .focusProperties {
+                            // Up returns to the source row and the sides hold;
+                            // Down is left to the grid's own search, which keeps
+                            // the card the viewer last had. The chip names
+                            // itself where a press must not move.
+                            up = sourceFocus.getOrNull(0) ?: shuffleFocus
+                            left = shuffleFocus
+                            right = shuffleFocus
+                        }
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
@@ -190,7 +243,27 @@ internal fun PickerScreen(
                 PickerGrid(
                     candidates = offer,
                     onOpen = onOpenTitle,
-                    onLongPress = { candidate, requester -> openMenu(candidate, requester) }
+                    onLongPress = { candidate, requester -> openMenu(candidate, requester) },
+                    shuffleFocus = shuffleFocus
+                )
+            }
+        }
+
+        // The tile menu, drawn where it can be seen. The shuffle popup is a
+        // Dialog and its window sits on top of this one, so the menu over the
+        // popup's poster is composed INSIDE that window (below), and the menu
+        // over a grid tile stays here.
+        val tileMenu: @Composable () -> Unit = {
+            menuFor?.let { candidate ->
+                PickerTileMenu(
+                    candidate = candidate,
+                    onOpen = {
+                        closeMenu()
+                        onOpenTitle(candidate)
+                    },
+                    onWatched = { watched -> picker.setWatched(candidate, watched) },
+                    onNotTonight = { picker.hideForTonight(candidate) },
+                    onDismiss = closeMenu
                 )
             }
         }
@@ -200,28 +273,26 @@ internal fun PickerScreen(
                 candidate = candidate,
                 onPlay = { onOpenTitle(candidate) },
                 onRespin = { picker.shuffle(respin = true) },
-                onNotTonight = { picker.notTonight() },
+                onNotTonight = {
+                    picker.notTonight()
+                    // Not tonight closes the popup too, so it hands the D-pad
+                    // back the same way Close does.
+                    handFocusBack(shuffleFocus)
+                },
                 // The popup's poster gets the same menu: Kenny asked for the
                 // long press on the picker, and a poster that ignores it is the
                 // dead affordance this file's own rule forbids. Play / Respin /
                 // Not tonight stay the popup's answers.
                 onLongPress = { openMenu(candidate, null) },
-                onClose = { picker.dismissShuffle() }
+                // Back inside the popup closes the menu first, then the popup -
+                // never the picker behind it (point 4).
+                onBack = { if (menuFor != null) closeMenu() else closeShuffle() },
+                menu = tileMenu,
+                onClose = closeShuffle
             )
         }
 
-        menuFor?.let { candidate ->
-            PickerTileMenu(
-                candidate = candidate,
-                onOpen = {
-                    closeMenu()
-                    onOpenTitle(candidate)
-                },
-                onWatched = { watched -> picker.setWatched(candidate, watched) },
-                onNotTonight = { picker.hideForTonight(candidate) },
-                onDismiss = closeMenu
-            )
-        }
+        if (picked == null) tileMenu()
     }
 }
 
@@ -324,50 +395,121 @@ private fun <T> PickerChipRow(
     options: List<T>,
     label: (T) -> String,
     selected: T,
-    onSelect: (T) -> Unit
+    onSelect: (T) -> Unit,
+    /** One requester per chip, in the order [options] is drawn. */
+    focusRequesters: List<FocusRequester>,
+    /**
+     * The row above, as its chips' requesters. Null leaves Up to directional
+     * search; an EMPTY list holds the press, which is what the top row wants.
+     */
+    upRow: List<FocusRequester>?,
+    /** The row below. */
+    downRow: List<FocusRequester>?
 ) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 4.dp),
+    // A plain Row inside a scroll, not a LazyRow: every chip stays composed, so
+    // the requester a press names is always attached. The chips are a handful,
+    // and a lazy row that has not composed the chip below is a press that has
+    // nowhere to land.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 32.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(options) { option ->
+        options.forEachIndexed { index, option ->
             PickerChip(
                 label = label(option),
                 selected = option == selected,
-                onClick = { onSelect(option) }
+                onClick = { onSelect(option) },
+                modifier = Modifier.pickerChipEdges(focusRequesters, index, upRow, downRow)
             )
         }
     }
 }
 
 @Composable
-private fun PickerSourceRow(sources: Set<PickerSource>, onToggle: (PickerSource) -> Unit) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 4.dp),
+private fun PickerSourceRow(
+    sources: Set<PickerSource>,
+    onToggle: (PickerSource) -> Unit,
+    focusRequesters: List<FocusRequester>,
+    upRow: List<FocusRequester>?,
+    downRow: List<FocusRequester>?
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 32.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(PickerSource.entries) { source ->
+        PickerSource.entries.forEachIndexed { index, source ->
             PickerChip(
                 label = source.label,
                 selected = source in sources,
-                onClick = { onToggle(source) }
+                onClick = { onToggle(source) },
+                modifier = Modifier.pickerChipEdges(focusRequesters, index, upRow, downRow)
             )
         }
     }
 }
 
 /**
+ * One chip's D-pad edges (focus spec 2026-12-09, point 6).
+ *
+ * Left/Right walk the row and stop at its ends - the chip names ITSELF there,
+ * so the press is consumed instead of letting focus search walk off the row.
+ * Up/Down name the nearest chip in the row above or below (see
+ * [nearestChipIndex]), so a vertical press moves exactly one row, every time, in
+ * the order the rows are drawn.
+ */
+private fun Modifier.pickerChipEdges(
+    row: List<FocusRequester>,
+    index: Int,
+    upRow: List<FocusRequester>?,
+    downRow: List<FocusRequester>?
+): Modifier {
+    val self = row[index]
+    return this
+        .focusRequester(self)
+        .focusProperties {
+            left = row.getOrNull(index - 1) ?: self
+            right = row.getOrNull(index + 1) ?: self
+            upRow?.let { up = nearestChipRequester(it, index, row.size, self) }
+            downRow?.let { down = nearestChipRequester(it, index, row.size, self) }
+        }
+}
+
+/**
+ * The chip [nearestChipIndex] names in [target], or [self] if there is none.
+ *
+ * Naming the chip's OWN requester is how a press is held: focus is asked for the
+ * node that already has it, so nothing moves and the press cannot escape the
+ * row.
+ */
+private fun nearestChipRequester(
+    target: List<FocusRequester>,
+    from: Int,
+    fromCount: Int,
+    self: FocusRequester
+): FocusRequester =
+    target.getOrNull(nearestChipIndex(from, fromCount, target.size)) ?: self
+
+/**
  * One chip. Focus is what a D-pad is on: the ring is the only affordance a
  * television has, so it is drawn from the focus state rather than from hover.
  */
 @Composable
-private fun PickerChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun PickerChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .onFocusChanged { focused = it.hasFocus }
             .background(if (selected) KBAccent.copy(alpha = 0.22f) else KBSurface, shape)
             .border(
@@ -417,24 +559,54 @@ private fun PickerGrid(
      * with it: the menu hands focus back to that node when it closes, which is
      * what "closing it returns focus to the tile" means for a D-pad.
      */
-    onLongPress: (PickerCandidate, FocusRequester) -> Unit
+    onLongPress: (PickerCandidate, FocusRequester) -> Unit,
+    /** The Shuffle chip: what Up from any card returns to. */
+    shuffleFocus: FocusRequester
 ) {
     val posterSize = rememberPosterSize()
     val tileWidth = rememberPosterTileWidth(posterSize.width)
+    val gridState = rememberLazyGridState()
+
+    // One requester per card, owned HERE rather than per item, so a filter
+    // change can ask for the card that takes the focused one's place.
+    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    var focusedCard by remember { mutableStateOf<Pair<String, Int>?>(null) }
+
+    // The filter change that takes the focused title away lands on the nearest
+    // card that is still offered (focus spec 2026-12-09, point 7). The grid is
+    // put on that card first, so the node exists to be asked for even when the
+    // viewer was scrolled deep into the list.
+    LaunchedEffect(candidates) {
+        val was = focusedCard ?: return@LaunchedEffect
+        if (candidates.any { it.key == was.first }) return@LaunchedEffect
+        val index = nearestCardIndex(was.second, candidates.size)
+        val card = candidates.getOrNull(index) ?: return@LaunchedEffect
+        focusedCard = card.key to index
+        val requester = requesters.getOrPut(card.key) { FocusRequester() }
+        runCatching { gridState.scrollToItem(index) }
+        awaitFrame()
+        landFocusOn(requester)
+    }
+
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = tileWidth),
+        state = gridState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        items(candidates, key = { it.key }) { candidate ->
-            val tileFocus = remember(candidate.key) { FocusRequester() }
+        itemsIndexed(candidates, key = { _, candidate -> candidate.key }) { index, candidate ->
+            val tileFocus = remember(candidate.key) {
+                requesters.getOrPut(candidate.key) { FocusRequester() }
+            }
             PickerTile(
                 candidate = candidate,
                 posterSize = posterSize,
                 onOpen = onOpen,
                 focusRequester = tileFocus,
+                shuffleFocus = shuffleFocus,
+                onFocus = { focusedCard = candidate.key to index },
                 onLongPress = { onLongPress(candidate, tileFocus) }
             )
         }
@@ -447,14 +619,19 @@ private fun PickerTile(
     posterSize: com.kennyb1201.kbstream.ui.components.PosterSize,
     onOpen: (PickerCandidate) -> Unit,
     focusRequester: FocusRequester,
+    shuffleFocus: FocusRequester,
+    /** The card reported the D-pad: the grid remembers where it is. */
+    onFocus: () -> Unit,
     onLongPress: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .width(rememberPosterTileWidth(posterSize.width))
-            .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.hasFocus }
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onFocus()
+            }
     ) {
         GlobalPosterCard(
             posterUrl = posterUrlOf(candidate),
@@ -473,7 +650,13 @@ private fun PickerTile(
             // Its own id and type, so the shared art resolver fills in the
             // backdrop and clearlogo the same way every other tile does.
             artId = candidate.id,
-            artType = candidate.type
+            artType = candidate.type,
+            // The card is where the D-pad actually lands, so its edges are
+            // named here: Up returns to the Shuffle chip, then the rows in
+            // reverse - never to a random chip or the header.
+            modifier = Modifier
+                .focusRequester(focusRequester)
+                .focusProperties { up = shuffleFocus }
         )
         PosterCaptions(
             title = candidate.name,
@@ -485,6 +668,9 @@ private fun PickerTile(
     }
 }
 
+/** The popup's controls, in the order the D-pad reads them. */
+private enum class ShuffleAnswer { POSTER, PLAY, RESPIN, NOT_TONIGHT, CLOSE }
+
 /**
  * The shuffle's landing page: one title, and the three answers to it.
  *
@@ -492,6 +678,14 @@ private fun PickerTile(
  * watch; the normal play path then resolves a source, so a shuffle never
  * bypasses the streams picker or the add-on rules). Respin lands on another
  * match. Not tonight hides this one from the picker for seven days.
+ *
+ * It is a [Dialog], not a Box over the page (focus spec 2026-12-09, point 1).
+ * Drawn as a Box it was a picture of a modal: the chips and the grid behind the
+ * dim layer stayed focusable, so a D-pad press walked straight out of the popup
+ * and into the page. A Dialog is a window of its own, and a window is the fence
+ * the viewer was promised - nothing behind it can take a press, by focus or by
+ * touch. Every edge inside it is named as well, so the reading order is decided
+ * here rather than by directional search.
  */
 @Composable
 private fun PickerShuffleOverlay(
@@ -501,71 +695,201 @@ private fun PickerShuffleOverlay(
     onNotTonight: () -> Unit,
     /** The poster's long press: the same menu the grid's tiles open. */
     onLongPress: () -> Unit,
+    /** Back: the poster's menu first, then the popup - never the picker. */
+    onBack: () -> Unit,
+    /** The poster's menu, drawn inside this window so it is not behind it. */
+    menu: @Composable () -> Unit,
     onClose: () -> Unit
 ) {
     val posterSize = rememberPosterSize()
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xE60A0E14)),
-        contentAlignment = Alignment.Center
+
+    val posterFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
+    val respinFocus = remember { FocusRequester() }
+    val notTonightFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+    val requesters = remember {
+        mapOf(
+            ShuffleAnswer.POSTER to posterFocus,
+            ShuffleAnswer.PLAY to playFocus,
+            ShuffleAnswer.RESPIN to respinFocus,
+            ShuffleAnswer.NOT_TONIGHT to notTonightFocus,
+            ShuffleAnswer.CLOSE to closeFocus
+        )
+    }
+
+    // Which answer the D-pad is on. Opening lands on Play (point 2); a Respin
+    // re-lands on the answer the viewer is on (point 3), so the new pick neither
+    // drops focus to the page behind nor resets it to Play under their hands.
+    var held by remember { mutableStateOf(ShuffleAnswer.PLAY) }
+
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            // The popup has its own Close and Back; a stray touch outside it is
+            // not an answer, and phone behavior must not change.
+            dismissOnClickOutside = false
+        )
     ) {
-        Column(
-            modifier = Modifier
-                .width(360.dp)
-                .background(KBSurfaceRaised, RoundedCornerShape(18.dp))
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "Tonight's pick",
-                color = KBTextLo,
-                fontSize = 12.sp
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            GlobalPosterCard(
-                posterUrl = posterUrlOf(candidate),
-                contentDescription = candidate.name,
-                // The same mark the tile draws, so the shuffle popup cannot
-                // disagree with the grid it came from (spec 2026-12-09).
-                isWatched = candidate.watched,
-                isPartiallyWatched = candidate.partiallyWatched,
-                onClick = onPlay,
-                // A hold opens the same menu the tiles do (spec 2026-12-09): a
-                // poster that ignores a long press is the dead affordance this
-                // surface would otherwise be the only one to have.
-                onLongClick = onLongPress,
-                posterWidth = posterSize.width * 0.8f,
-                posterHeight = posterSize.height * 0.8f,
-                artId = candidate.id,
-                artType = candidate.type
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = candidate.name,
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            val facts = listOfNotNull(
-                candidate.year?.toString(),
-                candidate.runtimeMinutes?.let { "$it min" },
-                candidate.genres.firstOrNull()?.takeIf { it.isNotBlank() }
-            ).joinToString(" · ")
-            if (facts.isNotEmpty()) {
-                Text(text = facts, color = KBTextLo, fontSize = 12.sp)
+        // The first ask is made now, in the frame the window is composed, so
+        // the popup never shows with the ring on the poster for a beat; the
+        // verified landing then retries across frames, because a window that is
+        // still taking focus answers a request with nothing.
+        LaunchedEffect(candidate.key) {
+            runCatching { requesters[held]?.requestFocus() }
+            landFocusOn(requesters[held])
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xE60A0E14)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(360.dp)
+                        // The panel is a focus group, so a direction this file
+                        // did not name is still bounded by the popup.
+                        .focusGroup()
+                        .background(KBSurfaceRaised, RoundedCornerShape(18.dp))
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Tonight's pick",
+                        color = KBTextLo,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GlobalPosterCard(
+                        posterUrl = posterUrlOf(candidate),
+                        contentDescription = candidate.name,
+                        // The same mark the tile draws, so the shuffle popup
+                        // cannot disagree with the grid it came from (spec
+                        // 2026-12-09).
+                        isWatched = candidate.watched,
+                        isPartiallyWatched = candidate.partiallyWatched,
+                        onClick = onPlay,
+                        // A hold opens the same menu the tiles do (spec
+                        // 2026-12-09): a poster that ignores a long press is the
+                        // dead affordance this surface would otherwise be the
+                        // only one to have.
+                        onLongClick = onLongPress,
+                        posterWidth = posterSize.width * 0.8f,
+                        posterHeight = posterSize.height * 0.8f,
+                        artId = candidate.id,
+                        artType = candidate.type,
+                        // The reading order starts here: nothing above the
+                        // poster, and Down reaches Play.
+                        modifier = Modifier
+                            .focusRequester(posterFocus)
+                            .focusProperties {
+                                // Nothing is above the poster: Up asks for the
+                                // poster itself, so the press is held rather
+                                // than handed to the window behind.
+                                up = posterFocus
+                                down = playFocus
+                                left = posterFocus
+                                right = posterFocus
+                            }
+                            .onFocusChanged { if (it.hasFocus) held = ShuffleAnswer.POSTER }
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = candidate.name,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val facts = listOfNotNull(
+                        candidate.year?.toString(),
+                        candidate.runtimeMinutes?.let { "$it min" },
+                        candidate.genres.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ")
+                    if (facts.isNotEmpty()) {
+                        Text(text = facts, color = KBTextLo, fontSize = 12.sp)
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Focus is what lights these, not a chosen value: Play
+                        // opens focused (focus spec), and a hardcoded selected
+                        // made the whole row look chosen at once (spec
+                        // 2026-12-08).
+                        PickerChip(
+                            label = "Play",
+                            selected = false,
+                            onClick = onPlay,
+                            modifier = Modifier
+                                .focusRequester(playFocus)
+                                .focusProperties {
+                                    up = posterFocus
+                                    down = closeFocus
+                                    left = playFocus
+                                    right = respinFocus
+                                }
+                                .onFocusChanged {
+                                    if (it.hasFocus) held = ShuffleAnswer.PLAY
+                                }
+                        )
+                        PickerChip(
+                            label = "Respin",
+                            selected = false,
+                            onClick = onRespin,
+                            modifier = Modifier
+                                .focusRequester(respinFocus)
+                                .focusProperties {
+                                    up = posterFocus
+                                    down = closeFocus
+                                    left = playFocus
+                                    right = notTonightFocus
+                                }
+                                .onFocusChanged {
+                                    if (it.hasFocus) held = ShuffleAnswer.RESPIN
+                                }
+                        )
+                        PickerChip(
+                            label = "Not tonight",
+                            selected = false,
+                            onClick = onNotTonight,
+                            modifier = Modifier
+                                .focusRequester(notTonightFocus)
+                                .focusProperties {
+                                    up = posterFocus
+                                    down = closeFocus
+                                    left = respinFocus
+                                    right = notTonightFocus
+                                }
+                                .onFocusChanged {
+                                    if (it.hasFocus) held = ShuffleAnswer.NOT_TONIGHT
+                                }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PickerChip(
+                        label = "Close",
+                        selected = false,
+                        onClick = onClose,
+                        modifier = Modifier
+                            .focusRequester(closeFocus)
+                            .focusProperties {
+                                up = playFocus
+                                down = closeFocus
+                                left = closeFocus
+                                right = closeFocus
+                            }
+                            .onFocusChanged {
+                                if (it.hasFocus) held = ShuffleAnswer.CLOSE
+                            }
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Focus is what lights these, not a chosen value: Play opens
-                // focused (focus spec), and a hardcoded selected made the whole
-                // row look chosen at once (spec 2026-12-08).
-                PickerChip(label = "Play", selected = false, onClick = onPlay)
-                PickerChip(label = "Respin", selected = false, onClick = onRespin)
-                PickerChip(label = "Not tonight", selected = false, onClick = onNotTonight)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            PickerChip(label = "Close", selected = false, onClick = onClose)
+
+            // The poster's long-press menu paints over this whole window, so it
+            // is a sibling of the scrim rather than a child of the panel.
+            menu()
         }
     }
 }

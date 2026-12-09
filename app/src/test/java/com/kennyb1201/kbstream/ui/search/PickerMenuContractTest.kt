@@ -69,8 +69,12 @@ class PickerMenuContractTest {
     @Test
     fun `closing the menu puts focus back on the tile it came from`() {
         assertTrue(
-            "the tile keeps its own requester, made per candidate key",
-            screen.contains("val tileFocus = remember(candidate.key) { FocusRequester() }") &&
+            "the tile keeps its own requester, made per candidate key - from " +
+                "the grid's registry since the focus spec of 2026-12-09, which is " +
+                "what lets a filter change name the card that takes a gone " +
+                "one's place",
+            screen.contains("val tileFocus = remember(candidate.key) {") &&
+                screen.contains("requesters.getOrPut(candidate.key) { FocusRequester() }") &&
                 screen.contains("focusRequester = tileFocus")
         )
         assertTrue(
@@ -161,10 +165,15 @@ class PickerMenuContractTest {
             screen.contains("onLongPress = { openMenu(candidate, null) }")
         )
         assertTrue(
-            "Play, Respin and Not tonight stay the popup's own answers",
-            overlay.contains("PickerChip(label = \"Play\"") &&
-                overlay.contains("PickerChip(label = \"Respin\"") &&
-                overlay.contains("PickerChip(label = \"Not tonight\"")
+            "Play, Respin and Not tonight stay the popup's own answers. Each " +
+                "chip names its D-pad edges now (focus spec 2026-12-09), so the " +
+                "call carries more arguments than it did; the row is the same.",
+            overlay.contains("label = \"Play\",") &&
+                overlay.contains("onClick = onPlay,") &&
+                overlay.contains("label = \"Respin\",") &&
+                overlay.contains("onClick = onRespin,") &&
+                overlay.contains("label = \"Not tonight\",") &&
+                overlay.contains("onClick = onNotTonight,")
         )
     }
 

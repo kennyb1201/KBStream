@@ -527,3 +527,33 @@ internal fun shuffleIndex(size: Int, exclude: Int = -1, draw: (Int) -> Int): Int
     if (choices.isEmpty()) return -1
     return choices[draw(choices.size).coerceIn(0, choices.size - 1)]
 }
+
+/**
+ * Which chip in the next row a vertical press lands on (focus spec 2026-12-09).
+ *
+ * The field report was that Down skipped the mood row and the source row: a
+ * chip row had no declared edges, so a vertical press was answered by
+ * directional search over the whole screen, and the search found the grid
+ * instead of the row directly below. The screen now names every edge, and this
+ * is the arithmetic behind "the nearest chip": the rows are left-aligned and
+ * their chips are the same size, so the same relative position is the nearest
+ * one. The answer is clamped, so a seven-chip row landing on a four-chip row
+ * always names a chip - never nothing.
+ */
+internal fun nearestChipIndex(from: Int, fromCount: Int, toCount: Int): Int {
+    if (toCount <= 0) return -1
+    if (fromCount <= 0) return 0
+    val centre = (from.coerceIn(0, fromCount - 1) + 0.5) / fromCount
+    return (centre * toCount).toInt().coerceIn(0, toCount - 1)
+}
+
+/**
+ * Which card takes the focus when the focused title leaves the offer.
+ *
+ * [removedAt] is where the title sat in the list the viewer was looking at. The
+ * answer is the card in that same place, or the last one when the list got
+ * shorter: the nearest remaining card, never "nowhere" (focus spec 2026-12-09,
+ * point 7). -1 means the offer is empty and there is no card to name.
+ */
+internal fun nearestCardIndex(removedAt: Int, remaining: Int): Int =
+    if (remaining <= 0) -1 else removedAt.coerceIn(0, remaining - 1)
