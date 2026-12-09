@@ -233,6 +233,25 @@ class IptvRepository(
         }
     )
 
+    /**
+     * The grid's window answers, keyed by the read (spec 2026-12-09, F1).
+     *
+     * [guideQueryCache] serves the list's "now and next" pass only; the grid's
+     * [loadGuideGridWindow] had no cache at all, and its keys in the ViewModel
+     * live and die with the screen. Every re-entry into the guide (a new
+     * ViewModel, the same window) therefore bought the same read again - the
+     * 11:34 paste's `query=2447ms` on an entry whose match cache answered in
+     * 7 ms. This cache belongs to the repository, which outlives the screen, so
+     * the second entry of a process answers from it.
+     */
+    private val guideGridWindowCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<GuideGridWindowKey, CachedGuideGridWindow>(8, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<GuideGridWindowKey, CachedGuideGridWindow>
+            ): Boolean = size > MAX_CACHED_GUIDE_GRID_WINDOWS
+        }
+    )
+
     init {
         // These two caches are the largest Java-heap structures the app builds
         // and they are owned by an Activity-scoped ViewModel, so nothing would
@@ -251,6 +270,7 @@ class IptvRepository(
     override fun releaseCaches() {
         guideSnapshots.clear()
         guideQueryCache.clear()
+        guideGridWindowCache.clear()
     }
 
     /**
@@ -264,6 +284,7 @@ class IptvRepository(
     override fun cacheStats(): String =
         "iptv: guideSnapshots=${guideSnapshots.size}" +
             " guideQueries=${guideQueryCache.size}/$MAX_CACHED_GUIDE_QUERIES" +
+            " guideWindows=${guideGridWindowCache.size}/$MAX_CACHED_GUIDE_GRID_WINDOWS" +
             " warm=$lastWarmNote"
 
     /**
@@ -1163,18 +1184,39 @@ class IptvRepository(
             val normalized = url.trim()
             guideSnapshots[normalized]?.revision == GuideRevision.of(normalized)
         }
-        var stageAtMs = SystemClock.elapsedRealtime()
-        val snapshots = guideUrls.mapNotNull { url ->
-            val snapshot = getOrCreateGuideSnapshot(url)
-            snapshot.takeIf { it.guideChannels.isNotEmpty() }
-        }
-        if (snapshots.isEmpty()) return@withContext emptyMap()
-        GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs)
-        GuideEntryTrace.markFlag(
-            if (snapshotsWarm) "warm=hit" else "warm=miss(${warmMissReason(guideUrls)})"
-        )
-        stageAtMs = SystemClock.elapsedRealtime()
 
+        // A window a PREVIOUS entry of this process already read answers here
+        // (spec 2026-12-09, F1). The ViewModel's own read keys live with the
+        // screen, so a re-entry re-read the same window - `query=2447ms` on the
+        // 11:34 paste. The revision string is what makes an import miss: it is
+        // rebuilt from [GuideRevision] on every read.
+        val windowKey = GuideGridWindowKey(
+            playlistUrl = playlistUrl,
+            guideUrls = guideUrls,
+            channelIdentities = playlist.channels.joinToString("\u0001") { channel ->
+                channel.id + "\u0002" + channel.tvgId.orEmpty() +
+                    "\u0002" + channel.tvgName.orEmpty() +
+                    "\u0002" + channel.name +
+                    "\u0002" + channel.displayName +
+                    "\u0002" + channel.providerChannelId.orEmpty()
+            },
+            windowStart = windowStart,
+            windowEnd = windowEnd,
+            perChannelLimit = perChannelLimit
+        )
+        val revisionNow = guideUrls.joinToString("\u0001") { url ->
+            val normalized = url.trim()
+            "$normalized=${GuideRevision.of(normalized)}"
+        }
+        guideGridWindowCache[windowKey]?.let { cached ->
+            if (cached.revision == revisionNow) {
+                GuideEntryTrace.markFlag("window=cached")
+                return@withContext cached.answers
+            }
+            guideGridWindowCache.remove(windowKey)
+        }
+
+        var stageAtMs = SystemClock.elapsedRealtime()
         val channelIds = playlist.channels.map { it.id }
         val cachedMatches = HashMap<String, PlaylistEpgMatchEntity>(channelIds.size)
         for (guideUrl in guideUrls) {
@@ -1195,27 +1237,86 @@ class IptvRepository(
         GuideEntryTrace.markStage("matchCache", SystemClock.elapsedRealtime() - stageAtMs)
         stageAtMs = SystemClock.elapsedRealtime()
 
-        val resolvedMatches = resolveMatchesMulti(
-            playlistUrl = playlistUrl,
-            epgUrls = guideUrls,
-            snapshots = snapshots,
-            playlistChannels = playlist.channels,
-            cachedMatches = cachedMatches,
-            cachedNegative = cachedNegative,
-            negativeKey = negativeKey
+        // The snapshot is an 18k-channel read, and it is needed only to RESOLVE
+        // a channel the match table has not answered: a channel with a cached
+        // verdict (matched or `NO_MATCH`) gets the same answer from the table
+        // alone, and the grid only reads the matched guide channel's id. The
+        // 11:34 paste paid `snapshot=2982ms` and then `resolve=13ms` - the table
+        // had already answered everything, and the read was pure waste.
+        // A row recorded against a source that is no longer configured is not an
+        // answer any more: the old path found no snapshot for it and re-resolved
+        // it, so it is treated as unresolved here too.
+        val cachedGuideUrlKeys = guideUrls.map { it.trim().lowercase(Locale.US) }.toSet()
+        val usableCached = cachedMatches.filterValues { match ->
+            match.epgUrl.trim().lowercase(Locale.US) in cachedGuideUrlKeys
+        }
+        val unresolved = playlist.channels.filterNot { channel ->
+            usableCached.containsKey(channel.id) || cachedNegative.containsKey(channel.id)
+        }
+        val snapshots = if (unresolved.isEmpty()) {
+            emptyList()
+        } else {
+            guideUrls.mapNotNull { url ->
+                val snapshot = getOrCreateGuideSnapshot(url)
+                snapshot.takeIf { it.guideChannels.isNotEmpty() }
+            }
+        }
+        if (unresolved.isNotEmpty() && snapshots.isEmpty()) return@withContext emptyMap()
+        GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs)
+        GuideEntryTrace.markFlag(
+            when {
+                unresolved.isEmpty() -> "snapshot=skipped"
+                snapshotsWarm -> "warm=hit"
+                else -> "warm=miss(${warmMissReason(guideUrls)})"
+            }
         )
-        if (resolvedMatches.isEmpty()) return@withContext emptyMap()
+        stageAtMs = SystemClock.elapsedRealtime()
+
+        val resolvedMatches = if (unresolved.isEmpty()) {
+            // Nothing to resolve: the match table IS the resolved answer. Not
+            // calling [resolveMatchesMulti] is also what keeps it from writing
+            // a new record for a channel it would have re-derived.
+            emptyMap()
+        } else {
+            resolveMatchesMulti(
+                playlistUrl = playlistUrl,
+                epgUrls = guideUrls,
+                snapshots = snapshots,
+                playlistChannels = playlist.channels,
+                cachedMatches = cachedMatches,
+                cachedNegative = cachedNegative,
+                negativeKey = negativeKey
+            )
+        }
+        if (unresolved.isNotEmpty() && resolvedMatches.isEmpty()) return@withContext emptyMap()
+
+        // Playlist channel id -> the guide channel's raw id. Built in PLAYLIST
+        // order on both paths, because [playlistIdByProgramKey] keeps the first
+        // channel for a shared guide id and the order decides which one wins.
+        val guideChannelIdByPlaylistId = LinkedHashMap<String, String>(
+            playlist.channels.size
+        )
+        if (unresolved.isEmpty()) {
+            playlist.channels.forEach { channel ->
+                val guideId = usableCached[channel.id]?.epgChannelId
+                if (!guideId.isNullOrBlank()) guideChannelIdByPlaylistId[channel.id] = guideId
+            }
+        } else {
+            resolvedMatches.forEach { (playlistChannelId, match) ->
+                match.epgChannel?.id?.let { rawId ->
+                    guideChannelIdByPlaylistId[playlistChannelId] = rawId
+                }
+            }
+        }
         GuideEntryTrace.markStage("resolve", SystemClock.elapsedRealtime() - stageAtMs)
         stageAtMs = SystemClock.elapsedRealtime()
 
         // Row channel id -> playlist channel id. Programs are stored under the
         // importer's key (epgProgramChannelKey), which is what both sides of
         // this map are normalized to.
-        val playlistIdByProgramKey = HashMap<String, String>(resolvedMatches.size)
-        resolvedMatches.forEach { (playlistChannelId, match) ->
-            match.epgChannel?.id?.let { rawId ->
-                playlistIdByProgramKey.putIfAbsent(epgProgramChannelKey(rawId), playlistChannelId)
-            }
+        val playlistIdByProgramKey = HashMap<String, String>(guideChannelIdByPlaylistId.size)
+        guideChannelIdByPlaylistId.forEach { (playlistChannelId, rawId) ->
+            playlistIdByProgramKey.putIfAbsent(epgProgramChannelKey(rawId), playlistChannelId)
         }
         if (playlistIdByProgramKey.isEmpty()) return@withContext emptyMap()
 
@@ -1225,14 +1326,18 @@ class IptvRepository(
         }
 
         val programKeys = playlistIdByProgramKey.keys.toList()
+        // The sources to read: the ones whose snapshot was built, or the
+        // configured guides themselves when the snapshots were skipped (the
+        // programs are keyed by that same source URL, so the read is identical).
+        val sourceUrls = snapshots.map { it.sourceUrl }.ifEmpty { guideUrls }
         val rows = ArrayList<EpgProgramRow>()
         coroutineScope {
-            snapshots.forEach { snapshot ->
+            sourceUrls.forEach { sourceUrl ->
                 programKeys.chunked(PROGRAM_QUERY_BATCH_SIZE)
                     .map { batch ->
                         async(Dispatchers.IO) {
                             dao.getProgramsForChannelsInWindow(
-                                sourceUrl = snapshot.sourceUrl,
+                                sourceUrl = sourceUrl,
                                 channelIds = batch,
                                 windowStart = windowStart,
                                 windowEnd = windowEnd,
@@ -1256,7 +1361,20 @@ class IptvRepository(
             }
         }
 
-        out.mapValues { (_, channelRows) -> channelRows.sortedBy { it.startUtcMillis } }
+        val answers = out.mapValues { (_, channelRows) ->
+            channelRows.sortedBy { it.startUtcMillis }
+        }
+        // Only a real answer is memoized: an empty map is also what this read
+        // returns when the guide has not been imported yet, and caching that
+        // would keep a just-imported source blank until the next import bumped
+        // the revision.
+        if (answers.isNotEmpty()) {
+            guideGridWindowCache[windowKey] = CachedGuideGridWindow(
+                revision = revisionNow,
+                answers = answers
+            )
+        }
+        answers
     }
 
     /**
@@ -1364,6 +1482,9 @@ class IptvRepository(
         }
         // Freshly imported programs: any memoized lineup is stale by definition.
         guideQueryCache.clear()
+        // And every memoized grid window, for the same reason: its rows were
+        // read before this import landed.
+        guideGridWindowCache.clear()
     }
 
     /**
@@ -2157,6 +2278,29 @@ class IptvRepository(
         val atUtcMillis: Long
     )
 
+    /**
+     * One grid window read's inputs (spec 2026-12-09, F1).
+     *
+     * The channel identity string is the same one [GuideQueryKey] carries and
+     * for the same reason: the match pass reads tvgName/displayName, so a
+     * rename that keeps the id must miss this window too. `epgUrls` are part of
+     * the value, not the key, because the whole set of guides feeds one answer.
+     */
+    private data class GuideGridWindowKey(
+        val playlistUrl: String,
+        val guideUrls: List<String>,
+        val channelIdentities: String,
+        val windowStart: Long,
+        val windowEnd: Long,
+        val perChannelLimit: Int
+    )
+
+    /** A grid window answer plus the [GuideRevision]s it was read at. */
+    private data class CachedGuideGridWindow(
+        val revision: String,
+        val answers: Map<String, List<EpgProgramRow>>
+    )
+
     /** A guide snapshot plus the [GuideRevision] it was built from. */
     private data class CachedGuideSnapshot(
         val revision: Long,
@@ -2211,6 +2355,13 @@ class IptvRepository(
 
         /** Bound on memoized lineup windows (the guide paginates 80 at a time). */
         private const val MAX_CACHED_GUIDE_QUERIES = 8
+
+        /**
+         * Bound on memoized GRID windows. An entry reads the viewport plus a
+         * lookahead; scrolling pages the window three hours at a time, so this
+         * is a handful of screens, not a whole schedule.
+         */
+        private const val MAX_CACHED_GUIDE_GRID_WINDOWS = 8
 
         /** How long a memoized lineup may be reused before it is recomputed. */
         private const val GUIDE_QUERY_CACHE_TTL_MS = 60_000L
