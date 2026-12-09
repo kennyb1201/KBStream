@@ -25,6 +25,10 @@ class GuideEntryStallTraceTest {
     @After
     fun reset() {
         GuideEntryTrace.clockMs = { android.os.SystemClock.elapsedRealtime() }
+        // Close any entry this class left armed. The trace is one object for the
+        // whole JVM, and a test that keeps it open makes the next class's "nothing
+        // is recorded before the guide is opened" case see a live entry.
+        GuideEntryTrace.markEntry(atMs = 0L)
         GuideTrace.reset()
         PerfTrace.reset()
     }
