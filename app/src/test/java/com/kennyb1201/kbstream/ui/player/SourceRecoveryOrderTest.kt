@@ -35,6 +35,15 @@ class SourceRecoveryOrderTest {
     private val sources = listOf(english, english2, polish, russian)
     private val addons = listOf("HubDrive", "HubDrive", "TorBox", "RusAddon")
 
+    /**
+     * The dead set as [SourceAddonSession.markDead] stores it: the add-on name is
+     * normalized when it is marked, and [SourceAddonSession.isDead] normalizes the
+     * list's name to compare - so a test that passes the raw label would be
+     * testing nothing.
+     */
+    private fun dead(vararg addons: String): Set<String> =
+        addons.map(SourceAddonSession::normalize).toSet()
+
     private fun next(fromIndex: Int, dead: Set<String>): Int? =
         SourceAddonSession.nextIndex(
             addons = addons,
@@ -59,7 +68,7 @@ class SourceRecoveryOrderTest {
         assertEquals(
             "the honest row from the dead-marked add-on is the pick",
             1,
-            next(fromIndex = 1, dead = setOf("HubDrive"))
+            next(fromIndex = 1, dead = dead("HubDrive"))
         )
     }
 
@@ -90,7 +99,7 @@ class SourceRecoveryOrderTest {
             sunk = { i -> StreamRanker.isKnownBadStream(allSunk[i]) }
         )
         assertEquals("the best foreign row still heads it", 0, walk(0, emptySet()))
-        assertEquals("and the walk still steps over a dead add-on", 1, walk(0, setOf("TorBox")))
+        assertEquals("and the walk still steps over a dead add-on", 1, walk(0, dead("TorBox")))
     }
 
     @Test
@@ -106,7 +115,7 @@ class SourceRecoveryOrderTest {
             SourceAddonSession.nextIndex(
                 addons = honestAddons,
                 fromIndex = 0,
-                dead = setOf("DeadAddon"),
+                dead = dead("DeadAddon"),
                 sunk = { false }
             )
         )
@@ -117,7 +126,7 @@ class SourceRecoveryOrderTest {
         val above = SourceAddonSession.passedAbove(
             sources = sources,
             addons = addons,
-            dead = setOf("HubDrive"),
+            dead = dead("HubDrive"),
             fromIndex = 0,
             landed = 2
         )
