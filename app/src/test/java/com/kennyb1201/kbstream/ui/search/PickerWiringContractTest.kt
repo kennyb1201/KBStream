@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.search
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +47,7 @@ class PickerWiringContractTest {
 
     private val tv by lazy { source("com/kennyb1201/kbstream/ui/search/SearchScreen.kt") }
     private val browser by lazy { source("com/kennyb1201/kbstream/ui/search/BrowseBrowser.kt") }
+    private val screen by lazy { source("com/kennyb1201/kbstream/ui/search/PickerScreen.kt") }
     private val phone by lazy { source("com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt") }
     private val home by lazy { source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt") }
     private val viewModel by lazy { source("com/kennyb1201/kbstream/ui/search/PickerViewModel.kt") }
@@ -119,6 +121,42 @@ class PickerWiringContractTest {
             "and the old shared entry composable is gone with it",
             source("com/kennyb1201/kbstream/ui/search/PickerScreen.kt")
                 .contains("PickerEntry")
+        )
+    }
+
+    @Test
+    fun `the watch markers come from the app's badge pass, not a picker copy`() {
+        assertTrue(
+            "the picker asks the same repository Home reads, one preload for both halves",
+            viewModel.contains("watchedStatus.preloadAndGetWatchedAndPartialKeys(")
+        )
+        assertTrue(
+            "and builds its keys through the one id rule every badge surface uses",
+            viewModel.contains("watchedMarkerPreload(")
+        )
+        assertTrue(
+            "the pass is bounded: ids already answered are not asked again",
+            viewModel.contains("private val marked = HashSet<String>()")
+        )
+        assertTrue(
+            "and only one pass runs at a time",
+            viewModel.contains("if (marking) return")
+        )
+        assertTrue(
+            "the verdict reaches the rules, so a watched title is excluded",
+            source("com/kennyb1201/kbstream/ui/search/PickerRules.kt")
+                .contains("if (candidate.watched && PickerSource.CONTINUE !in sources) return false")
+        )
+        listOf(
+            "the grid tile" to screen.indexOf("onClick = { onOpen(candidate) }"),
+            "the shuffle popup" to screen.indexOf("onClick = onPlay,")
+        ).none { (_, at) -> at < 0 }.let { found ->
+            assertTrue("both poster cards are drawn", found)
+        }
+        assertEquals(
+            "and both carry the eye, not just the checkmark",
+            2,
+            screen.split("isPartiallyWatched = candidate.partiallyWatched").size - 1
         )
     }
 

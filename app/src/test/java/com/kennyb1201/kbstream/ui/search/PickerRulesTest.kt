@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.search
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,7 +25,7 @@ class PickerRulesTest {
         genres: Set<String> = emptySet(),
         keywords: Set<String> = emptySet(),
         rating: Double? = null,
-        watched: Boolean = false,
+        watch: PickerWatch = PickerWatch.NONE,
         inLibrary: Boolean = false,
         inWatchlist: Boolean = false,
         inContinue: Boolean = false,
@@ -38,7 +39,7 @@ class PickerRulesTest {
         genres = genres,
         keywords = keywords,
         rating = rating,
-        watched = watched,
+        watch = watch,
         inLibrary = inLibrary,
         inWatchlist = inWatchlist,
         inContinue = inContinue,
@@ -144,7 +145,8 @@ class PickerRulesTest {
     fun `a source chip only offers its own rows`() {
         val library = candidate("lib", inLibrary = true)
         val watchlist = candidate("watch", inWatchlist = true)
-        val continueWatching = candidate("cw", inContinue = true, watched = true)
+        val continueWatching =
+            candidate("cw", inContinue = true, watch = PickerWatch.PARTIAL)
         val catalog = candidate("cat", inCatalog = true)
 
         assertTrue(sourcesAllow(library, setOf(PickerSource.LIBRARY)))
@@ -168,7 +170,8 @@ class PickerRulesTest {
 
     @Test
     fun `a watched title is only offered under Continue Watching`() {
-        val watched = candidate("seen", inLibrary = true, inWatchlist = true, watched = true)
+        val watched =
+            candidate("seen", inLibrary = true, inWatchlist = true, watch = PickerWatch.COMPLETE)
 
         assertFalse(
             "the picker decides what to start; it does not re-decide what is finished",
@@ -178,6 +181,104 @@ class PickerRulesTest {
             "Continue Watching is the source whose rows ARE the started ones",
             sourcesAllow(watched, PickerSource.defaults + PickerSource.CONTINUE)
         )
+    }
+
+    // ── 2b. the watched markers (spec 2026-12-09) ─────────────────────────
+
+    @Test
+    fun `the badge answer becomes the app's marker, checkmark over eye`() {
+        assertEquals(
+            "a watched title takes the checkmark",
+            PickerWatch.COMPLETE,
+            watchOf(watched = true, partially = false)
+        )
+        assertEquals(
+            "a show resolved as both keeps the checkmark - the corner has one slot",
+            PickerWatch.COMPLETE,
+            watchOf(watched = true, partially = true)
+        )
+        assertEquals(
+            "started and unfinished is the eye",
+            PickerWatch.PARTIAL,
+            watchOf(watched = false, partially = true)
+        )
+        assertEquals(
+            "and an unmarked title draws nothing",
+            PickerWatch.NONE,
+            watchOf(watched = false, partially = false)
+        )
+    }
+
+    @Test
+    fun `a candidate's verdict comes from the key the badge cache uses`() {
+        val key = watchedMarkerKey("tmdb:603", "series")
+        assertEquals(
+            "the cache keys type::id, with the type normalized to movie or series",
+            "series::tmdb:603",
+            key
+        )
+        assertEquals(
+            "tv and show are the same namespace, as they are everywhere else",
+            watchedMarkerKey("tt0944947", "tv"),
+            watchedMarkerKey("tt0944947", "show")
+        )
+        assertEquals(
+            "and an IMDb id is not rewritten: the cache resolves both forms",
+            "movie::tt0133093",
+            watchedMarkerKey("tt0133093", "movie")
+        )
+        assertNull(
+            "a row with no id form the caches know cannot wear a marker",
+            watchedMarkerKey("the wire", "series")
+        )
+    }
+
+    @Test
+    fun `the pass may upgrade a Continue Watching eye but never take it away`() {
+        val eye = PickerWatch.PARTIAL
+        assertEquals(
+            "a finished show trades the eye for the checkmark",
+            PickerWatch.COMPLETE,
+            resolveWatch(eye, complete = setOf("series::tmdb:1"), partial = emptySet(),
+                key = "series::tmdb:1")
+        )
+        assertEquals(
+            "a tracker that answers nothing leaves the history's eye alone",
+            eye,
+            resolveWatch(eye, complete = emptySet(), partial = emptySet(), key = "series::tmdb:1")
+        )
+        assertEquals(
+            "an unmarked candidate becomes the eye when the pass says started",
+            PickerWatch.PARTIAL,
+            resolveWatch(
+                PickerWatch.NONE,
+                complete = emptySet(),
+                partial = setOf("series::tmdb:1"),
+                key = "series::tmdb:1"
+            )
+        )
+        assertNull(
+            "and an id with no cache key is simply not asked about",
+            watchedMarkerKey("", "movie")
+        )
+    }
+
+    @Test
+    fun `a half-watched show counts as watched for the source rule`() {
+        val eye = candidate("half", type = "series", inLibrary = true, watch = PickerWatch.PARTIAL)
+
+        assertTrue("the eye is a marker, so it is a verdict", eye.watched)
+        assertTrue("and it is the eye, not the checkmark", eye.partiallyWatched)
+        assertFalse(
+            "so a Library row that is started-but-unfinished waits for Continue Watching",
+            sourcesAllow(eye, PickerSource.defaults)
+        )
+        val finished =
+            candidate("done", type = "series", inLibrary = true, watch = PickerWatch.COMPLETE)
+        assertTrue(finished.watched)
+        assertFalse("a finished show wears no eye", finished.partiallyWatched)
+        val fresh = candidate("fresh", inLibrary = true)
+        assertFalse("and an unmarked row wears neither", fresh.watched)
     }
 
     // ── 3. the gates the picker must not bypass ────────────────────────────
@@ -205,7 +306,7 @@ class PickerRulesTest {
             name = "B",
             rating = 6.0,
             genres = setOf("Comedy"),
-            watched = true,
+            watch = PickerWatch.PARTIAL,
             inContinue = true
         )
         val filters = PickerFilters(

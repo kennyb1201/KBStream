@@ -312,7 +312,11 @@ private fun PickerTile(
         GlobalPosterCard(
             posterUrl = posterUrlOf(candidate),
             contentDescription = candidate.name,
+            // The app's marker, not a picker-only tick: the checkmark for a
+            // watched movie or a finished show, the eye for a show that is
+            // started but not finished (spec 2026-12-09).
             isWatched = candidate.watched,
+            isPartiallyWatched = candidate.partiallyWatched,
             onClick = { onOpen(candidate) },
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
@@ -370,7 +374,10 @@ private fun PickerShuffleOverlay(
             GlobalPosterCard(
                 posterUrl = posterUrlOf(candidate),
                 contentDescription = candidate.name,
+                // The same mark the tile draws, so the shuffle popup cannot
+                // disagree with the grid it came from (spec 2026-12-09).
                 isWatched = candidate.watched,
+                isPartiallyWatched = candidate.partiallyWatched,
                 onClick = onPlay,
                 posterWidth = posterSize.width * 0.8f,
                 posterHeight = posterSize.height * 0.8f,

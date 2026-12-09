@@ -168,6 +168,73 @@ internal fun genreIdsOf(names: Collection<String>, isTv: Boolean): String? {
 }
 
 /**
+ * How a picked title reads in its corner (spec 2026-12-09).
+ *
+ * The APP's marker rule, not a picker rule: a movie takes the checkmark once it
+ * is watched; a show takes the eye while it is started but unfinished and the
+ * checkmark once it is finished. [NONE] draws nothing. The verdict comes from
+ * the same badge pass Home and Browse read ([WatchedStatusRepository]), so the
+ * picker cannot disagree with the rail the same title sits on.
+ */
+internal enum class PickerWatch {
+    NONE,
+    PARTIAL,
+    COMPLETE
+}
+
+/**
+ * The verdict for a key the badge pass answered (spec 2026-12-09).
+ *
+ * The checkmark wins when a title resolves to both, the way Home's marker pass
+ * subtracts the eye from the finished set: a show whose last episode was just
+ * watched still reports "partial" until the tracker's next refresh.
+ */
+internal fun watchOf(watched: Boolean, partially: Boolean): PickerWatch = when {
+    watched -> PickerWatch.COMPLETE
+    partially -> PickerWatch.PARTIAL
+    else -> PickerWatch.NONE
+}
+
+/**
+ * The key a watched verdict is reported under for a candidate's own parts.
+ *
+ * The repository keys its cache `type::id` with the type normalized to
+ * `movie`/`series`, and it resolves BOTH id forms (IMDb `tt…` and `tmdb:<n>`) - 
+ * so a catalog title watched under its IMDb id still matches, which is the same
+ * normalization rule the Home markers use. Null means this id is not one the
+ * badge caches know, and the candidate keeps whatever mark it already has.
+ */
+internal fun watchedMarkerKey(id: String, type: String): String? {
+    val normalized = id.trim()
+    if (!normalized.startsWith("tt") && !normalized.startsWith("tmdb:")) return null
+    val mediaType = when (type.lowercase()) {
+        "movie" -> "movie"
+        "series", "show", "tv" -> "series"
+        else -> type.lowercase()
+    }
+    return "$mediaType::$normalized"
+}
+
+/**
+ * The mark to draw after the badge pass answered.
+ *
+ * [current] is the mark the candidate already carries, which is what a
+ * Continue Watching row says when the trackers answer nothing about it: such a
+ * row IS started (that is why it is in the history), so an empty answer must
+ * not take its eye away - only upgrade it to a checkmark.
+ */
+internal fun resolveWatch(
+    current: PickerWatch,
+    complete: Set<String>,
+    partial: Set<String>,
+    key: String?
+): PickerWatch {
+    if (key == null) return current
+    val resolved = watchOf(watched = key in complete, partially = key in partial)
+    return if (resolved == PickerWatch.NONE) current else resolved
+}
+
+/**
  * One thing the picker may choose.
  *
  * [key] is the dismissal identity (the "not tonight" list) and is deliberately
@@ -191,7 +258,12 @@ internal data class PickerCandidate(
     val keywords: Set<String> = emptySet(),
     val rating: Double? = null,
     val popular: Double? = null,
-    val watched: Boolean = false,
+    /**
+     * The corner marker, resolved by the badge pass (spec 2026-12-09). A
+     * Continue Watching row starts as [PickerWatch.PARTIAL] because its history
+     * says it is started; the pass may upgrade it to the checkmark.
+     */
+    val watch: PickerWatch = PickerWatch.NONE,
     val inLibrary: Boolean = false,
     val inWatchlist: Boolean = false,
     val inContinue: Boolean = false,
@@ -206,7 +278,16 @@ internal data class PickerCandidate(
 
     /** The mood was applied by the read that produced this row (a genre query). */
     val moodVerified: Boolean = false
-)
+) {
+
+    /** Already started: what the source rule calls watched. */
+    val watched: Boolean
+        get() = watch != PickerWatch.NONE
+
+    /** Started and not finished: the eye badge. */
+    val partiallyWatched: Boolean
+        get() = watch == PickerWatch.PARTIAL
+}
 
 /** The three chips, as one value. */
 internal data class PickerFilters(

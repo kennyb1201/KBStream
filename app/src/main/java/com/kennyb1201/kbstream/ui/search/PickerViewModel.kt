@@ -14,6 +14,8 @@ import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import com.kennyb1201.kbstream.ui.home.watchedMarkerPreload
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +62,14 @@ class PickerViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
 
     private val context = application.applicationContext
+
+    /**
+     * The app's marker source, not a picker copy of it (spec 2026-12-09).
+     * Constructed per ViewModel the way Home's is; the repository resolves the
+     * ACTIVE profile's trackers and history itself, which is what keeps a kids
+     * profile ticking from its own trackers.
+     */
+    private val watchedStatus = WatchedStatusRepository(application)
 
     private val _filters = MutableStateFlow(loadFilters())
 
@@ -160,6 +170,7 @@ class PickerViewModel @Inject constructor(
         _local.value = byName.values.toList()
         gateForKids()
         decorateIfNeeded()
+        markWatched()
     }
 
     /**
@@ -196,9 +207,87 @@ class PickerViewModel @Inject constructor(
                 WatchHistoryRepository(context).continueWatchingParentsFlow().collect { rows ->
                     _continue.value = rows.map(::continueCandidate)
                     decorateIfNeeded()
+                    markWatched()
                 }
             }
         }
+    }
+
+    // ── the watched markers (spec 2026-12-09) ──────────────────────────────
+
+    /** Badge keys already asked about, so a page or a chip never re-asks. */
+    private val marked = HashSet<String>()
+
+    /** One badge pass at a time; a second would spend the same preload twice. */
+    private var marking = false
+
+    /**
+     * Resolves the eye/checkmark for every candidate, through the app's own
+     * badge repository.
+     *
+     * Kenny asked whether the picker had the watch markers; it drew the eye only
+     * for the Continue Watching rows, because those were the only candidates
+     * that carried a verdict at all - a Library or Everywhere title was always
+     * "unwatched", so it showed no marker AND could not be excluded.
+     *
+     * This is the same read Home's marker pass makes:
+     * [watchedMarkerPreload] builds the `(id, type)` pairs through the one id
+     * rule every badge surface uses (IMDb and `tmdb:<n>` forms both), and
+     * [WatchedStatusRepository.preloadAndGetWatchedAndPartialKeys] answers both
+     * halves from ONE preload against the profile-scoped cache. So a picker open
+     * costs what the cache already holds - no per-card network fan-out, and
+     * nothing a tracker quota pays for again per open. Ids already asked about
+     * are skipped, so a catalog paging in behind the viewer does not repeat the
+     * pass for rows it has already marked.
+     *
+     * Markers may land a moment after the first paint, which is the spec's
+     * allowed order; they always land, because the pass runs on every change to
+     * the candidate rows.
+     */
+    private fun markWatched() {
+        if (marking) return
+        val rows = _local.value + _continue.value + _catalog.value
+        if (rows.isEmpty()) return
+        val asked = rows
+            .mapNotNull { candidate ->
+                watchedMarkerPreload(
+                    listOf(MetaPreview(id = candidate.id, type = candidate.type, name = candidate.name))
+                ).firstOrNull()
+            }
+            .distinct()
+            .filter { (id, type) -> "$type::$id" !in marked }
+        if (asked.isEmpty()) return
+        marking = true
+        viewModelScope.launch {
+            try {
+                val (complete, partial) = runCatching {
+                    watchedStatus.preloadAndGetWatchedAndPartialKeys(asked)
+                }.getOrNull() ?: return@launch
+                // Recorded only once the answer landed: a failed pass must be
+                // retried on the next change, not remembered as "asked".
+                asked.forEach { (id, type) -> marked += "$type::$id" }
+                applyWatch(complete, partial)
+            } finally {
+                marking = false
+            }
+        }
+    }
+
+    /** Repaints every candidate from one badge answer. */
+    private fun applyWatch(complete: Set<String>, partial: Set<String>) {
+        fun mark(candidate: PickerCandidate): PickerCandidate = candidate.copy(
+            watch = resolveWatch(
+                current = candidate.watch,
+                complete = complete,
+                partial = partial,
+                key = watchedMarkerKey(candidate.id, candidate.type)
+            )
+        )
+
+        _local.update { rows -> rows.map(::mark) }
+        _continue.update { rows -> rows.map(::mark) }
+        _catalog.update { rows -> rows.map(::mark) }
+        _picked.update { picked -> picked?.let(::mark) }
     }
 
     private fun continueCandidate(row: WatchHistoryEntity): PickerCandidate {
@@ -214,8 +303,10 @@ class PickerViewModel @Inject constructor(
             posterUrl = row.poster ?: row.backdropUrl,
             // A Continue Watching row is what "started" means; the picker may
             // only offer it when the Continue Watching source is on (see
-            // sourcesAllow), which is exactly the spec's rule.
-            watched = true,
+            // sourcesAllow), which is exactly the spec's rule. The mark starts
+            // as the eye - the history says started - and the badge pass may
+            // upgrade it to the checkmark (spec 2026-12-09).
+            watch = PickerWatch.PARTIAL,
             inContinue = true
         )
     }
@@ -338,6 +429,7 @@ class PickerViewModel @Inject constructor(
                     // The chips moved on: this batch is not theirs any more.
                     if (generation != catalogGeneration) return@launch
                     _catalog.value = loaded.toList()
+                    markWatched()
                     if (!PickerCatalogRules.more(fullPageSize, loaded.size, page)) break
                 }
             } finally {
