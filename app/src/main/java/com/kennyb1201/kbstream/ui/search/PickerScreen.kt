@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +42,13 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
+import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
+import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.trailerMenuAction
+import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
+import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.library.LibraryViewModel
@@ -49,6 +57,7 @@ import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import kotlinx.coroutines.android.awaitFrame
 
 /**
  * Search's "Pick something" screen (spec 2026-12-08, picker).
@@ -95,8 +104,38 @@ internal fun PickerScreen(
     val picked by picker.picked.collectAsStateWithLifecycle()
     val catalogLoading by picker.catalogLoading.collectAsStateWithLifecycle()
 
+    // The long-press menu (spec 2026-12-09): the same PosterContextMenu every
+    // other poster surface opens, on both the grid's tiles and the shuffle's
+    // poster. Its state lives here because the two draw the same menu, and the
+    // requester it hands back with is the tile's own - closing the menu has to
+    // leave the D-pad where it was pressed.
+    var menuFor by remember { mutableStateOf<PickerCandidate?>(null) }
+    var menuRequester by remember { mutableStateOf<FocusRequester?>(null) }
+    var returnPulse by remember { mutableStateOf(0) }
+    LaunchedEffect(returnPulse) {
+        if (returnPulse == 0) return@LaunchedEffect
+        // One frame: the tile is back in composition only after the menu's
+        // scrim is gone, and a request against an unattached node is missed.
+        awaitFrame()
+        runCatching { menuRequester?.requestFocus() }
+    }
+    val openMenu: (PickerCandidate, FocusRequester?) -> Unit = { candidate, requester ->
+        menuRequester = requester
+        menuFor = candidate
+    }
+    val closeMenu = {
+        menuFor = null
+        returnPulse++
+    }
+
     BackHandler {
-        if (picked != null) picker.dismissShuffle() else onClose()
+        when {
+            // Back closes the menu before it closes what the menu is over: the
+            // order every other surface uses.
+            menuFor != null -> closeMenu()
+            picked != null -> picker.dismissShuffle()
+            else -> onClose()
+        }
     }
 
     Box(
@@ -148,7 +187,8 @@ internal fun PickerScreen(
             } else {
                 PickerGrid(
                     candidates = offer,
-                    onOpen = onOpenTitle
+                    onOpen = onOpenTitle,
+                    onLongPress = { candidate, requester -> openMenu(candidate, requester) }
                 )
             }
         }
@@ -159,10 +199,96 @@ internal fun PickerScreen(
                 onPlay = { onOpenTitle(candidate) },
                 onRespin = { picker.shuffle(respin = true) },
                 onNotTonight = { picker.notTonight() },
+                // The popup's poster gets the same menu: Kenny asked for the
+                // long press on the picker, and a poster that ignores it is the
+                // dead affordance this file's own rule forbids. Play / Respin /
+                // Not tonight stay the popup's answers.
+                onLongPress = { openMenu(candidate, null) },
                 onClose = { picker.dismissShuffle() }
             )
         }
+
+        menuFor?.let { candidate ->
+            PickerTileMenu(
+                candidate = candidate,
+                onOpen = {
+                    closeMenu()
+                    onOpenTitle(candidate)
+                },
+                onWatched = { watched -> picker.setWatched(candidate, watched) },
+                onNotTonight = { picker.hideForTonight(candidate) },
+                onDismiss = closeMenu
+            )
+        }
     }
+}
+
+/**
+ * The grid tile's long-press menu (spec 2026-12-09).
+ *
+ * The shared [PosterContextMenu], so a picker tile answers a hold with the rows
+ * its title gets on Home, in Search results and on every other poster surface:
+ * details, trailer, watched marking, and the library rows that menu draws itself
+ * from [LibraryAddTarget]. "Not tonight" is this surface's own hide - the same
+ * seven days the shuffle's answer writes - because the picker is the one screen
+ * whose hide is "not this one, not now".
+ */
+@Composable
+private fun PickerTileMenu(
+    candidate: PickerCandidate,
+    onOpen: () -> Unit,
+    onWatched: (Boolean) -> Unit,
+    onNotTonight: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isWatched = candidate.watch == PickerWatch.COMPLETE
+    // The same id split every other menu uses: a candidate may be keyed by
+    // `tmdb:<n>` or by its IMDb id, and the adds want both.
+    val ids = com.kennyb1201.kbstream.data.library.LibraryIds.split(candidate.id)
+
+    PosterContextMenu(
+        title = candidate.name,
+        subtitle = listOfNotNull(
+            candidate.year?.toString(),
+            "Pick something"
+        ).joinToString(" · "),
+        libraryTarget = LibraryAddTarget(
+            mediaType = candidate.type,
+            imdbId = ids.imdbId,
+            tmdbId = ids.tmdbId,
+            title = candidate.name,
+            year = candidate.year,
+            posterUrl = posterUrlOf(candidate)
+        ),
+        actions = listOf(
+            PosterContextAction(
+                label = "Go to Details",
+                description = "Open this title's detail page"
+            ) { onOpen() },
+            trailerMenuAction(
+                context = context,
+                tmdbId = ids.tmdbId,
+                type = candidate.type,
+                imdbId = ids.imdbId,
+                titleName = candidate.name,
+                onDismissFirst = onDismiss
+            ),
+            PosterContextAction(
+                label = watchedMenuLabel(isWatched = isWatched, mediaType = candidate.type),
+                description = watchedMenuDescription(
+                    isWatched = isWatched,
+                    mediaType = candidate.type
+                )
+            ) { onWatched(!isWatched) },
+            PosterContextAction(
+                label = "Not tonight",
+                description = "Take this one out of the picker for seven days",
+                isDestructive = true
+            ) { onNotTonight() }
+        ),
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -281,7 +407,16 @@ private fun PickerEmpty(hint: String) {
 }
 
 @Composable
-private fun PickerGrid(candidates: List<PickerCandidate>, onOpen: (PickerCandidate) -> Unit) {
+private fun PickerGrid(
+    candidates: List<PickerCandidate>,
+    onOpen: (PickerCandidate) -> Unit,
+    /**
+     * A hold on a tile (spec 2026-12-09). The tile's own [FocusRequester] comes
+     * with it: the menu hands focus back to that node when it closes, which is
+     * what "closing it returns focus to the tile" means for a D-pad.
+     */
+    onLongPress: (PickerCandidate, FocusRequester) -> Unit
+) {
     val posterSize = rememberPosterSize()
     val tileWidth = rememberPosterTileWidth(posterSize.width)
     LazyVerticalGrid(
@@ -292,7 +427,14 @@ private fun PickerGrid(candidates: List<PickerCandidate>, onOpen: (PickerCandida
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         items(candidates, key = { it.key }) { candidate ->
-            PickerTile(candidate = candidate, posterSize = posterSize, onOpen = onOpen)
+            val tileFocus = remember(candidate.key) { FocusRequester() }
+            PickerTile(
+                candidate = candidate,
+                posterSize = posterSize,
+                onOpen = onOpen,
+                focusRequester = tileFocus,
+                onLongPress = { onLongPress(candidate, tileFocus) }
+            )
         }
     }
 }
@@ -301,12 +443,15 @@ private fun PickerGrid(candidates: List<PickerCandidate>, onOpen: (PickerCandida
 private fun PickerTile(
     candidate: PickerCandidate,
     posterSize: com.kennyb1201.kbstream.ui.components.PosterSize,
-    onOpen: (PickerCandidate) -> Unit
+    onOpen: (PickerCandidate) -> Unit,
+    focusRequester: FocusRequester,
+    onLongPress: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .width(rememberPosterTileWidth(posterSize.width))
+            .focusRequester(focusRequester)
             .onFocusChanged { focused = it.hasFocus }
     ) {
         GlobalPosterCard(
@@ -318,6 +463,9 @@ private fun PickerTile(
             isWatched = candidate.watched,
             isPartiallyWatched = candidate.partiallyWatched,
             onClick = { onOpen(candidate) },
+            // The hold is the menu, the press stays the Detail page: the card
+            // tells the two apart itself, so a long press never also clicks.
+            onLongClick = onLongPress,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             // Its own id and type, so the shared art resolver fills in the
@@ -349,6 +497,8 @@ private fun PickerShuffleOverlay(
     onPlay: () -> Unit,
     onRespin: () -> Unit,
     onNotTonight: () -> Unit,
+    /** The poster's long press: the same menu the grid's tiles open. */
+    onLongPress: () -> Unit,
     onClose: () -> Unit
 ) {
     val posterSize = rememberPosterSize()
@@ -379,6 +529,10 @@ private fun PickerShuffleOverlay(
                 isWatched = candidate.watched,
                 isPartiallyWatched = candidate.partiallyWatched,
                 onClick = onPlay,
+                // A hold opens the same menu the tiles do (spec 2026-12-09): a
+                // poster that ignores a long press is the dead affordance this
+                // surface would otherwise be the only one to have.
+                onLongClick = onLongPress,
                 posterWidth = posterSize.width * 0.8f,
                 posterHeight = posterSize.height * 0.8f,
                 artId = candidate.id,

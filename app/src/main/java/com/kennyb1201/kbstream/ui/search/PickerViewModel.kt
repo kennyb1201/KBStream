@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.search
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.addon.MetaPreview
@@ -366,6 +367,44 @@ class PickerViewModel @Inject constructor(
         if (index >= 0) _picked.value = matches[index]
     }
 
+    /**
+     * The menu's watched answer for one tile (spec 2026-12-09).
+     *
+     * The same repository the markers are read from, so the write and the
+     * verdict cannot disagree: [markWatchedLocal] is the app-wide mark Home,
+     * Search and the rails use, which also clears the title's resume row and
+     * mirrors its other id flavor. The badge pass then runs again - with its
+     * "already asked" set dropped - because the checkmark is what the viewer
+     * pressed for, and the cached answer is the verdict this mark replaced.
+     */
+    internal fun setWatched(candidate: PickerCandidate, watched: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                if (watched) {
+                    watchedStatus.markWatchedLocal(candidate.id, candidate.type)
+                } else {
+                    watchedStatus.markUnwatchedLocal(candidate.id, candidate.type)
+                }
+            }.onFailure { e ->
+                Log.e(TAG, "picker watched mark failed for ${candidate.id}", e)
+            }
+            marked.clear()
+            markWatched()
+        }
+    }
+
+    /**
+     * "Not tonight" for one tile (the grid's and the popup's long press): the
+     * same seven days [notTonight] writes for the shuffle, so the two answers
+     * are one rule with one store. The offer recomputes from `_hidden`, so the
+     * tile leaves the grid immediately.
+     */
+    internal fun hideForTonight(candidate: PickerCandidate) {
+        PickerNotTonight.hide(context, candidate.key)
+        _hidden.value = PickerNotTonight.live(context)
+        _picked.update { picked -> if (picked?.key == candidate.key) null else picked }
+    }
+
     /** "Not tonight": seven days out of the picker, and nothing else. */
     internal fun notTonight() {
         val current = _picked.value ?: return
@@ -570,6 +609,14 @@ class PickerViewModel @Inject constructor(
     }
 
     private companion object {
+        /**
+         * The tag a failed mark is logged under (spec 2026-12-09). A write the
+         * viewer pressed and cannot see the result of has to leave a line
+         * somewhere, or the next "marking watched does nothing" report has no
+         * evidence to read.
+         */
+        const val TAG = "PICKER"
+
         const val PREFS_BASE = "kbstream_picker"
         const val KEY_RUNTIME = "runtime"
         const val KEY_MOOD = "mood"
