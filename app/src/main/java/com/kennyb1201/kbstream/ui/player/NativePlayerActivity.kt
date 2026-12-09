@@ -19408,6 +19408,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             "PLAYER_VIDEO",
             "Auto-switching to next source: ${nextStream.displayLabel()} (index=$index/${sources.size})"
         )
+        noteRecoveryChoice(index, nextStream, tab)
         reconnectingContainer.visibility = View.VISIBLE
         hideBufferingSpinner()
         reconnectingText.text = statusText ?: "Trying next source: ${nextStream.displayLabel()}…"
@@ -19420,6 +19421,59 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             switchToSource(nextStream, isAutoRecovery = true)
         }
         return true
+    }
+
+    /**
+     * One line for an automatic source pick: its position, and why every row the
+     * walk stepped over between the current source and it was passed (spec
+     * 2026-12-08 addendum, second paste).
+     *
+     * The 2026-12-09 report was "source switch auto index=11/18 landed on
+     * DUBBED/PL while an EN row sat at 16/18", and the session trace carried the
+     * index and nothing about the walk: whether 12-15 were tried and failed, or
+     * skipped as dead add-ons or hash rows, could not be told from the paste. The
+     * MPV engine has written its crossing line since 2026-12-08; this engine - the
+     * one a TCL box runs - had none, so the report's own engine was the silent
+     * one.
+     *
+     * A pick inside the sunk class is said out loud with `crossing`: the walk is
+     * the ranked list's own order, so reaching a foreign-only row means every row
+     * above it was tried and failed, and a session that ended on a Polish-only
+     * copy has to show that rather than look like a ranking mistake.
+     */
+    private fun noteRecoveryChoice(index: Int, picked: Stream, tab: String?) {
+        // A tab-scoped advance only walks that add-on's rows, so "the rows above"
+        // in the merged list were not this walk's to pass. Only the merged walk
+        // reports them.
+        val passed = if (tab != null || index <= currentSourceIndex + 1) {
+            emptyList()
+        } else {
+            (currentSourceIndex + 1 until index).map { position ->
+                val row = sources[position]
+                val reason = when {
+                    row.url.isNullOrBlank() -> "hash-row"
+                    SourceAddonSession.isDead(sourceAddons, position, sessionDeadAddons) ->
+                        "dead-addon"
+                    else -> "skipped"
+                }
+                "${position + 1} $reason"
+            }
+        }
+        val crossing = StreamRanker.isKnownBadStream(picked)
+        val line = buildString {
+            append("source recovery: ")
+            if (crossing) append("no honest source left, crossing to ") else append("pick ")
+            append('#').append(index + 1).append('/').append(sources.size)
+            append(" · ").append(StreamRanker.explain(picked))
+            if (passed.isNotEmpty()) {
+                append(" · above: ").append(passed.joinToString(", "))
+            }
+        }
+        if (crossing) Log.i("PLAYER", line) else Log.w("PLAYER", line)
+        // The release APK has no logcat and a television has no way to read one,
+        // so the same line goes into the session trace the diagnostics paste
+        // prints.
+        PlaybackSessionTrace.note(line)
     }
 
     /**
