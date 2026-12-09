@@ -49,6 +49,34 @@ object ImageCacheBudget {
      * value comes from the platform, and a cache of zero bytes would make every
      * tile a decode.
      */
+    /**
+     * The hero share of the cache (spec 2026-12-08, F5).
+     *
+     * A hero backdrop is 1280x720 of ARGB - ~3.5 MB decoded - and the field
+     * paste read `hero 38 MB/22 entries` inside a 48 MB cache, with card tiles
+     * (0.4 MB each) evicted behind them. Twenty-two hero bitmaps is not a working
+     * set: Home draws one at a time. This is the share the hero art may hold
+     * before it is the thing evicting the rail, reported beside the cache size so
+     * the next paste can say which side of it the session sat on.
+     *
+     * A quarter of the budget, floored at two heroes and capped at half - the cap
+     * matters on a small box where 25% would be below one decode's worth of room
+     * beside the draw in flight, and the ceiling stops a large cache from handing
+     * the hero most of itself.
+     */
+    const val HERO_SHARE_PERCENT = 25L
+
+    /** One hero backdrop at the lookahead's decode size, in bytes (RGBA 8bpp). */
+    const val HERO_BITMAP_BYTES = 1280L * 720L * 4L
+
+    fun heroShareBytes(budgetBytes: Long): Long {
+        if (budgetBytes <= 0L) return 0L
+        val share = budgetBytes * HERO_SHARE_PERCENT / 100L
+        return share
+            .coerceAtLeast(HERO_BITMAP_BYTES * 2L)
+            .coerceAtMost(budgetBytes / 2L)
+    }
+
     fun forHeapClass(heapClassBytes: Long): Long {
         if (heapClassBytes <= 0L) return MIN_BYTES
         // Multiply before dividing: the class is a whole number of MiB, so this

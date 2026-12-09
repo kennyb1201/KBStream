@@ -300,6 +300,49 @@ internal fun seasonEpisodesAreAnAnswer(
     episodes: List<ResolvedEpisode>?
 ): Boolean = !episodes.isNullOrEmpty()
 
+/**
+ * True when every episode in [episodes] has already aired, by [todayMs].
+ *
+ * The season list of a fully aired season cannot change (spec 2026-12-08, F3):
+ * TMDB does not rewrite history, so a cached copy of it is as good tomorrow as
+ * it is today. The 12h memory TTL was re-asking for those seasons - 5,645 season
+ * calls in one session, `seasonSrc=mem:10881 disk:1957 net:5150` - and every
+ * re-ask is a request queued behind a Home build.
+ *
+ * An episode with no air date counts as NOT aired: a date the feed did not give
+ * is one this rule cannot vouch for, and the conservative answer keeps the TTL.
+ * Pure, so the rule is testable without a repository.
+ */
+internal fun seasonFullyAired(
+    episodes: List<ResolvedEpisode>?,
+    todayMs: Long
+): Boolean {
+    if (episodes.isNullOrEmpty()) return false
+    val today = java.time.Instant.ofEpochMilli(todayMs)
+        .atZone(java.time.ZoneOffset.UTC)
+        .toLocalDate()
+    return episodes.all { episode ->
+        val date = episode.airDate.orEmpty().trim()
+        val aired = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+        aired != null && !aired.isAfter(today)
+    }
+}
+
+/**
+ * How long a failed or empty season is remembered (spec 2026-12-08, F3).
+ *
+ * Empty seasons used to be a pure MISS, so a show with a season TMDB has no
+ * episodes for was asked again by every walk in the session - the paste's
+ * `season=5645` leg. The negative entry is deliberately short: it prevents a
+ * re-ask inside the same build and the build after it, and it expires before it
+ * can hide an episode that was merely late to air.
+ */
+internal const val SEASON_NEGATIVE_TTL_MS = 90L * 1000L
+
+/** True while a negative entry stamped at [stampedAtMs] is still fresh. */
+internal fun seasonNegativeStillHeld(stampedAtMs: Long, nowMs: Long): Boolean =
+    stampedAtMs > 0L && nowMs - stampedAtMs < SEASON_NEGATIVE_TTL_MS
+
 class TmdbRepository private constructor(context: Context) :
     MemoryPressure.Releasable {
 
@@ -1010,6 +1053,29 @@ class TmdbRepository private constructor(context: Context) :
     private val seasonMemoryHits = java.util.concurrent.atomic.AtomicInteger()
     private val seasonDiskHits = java.util.concurrent.atomic.AtomicInteger()
     private val seasonFetches = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * The same season counts by the LEG that asked (spec 2026-12-08, F3).
+     *
+     * `seasonSrc` said how many season lookups went to the network but not who
+     * asked them, so `calls-tmdb-legs: season=5645` could not be attributed to
+     * Continue Watching's walk, the Upcoming repair, Detail's episode list or a
+     * player. One map per kind, keyed by the leg name the caller passes.
+     */
+    private val seasonLegHits =
+        java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val seasonLegFetches =
+        java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+    /**
+     * Seasons that just answered nothing, or just failed: keyed like the season
+     * cache, stamped when the refusal was recorded (spec 2026-12-08, F3).
+     *
+     * See [SEASON_NEGATIVE_TTL_MS]: it exists so one build cannot re-ask for the
+     * season another leg just failed to get, not to remember a failure for long.
+     */
+    private val seasonNegative =
+        java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val railEvictions = java.util.concurrent.atomic.AtomicInteger()
     private val seasonEvictions = java.util.concurrent.atomic.AtomicInteger()
     private val MAX_RESOLUTION_ENTRIES = 500
@@ -1136,7 +1202,33 @@ class TmdbRepository private constructor(context: Context) :
             " railSrc=mem:${railMemoryHits.get()} disk:${railDiskHits.get()}" +
             " seasonSrc=mem:${seasonMemoryHits.get()}" +
             " disk:${seasonDiskHits.get()} net:${seasonFetches.get()}" +
+            // Who asked (spec 2026-12-08, F3): net and hit per leg, so the next
+            // season-volume report names the walk that made the calls.
+            " seasonLegs=" + seasonLegsLine() +
             " evicted=rail:${railEvictions.get()} season:${seasonEvictions.get()}"
+
+    /**
+     * One count per leg that asked for a season (spec 2026-12-08, F3).
+     *
+     * `net` is the number of lookups that reached the network, `hit` the ones a
+     * cache answered - the pair says whether a leg's volume is a cache problem
+     * or a walk asking too often.
+     */
+    private fun seasonLegsLine(): String {
+        val legs = (seasonLegFetches.keys + seasonLegHits.keys).sorted()
+        if (legs.isEmpty()) return "none"
+        return legs.joinToString(",") { leg ->
+            "$leg:net${seasonLegFetches[leg]?.get() ?: 0}/hit${seasonLegHits[leg]?.get() ?: 0}"
+        }
+    }
+
+    /** Counts one season answer for [leg], fetched or served from a cache. */
+    private fun countSeasonLeg(leg: String, fetched: Boolean) {
+        val bucket =
+            (if (fetched) seasonLegFetches else seasonLegHits)
+                .getOrPut(leg) { java.util.concurrent.atomic.AtomicInteger() }
+        bucket.incrementAndGet()
+    }
 
     private fun pruneImdbCacheOnce() {
         if (cachePruned.compareAndSet(false, true)) {
@@ -2899,19 +2991,26 @@ class TmdbRepository private constructor(context: Context) :
     suspend fun getSeasonEpisodes(
         tvId: Int,
         season: Int,
-        imdbId: String
+        imdbId: String,
+        /**
+         * Which leg is asking, for the `seasonLegs=` diagnostic (spec
+         * 2026-12-08, F3). Defaulted so existing callers keep working; the Home
+         * legs name themselves so a paste can attribute the volume.
+         */
+        leg: String = "ui"
     ): List<ResolvedEpisode> {
         val coalesceKey = "$tvId:$season:$imdbId"
         val lock = seasonLoadLocks.getOrPut(coalesceKey) { Mutex() }
         return lock.withLock {
-            loadSeasonEpisodes(tvId, season, imdbId)
+            loadSeasonEpisodes(tvId, season, imdbId, leg)
         }
     }
 
     private suspend fun loadSeasonEpisodes(
         tvId: Int,
         season: Int,
-        imdbId: String
+        imdbId: String,
+        leg: String
     ): List<ResolvedEpisode> {
         if (apiKey.isBlank()) {
             throw IllegalStateException("TMDB API key is missing")
@@ -2966,7 +3065,11 @@ class TmdbRepository private constructor(context: Context) :
         // Neither cache may serve an empty list as an answer: see
         // [seasonEpisodesAreAnAnswer]. A cached failure is skipped, not
         // returned, so the lookup below runs and the real list replaces it.
-        if (cached != null && (parked || now - cached.first < seasonEpisodesCacheTtlMs)) {
+        // A fully aired season cannot change, so its cached copy is served past
+        // the TTL too (spec 2026-12-08, F3): the 12h re-ask of a season TMDB has
+        // long finished was one of the 5,645 season calls in the paste.
+        val cachedIsFinal = cached != null && seasonFullyAired(cached.second, now)
+        if (cached != null && (parked || cachedIsFinal || now - cached.first < seasonEpisodesCacheTtlMs)) {
             val named = cached.second.namedEpisodesOnly()
             if (seasonEpisodesAreAnAnswer(named)) {
                 // A hit re-stamps, exactly as the detail and rail caches do
@@ -2982,6 +3085,7 @@ class TmdbRepository private constructor(context: Context) :
                 // be protecting the entry that is wrong.
                 seasonEpisodesCache[key] = now to cached.second
                 seasonMemoryHits.incrementAndGet()
+                countSeasonLeg(leg, fetched = false)
                 return seasonWithOrderNumbers(named, season, orderCatalogue)
             }
         }
@@ -2999,6 +3103,7 @@ class TmdbRepository private constructor(context: Context) :
             if (named != null && seasonEpisodesAreAnAnswer(named)) {
                 seasonEpisodesCache[key] = now to named
                 seasonDiskHits.incrementAndGet()
+                countSeasonLeg(leg, fetched = false)
                 return seasonWithOrderNumbers(named, season, orderCatalogue)
             }
         }
@@ -3008,7 +3113,24 @@ class TmdbRepository private constructor(context: Context) :
         // contract (a list, never a throw) and saves the in-flight machinery.
         if (parked) return emptyList()
 
-        val seasonDetail = fetchSeasonDetailOnce(key, tvId, season)
+        // A season another leg just failed or found empty is not asked again
+        // inside the negative window (spec 2026-12-08, F3): one build would
+        // otherwise pay for the same hopeless lookup once per walk.
+        val negativeAt = seasonNegative[key]
+        if (negativeAt != null) {
+            if (seasonNegativeStillHeld(negativeAt, now)) return emptyList()
+            seasonNegative.remove(key, negativeAt)
+        }
+
+        countSeasonLeg(leg, fetched = true)
+        val seasonDetail = try {
+            fetchSeasonDetailOnce(key, tvId, season)
+        } catch (e: Throwable) {
+            // Failed, not empty: remembered for the same short window so a
+            // retry storm cannot grow out of one bad answer (spec 2026-12-08).
+            seasonNegative[key] = now
+            throw e
+        }
 
         // TMDB files a "- Specials" row numbered 0 inside a regular
         // season from time to time. It is not an episode the season browser
@@ -3047,6 +3169,11 @@ class TmdbRepository private constructor(context: Context) :
         if (seasonEpisodesAreAnAnswer(episodes)) {
             seasonEpisodesCache[key] = now to episodes
             cacheJson(diskKey, serializeOffMain(seasonEpisodesJsonAdapter, episodes), now)
+        } else {
+            // An empty answer is still a MISS, as [seasonEpisodesAreAnAnswer]
+            // says - it is never cached - but it is not re-asked inside the
+            // negative window (spec 2026-12-08, F3).
+            seasonNegative[key] = now
         }
         return seasonWithOrderNumbers(episodes, season, orderCatalogue)
     }

@@ -30,6 +30,16 @@ internal object HomeCatalogSnapshot {
     private const val PREFS = "kbstream_home_catalog_snapshot"
 
     /**
+     * The last decoded blob, with the key that produced it (spec 2026-12-08,
+     * F4). One entry: a build reads one scope, and a different blob misses.
+     *
+     * Volatile because the ViewModel reads it from the build coroutine while a
+     * save may land from another.
+     */
+    @Volatile
+    private var snapshotMemo: Pair<String, List<Rail>>? = null
+
+    /**
      * At most this many catalog rails. Larger than the pinned batch's cap because
      * a viewer with many add-ons can have more catalogs than Home has pinned
      * "Top ... Today" rows; still bounded so the blob cannot grow without end.
@@ -61,7 +71,21 @@ internal object HomeCatalogSnapshot {
             PerfTrace.recordCount("home.snapshotItems", 0L)
             return emptyList()
         }
+        // The decode is memoised (spec 2026-12-08, F4): `snapshotLoad=1272ms` of
+        // the 6.07 s reconcile was this parse, and a rebuild on the same process
+        // was paying it again for a blob that had not changed. Keyed by the blob
+        // itself, so a write from any source invalidates it.
+        val memoKey = scope + "\u0000" + blob.length + ":" + blob.hashCode()
+        snapshotMemo?.takeIf { it.first == memoKey }?.let { hit ->
+            PerfTrace.recordCount("home.snapshotRails", hit.second.size.toLong())
+            PerfTrace.recordCount(
+                "home.snapshotItems",
+                hit.second.sumOf { rail -> rail.items.size }.toLong()
+            )
+            return hit.second
+        }
         val rails = decode(blob)
+        snapshotMemo = memoKey to rails
         // What the decode produced, which is what the upcoming filter then walks:
         // the filter's cost is items, not rails.
         PerfTrace.recordCount("home.snapshotRails", rails.size.toLong())

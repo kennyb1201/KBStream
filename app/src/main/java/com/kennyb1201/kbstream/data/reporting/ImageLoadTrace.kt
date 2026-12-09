@@ -513,6 +513,31 @@ internal object ImageLoadTrace {
      * part of the line stays byte-identical for a session that never warmed, so
      * old pastes and pinned lines still read the same.
      */
+    /**
+     * The memory cache's size and the hero share of it (spec 2026-12-08, F5).
+     *
+     * The paste read `hero 38 MB/22 entries` out of a 48 MB cache with card
+     * tiles being evicted behind it, and nothing on the line said what the hero
+     * was allowed to hold - so "38 MB" could not be judged against a budget. Set
+     * where the loader is built; 0 until then, and the line then says `unset`
+     * rather than a fabricated number.
+     */
+    @Volatile
+    private var cacheBudgetBytes: Long = 0L
+
+    fun noteCacheBudget(bytes: Long) {
+        cacheBudgetBytes = bytes
+    }
+
+    private fun heroBudgetSuffix(): String {
+        val budget = cacheBudgetBytes
+        if (budget <= 0L) return ""
+        val share = com.kennyb1201.kbstream.data.memory.ImageCacheBudget.heroShareBytes(budget)
+        return " cacheBudget=${budget / (1024L * 1024L)}MB" +
+            " heroShare=${share / (1024L * 1024L)}MB" +
+            " heroDecodedMB=${heroWarmCount * com.kennyb1201.kbstream.data.memory.ImageCacheBudget.HERO_BITMAP_BYTES / (1024L * 1024L)}"
+    }
+
     private fun heroLookaheadLine(): String {
         val draws = heroDrawHits + heroDrawMisses
         val rate = if (draws == 0) 0 else heroDrawHits * 100 / draws
@@ -525,8 +550,9 @@ internal object ImageLoadTrace {
         return "hero: lookahead arrivals=$heroFocusArrivals " +
             "hits=$heroDrawHits misses=$heroDrawMisses rate=$rate% " +
             "skippedWalk=$heroWarmSkippedWalk skippedNoArt=$heroWarmSkippedNoArt" +
-            " skippedInFlight=$heroWarmSkippedInFlight skippedCached=$heroWarmCached" +
-            latency
+                        "skippedInFlight=$heroWarmSkippedInFlight skippedCached=$heroWarmCached" +
+            latency +
+            heroBudgetSuffix()
     }
 
     /** Clears the counters (tests). */

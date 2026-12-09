@@ -1034,6 +1034,29 @@ class HomeViewModel @Inject constructor(
      */
     private var upcomingRepairStats: UpcomingBuildStats? = null
 
+    /**
+     * The last Upcoming repair's answer and the cards it was built from (spec
+     * 2026-12-08, F6).
+     *
+     * One entry: the rail has one card list at a time, and a build that has to
+     * repair a different list misses it by the key rather than needing an
+     * eviction rule.
+     */
+    private data class UpcomingRepairCacheEntry(
+        val key: String,
+        val cards: List<UpNextItem>
+    )
+
+    @Volatile
+    private var upcomingRepairCache: UpcomingRepairCacheEntry? = null
+
+    /** Season lookups one show may spend per repair pass (spec 2026-12-08, F6). */
+    private val UPCOMING_REPAIR_PER_SHOW_BUDGET = 2
+
+    /** This pass's spend per show, cleared at the start of each real pass. */
+    private val repairFetchesThisBuild =
+        java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun observeUpcomingSchedule() {
         viewModelScope.launch {
@@ -6572,6 +6595,30 @@ Log.d(
      */
     private suspend fun repairCaughtUpAirDates(
         items: List<UpNextItem>
+    ): List<UpNextItem> {
+        // Verdict reuse (spec 2026-12-08, F6): a show dated once is not dated
+        // again on the next build while its inputs are the same. The paste that
+        // this exists for paid `repair=3190ms (n=8, seasonFetches=15)` on a Home
+        // build whose cards it had already repaired.
+        val repairKey = UpcomingRepairKey.of(items)
+        upcomingRepairCache?.takeIf { entry -> entry.key == repairKey }?.let { entry ->
+            CwLoadTrace.note(
+                cwBuildId,
+                android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+                "upcoming repair cached n=${entry.cards.size}"
+            )
+            return entry.cards
+        }
+        // A fresh pass: every show's repair budget starts over.
+        repairFetchesThisBuild.clear()
+        val repaired = repairItems(items)
+        upcomingRepairCache = UpcomingRepairCacheEntry(repairKey, repaired)
+        return repaired
+    }
+
+    /** One repair pass; see [repairCaughtUpAirDates] for the cache in front of it. */
+    private suspend fun repairItems(
+        items: List<UpNextItem>
     ): List<UpNextItem> =
         items.map { item ->
             // Fail OPEN per card: this list feeds the whole rail, so one
@@ -6682,6 +6729,16 @@ Log.d(
                 ?: tmdbRepository.resolveImdbId(detail.id, "series")
                 ?: return captured
 
+        // Per-show budget (spec 2026-12-08, F6): one show may spend this many
+        // season lookups per build and no more. The paste's `maxShow=2452ms` was
+        // a single show's walk taking most of the pass; the rest of its seasons
+        // are deferred to the next build, and the card publishes with the date
+        // it has rather than holding the rail for it.
+        val showKey = item.parentId.orEmpty()
+        val spent = repairFetchesThisBuild[showKey] ?: 0
+        if (spent >= UPCOMING_REPAIR_PER_SHOW_BUDGET) return captured
+        repairFetchesThisBuild[showKey] = spent + 1
+
         // The card went to the season list, whether or not a date came back
         // (F0): this is the branch that pays the fetches.
         upcomingRepairStats?.noteDerived()
@@ -6728,7 +6785,10 @@ Log.d(
                         tmdbRepository.getSeasonEpisodes(
                             tvId = detail.id,
                             season = season,
-                            imdbId = imdbId
+                            imdbId = imdbId,
+                            // F3 (spec 2026-12-08): this leg names itself so the
+                            // paste can attribute its share of the season volume.
+                            leg = "home.upcoming"
                         )
                     }
                 } catch (_: Exception) {
@@ -9171,6 +9231,31 @@ Log.d(
         .coerceAtLeast(1)
     }
 
+    /**
+     * One local "next up" answer and the inputs that produced it (spec
+     * 2026-12-08, F2).
+     *
+     * [caughtUp] is part of the answer: the walk records which shows it proved
+     * finished so their tracker cards leave the rail, and a reused answer has to
+     * carry those verdicts with it or the tracker twins would come back.
+     */
+    private data class LocalNextUpCacheEntry(
+        val key: String,
+        val cards: List<UpNextItem>,
+        val caughtUp: Map<String, LocallyFinishedShow>
+    )
+
+    /**
+     * The last walk's answer, kept until the watched set moves.
+     *
+     * The paste this exists for: builds 4, 5 and 6 each paid `walk=+5.6-6.1 s`
+     * to produce the same cards. One entry is enough - a build only ever asks
+     * about the profile it was started for, and a profile switch changes the
+     * key.
+     */
+    @Volatile
+    private var localNextUpCache: LocalNextUpCacheEntry? = null
+
     // Per-show "watched of total aired" cache for Continue Watching rows.
     // resolveSeriesTargetFromSharedWatchedState walks every TMDB season
     // listing of a show (up to 50 season pages) - without this cache a rail
@@ -9940,7 +10025,31 @@ Log.d(
      * timeout instead of leaving the paste silent - "never settled" has to be a
      * fact in the report, not the absence of one.
      */
-    private fun noteCwPublished(items: List<UpNextItem>, source: String) {
+    /**
+     * A publish the rail refused because nothing it draws changed (spec
+     * 2026-12-08, F2).
+     *
+     * Said out loud rather than dropped in silence: without the line a paste
+     * cannot tell "the rail stopped republishing" (the fix) from "no pass ran"
+     * (a regression), and the late +40 s/+68 s publishes this round removes would
+     * simply vanish from the record.
+     */
+    private fun noteCwPublishSkipped(cards: Int) {
+        val buildId = cwBuildId
+        if (buildId == 0L) return
+        CwLoadTrace.note(
+            buildId,
+            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+            "publish skipped cards=$cards (identical)"
+        )
+    }
+
+    private fun noteCwPublished(
+        items: List<UpNextItem>,
+        source: String,
+        /** What this publish changes, for the line below. Empty keeps the old text. */
+        change: String = ""
+    ) {
         val buildId = cwBuildId
         if (buildId == 0L) return
         val withArt = cwCardsWithArt(items)
@@ -9966,7 +10075,8 @@ Log.d(
         CwLoadTrace.note(
             buildId,
             android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
-            "$source cards=${items.size} art=$withArt"
+            "$source cards=${items.size} art=$withArt" +
+                if (change.isBlank()) "" else " changed=$change"
         )
         if (items.isNotEmpty() && withArt >= items.size) {
             noteCwSettled(buildId, items.size, withArt, timedOut = false)
@@ -10155,7 +10265,21 @@ Log.d(
         items: List<UpNextItem>,
         passProfileId: String?
     ) {
-        if (items == _upNext.value) return
+        // Identical-publish suppression on the DRAWN card (spec 2026-12-08, F2).
+        //
+        // `items != _upNext.value` was already here, but the list is compared as
+        // a data class that carries the ordering clock: a rebuild that re-stamps
+        // the same 135 cards in the same order produced a list that was not
+        // equal, so the rail republished - and every republish re-ran the marker
+        // pass and the art warm behind it (the paste's `publish cards=135` at
+        // +40 s and +68 s). Nothing the viewer can see changed either time.
+        val previousItems = _upNext.value
+        val previousCards = CwCardFingerprint.of(previousItems)
+        val nextCards = CwCardFingerprint.of(items)
+        if (nextCards == previousCards) {
+            noteCwPublishSkipped(previousItems.size)
+            return
+        }
 
         _upNext.value = items
 
@@ -10168,7 +10292,14 @@ Log.d(
         // The load's own timeline (spec 2026-11-24, F1): one line per publish, so
         // the paste can tell a rail that published from one that never did, and
         // a publish with art from one without.
-        noteCwPublished(items, source = "publish")
+        noteCwPublished(
+            items,
+            source = "publish",
+            // Every publish names what changed it (spec 2026-12-08): a late one
+            // (+40 s, +68 s) is then readable from the paste instead of being an
+            // unexplained second publish of the same rail.
+            change = CwCardFingerprint.change(previousItems, items)
+        )
 
         publishContinueWatchingWidgetSnapshot(items)
 
@@ -10923,7 +11054,9 @@ Log.d(
                         tmdbRepository.getSeasonEpisodes(
                             tvId = tmdbId,
                             season = entry.season,
-                            imdbId = parentId
+                            imdbId = parentId,
+                            // F3 (spec 2026-12-08): the Continue Watching row leg.
+                            leg = "home.cw"
                         ).firstOrNull {
                             it.episodeNumber == namedRowEpisode
                         }
@@ -11231,14 +11364,44 @@ Log.d(
                         var localCandidateCount = 0
                         var walk: LocalNextUpWalk? = null
                         val walkStartedMs = cwClockMs()
+                        // Input-keyed reuse (spec 2026-12-08, F2): the walk's
+                        // answer can only change when the watched set does, so an
+                        // unchanged key reuses the previous answer instead of
+                        // re-walking 101 candidates and 2,652 rows for it. The
+                        // caught-up verdicts are part of the answer, not just
+                        // side effects - the tracker cards' locally-finished
+                        // filter reads them - so they are restored with it.
+                        val walkKey =
+                            LocalNextUpWalkKey.of(localItems, locallyFinishedShows.keys)
+                        val cachedWalk =
+                            localNextUpCache?.takeIf { entry -> entry.key == walkKey }
                         val freshNextUp =
-                            loadLocalNextUpItems(
-                                localItems,
-                                locallyFinishedShows,
-                                onCandidates = { localCandidateCount = it },
-                                onWalk = { walk = it },
-                                clockMs = cwClockMs
-                            )
+                            if (cachedWalk != null) {
+                                locallyFinishedShows.putAll(cachedWalk.caughtUp)
+                                CwLoadTrace.note(
+                                    cwBuildId,
+                                    cwClockMs(),
+                                    "walk cached cards=${cachedWalk.cards.size}"
+                                )
+                                cachedWalk.cards
+                            } else {
+                                loadLocalNextUpItems(
+                                    localItems,
+                                    locallyFinishedShows,
+                                    onCandidates = { localCandidateCount = it },
+                                    onWalk = { walk = it },
+                                    clockMs = cwClockMs
+                                ).also { fresh ->
+                                    if (fresh != null) {
+                                        localNextUpCache =
+                                            LocalNextUpCacheEntry(
+                                                key = walkKey,
+                                                cards = fresh,
+                                                caughtUp = HashMap(locallyFinishedShows)
+                                            )
+                                    }
+                                }
+                            }
                         val walkMs = cwClockMs() - walkStartedMs
 
                         // The answer becomes the NEXT launch's first paint
@@ -14631,7 +14794,9 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                     tmdbRepository.getSeasonEpisodes(
                         tmdbId,
                         s,
-                        parentId
+                        parentId,
+                        // F3 (spec 2026-12-08): the next-up season walk.
+                        leg = "home.cw"
                     )
                 }
             } catch (_: Exception) {
@@ -17609,6 +17774,23 @@ private suspend fun calculateEpisodesRemaining(
         // `catalogFilter=11603ms` for no reason but the queue they shared.
         val pinnedLeg = label == "home.pinnedVerdicts"
 
+        // Prior verdicts for unchanged rows (spec 2026-12-08, F4). The pass is
+        // the same question asked of the same titles on every build - the paste
+        // read `catalogFilter=3070ms` and `pinnedVerdicts=3339ms` inside one
+        // 6.07 s reconcile - so a rail whose id set and hide-upcoming switch are
+        // what they were last time reuses the answer instead of asking TMDB
+        // again. Any change to the set (a new title, one gone) misses.
+        val askedNow =
+            (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { it.id }
+        val askedIds = askedNow.map { meta -> meta.id }.toSet()
+        val verdictKey = "$railKey|$hideUpcoming"
+        catalogVerdictAsked[verdictKey]?.let { prior ->
+            if (prior == askedIds) {
+                PerfTrace.recordCount("home.catalogVerdictReuse", 1L)
+                return askedIds - catalogHiddenIds[railKey].orEmpty()
+            }
+        }
+
         val verdicts =
             try {
                 if (hideUpcoming) {
@@ -17644,10 +17826,9 @@ private suspend fun calculateEpisodesRemaining(
 
         val kept = verdicts.distinctBy { it.id }
         val keptIds = kept.map { meta -> meta.id }.toSet()
-        val asked =
-            (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { it.id }
-        val hidden =
-            asked.map { meta -> meta.id }.toSet() - keptIds
+        val asked = askedNow
+        val hidden = askedIds - keptIds
+        catalogVerdictAsked[verdictKey] = askedIds
 
         // The filters only ever remove, so nothing hidden means the row is
         // already what this pass would publish.
@@ -17695,6 +17876,18 @@ private suspend fun calculateEpisodesRemaining(
      * own last write.
      */
     private val catalogHiddenIds =
+        java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+    /**
+     * The id set each rail owed its verdicts for, the last time the pass ran
+     * (spec 2026-12-08, F4).
+     *
+     * A rail whose ids did not move cannot have a different verdict, so the pass
+     * is skipped for it and `catalogHiddenIds` is handed back as the answer. The
+     * key carries the hide-upcoming switch, because that switch changes the
+     * question.
+     */
+    private val catalogVerdictAsked =
         java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
 
     /** [items] with the verdict pass's hides applied, when it has any for [railKey]. */
@@ -17804,8 +17997,16 @@ private suspend fun calculateEpisodesRemaining(
         if (buildEpochAtStart != railBuildEpoch) return
         if (catalogRails.isEmpty()) return
         _rails.update { current ->
-            val incoming = catalogRails.map { rail -> railKeyOf(rail) }.toSet()
-            current.filterNot { rail -> railKeyOf(rail) in incoming } + catalogRails
+            val byKey = current.associateBy { rail -> railKeyOf(rail) }
+            // Same identity rule as the pinned merge (spec 2026-12-08, F4): an
+            // unchanged rail keeps the instance on screen so its row does not
+            // recompose for a publish that changed nothing.
+            val reused = catalogRails.map { rail ->
+                val existing = byKey[railKeyOf(rail)]
+                if (existing != null && existing == rail) existing else rail
+            }
+            val incoming = reused.map { rail -> railKeyOf(rail) }.toSet()
+            current.filterNot { rail -> railKeyOf(rail) in incoming } + reused
         }
     }
 

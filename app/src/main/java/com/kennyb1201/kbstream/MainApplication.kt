@@ -837,6 +837,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                     .maxSizeBytes(imageMemoryCacheBytes(context))
                     .build()
             )
+            // The same number, reported beside the hero counts (spec 2026-12-08,
+            // F5): the paste could read `hero 38 MB` but not what the hero was
+            // allowed to hold, so the budget could not be judged against it.
+            .also { imageMemoryCacheBytes(context).let { bytes ->
+                com.kennyb1201.kbstream.data.reporting.ImageLoadTrace.noteCacheBudget(bytes)
+            } }
             // Coil 3 ships NO default disk cache — without this every app
             // restart re-downloads every poster/backdrop over the network,
             // which on a TV means slow, half-populated rails after relaunch.

@@ -30,11 +30,23 @@ object PinnedRailMerge {
         keyOf: (Rail) -> String
     ): List<Rail> {
         if (pinned.isEmpty()) return current
-        val mine = pinned.map(keyOf).toSet()
+        val currentByKey = current.associateBy(keyOf)
+        // Identity reuse (spec 2026-12-08, F4): a rail that publishes the same
+        // cards keeps the INSTANCE already on screen. A fresh `Rail` with equal
+        // fields is `==` but not `===`, and the rail row takes its identity from
+        // the list element - so replacing it recomposes the whole row, and every
+        // descend re-filters it, for a publish that changed nothing. The paste
+        // this answers: `homeRailReconcile=6070ms` over 31 rails and 815 items on
+        // a launch whose rows had not moved.
+        val incoming = pinned.map { rail ->
+            val existing = currentByKey[keyOf(rail)]
+            if (existing != null && existing == rail) existing else rail
+        }
+        val mine = incoming.map(keyOf).toSet()
         val rest = current.filterNot { rail ->
             val key = keyOf(rail)
             key in mine || key in replacing
         }
-        return pinned + rest
+        return incoming + rest
     }
 }
