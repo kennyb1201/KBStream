@@ -123,7 +123,9 @@ internal fun PickerScreen(
         menuRequester = requester
         menuFor = candidate
     }
-    val closeMenu = {
+    // Typed, because the last statement is `returnPulse++`: inferred, this
+    // lambda is `() -> Int`, which no caller's `() -> Unit` accepts.
+    val closeMenu: () -> Unit = {
         menuFor = null
         returnPulse++
     }
