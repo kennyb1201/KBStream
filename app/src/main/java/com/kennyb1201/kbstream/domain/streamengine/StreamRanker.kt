@@ -333,7 +333,7 @@ object StreamRanker {
      * adjacent to another language tag.
      */
     private val ENGLISH_LIST_TAG = Regex(
-        """\ben\b\s*[&/,+|]\s*\p{L}{2,}|\p{L}{2,}\s*[&/,+|]\s*\ben\b|\[\s*en\s*]""",
+        """\ben\b\s*[&/,+|]\s*[a-z]{2,}|[a-z]{2,}\s*[&/,+|]\s*\ben\b|\[\s*en\s*]""",
         RegexOption.IGNORE_CASE
     )
 
