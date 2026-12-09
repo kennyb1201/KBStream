@@ -1554,12 +1554,41 @@ class IptvViewModel @Inject constructor(
             delay(GUIDE_SNAPSHOT_WARM_DELAY_MS)
             // A pass in flight invalidates every snapshot when it lands, and a
             // build that overlapped one could cache a half-imported table under
-            // the new revision. The next process (or the entry itself) builds it
-            // instead.
-            if (_isImportingGuide.value) return@launch
-            allEpgUrls().forEach { url ->
-                runCatching { repository.warmGuideSnapshot(url) }
+            // the new revision. WAITING for the pass is the fix for the 11:34
+            // paste's `warm=miss` beside `snapshot=2982ms` (spec 2026-12-09, F1):
+            // this coroutine runs once per process, so an auto-import that was
+            // still open 12 s in used to make the process's ONLY warm a no-op -
+            // and the pass's own invalidation then left every entry to pay the
+            // 18k-channel snapshot, which is where 3 s of the 30 s entry went.
+            while (_isImportingGuide.value) delay(GUIDE_SNAPSHOT_IMPORT_WAIT_MS)
+            warmAllEpgSnapshots()
+            // A pass that starts LATER still replaces the channel table when it
+            // lands, so the warm runs once more when that pass ends. A warm over
+            // an unchanged revision is one map lookup, so the ordinary case adds
+            // no read; a pass that really imported is exactly when the entry
+            // would otherwise rebuild the snapshot at its own expense.
+            var wasImporting = _isImportingGuide.value
+            _isImportingGuide.collect { importing ->
+                if (wasImporting && !importing) {
+                    delay(GUIDE_SNAPSHOT_REWARM_DELAY_MS)
+                    warmAllEpgSnapshots()
+                }
+                wasImporting = importing
             }
+        }
+    }
+
+    /**
+     * Builds every configured source's snapshot (see [warmGuideSnapshots]).
+     *
+     * A failure is dropped on purpose: the entry pays that read itself and the
+     * `iptv:` dump reports it as `(lost)`. This must never cancel the caller.
+     */
+    private suspend fun warmAllEpgSnapshots() {
+        allEpgUrls().forEach { url ->
+            // [runCatchingCancellable], not `runCatching`: a ViewModel clear must
+            // still cancel this, or the next instance's warm queues behind it.
+            runCatchingCancellable { repository.warmGuideSnapshot(url) }
         }
     }
 
@@ -3152,6 +3181,25 @@ class IptvViewModel @Inject constructor(
          * it cached - which is when the TV in that capture opened it.
          */
         const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 12_000L
+
+        /**
+         * How often the warm looks again while a guide import is open (spec
+         * 2026-12-09, F1).
+         *
+         * The warm used to give up for the whole process when a pass was in
+         * flight, and on a TV an auto-import commonly starts at launch - so the
+         * one warm the process ever runs was a no-op and every entry paid the
+         * snapshot. Polling is enough here: a pass ends in one state change and
+         * the read it would start is bounded.
+         */
+        const val GUIDE_SNAPSHOT_IMPORT_WAIT_MS = 2_000L
+
+        /**
+         * The pause before the re-warm after an import pass ends (spec 2026-12-09,
+         * F1), so the pass's own tail work - stamps, pruning, the guide's first
+         * refresh - gets the disk first.
+         */
+        const val GUIDE_SNAPSHOT_REWARM_DELAY_MS = 5_000L
 
         // First catch-up refresh after the guide pipeline starts, and the
         // recurring cadence for recomputing now/next with a fresh clock.

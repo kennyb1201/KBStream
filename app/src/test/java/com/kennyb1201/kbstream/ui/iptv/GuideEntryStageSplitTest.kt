@@ -171,9 +171,29 @@ class GuideEntryStageSplitTest {
                 viewModel.contains("const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 12_000L")
         )
         assertTrue(
-            "a pass in flight is left alone: a build that overlapped an import " +
-                "could cache a half-imported table under the new revision",
-            viewModel.contains("if (_isImportingGuide.value) return@launch")
+            "a pass in flight is WAITED OUT, not skipped: the warm runs once per " +
+                "process, so an import open at 12 s used to make it a no-op and " +
+                "every entry paid the snapshot (2026-12-09, F1)",
+            viewModel.contains(
+                "while (_isImportingGuide.value) delay(GUIDE_SNAPSHOT_IMPORT_WAIT_MS)"
+            )
+        )
+        assertTrue(
+            "and a pass that lands later re-warms, so the next entry finds a hit",
+            viewModel.contains("if (wasImporting && !importing) {") &&
+                viewModel.contains("warmAllEpgSnapshots()")
+        )
+        assertTrue(
+            "a miss says WHY, so the next paste is not a guess between four repairs",
+            repository.contains("warm=miss(\${warmMissReason(guideUrls)})") &&
+                repository.contains("if (note == \"none\") return \"none\"") &&
+                repository.contains("return if (held) \"stale\" else \"dropped\"")
+        )
+        assertTrue(
+            "and the closed line names the longest span rather than making the " +
+                "reader subtract",
+            trace.contains("top=\$topName=\${topMs}ms") &&
+                trace.contains("private fun noteSpanLocked(name: String, ms: Long)")
         )
         assertTrue(
             "and it is wired to the ViewModel's construction, or it never runs",

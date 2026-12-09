@@ -1170,7 +1170,9 @@ class IptvRepository(
         }
         if (snapshots.isEmpty()) return@withContext emptyMap()
         GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs)
-        GuideEntryTrace.markFlag(if (snapshotsWarm) "warm=hit" else "warm=miss")
+        GuideEntryTrace.markFlag(
+            if (snapshotsWarm) "warm=hit" else "warm=miss(${warmMissReason(guideUrls)})"
+        )
         stageAtMs = SystemClock.elapsedRealtime()
 
         val channelIds = playlist.channels.map { it.id }
@@ -1255,6 +1257,25 @@ class IptvRepository(
         }
 
         out.mapValues { (_, channelRows) -> channelRows.sortedBy { it.startUtcMillis } }
+    }
+
+    /**
+     * Why this entry did not find a warmed snapshot (spec 2026-12-09, F1).
+     *
+     * The 11:34 paste said `warm=miss` and stopped there, which leaves four
+     * different repairs: no warm ran (`none`), the warm ran and left nothing
+     * (`lost`, its own note), an import replaced the table after the warm
+     * (`stale` - the map still holds the old revision), or MemoryPressure dropped
+     * it (`dropped`). Naming the one that happened is what makes the next paste
+     * actionable instead of a guess between a warm that never ran and one whose
+     * result was thrown away.
+     */
+    private fun warmMissReason(guideUrls: List<String>): String {
+        val note = lastWarmNote
+        if (note == "none") return "none"
+        if (note.endsWith("(lost)")) return "lost"
+        val held = guideUrls.any { url -> guideSnapshots[url.trim()] != null }
+        return if (held) "stale" else "dropped"
     }
 
     private suspend fun getOrCreateGuideSnapshot(epgUrl: String): GuideSnapshot {

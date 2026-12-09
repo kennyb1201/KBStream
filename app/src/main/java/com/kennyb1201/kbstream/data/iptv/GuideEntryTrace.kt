@@ -76,8 +76,29 @@ internal object GuideEntryTrace {
         synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
             if (!marks.add(name)) return
-            stages.append(name).append('=').append(ms.coerceAtLeast(0L)).append("ms ")
+            val span = ms.coerceAtLeast(0L)
+            stages.append(name).append('=').append(span).append("ms ")
+            noteSpanLocked(name, span)
             noteStalledEntryLocked()
+        }
+    }
+
+    /**
+     * The longest finished span of this entry, so the closed line NAMES it
+     * instead of leaving the reader to subtract (spec 2026-12-09, F1: "name the
+     * top cost in diagnostics").
+     *
+     * The 11:34 paste listed `snapshot=2982ms query=2447ms` among eleven items and
+     * no line said which one the entry actually waited on. The spans are the
+     * stage and elapsed marks; flags carry no duration and never win.
+     */
+    private var topName = ""
+    private var topMs = -1L
+
+    private fun noteSpanLocked(name: String, ms: Long) {
+        if (ms > topMs) {
+            topMs = ms
+            topName = name
         }
     }
 
@@ -177,9 +198,9 @@ internal object GuideEntryTrace {
         synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
             if (!marks.add(name)) return
-            stages.append(name).append('=')
-                .append((SystemClock.elapsedRealtime() - entryAtMs).coerceAtLeast(0L))
-                .append("ms ")
+            val span = (SystemClock.elapsedRealtime() - entryAtMs).coerceAtLeast(0L)
+            stages.append(name).append('=').append(span).append("ms ")
+            noteSpanLocked(name, span)
             noteStalledEntryLocked()
         }
     }
@@ -213,6 +234,10 @@ internal object GuideEntryTrace {
             stalledNoted = false
             marks.clear()
             stages.setLength(0)
+            // A new entry's top cost is its own: an 18k-lineup entry must not
+            // inherit the previous open's number.
+            topName = ""
+            topMs = -1L
         }
     }
 
@@ -232,14 +257,17 @@ internal object GuideEntryTrace {
             reported = true
             (atMs - startedAt).coerceAtLeast(0L)
         }
-        val stageText = synchronized(lock) {
-            stages.toString().trim().also { stages.setLength(0) }
+        val (stageText, topText) = synchronized(lock) {
+            val text = stages.toString().trim().also { stages.setLength(0) }
+            val top = if (topMs < 0L) "" else " top=$topName=${topMs}ms"
+            text to top
         }
         PerfTrace.record("guide.entry", leg)
         GuideTrace.note(
             "guide.entry first-row=${leg}ms channels=$channels programs=$programs " +
                 "scope=window match=entry-cached" +
-                (if (stageText.isEmpty()) "" else " stages[$stageText]")
+                (if (stageText.isEmpty()) "" else " stages[$stageText]") +
+                topText
         )
     }
 }
