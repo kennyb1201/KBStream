@@ -109,7 +109,10 @@ class BingeCatWalkParkTest {
             "and that check sits between the read park and the walk itself, so " +
                 "a forced read cannot reach the network past it",
             walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") >
-                walk.indexOf("if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs)))") &&
+                walk.indexOf(
+                    "bingeCatReadParkMs() > 0L || (!forced && resumableInside == null && " +
+                        "failedRecently(nowMs))"
+                ) &&
                 walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") <
                 walk.indexOf("watchedHistoryWalk.walk(")
         )

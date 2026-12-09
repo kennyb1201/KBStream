@@ -303,12 +303,16 @@ class CwLoadBoundsContractTest {
         )
 
         assertTrue(
-            "S2: the flavor loop is bracketed, and its width is measured too - " +
-                "the loop runs over the whole completed history, not a capped selection",
-            body.contains(
-                "val flavorStartedMs = clockMs() flavorIds.forEach { rawId -> " +
-                    "flavorDetails[rawId] = seriesDetailFor(rawId) }"
-            ) &&
+            "S2: the flavor pass is bracketed, and its width is measured too - " +
+                "the pass runs over the whole completed history, not a capped selection",
+            body.contains("val flavorStartedMs = clockMs()") &&
+                // 2026-12-09 (F3): the pass fans out; the bracket and the width
+                // are the rule these pin, not the sequencing.
+                body.contains(
+                    ".map { rawId -> async { rawId to seriesDetailFor(rawId) } } " +
+                        ".awaitAll() .forEach { (rawId, detail) -> " +
+                        "flavorDetails[rawId] = detail }"
+                ) &&
                 body.contains("val flavorMs = clockMs() - flavorStartedMs")
         )
 

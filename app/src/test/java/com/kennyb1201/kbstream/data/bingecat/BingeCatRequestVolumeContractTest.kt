@@ -231,7 +231,13 @@ class BingeCatRequestVolumeContractTest {
         assertTrue(
             "F1.3: the gate that did not exist before - this read had no failure " +
                 "clock at all, so a failed walk was re-walked by the very next caller",
-            walk.contains("if (!forced && (bingeCatReadParkMs() > 0L || failedRecently(nowMs)))") &&
+            // 2026-12-09 (F4): an unfinished walk's held place, inside its own
+            // window, lifts the FAILURE half - finishing a paid walk is not the
+            // re-walk this gate exists to stop. The park still answers alone.
+            walk.contains(
+                "if (!forced && (bingeCatReadParkMs() > 0L || (resumable == null && " +
+                    "failedRecently(nowMs))))"
+            ) &&
                 walk.contains("return stale?.snapshot")
         )
         assertTrue(
@@ -351,9 +357,14 @@ class BingeCatRequestVolumeContractTest {
         assertTrue(
             "...but the park is checked FIRST and outranks it: a forced read while " +
                 "parked performs zero requests",
-            walk.contains("if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs)))") &&
-                walk.indexOf("if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs)))") <
-                walk.indexOf("watchedHistoryWalk.walk(")
+            walk.contains(
+                "bingeCatReadParkMs() > 0L || (!forced && resumableInside == null && " +
+                    "failedRecently(nowMs))"
+            ) &&
+                walk.indexOf(
+                    "bingeCatReadParkMs() > 0L || (!forced && resumableInside == null && " +
+                        "failedRecently(nowMs))"
+                ) < walk.indexOf("watchedHistoryWalk.walk(")
         )
         assertTrue(
             "the snapshot's own gate keeps the same shape",
