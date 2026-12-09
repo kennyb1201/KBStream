@@ -38,6 +38,7 @@ class SourceRecoveryTraceContractTest {
 
     private val native by lazy { source("com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt") }
     private val mpv by lazy { source("com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt") }
+    private val session by lazy { source("com/kennyb1201/kbstream/ui/player/SourceAddonSession.kt") }
 
     @Test
     fun `the exo engine names every automatic pick`() {
@@ -62,17 +63,50 @@ class SourceRecoveryTraceContractTest {
         val trace = native.substringAfter("private fun noteRecoveryChoice(")
             .substringBefore("private fun probeHeadOfRankedList")
         assertTrue(
-            "a hash row and a dead add-on are told apart",
-            trace.contains("\"hash-row\"") && trace.contains("\"dead-addon\"")
+            "the walk itself describes them, so a sunk row and a dead-add-on row " +
+                "are told apart rather than both reading 'skipped'",
+            trace.contains("SourceAddonSession.passedAbove(") &&
+                session.contains("\"hash-row\"") &&
+                session.contains("\"dead-addon\"") &&
+                session.contains("StreamRanker.isKnownBadStream(row) -> \"sunk\"")
         )
         assertTrue(
             "and the list is the rows between the source being left and the pick",
-            trace.contains("(currentSourceIndex + 1 until index).map { position ->")
+            trace.contains("fromIndex = currentSourceIndex + 1") &&
+                trace.contains("landed = index")
         )
         assertTrue(
             "a tab-scoped advance reports none of them: they were not its to pass",
-            trace.contains("if (tab != null || index <= currentSourceIndex + 1)") &&
+            trace.contains("if (tab != null) {") &&
                 trace.contains("emptyList()")
+        )
+        assertTrue(
+            "and the MPV engine's crossing line carries the same list",
+            mpv.contains("val above = SourceAddonSession.passedAbove(") &&
+                mpv.contains("append(\" · above: \").append(above.joinToString(\", \"))")
+        )
+    }
+
+    @Test
+    fun `a dead add-on mark cannot make recovery cross into the sunk class`() {
+        assertTrue(
+            "the walk asks for the ranker's verdict per row",
+            native.contains("sunk = { i ->") &&
+                native.contains("StreamRanker.isKnownBadStream(it)") &&
+                mpv.contains("sunk = { i ->")
+        )
+        val walk = session.substringAfter("fun nextIndex(")
+            .substringBefore("fun passedAbove(")
+        assertTrue(
+            "an honest row is picked even when its add-on is marked dead, " +
+                "because that mark names a different link",
+            walk.contains("for (i in fromIndex until addons.size) {") &&
+                walk.contains("if (!sunk(i)) return i")
+        )
+        assertTrue(
+            "and the sunk class is only reached after the honest passes",
+            walk.indexOf("if (!sunk(i) && !isDead(addons, i, dead)) return i") in 0 until
+                walk.indexOf("if (!sunk(i)) return i")
         )
     }
 

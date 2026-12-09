@@ -8249,13 +8249,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         var from = start
         while (true) {
-            // First pass skips every add-on this session has marked dead (see
-            // SourceAddonSession.nextIndex); when nothing live is left it falls
-            // back to plain order, because a dead link is still better than no
-            // sources. The blank-URL / same-URL guard below is the pre-existing
-            // rule and applies to whichever index the skip lands on.
-            val candidateIndex = SourceAddonSession.nextIndex(sourceAddons, from, sessionDeadAddons)
-                ?: return null
+            // The walk's first pass skips every add-on this session has marked
+            // dead, its second offers an honest row even from one of them (a
+            // dead mark names the add-on, not the row), and the ranker's sunk
+            // class answers only when no honest row is left
+            // (SourceAddonSession.nextIndex). The blank-URL / same-URL guard
+            // below is the pre-existing rule and applies to whichever index the
+            // walk lands on.
+            val candidateIndex = SourceAddonSession.nextIndex(
+                addons = sourceAddons,
+                fromIndex = from,
+                dead = sessionDeadAddons,
+                // Honest/English rows first, the ranker's sunk class only after
+                // every one of them has been tried (spec 2026-12-08 addendum).
+                sunk = { i ->
+                    sources.getOrNull(i)?.let { StreamRanker.isKnownBadStream(it) } ?: false
+                }
+            ) ?: return null
             val stream = sources.getOrNull(candidateIndex) ?: return null
             val url = stream.url
             if (!url.isNullOrBlank() && url != current) return stream
@@ -8306,12 +8316,31 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // a Polish-only copy has to show it was the last thing left, not a
         // ranking mistake.
         if (StreamRanker.isKnownBadStream(next)) {
-            val position = sources.indexOfFirst { it === next } + 1
-            android.util.Log.i(
-                "PLAYER",
-                "source recovery: no honest source left, crossing to " +
-                    "#$position/${sources.size} · " + StreamRanker.explain(next)
+            val pickedIndex = sources.indexOfFirst { it === next }
+            val currentIndex = sources.indexOfFirst { it.url == currentUrl }
+            // The rows above the pick, described by the walk itself, so a paste
+            // can say whether they were sunk, dead-marked or hash rows - the
+            // 13:09 paste on 2026-12-09 read `above: 17-21 dead-addon` and could
+            // not show that those rows still worked.
+            val above = SourceAddonSession.passedAbove(
+                sources = sources,
+                addons = sourceAddons,
+                dead = sessionDeadAddons,
+                fromIndex = if (currentIndex >= 0) currentIndex + 1 else 0,
+                landed = pickedIndex
             )
+            val line = buildString {
+                append("source recovery: no honest source left, crossing to ")
+                append('#').append(pickedIndex + 1).append('/').append(sources.size)
+                append(" · ").append(StreamRanker.explain(next))
+                if (above.isNotEmpty()) {
+                    append(" · above: ").append(above.joinToString(", "))
+                }
+            }
+            android.util.Log.i("PLAYER", line)
+            // A television has no logcat; the session trace is what the
+            // diagnostics paste prints (spec 2026-12-08 addendum).
+            PlaybackSessionTrace.note(line)
         }
         // The card is otherwise terminal for this engine; the new load replaces
         // it, and a failure of the new source raises the card again with fresh

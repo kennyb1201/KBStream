@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.player
 
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
+import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -70,27 +71,79 @@ internal object SourceAddonSession {
     /**
      * The index the advance should land on, scanning from [fromIndex].
      *
-     * Two passes, in this order:
+     * Three passes, in this order (spec 2026-12-08 addendum, third paste):
      *
-     *  1. the first source from [fromIndex] on whose addon is NOT dead - the
-     *     whole point, so a run of dead links from one addon is skipped at once
-     *     and the advance lands on the first source from a different addon;
-     *  2. failing that, [fromIndex] itself - plain order, because a dead link
-     *     is still better than "no sources".
+     *  1. the first HONEST row from an addon that is NOT dead - the whole point
+     *     of the dead-skip, so a run of dead links from one addon is stepped
+     *     over at once;
+     *  2. the first honest row even from a dead-marked addon. A dead mark names
+     *     the ADD-ON, and it was set by a different link. The 13:09 paste on
+     *     2026-12-09 crossed to `#22/24 DUBBED/PL` over `17-21 dead-addon`, and
+     *     the viewer confirmed those rows played: a stale mark is not
+     *     exhaustion, and counting it as exhaustion is what put a foreign-only
+     *     copy in the player while English rows still worked;
+     *  3. only when no honest row is left at all, the sunk class ([sunk]) -
+     *     live addon first, plain order behind that, because a dead link is
+     *     still better than "no sources".
      *
-     * Only ever FILTERS: the surviving indices keep their relative order, so
-     * the ranker's own order is preserved inside what is left. An addon the app
-     * has no name for (a null/blank entry, an extra that was absent or short)
-     * is never skipped - [isDead] answers false for it.
+     * Only ever FILTERS: the surviving indices keep their relative order, so the
+     * ranker's own order is preserved inside each tier. An addon the app has no
+     * name for (a null/blank entry, an extra that was absent or short) is never
+     * skipped - [isDead] answers false for it.
      *
+     * @param sunk whether the row at that index is one the ranker sank (a
+     *   foreign-only dub, a CAM, a 3D pair - [StreamRanker.isKnownBadStream]).
+     *   Default false keeps the caller that has no streams to read (a tab walk)
+     *   on the old plain order.
      * @return null when [fromIndex] is outside the list (nothing left to try).
      */
-    fun nextIndex(addons: List<String?>, fromIndex: Int, dead: Set<String>): Int? {
+    fun nextIndex(
+        addons: List<String?>,
+        fromIndex: Int,
+        dead: Set<String>,
+        sunk: (Int) -> Boolean = { false }
+    ): Int? {
         if (fromIndex < 0 || fromIndex >= addons.size) return null
+        for (i in fromIndex until addons.size) {
+            if (!sunk(i) && !isDead(addons, i, dead)) return i
+        }
+        for (i in fromIndex until addons.size) {
+            if (!sunk(i)) return i
+        }
         for (i in fromIndex until addons.size) {
             if (!isDead(addons, i, dead)) return i
         }
         return fromIndex
+    }
+
+    /**
+     * The rows an advance from [fromIndex] to [landed] stepped over, each with
+     * the reason it was passed: `17 sunk`, `18 dead-addon`, `20 hash-row`.
+     *
+     * One line per automatic pick is only attributable if it can say this (spec
+     * 2026-12-08 addendum: "8th down played" must be readable from one paste),
+     * and until now the rows above a pick were described from OUTSIDE this walk
+     * - so a row passed because it was sunk, and one passed because its addon
+     * was marked dead, read the same. Both engines print this list.
+     */
+    fun passedAbove(
+        sources: List<Stream>,
+        addons: List<String?>,
+        dead: Set<String>,
+        fromIndex: Int,
+        landed: Int
+    ): List<String> {
+        if (landed <= fromIndex) return emptyList()
+        return (fromIndex until landed).mapNotNull { position ->
+            val row = sources.getOrNull(position) ?: return@mapNotNull null
+            val reason = when {
+                row.url.isNullOrBlank() -> "hash-row"
+                isDead(addons, position, dead) -> "dead-addon"
+                StreamRanker.isKnownBadStream(row) -> "sunk"
+                else -> "skipped"
+            }
+            "${position + 1} $reason"
+        }
     }
 
     /**

@@ -19388,7 +19388,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 val candidate = SourceAddonSession.nextIndex(
                     addons = sourceAddons,
                     fromIndex = fromIndex,
-                    dead = sessionDeadAddons
+                    dead = sessionDeadAddons,
+                    // Honest/English rows first, the ranker's sunk class only
+                    // after every one of them has been tried (spec 2026-12-08
+                    // addendum; see SourceAddonSession.nextIndex).
+                    sunk = { i ->
+                        sources.getOrNull(i)?.let { StreamRanker.isKnownBadStream(it) } ?: false
+                    }
                 ) ?: break
                 if (!sources[candidate].url.isNullOrBlank()) {
                     nextIndex = candidate
@@ -19436,28 +19442,29 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * one a TCL box runs - had none, so the report's own engine was the silent
      * one.
      *
-     * A pick inside the sunk class is said out loud with `crossing`: the walk is
-     * the ranked list's own order, so reaching a foreign-only row means every row
-     * above it was tried and failed, and a session that ended on a Polish-only
-     * copy has to show that rather than look like a ranking mistake.
+     * A pick inside the sunk class is said out loud with `crossing`: the walk
+     * offers every honest row - including one whose add-on is dead-marked, which
+     * is the 13:09 report's `17-21 dead-addon` - before it reaches a foreign-only
+     * row, so a crossing means the honest rows really were tried. A session that
+     * ended on a Polish-only copy has to show that rather than look like a
+     * ranking mistake.
      */
     private fun noteRecoveryChoice(index: Int, picked: Stream, tab: String?) {
         // A tab-scoped advance only walks that add-on's rows, so "the rows above"
         // in the merged list were not this walk's to pass. Only the merged walk
-        // reports them.
-        val passed = if (tab != null || index <= currentSourceIndex + 1) {
+        // reports them - and it now describes them from the walk itself
+        // (SourceAddonSession.passedAbove), so a sunk row and a dead-addon row
+        // are told apart instead of both reading "skipped".
+        val passed = if (tab != null) {
             emptyList()
         } else {
-            (currentSourceIndex + 1 until index).map { position ->
-                val row = sources[position]
-                val reason = when {
-                    row.url.isNullOrBlank() -> "hash-row"
-                    SourceAddonSession.isDead(sourceAddons, position, sessionDeadAddons) ->
-                        "dead-addon"
-                    else -> "skipped"
-                }
-                "${position + 1} $reason"
-            }
+            SourceAddonSession.passedAbove(
+                sources = sources,
+                addons = sourceAddons,
+                dead = sessionDeadAddons,
+                fromIndex = currentSourceIndex + 1,
+                landed = index
+            )
         }
         val crossing = StreamRanker.isKnownBadStream(picked)
         val line = buildString {
