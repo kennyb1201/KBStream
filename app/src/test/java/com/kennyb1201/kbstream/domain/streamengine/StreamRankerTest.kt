@@ -1127,18 +1127,22 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `a russian dub does not head the list even when it says english too`() {
-        // The English nudge cannot rescue a copy whose audio was replaced; the
-        // tier outranks the score, and "english" in the subtitle line is what a
-        // dubbed row often prints.
+    fun `a dub that declares english is not sunk, and says so in its line`() {
+        // Changed by spec 2026-12-08: this used to assert the sink, on the theory
+        // that "english" in a dubbed row's line is just subtitle text. The spec
+        // makes `english` a DECLARATION - a strong signal, unlike the loose `en`
+        // nudge - so the row ranks as honest, and the explain line records why a
+        // RUS-tagged row was not sunken.
         val dub = stream(
             "Paw Patrol S03E15 1080p WEB-DL RUS english subtitles 4 GB",
             url = "https://host/a.mkv"
         )
         val honest = stream("Paw Patrol S03E15 480p WEB-DL", url = "https://host/b.mkv")
 
-        assertTrue(StreamRanker.explain(dub).contains("known-bad"))
-        assertEquals(listOf(honest, dub), order(dub, honest))
+        val line = StreamRanker.explain(dub)
+        assertFalse("the English declaration exempts the dub marker: $line", line.contains("known-bad"))
+        assertTrue("and the exemption is named, not silent: $line", line.contains("english-bearing"))
+        assertEquals(listOf(dub, honest), order(honest, dub))
     }
 
     @Test
@@ -1204,17 +1208,18 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `a foreign dub stays sunk even when its text also says english`() {
-        val dubbed = stream(
-            "Some Film 2024 1080p WEB-DL Hindi dubbed english subtitles 10 GB",
+    fun `a hardsub stays sunk even when its text also says english`() {
+        // The exemption is the foreign-DUB sink's, never the hardsub sink's: burned
+        // subtitles cannot be removed, so English audio does not save the copy
+        // (spec 2026-12-08).
+        val burn = stream(
+            "Some Film 2024 1080p WEB-DL KORSUB english 10 GB",
             url = "https://host/a.mkv"
         )
         val honest = stream("Some Film 2024 480p WEB-DL", url = "https://host/b.mkv")
 
-        // Tier beats score, as before: the +10 cannot lift a copy whose audio is
-        // demonstrably wrong over an honest one.
-        assertTrue(StreamRanker.explain(dubbed).contains("known-bad"))
-        assertEquals(listOf(honest, dubbed), order(dubbed, honest))
+        assertTrue(StreamRanker.explain(burn).contains("known-bad"))
+        assertEquals(listOf(honest, burn), order(burn, honest))
     }
 
     // ── A DRM label is a tiebreak, not a tier ──

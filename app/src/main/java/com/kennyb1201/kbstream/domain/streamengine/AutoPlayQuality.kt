@@ -125,13 +125,32 @@ internal object AutoPlayQuality {
             EpisodeMatch.isAutoplayCandidate(stream) &&
                 qualifiesForEpisode(stream, season, episode, runtimeMinutes)
         }
+        // The ceiling may move the pick DOWN the ranked list, never into the
+        // sink (spec 2026-12-08). Without this, an English-bearing 2160p above a
+        // 1080p ceiling handed auto-play the foreign-only 1080p beneath it - the
+        // "8th down" report: a language class is not a quality the ceiling may
+        // trade away. The carve-outs:
+        //
+        //  - a set with no honest row at all (every candidate is a dub, or the
+        //    pick itself already is one) keeps today's behaviour, so a title with
+        //    only foreign sources still starts the best of them;
+        //  - a set that has honest rows but none under the ceiling starts
+        //    nothing, and the picker opens - the same answer as "every source is
+        //    above the ceiling", and the viewer chooses there.
+        val honest = eligible.filterNot { StreamRanker.isKnownBadStream(it) }
+        val pool =
+            when {
+                honest.isNotEmpty() -> honest
+                StreamRanker.isKnownBadStream(pick) -> eligible
+                else -> emptyList()
+            }
         // 1. a copy that SAYS it fits ...
-        eligible.firstOrNull { StreamRanker.resolutionRank(it) in 1..limit }
+        pool.firstOrNull { StreamRanker.resolutionRank(it) in 1..limit }
             ?.let { return it }
         // 2. ... then one that says nothing, the pick itself first because that
         //    is where the ranker and the episode rules already landed ...
         if (pickRank == 0) return pick
-        eligible.firstOrNull { StreamRanker.resolutionRank(it) == 0 }?.let { return it }
+        pool.firstOrNull { StreamRanker.resolutionRank(it) == 0 }?.let { return it }
         // 3. ... and otherwise nothing, so the picker opens instead of a copy
         //    the viewer's own ceiling excludes.
         return null

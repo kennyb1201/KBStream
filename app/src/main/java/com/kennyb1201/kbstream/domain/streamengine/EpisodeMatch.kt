@@ -300,9 +300,17 @@ object EpisodeMatch {
         preferBinge: (Stream) -> Boolean = { false }
     ): Stream? {
         val candidates = streams.filter { isAutoplayCandidate(it) }
-        if (season == null || episode == null) return candidates.firstOrNull()
-
+        // The honest/sunk split applies to a MOVIE too (spec 2026-12-08). The
+        // reported case is a film - PAW Patrol: The Dino Movie - and with no
+        // episode to match this used to return the first row it was handed,
+        // whatever class it was in: an add-on-order list whose head was a
+        // foreign-only dub started that dub. The split is the list's own ranking
+        // when the caller ranked it, and the guard when it did not.
         val (honest, sunk) = candidates.partition { !StreamRanker.isKnownBadStream(it) }
+        if (season == null || episode == null) {
+            return honest.firstOrNull() ?: sunk.firstOrNull()
+        }
+
         return pickAmong(honest, season, episode, runtimeMinutes, preferBinge)
             ?: pickAmong(sunk, season, episode, runtimeMinutes, preferBinge)
     }

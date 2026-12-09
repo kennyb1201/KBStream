@@ -134,12 +134,13 @@ internal object AutoplayPick {
         // ... and it is still their ceiling's business (F3): a pick that breaks
         // it falls back to the ranker like any other row above the ceiling.
         if (rememberedPick != null && AutoPlayQuality.atOrUnderCap(rememberedPick, cap)) {
+            trace(rememberedPick, remaining, season, episode, cap)
             return rememberedPick
         }
         // A blank identity answers false for every row (see [preferBinge]), so
         // the tier's own order stands untouched.
         val preferBinge = preferBinge(binge, addonOf)
-        return AutoplayBitrate.gatedPick(
+        val picked = AutoplayBitrate.gatedPick(
             candidates = remaining,
             ceilingMbps = com.kennyb1201.kbstream.data.settings.AppPreferences
                 .getLearnedSustainableMbps(context),
@@ -162,6 +163,29 @@ internal object AutoplayPick {
                     cap = cap
                 )
             }
+        )
+        trace(picked, remaining, season, episode, cap)
+        return picked
+    }
+
+    /**
+     * One line per decision (spec 2026-12-08): which row, where in the list, and
+     * why every row above it was passed.
+     *
+     * "It played the 8th down" was unanswerable from the session log; with this
+     * line the next report names the reasons (sunk / above-ceiling /
+     * wrong-episode) and the reviewer does not have to reproduce the evening.
+     */
+    private fun trace(
+        picked: Stream?,
+        rows: List<Stream>,
+        season: Int?,
+        episode: Int?,
+        cap: Int
+    ) {
+        android.util.Log.i(
+            "AUTOPLAY",
+            AutoplayTrace.line(picked, rows, season, episode, cap)
         )
     }
 }

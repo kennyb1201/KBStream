@@ -144,15 +144,25 @@ object StreamRanker {
      * conservative direction for an English-first viewer, and it is recorded as
      * a field-verification item rather than hidden.)
      */
-    private val FOREIGN_OR_HARDSUBBED_RELEASE =
+    private val FOREIGN_DUB_RELEASE =
         Regex(
             """\b(hindi|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|urdu""" +
                 // Russian is the reported one (RuDub lowercases to `rudub`; `rus`
                 // is the standard scene tag), then the rest of the tag set.
                 """|rus|rudub|ukr|pol|cze|slo|svk|ger|deu|fre|fra|ita|spa|esp|dut|nld""" +
                 """|tur|jpn|kor|bul|srp|hrv|heb|fas|farsi""" +
-                """|dubbed|dublado|latino|castellano|vostfr|truefrench|hc|hardsub|hardcoded|esub|esubs|korsub)\b"""
+                """|dubbed|dublado|latino|castellano|vostfr|truefrench)\b"""
         )
+
+    /**
+     * A copy whose subtitles are burned into the picture (spec 2026-12-08: split
+     * from [FOREIGN_DUB_RELEASE] so the two can be exempted separately).
+     *
+     * This one has no exemption. A hardsubbed copy cannot lose the burned text,
+     * so it sinks whether or not it also declares English audio.
+     */
+    private val HARDSUB_RELEASE =
+        Regex("""\b(hc|hardsub|hardcoded|esub|esubs|korsub)\b""")
 
     /**
      * A 3D encode (side-by-side or over-under, including the half variants):
@@ -283,6 +293,70 @@ object StreamRanker {
      * becomes the viewer's own language and the nudge stays exactly this shape.
      */
     private val ENGLISH_AUDIO = Regex("""\b(english|eng|en)\b""")
+
+    /**
+     * The English half of a release name, as a DECLARATION rather than a nudge
+     * (spec 2026-12-08).
+     *
+     * Field report: PAW Patrol's source list led with `WEB-DL MKV DUBBED`
+     * (`DUBBED/PL`, TorBox) above a row reading
+     * `[Hindi (DD5.1) & English] Dual Audio`. Both were sunk by the dub tier,
+     * and inside the sunk pile a Polish-only copy can win on debrid/instant/score
+     * - so a foreign-only row headed a list whose second row carries English.
+     * The rule was always meant to be "a dual/multi-audio copy includes English",
+     * but a foreign marker in the same text sank it anyway.
+     *
+     * So a copy that declares English is exempt from the dub sink. The signals
+     * are strong ones, not [ENGLISH_AUDIO]'s loose word match: `english`/`eng` as
+     * words, `dual audio`/`multi audio`, or `en` as a member of a language list
+     * (`[Hindi & EN]`, `EN/PL`, `PL+EN`). A bare `en` in prose stays out: it is
+     * a French/Spanish preposition, fine for the +10 nudge and not enough to lift
+     * a dub out of the sink.
+     */
+    private val ENGLISH_DECLARATION = Regex(
+        """\b(english|eng)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** `Dual Audio`, `Dual-Audio`, `Dual.Audio`, `DualAudio`, likewise `multi`. */
+    private val DUAL_AUDIO_DECLARATION = Regex(
+        """\b(dual|multi)[.\s_-]?audio\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * `en` inside a language list or tag: `[Hindi & EN]`, `EN/PL`, `PL+EN`,
+     * `EN,PL`, `[EN]`.
+     *
+     * Reading it out of the list rather than as a bare word is what keeps "En el
+     * nombre del padre" from declaring English audio: a preposition is not
+     * adjacent to another language tag.
+     */
+    private val ENGLISH_LIST_TAG = Regex(
+        """\ben\b\s*[&/,+|]\s*\p{L}{2,}|\p{L}{2,}\s*[&/,+|]\s*\ben\b|\[\s*en\s*]""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * True when [text] declares English audio - the exemption from
+     * [FOREIGN_DUB_RELEASE], and the reason [explain] prints
+     * `english-bearing`.
+     */
+    internal fun declaresEnglishAudio(text: String): Boolean =
+        ENGLISH_DECLARATION.containsMatchIn(text) ||
+            DUAL_AUDIO_DECLARATION.containsMatchIn(text) ||
+            ENGLISH_LIST_TAG.containsMatchIn(text)
+
+    /**
+     * True when the English exemption is what kept this row out of the dub sink.
+     *
+     * Read by [explain] only: a paste has to show why a Hindi-tagged row ranked
+     * as honest, or the next report of the same shape cannot be answered.
+     */
+    internal fun isEnglishBearingDub(text: String): Boolean =
+        FOREIGN_DUB_RELEASE.containsMatchIn(text) &&
+            declaresEnglishAudio(text) &&
+            !HARDSUB_RELEASE.containsMatchIn(text)
 
     /**
      * A source that starts playing now instead of hunting for peers: the addon
@@ -598,9 +672,14 @@ object StreamRanker {
         debridAddons: Set<String> = emptySet()
     ): String {
         val text = searchableText(stream)
+        val knownBad = isKnownBad(text)
         return buildString {
             append(if (isPlayable(stream)) "playable" else "hash-only")
-            if (isKnownBad(text)) append(" known-bad")
+            if (knownBad) append(" known-bad")
+            // Why a row carrying a Hindi/Polish/Russian tag ranked as honest: the
+            // English exemption fired. Without this word the line above says the
+            // opposite of what the order did (spec 2026-12-08).
+            if (!knownBad && isEnglishBearingDub(text)) append(" english-bearing")
             if (episodeRank(stream, episode) == EPISODE_OTHER) append(" other-episode")
             if (
                 isDebridServed(stream, text) ||
@@ -790,7 +869,13 @@ object StreamRanker {
     private fun isKnownBad(text: String): Boolean =
         UNWATCHABLE_RELEASE.containsMatchIn(text) ||
             THREE_D_RELEASE.containsMatchIn(text) ||
-            FOREIGN_OR_HARDSUBBED_RELEASE.containsMatchIn(text) ||
+            // Hardsubs sink unconditionally (the burned text cannot be removed),
+            // and a foreign dub sinks unless the copy declares English audio
+            // (spec 2026-12-08: the reporting case was an `[Hindi & English] Dual
+            // Audio` row pushed under a Polish-only dub).
+            HARDSUB_RELEASE.containsMatchIn(text) ||
+            (FOREIGN_DUB_RELEASE.containsMatchIn(text) &&
+                !declaresEnglishAudio(text)) ||
             // A nuked copy sinks - unless the text ALSO names the fix, which is
             // how a PROPER describes itself ("nuked for bad audio, proper
             // fixes it"). That entry is the fix, not the problem, and sinking it
@@ -890,13 +975,12 @@ object StreamRanker {
         }
 
         // A source that declares English audio, between two copies that are
-        // otherwise the same. The other half of the foreign-dub rule (see
-        // FOREIGN_OR_HARDSUBBED_RELEASE): that one sinks a copy whose audio is
-        // demonstrably wrong, this one lifts the copy that says its audio is
-        // right - and asks nothing of the copy that says nothing. Small on
-        // purpose: a debrid 720p EN still loses to a debrid 1080p with no
-        // language tag, because resolution is the stronger fact and language
-        // only whispers.
+        // otherwise the same. This is the NUDGE, and it is separate from the
+        // declaration that exempts a dub from the sink (see
+        // [declaresEnglishAudio]): loose on purpose, because a stray `en` costs
+        // nothing between two otherwise equal rows. Small on purpose too: a
+        // debrid 720p EN still loses to a debrid 1080p with no language tag,
+        // because resolution is the stronger fact and language only whispers.
         if (ENGLISH_AUDIO.containsMatchIn(text)) score += ENGLISH_AUDIO_BONUS
 
         // --- Peers, which only the uncached copies have to find ---

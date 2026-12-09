@@ -8299,6 +8299,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             return
         }
+        // Recovery crosses into the sunk class only after every honest row above
+        // it has been tried and failed - the walk is the list's own order, so the
+        // only way to reach a foreign-only row is to have run out of the others.
+        // It is still said out loud (spec 2026-12-08): a session that ended up on
+        // a Polish-only copy has to show it was the last thing left, not a
+        // ranking mistake.
+        if (StreamRanker.isKnownBadStream(next)) {
+            val position = sources.indexOfFirst { it === next } + 1
+            android.util.Log.i(
+                "PLAYER",
+                "source recovery: no honest source left, crossing to " +
+                    "#$position/${sources.size} · " + StreamRanker.explain(next)
+            )
+        }
         // The card is otherwise terminal for this engine; the new load replaces
         // it, and a failure of the new source raises the card again with fresh
         // state (see showError).

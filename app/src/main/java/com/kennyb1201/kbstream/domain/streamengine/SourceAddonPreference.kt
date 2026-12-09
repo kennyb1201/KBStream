@@ -160,6 +160,13 @@ internal object SourceAddonPreference {
             .withIndex()
             .sortedWith(
                 compareBy(
+                    // The CLASS comes first (spec 2026-12-08): a known-bad row
+                    // never above an honest one, whatever the add-on tiers say.
+                    // The tier ladder alone could do it - an honest row from a
+                    // FAILED add-on (tier 3) sorted under a foreign-only row from
+                    // an add-on with no record (tier 1) - which is the reorder
+                    // lifting a dub over the copy that carries English.
+                    { (_, stream) -> if (knownBad[stream] == true) 1 else 0 },
                     { (_, stream) ->
                         tierOf(
                             addon = addonOf(stream),
