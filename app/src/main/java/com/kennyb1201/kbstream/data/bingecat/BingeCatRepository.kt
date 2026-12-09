@@ -2282,6 +2282,30 @@ class BingeCatRepository private constructor(private val context: Context?) {
             ?.let { Integer.toHexString(it.hashCode()) }
             ?: BingeCatWalkGate.NO_ACCOUNT
 
+    /**
+     * The place an unfinished walk is holding, when this caller's walk may use
+     * it (spec 2026-12-09, F4).
+     *
+     * The failure backoff used to outrank the resume, and both are one cache
+     * window: a failed walk armed a 30-minute backoff and its held place expired
+     * at the same 30 minutes, so `resumed=0` on the 11:34 paste was not a resume
+     * that failed - it was one that could never be offered. A held place inside
+     * its window is pages of THIS history that are already paid for; starting a
+     * new walk cannot answer better than finishing that one. The server's read
+     * park still outranks everything above: this lifts only the backoff.
+     */
+    private fun resumableHeldPlace(
+        mapped: Long,
+        activeProfile: String?,
+        token: String?,
+        nowMs: Long
+    ): BingeCatHistoryWalk.Resume? =
+        watchedHistoryWalk.resume?.takeIf { held ->
+            held.items.isNotEmpty() &&
+                held.matches(mapped, activeProfile, token) &&
+                nowMs - held.firstLandedAtMs < CACHE_TTL_MS
+        }
+
     /** Whether the last refresh or rows walk failed recently (rule 3). */
     private fun failedRecently(nowMs: Long): Boolean {
         val failedAt = diskCache.readFailureAtMs()
@@ -2605,7 +2629,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // F1.3: while the leg is parked, or a walk failed within the backoff, the
         // last good walk is the answer. Before this, a failed walk was re-walked
         // by the very next caller, because this read had no failure clock at all.
-        if (!forced && (bingeCatReadParkMs() > 0L || failedRecently(nowMs))) {
+        //
+        // An unfinished walk's held place lifts the FAILURE half (2026-12-09,
+        // F4): see [resumableHeldPlace]. The park stays absolute.
+        val resumable = resumableHeldPlace(mapped, activeProfile, cacheToken(), nowMs)
+        if (!forced && (bingeCatReadParkMs() > 0L || (resumable == null && failedRecently(nowMs)))) {
             val stale = fresh?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
             if (stale != null) BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
             return stale?.snapshot
@@ -2622,7 +2650,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             val kept = current?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
             // The park is checked here too, and it outranks [forced]: a forced
             // read while parked performs zero requests.
-            if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs))) {
+            val resumableInside = resumableHeldPlace(mapped, activeProfile, cacheToken(), nowMs)
+            if (
+                bingeCatReadParkMs() > 0L ||
+                (!forced && resumableInside == null && failedRecently(nowMs))
+            ) {
                 return@withLock kept?.snapshot
             }
             // The paging loop, its per-page retry and its in-memory resume live
@@ -2792,6 +2824,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
             nowMs - held.firstLandedAtMs < CACHE_TTL_MS &&
             held.items.isNotEmpty()
         ) {
+            // A partial is a CACHED answer: it answered this read with no
+            // network. Not counting it was why a session that served Detail from
+            // a 17-page prefix still read `historyCached=0` (2026-12-09, F4).
+            BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
             return bingeCatWatchedSnapshot(held.items)
         }
         // Then the last process's, under the same guards and the same window.
@@ -2804,6 +2840,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         if (stored.mappedId != mapped || stored.profileId != activeProfile) return null
         if (nowMs - stored.fetchedAtMs >= CACHE_TTL_MS) return null
         if (stored.snapshot.shows.isEmpty()) return null
+        BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
         return stored.snapshot
     }
 

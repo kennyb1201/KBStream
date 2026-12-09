@@ -92,13 +92,17 @@ internal class BingeCatWalkGate(
 /**
  * How long a rate-limited walk stops re-walking.
  *
- * One cache window, restated rather than imported because
- * [BingeCatRepository.CACHE_TTL_MS] is private: the point is that the walk is
- * parked for exactly as long as the timeline it serves is trusted, so nothing
- * about the answer's freshness changes - only how much is spent re-learning
- * that the account is over its limit.
+ * TEN minutes, deliberately SHORTER than one cache window (spec 2026-12-09,
+ * F4). It used to be exactly one window, the same 30 minutes the timelines are
+ * trusted for - and so was the failure backoff, and so was the walk's held
+ * place. The paste's `resumed=0` was the arithmetic: by the time the backoff let
+ * a walk through, the place it could have resumed from had expired, and every
+ * attempt bought the first seventeen pages again. A park that lapses INSIDE the
+ * resume window lets the next attempt continue where the last one stopped, which
+ * is what turns three restarts into one completed walk. The held place itself
+ * still expires with one cache window; the park is the shorter clock on purpose.
  */
-internal const val BINGECAT_WALK_PARK_MS = 30L * 60L * 1_000L
+internal const val BINGECAT_WALK_PARK_MS = 10L * 60L * 1_000L
 
 /**
  * Which account the BingeCat guards are parking right now (2026-12-03).

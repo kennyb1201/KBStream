@@ -31,9 +31,13 @@ class BingeCatWalkParkTest {
 
         gate.arm(BINGECAT_WALK_PARK_MS)
         assertEquals(
-            "one cache window, the window the timeline it serves is trusted for",
+            "the whole park, and shorter than the resume's window (2026-12-09, F4)",
             BINGECAT_WALK_PARK_MS,
             gate.blockedForMs()
+        )
+        assertTrue(
+            "a park that outlasted the held place made `resumed=0` inevitable",
+            BINGECAT_WALK_PARK_MS < 30L * 60_000L
         )
 
         now += BINGECAT_WALK_PARK_MS - 1L
@@ -75,12 +79,16 @@ class BingeCatWalkParkTest {
         gate.arm(5L * 60_000L)
         assertEquals(
             "a second, shorter failure must not pull the first one's park in",
-            29L * 60_000L,
+            BINGECAT_WALK_PARK_MS - 60_000L,
             gate.blockedForMs()
         )
 
         gate.arm(0L)
-        assertEquals("and neither must an arm with nothing to wait for", 29L * 60_000L, gate.blockedForMs())
+        assertEquals(
+            "and neither must an arm with nothing to wait for",
+            BINGECAT_WALK_PARK_MS - 60_000L,
+            gate.blockedForMs()
+        )
     }
 
     // ── the wiring, pinned at the source ──────────────────────────────────
