@@ -630,7 +630,7 @@ internal fun GuideGridView(
                 target.landing == GridLanding.FIRST -> row.cells.firstOrNull { !it.isGap }
                 target.landing == GridLanding.LAST -> row.cells.lastOrNull { !it.isGap }
                 else -> target.cellId?.let { id -> row.cells.firstOrNull { it.id == id } }
-            }
+            }?.let { resolved -> landingCell(row.cells, resolved) }
         // A page landing names no cell: which one it lands on is a question
         // about the rows the page PRODUCES, and those can still be arriving
         // while this runs. Asked again on every attempt rather than frozen at
@@ -1221,10 +1221,22 @@ internal fun GuideGridView(
             GuideTrace.note(guideLine)
             return
         }
-        val requester = if (cell == null) {
+        // A hole is never the landing while the row has a programme to take
+        // (spec 2026-12-09: "gap/dummy cells are never a focus landing (skip to
+        // next real cell or stay)"). The third field paste caught RIGHT from
+        // the channel column on a `gap|tvg:dummy-...` cell: focus went to a
+        // blank and the press read as swallowed.
+        val landing = cell?.let { landingCell(row.cells, it) }
+        if (cell != null && landing != null && landing != cell) {
+            GuideTrace.note(
+                "grid landing substitute $direction row=$rowIndex " +
+                    "gap=${cell.id} cell=${landing.id}"
+            )
+        }
+        val requester = if (landing == null) {
             channelRequesters[row.channelKey]
         } else {
-            cellRequesters[cell.id]
+            cellRequesters[landing.id]
         }
         // Only a row already on screen is asked directly: a move to a row the
         // viewer is about to scroll to still needs the effect's scroll, and its
@@ -1234,9 +1246,9 @@ internal fun GuideGridView(
             runCatching { requester.requestFocus() }.getOrDefault(false)
         if (direct) {
             focusedRow = rowIndex
-            focusedCellId = cell?.id
-            focusHome = if (cell == null) GridFocusHome.CHANNEL else GridFocusHome.CELL
-            if (cell != null) {
+            focusedCellId = landing?.id
+            focusHome = if (landing == null) GridFocusHome.CHANNEL else GridFocusHome.CELL
+            if (landing != null) {
                 // The focused cell stays ANCHORED in its row while the reveal
                 // scrolls the axis (spec 2026-12-08, F2). Anchoring is what the
                 // pending landing already does for the same reason: the row
@@ -1245,20 +1257,25 @@ internal fun GuideGridView(
                 // the header ends up with focus a frame after a press that
                 // worked. [pendingScrollCellId] is the slice's anchor, not a
                 // scroll request, so this does not move anything by itself.
-                pendingScrollCellId = cell.id
+                pendingScrollCellId = landing.id
                 scope.launch {
                     try {
-                        scrollTimeTo(row, cell, animate = !reducedMotion)
+                        scrollTimeTo(row, landing, animate = !reducedMotion)
                     } finally {
-                        if (pendingScrollCellId == cell.id) pendingScrollCellId = null
+                        if (pendingScrollCellId == landing.id) pendingScrollCellId = null
                     }
                 }
             }
         } else {
-            pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)
+            pendingFocus = GridPendingFocus(
+                rowIndex,
+                landing?.id,
+                channelFocus = landing == null
+            )
         }
-        val guideLine = "grid handoff $direction row=$rowIndex cell=${cell?.id} onScreen=$rowOnScreen " +
-            "requester=${requester != null} direct=$direct fallback=${!direct}"
+        val guideLine = "grid handoff $direction row=$rowIndex cell=${landing?.id} " +
+            "onScreen=$rowOnScreen requester=${requester != null} " +
+            "direct=$direct fallback=${!direct}"
         Log.i(
             "GUIDE",
             guideLine

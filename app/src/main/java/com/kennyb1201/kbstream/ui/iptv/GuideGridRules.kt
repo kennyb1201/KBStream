@@ -761,6 +761,35 @@ internal fun cellAtEdge(cells: List<GridCell>, edgeUtcMillis: Long): GridCell? {
 }
 
 /**
+ * The cell a landing may take, when the one asked for is a hole (spec
+ * 2026-12-09).
+ *
+ * The third field paste: RIGHT out of the channel column landed on a
+ * `gap|tvg:dummy-...` cell, and the walk kept reporting `cell=null` while the
+ * rows it crossed had programmes. A gap cell is the blank drawn to fill the
+ * picture - the hole between two programmes, or a channel with no EPG - so a
+ * landing in one reads as focus lost to nothing and the press as swallowed.
+ *
+ * So a landing never stops in a hole while the row has a programme to take
+ * instead: the next programme at or after the hole's start, else the row's last
+ * one. Forward is the answer because that is the direction the press was going -
+ * a RIGHT into a hole that snapped back to the programme which just ended would
+ * read as the press being undone. A row whose EVERY cell is a gap is the pinned
+ * exception: that row is a deliberate stop (spec 2026-11-12,
+ * GuideGapRowFocusContractTest), so its gap is the landing.
+ */
+internal fun landingCell(cells: List<GridCell>, requested: GridCell): GridCell {
+    if (!requested.isGap) return requested
+    val programs = cells.filterNot { it.isGap }
+    if (programs.isEmpty()) return requested
+    return programs.firstOrNull {
+        requested.startUtcMillis >= it.startUtcMillis &&
+            requested.startUtcMillis < it.endUtcMillis
+    } ?: programs.firstOrNull { it.startUtcMillis >= requested.startUtcMillis }
+        ?: programs.last()
+}
+
+/**
  * The group labels with a saved order applied (F2k-g / T7).
  *
  * All, Recent and Favorites are pinned: they lead in that order, and only when
