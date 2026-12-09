@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.kennyb1201.kbstream.data.cache.DiskSweep
 import com.kennyb1201.kbstream.data.cache.TmdbJsonCacheMaintenance
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
+import com.kennyb1201.kbstream.data.iptv.EpgWriteGate
 import com.kennyb1201.kbstream.data.iptv.GuideStorage
 import com.kennyb1201.kbstream.data.player.StreamDiskCache
 import com.kennyb1201.kbstream.data.update.AppUpdater
@@ -47,6 +48,16 @@ class CacheMaintenanceWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        // Spec 2026-12-08, F6: maintenance never runs during playback. Every
+        // pass here deletes files, prunes rows and takes a VACUUM lock on a
+        // database the guide reads, and a viewer watching a film is the one
+        // moment none of that may land. Retry (not failure) so the same work
+        // arrives once the player closes, and the backoff keeps it from waking
+        // on every frame of a long film.
+        if (EpgWriteGate.isPlayerActive) {
+            Log.i(TAG, "player active; deferring maintenance")
+            return Result.retry()
+        }
         return try {
             val dao = WatchHistoryDatabase.getInstance(applicationContext).tmdbJsonCacheDao()
             val trim = TmdbJsonCacheMaintenance.trim(dao)
@@ -125,6 +136,13 @@ class CacheMaintenanceWorker(
         private const val WORK_NAME_ONCE = "cache_maintenance_once_3"
 
         /**
+         * How long after launch the one-off pass may start (spec 2026-12-08,
+         * F4/F6): long enough that the first frame and the Home paint are done,
+         * short enough that an install which already grew is reclaimed now.
+         */
+        private const val START_DELAY_MINUTES = 2L
+
+        /**
          * How often the reclaim is retried.
          *
          * Daily is well under the rate at which the file can grow (the table's
@@ -150,7 +168,12 @@ class CacheMaintenanceWorker(
                 WORK_NAME_ONCE,
                 ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<CacheMaintenanceWorker>()
-                    .setConstraints(Constraints.NONE)
+                    .setConstraints(constraints())
+                    // Spec 2026-12-08, F4/F6: the one-off pass used to start the
+                    // moment the process did, contending with the first frame it
+                    // was meant to stay out of the way of. Two minutes puts it
+                    // after Home is interactive; nothing here is urgent.
+                    .setInitialDelay(START_DELAY_MINUTES, TimeUnit.MINUTES)
                     .build()
             )
             workManager.enqueueUniquePeriodicWork(
@@ -160,9 +183,19 @@ class CacheMaintenanceWorker(
                     INTERVAL_HOURS,
                     TimeUnit.HOURS
                 )
-                    .setConstraints(Constraints.NONE)
+                    .setConstraints(constraints())
                     .build()
             )
         }
+
+        /**
+         * What the platform may wait for: no work on a low battery, and the
+         * screen's playback gate is checked again inside [doWork] - Fire OS
+         * often reports no battery at all, which would make a charging
+         * constraint mean "never".
+         */
+        private fun constraints(): Constraints = Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .build()
     }
 }

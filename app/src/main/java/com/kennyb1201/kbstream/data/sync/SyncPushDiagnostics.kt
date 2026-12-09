@@ -224,6 +224,35 @@ internal object SyncPushDiagnostics {
         if (uploaded == 0) append(" (no progress)")
     }
 
+    /** One row the flush has stopped retrying (spec 2026-12-08, F1). */
+    data class ParkedRow(val table: String, val key: String, val reason: String, val tries: Int)
+
+    /**
+     * The row that never uploads, named once with its reason code.
+     *
+     * The paste this replaces was `flush: 200 attempted, 0 uploaded (no
+     * progress)` - a row refused 200 times and never identified. `tries` and
+     * `reason` are the two numbers that turn that into a diagnosis, and the
+     * tail says the row is still held, so nobody reads the line as data loss.
+     */
+    fun parkedLine(rows: List<ParkedRow>): String? {
+        if (rows.isEmpty()) return null
+        return "sync parked: " + rows.joinToString(" · ") { row ->
+            "${row.table}:${row.key} reason=${row.reason} tries=${row.tries}"
+        } + " (kept locally, not retried)"
+    }
+
+    /**
+     * The ONE pending definition (F1): the total, of which how many can still
+     * be sent and how many are parked.
+     *
+     * `pending=0` beside a flush set of one row is the contradiction this
+     * replaces: the count and the loop now read the same snapshot, and a parked
+     * row is a named part of it instead of an invisible one.
+     */
+    fun pendingLine(pending: Int, uploadable: Int, parked: Int): String =
+        "pending: $pending row(s) — $uploadable uploadable, $parked parked"
+
     /**
      * A duration for a paste/panel line. Deliberately coarse: the question is
      * "minutes or days", not seconds, and a clock that is under a minute old

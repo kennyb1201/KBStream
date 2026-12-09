@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.sync
 import android.content.Context
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
@@ -763,6 +764,75 @@ object SupabaseSync {
         store = outboxStore
     )
 
+    // ── Outbox retry state (spec 2026-12-08, F1) ──────────────────────────
+    //
+    // One state per row that has failed at least once, keyed by
+    // [OutboxQueue.id]. The 18:36 paste ("flush: 200 attempted, 0 uploaded (no
+    // progress)") is what this replaces: a row that can never upload is paced,
+    // then named, then left alone - not offered to the network every minute
+    // forever. Durable in the sync layer's own prefs, so a force-stop neither
+    // loses the verdict nor resets the count.
+
+    private val outboxRetry = ConcurrentHashMap<String, OutboxRetryPolicy.RowState>()
+
+    /** Ids already reported as parked, so one row is named once, not per wake. */
+    private val outboxParkedLogged = ConcurrentHashMap.newKeySet<String>()
+
+    @Volatile
+    private var outboxRetryLoaded = false
+
+    private fun loadOutboxRetry(context: Context) {
+        if (outboxRetryLoaded) return
+        outboxRetryLoaded = true
+        runCatching {
+            val raw = syncPrefs(context).getString(OutboxRetryPolicy.PREFS_RETRY_STATES, null)
+            outboxRetry.putAll(OutboxRetryPolicy.decode(raw))
+        }
+    }
+
+    private fun persistOutboxRetry(context: Context) {
+        runCatching {
+            syncPrefs(context).edit()
+                .putString(
+                    OutboxRetryPolicy.PREFS_RETRY_STATES,
+                    OutboxRetryPolicy.encode(outboxRetry)
+                )
+                .apply()
+        }
+    }
+
+    /**
+     * The rows a flush may attempt at [nowMs]: not parked, and past their
+     * backoff. This is the only set `flushOutbox` sends, and the same set the
+     * wait line counts as uploadable - one definition, not two.
+     */
+    private fun dueOutboxRows(nowMs: Long): List<OutboxItem> {
+        appContextRef?.get()?.let { loadOutboxRetry(it) }
+        return outbox.snapshot().filter { row ->
+            OutboxRetryPolicy.isDue(outboxRetry[outbox.id(row)], nowMs)
+        }
+    }
+
+    /** Rows the policy has stopped retrying, with their reason codes. */
+    internal fun parkedOutboxRows(limit: Int = 5): List<SyncPushDiagnostics.ParkedRow> {
+        appContextRef?.get()?.let { loadOutboxRetry(it) }
+        return outbox.snapshot().mapNotNull { row ->
+            val state = outboxRetry[outbox.id(row)]
+            if (state?.quarantined != true) null
+            else SyncPushDiagnostics.ParkedRow(row.table, row.key, state.reason, state.attempts)
+        }.take(limit)
+    }
+
+    /**
+     * The single pending definition for the paste (F1): every row still held,
+     * split into the ones that can be sent now and the ones parked.
+     */
+    fun pendingOutboxLine(): String = SyncPushDiagnostics.pendingLine(
+        pending = outbox.size,
+        uploadable = dueOutboxRows(System.currentTimeMillis()).size,
+        parked = parkedOutboxRows(Int.MAX_VALUE).size
+    )
+
     private fun outboxDao(): SyncOutboxDao? =
         appContextRef?.get()?.let { ctx ->
             runCatching { WatchHistoryDatabase.getInstance(ctx).syncOutboxDao() }
@@ -789,6 +859,7 @@ object SupabaseSync {
      * [OutboxQueue.seed] never re-persists, so this is not a write loop.
      */
     private suspend fun hydrateOutbox() {
+        appContextRef?.get()?.let { loadOutboxRetry(it) }
         val rows = runCatchingCancellable { outboxDao()?.getAll() }.getOrNull().orEmpty()
         if (rows.isEmpty()) return
         val items = rows.mapNotNull { row ->
@@ -1615,7 +1686,10 @@ object SupabaseSync {
                 // Loop while writes keep arriving so nothing strands: a row
                 // enqueued during flushOutbox() re-arms this loop instead of
                 // waiting for the next enqueue/60s retry.
-                if (outbox.isEmpty) break
+                // F1: continue only while there is work the policy will let
+                // through. A parked row is not a reason to keep looping, and a
+                // row waiting out its backoff is the periodic loop's job.
+                if (dueOutboxRows(System.currentTimeMillis()).isEmpty()) break
                 // No rows left the queue: a chunk failed (offline, or rejected
                 // by RLS), or a write that landed during the flush failed too.
                 // Do NOT loop on that — the old `while(true)` retried every
@@ -1647,11 +1721,21 @@ object SupabaseSync {
             ctx?.let { recordFlushLoopStarted(it) }
             try {
                 while (isSignedIn()) {
+                    // F1: wake only when there is uploadable work. A set waiting
+                    // out a backoff sleeps until its earliest due row; a parked
+                    // (or empty) set sleeps the full idle window instead of
+                    // waking every minute to spend nothing.
+                    if (dueOutboxRows(System.currentTimeMillis()).isEmpty()) {
+                        val sleepMs = OutboxRetryPolicy.idleDelayMs(
+                            states = outboxRetry.values,
+                            nowMs = System.currentTimeMillis()
+                        )
+                        delay(sleepMs)
+                        continue
+                    }
                     delay(OUTBOX_RETRY_MS)
                     ctx?.let { recordFlushLoopAlive(it) }
-                    if (!outbox.isEmpty) {
-                        runCatchingCancellable { flushOutbox() }
-                    }
+                    runCatchingCancellable { flushOutbox() }
                 }
                 ctx?.let { recordFlushLoopExited(it, SyncPushDiagnostics.LOOP_SIGNED_OUT) }
             } catch (cancelled: CancellationException) {
@@ -1672,7 +1756,10 @@ object SupabaseSync {
         val c = client ?: return 0
         if (!isSignedIn()) return 0
 
-        val batch = outbox.snapshot()
+        // F1: only rows the retry policy will let through. A parked row is
+        // still held (never dropped, never lost), it is simply not sent again -
+        // that is what limits a doomed row to a bounded number of attempts.
+        val batch = dueOutboxRows(System.currentTimeMillis())
         if (batch.isEmpty()) return 0
 
         var removed = 0
@@ -1724,6 +1811,8 @@ object SupabaseSync {
                     chunk.forEach { row ->
                         if (outbox.remove(row)) {
                             removed++
+                            // A row that landed is no longer a retry candidate.
+                            outboxRetry.remove(outbox.id(row))
                             // A tracker session that actually reached the cloud
                             // is exactly what the backfill's marker records
                             // (see [TrackerAuthBackfillRules]). Written only on
@@ -1738,18 +1827,56 @@ object SupabaseSync {
                     if (e is CancellationException) throw e
                     Log.w(TAG, "flush $table chunk of ${chunk.size} failed: ${Redaction.text(e.message)}")
                     recordSyncError("Upload", e)
-                    // Keep in outbox; retried by the periodic sync loop.
+                    // F1: pace this chunk's rows, and park a row the server will
+                    // never accept. Classified once per chunk, from the
+                    // exception alone, so every row in it gets the same honest
+                    // reason code (`rejected:403`, `too-large:413`, ...).
+                    val (failure, reason) = OutboxRetryPolicy.Failure.of(e)
+                    val failedAtMs = System.currentTimeMillis()
+                    chunk.forEach { row ->
+                        val rowId = outbox.id(row)
+                        val state = OutboxRetryPolicy.onFailure(
+                            previous = outboxRetry[rowId],
+                            nowMs = failedAtMs,
+                            failure = failure,
+                            reason = reason
+                        )
+                        outboxRetry[rowId] = state
+                        if (state.quarantined && outboxParkedLogged.add(rowId)) {
+                            // Named once, with the reason and the count: the
+                            // difference between "the loop is dead" and "this
+                            // row cannot upload" is exactly this line.
+                            Log.w(
+                                TAG,
+                                "flush parked ${row.table}:${row.key} " +
+                                    "reason=${state.reason} tries=${state.attempts}"
+                            )
+                            CrashReporter.recordEvent(
+                                "sync",
+                                SyncPushDiagnostics.parkedLine(
+                                    listOf(
+                                        SyncPushDiagnostics.ParkedRow(
+                                            table = row.table,
+                                            key = row.key,
+                                            reason = state.reason,
+                                            tries = state.attempts
+                                        )
+                                    )
+                                ).orEmpty()
+                            )
+                        }
+                    }
+                    // Keep in outbox; the policy above decides when - and
+                    // whether - it is tried again (spec 2026-12-08, F1).
                     //
-                    // Deliberately unconditional (SD-3): the status is NOT
-                    // inspected, so a 4xx/429/RLS-denied chunk retries forever
-                    // at the periodic cadence. That is the trade-off this layer
-                    // is built on - a write is never dropped - and it is
-                    // bounded in practice by the 1/min periodic flush and by
-                    // KEEP-coalescing the retry worker, so the cost is a slow
-                    // trickle of doomed requests rather than a storm. A
-                    // dead-letter after N attempts would cap that, at the price
-                    // of a path on which a write can be lost; it is not taken
-                    // here on purpose.
+                    // A write is never dropped, and a transient refusal (429,
+                    // offline, an unknown throw) is retried forever at the
+                    // 15-minute cap, so an offline write still lands when the
+                    // network returns. A permanent refusal (RLS/403, 413) is
+                    // parked on its second strike: the row stays on disk and in
+                    // memory, is named in the diagnostics with its reason code,
+                    // and is not sent again - which is what ends the 200-attempt
+                    // paste without opening a path on which a write can vanish.
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
                     CrashReporter.recordNonFatal(
@@ -1761,6 +1888,9 @@ object SupabaseSync {
             }
         }
         } // flushMutex
+        // The retry verdicts are durable: the next process reads them instead of
+        // starting every count over, and the panel answers after a force-stop.
+        appContextRef?.get()?.let { persistOutboxRetry(it) }
         val flushedAt = System.currentTimeMillis()
         // A flush in which EVERY upload failed is not a successful sync: leave
         // the health timestamps at the last real one, so the UI cannot report a
@@ -1810,12 +1940,16 @@ object SupabaseSync {
      * Flush entry point for [com.kennyb1201.kbstream.work.OutboxFlushWorker],
      * which can run with the app closed. Waits briefly for the async session
      * restore (kicked off by [init] from MainApplication) to finish, then
-     * flushes. Returns true only when the outbox ends up empty, so a still
-     * stranded write asks WorkManager to retry it.
+     * flushes.
      *
      * Does NOT call [startClient] itself: MainApplication.onCreate already
      * ran [init] in this process, and a second startClient racing the first
      * would build two clients.
+     *
+     * Returns true when there is nothing left this worker can do: the outbox is
+     * empty, or every row still in it is parked by [OutboxRetryPolicy]. A row
+     * waiting out a transient backoff is NOT done - the retry is kept, because
+     * an offline write has to land when the network comes back.
      */
     suspend fun flushOutboxWhenReady(
         context: Context,
@@ -1857,7 +1991,12 @@ object SupabaseSync {
         runCatchingCancellable { hydrateOutbox() }
         runCatchingCancellable { flushOutbox() }
             .onFailure { Log.w(TAG, "outbox flush from worker failed: ${Redaction.text(it.message)}") }
-        return outbox.isEmpty
+        // F1 (spec 2026-12-08): an outbox that holds nothing but parked rows has
+        // no work for this worker - asking WorkManager to retry it would be the
+        // same "spin on a row that cannot upload" in another place. A waiting
+        // (transient) row is still work, so its retry is kept.
+        if (outbox.isEmpty) return true
+        return parkedOutboxRows(Int.MAX_VALUE).size >= outbox.size
     }
 
     /** Serializes flushOutbox() bodies (see the mutex acquire above). */

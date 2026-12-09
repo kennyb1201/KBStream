@@ -32,6 +32,7 @@ import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.homeOrderSyncLine
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.sync.SyncPushDiagnostics
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sports.SportsTier1Trace
@@ -280,6 +281,13 @@ object Diagnostics {
         report.appendLine(
             com.kennyb1201.kbstream.data.bingecat.BingeCatLegMeter.line()
         )
+        // ...and the last WALK's outcome beside it (spec 2026-12-08, F2). The
+        // leg line says `historyWalk=3 historyPages=106 historyCached=0`; this
+        // one says whether those three walks each died at page 35, whether any
+        // resumed, and whether a park is what is holding the next one back.
+        com.kennyb1201.kbstream.data.bingecat.BingeCatWalkTrace.line()?.let { walkLine ->
+            report.appendLine(walkLine)
+        }
         // ...and WHICH Simkl leg spent it (F0, spec 2026-11-30). The line above
         // is one total per service; a volume cut is only verifiable against the
         // legs, so a paste can show the fall is in cwFetch/cwPages rather than
@@ -1116,6 +1124,15 @@ object Diagnostics {
             append("sync backfill: ").append(SupabaseSync.backfillDiagnostics(context))
             appendLine()
             append("sync flush loop: ").append(SupabaseSync.flushLoopDiagnostics(context))
+            // F1 (spec 2026-12-08): one pending definition, split into the rows
+            // that can still be sent and the ones parked. `pending=0` beside a
+            // flush set of one row was the contradiction this settles.
+            appendLine()
+            append(SupabaseSync.pendingOutboxLine())
+            SupabaseSync.parkedOutboxRows().takeIf { it.isNotEmpty() }?.let { parked ->
+                appendLine()
+                append(SyncPushDiagnostics.parkedLine(parked))
+            }
             if (outbox.isNotEmpty()) {
                 appendLine()
                 append("pending rows: ")
@@ -1232,6 +1249,23 @@ object Diagnostics {
                     .append(" datastore=").append(mb(dirBytes(java.io.File(context.filesDir, "datastore"))))
                 appendLine()
                 append("storage caches: ").append(cacheBreakdown(context))
+                appendLine()
+                // F6 (spec 2026-12-08): the cap every store above is held to.
+                // Without it `jsonCache=64MB/9338row` cannot be read as "at its
+                // ceiling" rather than "unbounded". Each number is printed
+                // from the constant that enforces it.
+                append(
+                    com.kennyb1201.kbstream.data.cache.StorageCaps.line(
+                        mediaCacheMaxBytes =
+                            com.kennyb1201.kbstream.data.player.StreamDiskCache.MAX_BYTES,
+                        jsonCacheMaxBytes =
+                            com.kennyb1201.kbstream.data.cache.TmdbJsonCacheMaintenance.MAX_BYTES,
+                        jsonCacheMaxRows =
+                            com.kennyb1201.kbstream.data.cache.TmdbJsonCacheMaintenance.MAX_ROWS,
+                        epgPastMs = com.kennyb1201.kbstream.data.iptv.EpgWindow.PAST_MS,
+                        epgFutureMs = com.kennyb1201.kbstream.data.iptv.EpgWindow.FUTURE_MS
+                    )
+                )
                 appendLine()
                 append("storage dbs: ").append(databaseLine(context, dataDir))
             }

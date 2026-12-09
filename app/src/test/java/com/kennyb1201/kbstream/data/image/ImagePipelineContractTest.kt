@@ -133,13 +133,23 @@ class ImagePipelineContractTest {
     fun `the disk cache floor can hold more than one session's rail`() {
         val loader = source(APPLICATION)
 
+        // The two bounds live in StorageCaps since 2026-12-08 (F6): the
+        // diagnostics line that REPORTS the cap reads the same constants, so
+        // the number on the paste cannot drift from the number enforced here.
         assertTrue(
             "the disk floor is 64 MB: 32 MB sat on the floor on the field box",
-            loader.contains("coerceIn(64L * 1024 * 1024, 256L * 1024 * 1024)")
+            loader.contains("StorageCaps.IMAGE_DISK_FLOOR_BYTES") &&
+                loader.contains("StorageCaps.IMAGE_DISK_CEILING_BYTES")
+        )
+        val caps = source("com/kennyb1201/kbstream/data/cache/StorageCaps.kt")
+        assertTrue(
+            "and the floor really is 64 MB, the ceiling 256 MB",
+            caps.contains("const val IMAGE_DISK_FLOOR_BYTES = 64L * 1024 * 1024") &&
+                caps.contains("const val IMAGE_DISK_CEILING_BYTES = 256L * 1024 * 1024")
         )
         assertTrue(
-            "and it still scales with storage, with the same ceiling",
-            loader.contains("val twoPercent = usable * 2 / 100")
+            "and it still scales with storage",
+            loader.contains("StorageCaps.IMAGE_DISK_PERCENT")
         )
     }
 

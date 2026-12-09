@@ -197,6 +197,48 @@ class SyncPushDiagnosticsTest {
     }
 
     @Test
+    fun `a parked row is named once with its reason and its try count`() {
+        assertEquals(
+            "one line, the row id, the reason code and the tries:",
+            "sync parked: sync_prefs:tt123 reason=rejected:403 tries=2 (kept locally, not retried)",
+            SyncPushDiagnostics.parkedLine(
+                listOf(
+                    SyncPushDiagnostics.ParkedRow(
+                        table = "sync_prefs",
+                        key = "tt123",
+                        reason = "rejected:403",
+                        tries = 2
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "two parked rows share the line",
+            "sync parked: a:1 reason=too-large:413 tries=2 · b:2 reason=rejected:401 tries=2 " +
+                "(kept locally, not retried)",
+            SyncPushDiagnostics.parkedLine(
+                listOf(
+                    SyncPushDiagnostics.ParkedRow("a", "1", "too-large:413", 2),
+                    SyncPushDiagnostics.ParkedRow("b", "2", "rejected:401", 2)
+                )
+            )
+        )
+        assertEquals(
+            "nothing parked is no line at all, not an empty one",
+            null,
+            SyncPushDiagnostics.parkedLine(emptyList())
+        )
+    }
+
+    @Test
+    fun `one pending definition, split into uploadable and parked`() {
+        assertEquals(
+            "pending: 3 row(s) — 2 uploadable, 1 parked",
+            SyncPushDiagnostics.pendingLine(pending = 3, uploadable = 2, parked = 1)
+        )
+    }
+
+    @Test
     fun `durations read as minutes, hours and days, and never as zero`() {
         val now = 10_000_000_000L
         assertEquals("never", SyncPushDiagnostics.ago(0L, now))

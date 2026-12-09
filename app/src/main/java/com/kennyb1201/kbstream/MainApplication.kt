@@ -1034,8 +1034,14 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
      */
     private fun imageDiskCacheBytes(context: android.content.Context): Long {
         val usable = context.cacheDir.usableSpace
-        val twoPercent = usable * 2 / 100
-        return twoPercent.coerceIn(64L * 1024 * 1024, 256L * 1024 * 1024)
+        val twoPercent = usable * com.kennyb1201.kbstream.data.cache.StorageCaps.IMAGE_DISK_PERCENT / 100
+        // The bounds are [StorageCaps]'s: the diagnostics line that reports
+        // this cap reads the same two constants, so the number on screen cannot
+        // drift from the number enforced here (spec 2026-12-08, F6).
+        return twoPercent.coerceIn(
+            com.kennyb1201.kbstream.data.cache.StorageCaps.IMAGE_DISK_FLOOR_BYTES,
+            com.kennyb1201.kbstream.data.cache.StorageCaps.IMAGE_DISK_CEILING_BYTES
+        )
     }
 
     /**

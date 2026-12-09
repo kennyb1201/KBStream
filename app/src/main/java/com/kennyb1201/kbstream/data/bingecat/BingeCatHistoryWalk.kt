@@ -90,6 +90,21 @@ internal class BingeCatHistoryWalk(
     internal var resume: Resume? = null
         private set
 
+    /**
+     * Pages the last run landed, across its attempts (2026-12-08, F2). Read by
+     * the walk's outcome line, which is what makes `historyCached=0`
+     * attributable: three walks dying at page 35 and one walk of 105 pages are
+     * the same leg counters and different facts.
+     */
+    @Volatile
+    internal var lastRunPages: Int = 0
+        private set
+
+    /** Whether the last run started from a held place rather than at page 0. */
+    @Volatile
+    internal var lastRunResumed: Boolean = false
+        private set
+
     /** Drops the partial walk - a landed local write, or a session/profile change. */
     fun forget() {
         resume = null
@@ -120,6 +135,8 @@ internal class BingeCatHistoryWalk(
         // A partial that is somebody else's, or older than one cache window, is
         // not a place to start from: its items would be a mix across windows.
         if (carried == null) resume = null
+        lastRunPages = 0
+        lastRunResumed = carried != null
 
         val items = carried?.items.orEmpty().toMutableList()
         var cursor = carried?.cursor
@@ -132,6 +149,7 @@ internal class BingeCatHistoryWalk(
         var truncated = true
 
         fun hold() {
+            lastRunPages = pages
             // A walk that landed nothing has no place to keep: its next attempt
             // is a fresh start anyway, so the staleness clock does not begin.
             resume = if (pages == 0) {
@@ -195,6 +213,7 @@ internal class BingeCatHistoryWalk(
 
         // Complete: the existing save path takes it, and this walk's place goes.
         resume = null
+        lastRunPages = pages
         return Outcome.Complete(items)
     }
 

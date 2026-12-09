@@ -2665,7 +2665,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 delayFor = { delay(it) }
             )
 
-            when (outcome) {
+            val answer = when (outcome) {
                 is BingeCatHistoryWalk.Outcome.Complete -> {
                     val walked = BingeCatCache.CachedWatchedHistory(
                         snapshot = bingeCatWatchedSnapshot(outcome.items),
@@ -2721,6 +2721,22 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     null
                 }
             }
+            // The walk's own outcome line (spec 2026-12-08, F2): pages landed,
+            // how it ended, whether it resumed, and whether its park is armed -
+            // read AFTER the branches so `outcome=failed parked=1` describes the
+            // state this caller leaves the walk in.
+            BingeCatWalkTrace.record(
+                pages = watchedHistoryWalk.lastRunPages,
+                result = when (outcome) {
+                    is BingeCatHistoryWalk.Outcome.Complete -> BingeCatWalkTrace.Result.COMPLETE
+                    BingeCatHistoryWalk.Outcome.Failed -> BingeCatWalkTrace.Result.FAILED
+                    BingeCatHistoryWalk.Outcome.Truncated -> BingeCatWalkTrace.Result.TRUNCATED
+                },
+                resumed = watchedHistoryWalk.lastRunResumed,
+                parked = bingeCatWalkParkMs(walkParkTag(token)) > 0L,
+                cached = BingeCatLegMeter.countOf(BingeCatLegMeter.HISTORY_CACHED)
+            )
+            answer
         }
     }
 
