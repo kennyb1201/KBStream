@@ -128,7 +128,11 @@ internal fun PickerScreen(
             ) {
                 PickerChip(
                     label = "Shuffle",
-                    selected = true,
+                    // Not "selected": it holds no filter value, so the highlight
+                    // belongs to focus alone (spec 2026-12-08). A chip that is
+                    // always lit gives the D-pad viewer no way to tell where
+                    // they are.
+                    selected = false,
                     onClick = { picker.shuffle() }
                 )
                 Spacer(modifier = Modifier.width(12.dp))
@@ -390,7 +394,10 @@ private fun PickerShuffleOverlay(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PickerChip(label = "Play", selected = true, onClick = onPlay)
+                // Focus is what lights these, not a chosen value: Play opens
+                // focused (focus spec), and a hardcoded selected made the whole
+                // row look chosen at once (spec 2026-12-08).
+                PickerChip(label = "Play", selected = false, onClick = onPlay)
                 PickerChip(label = "Respin", selected = false, onClick = onRespin)
                 PickerChip(label = "Not tonight", selected = false, onClick = onNotTonight)
             }

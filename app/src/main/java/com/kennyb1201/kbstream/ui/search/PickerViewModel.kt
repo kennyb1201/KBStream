@@ -81,6 +81,12 @@ class PickerViewModel @Inject constructor(
     private val _catalogLoading = MutableStateFlow(false)
     internal val catalogLoading: StateFlow<Boolean> = _catalogLoading.asStateFlow()
 
+    /** The running Everywhere read, so a chip change replaces it rather than races it. */
+    private var catalogJob: kotlinx.coroutines.Job? = null
+
+    /** Bumped by every read, so a cancelled one can never publish or clear the flag. */
+    private var catalogGeneration = 0
+
     /** The shuffle's current title, or null when it is not up. */
     private val _picked = MutableStateFlow<PickerCandidate?>(null)
     internal val picked: StateFlow<PickerCandidate?> = _picked.asStateFlow()
@@ -106,6 +112,10 @@ class PickerViewModel @Inject constructor(
     init {
         _hidden.value = PickerNotTonight.live(context)
         watchContinueWatching()
+        // The default source is Everywhere (spec 2026-12-08), so the first open
+        // reads the catalog without a chip being pressed. A profile that saved a
+        // different choice lands on it here, where the load is a no-op.
+        loadCatalog()
     }
 
     // ── rows handed in by the screen ───────────────────────────────────────
@@ -280,41 +290,84 @@ class PickerViewModel @Inject constructor(
     // ── catalog (Everywhere) ───────────────────────────────────────────────
 
     /**
-     * Loads the Everywhere batch for the CURRENT chips.
+     * Loads the Everywhere batch for the CURRENT chips (spec 2026-12-08: more
+     * pages).
      *
      * Both namespaces are asked for, because a picker that answered with films
-     * only would quietly drop every show. The kids ceiling and the
-     * digital-release filter ride inside [TmdbRepository.discoverKB]; nothing
-     * here re-implements either. A failure is an empty batch, never an error
-     * state: the local sources still answer.
+     * only would quietly drop every show, and each namespace is read page by
+     * page ([PickerCatalogRules]) until it runs out or the target is reached. The
+     * first page is published before the second is asked for, so the grid paints
+     * at the speed of one request and grows behind the viewer.
+     *
+     * The kids ceiling and the digital-release filter ride inside
+     * [TmdbRepository.discoverKB] on EVERY page; nothing here re-implements
+     * either, and no page is read by any other path. A failed page is an empty
+     * page, never an error state: what has landed stays, and the local sources
+     * still answer.
+     *
+     * A chip change cancels the read instead of racing it: the ids are only
+     * valid for the query that produced them, and the old code skipped the new
+     * load while the old one was still running, which could leave the grid empty
+     * until the next chip press.
      */
     internal fun loadCatalog() {
         val filters = _filters.value
-        if (PickerSource.EVERYWHERE !in filters.sources) return
-        if (_catalogLoading.value) return
-        _catalogLoading.value = true
-        viewModelScope.launch {
-            val cap = filters.runtime.capMinutes
-            val loaded = mutableListOf<PickerCandidate>()
-            for (isTv in listOf(false, true)) {
-                val page = runCatching {
-                    tmdb.discoverKB(
-                        mediaType = if (isTv) "tv" else "movie",
-                        sortBy = "vote_average.desc",
-                        filters = KBFilters(
-                            withGenres = moodGenreIds(filters.mood, isTv),
-                            withRuntimeLte = cap,
-                            // Keeps a one-vote outlier from leading the grid.
-                            voteCountGte = VOTE_FLOOR
-                        )
-                    )
-                }.getOrNull().orEmpty()
-                loaded += page.map { it.toCandidate(isTv, filters) }
-            }
-            // Only apply if the chips that asked for this are still the chips.
-            if (_filters.value == filters) _catalog.value = loaded
+        catalogJob?.cancel()
+        if (PickerSource.EVERYWHERE !in filters.sources) {
+            catalogGeneration++
             _catalogLoading.value = false
+            _catalog.value = emptyList()
+            return
         }
+        val generation = ++catalogGeneration
+        _catalogLoading.value = true
+        val cap = filters.runtime.capMinutes
+        val loaded = mutableListOf<PickerCandidate>()
+        catalogJob = viewModelScope.launch {
+            try {
+                for (page in 1..PickerCatalogRules.MAX_PAGES) {
+                    var fullPageSize = 0
+                    for (isTv in listOf(false, true)) {
+                        val rows = catalogPage(filters, isTv, cap, page)
+                        fullPageSize = maxOf(fullPageSize, rows.size)
+                        PickerCatalogRules.append(
+                            loaded,
+                            rows.map { it.toCandidate(isTv, filters) }
+                        )
+                    }
+                    // The chips moved on: this batch is not theirs any more.
+                    if (generation != catalogGeneration) return@launch
+                    _catalog.value = loaded.toList()
+                    if (!PickerCatalogRules.more(fullPageSize, loaded.size, page)) break
+                }
+            } finally {
+                if (generation == catalogGeneration) _catalogLoading.value = false
+            }
+        }
+    }
+
+    /** One /discover page, through the read that owns the gates. Never throws. */
+    private suspend fun catalogPage(
+        filters: PickerFilters,
+        isTv: Boolean,
+        cap: Int?,
+        page: Int
+    ): List<TmdbDiscoverItem> = try {
+        tmdb.discoverKB(
+            mediaType = if (isTv) "tv" else "movie",
+            page = page,
+            sortBy = "vote_average.desc",
+            filters = KBFilters(
+                withGenres = moodGenreIds(filters.mood, isTv),
+                withRuntimeLte = cap,
+                // Keeps a one-vote outlier from leading the grid.
+                voteCountGte = VOTE_FLOOR
+            )
+        ).orEmpty()
+    } catch (cancel: kotlinx.coroutines.CancellationException) {
+        throw cancel
+    } catch (t: Throwable) {
+        emptyList()
     }
 
     private fun TmdbDiscoverItem.toCandidate(

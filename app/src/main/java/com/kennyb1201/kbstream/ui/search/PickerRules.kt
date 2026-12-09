@@ -81,18 +81,24 @@ internal enum class PickerMood(
 /**
  * Where the picker is allowed to look.
  *
- * [LIBRARY] and [WATCHLIST] are the defaults: the spec's starting point is
- * "stuff already meant to be watched", so a picker open on a full library can
- * be answered without spending a single lookup. [CONTINUE] is the only source
- * under which a WATCHED title may appear (the picker is for deciding, not
- * re-deciding), and [EVERYWHERE] is the widening to the catalog through the
- * reads Search already makes.
+ * [EVERYWHERE] is the default (spec 2026-12-08): the first open of the picker
+ * showed a handful of local rows or nothing at all, and the field report was
+ * "yes more pages and yes everywhere auto on". It is the catalog through the
+ * reads Search already makes, so a picker open answers with a deep grid without
+ * a chip being touched first.
+ *
+ * The local sources are off until asked for: [LIBRARY] and [WATCHLIST] are
+ * "stuff already meant to be watched" and stay one press away, and [CONTINUE] is
+ * the only source under which a WATCHED title may appear (the picker is for
+ * deciding, not re-deciding). A viewer who has ever toggled a source keeps their
+ * choice - only a profile that never did gets this default (see
+ * [PickerFilters.sources] and the ViewModel's loader).
  */
 internal enum class PickerSource(val label: String, val defaultOn: Boolean) {
-    LIBRARY("My Library", true),
-    WATCHLIST("Watchlist", true),
+    LIBRARY("My Library", false),
+    WATCHLIST("Watchlist", false),
     CONTINUE("Continue Watching", false),
-    EVERYWHERE("Everywhere", false);
+    EVERYWHERE("Everywhere", true);
 
     companion object {
         /** What a fresh profile's picker opens with. */
@@ -340,8 +346,60 @@ internal fun pickerEmptyHint(filters: PickerFilters): String = when {
     filters.sources != PickerSource.defaults ->
         "Nothing in ${filters.sources.joinToString(", ") { it.label }} — try Everywhere"
 
+    // Everywhere is the default source now (spec 2026-12-08), so an empty grid
+    // with no chips set means the catalog had nothing to offer - not that a
+    // library is empty. Both ways out are named.
     else ->
-        "Nothing to pick from yet — add a few titles to My Library or your watchlist"
+        "Nothing to pick from yet — try a local source, or add a few titles to " +
+            "My Library or your watchlist"
+}
+
+/**
+ * How deep the Everywhere read goes (spec 2026-12-08).
+ *
+ * One /discover page is twenty rows per namespace, so the first open of the
+ * picker offered at most forty candidates and a Respin had nowhere to go but the
+ * same few titles. Pages are read until the feed runs out or [TARGET] is reached,
+ * and each one is published as it lands, so the grid grows instead of waiting.
+ *
+ * [pageSize] is judged on the FULL page rather than on what survived dedupe: a
+ * page that came back short is the catalog saying there is nothing after it, and
+ * that is the only honest stop signal - a page whose rows were all repeats is a
+ * feed that shifted under the read, which is a reason to ask for the next one.
+ */
+internal object PickerCatalogRules {
+
+    /** A full TMDB discover page: twenty rows. */
+    const val PAGE_SIZE = 20
+
+    /** The hard stop, so a huge catalog cannot keep the picker reading forever. */
+    const val MAX_PAGES = 5
+
+    /** Where the read stops even when every page came back full. */
+    const val TARGET = 100
+
+    /**
+     * Appends what [rows] adds to [loaded], dropping the ids already offered.
+     *
+     * One grid, one key per card: the two namespaces can return the same title
+     * and a later page can repeat an earlier one, and a repeat is a duplicate
+     * LazyGrid key rather than a second card. Returns how many rows were added.
+     */
+    fun append(loaded: MutableList<PickerCandidate>, rows: List<PickerCandidate>): Int {
+        val known = loaded.mapTo(HashSet()) { it.key }
+        var added = 0
+        rows.forEach { row ->
+            if (known.add(row.key)) {
+                loaded += row
+                added++
+            }
+        }
+        return added
+    }
+
+    /** True when another page is worth asking for. */
+    fun more(pageSize: Int, loaded: Int, pagesRead: Int): Boolean =
+        pageSize >= PAGE_SIZE && pagesRead < MAX_PAGES && loaded < TARGET
 }
 
 /**

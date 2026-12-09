@@ -125,12 +125,19 @@ class PickerRulesTest {
     // ── 2. sources, and the watched exclusion ──────────────────────────────
 
     @Test
-    fun `the default sources are the two the viewer already meant to watch`() {
-        assertEquals(
-            setOf(PickerSource.LIBRARY, PickerSource.WATCHLIST),
-            PickerSource.defaults
-        )
+    fun `the default source is Everywhere, and the local ones are a press away`() {
+        // Spec 2026-12-08: "yes everywhere auto on" - the first open answers
+        // with a deep grid instead of an empty or near-empty one.
+        assertEquals(setOf(PickerSource.EVERYWHERE), PickerSource.defaults)
         assertEquals(PickerSource.defaults, PickerFilters().sources)
+        listOf(PickerSource.LIBRARY, PickerSource.WATCHLIST, PickerSource.CONTINUE)
+            .forEach { source ->
+                assertFalse(
+                    "$source is not auto-on: Library, Watchlist and Continue Watching " +
+                        "are asked for",
+                    source.defaultOn
+                )
+            }
     }
 
     @Test
@@ -143,7 +150,14 @@ class PickerRulesTest {
         assertTrue(sourcesAllow(library, setOf(PickerSource.LIBRARY)))
         assertFalse(sourcesAllow(watchlist, setOf(PickerSource.LIBRARY)))
         assertTrue(sourcesAllow(watchlist, setOf(PickerSource.WATCHLIST)))
-        assertFalse(sourcesAllow(catalog, PickerSource.defaults))
+        assertFalse(
+            "a local chip does not offer a catalog row just because the grid has one",
+            sourcesAllow(catalog, setOf(PickerSource.LIBRARY))
+        )
+        assertTrue(
+            "and Everywhere is the default source, so a fresh picker offers it",
+            sourcesAllow(catalog, PickerSource.defaults)
+        )
         assertTrue(sourcesAllow(catalog, setOf(PickerSource.EVERYWHERE)))
         assertTrue(sourcesAllow(continueWatching, setOf(PickerSource.CONTINUE)))
         assertFalse(
