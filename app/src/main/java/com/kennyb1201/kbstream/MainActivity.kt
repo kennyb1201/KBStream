@@ -6045,6 +6045,16 @@ private fun UpdateAvailablePopup(
         else -> null
     } ?: return
 
+    // A landed install says so and goes (spec 2026-12-08): success is not a
+    // question, so it asks for no press. Failures keep their TRY AGAIN and
+    // CLOSE below, because a failure does need one.
+    LaunchedEffect(phase, installed?.versionCode) {
+        if (phase == UpdatePhase.Installed) {
+            delay(UPDATE_INSTALLED_DISMISS_MS)
+            AppUpdater.acknowledge()
+        }
+    }
+
     // A phone draws this dialog with a finger, a television with a D-pad. The
     // report this branch answers: INSTALL/LATER could not be TAPPED (they were
     // built from the TV card, whose clicks are focus-driven) and Back did
@@ -6248,14 +6258,11 @@ private fun UpdateAvailablePopup(
                     // the offer showed these notes, and this confirmation used
                     // to be the one screen in the flow that could not.
                     UpdateDialogNotes(s.notes)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(top = 18.dp)
-                    ) {
-                        DialogPlate(mobile = mobile, onClick = { AppUpdater.acknowledge() }) {
-                            UpdateDialogButton("DONE", KBAccent, bold = true)
-                        }
-                    }
+                    // No DONE plate (spec 2026-12-08): success is not a question
+                    // and does not need an answer. The confirmation says what
+                    // landed and goes away by itself; a failure below keeps its
+                    // TRY AGAIN and CLOSE, because that one needs a decision.
+                    UpdateDialogFootnote("This closes by itself.")
                 }
 
                 UpdatePhase.Failed -> failed?.let { s ->
@@ -6442,6 +6449,14 @@ private fun UpdateInstalledPrompt(
             UpdateDialogTitle("UPDATE INSTALLED")
             UpdateDialogBody("$version is installed and running. Open it now, or close this.")
             UpdateDialogNotes(notes)
+            // No press is required (spec 2026-12-08): OPEN stays as an option,
+            // and the prompt closes itself after the same dwell the in-app
+            // confirmation uses. Closing keeps the update - the next launch
+            // still says it installed.
+            LaunchedEffect(Unit) {
+                delay(UPDATE_INSTALLED_DISMISS_MS)
+                onClose(notes)
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -6455,17 +6470,8 @@ private fun UpdateInstalledPrompt(
                 ) {
                     UpdateDialogButton("OPEN", KBAccent, bold = true)
                 }
-                DialogPlate(
-                    mobile = mobile,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onClose(notes) }
-                ) {
-                    UpdateDialogButton("CLOSE", KBTextHi)
-                }
             }
-            UpdateDialogFootnote(
-                "Closing keeps the update — the next launch still tells you it installed."
-            )
+            UpdateDialogFootnote("This closes by itself — the update is already installed.")
         }
     }
 }
@@ -6518,6 +6524,15 @@ private fun browseShortcutScreen(
 
 /** Which face the update dialog is showing. */
 private enum class UpdatePhase { Offer, Downloading, Installing, Installed, Failed }
+
+/**
+ * How long an install confirmation stays up before it closes itself (spec
+ * 2026-12-08: "i have to click install too many times").
+ *
+ * Long enough to read the version line and see that it worked, short enough
+ * that leaving the room does not come back to a dialog waiting for a press.
+ */
+private const val UPDATE_INSTALLED_DISMISS_MS = 4_000L
 
 @Composable
 private fun UpdateDialogTitle(text: String) {

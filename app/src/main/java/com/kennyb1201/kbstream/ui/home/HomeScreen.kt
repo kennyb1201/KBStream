@@ -6627,6 +6627,114 @@ fun HomeScreen(
         }
     }
 
+    // ── The fresh-entry landing (spec 2026-12-08) ─────────────────────────
+    //
+    // Field report: "on first start the focus isnt starting on cw or too rail
+    // its starting like 5 rails down". The Continue Watching landing below is a
+    // gated steal that knows only about its own row; a fresh entry with no
+    // history, or one whose default placement won the race, had no rule at all.
+    // This is that rule, for the head of the list: the first Continue Watching
+    // card when the row has cards, else the first card of the topmost rail
+    // (never a chip). [entryLandingPlan] holds the decision and its KDoc holds
+    // the cases; what is here is only the asking.
+    //
+    // One landing per entry - and re-run while the viewer has pressed nothing,
+    // so a row arriving above the target re-asks instead of leaving focus on a
+    // row that has moved down the screen.
+    var entryLandingDone by remember { mutableStateOf(false) }
+    val entryLandingRows = remember(mergedEntries) {
+        mergedEntries.map { entry -> homeEntryItemKey(entry) }
+    }
+    LaunchedEffect(entryLandingRows, viewerMovedFocusSinceEntry) {
+        // Continue Watching's row, when this Home draws it at all: the merged
+        // entries carry a builtin only when it has content.
+        val cwEntry = mergedEntries.firstOrNull { entry ->
+            entry is com.kennyb1201.kbstream.ui.kb.HomeEntry.BuiltinRail &&
+                entry.key ==
+                com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs.BUILTIN_CONTINUE_WATCHING
+        }
+        // The topmost RAIL whose head card can be named. A chip row is skipped
+        // (a genre chip is a menu, not a resting place), and so is a row with
+        // no nameable head: a pinned Library list's cards carry the pin, not
+        // the loaded items (see [glideLandingCardKey]).
+        val topEntry = mergedEntries.firstOrNull { entry ->
+            entry !is com.kennyb1201.kbstream.ui.kb.HomeEntry.BrowseRail &&
+                glideLandingCardKey(entry) { prefix ->
+                    railFocusRequesters.keys.firstOrNull { it.startsWith(prefix) }
+                } != null
+        }
+        val plan = entryLandingPlan(
+            freshEntry = isFreshEntry,
+            alreadyLanded = entryLandingDone,
+            viewerInput = viewerMovedFocusSinceEntry,
+            heroPresent = spotlightActive,
+            restoreTarget = entryHasRestoreTarget,
+            continueWatchingKey = cwEntry?.let { entry -> homeEntryItemKey(entry) },
+            topRailKey = topEntry?.let { entry -> homeEntryItemKey(entry) }
+        )
+        when (plan.stop) {
+            EntryLandingStop.CANCELLED -> {
+                entryLandingDone = true
+                Log.i(
+                    "HOME_FOCUS",
+                    entryLandingLine(plan, null, landed = false, cancelled = true)
+                )
+                return@LaunchedEffect
+            }
+            EntryLandingStop.HERO -> {
+                // The hero is the list's own first item and owns the entry.
+                entryLandingDone = true
+                return@LaunchedEffect
+            }
+            EntryLandingStop.NONE -> return@LaunchedEffect
+            EntryLandingStop.CONTINUE_WATCHING, EntryLandingStop.TOP_RAIL -> Unit
+        }
+        val entry = mergedEntries.firstOrNull { row ->
+            homeEntryItemKey(row) == plan.railKey
+        } ?: return@LaunchedEffect
+        val entryIndex = mergedEntries.indexOf(entry)
+        // The row to the top of the column first: this is the scroll the
+        // viewer's first press used to make, and it is what keeps a late row
+        // above the target from leaving the screen half-walked.
+        runCatching {
+            railListState.scrollToItem(
+                homeColumnIndexForEntry(
+                    visibleItems = railListState.layoutInfo.visibleItemsInfo
+                        .map { item -> item.index to item.key },
+                    mergedEntries = mergedEntries,
+                    entryIndex = entryIndex
+                )
+            )
+        }
+        var landed = false
+        var attempts = 0
+        while (!landed && attempts < HOME_RETURN_FOCUS_STEPS) {
+            if (viewerMovedFocusSinceEntry) {
+                entryLandingDone = true
+                Log.i(
+                    "HOME_FOCUS",
+                    entryLandingLine(plan, entryIndex, landed = false, cancelled = true)
+                )
+                return@LaunchedEffect
+            }
+            awaitFrame()
+            // Re-read the key each frame: the head card may compose after the
+            // landing starts, and a reorder gives it a new one.
+            val cardKey = glideLandingCardKey(entry) { prefix ->
+                railFocusRequesters.keys.firstOrNull { it.startsWith(prefix) }
+            }
+            val requester = cardKey?.let { railFocusRequesters[it] }
+            landed = requester != null &&
+                runCatching { requester.requestFocus() }.getOrDefault(false)
+            attempts++
+        }
+        if (landed) entryLandingDone = true
+        Log.i(
+            "HOME_FOCUS",
+            entryLandingLine(plan, entryIndex, landed, cancelled = false)
+        )
+    }
+
     // Height of a section title, in pixels, reported by the rails themselves.
     // The band left below a focused rail is built from this rather than from a
     // number guessed at the default type scale — see [RailLanding].

@@ -215,6 +215,28 @@ object AppUpdater {
     private var silentInstallInFlight = false
 
     /**
+     * Set while a VIEWER-INITIATED install owns the flow (spec 2026-12-08).
+     *
+     * Field report: "i have to click install too many times". The viewer pressed
+     * INSTALL NOW, and the background download that was already running finished
+     * afterwards and published its own `ReadyToInstall(waitingForIdle = true)` -
+     * so the dialog replaced progress with UPDATE READY and a second INSTALL NOW.
+     * The press had already said yes; a background stage may not ask again.
+     *
+     * While this is set the background paths (the wall-clock worker and the idle
+     * install) publish no state and start no session. It is cleared where the
+     * attempt ends - the installer's answer, or a failure - so the background
+     * pipeline takes over again on the next launch if the install was refused.
+     */
+    @Volatile
+    private var manualInstallInFlight = false
+
+    /** Ends the viewer's attempt; the background paths may act again. */
+    private fun finishManualInstall() {
+        manualInstallInFlight = false
+    }
+
+    /**
      * The current attempt's clock (spec 2026-12-08): when the viewer pressed,
      * when the download started and ended, and when the session was committed.
      *
@@ -378,6 +400,11 @@ object AppUpdater {
 
             val status =
                 intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+            // The session answered, so the viewer's attempt is over and the
+            // background pipeline may own the next one again (see
+            // [manualInstallInFlight]). Done before the branches, because every
+            // one of them is an answer.
+            finishManualInstall()
             when (status) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     // IntentCompat, not Intent.getParcelableExtra(String, Class):
@@ -730,6 +757,10 @@ object AppUpdater {
      * nobody asked for, and this one was asked for.
      */
     fun downloadAndInstall(context: Context, available: UpdateState.Available) {
+        // This press owns the flow until the installer answers (see
+        // [manualInstallInFlight]): a background stage that finishes meanwhile
+        // must not replace the progress with a second INSTALL NOW.
+        manualInstallInFlight = true
         val dir = File(context.cacheDir, UPDATES_DIR)
         val staged = UpdateTapReuse.stagedFor(dir, available.versionCode, available.sha256)
         if (staged != null) {
@@ -765,6 +796,7 @@ object AppUpdater {
         if (AppPreferences.getCellularDataSaver(context) &&
             NetworkMetering.isMetered(context)
         ) {
+            finishManualInstall()
             state.value = UpdateState.Failed(
                 "Connected over cellular - turn off the data saver in Settings to download updates"
             )
@@ -820,9 +852,10 @@ object AppUpdater {
             // A failed attempt still reports its stages: the line is the only
             // way the next report can tell a slow download from a slow
             // installer without guessing.
-            noteDownloadEnd()
-            logTapTrace(System.currentTimeMillis())
-            state.value = UpdateState.Failed(t.message ?: "Download failed")
+                            noteDownloadEnd()
+                logTapTrace(System.currentTimeMillis())
+                finishManualInstall()
+                state.value = UpdateState.Failed(t.message ?: "Download failed")
         }
     }
 
@@ -1030,6 +1063,14 @@ object AppUpdater {
             handle.finished.complete(apk)
             return false
         }
+        // The viewer pressed while this was downloading (spec 2026-12-08): the
+        // press owns the flow and installs from this file itself, so publishing
+        // a waiting state here would replace its progress with a second INSTALL
+        // NOW - the field report. The idle gate is not consulted either.
+        if (manualInstallInFlight) {
+            handle.finished.complete(apk)
+            return false
+        }
         state.value = UpdateState.ReadyToInstall(
             apkFile = apk,
             versionName = offer.versionName,
@@ -1068,6 +1109,9 @@ object AppUpdater {
      */
     fun installIfIdle(context: Context): Boolean {
         if (BuildConfig.PLAY_BUILD) return false
+        // A press is in flight: its own session is the install, and a second one
+        // here would race it onto the same file (spec 2026-12-08).
+        if (manualInstallInFlight) return false
         val apk = stagedApk(context) ?: return false
         val code = BUILD_NUMBER.find(apk.name)?.groupValues?.get(1)?.toLongOrNull()
             ?: return false
@@ -1148,6 +1192,9 @@ object AppUpdater {
      */
     fun installStagedNow(context: Context): Boolean {
         val apk = stagedApk(context) ?: return false
+        // Same ownership rule as the download route: no background stage may
+        // interrupt the flow this press started.
+        manualInstallInFlight = true
         startTapTrace(apk.name, apk.length())
         cancelBackgroundWork(context, versionCodeOf(apk))
         state.value = UpdateState.ReadyToInstall(
@@ -1181,6 +1228,7 @@ object AppUpdater {
         installApk(context, apk, notes = notes, silent = silent)
         true
     } catch (t: Throwable) {
+        finishManualInstall()
         Log.e(TAG, "install handoff failed", t)
         logTapTrace(System.currentTimeMillis())
         state.value = UpdateState.Failed(
