@@ -168,37 +168,115 @@ class PickerViewModel @Inject constructor(
         }
         library.forEach { add(it, inLibrary = true, inWatchlist = false) }
         watchlist.forEach { add(it, inLibrary = false, inWatchlist = true) }
-        _local.value = byName.values.toList()
-        gateForKids()
+                _local.value = byName.values.toList()
+        gateSources()
         decorateIfNeeded()
         markWatched()
     }
 
+    /** Bumped by every row change, so a pass that started on old rows runs again. */
+    private var gateGeneration = 0
+
+    /** One gate pass at a time: a second would ask the same cache twice. */
+    private var gating = false
+
     /**
-     * The kids ceiling, applied to the rows the picker was handed.
+     * The app's two profile-wide gates, applied to every title the picker
+     * offers from the device (spec 2026-12-09, picker filter gaps).
      *
-     * The spec's rule is that a kids profile gets no picker path around the
-     * certification gate, and the picker is a surface the ceiling had never
-     * seen: the Library rows are read for a profile, not vetted for one. So the
-     * same repository call the app's other out-of-screen surfaces use
-     * ([TmdbRepository.kidsFilterMetas], which owns the known-unknown rule and
-     * fails closed on a strict ceiling) vets every local row before it can be
-     * offered. Nothing happens at all on a profile with no ceiling: this is one
-     * lookup per row and only for kids. The Everywhere catalog needs no pass
-     * here - [TmdbRepository.discoverKB] applies the ceiling itself.
+     * Kenny asked whether Pick something goes through the kids ceiling and the
+     * digital-release filter. It only half did: Library and Watchlist rows were
+     * vetted for kids, Continue Watching rows were not, and no device row was
+     * asked the release question at all - so a kids profile could be offered a
+     * title from its own history, and a filter-on profile could be offered an
+     * unreleased watchlist title. Everywhere was already correct, because
+     * [TmdbRepository.discoverKB] carries both gates inside the query.
+     *
+     * Both rules are the app's own, not copies: [TmdbRepository.kidsFilterMetas]
+     * owns the known-unknown rule and fails closed on a strict ceiling, and
+     * [TmdbRepository.filterByHomeAvailabilityById] is the id-keyed face of the
+     * filter the Library, Home rails and KB folders already use - it is gated on
+     * the Settings switch itself, keeps a title whose dates it cannot read, and
+     * answers from the same 12 h memory / 30 d disk caches. So a picker open
+     * spends what the other surfaces already spend, and nothing per page.
+     *
+     * The filtered rows are written back into the SOURCES rather than filtered
+     * on the way out: [offer] is built from them, so the grid, the shuffle pool
+     * and the "N to pick from" count cannot disagree with the gate, and the
+     * popup can only show a title the offer still holds.
+     *
+     * A pass runs again when the rows change under it (a second library push, a
+     * history update), because the answers are cached and the re-run is a
+     * no-op's worth of reads.
      */
-    private fun gateForKids() {
-        if (tmdb.kidsMaxAge() == null) return
-        val rows = _local.value
-        if (rows.isEmpty()) return
+    private fun gateSources() {
+        val kids = tmdb.kidsMaxAge() != null
+        val digital = tmdb.isDigitalFilterEnabled()
+        if (!kids && !digital) return
+        gateGeneration += 1
+        if (gating) return
+        gating = true
         viewModelScope.launch {
-            val allowed = runCatching {
-                tmdb.kidsFilterMetas(
-                    rows.map { MetaPreview(id = it.id, type = it.type, name = it.name) }
+            try {
+                while (true) {
+                    val mark = gateGeneration
+                    val local = _local.value
+                    val cont = _continue.value
+                    if (local.isEmpty() && cont.isEmpty()) return@launch
+                    if (kids) gateKids(local, cont)
+                    if (digital) gateDigital()
+                    // A row change while this ran is not answered by it.
+                    if (gateGeneration == mark) return@launch
+                }
+            } finally {
+                gating = false
+            }
+        }
+    }
+
+    /** The ceiling, on everything the device hands in - one list, one pass. */
+    private suspend fun gateKids(local: List<PickerCandidate>, cont: List<PickerCandidate>) {
+        val allowed = runCatching {
+            tmdb.kidsFilterMetas(
+                (local + cont).map { MetaPreview(id = it.id, type = it.type, name = it.name) }
+            )
+        }.getOrNull() ?: return
+        val keep = allowed.mapTo(HashSet()) { it.id }
+        _local.update { rows -> rows.filter { it.id in keep } }
+        _continue.update { rows -> rows.filter { it.id in keep } }
+    }
+
+    /** Hide Unreleased Titles, on the same rows, through the id-keyed filter. */
+    private suspend fun gateDigital() {
+        val local = _local.value
+        if (local.isNotEmpty()) {
+            val kept = runCatching {
+                tmdb.filterByHomeAvailabilityById(
+                    items = local,
+                    id = { it.id },
+                    type = { it.type },
+                    releasedYear = { it.year }
                 )
-            }.getOrNull() ?: return@launch
-            val keep = allowed.mapTo(HashSet()) { it.id }
-            _local.update { list -> list.filter { it.id in keep } }
+            }.getOrNull()
+            if (kept != null) {
+                val keep = kept.mapTo(HashSet()) { it.key }
+                _local.update { rows -> rows.filter { it.key in keep } }
+            }
+        }
+        val cont = _continue.value
+        if (cont.isNotEmpty()) {
+            val kept = runCatching {
+                tmdb.filterByHomeAvailabilityById(
+                    items = cont,
+                    id = { it.id },
+                    type = { it.type },
+                    releasedYear = { it.year }
+                )
+            }.getOrNull()
+            if (kept != null) {
+                val keep = kept.mapTo(HashSet()) { it.key }
+                _continue.update { rows -> rows.filter { it.key in keep } }
+            }
         }
     }
 
@@ -207,6 +285,9 @@ class PickerViewModel @Inject constructor(
             runCatching {
                 WatchHistoryRepository(context).continueWatchingParentsFlow().collect { rows ->
                     _continue.value = rows.map(::continueCandidate)
+                    // A history row is a title the picker offers, so it takes
+                    // both gates like any other (spec 2026-12-09).
+                    gateSources()
                     decorateIfNeeded()
                     markWatched()
                 }

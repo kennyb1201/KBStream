@@ -218,7 +218,8 @@ class PickerWiringContractTest {
         )
         assertTrue(
             "and only when the profile has a ceiling at all",
-            viewModel.contains("if (tmdb.kidsMaxAge() == null) return")
+            viewModel.contains("val kids = tmdb.kidsMaxAge() != null") &&
+                viewModel.contains("if (!kids && !digital) return")
         )
     }
 
