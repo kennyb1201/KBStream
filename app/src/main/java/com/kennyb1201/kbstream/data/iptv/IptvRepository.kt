@@ -1151,6 +1151,18 @@ class IptvRepository(
         // could move to import time, the query is the one the plan already
         // clears). A scroll's window read records nothing: the trace is closed
         // once the entry has been reported.
+        // Which half of the warm story this entry is in (spec 2026-12-09, F1).
+        // The 0.9.737 paste reported `warm=399ms` - a warm that DID leave a
+        // snapshot behind - beside a `guide.entry=30359ms`, and the paste could
+        // not say whether the entry then found that snapshot or rebuilt it
+        // anyway (memory pressure drops it, an import invalidates it). Naming the
+        // stage `warm=hit` or `warm=miss` makes that readable: a miss seconds
+        // after a warm that reported no `(lost)` is the bug to chase, and a hit
+        // means the wait is somewhere else entirely.
+        val snapshotsWarm = guideUrls.all { url ->
+            val normalized = url.trim()
+            guideSnapshots[normalized]?.revision == GuideRevision.of(normalized)
+        }
         var stageAtMs = SystemClock.elapsedRealtime()
         val snapshots = guideUrls.mapNotNull { url ->
             val snapshot = getOrCreateGuideSnapshot(url)
@@ -1158,6 +1170,7 @@ class IptvRepository(
         }
         if (snapshots.isEmpty()) return@withContext emptyMap()
         GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs)
+        GuideEntryTrace.markFlag(if (snapshotsWarm) "warm=hit" else "warm=miss")
         stageAtMs = SystemClock.elapsedRealtime()
 
         val channelIds = playlist.channels.map { it.id }

@@ -77,10 +77,74 @@ internal object GuideEntryTrace {
             if (entryAtMs <= 0L || reported) return
             if (!marks.add(name)) return
             stages.append(name).append('=').append(ms.coerceAtLeast(0L)).append("ms ")
+            noteStalledEntryLocked()
         }
     }
 
+    /**
+     * A named FACT about this entry, with no duration: `warm=hit` (spec
+     * 2026-12-09, F1).
+     *
+     * Some of what decides a slow entry is not a span of time. Whether the
+     * channel snapshot was found cached after the warm built it is one: the
+     * 0.9.737 paste reported `warm=399ms` (a warm that left its snapshot behind)
+     * beside a 30 s entry, and a duration cannot say which of the warm's two
+     * halves the entry then paid. The flag rides in the same `stages[...]` list,
+     * so the line it lands on already exists.
+     */
+    fun markFlag(name: String) {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return
+            if (!marks.add(name)) return
+            stages.append(name).append(' ')
+            noteStalledEntryLocked()
+        }
+    }
+
+    /**
+     * A stage is done and the entry is still open well past the budget: say so
+     * now, with the stages recorded so far (spec 2026-12-09, F1).
+     *
+     * [onFirstRows] is the only writer of a `guide.entry` line, and it never
+     * runs for an entry that does not draw a program. The 0.9.737 paste reported
+     * `guide.entry=30359ms` after a 30 s wait, but a paste taken DURING that wait
+     * - or one where the viewer turned the guide off before it filled - carried
+     * no guide entry evidence at all, so the stage that owns the stall could not
+     * be named. This closes that: once an entry passes [STALL_AFTER_MS] with a
+     * stage finished, one line records where it has reached. The stage list ends
+     * at the last stage that FINISHED, which is exactly the boundary the next
+     * reader needs: the stall is the stage that never got a mark after it.
+     */
+    private fun noteStalledEntryLocked() {
+        if (stalledNoted) return
+        val elapsed = clockMs() - entryAtMs
+        if (elapsed < STALL_AFTER_MS) return
+        stalledNoted = true
+        GuideTrace.note(
+            "guide.entry pending=${elapsed}ms " +
+                "stages[${stages.toString().trim()}]"
+        )
+    }
+
     private val stages = StringBuilder()
+
+    /** Guards the one stalled-entry line per entry. */
+    private var stalledNoted = false
+
+    /**
+     * The clock the pended line is measured with - overridable so that branch is
+     * reachable on the JVM: `markEntry(atMs)` already takes its stamp as a
+     * parameter, and this is the same seam for the reading side.
+     */
+    internal var clockMs: () -> Long = { SystemClock.elapsedRealtime() }
+
+    /**
+     * When a still-open entry writes its pended line. The product budget is a
+     * second to interactive; eight is short enough that a paste taken during a
+     * bad entry still catches it, and long enough that a healthy entry never
+     * writes one.
+     */
+    private const val STALL_AFTER_MS = 8_000L
 
     /**
      * "How long from the entry stamp to now", under [name], once per entry.
@@ -116,6 +180,7 @@ internal object GuideEntryTrace {
             stages.append(name).append('=')
                 .append((SystemClock.elapsedRealtime() - entryAtMs).coerceAtLeast(0L))
                 .append("ms ")
+            noteStalledEntryLocked()
         }
     }
 
@@ -145,6 +210,7 @@ internal object GuideEntryTrace {
         synchronized(lock) {
             entryAtMs = atMs
             reported = false
+            stalledNoted = false
             marks.clear()
             stages.setLength(0)
         }
