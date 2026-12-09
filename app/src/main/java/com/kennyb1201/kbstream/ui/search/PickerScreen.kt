@@ -408,27 +408,6 @@ private fun PickerShuffleOverlay(
 }
 
 /**
- * The entry at the top of Search (TV and phone alike).
- *
- * Deliberately HERE and nowhere else: Home has no picker row, rail, chip or
- * billboard entry (spec 2026-12-08), and sharing the composable between the two
- * Search pages is what keeps the entry from quietly appearing on a third
- * surface.
- */
-@Composable
-internal fun PickerEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        PickerChip(label = "Pick something", selected = false, onClick = onOpen)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = "Runtime, mood and source — let the app choose.",
-            color = KBTextLo,
-            style = MaterialTheme.typography.bodyMedium
-        )
-    }
-}
-
-/**
  * A poster for the card: the catalog carries a TMDB path, the local rows a full
  * URL. One conversion, so no caller has to know which source a row came from.
  */

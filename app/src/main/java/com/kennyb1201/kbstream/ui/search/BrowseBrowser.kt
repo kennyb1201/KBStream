@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -243,7 +244,13 @@ internal fun SearchBrowseBrowser(
      * the screen's own key handler never sees the presses that would otherwise
      * prove the viewer is still busy.
      */
-    onFilterEditingChanged: ((Boolean) -> Unit)? = null
+    onFilterEditingChanged: ((Boolean) -> Unit)? = null,
+    /**
+     * Opens the "Pick something" picker (spec 2026-12-08). Null draws no entry,
+     * which is what keeps this chip a Search-only door: the browser composable
+     * is shared, and a caller that has no picker cannot accidentally offer one.
+     */
+    onOpenPicker: (() -> Unit)? = null
 ) {
     // Selected category lives in the activity-scoped ViewModel, so backing
     // out of a discover screen re-opens the same submenu instead of the
@@ -332,6 +339,37 @@ internal fun SearchBrowseBrowser(
                 color = KBTextLo,
                 modifier = Modifier.padding(bottom = 6.dp)
             )
+        }
+
+        // Pick something, directly under the Browse header and above the chips
+        // it keeps company with (spec 2026-12-08). It is one D-pad stop, not a
+        // decorative label: Down from the search field or the recents reaches
+        // this chip, Down again reaches the category strip, and Up reverses.
+        // The explanation stays beside it, because the chip is the affordance
+        // and the sentence is only the hint - on a narrow panel the hint clips
+        // before the chip does.
+        if (onOpenPicker != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = SEARCH_RAIL_EDGE_PADDING,
+                        end = SEARCH_RAIL_EDGE_PADDING,
+                        top = 8.dp,
+                        bottom = 2.dp
+                    )
+            ) {
+                PickSomethingChip(onClick = onOpenPicker)
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Runtime, mood and source — let the app choose.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = KBTextLo,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         // The category strip. One scrollable row, full-bleed: the tabs' focus
@@ -601,80 +639,16 @@ private fun BrowseCategoryTab(
     var focused by remember { mutableStateOf(false) }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
+        BrowseChipPlate(
+            selected = selected,
             onClick = onClick,
-            shape = ClickableSurfaceDefaults.shape(shape = KBShapeChip),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = when {
-                    selected -> KBAccent.copy(alpha = 0.16f)
-                    focused -> KBSurfaceRaised
-                    else -> KBSurface
-                },
-                contentColor = when {
-                    selected -> KBAccent
-                    focused -> KBTextHi
-                    else -> KBTextLo
-                },
-                // The open tab must not go AMBER ON AMBER while focused,
-                // which is what brought the D-pad back up to it: an accent
-                // wash under an accent label left the whole chip one color and
-                // its name unreadable. Focus instead deepens the wash a step
-                // and puts the label in the light tone, so the open tab keeps
-                // its amber identity AND stays legible - and the accent rule
-                // under it still says which submenu is showing, as it does
-                // when focus is down in the grid.
-                focusedContainerColor = if (selected) {
-                    KBAccent.copy(alpha = 0.28f)
-                } else {
-                    KBSurfaceRaised
-                },
-                focusedContentColor = KBTextHi,
-                pressedContainerColor = KBAccent.copy(alpha = 0.3f),
-                pressedContentColor = KBTextHi
-            ),
-            scale = ClickableSurfaceDefaults.scale(
-                focusedScale = KBFocusChip,
-                pressedScale = KBFocusPressed
-            ),
-            // The border belongs to the Surface, not to a caller-side clip:
-            // a clip pins the animated growth to the layout bounds and
-            // swallows it (see GenreChipRow's DiscoverFilterChip).
-            border = ClickableSurfaceDefaults.border(
-                border = Border(
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) {
-                            KBAccent.copy(alpha = 0.5f)
-                        } else {
-                            KBTextLo.copy(alpha = 0.28f)
-                        }
-                    ),
-                    shape = KBShapeChip
-                ),
-                focusedBorder = Border(
-                    border = BorderStroke(2.dp, KBAccent),
-                    shape = KBShapeChip
-                )
-            ),
-            glow = ClickableSurfaceDefaults.glow(
-                focusedGlow = Glow(
-                    elevationColor = KBAccent,
-                    elevation = KBFocusGlowSmall
-                )
-            ),
+            onLongClick = onLongClick,
+            onFocusedChange = { focused = it },
             modifier = modifier
-                .then(rememberLongPressModifier(onLongClick))
-                .onFocusChanged { focused = it.isFocused }
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                // 12x7, the inset the search screen's own chips use (see
-                // SearchChip's label padding): these two chip families sit on
-                // the same screens, and a 1dp difference between them was the
-                // whole of it - the browse chips read 1dp roomier than the
-                // chips they hand off to.
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
+            // The plate carries the 12x7 inset now (see [BrowseChipPlate]), so
+            // the tab contributes its content and nothing else.
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = browseCategoryIcon(category.key),
                     contentDescription = null,
@@ -722,6 +696,142 @@ private fun BrowseCategoryTab(
                     if (selected) KBAccent else Color.Transparent,
                     KBShapePill
                 )
+        )
+    }
+}
+
+/**
+ * The plate a Browse chip is drawn on (spec 2026-12-08).
+ *
+ * Every chip in the browser sits on this one: the category tabs above the grid,
+ * and the "Pick something" entry that now sits between them and the Browse
+ * header. The entry's whole job is to read as a chip the D-pad can land on and
+ * select, so it shares the border, corner, padding and focus ring rather than
+ * restating them - a second copy is how the two would drift apart again.
+ *
+ * [onFocusedChange] exists for the tab, whose count follows focus's tone, and
+ * for nothing else.
+ */
+@Composable
+private fun BrowseChipPlate(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onFocusedChange: (Boolean) -> Unit = {},
+    content: @Composable () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape = KBShapeChip),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = when {
+                selected -> KBAccent.copy(alpha = 0.16f)
+                focused -> KBSurfaceRaised
+                else -> KBSurface
+            },
+            contentColor = when {
+                selected -> KBAccent
+                focused -> KBTextHi
+                else -> KBTextLo
+            },
+            // The open tab must not go AMBER ON AMBER while focused,
+            // which is what brought the D-pad back up to it: an accent
+            // wash under an accent label left the whole chip one color and
+            // its name unreadable. Focus instead deepens the wash a step
+            // and puts the label in the light tone, so the open tab keeps
+            // its amber identity AND stays legible - and the accent rule
+            // under it still says which submenu is showing, as it does
+            // when focus is down in the grid.
+            focusedContainerColor = if (selected) {
+                KBAccent.copy(alpha = 0.28f)
+            } else {
+                KBSurfaceRaised
+            },
+            focusedContentColor = KBTextHi,
+            pressedContainerColor = KBAccent.copy(alpha = 0.3f),
+            pressedContentColor = KBTextHi
+        ),
+        scale = ClickableSurfaceDefaults.scale(
+            focusedScale = KBFocusChip,
+            pressedScale = KBFocusPressed
+        ),
+        // The border belongs to the Surface, not to a caller-side clip:
+        // a clip pins the animated growth to the layout bounds and
+        // swallows it (see GenreChipRow's DiscoverFilterChip).
+        border = ClickableSurfaceDefaults.border(
+            border = Border(
+                border = BorderStroke(
+                    1.dp,
+                    if (selected) {
+                        KBAccent.copy(alpha = 0.5f)
+                    } else {
+                        KBTextLo.copy(alpha = 0.28f)
+                    }
+                ),
+                shape = KBShapeChip
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(2.dp, KBAccent),
+                shape = KBShapeChip
+            )
+        ),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(
+                elevationColor = KBAccent,
+                elevation = KBFocusGlowSmall
+            )
+        ),
+        modifier = modifier
+            .then(rememberLongPressModifier(onLongClick))
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusedChange(it.isFocused)
+            }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            // 12x7, the inset the search screen's own chips use (see
+            // SearchChip's label padding): these two chip families sit on
+            // the same screens, and a 1dp difference between them was the
+            // whole of it - the browse chips read 1dp roomier than the
+            // chips they hand off to.
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * The picker's entry chip, drawn as a browse chip (spec 2026-12-08).
+ *
+ * Kenny: "can we add the pick somthing chip to under browse header above the
+ * browse chips and have the outline same as the browse chips so u can tell its
+ * selectsble". So it is the category tabs' own plate, with a label and an icon
+ * instead of a category - one stop in the D-pad walk, between the search field
+ * and the first category.
+ */
+@Composable
+private fun PickSomethingChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    BrowseChipPlate(selected = false, onClick = onClick, modifier = modifier) {
+        Icon(
+            imageVector = Icons.Filled.Shuffle,
+            contentDescription = null,
+            // tv Surface drives tv-material's LocalContentColor, not
+            // material3's, so read it explicitly to follow the same
+            // content-color flips as the label.
+            tint = LocalContentColor.current,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = "Pick something",
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(start = 7.dp)
         )
     }
 }

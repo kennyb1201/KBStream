@@ -45,6 +45,7 @@ class PickerWiringContractTest {
     }
 
     private val tv by lazy { source("com/kennyb1201/kbstream/ui/search/SearchScreen.kt") }
+    private val browser by lazy { source("com/kennyb1201/kbstream/ui/search/BrowseBrowser.kt") }
     private val phone by lazy { source("com/kennyb1201/kbstream/ui/mobile/SearchScreenMobile.kt") }
     private val home by lazy { source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt") }
     private val viewModel by lazy { source("com/kennyb1201/kbstream/ui/search/PickerViewModel.kt") }
@@ -54,15 +55,70 @@ class PickerWiringContractTest {
     // ── 6 (first half). the entry is Search's, and only Search's ───────────
 
     @Test
-    fun `the entry is at the top of Search on both surfaces`() {
+    fun `the entry sits under the Browse header on both surfaces`() {
+        // Spec 2026-12-08 (Kenny): "add the pick somthing chip to under browse
+        // header above the browse chips and have the outline same as the browse
+        // chips so u can tell its selectsble". One entry, in the browser, drawn
+        // as a browse chip.
         assertTrue(
-            "the television page draws it directly under the search field",
-            tv.contains("item(key = \"pick-something\")") && tv.contains("PickerEntry(")
+            "the television page hands the browser its picker door",
+            tv.contains("onOpenPicker = { pickerOpen = true }")
         )
         assertTrue(
-            "and the phone draws the same entry, from the same composable",
-            phone.contains("PickerEntry(") &&
-                phone.contains("item(key = \"pick-something\")")
+            "and the browser draws it: under the header, above the category strip",
+            browser.contains("if (onOpenPicker != null)") &&
+                browser.contains("PickSomethingChip(onClick = onOpenPicker)")
+        )
+        val chip = browser.indexOf("PickSomethingChip(onClick = onOpenPicker)")
+        val strip = browser.indexOf("horizontalScroll(rememberScrollState())")
+        val header = browser.indexOf("KBSectionHeader(title = \"Browse\")")
+        assertTrue("the browser has a Browse header", header >= 0)
+        assertTrue("the chip is drawn under that header", chip > header)
+        assertTrue(
+            "and above the category strip, so it is one stop before the chips",
+            strip > chip
+        )
+        assertTrue(
+            "the phone draws it in the same place, in its own browse chip",
+            phone.contains("item(key = \"pick_something\")") &&
+                phone.contains("label = \"Pick something\"") &&
+                phone.indexOf("item(key = \"browse_header\")") <
+                phone.indexOf("item(key = \"pick_something\")") &&
+                phone.indexOf("item(key = \"pick_something\")") <
+                phone.indexOf("item(key = \"browse_tabs\")")
+        )
+    }
+
+    @Test
+    fun `the entry is outlined like the browse chips`() {
+        assertTrue(
+            "the television chip is the category tabs' own plate",
+            browser.contains("private fun PickSomethingChip(") &&
+                browser.contains("BrowseChipPlate(selected = false, onClick = onClick") &&
+                browser.contains("private fun BrowseChipPlate(")
+        )
+        assertTrue(
+            "and the tabs use it too, so the outline, corner and focus ring cannot drift",
+            browser.contains("BrowseChipPlate(\n            selected = selected,")
+        )
+        assertTrue(
+            "the phone uses the same chip component as its browse tabs",
+            phone.contains("TouchChoiceChip(\n                                label = \"Pick something\"")
+        )
+    }
+
+    @Test
+    fun `the old placement is gone, not duplicated`() {
+        listOf(tv to "television", phone to "phone").forEach { (text, name) ->
+            assertFalse(
+                "$name has no entry under the search field any more",
+                text.contains("item(key = \"pick-something\")")
+            )
+        }
+        assertFalse(
+            "and the old shared entry composable is gone with it",
+            source("com/kennyb1201/kbstream/ui/search/PickerScreen.kt")
+                .contains("PickerEntry")
         )
     }
 
@@ -70,7 +126,7 @@ class PickerWiringContractTest {
     fun `Home has no picker anywhere on it`() {
         assertFalse(
             "no row, rail, chip or billboard entry: Home parity is untouched",
-            home.contains("PickerEntry") || home.contains("PickerScreen")
+            home.contains("PickerScreen") || home.contains("PickSomethingChip")
         )
         assertFalse(
             "and not by its wording either",

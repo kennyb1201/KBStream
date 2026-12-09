@@ -563,13 +563,6 @@ fun SearchScreen(
                 )
             }
 
-            // The picker's entry, directly under the field: one press from the
-            // search bar into "just decide for me", and nothing above it but
-            // the field itself.
-            item(key = "pick-something") {
-                PickerEntry(onOpen = { pickerOpen = true })
-            }
-
             if (suggestions.isNotEmpty()) {
                 item(key = "suggestions") {
                     Column {
@@ -670,6 +663,12 @@ fun SearchScreen(
                         // The browser's own filter field reports its editing
                         // session for the same gate reason as the hero field.
                         onFilterEditingChanged = { browseFilterEditing = it },
+                        // The entry moved into the browser itself (spec
+                        // 2026-12-08): under the Browse header, above the
+                        // category chips, drawn as one of them. One entry, not
+                        // two - the row that used to sit under the field is
+                        // gone.
+                        onOpenPicker = { pickerOpen = true },
                         onChipLongPress = { categoryKey, entry, chipRequester ->
                             // Kept, not just used to open the menu: it is what
                             // the menu hands focus back with.

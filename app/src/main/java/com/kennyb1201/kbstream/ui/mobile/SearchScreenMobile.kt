@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,7 +90,6 @@ import com.kennyb1201.kbstream.ui.search.BROWSE_FILTER_MIN_ENTRIES
 import com.kennyb1201.kbstream.ui.search.BrowseCategory
 import com.kennyb1201.kbstream.ui.search.BrowseChipVisibility
 import com.kennyb1201.kbstream.ui.search.BrowseEntry
-import com.kennyb1201.kbstream.ui.search.PickerEntry
 import com.kennyb1201.kbstream.ui.search.PickerScreen
 import com.kennyb1201.kbstream.ui.search.SearchSeed
 import com.kennyb1201.kbstream.ui.search.SearchTitleResult
@@ -451,13 +451,6 @@ fun SearchScreenMobile(
                     }
                 }
 
-                item(key = "pick-something") {
-                    PickerEntry(
-                        onOpen = { pickerOpen = true },
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp)
-                    )
-                }
-
                 val statusText = when {
                     isLoading -> "Searching…"
                     query.isBlank() -> ""
@@ -584,6 +577,31 @@ fun SearchScreenMobile(
                             "Browse",
                             trailing = "${browseCategories.size} categories"
                         )
+                    }
+
+                    // Pick something, under the Browse header and above the
+                    // category chips, in the chip those chips are drawn from
+                    // (spec 2026-12-08). One entry: the row that used to sit
+                    // under the search field is gone.
+                    item(key = "pick_something") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            TouchChoiceChip(
+                                label = "Pick something",
+                                selected = false,
+                                onClick = { pickerOpen = true }
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Runtime, mood and source — let the app choose.",
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     item(key = "browse_tabs") {
