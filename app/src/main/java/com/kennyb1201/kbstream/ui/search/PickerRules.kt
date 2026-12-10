@@ -277,7 +277,20 @@ internal data class PickerCandidate(
     val runtimeVerified: Boolean = false,
 
     /** The mood was applied by the read that produced this row (a genre query). */
-    val moodVerified: Boolean = false
+    val moodVerified: Boolean = false,
+
+    /**
+     * TMDB's `original_language` for a row the CATALOG read returned (spec
+     * 2026-12-09, the foreign-title report). Null for every row the device
+     * handed in and for a catalog row whose language TMDB did not send.
+     *
+     * Kept on the candidate rather than decided at the wire because the two
+     * questions are different: the query asks TMDB for English titles, and this
+     * says whether the row that came back is one (a page can carry a title the
+     * query could not exclude, and the shuffle pool has to answer for rows that
+     * are already loaded).
+     */
+    val originalLanguage: String? = null
 ) {
 
     /** Already started: what the source rule calls watched. */
@@ -406,6 +419,76 @@ internal fun pickerOffer(
 )
 
 /**
+ * The original language the picker's catalog rows are kept to (spec 2026-12-09).
+ *
+ * The same value Settings' English-only browse switch sends
+ * (`with_original_language`), so a picker grid and the browse rails behind it
+ * cannot disagree about what "English" means.
+ */
+internal const val PICKER_ENGLISH_LANGUAGE = "en"
+
+/**
+ * True when the title's own original language is KNOWN and is not English.
+ *
+ * The rule is deliberately one-sided, and it is the app's existing one (see
+ * `TmdbRepository.browseLanguage`'s callers): a title that is positively foreign
+ * goes, and a title whose language TMDB did not send stays - "unknown" is not
+ * "foreign", and the field report was about a grid full of foreign broadcasters'
+ * slates, not about titles with no language field.
+ *
+ * A row the viewer already owns is never foreign by this rule, whatever its
+ * language says: My Library, the Watchlist and Continue Watching are the
+ * viewer's own titles, and a Spanish film they saved is theirs to be offered
+ * (spec 2026-12-09, "local rows unchanged"). Only [PickerCandidate.inCatalog]
+ * rows - the ones the picker went and fetched - are filtered.
+ */
+internal fun foreignOnly(candidate: PickerCandidate): Boolean {
+    if (!candidate.inCatalog) return false
+    val language = candidate.originalLanguage?.trim()?.lowercase()
+    if (language.isNullOrEmpty()) return false
+    return language != PICKER_ENGLISH_LANGUAGE
+}
+
+/**
+ * The shuffle's pool: everything the picker has loaded, from EVERY source.
+ *
+ * Kenny's 2026-12-09 note - "shuffle draws from everything (all sources), not
+ * only chip selections" - fixes a real dead end: the shuffle used to draw from
+ * the chip-filtered offer, so a viewer with "My Library" on could only ever be
+ * handed one of their own saved titles, and a Respin walked the same handful.
+ * The pool is therefore the whole loaded set, whatever chips are lit.
+ *
+ * What it still honours, because the pool is where a bad answer would come from:
+ *
+ *  - the language filter ([foreignOnly]) - unless [allowForeign], which is the
+ *    one case the catalog read had to relax it to answer at all (an English-only
+ *    read that found nothing);
+ *  - "not tonight" ([stillHidden]);
+ *  - the profile gates, which are not re-applied here because they are applied
+ *    to the SOURCES when the rows land (see the ViewModel's `gateSources`) - a
+ *    kids ceiling or a Hide Unreleased pass has already removed those titles, so
+ *    the pool cannot hold one.
+ *
+ * A watched title is not excluded here either: the pool is the same rows the
+ * grid draws, and the grid's own rule ([sourcesAllow]) is what keeps finished
+ * titles out unless Continue Watching is on. A shuffle that reached past that
+ * rule would re-offer a finished film the grid refuses - the one thing the
+ * picker must never do (it decides, it does not re-decide).
+ */
+internal fun pickerShufflePool(
+    candidates: List<PickerCandidate>,
+    hiddenUntil: Map<String, Long> = emptyMap(),
+    nowMs: Long = 0L,
+    allowForeign: Boolean = false
+): List<PickerCandidate> = pickerOrder(
+    candidates.filter { candidate ->
+        !stillHidden(hiddenUntil[candidate.key], nowMs) &&
+            (allowForeign || !foreignOnly(candidate))
+    },
+    PickerMood.ANY
+)
+
+/**
  * Which chip to loosen when nothing matches.
  *
  * The spec's empty state names the filter to loosen rather than drawing a blank
@@ -455,6 +538,27 @@ internal object PickerCatalogRules {
 
     /** The hard stop, so a huge catalog cannot keep the picker reading forever. */
     const val MAX_PAGES = 5
+
+    /**
+     * How deep the English-only read may go before its filter is relaxed (spec
+     * 2026-12-09).
+     *
+     * The order is the point: a read that kept nothing WIDENS first and only
+     * relaxes the language after that. Dropping `with_original_language=en` on
+     * the first empty page would answer a viewer's English-only catalog with the
+     * worldwide one - exactly the foreign grid the report was about - while five
+     * more pages of the English catalog were still there to read. Wider than
+     * [MAX_PAGES] because a page can be full and still contribute nothing once
+     * its rows are filtered, so page count alone stops being a reason to give up.
+     */
+    const val MAX_PAGES_ENGLISH = 10
+
+    /**
+     * True while an English-only read that has kept nothing may ask for another
+     * page instead of relaxing the filter.
+     */
+    fun widenAllowed(pagesRead: Int): Boolean =
+        pagesRead >= 0 && pagesRead < MAX_PAGES_ENGLISH
 
     /** Where the read stops even when every page came back full. */
     const val TARGET = 100

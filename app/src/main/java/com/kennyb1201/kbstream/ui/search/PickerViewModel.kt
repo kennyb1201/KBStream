@@ -95,6 +95,17 @@ class PickerViewModel @Inject constructor(
     /** The running Everywhere read, so a chip change replaces it rather than races it. */
     private var catalogJob: kotlinx.coroutines.Job? = null
 
+    /**
+     * True while the loaded catalog is the one the English filter had to be
+     * relaxed for (spec 2026-12-09: widen first, relax last).
+     *
+     * The grid never holds a foreign row unless this is true - and when it is
+     * true those rows are all there IS, so the shuffle pool must accept them or
+     * the shuffle would answer nothing on a catalog that is entirely foreign.
+     */
+    @Volatile
+    private var languageRelaxed = false
+
     /** Bumped by every read, so a cancelled one can never publish or clear the flag. */
     private var catalogGeneration = 0
 
@@ -116,9 +127,6 @@ class PickerViewModel @Inject constructor(
             nowMs = System.currentTimeMillis()
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    /** The same answer as [offer], for a caller that needs it right now. */
-    private fun currentOffer(): List<PickerCandidate> = offer.value
 
     init {
         _hidden.value = PickerNotTonight.live(context)
@@ -435,7 +443,20 @@ class PickerViewModel @Inject constructor(
      * between the two buttons: Play starts it, Respin asks for another.
      */
     internal fun shuffle(respin: Boolean = false) {
-        val matches = currentOffer()
+        // The pool is EVERY source, not the chips' own (spec 2026-12-09). A
+        // shuffle that drew from the filtered offer could only ever answer with
+        // what the lit chips already showed, so a viewer with "My Library" on
+        // was handed their own saved titles and a Respin walked the same few.
+        // Language, "not tonight" and the profile gates still decide what is in
+        // it - see [pickerShufflePool].
+        val matches = pickerShufflePool(
+            candidates = _local.value + _continue.value + _catalog.value,
+            hiddenUntil = _hidden.value,
+            nowMs = System.currentTimeMillis(),
+            // The one case the read had to loosen the language filter to answer
+            // at all; without this the pool such a read produced would be empty.
+            allowForeign = languageRelaxed
+        )
         if (matches.isEmpty()) {
             _picked.value = null
             return
@@ -534,23 +555,69 @@ class PickerViewModel @Inject constructor(
         _catalogLoading.value = true
         val cap = filters.runtime.capMinutes
         val loaded = mutableListOf<PickerCandidate>()
+        // The English-only filter the browse rails already honour (Settings'
+        // switch, on by default), on the picker's own catalog read. The report
+        // was a Pick something grid full of foreign broadcasters' slates: the
+        // rails had been filtered since 0.9.4xx, the picker's /discover read
+        // never was. Asked for at the wire (catalogPage) AND checked again on
+        // every row that comes back (foreignOnly), because the query is the
+        // filter and the row is the proof.
+        val language = tmdb.browseLanguage()
+        languageRelaxed = false
         catalogJob = viewModelScope.launch {
+            var fullPageSize = 0
+            var pagesRead = 0
+            var lastPageSize = 0
+
+            /** One page per namespace, published as it lands. False = stop. */
+            suspend fun read(page: Int, withLanguage: String?): Boolean {
+                pagesRead = page
+                lastPageSize = 0
+                for (isTv in listOf(false, true)) {
+                    val result = catalogPage(filters, isTv, cap, page, withLanguage)
+                    lastPageSize = maxOf(lastPageSize, result.raw)
+                    // Judged on the RAW page size, not on what survived the
+                    // language drop: a page that was full and whose rows were
+                    // all foreign is a page that exists, and reading on from it
+                    // is how the pool is widened (spec 2026-12-09).
+                    fullPageSize = maxOf(fullPageSize, result.raw)
+                    PickerCatalogRules.append(
+                        loaded,
+                        result.kept.map { it.toCandidate(isTv, filters) }
+                    )
+                }
+                // The chips moved on: this batch is not theirs any more.
+                if (generation != catalogGeneration) return false
+                _catalog.value = loaded.toList()
+                markWatched()
+                return true
+            }
+
             try {
                 for (page in 1..PickerCatalogRules.MAX_PAGES) {
-                    var fullPageSize = 0
-                    for (isTv in listOf(false, true)) {
-                        val rows = catalogPage(filters, isTv, cap, page)
-                        fullPageSize = maxOf(fullPageSize, rows.size)
-                        PickerCatalogRules.append(
-                            loaded,
-                            rows.map { it.toCandidate(isTv, filters) }
-                        )
-                    }
-                    // The chips moved on: this batch is not theirs any more.
-                    if (generation != catalogGeneration) return@launch
-                    _catalog.value = loaded.toList()
-                    markWatched()
+                    if (!read(page, language)) return@launch
                     if (!PickerCatalogRules.more(fullPageSize, loaded.size, page)) break
+                }
+                // WIDER BEFORE LOOSER (spec 2026-12-09): an English-only read
+                // that kept nothing keeps asking instead of answering with the
+                // worldwide catalog. Five more pages of the English catalog are
+                // a better answer than the foreign grid that started this.
+                while (
+                    language != null &&
+                    loaded.isEmpty() &&
+                    // A short page is the catalog saying there is nothing after
+                    // it; widening into that would only spend requests.
+                    lastPageSize >= PickerCatalogRules.PAGE_SIZE &&
+                    PickerCatalogRules.widenAllowed(pagesRead)
+                ) {
+                    if (!read(pagesRead + 1, language)) return@launch
+                }
+                // Only now, with the pages widened and still nothing: relax the
+                // language rather than draw an empty grid. Said out loud so the
+                // shuffle pool can hold what this read found.
+                if (language != null && loaded.isEmpty()) {
+                    languageRelaxed = true
+                    read(1, null)
                 }
             } finally {
                 if (generation == catalogGeneration) _catalogLoading.value = false
@@ -563,9 +630,11 @@ class PickerViewModel @Inject constructor(
         filters: PickerFilters,
         isTv: Boolean,
         cap: Int?,
-        page: Int
-    ): List<TmdbDiscoverItem> = try {
-        tmdb.discoverKB(
+        page: Int,
+        /** `with_original_language` for this read, or null when it is relaxed. */
+        language: String?
+    ): CatalogPage = try {
+        val rows = tmdb.discoverKB(
             mediaType = if (isTv) "tv" else "movie",
             page = page,
             sortBy = "vote_average.desc",
@@ -573,14 +642,36 @@ class PickerViewModel @Inject constructor(
                 withGenres = moodGenreIds(filters.mood, isTv),
                 withRuntimeLte = cap,
                 // Keeps a one-vote outlier from leading the grid.
-                voteCountGte = VOTE_FLOOR
+                voteCountGte = VOTE_FLOOR,
+                // The English-only browse filter, at the wire. Null when the
+                // setting is off or this read is the relaxed one, and TMDB then
+                // answers with the worldwide catalog exactly as before.
+                withOriginalLanguage = language
             )
         ).orEmpty()
+        CatalogPage(
+            raw = rows.size,
+            kept = rows.filter { row ->
+                language == null ||
+                    row.originalLanguage == null ||
+                    row.originalLanguage.equals(language, ignoreCase = true)
+            }
+        )
     } catch (cancel: kotlinx.coroutines.CancellationException) {
         throw cancel
     } catch (t: Throwable) {
-        emptyList()
+        CatalogPage(raw = 0, kept = emptyList())
     }
+
+    /**
+     * One read page, before and after the language drop.
+     *
+     * [raw] is what TMDB sent and decides whether another page exists; [kept] is
+     * what survived the language filter and feeds the grid. Folding them into one
+     * number is what would make a full-but-foreign page look like the end of the
+     * feed.
+     */
+    private data class CatalogPage(val raw: Int, val kept: List<TmdbDiscoverItem>)
 
     private fun TmdbDiscoverItem.toCandidate(
         isTv: Boolean,
@@ -598,6 +689,9 @@ class PickerViewModel @Inject constructor(
             rating = voteAverage,
             popular = voteCount?.toDouble(),
             inCatalog = true,
+            // The language TMDB reported for this row - what the shuffle pool
+            // re-checks and what a paste can be read against (spec 2026-12-09).
+            originalLanguage = originalLanguage,
             // The query carried them, and these rows carry no field to re-check.
             runtimeVerified = filters.runtime.capMinutes != null,
             moodVerified = filters.mood != PickerMood.ANY

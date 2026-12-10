@@ -58,8 +58,9 @@ class PickerMoreResultsContractTest {
             loadCatalog.contains("for (page in 1..PickerCatalogRules.MAX_PAGES)")
         )
         assertTrue(
-            "and asks each one by number",
-            loadCatalog.contains("catalogPage(filters, isTv, cap, page)")
+            "and asks each one by number, with the language filter that read carries " +
+                "(2026-12-09: the English-only switch rides on every page)",
+            loadCatalog.contains("catalogPage(filters, isTv, cap, page, withLanguage)")
         )
         assertTrue(
             "a page joins the grid through the dedupe rule",
@@ -159,9 +160,14 @@ class PickerMoreResultsContractTest {
         )
         val shuffle = viewModel.substringAfter("internal fun shuffle(respin: Boolean = false)")
             .substringBefore("/** \"Not tonight\"")
+        // 2026-12-09: the pool is every SOURCE, not the chip-filtered offer - a
+        // shuffle that could only reach the lit chips answered with the same few
+        // titles. It still honours the language filter and tonight's dismissals,
+        // which is that rule's own test (PickerEnglishFilterTest).
         assertTrue(
-            "the shuffle draws from the whole offer, not page one",
-            shuffle.contains("val matches = currentOffer()")
+            "the shuffle draws from every loaded source, not page one and not the chips",
+            shuffle.contains("pickerShufflePool(") &&
+                shuffle.contains("_local.value + _continue.value + _catalog.value")
         )
     }
 }
