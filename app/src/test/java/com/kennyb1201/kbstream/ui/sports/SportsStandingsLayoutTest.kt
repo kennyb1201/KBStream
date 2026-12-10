@@ -136,4 +136,59 @@ class SportsStandingsLayoutTest {
         assertEquals("Big Ten", SportsStandingsLayout.label("Big Ten Conference"))
         assertEquals("Conference USA", SportsStandingsLayout.label("Conference USA"))
     }
+
+    // ── A division table's conferences ───────────────────────────────────
+
+    @Test
+    fun `a flat division document takes the conference its teams sit in`() {
+        // ESPN's level=3 body names the divisions and no conference, so the
+        // league's conference table is what says which one each belongs to.
+        val conferences = listOf(
+            group("AFC", codes = arrayOf("BUF", "KC")),
+            group("NFC", codes = arrayOf("DAL", "DET")),
+        )
+        val divisions = listOf(
+            group("AFC East", codes = arrayOf("BUF")),
+            group("AFC West", codes = arrayOf("KC")),
+            group("NFC East", codes = arrayOf("DAL")),
+            group("NFC North", codes = arrayOf("DET")),
+        )
+
+        val lent = SportsStandingsLayout.withConferences(divisions, conferences)
+
+        assertEquals(listOf("AFC", "AFC", "NFC", "NFC"), lent.map { it.conference })
+        assertEquals(
+            "two columns, as the conference table has",
+            2,
+            SportsStandingsLayout.columns(lent, widthDp = 1280).size
+        )
+        assertFalse(
+            "and no picker over what are really two conferences",
+            SportsStandingsLayout.needsConferenceFilter(lent)
+        )
+    }
+
+    @Test
+    fun `a document that already names its conferences is left alone`() {
+        val divisions = listOf(group("AFC East", conference = "AFC", codes = arrayOf("BUF")))
+        val lent = SportsStandingsLayout.withConferences(
+            divisions,
+            listOf(group("NFC", codes = arrayOf("BUF")))
+        )
+        assertEquals("the feed's own answer wins", "AFC", lent.single().conference)
+    }
+
+    @Test
+    fun `an empty or unrelated conference table changes nothing`() {
+        val divisions = listOf(group("AFC East", codes = arrayOf("BUF")))
+        assertEquals(divisions, SportsStandingsLayout.withConferences(divisions, emptyList()))
+        assertEquals(
+            "a team the conference table does not carry keeps its group as the top level",
+            divisions,
+            SportsStandingsLayout.withConferences(
+                divisions,
+                listOf(group("NFC", codes = arrayOf("DAL")))
+            )
+        )
+    }
 }

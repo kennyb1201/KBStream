@@ -328,8 +328,12 @@ class SportsHubStandingsContractTest {
     @Test
     fun `a long table can be narrowed to one conference`() {
         assertTrue(
-            "the picker is offered only where the shared rule asks for it",
-            hub.contains("if (SportsStandingsLayout.needsConferenceFilter(groups)) {")
+            "the picker is offered only where the shared rule asks for it, on a " +
+                "CONFERENCE table - a DIVISION table's groups ARE the divisions",
+            hub.contains(
+                "split == StandingsSplit.CONFERENCE && " +
+                    "SportsStandingsLayout.needsConferenceFilter(groups)"
+            )
         )
         assertTrue(
             "and the table drawn under it is the filtered one",

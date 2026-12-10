@@ -1871,7 +1871,12 @@ private fun StandingsBodyMobile(
                 if (league.hasDivisions) {
                     StandingsSplitToggleMobile(selected = split, onSelect = onSelectSplit)
                 }
-                if (SportsStandingsLayout.needsConferenceFilter(groups)) {
+                // A DIVISION table's top-level groups are the divisions, so the
+                // picker would only name its own headings again (see the TV
+                // body's copy of this rule).
+                if (split == StandingsSplit.CONFERENCE &&
+                    SportsStandingsLayout.needsConferenceFilter(groups)
+                ) {
                     StandingsConferenceFilterMobile(
                         conferences = conferences,
                         selected = conference,

@@ -1110,7 +1110,18 @@ class SportsHubViewModel @Inject constructor(
                 groups = groups,
                 pointsTable = SportsLeagues.byPath(path)?.pointsTable == true
             )
-            _divisionStandings.value = _divisionStandings.value + (path to table)
+            // The division document names no conference, so the league's own
+            // conference table lends it one per division: without that, eight
+            // divisions read as eight conferences - eight chips and one long
+            // column in place of two (see SportsStandingsLayout.withConferences).
+            // Read from the held table, which the switch's own screen has already
+            // fetched; a conference read that failed leaves the divisions as the
+            // feed sent them.
+            val divisions = SportsStandingsLayout.withConferences(
+                divisions = table,
+                conferences = _standings.value[path].orEmpty()
+            )
+            _divisionStandings.value = _divisionStandings.value + (path to divisions)
             val failed = groups.isEmpty() && espn.lastStandingsFetchFailed(path, divisions = true)
             _divisionStandingsFailed.value = if (failed) {
                 _divisionStandingsFailed.value + path

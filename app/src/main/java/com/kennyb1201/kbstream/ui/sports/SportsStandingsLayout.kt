@@ -57,6 +57,53 @@ internal object SportsStandingsLayout {
     }
 
     /**
+     * A DIVISION table told which conference its divisions sit in.
+     *
+     * ESPN's `level=3` document is the divisions on their own: the conference a
+     * division belongs to is not on the row, so a table read straight from it
+     * counts eight top-level groups (see [conferences]) - eight chips above a
+     * table that is really two conferences of four divisions, and one long
+     * column instead of two. The league's conference table already states the
+     * answer team by team, so its groups give each division the conference it
+     * was nested under in the default document.
+     *
+     * Narrow on purpose:
+     *
+     *  - a document that already carries conferences (the nested feed) is
+     *    returned unchanged, so this cannot overwrite the feed's own answer;
+     *  - a division whose teams the conference table does not carry keeps its
+     *    null conference and is its own top level, exactly as before;
+     *  - an empty conference table (it failed, or was never read) changes
+     *    nothing.
+     */
+    fun withConferences(
+        divisions: List<StandingGroup>,
+        conferences: List<StandingGroup>
+    ): List<StandingGroup> {
+        if (divisions.isEmpty() || conferences.isEmpty()) return divisions
+        if (divisions.any { it.conference != null }) return divisions
+        // Keyed by ESPN's team id, the same key the two documents share; the
+        // abbreviation is the fallback for a row the feed gave no id.
+        val teamConference = HashMap<String, String>()
+        conferences.forEach { group ->
+            val name = group.conference ?: group.name
+            if (name.isBlank()) return@forEach
+            group.entries.forEach { entry ->
+                val key = entry.teamId?.takeIf { it.isNotBlank() } ?: entry.abbreviation
+                if (key.isNotBlank()) teamConference[key] = name
+            }
+        }
+        if (teamConference.isEmpty()) return divisions
+        return divisions.map { division ->
+            val conference = division.entries.firstNotNullOfOrNull { entry ->
+                val key = entry.teamId?.takeIf { it.isNotBlank() } ?: entry.abbreviation
+                teamConference[key]
+            } ?: return@map division
+            division.copy(conference = conference)
+        }
+    }
+
+    /**
      * The table's top-level groups - the conferences a viewer can pick from.
      *
      * A group the feed nested under a conference keys on that conference, so a

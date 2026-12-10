@@ -145,12 +145,20 @@ class SportsDivisionStandingsContractTest {
             "and a division table is ranked by the same rule as the conference one, " +
                 "so the NHL reads it on points",
             model.contains(
-                "_divisionStandings.value = _divisionStandings.value + (path to table)"
+                "_divisionStandings.value = _divisionStandings.value + (path to divisions)"
             ) &&
                 model.contains(
                     "val table = SportsStandingsOrder.sortedGroups( groups = groups, " +
                         "pointsTable = SportsLeagues.byPath(path)?.pointsTable == true )"
                 )
+        )
+        assertTrue(
+            "the division document names no conference, so the held conference table " +
+                "lends it one - eight divisions are two conferences, not eight",
+            model.contains(
+                "val divisions = SportsStandingsLayout.withConferences( " +
+                    "divisions = table, conferences = _standings.value[path].orEmpty() )"
+            )
         )
     }
 

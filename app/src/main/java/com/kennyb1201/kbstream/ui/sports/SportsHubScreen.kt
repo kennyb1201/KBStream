@@ -3753,7 +3753,13 @@ private fun StandingsBody(
                 if (league.hasDivisions) {
                     StandingsSplitToggle(selected = split, onSelect = onSelectSplit)
                 }
-                if (SportsStandingsLayout.needsConferenceFilter(groups)) {
+                // The picker narrows a CONFERENCE table. A DIVISION table's
+                // top-level groups ARE the divisions, so offering them as chips
+                // would name the headings again - and only a conference read
+                // that lent the divisions nothing reaches this at all.
+                if (split == StandingsSplit.CONFERENCE &&
+                    SportsStandingsLayout.needsConferenceFilter(groups)
+                ) {
                     StandingsConferenceFilter(
                         conferences = conferences,
                         selected = conference,
