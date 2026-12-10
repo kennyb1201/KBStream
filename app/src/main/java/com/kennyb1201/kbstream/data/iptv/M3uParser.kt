@@ -256,12 +256,17 @@ class M3uParser {
         firstNonBlank(attrs["user-agent"], attrs["http-user-agent"])
             ?.let { headers["User-Agent"] = it }
 
-        attrs["referer"]
+        // The #EXTVLCOPT spelling first, then the #EXTINF attribute, so an
+        // explicit attribute for the same header wins - the precedence the
+        // User-Agent above already has. Written the other way round, a file that
+        // gives both sent the player line's Referer to a channel the entry had
+        // named its own for, which is a 403 on a provider that checks it.
+        attrs["http-referrer"]
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?.let { headers["Referer"] = it }
 
-        attrs["http-referrer"]
+        attrs["referer"]
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?.let { headers["Referer"] = it }

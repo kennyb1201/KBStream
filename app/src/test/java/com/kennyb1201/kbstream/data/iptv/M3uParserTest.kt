@@ -219,6 +219,22 @@ class M3uParserTest {
     }
 
     @Test
+    fun `an EXTINF referer attribute beats the EXTVLCOPT line`() {
+        // Both spellings state the same header, so precedence has to be named:
+        // the entry's own attribute wins, exactly as the User-Agent above does.
+        val channel = parse(
+            """
+            #EXTM3U
+            #EXTVLCOPT:http-referrer=http://player.example/
+            #EXTINF:-1 referer="http://entry.example/" tvg-id="a",Ch
+            http://host/c.ts
+            """
+        ).channels.single()
+
+        assertEquals("http://entry.example/", channel.headers["Referer"])
+    }
+
+    @Test
     fun `non-header EXTVLCOPT options are ignored`() {
         val channel = parse(
             """
