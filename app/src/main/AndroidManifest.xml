@@ -505,6 +505,25 @@
             </intent-filter>
         </receiver>
 
+        <!-- Live-TV reminders: a job armed with a DELAY becomes an absolute
+             wall-clock trigger, so setting the clock moves every armed
+             reminder away from the program start it was armed for - early, and
+             the pass announces nothing and the job is gone; late, and the
+             program is announced after it began. This re-arms them at the
+             moment the clock moves.
+
+             TIME_SET is on the implicit-broadcast exemption list, so a
+             manifest receiver still gets it on Android 8+ - which is the point:
+             the app is in the background when this happens. Not exported: the
+             system is the only sender, and `exported=false` still receives it. -->
+        <receiver
+            android:name=".work.ReminderClockChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
         <!-- Continue Watching home-screen widget (spec 2026-11-13).
 
              The receiver is the only component the launcher binds to, so it is
