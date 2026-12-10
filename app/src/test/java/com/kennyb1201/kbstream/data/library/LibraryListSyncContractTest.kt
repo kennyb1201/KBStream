@@ -822,25 +822,29 @@ class LibraryListSyncContractTest {
             "a bounded wait, not a pure one"
         )
         // Every source leg, not just the first: the reads are what must give way.
+        // The wait is also ADDED to the pass's own stand-aside (2026-12-10), so
+        // the report beside `homeRailReconcile` can say how much of that figure
+        // was this wait rather than work - a leg that waited without counting it
+        // would read as a slow read.
         assertContains(
             reconcile,
-            "if (LibrarySource.TRAKT_LIST.name in wanted) { yieldToWalk()",
+            "if (LibrarySource.TRAKT_LIST.name in wanted) { stoodAsideMs += yieldToWalk()",
             "the Trakt leg waits"
         )
         assertContains(
             reconcile,
             "if (LibrarySource.MDBLIST_LIST.name in wanted && " +
-                "MdbListClient.isConfigured(context)) { yieldToWalk()",
+                "MdbListClient.isConfigured(context)) { stoodAsideMs += yieldToWalk()",
             "the MDBList leg waits"
         )
         assertContains(
             reconcile,
-            "if (LibrarySource.BINGECAT_LIST.name in wanted) { yieldToWalk()",
+            "if (LibrarySource.BINGECAT_LIST.name in wanted) { stoodAsideMs += yieldToWalk()",
             "the BingeCat leg waits"
         )
         assertContains(
             reconcile,
-            "if (animeWanted.isNotEmpty()) { yieldToWalk()",
+            "if (animeWanted.isNotEmpty()) { stoodAsideMs += yieldToWalk()",
             "and so does the anime leg"
         )
         // Same rule on the other background pass that runs under the walk: one
