@@ -242,6 +242,25 @@ class BingeCatRepository private constructor(private val context: Context?) {
          */
         private const val MAX_PAGES = 50
 
+        /**
+         * The watched-history walk's own ceiling, in pages of [PAGE_SIZE].
+         *
+         * It WAS [MAX_PAGES], and the 2026-12-10 fire-stick paste is why it is
+         * not: `bingecat walk: pages=50 outcome=truncated resumed=1 parked=0
+         * cached=0` on a build whose held place had just been made resumable,
+         * beside `local: 6946 watched-cache`. The walk spent its whole budget,
+         * was refused as a timeline (m24), and held a place that sits exactly on
+         * the ceiling - so no attempt can advance it, and this account has never
+         * had a cached history: nothing BingeCat-sourced reaches Home or Detail.
+         *
+         * A ceiling is a guard against a cursor that never ends, not a claim
+         * about how much history an account has. Ten thousand entries clears a
+         * real account with room over while still stopping a bad header. The
+         * list walks keep [MAX_PAGES]: their pages are half the size, and a list
+         * that long is not a thing.
+         */
+        private const val HISTORY_WALK_MAX_PAGES = 100
+
         /** Refresh this long before the token actually expires. */
         private const val EXPIRY_SKEW_MS = 60_000L
 
@@ -363,7 +382,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * One instance per repository, so the Home build's two legs and every other
      * screen share the partial walk as well as the completed one.
      */
-    private val watchedHistoryWalk = BingeCatHistoryWalk(maxPages = MAX_PAGES)
+    private val watchedHistoryWalk = BingeCatHistoryWalk(maxPages = HISTORY_WALK_MAX_PAGES)
 
     /**
      * The page count of the prefix last written to disk (2026-12-02).

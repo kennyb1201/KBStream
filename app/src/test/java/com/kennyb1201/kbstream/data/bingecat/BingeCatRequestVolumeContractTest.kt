@@ -81,6 +81,37 @@ class BingeCatRequestVolumeContractTest {
         )
     }
 
+    /**
+     * The ceiling the walk actually had, against the one a real account needs.
+     *
+     * The 2026-12-10 fire-stick paste: `bingecat walk: pages=50
+     * outcome=truncated resumed=1 parked=0 cached=0` beside `local: 6946
+     * watched-cache`. Fifty pages at the page size below is 5,000 entries, so a
+     * 6,946-entry account filled the budget exactly, was refused as a timeline
+     * (m24), and held a place ON the ceiling - which no attempt can advance. It
+     * had never cached a history at all.
+     *
+     * The list walks keep [MAX_PAGES]; only the history walk moves.
+     */
+    @Test
+    fun `the history walk's ceiling clears a real account, and the list walks keep theirs`() {
+        val declared = Regex("private const val HISTORY_WALK_MAX_PAGES = (\\d+)")
+            .find(repository)?.groupValues?.get(1)?.toIntOrNull()
+        assertTrue(
+            "the history walk declares its own ceiling in the repository",
+            declared != null
+        )
+        assertTrue(
+            "the paste's account needs 70 pages at 100 a page; the ceiling must " +
+                "clear it instead of stopping one page short of the end",
+            declared!! >= 70
+        )
+        assertTrue(
+            "the list walks keep the original ceiling",
+            repository.contains("private const val MAX_PAGES = 50")
+        )
+    }
+
     // ── F1.1 / F1.6: the window, and the m24 refusal ──────────────────────
 
     @Test
@@ -158,9 +189,9 @@ class BingeCatRequestVolumeContractTest {
         val policy = normalized(read("data/bingecat/BingeCatHistoryWalk.kt"))
 
         assertTrue(
-            "one policy instance per repository, on the same ceiling",
+            "one policy instance per repository, on the history walk's own ceiling",
             repository.contains(
-                "private val watchedHistoryWalk = BingeCatHistoryWalk(maxPages = MAX_PAGES)"
+                "private val watchedHistoryWalk = BingeCatHistoryWalk(maxPages = HISTORY_WALK_MAX_PAGES)"
             )
         )
         assertTrue(
