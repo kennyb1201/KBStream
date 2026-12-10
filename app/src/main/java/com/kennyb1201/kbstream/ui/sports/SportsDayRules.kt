@@ -96,7 +96,7 @@ internal object SportsDayRules {
     fun pollsLive(offset: Int): Boolean = clamp(offset) == TODAY
 
     /**
-     * The sentence an empty slate shows, e.g. "No NFL games on tomorrow."
+     * The sentence an empty slate shows, e.g. "No NFL games tomorrow."
      *
      * [subject] is what the tab is about - a league's label, or "your teams" on
      * the Favorites tab. TODAY keeps the sentence the hub has always shown; any
@@ -106,11 +106,14 @@ internal object SportsDayRules {
      */
     fun emptyMessage(offset: Int, subject: String): String = when (clamp(offset)) {
         TODAY -> "No $subject games on the schedule right now."
-        else -> "No $subject games on ${label(offset).lowercase()}. " +
+        else -> "No $subject games ${label(offset).lowercase()}. " +
             "Pick TODAY to come back."
     }
 
     /**
+     * The day word takes no "on": the labels are Today, Yesterday and
+     * Tomorrow, so "on tomorrow" was the copy this function used to write.
+     *
      * The Favorites tab's empty sentence, which asks a different question - "is
      * anyone I follow on?" rather than "what is on?" - so it keeps its own
      * wording on today and only names the day when there is one to name.
@@ -123,7 +126,7 @@ internal object SportsDayRules {
 
     /**
      * The sentence a SEARCH with no hits shows, e.g. `Nothing matching "lakers"
-     * on today. Try Yesterday or Tomorrow.`
+     * today. Try Yesterday or Tomorrow.`
      *
      * Search reads the selected day's slate only (see [SportsSearchRules]), so a
      * miss has to name the day it searched: "nothing on the loaded schedule"
@@ -141,6 +144,6 @@ internal object SportsDayRules {
         val day = label(offset).lowercase()
         val others = offsets.filter { it != clamp(offset) }
             .joinToString(" or ") { label(it) }
-        return "Nothing matching \"${query.trim()}\" on $day. Try $others."
+        return "Nothing matching \"${query.trim()}\" $day. Try $others."
     }
 }

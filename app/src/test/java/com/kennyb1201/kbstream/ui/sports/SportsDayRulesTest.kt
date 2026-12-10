@@ -114,13 +114,34 @@ class SportsDayRulesTest {
             SportsDayRules.emptyMessage(0, "NFL")
         )
         assertEquals(
-            "No NFL games on tomorrow. Pick TODAY to come back.",
+            "No NFL games tomorrow. Pick TODAY to come back.",
             SportsDayRules.emptyMessage(1, "NFL")
         )
         assertEquals(
-            "No NBA games on yesterday. Pick TODAY to come back.",
+            "No NBA games yesterday. Pick TODAY to come back.",
             SportsDayRules.emptyMessage(-1, "NBA")
         )
+    }
+
+    /**
+     * The three labels are Today, Yesterday and Tomorrow - adverbs, not dates -
+     * so no sentence may put "on" in front of one. The empty slate and the
+     * search miss both used to write it.
+     */
+    @Test
+    fun `no sentence puts on in front of a day word`() {
+        SportsDayRules.offsets.forEach { offset ->
+            val word = SportsDayRules.label(offset).lowercase()
+            listOf(
+                SportsDayRules.emptyMessage(offset, "NFL"),
+                SportsDayRules.searchEmptyMessage(offset, "lakers")
+            ).forEach { sentence ->
+                assertFalse(
+                    "\"$sentence\" says on $word",
+                    sentence.contains("on $word")
+                )
+            }
+        }
     }
 
     @Test
@@ -145,7 +166,7 @@ class SportsDayRulesTest {
     fun `a search miss names the day it searched and offers the other two`() {
         assertEquals(
             "the reported miss: the day is named and tomorrow is offered",
-            "Nothing matching \"lakers\" on today. Try Yesterday or Tomorrow.",
+            "Nothing matching \"lakers\" today. Try Yesterday or Tomorrow.",
             SportsDayRules.searchEmptyMessage(SportsDayRules.TODAY, "lakers")
         )
     }
@@ -154,11 +175,11 @@ class SportsDayRulesTest {
     fun `the miss names its own day on every chip, and only the other two`() {
         val expected = mapOf(
             SportsDayRules.YESTERDAY to
-                "Nothing matching \"lakers\" on yesterday. Try Today or Tomorrow.",
+                "Nothing matching \"lakers\" yesterday. Try Today or Tomorrow.",
             SportsDayRules.TODAY to
-                "Nothing matching \"lakers\" on today. Try Yesterday or Tomorrow.",
+                "Nothing matching \"lakers\" today. Try Yesterday or Tomorrow.",
             SportsDayRules.TOMORROW to
-                "Nothing matching \"lakers\" on tomorrow. Try Yesterday or Today."
+                "Nothing matching \"lakers\" tomorrow. Try Yesterday or Today."
         )
         SportsDayRules.offsets.forEach { offset ->
             assertEquals(
