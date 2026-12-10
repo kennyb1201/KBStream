@@ -156,13 +156,15 @@ class PickerMenuContractTest {
         val overlay = screen.substringAfter("private fun PickerShuffleOverlay(")
             .substringBefore("/**\n * The grid tile's long-press menu")
         assertTrue(
-            "the popup takes a hold and passes it to its poster",
-            overlay.contains("onLongPress: () -> Unit") &&
-                overlay.contains("onLongClick = onLongPress")
+            "the popup takes a hold and passes it to its poster, with the " +
+                "poster's own requester (focus spec 2026-12-09, follow-up: the " +
+                "menu hands focus back to the poster it was opened on)",
+            overlay.contains("onLongPress: (FocusRequester) -> Unit") &&
+                overlay.contains("onLongClick = { onLongPress(posterFocus) }")
         )
         assertTrue(
             "and the screen hands it the same menu state the grid uses",
-            screen.contains("onLongPress = { openMenu(candidate, null) }")
+            screen.contains("onLongPress = { requester -> openMenu(candidate, requester) }")
         )
         assertTrue(
             "Play, Respin and Not tonight stay the popup's own answers. Each " +

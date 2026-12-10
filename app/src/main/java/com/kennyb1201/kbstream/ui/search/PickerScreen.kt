@@ -170,6 +170,13 @@ internal fun PickerScreen(
         val runtimeFocus = remember { List(PickerRuntime.entries.size) { FocusRequester() } }
         val moodFocus = remember { List(PickerMood.entries.size) { FocusRequester() } }
         val sourceFocus = remember { List(PickerSource.entries.size) { FocusRequester() } }
+        // The header's own chip is the TOP of the chain, not a stray focusable
+        // beside it (focus spec 2026-12-09, follow-up). With Up held at the
+        // runtime row, "Back to Search" had no D-pad route to it at all - a
+        // focusable control the remote cannot reach is a dead control, which is
+        // the same fault the spec is about. Up from the top chip row reaches it,
+        // and Down from it comes back to the first runtime chip.
+        val backFocus = remember { FocusRequester() }
 
         // Entry lands in the same place every time: the first runtime chip
         // (point 5). Driven through the app's landing rule, because the chip
@@ -177,16 +184,21 @@ internal fun PickerScreen(
         LaunchedEffect(Unit) { landFocusOn(runtimeFocus.firstOrNull()) }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            PickerHeader(loading = catalogLoading, onClose = onClose)
+            PickerHeader(
+                loading = catalogLoading,
+                onClose = onClose,
+                backFocus = backFocus,
+                firstChip = runtimeFocus.firstOrNull()
+            )
             PickerChipRow(
                 options = PickerRuntime.entries,
                 label = { it.label },
                 selected = filters.runtime,
                 onSelect = picker::setRuntime,
                 focusRequesters = runtimeFocus,
-                // Empty: the top row holds Up rather than letting search find
-                // the header behind the chain (point 6).
-                upRow = emptyList(),
+                // Up is the header's Back chip - one row, never a jump to a
+                // random control above (point 6).
+                upRow = listOf(backFocus),
                 downRow = moodFocus
             )
             PickerChipRow(
@@ -283,7 +295,10 @@ internal fun PickerScreen(
                 // long press on the picker, and a poster that ignores it is the
                 // dead affordance this file's own rule forbids. Play / Respin /
                 // Not tonight stay the popup's answers.
-                onLongPress = { openMenu(candidate, null) },
+                // The poster's own requester goes with the menu, so closing it
+                // comes back to the poster rather than to whatever the dialog's
+                // focus search happens to pick first.
+                onLongPress = { requester -> openMenu(candidate, requester) },
                 // Back inside the popup closes the menu first, then the popup -
                 // never the picker behind it (point 4).
                 onBack = { if (menuFor != null) closeMenu() else closeShuffle() },
@@ -365,7 +380,14 @@ private fun PickerTileMenu(
 }
 
 @Composable
-private fun PickerHeader(loading: Boolean, onClose: () -> Unit) {
+private fun PickerHeader(
+    loading: Boolean,
+    onClose: () -> Unit,
+    /** The Back chip: the top of the D-pad chain, and where runtime row's Up goes. */
+    backFocus: FocusRequester,
+    /** The first runtime chip: where Down from the Back chip goes. */
+    firstChip: FocusRequester?
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -386,7 +408,21 @@ private fun PickerHeader(loading: Boolean, onClose: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium
             )
         }
-        PickerChip(label = "Back to Search", selected = false, onClick = onClose)
+        PickerChip(
+            label = "Back to Search",
+            selected = false,
+            onClick = onClose,
+            modifier = Modifier
+                .focusRequester(backFocus)
+                .focusProperties {
+                    // Down rejoins the chain at its top row; the other three
+                    // directions hold on this chip, the way the row ends hold.
+                    down = firstChip ?: backFocus
+                    up = backFocus
+                    left = backFocus
+                    right = backFocus
+                }
+        )
     }
 }
 
@@ -400,7 +436,7 @@ private fun <T> PickerChipRow(
     focusRequesters: List<FocusRequester>,
     /**
      * The row above, as its chips' requesters. Null leaves Up to directional
-     * search; an EMPTY list holds the press, which is what the top row wants.
+     * search; an EMPTY list holds the press (there is nothing above to name).
      */
     upRow: List<FocusRequester>?,
     /** The row below. */
@@ -693,8 +729,11 @@ private fun PickerShuffleOverlay(
     onPlay: () -> Unit,
     onRespin: () -> Unit,
     onNotTonight: () -> Unit,
-    /** The poster's long press: the same menu the grid's tiles open. */
-    onLongPress: () -> Unit,
+    /**
+     * The poster's long press: the same menu the grid's tiles open. It is handed
+     * the poster's requester, which is where the menu hands focus back.
+     */
+    onLongPress: (FocusRequester) -> Unit,
     /** Back: the poster's menu first, then the popup - never the picker. */
     onBack: () -> Unit,
     /** The poster's menu, drawn inside this window so it is not behind it. */
@@ -777,7 +816,7 @@ private fun PickerShuffleOverlay(
                         // 2026-12-09): a poster that ignores a long press is the
                         // dead affordance this surface would otherwise be the
                         // only one to have.
-                        onLongClick = onLongPress,
+                        onLongClick = { onLongPress(posterFocus) },
                         posterWidth = posterSize.width * 0.8f,
                         posterHeight = posterSize.height * 0.8f,
                         artId = candidate.id,

@@ -151,9 +151,9 @@ class PickerFocusContractTest {
     @Test
     fun `Down walks runtime, mood, source, Shuffle, then the grid`() {
         assertTrue(
-            "runtime to mood",
+            "runtime to mood, and the header's Back chip above it",
             screen.contains(
-                "focusRequesters = runtimeFocus, upRow = emptyList(), downRow = moodFocus"
+                "focusRequesters = runtimeFocus, upRow = listOf(backFocus), downRow = moodFocus"
             )
         )
         assertTrue(
@@ -197,8 +197,34 @@ class PickerFocusContractTest {
             screen.contains("up = sourceFocus.getOrNull(0) ?: shuffleFocus")
         )
         assertTrue(
-            "the top row holds Up: nothing above it is in the chain",
-            screen.contains("upRow = emptyList()")
+            "the chain's top is the header's own chip, named rather than found",
+            screen.contains("down = firstChip ?: backFocus") &&
+                screen.contains("firstChip = runtimeFocus.firstOrNull()")
+        )
+    }
+
+    // ── the Back chip is reachable, not a dead control ─────────────────────
+
+    @Test
+    fun `the header's Back chip is in the chain, so a remote can reach it`() {
+        assertTrue(
+            "it has a requester of its own",
+            screen.contains("val backFocus = remember { FocusRequester() }") &&
+                screen.contains(".focusRequester(backFocus)")
+        )
+        assertTrue(
+            "Up from the top chip row lands on it, one row up",
+            screen.contains("upRow = listOf(backFocus)")
+        )
+        assertTrue(
+            "and Down from it comes back to the first runtime chip",
+            screen.contains("down = firstChip ?: backFocus")
+        )
+        assertTrue(
+            "and the chip still closes the picker - the same callback, not a new " +
+                "path",
+            screen.contains("label = \"Back to Search\",") &&
+                screen.contains("onClick = onClose,")
         )
     }
 
