@@ -139,7 +139,7 @@ class GuideSportsMainThreadContractTest {
             "a channel the playlist does not carry is still simply absent, which is " +
                 "what the missing filter reports",
             request.contains("val missing = wanted.filter { channel ->") &&
-                request.contains("requestedIds = missingIds")
+                request.contains("requestedIds = chunkKeyIds")
         )
     }
 

@@ -126,9 +126,10 @@ class GuideGridEmptyRowsContractTest {
             viewModel.indexOf("private fun gridWindowKey(")
         )
         assertTrue(
-            "the completion merges the whole requested set, not just the channels that answered",
+            "each completion merges the set it asked about, not just the channels " +
+                "that answered - the read runs per chunk since spec 2026-12-09, F1",
             request.contains("mergeWindowAnswer(") &&
-                request.contains("requestedIds = missingIds")
+                request.contains("requestedIds = chunkKeyIds")
         )
         assertFalse(
             "and no longer merges only the loaded map",

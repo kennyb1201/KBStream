@@ -26,6 +26,7 @@ import com.kennyb1201.kbstream.data.iptv.GuideRefreshPolicy
 import com.kennyb1201.kbstream.data.iptv.GuideRefreshStatus
 import com.kennyb1201.kbstream.data.iptv.GuideSourceStamps
 import com.kennyb1201.kbstream.data.iptv.epgEntryImportCoolingDown
+import com.kennyb1201.kbstream.data.iptv.GuideEntryFirstPaint
 import com.kennyb1201.kbstream.data.iptv.GuideImportState
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.guideWindowFingerprint
@@ -1239,92 +1240,116 @@ class IptvViewModel @Inject constructor(
         _gridLoadingChannelIds.value = _gridLoadingChannelIds.value + missingIds
 
         viewModelScope.launch {
-            val result = runCatching {
-                repository.loadGuideGridWindow(
-                    playlist = playlist.copy(channels = missing),
-                    epgUrls = allEpgUrls(),
-                    windowStart = windowStart,
-                    windowEnd = windowEnd,
-                    perChannelLimit = perChannelLimit
-                )
-            }
+            // The viewport's rows answer and are published BEFORE the rest is
+            // asked for (spec 2026-12-09, F1: "interactive first paint with
+            // viewport rows, remainder behind"). One read for every requested
+            // channel published only when the LAST of them answered, so the rows
+            // above the fold waited on the slowest channel's query and resolve -
+            // `query=3.5s` and `grid=2.6s` on the 18:02 paste, for rows whose
+            // programs were already in the database. The same work now happens in
+            // the order the viewer waits for it: head chunk, publish, tail chunk,
+            // publish. A request no bigger than a head is one chunk, exactly as
+            // before.
+            val byIdNow = missing.associateBy { it.id }
+            val (headIds, restIds) = GuideEntryFirstPaint.split(missing.map { it.id })
 
-            // F1: the (channel, window) keys are remembered only once the read
-            // has ANSWERED. They used to be added here, before the launch, so a
-            // read that threw marked itself read: for a channel with no
-            // programs for that window yet the row stayed all gaps, and every
-            // later onRequestWindow for it found nothing missing and returned
-            // without reading. The only exits were the 4,096-key eviction or an
-            // import's clearGuideGrid - i.e. a blank row that never healed.
-            //
-            // The criterion is SUCCESS, not a non-empty answer: a window that
-            // legitimately holds no programs for a channel (no EPG data there)
-            // has been read, and marking only non-empty answers would re-read
-            // that window on every scroll instead.
-            result.onSuccess { loaded ->
-                // The entry leg (spec 2026-11-15, guide grid entry F1): the first
-                // answer that carries programs is the first row on screen. A
-                // failed read never reaches here, so a dead read cannot be
-                // reported as a fast entry.
-                com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.onFirstRows(
-                    channels = loaded.size,
-                    programs = loaded.values.sumOf { it.size }
-                )
-                missing.forEach { gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd) }
-                while (gridWindowReads.size > GRID_WINDOW_READ_MEMORY) {
-                    val eldest = gridWindowReads.iterator()
-                    eldest.next()
-                    eldest.remove()
+            listOf(headIds, restIds).forEach { chunkIds ->
+                if (chunkIds.isEmpty()) return@forEach
+                val chunk = chunkIds.mapNotNull { id -> byIdNow[id] }
+                if (chunk.isEmpty()) return@forEach
+                val chunkKeyIds = chunk.map { it.id }.toSet()
+
+                val result = runCatching {
+                    repository.loadGuideGridWindow(
+                        playlist = playlist.copy(channels = chunk),
+                        epgUrls = allEpgUrls(),
+                        windowStart = windowStart,
+                        windowEnd = windowEnd,
+                        perChannelLimit = perChannelLimit
+                    )
                 }
 
-                // Unchanged: a successful read merges over what the rows hold
-                // and never blanks them.
-                publishGridPrograms(
-                    mergeWindowAnswer(
-                        existing = _gridPrograms.value,
-                        requestedIds = missingIds,
-                        loaded = loaded,
+                // F1: the (channel, window) keys are remembered only once the read
+                // has ANSWERED. They used to be added here, before the launch, so a
+                // read that threw marked itself read: for a channel with no
+                // programs for that window yet the row stayed all gaps, and every
+                // later onRequestWindow for it found nothing missing and returned
+                // without reading. The only exits were the 4,096-key eviction or an
+                // import's clearGuideGrid - i.e. a blank row that never healed.
+                //
+                // The criterion is SUCCESS, not a non-empty answer: a window that
+                // legitimately holds no programs for a channel (no EPG data there)
+                // has been read, and marking only non-empty answers would re-read
+                // that window on every scroll instead.
+                //
+                // Each chunk marks only its OWN channels: a head that answers does
+                // not speak for a tail that failed, so the tail is read again on
+                // the next request exactly as an all-in-one read was.
+                result.onSuccess { loaded ->
+                    // The entry leg (spec 2026-11-15, guide grid entry F1): the first
+                    // answer that carries programs is the first row on screen. A
+                    // failed read never reaches here, so a dead read cannot be
+                    // reported as a fast entry.
+                    com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.onFirstRows(
+                        channels = loaded.size,
+                        programs = loaded.values.sumOf { it.size }
                     )
-                )
+                    chunk.forEach { gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd) }
+                    while (gridWindowReads.size > GRID_WINDOW_READ_MEMORY) {
+                        val eldest = gridWindowReads.iterator()
+                        eldest.next()
+                        eldest.remove()
+                    }
 
-                Log.d(
-                    TAG,
-                    "GUIDE GRID window=$windowStart..$windowEnd channels=${missing.size} " +
-                        "answered=${loaded.size} rows=${loaded.values.sumOf { it.size }}"
-                )
-            }
-
-            // F2: a failed read gets its own line. The success line above is
-            // identical for a failed read and a genuinely-empty window
-            // (answered=0 rows=0), so a paste could not tell the two apart.
-            // The failure is also NOTED in GuideTrace: the release APK has no
-            // logcat and a TV has no way to read one, so COPY DIAGNOSTICS is
-            // the only place this can be seen.
-            result.onFailure { error ->
-                val reason =
-                    Redaction.text(error.message)
-                        .ifBlank { error.javaClass.simpleName }
-                val failedLine =
-                    "GUIDE GRID window=$windowStart..$windowEnd read failed: $reason"
-
-                Log.w(TAG, failedLine)
-                GuideTrace.note(failedLine)
-
-                // Unchanged as well: the empty answer is merged over what the
-                // rows already hold (mergeWindowPrograms keeps existing rows),
-                // so a failed re-read can never blank a row. The keys stay
-                // UNMARKED, which is the whole fix - the next window request
-                // finds them missing and reads again.
-                publishGridPrograms(
-                    mergeWindowAnswer(
-                        existing = _gridPrograms.value,
-                        requestedIds = missingIds,
-                        loaded = emptyMap(),
+                    // Unchanged: a successful read merges over what the rows hold
+                    // and never blanks them.
+                    publishGridPrograms(
+                        mergeWindowAnswer(
+                            existing = _gridPrograms.value,
+                            requestedIds = chunkKeyIds,
+                            loaded = loaded,
+                        )
                     )
-                )
-            }
 
-            _gridLoadingChannelIds.value = _gridLoadingChannelIds.value - missingIds
+                    Log.d(
+                        TAG,
+                        "GUIDE GRID window=$windowStart..$windowEnd channels=${chunk.size} " +
+                            "answered=${loaded.size} rows=${loaded.values.sumOf { it.size }}"
+                    )
+                }
+
+                // F2: a failed read gets its own line. The success line above is
+                // identical for a failed read and a genuinely-empty window
+                // (answered=0 rows=0), so a paste could not tell the two apart.
+                // The failure is also NOTED in GuideTrace: the release APK has no
+                // logcat and a TV has no way to read one, so COPY DIAGNOSTICS is
+                // the only place this can be seen.
+                result.onFailure { error ->
+                    val reason =
+                        Redaction.text(error.message)
+                            .ifBlank { error.javaClass.simpleName }
+                    val failedLine =
+                        "GUIDE GRID window=$windowStart..$windowEnd read failed: $reason"
+
+                    Log.w(TAG, failedLine)
+                    GuideTrace.note(failedLine)
+
+                    // Unchanged as well: the empty answer is merged over what the
+                    // rows already hold (mergeWindowPrograms keeps existing rows),
+                    // so a failed re-read can never blank a row. The keys stay
+                    // UNMARKED, which is the whole fix - the next window request
+                    // finds them missing and reads again.
+                    publishGridPrograms(
+                        mergeWindowAnswer(
+                            existing = _gridPrograms.value,
+                            requestedIds = chunkKeyIds,
+                            loaded = emptyMap(),
+                        )
+                    )
+                }
+
+                _gridLoadingChannelIds.value = _gridLoadingChannelIds.value - chunkKeyIds
+            }
         }
     }
 

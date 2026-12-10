@@ -52,7 +52,7 @@ class GuideGridWindowRetryContractTest {
     private val failure by lazy {
         read.slice(
             "result.onFailure { error ->",
-            "_gridLoadingChannelIds.value = _gridLoadingChannelIds.value - missingIds"
+            "_gridLoadingChannelIds.value = _gridLoadingChannelIds.value - chunkKeyIds"
         )
     }
 
@@ -165,10 +165,13 @@ class GuideGridWindowRetryContractTest {
             "F2: same tag, same words, same counters - a successful read logs exactly what " +
                 "it logged before",
             success.contains(
-                "\"GUIDE GRID window=\$windowStart..\$windowEnd channels=\${missing.size} \" +"
+                "\"GUIDE GRID window=\$windowStart..\$windowEnd channels=\${chunk.size} \" +"
             ) &&
                 success.contains("\"answered=\${loaded.size} rows=\${loaded.values.sumOf { it.size }}\"") &&
-                success.contains("Log.d(\n                    TAG,")
+                // The read runs per chunk now (first paint, spec 2026-12-09), so
+                // the call sits one level deeper; the tag and the words are the
+                // same fact, so the indent is not part of this pin.
+                Regex("Log\\.d\\(\\s*TAG,").containsMatchIn(success)
         )
         assertFalse(
             "F2: and the success path never writes the failure line",
@@ -192,9 +195,10 @@ class GuideGridWindowRetryContractTest {
                 failure.contains("loaded = emptyMap(),")
         )
         assertEquals(
-            "the loading ids are cleared ONCE, after both paths",
+            "each chunk clears its own loading ids once, when that chunk settles - " +
+                "a chunk that has not answered keeps its cue",
             1,
-            read.count("_gridLoadingChannelIds.value - missingIds")
+            read.count("_gridLoadingChannelIds.value - chunkKeyIds")
         )
         assertTrue(
             "and set once, before the launch",
