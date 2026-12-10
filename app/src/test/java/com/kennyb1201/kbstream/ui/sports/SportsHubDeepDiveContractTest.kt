@@ -161,8 +161,12 @@ class SportsHubDeepDiveContractTest {
         )
         assertTrue(
             "after scrolling it into view, which is what makes a deep restored " +
-                "selection exist at all",
-            rowScroll.contains("if (selectedIndex >= 0) state.scrollToItem(selectedIndex)") &&
+                "selection exist at all - and only when the row is not already " +
+                "showing it, so a chip the viewer just pressed is not slid out " +
+                "from under the ring (focus fix, 2026-12-10)",
+            rowScroll.contains("val showing = state.layoutInfo.visibleItemsInfo.map { it.index }") &&
+                rowScroll.contains("if (browseChipNeedsReveal(selectedIndex, showing)) {") &&
+                rowScroll.contains("state.scrollToItem(selectedIndex)") &&
                 rowScroll.contains("onSelectionPlaced()")
         )
         assertTrue(

@@ -142,6 +142,7 @@ import com.kennyb1201.kbstream.ui.components.logoArt
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.WarmGridAhead
 import com.kennyb1201.kbstream.ui.mobile.SportsHubScreenMobile
+import com.kennyb1201.kbstream.ui.search.browseChipNeedsReveal
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -1397,17 +1398,27 @@ private fun LeagueTabRow(
     modifier: Modifier = Modifier,
 ) {
     val state = rememberLazyListState()
-    // Put the selected tab on screen before anything tries to focus it.
+    // Put the selected tab on screen before anything tries to focus it - but only
+    // when the row is NOT already showing it.
     //
     // A LazyRow only composes the tabs in its viewport, so a restored selection
     // deep in a long row did not exist when the screen claimed entry focus - the
     // claim retried its frames, found nothing to attach to, and latched (audit
     // C10, 2026-10-23). Scrolling to the selection is what makes that claim
-    // land; switching leagues scrolls the chosen tab into view for the same
-    // reason, and nothing here moves focus.
+    // land.
+    //
+    // It used to scroll on EVERY selection, and that is the half of this row the
+    // field reads as wonky: a chip the viewer just pressed with OK (or tapped)
+    // was put at the row's leading edge, so the whole strip slid under the ring
+    // and the chip they were on moved somewhere else. A selection the row is
+    // already showing needs no scroll at all - the same rule the browse chips
+    // use (see [browseChipNeedsReveal]).
     val selectedIndex = leagues.indexOfFirst { it.path == selectedPath }
     LaunchedEffect(selectedIndex, leagues.size) {
-        if (selectedIndex >= 0) state.scrollToItem(selectedIndex)
+        val showing = state.layoutInfo.visibleItemsInfo.map { it.index }
+        if (browseChipNeedsReveal(selectedIndex, showing)) {
+            state.scrollToItem(selectedIndex)
+        }
         // The selection is on screen now (or there is none to show), so say so:
         // the screen re-arms its entry claim on this and retries its frames
         // again (see SportsHubScreen). Being told a frame before the tab
@@ -1425,20 +1436,35 @@ private fun LeagueTabRow(
             .offset(x = -KBFocusChipInset)
             .focusGroup()
     ) {
-        itemsIndexed(leagues, key = { _, league -> league.path }) { _, league ->
+        itemsIndexed(leagues, key = { _, league -> league.path }) { index, league ->
             val selected = league.path == selectedPath
+            // One requester per chip, so the strip's two ends can name
+            // themselves (see the edges below). Made unconditionally: a
+            // `remember` behind a condition is a slot table it cannot survive.
+            val ownFocus = remember(league.path) { FocusRequester() }
+            // The selected tab is the hub's initial D-pad landing (see
+            // SportsHubScreen), so it is the one that carries the screen's
+            // requester. Exactly one tab is selected at a time.
+            val chipFocus = if (selected && selectedFocusRequester != null) {
+                selectedFocusRequester
+            } else {
+                ownFocus
+            }
             LeagueTab(
                 label = league.label,
                 selected = selected,
                 onClick = { onSelect(league.path) },
-                // The selected tab is the hub's initial D-pad landing (see
-                // SportsHubScreen), so it is the one that carries the
-                // requester. Exactly one tab is selected at a time.
-                modifier = if (selected && selectedFocusRequester != null) {
-                    Modifier.focusRequester(selectedFocusRequester)
-                } else {
-                    Modifier
-                },
+                modifier = Modifier
+                    .focusRequester(chipFocus)
+                    .focusProperties {
+                        // The strip HOLDS at its two ends: Left on the first
+                        // chip and Right on the last one ask for the chip
+                        // itself, so a press there cannot walk out of the row
+                        // into the header or the slate below. Between the ends
+                        // the row's own nearest-neighbour search is right.
+                        if (index == 0) left = chipFocus
+                        if (index == leagues.lastIndex) right = chipFocus
+                    },
             )
         }
     }
