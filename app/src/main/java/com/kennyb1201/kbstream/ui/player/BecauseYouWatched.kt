@@ -158,7 +158,7 @@ internal suspend fun buildBecauseYouWatchedPicks(
     val profile = runCatchingCancellable { TasteProfileStore.current(ctx, repo) }.getOrNull()
 
     return runCatchingCancellable {
-        buildRecommendationBlend(
+        val picks = buildRecommendationBlend(
             BlendParams(
                 context = ctx,
                 repo = repo,
@@ -183,6 +183,38 @@ internal suspend fun buildBecauseYouWatchedPicks(
                     )
                 }
             )
+        )
+
+        // The digital-release gate (spec 2026-12-09).
+        //
+        // Reported: Focker In-Law (digital release 2026-12-29, theatres only at
+        // the time) sat in this row while the Home rails, which pass every row
+        // through the app's availability rule, had already hidden it. BYW is a
+        // rail of suggestions like any other, so it now asks the SAME pass - not
+        // a second copy of the date rule - and a title nobody can watch yet is
+        // gone from it while the filter is on.
+        //
+        // The call is unconditional because the decision is the pass's own: it
+        // answers `items` unchanged when Settings' digital filter is off (see
+        // filterByHomeAvailability), which is what keeps "present with the
+        // filter off" and "absent with it on" from being two code paths that
+        // can drift apart.
+        //
+        // No new fan-out: this is the pass Home's rails already use, keyed by
+        // `tmdb:<id>` and the NORMALIZED type, so a verdict a Home rail reached
+        // this session is reused here instead of re-deriving it, and the
+        // enriched read behind it is the repository's cached one (12h memory /
+        // 30d disk). Only the eight (or fewer) picks actually drawn are asked
+        // about; a candidate the row never carried costs nothing.
+        //
+        // Watched handling is untouched: this surface already DROPs a completed
+        // title (`watchedMode` above), and the spec's "watched titles still
+        // always show" points at surfaces that keep them. Nothing here can
+        // resurrect or re-hide a watched pick except the availability pass, as
+        // the spec asks.
+        repo.filterByHomeAvailability(
+            items = picks,
+            key = { pick -> pick.tmdbId to pick.type }
         )
     }.getOrNull().orEmpty().map { it.toBywPick() }
 }
