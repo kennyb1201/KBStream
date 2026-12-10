@@ -61,8 +61,10 @@ class TorBoxCachedCheckContractTest {
     fun `every batch failing is unavailable, and teaches the memo nothing`() {
         val body = check()
         assertTrue(
-            "a failed batch must not count as an answer",
-            body.contains(".getOrNull() ?: return@forEach")
+            "a failed batch must not count as an answer: the only thing a batch " +
+                "may leave behind is its own hashes, and only when it returned",
+            body.contains(".getOrNull()") &&
+                body.contains("?.let { result ->")
         )
         assertTrue(
             "and with none answered the function says so instead of answering " +
@@ -75,12 +77,32 @@ class TorBoxCachedCheckContractTest {
                 "'could not ask'",
             body.contains("no batch answered")
         )
-        // The memo write is after the null check, so a failed hash is retried on
-        // the next fetch rather than remembered as uncached.
+        // The memo write is after the batches are joined, so a failed hash is
+        // retried on the next fetch rather than remembered as uncached.
         val cacheWrite = body.indexOf("cache[hash] = Entry(")
         assertTrue(
             "a failed batch left uncached for retry",
-            body.indexOf(".getOrNull() ?: return@forEach") < cacheWrite
+            body.indexOf("awaitAll()") < cacheWrite
+        )
+    }
+
+    @Test
+    fun `batches run concurrently under a small cap`() {
+        val body = check()
+        assertTrue(
+            "past one batch the serial loop paid a round trip after another; " +
+                "they are launched together now",
+            body.contains("async(Dispatchers.IO)") && body.contains("awaitAll()")
+        )
+        assertTrue(
+            "and under a cap, so a big list cannot burst the account's rate limit",
+            body.contains("Semaphore(BATCH_CONCURRENCY)") &&
+                body.contains("permits.withPermit {")
+        )
+        assertTrue(
+            "the cap is small on purpose: two or three, not a burst",
+            source(CLIENT).contains("internal const val BATCH_CONCURRENCY = 3") ||
+                source(CLIENT).contains("internal const val BATCH_CONCURRENCY = 2")
         )
     }
 

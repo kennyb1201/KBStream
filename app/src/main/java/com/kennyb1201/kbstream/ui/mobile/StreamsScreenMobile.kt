@@ -41,6 +41,7 @@ import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
@@ -59,6 +60,7 @@ import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
+import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
@@ -304,8 +306,15 @@ fun StreamsScreenMobile(
                 // m19: the phone's half of the TV warm - one batched cached
                 // check before the walk, so its own rows are memo hits.
                 TorBoxResolve.prefetchCached(context, sources)
+                // Spec F5, the TV picker's own rule: a cached hash row starts
+                // ahead of an equal neighbour inside its tier, and the list on
+                // screen keeps the order it published.
+                val ordered = CachedInstantPromotion.promote(
+                    sources,
+                    TorBoxClient.knownCached(sources.map { it.infoHash })
+                )
                 val start = AutoplayWalk.start(
-                    candidates = sources,
+                    candidates = ordered,
                     pick = { remaining -> autoplayPickFrom(remaining) },
                     resolve = { TorBoxResolve.playableStream(context, it) }
                 )

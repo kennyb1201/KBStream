@@ -256,6 +256,17 @@ object Diagnostics {
         // this line is the only place a capture can tell "no source had a
         // hash" from "the key was rejected" (see TorBoxTrace).
         TorBoxTrace.lines().forEach { report.appendLine("torbox: $it") }
+        // The Instant funnel for this process (spec F4): rows seen, distinct
+        // hashes, hashes the check asked about, how many TorBox held, and how
+        // many resolves got a torrent and a link. Absent until a list with a
+        // hash in it was checked, so a session with no TorBox traffic keeps the
+        // report's length.
+        TorBoxFunnel.line()?.let { report.appendLine("torbox: funnel $it") }
+        // Why each press-of-Play collection closed (spec F6): `fast-good` is a
+        // good-enough source closing it in 1.5 s, `wait-expired` is the viewer's
+        // Auto-play Wait being spent, `all-answered` is every add-on having
+        // answered. This is the line a "loading is slow" paste is read from.
+        AutoplayGraceTrace.lines().forEach { report.appendLine("autoplay: $it") }
         // What the BingeCat connection last did: connected, the mapped BingeCat
         // profile, when it last revalidated, the last error class and the cached
         // counts. Both halves fail soft (a 429 leaves Library alone, an unmapped

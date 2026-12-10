@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.debrid
 
 import android.content.Context
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
 import kotlinx.coroutines.sync.Mutex
@@ -318,11 +319,36 @@ internal object TorBoxCloudCache {
     private var entries: List<TorBoxClient.CloudTorrent>? = null
     private var atMs = 0L
 
+    /**
+     * The key fingerprint [entries] was read with, so the list can never answer
+     * for a different account than the one asking (see [snapshotFor]).
+     */
+    private var keyFingerprint: String? = null
+
     /** What is held and still fresh, with no network - for a synchronous merge. */
     @Synchronized
     fun snapshot(now: Long = System.currentTimeMillis()): List<TorBoxClient.CloudTorrent>? {
         val held = entries ?: return null
         return if (now - atMs < TTL_MS) held else null
+    }
+
+    /**
+     * [snapshot], but only when it was read with [apiKey] - the resolve's own
+     * lookup (spec F1).
+     *
+     * A snapshot of another key's account would hand the resolver a torrent id
+     * this key cannot request a link for, so "which account is this" is part of
+     * whether the list may be used at all. Unknown fingerprint = not used: the
+     * resolve then pays its one `mylist`, which is what it did before.
+     */
+    @Synchronized
+    fun snapshotFor(
+        apiKey: String,
+        now: Long = System.currentTimeMillis()
+    ): List<TorBoxClient.CloudTorrent>? {
+        val held = snapshot(now) ?: return null
+        if (keyFingerprint != torboxKeyFingerprint(apiKey)) return null
+        return held
     }
 
     /**
@@ -344,6 +370,7 @@ internal object TorBoxCloudCache {
         if (answer == null) return@withLock held.orEmpty()
         entries = answer
         atMs = System.currentTimeMillis()
+        keyFingerprint = torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context))
         answer
     }
 
@@ -355,9 +382,10 @@ internal object TorBoxCloudCache {
      * by the next picker (spec F1d).
      */
     @Synchronized
-    fun seed(torrents: List<TorBoxClient.CloudTorrent>) {
+    fun seed(torrents: List<TorBoxClient.CloudTorrent>, apiKey: String) {
         entries = torrents
         atMs = System.currentTimeMillis()
+        keyFingerprint = torboxKeyFingerprint(apiKey)
     }
 
     /** Forgets the held list, so the next open reads the account again. */
@@ -365,5 +393,6 @@ internal object TorBoxCloudCache {
     fun invalidate() {
         entries = null
         atMs = 0L
+        keyFingerprint = null
     }
 }

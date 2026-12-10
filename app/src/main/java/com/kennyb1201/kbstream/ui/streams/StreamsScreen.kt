@@ -71,6 +71,7 @@ import coil3.request.crossfade
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.network.ConnectionWarmer
+import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
@@ -81,6 +82,7 @@ import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
+import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
@@ -375,8 +377,16 @@ fun StreamsScreen(
             // round-trips inside its budget. A no-op for a list with fewer than
             // two hash rows, and best-effort either way.
             TorBoxResolve.prefetchCached(context, sources)
+            // Spec F5: the batch above just answered which hashes this account
+            // holds, so a cached hash row starts ahead of an equal neighbour in
+            // its own tier. Within-tier only, and only for this walk - the list
+            // on screen keeps its order, so focus does not move.
+            val ordered = CachedInstantPromotion.promote(
+                sources,
+                TorBoxClient.knownCached(sources.map { it.infoHash })
+            )
             val start = AutoplayWalk.start(
-                candidates = sources,
+                candidates = ordered,
                 pick = { remaining -> autoplayPickFrom(remaining) },
                 resolve = { TorBoxResolve.playableStream(context, it) }
             )

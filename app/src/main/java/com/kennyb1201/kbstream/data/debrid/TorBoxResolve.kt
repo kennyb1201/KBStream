@@ -5,6 +5,8 @@ import android.util.Log
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.network.awaitResponse
+import com.kennyb1201.kbstream.data.reporting.ResolveStory
+import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -73,29 +75,8 @@ internal object TorBoxResolve {
     /** A hash shorter than this cannot be a torrent infohash. */
     private const val MIN_HASH_LENGTH = 32
 
-    /**
-     * Attempts at the download link for a torrent that was just created.
-     *
-     * A cached torrent still has to be registered on TorBox's side before its
-     * files can be linked, and the first `requestdl` can land before that has
-     * happened. Two retries cover it; a genuinely broken request still gives up
-     * in a couple of seconds rather than holding the tap for long.
-     */
-    private const val DL_ATTEMPTS = 3
-    private const val DL_RETRY_MS = 1_200L
-
-    /** Attempts at reading the file list of a torrent that was just created. */
-    private const val FILE_ATTEMPTS = 3
-
-    /**
-     * How long a remembered torrent id is trusted. Long enough that re-watching
-     * an episode an hour later skips the lookup, short enough that a torrent the
-     * viewer deleted from their cloud is re-created rather than referenced.
-     */
-    private const val ID_TTL_MS = 60 * 60_000L
-
-    /** Ceiling on the id memo, so browsing cannot grow it without bound. */
-    private const val MAX_KNOWN_IDS = 500
+    /** TorBox's answer for a torrent the account already holds (spec F2). */
+    private const val DUPLICATE_CODE = "DUPLICATE_ITEM"
 
     /**
      * How long a minted link is handed to a second caller.
@@ -130,11 +111,6 @@ internal object TorBoxResolve {
 
     /** A torrent in the account, with the files a play can choose from. */
     data class Torrent(val id: Long, val files: List<TorrentFile>)
-
-    private class Known(val torrentId: Long, val atMs: Long)
-
-    /** hash -> torrent id, so a repeat play skips the account lookup. */
-    private val knownIds = ConcurrentHashMap<String, Known>()
 
     /**
      * The link minted for a hash, with the file it was minted for.
@@ -204,24 +180,54 @@ internal object TorBoxResolve {
             // Unavailable is unplayable, exactly as an empty set was: a hash
             // nobody proved cached cannot be served off TorBox's cache, and this
             // path adds nothing that is not already there.
+            // Whether the answer below is already in the process memo, which is
+            // the difference between a free chip and a round trip - the first
+            // stage the trace names (spec F7).
+            val cachedWasMemo = TorBoxClient.knownCached(listOf(hash)).isNotEmpty()
+            val checkStartedAt = System.currentTimeMillis()
             val cached = when (val answer = TorBoxClient.checkCached(context, listOf(hash))) {
                 is TorBoxCachedAnswer.Answered -> answer.cached
                 TorBoxCachedAnswer.Unavailable -> {
                     TorBoxTrace.note("resolve · no cached answer, left unplayable")
+                    TorBoxTrace.note(
+                        ResolveStory(
+                            cached = if (cachedWasMemo) "memo" else "net",
+                            cachedMs = System.currentTimeMillis() - checkStartedAt,
+                            outcome = "uncached-unknown"
+                        ).line()
+                    )
                     return@withContext null
                 }
             }
             if (hash !in cached) {
                 TorBoxTrace.note("resolve · the source is not cached, left unplayable")
+                TorBoxTrace.note(
+                    ResolveStory(
+                        cached = if (cachedWasMemo) "memo" else "net",
+                        cachedMs = System.currentTimeMillis() - checkStartedAt,
+                        outcome = "not-cached"
+                    ).line()
+                )
                 return@withContext null
             }
 
+            // One line per resolve (spec F7): every stage named, so a cold play
+            // can say which half cost the seconds and a repeat play can prove
+            // it asked nothing. The story travels into [resolve] so a failure
+            // thrown out of it still prints the stages it got through.
+            val story = ResolveStory(
+                cached = if (cachedWasMemo) "memo" else "net",
+                cachedMs = System.currentTimeMillis() - checkStartedAt
+            )
+            val resolveStartedAt = System.currentTimeMillis()
             // Cancellable, not plain runCatching: a cancel is not a failed
             // source (see RunCatchingCancellable). Swallowed, this answers null
             // and the walk moves on to the next candidate after the viewer
             // pressed Back on the "Finding sources" splash, spending the
             // budget for a result nobody will see (spec 2026-12-01, V4).
-            runCatchingCancellable { resolve(context, apiKey, stream, hash, allowCreate) }
+            val played = runCatchingCancellable {
+                resolve(context, apiKey, stream, hash, allowCreate, story)
+            }
                 .onFailure {
                     // Never the key or the hash, and never a raw exception message:
                     // both are user data, and a download URL carries the key. A
@@ -230,8 +236,13 @@ internal object TorBoxResolve {
                     val reason = reasonOf(it)
                     Log.w(TAG, "resolve failed: $reason")
                     TorBoxTrace.note("resolve failed: $reason")
+                    story.outcome = "failed:" + reason.lowercase().replace(' ', '-')
                 }
                 .getOrNull()
+            story.totalMs = System.currentTimeMillis() - resolveStartedAt
+            TorBoxTrace.note(story.line())
+            if (played != null) TorBoxFunnel.played()
+            played
         }
 
     /**
@@ -357,16 +368,69 @@ internal object TorBoxResolve {
         }.getOrNull()
     }
 
+    /**
+     * The minted link for [hash], with the stages it took recorded in [story].
+     *
+     * The account answer comes from the persisted memo FIRST (spec F1): a hash
+     * this profile resolved within the hour names its torrent and its files, so
+     * the play is one `requestdl` and no `mylist` at all. A memo entry the
+     * account no longer serves (the viewer deleted it) is proven dead by that
+     * one call, dropped, and the live path is taken EXACTLY ONCE - never a
+     * loop, and never a second look at the same stale entry.
+     */
     private suspend fun resolve(
         context: Context,
         apiKey: String,
         stream: Stream,
         hash: String,
-        allowCreate: Boolean
+        allowCreate: Boolean,
+        story: ResolveStory
     ): Stream? {
-        val torrent = knownTorrent(apiKey, hash, allowCreate)
+        val startedAt = System.currentTimeMillis()
+        val memo = memoEntry(context, apiKey, hash)
+        val now = System.currentTimeMillis()
+        if (memo != null && TorBoxResolveMemo.usable(memo, now)) {
+            story.account = "memo"
+            story.files = "memo"
+            val torrent = Torrent(
+                id = memo.torrentId,
+                files = memo.files.map { TorrentFile(it.id, it.name, it.size) }
+            )
+            val file = pickFile(torrent.files, stream.fileIdx, stream.behaviorHints?.filename)
+            if (file != null) {
+                TorBoxFunnel.resolved()
+                val url = runCatchingCancellable {
+                    requestDownloadUrl(apiKey, torrent.id, file.id, story)
+                }
+                    .onFailure {
+                        // The entry named a torrent this account no longer
+                        // serves. Drop it so the next play starts from the
+                        // live path, and let this one fall through to it.
+                        Log.w(TAG, "memo link refused: ${reasonOf(it)}")
+                        forgetMemo(context, apiKey, hash)
+                        story.dlAttempts = 0
+                    }
+                    .getOrNull()
+                if (url != null) {
+                    rememberLink(context, hash, stream.fileIdx, url)
+                    TorBoxTrace.note("resolve · playing TorBox link (file ${file.id})")
+                    story.outcome = "played"
+                    return playable(stream, url)
+                }
+            } else {
+                // A viable entry never lists no files (see [TorBoxResolveMemo.usable]).
+                TorBoxTrace.note("resolve · the remembered torrent has no file to play")
+                forgetMemo(context, apiKey, hash)
+            }
+        }
+        story.accountMs += System.currentTimeMillis() - startedAt
+
+        val accountStartedAt = System.currentTimeMillis()
+        val torrent = knownTorrent(context, apiKey, hash, allowCreate, story)
+        story.accountMs += System.currentTimeMillis() - accountStartedAt
         if (torrent == null) {
             TorBoxTrace.note("resolve · not in the cloud, adding is switched off")
+            story.outcome = "not-in-account"
             return null
         }
         val file = pickFile(
@@ -376,12 +440,59 @@ internal object TorBoxResolve {
         )
         if (file == null) {
             TorBoxTrace.note("resolve · torrent has no file to play")
+            story.outcome = "no-file"
             return null
         }
-        val url = requestDownloadUrl(apiKey, torrent.id, file.id)
+        TorBoxFunnel.resolved()
+        val url = requestDownloadUrl(apiKey, torrent.id, file.id, story)
         rememberLink(context, hash, stream.fileIdx, url)
         TorBoxTrace.note("resolve · playing TorBox link (file ${file.id})")
+        story.outcome = "played"
         return playable(stream, url)
+    }
+
+    /**
+     * The entry the memo holds for [hash] in THIS key and profile, or null.
+     * Fail-soft: a memo that cannot be read is a spent lookup, never a failed
+     * play (see [TorBoxResolveMemoStore]).
+     */
+    private fun memoEntry(context: Context, apiKey: String, hash: String): TorBoxResolveMemo.Entry? =
+        runCatching {
+            TorBoxResolveMemoStore.read(context)[
+                TorBoxResolveMemo.entryKey(apiKey, ProfileStorage.activeProfileId(context), hash)
+            ]
+        }.getOrNull()
+
+    /** Remembers what this play learned about [hash]. Never throws. */
+    private fun rememberTorrent(context: Context, apiKey: String, hash: String, torrent: Torrent) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val key = TorBoxResolveMemo.entryKey(apiKey, ProfileStorage.activeProfileId(context), hash)
+            val entry = TorBoxResolveMemo.Entry(
+                torrentId = torrent.id,
+                atMs = now,
+                files = torrent.files.map { TorBoxResolveMemo.File(it.id, it.name, it.size) }
+            )
+            TorBoxResolveMemoStore.write(
+                context,
+                TorBoxResolveMemo.upsert(TorBoxResolveMemoStore.read(context), key, entry, now)
+            )
+        }.onFailure {
+            Log.w(TAG, "resolve memo write failed: ${it.javaClass.simpleName}")
+        }
+    }
+
+    /** Drops what the memo held for [hash], for the reason the caller found. */
+    private fun forgetMemo(context: Context, apiKey: String, hash: String) {
+        runCatching {
+            val key = TorBoxResolveMemo.entryKey(apiKey, ProfileStorage.activeProfileId(context), hash)
+            TorBoxResolveMemoStore.write(
+                context,
+                TorBoxResolveMemo.forget(TorBoxResolveMemoStore.read(context), key)
+            )
+        }.onFailure {
+            Log.w(TAG, "resolve memo forget failed: ${it.javaClass.simpleName}")
+        }
     }
 
     /**
@@ -416,47 +527,106 @@ internal object TorBoxResolve {
      * queued on the viewer's behalf.
      */
     private suspend fun knownTorrent(
+        context: Context,
         apiKey: String,
         hash: String,
-        allowCreate: Boolean
+        allowCreate: Boolean,
+        story: ResolveStory
     ): Torrent? {
         val now = System.currentTimeMillis()
-        knownIds[hash]?.let { entry ->
-            if (now - entry.atMs < ID_TTL_MS) {
-                // Only a torrent that actually lists files is worth keeping: an
-                // entry the viewer deleted from their cloud can still answer
-                // with an empty shell, and that would fail the play instead of
-                // falling through to a fresh add.
-                fetchTorrent(apiKey, entry.torrentId)
-                    ?.takeIf { it.files.isNotEmpty() }
-                    ?.let { return it }
+        val entry = memoEntry(context, apiKey, hash)
+        if (entry != null) {
+            if (TorBoxResolveMemo.usable(entry, now)) {
+                story.account = "memo"
+                story.files = "memo"
+                return Torrent(entry.torrentId, entry.files.map { TorrentFile(it.id, it.name, it.size) })
             }
-            knownIds.remove(hash)
+            if (TorBoxResolveMemo.fresh(entry, now)) {
+                // It names the torrent but not its files: ONE `mylist?id`, not
+                // the whole account.
+                story.account = "memo"
+                story.files = "net"
+                val torrent = fetchTorrent(apiKey, entry.torrentId)
+                if (torrent != null && torrent.files.isNotEmpty()) {
+                    rememberTorrent(context, apiKey, hash, torrent)
+                    return torrent
+                }
+            }
+            // Stale, or naming a torrent that no longer lists files.
+            forgetMemo(context, apiKey, hash)
         }
 
+        // The account list the library sync / cloud picker already read, when it
+        // is still fresh for THIS key (spec F1): no full `mylist` download.
+        snapshotTorrent(apiKey, hash)?.let { torrent ->
+            story.account = "snapshot"
+            story.files = "memo"
+            rememberTorrent(context, apiKey, hash, torrent)
+            return torrent
+        }
+
+        story.account = "mylist"
+        story.files = "memo"
         findInAccount(apiKey, hash)?.let { torrent ->
-            remember(hash, torrent.id)
+            rememberTorrent(context, apiKey, hash, torrent)
             return torrent
         }
 
         if (!allowCreate) return null
 
+        story.account = "create"
         val id = createTorrent(apiKey, hash)
+        if (id == null) {
+            // DUPLICATE_ITEM (spec F2): the account already holds it, so the
+            // search above missed it (another device added it, a stale list).
+            // That is success information, not a failed play - read it back
+            // once, by the same snapshot-then-list order, and carry on.
+            TorBoxTrace.note("resolve · the account already held it, reading it back")
+            val existing = snapshotTorrent(apiKey, hash) ?: findInAccount(apiKey, hash)
+            if (existing == null) return null
+            rememberTorrent(context, apiKey, hash, existing)
+            return existing
+        }
         TorBoxTrace.note("resolve · added the missing torrent to the cloud")
-        remember(hash, id)
+        // The id is known now, the files are not, so the memo carries the id
+        // with no files and the next resolve pays one `mylist?id` at most.
+        rememberTorrent(context, apiKey, hash, Torrent(id, emptyList()))
         // A torrent that was just created is listed a beat after the call
         // returns; the first `mylist?id` can answer with no files at all.
-        repeat(FILE_ATTEMPTS) { attempt ->
+        // delay, not Thread.sleep: this runs on a coroutine, and the wait has to
+        // be cancellable like the calls around it (spec F2).
+        story.files = "net"
+        repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
             val torrent = fetchTorrent(apiKey, id)
-            if (torrent != null && torrent.files.isNotEmpty()) return torrent
-            if (attempt < FILE_ATTEMPTS - 1) Thread.sleep(DL_RETRY_MS)
+            if (torrent != null && torrent.files.isNotEmpty()) {
+                rememberTorrent(context, apiKey, hash, torrent)
+                return torrent
+            }
+            // Retries are 1-based: attempt 0 is the first try, and the wait
+            // before the second try is delayMs(1) = 300 ms, then 600 ms.
+            if (attempt < TorBoxBackoff.ATTEMPTS - 1) delay(TorBoxBackoff.delayMs(attempt + 1))
         }
         return Torrent(id, emptyList())
     }
 
-    private fun remember(hash: String, torrentId: Long) {
-        if (knownIds.size >= MAX_KNOWN_IDS) knownIds.clear()
-        knownIds[hash] = Known(torrentId, System.currentTimeMillis())
+    /**
+     * The account's entry for [hash] as the cloud snapshot already lists it, or
+     * null when the snapshot is missing, stale, or was read for another key.
+     *
+     * Pure apart from the fingerprint comparison: no request, so a resolve that
+     * lands on it reaches `requestdl` without downloading the account.
+     */
+    private fun snapshotTorrent(apiKey: String, hash: String): Torrent? {
+        val rows = TorBoxCloudCache.snapshotFor(apiKey) ?: return null
+        return rows
+            .firstOrNull { it.hash.equals(hash, ignoreCase = true) }
+            ?.takeIf { it.files.isNotEmpty() }
+            ?.let { row ->
+                Torrent(
+                    id = row.id,
+                    files = row.files.map { TorrentFile(it.id, it.name, it.size) }
+                )
+            }
     }
 
     /**
@@ -511,15 +681,21 @@ internal object TorBoxResolve {
     }
 
     /**
-     * Adds [hash] to the account and answers its torrent id.
+     * Adds [hash] to the account and answers its torrent id, or NULL when
+     * TorBox says the account already holds it.
      *
      * The magnet is built from the hash alone: a hash row from an add-on names
      * no trackers, and a cached torrent needs no peers to be served, so there is
      * nothing for a tracker list to contribute. `seed=3` is TorBox's "do not
      * seed" - the file is already on their servers, and a viewer asking to play
      * an episode has not asked to upload it.
+     *
+     * `DUPLICATE_ITEM` is read as an answer rather than a failure (spec F2): the
+     * account holds the torrent, and the lookup above missed it. The caller
+     * reads it back and plays it, instead of handing the viewer a picker for a
+     * source they own.
      */
-    private suspend fun createTorrent(apiKey: String, hash: String): Long {
+    private suspend fun createTorrent(apiKey: String, hash: String): Long? {
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("magnet", "magnet:?xt=urn:btih:$hash")
@@ -533,13 +709,14 @@ internal object TorBoxResolve {
         client.newCall(request).awaitResponse().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                // DUPLICATE_ITEM lands here too: the account already holds what
-                // we were about to add, which means the search above missed it
-                // (a stale memo, a torrent added on another device). The play
-                // then fails soft and the row behaves as it did before this
-                // existed, rather than guessing at an id that was never
-                // answered.
+                // DUPLICATE_ITEM means the account already holds what we were
+                // about to add - see this function's own note. Any other
+                // rejection is still a rejection.
                 val named = failureName("createtorrent", response.code, text)
+                if (errorCodeOf(text) == DUPLICATE_CODE) {
+                    TorBoxTrace.note("resolve · createtorrent HTTP ${response.code} $DUPLICATE_CODE")
+                    return null
+                }
                 Log.w(TAG, named)
                 throw Rejection(named)
             }
@@ -549,26 +726,39 @@ internal object TorBoxResolve {
     }
 
     /**
-     * The download link for one file of [torrentId].
+     * The download link for one file of [torrentId], with its own attempts and
+     * the backoff between them recorded in [story].
      *
      * Retried a couple of times: a torrent that was just created is registered
      * on TorBox's side asynchronously, and the first attempt can land before the
-     * file is linkable. `token` is the documented auth for this route (it does
-     * not take the bearer header), so the key travels in the query string of one
-     * in-memory request - it is never logged, never recorded in the trace, and
-     * never shown.
+     * file is linkable. [TorBoxBackoff] starts at 300 ms rather than the flat
+     * 1.2 s this used to sleep, and the wait is a cancellable `delay` (spec F2).
+     * `token` is the documented auth for this route (it does not take the bearer
+     * header), so the key travels in the query string of one in-memory request -
+     * it is never logged, never recorded in the trace, and never shown.
      */
-    private suspend fun requestDownloadUrl(apiKey: String, torrentId: Long, fileId: Int): String {
+    private suspend fun requestDownloadUrl(
+        apiKey: String,
+        torrentId: Long,
+        fileId: Int,
+        story: ResolveStory
+    ): String {
+        val startedAt = System.currentTimeMillis()
         var lastFailure: Throwable? = null
-        repeat(DL_ATTEMPTS) { attempt ->
-            // delay, not Thread.sleep: this runs on a coroutine, and the wait
-            // has to be cancellable like the calls around it (spec S3).
-            if (attempt > 0) delay(DL_RETRY_MS)
-            runCatching { requestDownloadOnce(apiKey, torrentId, fileId) }
-                .onSuccess { return it }
-                .onFailure { lastFailure = it }
+        try {
+            repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
+                story.dlAttempts = attempt + 1
+                // delay, not Thread.sleep: this runs on a coroutine, and the wait
+                // has to be cancellable like the calls around it (spec S3).
+                if (attempt > 0) delay(TorBoxBackoff.delayMs(attempt))
+                runCatching { requestDownloadOnce(apiKey, torrentId, fileId) }
+                    .onSuccess { return it }
+                    .onFailure { lastFailure = it }
+            }
+            throw lastFailure ?: IllegalStateException("requestdl failed")
+        } finally {
+            story.dlMs += System.currentTimeMillis() - startedAt
         }
-        throw lastFailure ?: IllegalStateException("requestdl failed")
     }
 
     private suspend fun requestDownloadOnce(apiKey: String, torrentId: Long, fileId: Int): String {

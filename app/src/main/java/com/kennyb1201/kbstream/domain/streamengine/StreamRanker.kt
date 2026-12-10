@@ -358,6 +358,25 @@ object StreamRanker {
             declaresEnglishAudio(text) &&
             !HARDSUB_RELEASE.containsMatchIn(text)
 
+    /** [declaresEnglishAudio] for a caller that has not read the row's text. */
+    internal fun isEnglishBearing(stream: Stream): Boolean =
+        declaresEnglishAudio(searchableText(stream))
+
+    /**
+     * How a row speaks about English, as three classes a rule may not cross:
+     * 2 = declares English audio and is not a foreign dub, 1 = a dub that
+     * declares English anyway (the exemption, not a promise), 0 = says nothing.
+     *
+     * Exists for the cached-row promotion (see [CachedInstantPromotion]) and the
+     * good-enough head (see [AutoPlayQuality]): both move or start a row past its
+     * neighbours, and "same language class" has to mean one thing on both paths.
+     */
+    internal fun languageClass(stream: Stream): Int {
+        val text = searchableText(stream)
+        if (!declaresEnglishAudio(text)) return 0
+        return if (isEnglishBearingDub(text)) 1 else 2
+    }
+
     /**
      * A source that starts playing now instead of hunting for peers: the addon
      * says the copy is cached, or marks it the way Torrentio and AIOStreams mark

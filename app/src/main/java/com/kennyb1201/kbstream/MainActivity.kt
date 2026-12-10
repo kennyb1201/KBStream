@@ -85,11 +85,13 @@ import com.kennyb1201.kbstream.data.mal.MalAuth
 import com.kennyb1201.kbstream.data.mal.MalLinks
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
+import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
+import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
@@ -2115,12 +2117,30 @@ fun AppRoot(
         // the prefetch runs BEFORE the budget starts, so its own request is not
         // charged to the walk.
         TorBoxResolve.prefetchCached(context, walkCandidates)
+        // Cached Instant wins ties in the WALK (spec F5): the batch above has
+        // just told the memo which hashes this account holds, and a held hash is
+        // a link away while an equal neighbour is a torrent hunt. Promotion is
+        // within a tier (same declared resolution, language class and known-bad
+        // verdict), so it never passes a better row and never reorders the
+        // picker on screen - only the candidate list this walk reads.
+        //
+        // Not when the viewer pressed ONE cloud file: that press names the row it
+        // wants first, and a promotion in front of it would override the press.
+        val walkOrdered =
+            if (tappedRow != null) {
+                walkCandidates
+            } else {
+                CachedInstantPromotion.promote(
+                    walkCandidates,
+                    TorBoxClient.knownCached(walkCandidates.map { it.infoHash })
+                )
+            }
         // One TOTAL budget for the walk (spec C20): the per-call timeouts stay
         // as they are on each request, and this bounds their sum, so the worst
         // case is a picker rather than minutes of "Finding sources…".
         val walkStartedAt = System.currentTimeMillis()
         val start = AutoplayWalk.start(
-            candidates = walkCandidates,
+            candidates = walkOrdered,
             pick = autoplayPick,
             resolve = { row ->
                 val prepared = TorBoxResolve.playableStream(context, row)

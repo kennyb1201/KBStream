@@ -13,6 +13,7 @@ import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedAnswer
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
+import com.kennyb1201.kbstream.data.debrid.TorBoxCachedOnly
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudCache
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
@@ -21,7 +22,9 @@ import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.SourceAddonMemory
+import com.kennyb1201.kbstream.data.reporting.AutoplayGraceTrace
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
+import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
@@ -207,6 +210,14 @@ class StreamsViewModel @Inject constructor(
 
         /** One add-on's own ceiling. Unchanged; the overall wait used to be this. */
         const val ADDON_TIMEOUT_MS = 15_000L
+
+        /**
+         * How long a press keeps collecting after a GOOD-ENOUGH source lands
+         * (spec F6): long enough for an add-on answering at the same moment,
+         * short enough that the viewer does not wait out a 20 s setting for a
+         * 1080p English link that is already in hand.
+         */
+        const val FAST_GOOD_GRACE_MS = 1_500L
 
     }
 
@@ -874,6 +885,17 @@ class StreamsViewModel @Inject constructor(
             // opens once, when the collection first holds a STRONG startable
             // row, and every later answer is only waited for inside it.
             var graceOpenedAtMs = 0L
+            // The SHORT window a good-enough source earns (spec F6), opened the
+            // first time the hand holds one. It runs beside the viewer's own
+            // Auto-play Wait rather than replacing it: whichever closes first
+            // ends the collection, so a slow add-on cannot hold a press that has
+            // a 1080p English source in hand, and a hand without one still waits
+            // exactly as long as the setting says.
+            var fastOpenedAtMs = 0L
+            val loopStartedAtMs = SystemClock.elapsedRealtime()
+            // `fast-good`, `wait-expired` or `all-answered`, for the one line
+            // this press reports (see AutoplayGraceTrace).
+            var closeReason = "all-answered"
             while (collected.size < streamAddons.size) {
                 // The wait-all case (the picker) keeps waiting for every
                 // add-on, each of which is already bounded by its own 15 s
@@ -903,20 +925,34 @@ class StreamsViewModel @Inject constructor(
                 if (strongNow && graceOpenedAtMs == 0L) {
                     graceOpenedAtMs = SystemClock.elapsedRealtime()
                 }
+                val fastNow = firstResultGraceMs != null &&
+                    collected.isNotEmpty() &&
+                    goodEnoughHead(collected, streamId, runtimeMinutes) != null
+                if (fastNow && fastOpenedAtMs == 0L) {
+                    fastOpenedAtMs = SystemClock.elapsedRealtime()
+                }
                 val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
                     graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()
                 } else {
                     null
                 }
+                val fastLeftMs = if (fastOpenedAtMs > 0L) {
+                    fastOpenedAtMs + FAST_GOOD_GRACE_MS - SystemClock.elapsedRealtime()
+                } else {
+                    null
+                }
+                // Whichever window is open and closest. Both can be open: a
+                // strong hand earns the viewer's wait and a good-enough row in
+                // it earns the short one, and the press gets the shorter.
+                val leftMs = listOfNotNull(graceLeftMs, fastLeftMs).minOrNull()
                 val next =
                     when {
                         // The window this press was given is spent: stop asking
                         // for more, exactly as a timeout would. Without this the
                         // leftover would be a zero timeout that reads as a
                         // straggler and not as the viewer's own limit.
-                        graceLeftMs != null && graceLeftMs <= 0L -> null
-                        graceLeftMs != null ->
-                            withTimeoutOrNull(graceLeftMs) { outcomes.receive() }
+                        leftMs != null && leftMs <= 0L -> null
+                        leftMs != null -> withTimeoutOrNull(leftMs) { outcomes.receive() }
                         else ->
                             withTimeoutOrNull(ADDON_TIMEOUT_MS + 2_000L) { outcomes.receive() }
                     }
@@ -924,11 +960,30 @@ class StreamsViewModel @Inject constructor(
                     // An empty or weak hand waited the full window (every add-on
                     // has now either answered or run out its own 15 s), and a
                     // strong hand had its grace. Either way nobody is still
-                    // answering that this collection should wait for.
+                    // answering that collection should wait for.
+                    closeReason = if (fastLeftMs != null && fastLeftMs <= 0L) {
+                        "fast-good"
+                    } else {
+                        "wait-expired"
+                    }
                     complete = false
                     break
                 }
                 collected += next
+            }
+            // One line per press, and only for the auto-play route: the picker's
+            // own load passes no grace at all, and a press that waited for every
+            // add-on closed for its own reason (see AutoplayGraceTrace).
+            if (firstResultGraceMs != null) {
+                AutoplayGraceTrace.note(
+                    AutoPlayQuality.graceLine(
+                        reason = closeReason,
+                        waitedMs = SystemClock.elapsedRealtime() - loopStartedAtMs,
+                        answered = collected.size,
+                        addons = streamAddons.size,
+                        pick = headPick(collected, streamId, runtimeMinutes)
+                    )
+                )
             }
             if (collected.size < streamAddons.size) {
                 // Stragglers are no longer waited for, so stop their work too:
@@ -1156,6 +1211,20 @@ class StreamsViewModel @Inject constructor(
         // applied now (no I/O at all); anything else is requested beside the
         // return and folded in if it lands while this fetch is the current one.
         val badgeHashes = withBadges.map { it.infoHash }
+        // The Instant funnel (spec F4, F7): what this list offered to the check,
+        // before any answer - so a thin Comet list reads as thin coverage
+        // instead of as a TorBox failure, and every row is counted whatever
+        // add-on sent it and whatever file it names (a season pack's hash row is
+        // a hash row).
+        val lookableHashes = badgeHashes.mapNotNull { TorBoxCachedOnly.lookupHash(it) }
+        TorBoxFunnel.seenRows(lookableHashes.size)
+        TorBoxFunnel.seenDistinct(lookableHashes.distinct().size)
+        if (lookableHashes.isNotEmpty()) {
+            TorBoxTrace.note(
+                "funnel this list: rows=${lookableHashes.size} " +
+                    "distinct=${lookableHashes.distinct().size} of ${withBadges.size} sources"
+            )
+        }
         val knownCached = TorBoxClient.knownCached(badgeHashes)
         val markedStreams = TorBoxCachedBadges.mark(withBadges, knownCached)
 
@@ -1327,9 +1396,7 @@ class StreamsViewModel @Inject constructor(
         streamId: String,
         runtimeMinutes: Int?
     ): Boolean {
-        val rows = collected.flatMap { (_, result) ->
-            if (result is AddonLoadResult.Success) result.streams else emptyList()
-        }
+        val rows = collectedRows(collected)
         val episode = EpisodeMatch.requestedFrom(streamId)
         return AutoPlayQuality.hasStrongHead(
             rows = rows,
@@ -1339,6 +1406,54 @@ class StreamsViewModel @Inject constructor(
             cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication())
         )
     }
+
+    /**
+     * Whether the hand holds a source good enough to stop collecting for, so the
+     * press closes [FAST_GOOD_GRACE_MS] after it landed (spec F6).
+     *
+     * The cached verdict is read from the process memo with no I/O
+     * ([TorBoxClient.knownCached]): a hash row counts as startable only when
+     * TorBox is already known to hold it, and an unknown one is left for the
+     * walk, exactly as [hasStrongHead] leaves it.
+     */
+    private fun goodEnoughHead(
+        collected: List<Pair<Int, AddonLoadResult>>,
+        streamId: String,
+        runtimeMinutes: Int?
+    ): Stream? {
+        val rows = collectedRows(collected)
+        val episode = EpisodeMatch.requestedFrom(streamId)
+        return AutoPlayQuality.goodEnoughHead(
+            rows = rows,
+            season = episode?.first,
+            episode = episode?.second,
+            runtimeMinutes = runtimeMinutes,
+            cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication()),
+            cachedHashes = TorBoxClient.knownCached(rows.map { it.infoHash })
+        )
+    }
+
+    /** The row this press would start, for the grace's report line. */
+    private fun headPick(
+        collected: List<Pair<Int, AddonLoadResult>>,
+        streamId: String,
+        runtimeMinutes: Int?
+    ): Stream? {
+        val episode = EpisodeMatch.requestedFrom(streamId)
+        return AutoPlayQuality.headPick(
+            rows = collectedRows(collected),
+            season = episode?.first,
+            episode = episode?.second,
+            runtimeMinutes = runtimeMinutes,
+            cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication())
+        )
+    }
+
+    /** Every row the add-ons collected so far have offered. */
+    private fun collectedRows(collected: List<Pair<Int, AddonLoadResult>>): List<Stream> =
+        collected.flatMap { (_, result) ->
+            if (result is AddonLoadResult.Success) result.streams else emptyList()
+        }
 
     /**
      * The cached-only filter as it applies to the CURRENT fetch: the ANSWERED

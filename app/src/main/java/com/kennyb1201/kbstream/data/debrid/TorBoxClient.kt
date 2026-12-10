@@ -3,11 +3,18 @@ package com.kennyb1201.kbstream.data.debrid
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -48,6 +55,16 @@ internal object TorBoxClient {
 
     /** The API caps a query at ~100 hashes; larger lists are split into chunks. */
     internal const val BATCH_SIZE = 100
+
+    /**
+     * How many of those chunks may be in flight at once (spec F3).
+     *
+     * Two or three keeps a big season to a couple of round trips instead of a
+     * queue of them without turning a picker open into a burst of requests at
+     * the account's rate limit - the same limit the resolver's own failures
+     * come from.
+     */
+    internal const val BATCH_CONCURRENCY = 3
 
     /**
      * How long an answer is trusted. Matches TorBox's own one-hour cache, so the
@@ -159,19 +176,49 @@ internal object TorBoxClient {
             // the memo. Otherwise only a batch that came back counts, so "every
             // request failed" stays [TorBoxCachedAnswer.Unavailable] and the
             // cached-only filter keeps its hands off the list.
+            //
+            // Batches run CONCURRENTLY under a small cap (spec F3): past 100
+            // hashes the serial loop paid one round trip after another, which is
+            // the whole list's latency on a big season. Each batch keeps the
+            // semantics it had - an answered batch answers for its own hashes,
+            // a failed one stays unmemoized - so one slow batch cannot turn the
+            // answer into a failure and one failed batch cannot hide a chip.
             var answered = toQuery.isEmpty()
-            toQuery.chunked(BATCH_SIZE).forEach { batch ->
-                // A failed batch is left uncached so the next fetch can retry it,
-                // rather than teaching the memo that everything is uncached.
-                val result = runCatching { query(apiKey, batch) }
-                    .onFailure { TorBoxTrace.note("checkcached failed: ${it.message}") }
-                    .getOrNull() ?: return@forEach
+            val stamps = Collections.synchronizedMap(HashMap<String, Boolean>())
+            TorBoxFunnel.checked(toQuery.size)
+            val batches = toQuery.chunked(BATCH_SIZE)
+            coroutineScope {
+                val permits = Semaphore(BATCH_CONCURRENCY)
+                batches
+                    .map { batch ->
+                        async(Dispatchers.IO) {
+                            permits.withPermit {
+                                // A failed batch is left uncached so the next fetch
+                                // can retry it, rather than teaching the memo that
+                                // everything is uncached.
+                                runCatching { query(apiKey, batch) }
+                                    .onFailure {
+                                        TorBoxTrace.note("checkcached failed: ${it.message}")
+                                    }
+                                    .getOrNull()
+                                    ?.let { result ->
+                                        TorBoxFunnel.cached(result.count { it in batch })
+                                        batch.forEach { hash ->
+                                            stamps[hash] = hash in result
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                    .awaitAll()
+            }
+            if (stamps.isNotEmpty()) {
                 // One batch is enough: a partially failed check is ANSWERED for
                 // the hashes the other batches resolved, and the failed batch's
                 // hashes stay unmemoized so the next fetch asks again (spec §2).
                 answered = true
                 val stamp = System.currentTimeMillis()
-                batch.forEach { hash -> cache[hash] = Entry(cached = hash in result, atMs = stamp) }
+                stamps.forEach { (hash, cached) -> cache[hash] = Entry(cached = cached, atMs = stamp) }
                 pruneCache(stamp)
             }
 
@@ -256,6 +303,10 @@ internal object TorBoxClient {
     /**
      * One torrent already in the account's TorBox cloud.
      *
+     * [hash] is what lets a resolve find it without downloading the account
+     * (see TorBoxResolve.knownTorrent): the row is only useful as a lookup key,
+     * so a response that omits it degrades to the old full-list read.
+     *
      * [id] and [name] are what the library sync has always needed; the rest was
      * added for the cloud-file picker (see TorBoxCloudPicker), which has to know
      * whether the torrent has finished downloading (a still-downloading file is
@@ -269,6 +320,8 @@ internal object TorBoxClient {
     data class CloudTorrent(
         val id: Long,
         val name: String,
+        /** The torrent's infohash, lowercase, when the response listed one. */
+        val hash: String = "",
         /** True when TorBox reports the download as finished/present. */
         val complete: Boolean = false,
         /** 0..1 as the API reports it, when it says anything. */
@@ -386,6 +439,8 @@ internal object TorBoxClient {
             CloudTorrent(
                 id = id,
                 name = name,
+                hash = (obj["hash"] as? JsonPrimitive)
+                    ?.content?.trim()?.lowercase().orEmpty(),
                 complete = isCloudComplete(obj),
                 progress = (obj["progress"] as? JsonPrimitive)
                     ?.content?.trim()?.toDoubleOrNull() ?: 0.0,

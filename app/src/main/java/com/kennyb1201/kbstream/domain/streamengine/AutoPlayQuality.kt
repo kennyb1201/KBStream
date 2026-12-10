@@ -186,17 +186,120 @@ internal object AutoPlayQuality {
         episode: Int?,
         runtimeMinutes: Int?,
         cap: Int
-    ): Boolean {
-        val capped = cappedPick(
-            pick = EpisodeMatch.autoplayPick(rows, season, episode, runtimeMinutes),
-            candidates = rows,
-            season = season,
-            episode = episode,
-            runtimeMinutes = runtimeMinutes,
-            cap = cap
-        )
-        return !capped?.url.isNullOrBlank()
+    ): Boolean = !headPick(rows, season, episode, runtimeMinutes, cap)?.url.isNullOrBlank()
+
+    /**
+     * The row auto-play would start from [rows] right now: the episode rules,
+     * then the ceiling (see [cappedPick]).
+     *
+     * Public so the grace's report and [hasStrongHead] name the same row: a
+     * capture that says `pick=1080p/english/url` has to describe the pick the
+     * walk would take, not a second opinion about the same hand.
+     */
+    fun headPick(
+        rows: List<Stream>,
+        season: Int?,
+        episode: Int?,
+        runtimeMinutes: Int?,
+        cap: Int
+    ): Stream? = cappedPick(
+        pick = EpisodeMatch.autoplayPick(rows, season, episode, runtimeMinutes),
+        candidates = rows,
+        season = season,
+        episode = episode,
+        runtimeMinutes = runtimeMinutes,
+        cap = cap
+    )
+
+    /**
+     * The first row in [rows] that is good enough to start WITHOUT waiting for
+     * the rest of the list (spec F6), or null when none is.
+     *
+     * "Good enough" is five facts, all of which the row has to declare itself:
+     *
+     *  1. it is this episode or title (never another episode, never a whole
+     *     season - see [qualifiesForEpisode]);
+     *  2. English-bearing (a row that says nothing about English is not
+     *     evidence of it) and not known-bad;
+     *  3. at or under the viewer's ceiling, and declaring at least 1080p - or at
+     *     least the ceiling's own rank when the ceiling is 720p. An UNLABELED
+     *     resolution is not good-enough evidence: the head that hides a 4K
+     *     remux behind a silent label is the case the ceiling already guards;
+     *  4. under no ceiling, still 1080p or better - the point of the short grace
+     *     is that the file it starts is one the viewer would have chosen;
+     *  5. startable NOW: a direct/debrid link, or a hash the viewer's own TorBox
+     *     account is already proven to hold ([cachedHashes]). An uncached hash
+     *     is a create and a wait, which is exactly what the grace is not.
+     *
+     * Nothing here reads the network: [cachedHashes] is the answer a batch
+     * already gave (see TorBoxClient), so this is the same no-I/O test the
+     * collection loop needs on the path to the first frame.
+     */
+    fun goodEnoughHead(
+        rows: List<Stream>,
+        season: Int?,
+        episode: Int?,
+        runtimeMinutes: Int?,
+        cap: Int,
+        cachedHashes: Set<String>
+    ): Stream? {
+        if (rows.isEmpty()) return null
+        val limit = capRank(cap)
+        // At least the ceiling when the ceiling is 720p; 1080p otherwise.
+        val floor = minOf(GOOD_ENOUGH_RANK, limit)
+        return rows.firstOrNull { stream ->
+            if (!qualifiesForEpisode(stream, season, episode, runtimeMinutes)) return@firstOrNull false
+            if (StreamRanker.isKnownBadStream(stream)) return@firstOrNull false
+            if (StreamRanker.languageClass(stream) < 1) return@firstOrNull false
+            val rank = StreamRanker.resolutionRank(stream)
+            if (rank < floor || rank > limit) return@firstOrNull false
+            startableNow(stream, cachedHashes)
+        }
     }
+
+    /** A row that needs no round trip to play: a link, or a cached hash. */
+    private fun startableNow(stream: Stream, cachedHashes: Set<String>): Boolean {
+        if (!stream.url.isNullOrBlank()) return true
+        val hash = stream.infoHash?.trim()?.lowercase() ?: return false
+        return hash.isNotEmpty() && hash in cachedHashes
+    }
+
+    /**
+     * The line the report shows for a press-of-Play collection (spec F6): why
+     * it closed, how long the viewer waited, how many add-ons had answered, and
+     * which row it started on - `res/language/kind`, never a URL or a hash.
+     */
+    fun graceLine(
+        reason: String,
+        waitedMs: Long,
+        answered: Int,
+        addons: Int,
+        pick: Stream?
+    ): String = "autoplay.start reason=$reason waited=${waitedMs}ms " +
+        "addons=$answered/$addons pick=${describePick(pick)}"
+
+    /** `1080p/english/url` - the pick, in words a report can print. */
+    private fun describePick(stream: Stream?): String {
+        if (stream == null) return "none"
+        val resolution = when (StreamRanker.resolutionRank(stream)) {
+            5 -> "2160p"
+            4 -> "1440p"
+            3 -> "1080p"
+            2 -> "720p"
+            1 -> "480p"
+            else -> "unlabeled"
+        }
+        val language = when (StreamRanker.languageClass(stream)) {
+            2 -> "english"
+            1 -> "dub"
+            else -> "silent"
+        }
+        val kind = if (stream.url.isNullOrBlank()) "hash" else "url"
+        return "$resolution/$language/$kind"
+    }
+
+    /** The rank a good-enough head has to declare at least: 1080p (see [goodEnoughHead]). */
+    private const val GOOD_ENOUGH_RANK = 3
 
     /**
      * The name the Settings pickers use for a cap: "Auto", "4K", "1080p",

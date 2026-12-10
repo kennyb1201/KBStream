@@ -1,0 +1,77 @@
+package com.kennyb1201.kbstream.data.reporting
+
+/**
+ * One resolve, stage by stage, as the diagnostics report prints it (spec F7).
+ *
+ * The complaint behind this line is "loading is slow" and the report could not
+ * say WHERE: a cold play was five serial calls (cached check, the whole account,
+ * the file list, a create, the link) and a repeat play was two, and both read as
+ * "resolve took 4 s". Here every stage names its own answer - the cached check
+ * from the memo or the network, the account from the memo/snapshot/list/create,
+ * the file list from the memo or the network, and how many `requestdl` attempts
+ * it took - so the next paste says which one to shorten.
+ *
+ * [slowStage] names the stage that owns a resolve over [SLOW_MS]: the spec's
+ * ~3 s budget, after which a play is felt rather than served. Nothing here ever
+ * carries a hash, a link, a torrent id or the key - the stages and the outcome
+ * are the whole payload.
+ *
+ * Mutable because it is filled as the resolve goes: a stage that throws still
+ * contributes everything it got through, which is exactly the resolve worth
+ * reporting.
+ */
+internal data class ResolveStory(
+    /** `memo` or `net`: where the cached answer came from. */
+    var cached: String = "-",
+    /** `memo`, `snapshot`, `mylist`, `create`, or `-` when never reached. */
+    var account: String = "-",
+    /** `memo` or `net`: whether the file list cost a request. */
+    var files: String = "-",
+    /** How many `requestdl` attempts were spent (0 = never reached). */
+    var dlAttempts: Int = 0,
+    var cachedMs: Long = 0L,
+    var accountMs: Long = 0L,
+    var dlMs: Long = 0L,
+    /** The whole resolve, as the viewer waited it. */
+    var totalMs: Long = 0L,
+    /**
+     * `played`, `not-cached`, `uncached-unknown`, `not-in-account`, `no-file`,
+     * or `failed:<reason>` with the reason the resolver itself composed.
+     */
+    var outcome: String = "failed:unknown"
+) {
+
+    /**
+     * The stage to blame for a slow resolve, or null when it was fast.
+     *
+     * Measured against the stages' own time, not the wall clock around them: a
+     * call that waited in a queue is not a call that spent the time.
+     */
+    fun slowStage(): String? {
+        if (totalMs <= SLOW_MS) return null
+        return listOf(
+            "cached" to cachedMs,
+            "account" to accountMs,
+            "dl" to dlMs
+        ).maxByOrNull { it.second }?.first
+    }
+
+    /**
+     * `resolve cached=… account=… files=… dl=… total=…ms outcome=…` and, past
+     * the budget, ` slow=<stage>`.
+     *
+     * The report prefixes its own `torbox: `, so the line stays prefix-free and
+     * a paste reads as `torbox: resolve cached=memo account=memo …`.
+     */
+    fun line(): String {
+        val text = "resolve cached=$cached account=$account files=$files " +
+            "dl=$dlAttempts total=${totalMs}ms outcome=$outcome"
+        val slow = slowStage() ?: return text
+        return "$text slow=$slow"
+    }
+
+    internal companion object {
+        /** The budget the spec names: a resolve past this is felt. */
+        const val SLOW_MS = 3_000L
+    }
+}
