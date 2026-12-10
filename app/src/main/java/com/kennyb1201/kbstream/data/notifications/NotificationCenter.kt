@@ -46,8 +46,25 @@ internal object NotificationCenter {
     const val CHANNEL_GAME_REMINDERS = "game_reminders"
     const val CHANNEL_UPDATES = "updates"
 
-    /** One notification, so a second install replaces the first rather than stacking. */
-    private const val UPDATE_INSTALLED_ID = 4001
+    /**
+     * One notification, so a second install replaces the first rather than stacking.
+     *
+     * Filed under the app's own band (audit 2026-12-10), not left at the bare
+     * 4001 it shipped as: a new-episode alert's id is a show key's raw 29-bit
+     * hash, so 4001 was inside that kind's space and a show hashing there would
+     * have posted over this alert (and this alert over that show's). See
+     * [NotificationIdBands].
+     */
+    private val UPDATE_INSTALLED_ID = NotificationIdBands.app(4001)
+
+    /**
+     * The id this alert used before it was given a band.
+     *
+     * Cancelled when the alert is posted, so an install that upgraded from a
+     * build still carrying 4001 does not keep a stale alert in the tray for the
+     * life of the device.
+     */
+    private const val LEGACY_UPDATE_INSTALLED_ID = 4001
 
     /** CLOSE on the install-complete alert; handled by [AppUpdater.InstallStatusReceiver]. */
     const val ACTION_UPDATE_ALERT_CLOSE =
@@ -364,6 +381,10 @@ internal object NotificationCenter {
             .build()
 
         return runCatching {
+            // The id this alert had before it was given a band: dropped here so
+            // an upgrade cannot leave one behind (see LEGACY_UPDATE_INSTALLED_ID).
+            NotificationManagerCompat.from(context)
+                .cancel(LEGACY_UPDATE_INSTALLED_ID)
             NotificationManagerCompat.from(context)
                 .notify(UPDATE_INSTALLED_ID, notification)
             true

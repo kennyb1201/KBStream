@@ -111,11 +111,12 @@ internal object SportsGameReminderRules {
      * The prefix only shifts the hash; it does not make the id spaces disjoint
      * (two hashes of different strings can still land on the same int). This is
      * masked into its own band (0x40000000..0x5FFFFFFF) instead, like the other
-     * two kinds - see [NewEpisodeRules.notificationId] and
-     * [ReminderRules.notificationId].
+     * kinds - the bands are one table, in [NotificationIdBands].
      */
-    fun notificationId(gameId: String): Int =
-        0x40000000 or (("kbstream_sports_game:$gameId").hashCode() and 0x1FFFFFFF)
+    fun notificationId(gameId: String): Int = NotificationIdBands.inBand(
+        NotificationIdBands.SPORTS_GAME,
+        "kbstream_sports_game:$gameId".hashCode()
+    )
 
     /**
      * True when [gameId] has not been announced within its TTL. [notifiedAtMs]

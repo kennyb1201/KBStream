@@ -66,17 +66,17 @@ internal object NewEpisodeRules {
      * Stable notification id per show: a newer episode for a show the user
      * already has a notification for REPLACES it instead of stacking.
      *
-     * Masked into the episode band (0x00000000..0x1FFFFFFF) of the app-wide id
-     * space. Episode, live-reminder and game alerts share one
-     * NotificationManager namespace, and an id collision makes one alert replace
-     * the other - with the tap opening the wrong target - so each kind gets a
-     * disjoint band (see [ReminderRules.notificationId] and
-     * [SportsGameReminderRules.notificationId]).
+     * Filed into the episode band of the app-wide id space. Episode, live-
+     * reminder, game and the app's own alerts share one NotificationManager
+     * namespace, and an id collision makes one alert replace the other - with the
+     * tap opening the wrong target - so each kind gets a disjoint band from the
+     * one table in [NotificationIdBands].
      */
-    fun notificationId(showKey: String): Int = showKey.hashCode() and ID_BAND_MASK
+    fun notificationId(showKey: String): Int =
+        NotificationIdBands.inBand(NotificationIdBands.EPISODE, showKey.hashCode())
 
-    /** Low 29 bits: the episode band. Shared by the three rules files. */
-    internal const val ID_BAND_MASK = 0x1FFFFFFF
+    /** Low 29 bits: the episode band's mask, kept for callers that read it. */
+    internal const val ID_BAND_MASK = NotificationIdBands.MASK
 
     /**
      * Series-shaped media type. The app speaks several dialects for the same

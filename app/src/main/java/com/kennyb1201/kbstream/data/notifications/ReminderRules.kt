@@ -71,8 +71,10 @@ internal object ReminderRules {
      * Masked into the live-reminder band (0x20000000..0x3FFFFFFF) of the shared
      * notification id space, so it cannot collide with a new-episode alert
      * (0x00000000..0x1FFFFFFF, [NewEpisodeRules.notificationId]) or a game
-     * reminder - a collision makes one alert replace the other and its tap open
-     * the wrong target.
+     * reminder or one of the app's own fixed alerts - a collision makes one alert
+     * replace the other and its tap open the wrong target. The bands are one
+     * table, in [NotificationIdBands].
      */
-    fun notificationId(key: String): Int = 0x20000000 or (key.hashCode() and 0x1FFFFFFF)
+    fun notificationId(key: String): Int =
+        NotificationIdBands.inBand(NotificationIdBands.LIVE_REMINDER, key.hashCode())
 }
