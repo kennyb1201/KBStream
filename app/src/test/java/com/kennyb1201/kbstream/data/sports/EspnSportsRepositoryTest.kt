@@ -2047,6 +2047,86 @@ class EspnSportsRepositoryTest {
         assertTrue(parseStandings("""{"children": []}""").isEmpty())
     }
 
+    /**
+     * The division document `level=3` answers: the divisions themselves are the
+     * top children, with no conference wrapping them.
+     */
+    private val divisionStandings = """
+        {
+          "name": "National Football League",
+          "children": [
+            { "name": "AFC East", "standings": { "entries": [
+                { "team": { "abbreviation": "BUF", "displayName": "Buffalo Bills" },
+                  "stats": [ { "name": "wins", "displayValue": "10" } ] } ] } },
+            { "name": "AFC North", "standings": { "entries": [
+                { "team": { "abbreviation": "BAL", "displayName": "Baltimore Ravens" },
+                  "stats": [ { "name": "wins", "displayValue": "9" } ] } ] } }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun `a division document is read as its divisions`() {
+        // The same parser handles both shapes the endpoint answers: a conference
+        // that nests its divisions is flattened (above), and a document whose top
+        // level IS the divisions is read as those divisions.
+        val groups = parseStandings(divisionStandings)
+        assertEquals(listOf("AFC East", "AFC North"), groups.map { it.name })
+        // Nothing nested these, so a division cannot name a conference it belongs
+        // to - and the two-column rule falls back to its own name rather than
+        // guessing one.
+        assertEquals(null, groups.first().conference)
+        assertEquals("BUF", groups.first().entries.single().abbreviation)
+        assertEquals(10, groups.first().entries.single().wins)
+    }
+
+    @Test
+    fun `a division read asks for level 3 and is cached apart from the conference table`() =
+        runBlocking {
+            val feed = StubFeed(divisionStandings)
+            val espn = repository(feed) { 1_760_000_000_000L }
+            val league = "football/nfl"
+
+            val divisions = espn.standings(league, divisions = true)
+            assertEquals(listOf("AFC East", "AFC North"), divisions.map { it.name })
+            assertTrue(
+                "the division read carries ESPN's group depth",
+                feed.urls.single().contains("level=3")
+            )
+
+            // The conference table is a different document: asking for it is a
+            // second request, not the division slot's answer served again.
+            espn.standings(league)
+            assertEquals("the conference read is its own request", 2, feed.urls.size)
+            assertFalse(
+                "and it is the plain document, not a division one",
+                feed.urls.last().contains("level=3")
+            )
+
+            // Both slots now answer from their own six-hour cache.
+            espn.standings(league, divisions = true)
+            espn.standings(league)
+            assertEquals("both tables are held, so neither is asked again", 2, feed.urls.size)
+        }
+
+    @Test
+    fun `a failed division read leaves the conference table's failure flag alone`() = runBlocking {
+        val feed = StubFeed(divisionStandings)
+        val espn = repository(feed) { 1_760_000_000_000L }
+        val league = "football/nfl"
+
+        feed.failPrimary = true
+        assertTrue(espn.standings(league, divisions = true).isEmpty())
+        assertTrue(
+            "the division table's failure is remembered under its own key",
+            espn.lastStandingsFetchFailed(league, divisions = true)
+        )
+        assertFalse(
+            "the conference table is not in trouble because the division read was",
+            espn.lastStandingsFetchFailed(league)
+        )
+    }
+
     @Test
     fun `a stat is read by its display value, falling back to the raw number`() {
         val stats = org.json.JSONArray(

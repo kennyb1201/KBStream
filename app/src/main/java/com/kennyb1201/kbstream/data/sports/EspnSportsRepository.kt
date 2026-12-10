@@ -351,13 +351,27 @@ class EspnSportsRepository(
      * moves at most once a day, and this is a much heavier document than a
      * scoreboard, so refetching it with every tab switch would be pure cost.
      */
-    suspend fun standings(leaguePath: String): List<StandingGroup> {
-        val cached = tableCache[leaguePath]
+    suspend fun standings(
+        leaguePath: String,
+        /**
+         * Read the DIVISION table instead of the conference one (`level=3`).
+         * Only the four leagues that publish both ask for it - see
+         * [SportsLeague.hasDivisions].
+         */
+        divisions: Boolean = false
+    ): List<StandingGroup> {
+        // A division table is a different document from the conference one, so
+        // it gets its own cache slot, and its failure is remembered under the
+        // same key: both are read for one league, and a division read must never
+        // answer for the conference table.
+        val key = tableKey(leaguePath, divisions)
+        val cached = tableCache[key]
         val now = clock()
         if (cached != null && now - cached.atMs < STANDINGS_TTL_MS) return cached.value
         // The STRICT parse: an unreadable body must not be cached as an empty
         // table for six hours (see [parseStandingsOrNull]).
-        val fetched = fetchStandings(leaguePath)?.let(::parseStandingsOrNull)
+        val fetched = fetchStandings(leaguePath, level = if (divisions) DIVISION_LEVEL else null)
+            ?.let(::parseStandingsOrNull)
         // THE FCS TABLE IS ITS OWN VIEW (spec audit 2026-11-18, Sports M1/L2).
         // The default college-football standings body is the FBS division,
         // exactly as its scoreboard is - so Montana, Montana State and Idaho
@@ -367,7 +381,7 @@ class EspnSportsRepository(
         // half with it: one broken FBS request answered an empty tab instead of
         // the half that did answer. A failed second body still leaves the FBS
         // table alone.
-        val fcsTables = if (leaguePath == COLLEGE_FOOTBALL) {
+        val fcsTables = if (leaguePath == COLLEGE_FOOTBALL && !divisions) {
             fetchStandings(leaguePath, groups = FCS_GROUPS)
                 ?.let(::parseStandingsOrNull)
                 .orEmpty()
@@ -375,17 +389,17 @@ class EspnSportsRepository(
             emptyList()
         }
         if (fetched == null) {
-            tableFailed += leaguePath
+            tableFailed += key
             // Stale beats empty for the FBS half (the same rule the scoreboard
             // uses); the FCS half is fresh when it answered.
             val fallback = cached?.value.orEmpty() + fcsTables
             return fallback.distinctBy { group -> group.name }
         }
-        tableFailed -= leaguePath
+        tableFailed -= key
         // Merged after the FBS groups and deduped by name so a division both
         // views publish is not drawn twice.
         val table = (fetched + fcsTables).distinctBy { group -> group.name }
-        tableCache[leaguePath] = Cached(now, table)
+        tableCache[key] = Cached(now, table)
         return table
     }
 
@@ -477,8 +491,12 @@ class EspnSportsRepository(
     fun lastWindowFetchFailed(leaguePath: String, day: String): Boolean =
         "$leaguePath@$day" in windowFailed
 
-    /** Whether the last standings attempt for [leaguePath] failed. See above. */
-    fun lastStandingsFetchFailed(leaguePath: String): Boolean = leaguePath in tableFailed
+    /**
+     * Whether the last standings attempt for [leaguePath] failed, for the table
+     * [divisions] names. See above.
+     */
+    fun lastStandingsFetchFailed(leaguePath: String, divisions: Boolean = false): Boolean =
+        tableKey(leaguePath, divisions) in tableFailed
 
     /**
      * The TTL a games slate has earned - judged on what it is ABOUT to do as
@@ -631,12 +649,28 @@ class EspnSportsRepository(
         )
     }
 
-    private suspend fun fetchStandings(leaguePath: String, groups: String? = null): String? =
+    private suspend fun fetchStandings(
+        leaguePath: String,
+        groups: String? = null,
+        /**
+         * ESPN's group depth: `level=3` answers the DIVISION tables where the
+         * default body answers the conferences (NFL, NBA, MLB, NHL).
+         */
+        level: String? = null
+    ): String? =
         httpGet(
             STANDINGS_BASE + leaguePath + "/standings?region=us&lang=en&type=0" +
-                (groups?.let { "&groups=$it" } ?: ""),
+                (groups?.let { "&groups=$it" } ?: "") +
+                (level?.let { "&level=$it" } ?: ""),
             "standings $leaguePath"
         )
+
+    /**
+     * The cache and failure key for a league's table: the league path for the
+     * conference document, `path#division` for the division one.
+     */
+    private fun tableKey(leaguePath: String, divisions: Boolean): String =
+        if (divisions) leaguePath + DIVISION_KEY_SUFFIX else leaguePath
 
     /**
      * The summary document: the same `site.api` host and league path the
@@ -671,6 +705,12 @@ class EspnSportsRepository(
 
         /** The one league drawn from two subdivisions (see [fcsWindow]). */
         private const val COLLEGE_FOOTBALL = "football/college-football"
+
+        /** ESPN's group depth for a division table (see [fetchStandings]). */
+        private const val DIVISION_LEVEL = "3"
+
+        /** Keeps a division table's cache slot apart from the conference one. */
+        private const val DIVISION_KEY_SUFFIX = "#division"
 
         /** ESPN's FCS group; 80 is FBS, which the default window already is. */
         private const val FCS_GROUPS = "81"

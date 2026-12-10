@@ -181,6 +181,12 @@ fun SportsHubScreenMobile(
     val standings by viewModel.standings.collectAsStateWithLifecycle()
     val standingsLoading by viewModel.standingsLoading.collectAsStateWithLifecycle()
     val standingsFailed by viewModel.standingsFailed.collectAsStateWithLifecycle()
+    // A league that publishes both tables offers the switch above them (see
+    // StandingsSplit; only the NFL, NBA, MLB and NHL do).
+    val standingsSplit by viewModel.standingsSplit.collectAsStateWithLifecycle()
+    val divisionStandings by viewModel.divisionStandings.collectAsStateWithLifecycle()
+    val divisionStandingsLoading by viewModel.divisionStandingsLoading.collectAsStateWithLifecycle()
+    val divisionStandingsFailed by viewModel.divisionStandingsFailed.collectAsStateWithLifecycle()
     val gameReminders by viewModel.gameReminders.collectAsStateWithLifecycle()
     // The per-game reminders (audit: sports F3).
     val gameReminderRequests by viewModel.gameReminderRequests.collectAsStateWithLifecycle()
@@ -495,18 +501,36 @@ fun SportsHubScreenMobile(
                 val standingsLeague = selectedLeague
                     .takeIf { standingsAvailable && leagueView == LeagueView.STANDINGS }
                 if (standingsLeague != null) {
+                    // One document or the other: the switch names which, and the
+                    // body is handed that table with its own loading/failure
+                    // pair (the two ESPN reads are cached apart).
+                    val inDivisions = standingsSplit == StandingsSplit.DIVISION &&
+                        standingsLeague.hasDivisions
                     StandingsBodyMobile(
                         league = standingsLeague,
-                        groups = standings[standingsLeague.path],
-                        loading = standingsLeague.path in standingsLoading,
-                        failed = standingsLeague.path in standingsFailed,
+                        groups = (if (inDivisions) divisionStandings else standings)
+                            [standingsLeague.path],
+                        loading = standingsLeague.path in
+                            (if (inDivisions) divisionStandingsLoading else standingsLoading),
+                        failed = standingsLeague.path in
+                            (if (inDivisions) divisionStandingsFailed else standingsFailed),
+                        split = if (inDivisions) {
+                            StandingsSplit.DIVISION
+                        } else {
+                            StandingsSplit.CONFERENCE
+                        },
+                        onSelectSplit = viewModel::setStandingsSplit,
                         favoriteKeys = favoriteKeys,
                         onToggleTeam = { team, on -> viewModel.setTeamFavorite(team, on) },
                         // The table names every team in the league, so it is the
                         // phone's way into a team that has no game in the current
                         // window (Sports M2's second half).
                         onOpenTeam = { team -> viewModel.openTeamSchedule(team) },
-                        onRetry = viewModel::retryStandings
+                        onRetry = if (inDivisions) {
+                            viewModel::retryDivisionStandings
+                        } else {
+                            viewModel::retryStandings
+                        }
                     )
                     return@Column
                 }
@@ -1786,6 +1810,12 @@ private fun StandingsBodyMobile(
     groups: List<StandingGroup>?,
     loading: Boolean,
     failed: Boolean,
+    /**
+     * Which of the league's two tables [groups] is, so the switch above it reads
+     * the right half and a switch starts the new table at its top.
+     */
+    split: StandingsSplit = StandingsSplit.CONFERENCE,
+    onSelectSplit: (StandingsSplit) -> Unit = {},
     favoriteKeys: Set<String>,
     onToggleTeam: (SportsTeam, Boolean) -> Unit,
     /** Open one team's season - the way in for a team not in the window. */
@@ -1822,7 +1852,9 @@ private fun StandingsBodyMobile(
             // phone the whole list was a screen after screen of rows before the
             // conference a viewer wanted.
             val conferences = SportsStandingsLayout.conferences(groups)
-            var conference by remember(league.path) { mutableStateOf<String?>(null) }
+            // A split is a different table, so it opens on ALL of itself rather
+            // than on the conference a division view had picked.
+            var conference by remember(league.path, split) { mutableStateOf<String?>(null) }
             val shown = remember(groups, conference) {
                 SportsStandingsLayout.filter(groups, conference)
             }
@@ -1830,10 +1862,14 @@ private fun StandingsBodyMobile(
             // remembered across a league change (same call site), so the next
             // table opened at the previous one's depth. A conference is a
             // different table too.
-            val tableState = remember(league.path, conference) {
+            val tableState = remember(league.path, conference, split) {
                 androidx.compose.foundation.lazy.LazyListState()
             }
             Column(modifier = Modifier.fillMaxSize()) {
+                // Only a league that publishes both tables offers the switch.
+                if (league.hasDivisions) {
+                    StandingsSplitToggleMobile(selected = split, onSelect = onSelectSplit)
+                }
                 if (SportsStandingsLayout.needsConferenceFilter(groups)) {
                     StandingsConferenceFilterMobile(
                         conferences = conferences,
@@ -1916,6 +1952,32 @@ private fun StandingsConferenceFilterMobile(
                 label = SportsStandingsLayout.label(name).uppercase(),
                 selected = selected == name
             ) { onSelect(name) }
+        }
+    }
+}
+
+/**
+ * The CONFERENCE / DIVISION switch above a table a league publishes twice.
+ *
+ * Drawn only where [SportsLeague.hasDivisions] asks for it, exactly as on TV, and
+ * from the same labels so the two bodies read alike.
+ */
+@Composable
+private fun StandingsSplitToggleMobile(
+    selected: StandingsSplit,
+    onSelect: (StandingsSplit) -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)
+    ) {
+        listOf(
+            StandingsSplit.CONFERENCE to "CONFERENCE",
+            StandingsSplit.DIVISION to "DIVISION"
+        ).forEach { (split, label) ->
+            LeagueViewChipMobile(label, selected == split) { onSelect(split) }
         }
     }
 }

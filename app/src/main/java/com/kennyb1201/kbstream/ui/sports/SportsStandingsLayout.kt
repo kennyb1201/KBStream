@@ -3,6 +3,18 @@ package com.kennyb1201.kbstream.ui.sports
 import com.kennyb1201.kbstream.data.sports.StandingGroup
 
 /**
+ * Which of a league's tables the standings body is reading.
+ *
+ * The NFL, NBA, MLB and the NHL publish BOTH: the same season read as two
+ * conferences (the default document) and as its divisions
+ * (see the catalog's `SportsLeague.hasDivisions`, and ESPN's `level=3`). The two are different
+ * questions - who is making the playoffs, and who is winning the division - so
+ * the body offers them as a switch rather than choosing one for the viewer. A
+ * league that publishes only one table never sees the switch.
+ */
+enum class StandingsSplit { CONFERENCE, DIVISION }
+
+/**
  * How a league's table is split across the screen: one column, or two
  * conferences side by side.
  *

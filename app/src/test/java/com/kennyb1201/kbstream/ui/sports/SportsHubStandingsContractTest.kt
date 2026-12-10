@@ -59,7 +59,10 @@ class SportsHubStandingsContractTest {
         // never draw the toggle.
         assertTrue(
             "a team league is marked as having standings",
-            sportModels.contains("SportsLeague(\"football/nfl\", \"NFL\", SportsKind.HEAD_TO_HEAD, hasStandings = true)")
+            sportModels.contains(
+                "SportsLeague( \"football/nfl\", \"NFL\", SportsKind.HEAD_TO_HEAD, " +
+                    "hasStandings = true, hasDivisions = true )"
+            )
         )
         assertTrue(
             "and a league ESPN publishes no table for is not",
@@ -303,7 +306,8 @@ class SportsHubStandingsContractTest {
         assertTrue(
             "the NFL keeps its T column, because a tie is a real result there",
             sportModels.contains(
-                "SportsLeague(\"football/nfl\", \"NFL\", SportsKind.HEAD_TO_HEAD, hasStandings = true)"
+                "SportsLeague( \"football/nfl\", \"NFL\", SportsKind.HEAD_TO_HEAD, " +
+                    "hasStandings = true, hasDivisions = true )"
             )
         )
         assertTrue(

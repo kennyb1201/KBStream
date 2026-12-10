@@ -425,6 +425,18 @@ data class SportsLeague(
      */
     val hasStandings: Boolean = false,
     /**
+     * Whether ESPN splits this league into divisions as well as conferences, so
+     * the table can be read either way (the hub's CONFERENCE/DIVISION switch).
+     *
+     * True for the four leagues the feed answers `level=3` for: the NFL, NBA,
+     * MLB and NHL. Static, like the flags below, because the feed cannot be
+     * asked: college leagues ship every conference as a sibling and have no
+     * division table, and a soccer table has no divisions at all. The hub hides
+     * the table's split switch for those rather than offering a view that shows
+     * the same rows twice.
+     */
+    val hasDivisions: Boolean = false,
+    /**
      * Whether a tie is a possible result, so the table carries a T column.
      *
      * Static for the same reason [hasStandings] is: the feed cannot say. ESPN
@@ -530,12 +542,19 @@ fun StandingEntry.pointsCell(column: PointsColumn): String = when (column) {
 object SportsLeagues {
 
     val ALL: List<SportsLeague> = listOf(
-        SportsLeague("football/nfl", "NFL", SportsKind.HEAD_TO_HEAD, hasStandings = true),
+        SportsLeague(
+            "football/nfl",
+            "NFL",
+            SportsKind.HEAD_TO_HEAD,
+            hasStandings = true,
+            hasDivisions = true
+        ),
         SportsLeague(
             "basketball/nba",
             "NBA",
             SportsKind.HEAD_TO_HEAD,
             hasStandings = true,
+            hasDivisions = true,
             hasTies = false
         ),
         SportsLeague(
@@ -543,6 +562,7 @@ object SportsLeagues {
             "MLB",
             SportsKind.HEAD_TO_HEAD,
             hasStandings = true,
+            hasDivisions = true,
             hasTies = false
         ),
         SportsLeague(
@@ -550,6 +570,7 @@ object SportsLeagues {
             "NHL",
             SportsKind.HEAD_TO_HEAD,
             hasStandings = true,
+            hasDivisions = true,
             // Hockey has no draws: a level game goes to overtime, and the third
             // figure in the record is an OVERTIME loss. ESPN sends no `ties`
             // stat for the table at all, so the "D" column read a hard 0.

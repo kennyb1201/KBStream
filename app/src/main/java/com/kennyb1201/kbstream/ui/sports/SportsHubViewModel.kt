@@ -320,6 +320,34 @@ class SportsHubViewModel @Inject constructor(
     val standingsFailed: StateFlow<Set<String>> = _standingsFailed.asStateFlow()
 
     /**
+     * Whether the table in front of the viewer is read as conferences or as
+     * divisions (NFL, NBA, MLB, NHL only - see [SportsLeague.hasDivisions]).
+     *
+     * A league change puts it back to [StandingsSplit.CONFERENCE]: a new tab is
+     * a new table, and its conference document is the one every league has.
+     */
+    private val _standingsSplit = MutableStateFlow(StandingsSplit.CONFERENCE)
+    val standingsSplit: StateFlow<StandingsSplit> = _standingsSplit.asStateFlow()
+
+    /**
+     * The DIVISION table by league path, held apart from [standings] because
+     * the two are different ESPN documents: a division read must never be drawn
+     * as the conference table, or the other way around. Fetched on first use
+     * only, and cached by the repository for six hours like the other one.
+     */
+    private val _divisionStandings = MutableStateFlow<Map<String, List<StandingGroup>>>(emptyMap())
+    val divisionStandings: StateFlow<Map<String, List<StandingGroup>>> =
+        _divisionStandings.asStateFlow()
+
+    private val _divisionStandingsLoading = MutableStateFlow<Set<String>>(emptySet())
+    val divisionStandingsLoading: StateFlow<Set<String>> =
+        _divisionStandingsLoading.asStateFlow()
+
+    private val _divisionStandingsFailed = MutableStateFlow<Set<String>>(emptySet())
+    val divisionStandingsFailed: StateFlow<Set<String>> =
+        _divisionStandingsFailed.asStateFlow()
+
+    /**
      * Whether followed teams get a "game starts soon" reminder.
      *
      * Default ON, because following a team is itself the opt-in - and the round
@@ -777,6 +805,10 @@ class SportsHubViewModel @Inject constructor(
         _standings.value = emptyMap()
         _standingsLoading.value = emptySet()
         _standingsFailed.value = emptySet()
+        _standingsSplit.value = StandingsSplit.CONFERENCE
+        _divisionStandings.value = emptyMap()
+        _divisionStandingsLoading.value = emptySet()
+        _divisionStandingsFailed.value = emptySet()
         // No return to answer for: this hub is being rebuilt, not resumed.
         pollPaused = false
         livePollJob?.cancel()
@@ -806,6 +838,10 @@ class SportsHubViewModel @Inject constructor(
     fun selectLeague(path: String) {
         _selectedLeaguePath.value = path
         if (SportsLeagues.byPath(path)?.hasStandings != true) _view.value = LeagueView.GAMES
+        // The split belongs to the league it was picked for: the next tab opens
+        // on its conference table rather than on a division document it may not
+        // even publish.
+        _standingsSplit.value = StandingsSplit.CONFERENCE
         if (_view.value == LeagueView.STANDINGS) ensureStandings()
         syncLivePoll()
     }
@@ -925,6 +961,22 @@ class SportsHubViewModel @Inject constructor(
         _selectedLeaguePath.value?.let(SportsLeagues::byPath)?.hasStandings == true
 
     /**
+     * Reads the table as conferences or as divisions - the switch above it.
+     *
+     * The division document is fetched on the first press only (the repository
+     * keeps it for six hours), so flipping back and forth costs nothing after
+     * that, and a league that publishes no divisions refuses the switch.
+     */
+    fun setStandingsSplit(split: StandingsSplit) {
+        if (split == StandingsSplit.DIVISION && !selectedLeagueHasDivisions()) return
+        _standingsSplit.value = split
+        if (split == StandingsSplit.DIVISION) ensureDivisionStandings()
+    }
+
+    private fun selectedLeagueHasDivisions(): Boolean =
+        _selectedLeaguePath.value?.let(SportsLeagues::byPath)?.hasDivisions == true
+
+    /**
      * Re-reads the lineup and re-matches every card - the NO LINEUP notice's
      * action.
      *
@@ -968,6 +1020,19 @@ class SportsHubViewModel @Inject constructor(
         _standings.value = _standings.value - path
         _standingsFailed.value = _standingsFailed.value - path
         ensureStandings()
+    }
+
+    /**
+     * Drops the held DIVISION table and asks for it again - the retry on the
+     * division view's error state. Its own path, for the same reason the
+     * conference retry has one: a failed read is never cached, so this is a real
+     * network attempt.
+     */
+    fun retryDivisionStandings() {
+        val path = _selectedLeaguePath.value ?: return
+        _divisionStandings.value = _divisionStandings.value - path
+        _divisionStandingsFailed.value = _divisionStandingsFailed.value - path
+        ensureDivisionStandings()
     }
 
     /**
@@ -1018,6 +1083,41 @@ class SportsHubViewModel @Inject constructor(
                 _standingsFailed.value - path
             }
             _standingsLoading.value = _standingsLoading.value - path
+        }
+    }
+
+    /**
+     * Fetches the selected league's DIVISION table unless it is already held or
+     * in flight - the conference fetch's twin, and separate from it for the same
+     * reason: they are two documents, each cached on its own six-hour path.
+     *
+     * A `tsdb:` league never asks: no division table exists there, and
+     * [SportsLeague.hasDivisions] is false for those leagues anyway.
+     */
+    private fun ensureDivisionStandings() {
+        val path = _selectedLeaguePath.value ?: return
+        if (!selectedLeagueHasDivisions()) return
+        if (_divisionStandings.value.containsKey(path) || path in _divisionStandingsLoading.value) return
+        _divisionStandingsLoading.value = _divisionStandingsLoading.value + path
+        viewModelScope.launch {
+            val groups = withContext(Dispatchers.IO) {
+                espn.standings(path, divisions = true)
+            }
+            // Ranked by the same rule as the conference table, so a division
+            // reads best-record-first like every other table (and by points for
+            // the NHL).
+            val table = SportsStandingsOrder.sortedGroups(
+                groups = groups,
+                pointsTable = SportsLeagues.byPath(path)?.pointsTable == true
+            )
+            _divisionStandings.value = _divisionStandings.value + (path to table)
+            val failed = groups.isEmpty() && espn.lastStandingsFetchFailed(path, divisions = true)
+            _divisionStandingsFailed.value = if (failed) {
+                _divisionStandingsFailed.value + path
+            } else {
+                _divisionStandingsFailed.value - path
+            }
+            _divisionStandingsLoading.value = _divisionStandingsLoading.value - path
         }
     }
 

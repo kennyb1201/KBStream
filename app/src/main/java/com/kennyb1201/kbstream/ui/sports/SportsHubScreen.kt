@@ -272,6 +272,12 @@ fun SportsHubScreen(
     val standings by viewModel.standings.collectAsStateWithLifecycle()
     val standingsLoading by viewModel.standingsLoading.collectAsStateWithLifecycle()
     val standingsFailed by viewModel.standingsFailed.collectAsStateWithLifecycle()
+    // The NFL, NBA, MLB and NHL publish BOTH a conference and a division table;
+    // the switch below reads one or the other (see StandingsSplit).
+    val standingsSplit by viewModel.standingsSplit.collectAsStateWithLifecycle()
+    val divisionStandings by viewModel.divisionStandings.collectAsStateWithLifecycle()
+    val divisionStandingsLoading by viewModel.divisionStandingsLoading.collectAsStateWithLifecycle()
+    val divisionStandingsFailed by viewModel.divisionStandingsFailed.collectAsStateWithLifecycle()
     val gameReminders by viewModel.gameReminders.collectAsStateWithLifecycle()
     // The per-game reminders (audit: sports F3), read here so the sheet can
     // show its own row's state rather than re-reading the store per frame.
@@ -910,11 +916,21 @@ fun SportsHubScreen(
             val standingsLeague = selectedLeague
                 .takeIf { standingsAvailable && leagueView == LeagueView.STANDINGS }
             if (standingsLeague != null) {
+                // The switch decides WHICH of the league's two documents this
+                // body reads - they are separate ESPN requests, held apart, so
+                // the body is handed one table and its own loading/failure pair.
+                val inDivisions = standingsSplit == StandingsSplit.DIVISION &&
+                    standingsLeague.hasDivisions
                 StandingsBody(
                     league = standingsLeague,
-                    groups = standings[standingsLeague.path],
-                    loading = standingsLeague.path in standingsLoading,
-                    failed = standingsLeague.path in standingsFailed,
+                    groups = (if (inDivisions) divisionStandings else standings)
+                        [standingsLeague.path],
+                    loading = standingsLeague.path in
+                        (if (inDivisions) divisionStandingsLoading else standingsLoading),
+                    failed = standingsLeague.path in
+                        (if (inDivisions) divisionStandingsFailed else standingsFailed),
+                    split = if (inDivisions) StandingsSplit.DIVISION else StandingsSplit.CONFERENCE,
+                    onSelectSplit = viewModel::setStandingsSplit,
                     listState = listState,
                     // Following a team from the standings keys under the same
                     // favourite the scoreboard uses, so the row has a real
@@ -936,7 +952,11 @@ fun SportsHubScreen(
                             standingsColumnState.value = null
                         }
                     },
-                    onRetry = viewModel::retryStandings,
+                    onRetry = if (inDivisions) {
+                        viewModel::retryDivisionStandings
+                    } else {
+                        viewModel::retryStandings
+                    },
                 )
                 return@Column
             }
@@ -3665,6 +3685,12 @@ private fun StandingsBody(
     groups: List<StandingGroup>?,
     loading: Boolean,
     failed: Boolean,
+    /**
+     * Which of the league's two tables [groups] is, so the switch above it reads
+     * the right half and a switch starts the new table at its top.
+     */
+    split: StandingsSplit = StandingsSplit.CONFERENCE,
+    onSelectSplit: (StandingsSplit) -> Unit = {},
     listState: LazyGridState,
     /** The followed-team keys, so a row can show and toggle its state. */
     favoriteKeys: Set<String> = emptySet(),
@@ -3711,7 +3737,9 @@ private fun StandingsBody(
             // had to scroll through to reach the one they opened STANDINGS for.
             // ALL is the whole document, exactly as before.
             val conferences = SportsStandingsLayout.conferences(groups)
-            var conference by remember(league.path) { mutableStateOf<String?>(null) }
+            // A split is a different table, so it opens on ALL of itself rather
+            // than on the division a conference view had picked.
+            var conference by remember(league.path, split) { mutableStateOf<String?>(null) }
             val table = remember(groups, conference) {
                 SportsStandingsLayout.filter(groups, conference)
             }
@@ -3720,6 +3748,11 @@ private fun StandingsBody(
                 widthDp = LocalConfiguration.current.screenWidthDp
             )
             Column(modifier = Modifier.fillMaxSize()) {
+                // Only a league that publishes BOTH tables offers the switch;
+                // the rest keep the plain body they had.
+                if (league.hasDivisions) {
+                    StandingsSplitToggle(selected = split, onSelect = onSelectSplit)
+                }
                 if (SportsStandingsLayout.needsConferenceFilter(groups)) {
                     StandingsConferenceFilter(
                         conferences = conferences,
@@ -3750,7 +3783,7 @@ private fun StandingsBody(
                             // slot), so the next table opened at the previous
                             // one's scroll depth - mid-division, under a
                             // heading the viewer never passed.
-                            key(league.path, index) {
+                            key(league.path, split, index) {
                                 val columnState = rememberLazyGridState()
                                 StandingsColumn(
                                     groups = columnGroups,
@@ -3760,6 +3793,7 @@ private fun StandingsBody(
                                     points = league.pointsTable,
                                     columns = league.pointsColumns,
                                     conference = conference,
+                                    split = split,
                                     favoriteKeys = favoriteKeys,
                                     onToggleTeam = onToggleTeam,
                                     onOpenTeam = onOpenTeam,
@@ -3782,6 +3816,7 @@ private fun StandingsBody(
                         points = league.pointsTable,
                         columns = league.pointsColumns,
                         conference = conference,
+                        split = split,
                         favoriteKeys = favoriteKeys,
                         onToggleTeam = onToggleTeam,
                         onOpenTeam = onOpenTeam,
@@ -3825,6 +3860,32 @@ private fun StandingsConferenceFilter(
 }
 
 /**
+ * The CONFERENCE / DIVISION switch above a table a league publishes twice.
+ *
+ * Drawn only where [SportsLeague.hasDivisions] asks for it (the NFL, NBA, MLB and
+ * NHL), so every other league's body is untouched. The two are different
+ * questions - who is making the playoffs, and who is winning the division - and
+ * both are the feed's own tables rather than one derived from the other.
+ */
+@Composable
+private fun StandingsSplitToggle(
+    selected: StandingsSplit,
+    onSelect: (StandingsSplit) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 8.dp)
+    ) {
+        listOf(
+            StandingsSplit.CONFERENCE to "CONFERENCE",
+            StandingsSplit.DIVISION to "DIVISION"
+        ).forEach { (split, label) ->
+            LeagueViewChip(label, selected == split) { onSelect(split) }
+        }
+    }
+}
+
+/**
  * One scrolling column of the table: a heading and a column header once per
  * group, then its rows.
  *
@@ -3853,6 +3914,11 @@ private fun StandingsColumn(
      * A different pick is a different table, and starts at its own top.
      */
     conference: String? = null,
+    /**
+     * Which of the league's two tables this column draws. A switch is a
+     * different table too, and starts at its own top.
+     */
+    split: StandingsSplit = StandingsSplit.CONFERENCE,
     favoriteKeys: Set<String> = emptySet(),
     onToggleTeam: ((SportsTeam, Boolean) -> Unit)? = null,
     /** Open one team's season (see [StandingsBody.onOpenTeam]). */
@@ -3871,7 +3937,7 @@ private fun StandingsColumn(
     // are keyed by league above - so without this a GAMES -> STANDINGS toggle
     // opened the new table at the depth the cards were left at. A conference
     // picked above is a new table too, and starts at its own top.
-    LaunchedEffect(leaguePath, conference) { listState.scrollToItem(0) }
+    LaunchedEffect(leaguePath, conference, split) { listState.scrollToItem(0) }
 
     HubList(
         listState = listState,
