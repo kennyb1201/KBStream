@@ -166,9 +166,13 @@ class BingeCatRequestVolumeContractTest {
         assertTrue(
             "the walk supplies the fetch, the park and the cancellable delay",
             walk.contains("watchedHistoryWalk.walk(") &&
-                walk.contains("cacheTtlMs = CACHE_TTL_MS") &&
                 walk.contains("isParked = { bingeCatReadParkMs() > 0L }") &&
                 walk.contains("delayFor = { delay(it) }")
+        )
+        assertFalse(
+            "and no cache window: a resume is no longer aged out (`d3debdec3`), so " +
+                "the walk is handed no TTL to judge the partial's age by",
+            walk.contains("cacheTtlMs =")
         )
         assertTrue(
             "F1: a failed page is retried twice, 1s then 2s, and never into a park",

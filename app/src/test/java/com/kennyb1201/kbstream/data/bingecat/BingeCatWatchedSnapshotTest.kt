@@ -362,7 +362,12 @@ class BingeCatWatchedSnapshotTest {
     }
 
     @Test
-    fun `a partial older than one cache window starts clean`() {
+    fun `a partial is resumed however long it was held`() {
+        // 2026-12-10 (`d3debdec3`): the age limit on a resume is gone. A place
+        // that belongs to this account, mapping and profile is always worth
+        // finishing - the 2026-12-10 paste showed a 42-page walk thrown away by a
+        // clock, and the tail it had already paid for fetched again from page 0.
+        // This case used to pin the opposite, one cache window later.
         val walk = walk()
         walk.run(
             answers = listOf(page(listOf("a"), next = "c1"), null),
@@ -379,9 +384,14 @@ class BingeCatWatchedSnapshotTest {
         )
 
         assertTrue(outcome is BingeCatHistoryWalk.Outcome.Complete)
-        assertEquals("a stale partial is not a place to start", listOf(null), fetched)
         assertEquals(
-            listOf("b"),
+            "an old partial is still this account's place to start",
+            listOf("c1"),
+            fetched
+        )
+        assertEquals(
+            "and its answer is the union of both attempts",
+            listOf("a", "b"),
             (outcome as BingeCatHistoryWalk.Outcome.Complete).items.map { it.id }
         )
     }

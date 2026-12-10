@@ -195,12 +195,15 @@ class FullResBackdropContractTest {
             "the view model still resolves the hero's own art at w1280",
             src.contains("TmdbRepository.BACKDROP_BASE + it")
         )
-        // Exactly one place. A second call site is a URL that escaped the
-        // display path and dragged a card surface up with it, which is the
-        // thing this file exists to prevent.
+        // The upgrade belongs at the request(s) that draw full-screen, and
+        // nowhere else - a call site that escaped the display path would drag a
+        // card surface up with it, which is the thing this file exists to
+        // prevent. Two hero requests, since 2026-12-10: the lookahead warm and
+        // the readiness decode that publishes the art (both at the hero's own
+        // size and URL, and both only when the hero is the surface drawing it).
         assertEquals(
-            "the upgrade belongs at the one request that draws full-screen",
-            1,
+            "the upgrade belongs at the hero's requests, and only there",
+            2,
             src.windowed("TmdbRepository.fullResBackdropUrl(".length)
                 .count { it == "TmdbRepository.fullResBackdropUrl(" }
         )

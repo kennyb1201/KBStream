@@ -62,8 +62,12 @@ class ScrollingStepCaseContractTest {
 
     @Test
     fun `the hero text publishes before the addon leg answers`() {
+        // The slice used to start at the resolve's own 150 ms dwell, which
+        // 2026-12-10 (F1) removed - the settle window is the host's and is paid
+        // once. The parallel block it describes is unchanged.
         val coroutine = viewModel
-            .substringAfter("val resolveStartedAtMs = android.os.SystemClock.elapsedRealtime()")
+            .substringAfter("fun resolveHeroMeta(")
+            .substringAfter("coroutineScope {")
             .substringBefore("val resolvedAddonMeta = addonMetaDeferred.await()")
         assertTrue(
             "the TMDB leg publishes the composite Meta itself",

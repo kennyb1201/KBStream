@@ -66,9 +66,10 @@ class HeroLookaheadWarmAheadContractTest {
             resolve.contains("warmHeroLookahead(item)")
         )
         assertTrue(
-            "the dwells themselves still gate what the resolve publishes",
-            resolve.contains("delay(HERO_RESOLVE_DWELL_MS)") &&
-                resolve.contains("awaitHeroArtDwell(resolveStartedAtMs)")
+            "and readiness still gates what the resolve publishes (2026-12-10: the " +
+                "settle window is the host's, and the art publishes when its bitmap " +
+                "is ready instead of after a 600 ms dwell)",
+            resolve.contains("awaitHeroArtReady(")
         )
     }
 
@@ -162,13 +163,13 @@ class HeroLookaheadWarmAheadContractTest {
     // ── F2 (2026-11-19, churn): the wait, and who owns it ───────────────
 
     @Test
-    fun `the wait sits inside the dwell and belongs to the walk`() {
+    fun `the wait sits inside the settle window and belongs to the walk`() {
         assertTrue(
-            "80ms, inside the 600ms of stillness the hero needs before it publishes, " +
-                "and short enough that the measured decode fits what it leaves " +
-                "(see the budget below)",
+            "80ms, short enough that the measured decode fits what the settle " +
+                "leaves it (see the budget below), and the readiness wait it now " +
+                "publishes against is long enough for that same decode",
             vm.contains("private const val HERO_WARM_AFTER_ART_MS = 80L") &&
-                vm.contains("private const val HERO_ART_DWELL_MS = 600L")
+                vm.contains("private const val HERO_ART_READY_TIMEOUT_MS = 1_200L")
         )
         val lookahead = lookaheadBlock()
         val launchAt = lookahead.indexOf("viewModelScope.launch {")
@@ -202,15 +203,20 @@ class HeroLookaheadWarmAheadContractTest {
      * not: 250 + 499 = 749ms against a 600ms draw.
      */
     @Test
-    fun `the settle warm's delay leaves the dwell enough for its own decode`() {
+    fun `the settle warm's delay leaves the publish enough for its own decode`() {
         val delayMs = constant("HERO_WARM_AFTER_ART_MS")
-        val dwellMs = constant("HERO_ART_DWELL_MS")
+        val readyMs = constant("HERO_ART_READY_TIMEOUT_MS")
         val decodeMs = 499L // warmP50, the 6390 walk
-        assertEquals("the dwell is the hero's publish gate, not a warm knob", 600L, dwellMs)
+        assertEquals("the readiness wait is the hero's publish gate", 1_200L, readyMs)
+        // 2026-12-10 (F1): the hero no longer publishes after a fixed 600 ms
+        // dwell, so the race this case policed (80 + 499 against 600) is gone -
+        // the publish waits for the bitmap and JOINS the warm's own decode, so a
+        // warm that lands late is not a warm that lost. What still has to hold is
+        // that the readiness wait is long enough for the measured decode, or a
+        // slow-but-working box would fall back to the draw on every switch.
         assertTrue(
-            "$delayMs + ${decodeMs}ms decode must fit the ${dwellMs}ms dwell: at 250 " +
-                "the warm landed at +749ms, after the draw, and 6395 hit 1 draw of 7",
-            delayMs + decodeMs <= dwellMs
+            "$delayMs + ${decodeMs}ms decode must fit the ${readyMs}ms readiness wait",
+            delayMs + decodeMs <= readyMs
         )
         assertTrue(
             "and it still has to be a SETTLE window, not an inline decode: the " +
@@ -286,11 +292,17 @@ class HeroLookaheadWarmAheadContractTest {
         vm.substringAfter("private fun warmHeroWalkAhead(")
             .substringBefore("/**\n     * Warms the HERO bitmap of the card focus settled on")
 
-    /** The value of a `private const val NAME = 80L` in the ViewModel. */
+    /**
+     * The value of a `private const val NAME = 80L` in the ViewModel.
+     *
+     * Underscores are stripped: `1_200L` is how the readiness wait is written
+     * (2026-12-10), and a helper that only read bare digits reported the
+     * constant as missing rather than as a number.
+     */
     private fun constant(name: String): Long {
-        val match = Regex("const val $name = (\\d+)L").find(vm)
+        val match = Regex("const val $name = ([\\d_]+)L").find(vm)
         assertTrue("constant $name missing from the ViewModel", match != null)
-        return match!!.groupValues[1].toLong()
+        return match!!.groupValues[1].replace("_", "").toLong()
     }
 
     private fun source(relative: String): String {

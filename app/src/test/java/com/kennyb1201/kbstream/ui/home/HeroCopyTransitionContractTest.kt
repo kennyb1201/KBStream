@@ -52,14 +52,23 @@ class HeroCopyTransitionContractTest {
     @Test
     fun `the settled marker is published with the art it belongs to`() {
         // The words are the item's already-known preview, so they exist from the
-        // focus change; the marker is what says the ART joined them. It is
-        // written at the end of the resolve, after every state the hero draws
-        // from, which is the only way the screen can know the two agree.
+        // focus change; the marker is what says the ART joined them.
+        //
+        // 2026-12-10 (F1): the marker has TWO writers now. The first is
+        // markHeroLegReady, which publishes it at the second of the text and art
+        // legs so a slow add-on cannot hold the hero - and that write comes
+        // earlier in the file than the final block's full set. What this case
+        // pins is the LAST writer: the complete set still lands before it, so a
+        // resolve that finishes the whole picture ends with a marker dated to it.
         assertTrue(
             "the resolve must publish the settled key",
             viewModel.contains("_heroSettledKey.value = \"\$requestedId:\$requestedType\"")
         )
-        val publishIndex = viewModel.indexOf(
+        assertTrue(
+            "and the text/art legs publish it early, without the add-on",
+            viewModel.contains("fun markHeroLegReady()")
+        )
+        val publishIndex = viewModel.lastIndexOf(
             "_heroSettledKey.value = \"\$requestedId:\$requestedType\""
         )
         listOf(
