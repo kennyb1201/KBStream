@@ -48,7 +48,9 @@ internal class BingeCatHistoryWalk(
      * Held in memory only: a process restart drops it and the next process
      * starts from page 0. Cold start already pays a walk, and persisting up to
      * ~5,000 items on every failed attempt would be a large write for a rare
-     * case.
+     * case. The pages that DID land are still written to disk in a small
+     * prefix record (see `BingeCatRepository.persistWatchedPrefix`), so the
+     * thing a cold start pays is the pages it never landed, not all of them.
      */
     internal data class Resume(
         /** The items landed so far, in page order. */
@@ -61,8 +63,9 @@ internal class BingeCatHistoryWalk(
         /** Pages this logical walk has landed, across its attempts. */
         val pagesFetched: Int,
         /**
-         * When the walk's FIRST page landed. The staleness window and the
-         * completion stamp both run from real events, not from this attempt.
+         * When the walk's FIRST page landed. Not a resume limit any more (see
+         * [walk]): the place is finished whenever the guards match. Serving it
+         * still runs from this stamp, because that IS the age of its newest row.
          */
         val firstLandedAtMs: Long,
         val mappedId: Long,
@@ -112,7 +115,22 @@ internal class BingeCatHistoryWalk(
 
     /**
      * Walks the profile's watched timeline, resuming this walk's own partial
-     * when its guards match and it is younger than [cacheTtlMs].
+     * whenever its guards match.
+     *
+     * NO AGE LIMIT ON RESUMING (2026-12-10, F4). The place used to live in the
+     * same window as the data it holds, which is right for SERVING it and wrong
+     * for FINISHING it: a walk on a rate-limited account takes tens of minutes
+     * and dies at page 42 of 50, so its own first page is already older than the
+     * window by the time the park lapses - and the next attempt started at page
+     * zero, bought the same 42 pages again and died on the same 429. That is the
+     * `pages=42 outcome=failed resumed=0` in the 2026-12-10 paste, on a build
+     * whose resume had just been repaired for exactly this report.
+     *
+     * Continuing is always cheaper than starting over: the place is in memory, so
+     * it cannot outlive the process, and it is fenced by mapping, profile and
+     * token. What it must not do is ANSWER an old read - that stays bounded by the
+     * serving windows ([BingeCatRepository.watchedHistoryPartial] and the
+     * timeline), which is the rule m24 is about.
      *
      * The leg counters are recorded here rather than by the caller: they are
      * the measurement this fix is judged by, so a page is counted once, when it
@@ -123,17 +141,17 @@ internal class BingeCatHistoryWalk(
         profileId: String?,
         tokenFingerprint: String?,
         nowMs: Long,
-        cacheTtlMs: Long,
         fetchPage: suspend (cursor: String?) -> BingeCatHistoryFeed?,
         isParked: () -> Boolean,
         delayFor: suspend (Long) -> Unit
     ): Outcome {
+        // Guards only, no clock (see the doc above): a place that belongs to this
+        // account, mapping and profile is always worth finishing.
         val carried = resume?.takeIf { held ->
-            held.matches(mappedId, profileId, tokenFingerprint) &&
-                nowMs - held.firstLandedAtMs < cacheTtlMs
+            held.matches(mappedId, profileId, tokenFingerprint)
         }
-        // A partial that is somebody else's, or older than one cache window, is
-        // not a place to start from: its items would be a mix across windows.
+        // A partial that is somebody else's is not a place to start from: its
+        // items would answer for another account.
         if (carried == null) resume = null
         lastRunPages = 0
         lastRunResumed = carried != null

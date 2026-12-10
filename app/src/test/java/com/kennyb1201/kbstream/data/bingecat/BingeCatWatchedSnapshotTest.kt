@@ -227,8 +227,7 @@ class BingeCatWatchedSnapshotTest {
         nowMs: Long = 1_000L,
         mappedId: Long = 7L,
         profileId: String? = "profile-1",
-        token: String? = "token-a",
-        ttlMs: Long = CACHE_TTL_MS
+        token: String? = "token-a"
     ): BingeCatHistoryWalk.Outcome {
         val queue = ArrayDeque(answers)
         return runBlocking {
@@ -237,7 +236,6 @@ class BingeCatWatchedSnapshotTest {
                 profileId = profileId,
                 tokenFingerprint = token,
                 nowMs = nowMs,
-                cacheTtlMs = ttlMs,
                 fetchPage = { cursor ->
                     fetched += cursor
                     queue.removeFirstOrNull().also { answer ->

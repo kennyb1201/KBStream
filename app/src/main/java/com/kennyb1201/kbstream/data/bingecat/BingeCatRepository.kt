@@ -2289,21 +2289,28 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * The failure backoff used to outrank the resume, and both are one cache
      * window: a failed walk armed a 30-minute backoff and its held place expired
      * at the same 30 minutes, so `resumed=0` on the 11:34 paste was not a resume
-     * that failed - it was one that could never be offered. A held place inside
-     * its window is pages of THIS history that are already paid for; starting a
-     * new walk cannot answer better than finishing that one. The server's read
-     * park still outranks everything above: this lifts only the backoff.
+     * that failed - it was one that could never be offered. A held place is pages
+     * of THIS history that are already paid for; starting a new walk cannot
+     * answer better than finishing that one. The server's read park still
+     * outranks everything above: this lifts only the backoff.
+     *
+     * NO WINDOW OF ITS OWN (2026-12-10, F4). The 08:34 paste on the build above
+     * still read `pages=42 failed resumed=0`: the place was reachable this time,
+     * but a walk on this account takes tens of minutes, so the stamp it was gated
+     * on - its own first page - was past 30 minutes by the time the 10-minute walk
+     * park lapsed. Finishing is always cheaper than starting over, and the place
+     * lives in memory, so only the guards decide. Its AGE still decides what may
+     * be SERVED from it ([watchedHistoryPartial]), which is where staleness
+     * belongs.
      */
     private fun resumableHeldPlace(
         mapped: Long,
         activeProfile: String?,
-        token: String?,
-        nowMs: Long
+        token: String?
     ): BingeCatHistoryWalk.Resume? =
         watchedHistoryWalk.resume?.takeIf { held ->
             held.items.isNotEmpty() &&
-                held.matches(mapped, activeProfile, token) &&
-                nowMs - held.firstLandedAtMs < CACHE_TTL_MS
+                held.matches(mapped, activeProfile, token)
         }
 
     /** Whether the last refresh or rows walk failed recently (rule 3). */
@@ -2632,7 +2639,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         //
         // An unfinished walk's held place lifts the FAILURE half (2026-12-09,
         // F4): see [resumableHeldPlace]. The park stays absolute.
-        val resumable = resumableHeldPlace(mapped, activeProfile, cacheToken(), nowMs)
+        val resumable = resumableHeldPlace(mapped, activeProfile, cacheToken())
         if (!forced && (bingeCatReadParkMs() > 0L || (resumable == null && failedRecently(nowMs)))) {
             val stale = fresh?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
             if (stale != null) BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
@@ -2650,7 +2657,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
             val kept = current?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
             // The park is checked here too, and it outranks [forced]: a forced
             // read while parked performs zero requests.
-            val resumableInside = resumableHeldPlace(mapped, activeProfile, cacheToken(), nowMs)
+            val resumableInside = resumableHeldPlace(mapped, activeProfile, cacheToken())
             if (
                 bingeCatReadParkMs() > 0L ||
                 (!forced && resumableInside == null && failedRecently(nowMs))
@@ -2682,7 +2689,6 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 profileId = activeProfile,
                 tokenFingerprint = token,
                 nowMs = nowMs,
-                cacheTtlMs = CACHE_TTL_MS,
                 fetchPage = { pageCursor ->
                     authorizedBody { auth ->
                         service.history(
