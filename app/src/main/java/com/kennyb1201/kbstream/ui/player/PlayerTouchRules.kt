@@ -33,8 +33,10 @@ internal object PlayerTouchRules {
 
     /**
      * A full-width drag moves this much of the film, clamped: short enough to
-     * reach the next scene, long enough that the whole width is not a single
-     * frame, and never more than the duration itself.
+     * reach the next scene and long enough that the whole width is not a single
+     * frame. A clip shorter than [MIN_SEEK_SPAN_MS] still gets the minimum here;
+     * it is the LANDING that is never past the end, because [seekTarget] clamps
+     * the result to 0..duration.
      */
     const val MIN_SEEK_SPAN_MS = 30_000L
     const val MAX_SEEK_SPAN_MS = 120_000L
