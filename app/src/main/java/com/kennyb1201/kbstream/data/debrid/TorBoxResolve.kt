@@ -358,7 +358,17 @@ internal object TorBoxResolve {
         // Same rule as the hash path above: a cancelled mint is a cancel, not an
         // unplayable file (spec 2026-12-01, F1.2).
         return runCatchingCancellable {
-            val url = requestDownloadUrl(apiKey, ref.torrentId, ref.fileId)
+            // A cloud row is not a hash resolve: the viewer already owns the
+            // file, so there is no cached/account/files story to file. The
+            // throwaway story keeps the mint on the one retrying path without
+            // printing a `torbox.resolve` line for a play that never looked a
+            // hash up.
+            val url = requestDownloadUrl(
+                apiKey,
+                ref.torrentId,
+                ref.fileId,
+                ResolveStory()
+            )
             TorBoxTrace.note("cloud · playing file ${ref.fileId} of torrent ${ref.torrentId}")
             playable(stream, url)
         }.onFailure {
