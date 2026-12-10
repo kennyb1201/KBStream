@@ -3710,25 +3710,31 @@ private fun StandingsBody(
     onRetry: () -> Unit,
 ) {
     when {
-        groups == null && loading -> KBStatusMessage(
-            message = "Loading standings…",
-            loading = true,
-            modifier = Modifier.fillMaxSize()
-        )
+        groups == null && loading -> StandingsSplitStatus(league, split, onSelectSplit) {
+            KBStatusMessage(
+                message = "Loading standings…",
+                loading = true,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
-        groups == null && failed -> KBStatusMessage(
-            title = "Couldn't reach ESPN",
-            message = "Standings for ${league.label} are unavailable right now.",
-            onRetry = onRetry,
-            modifier = Modifier.fillMaxSize()
-        )
+        groups == null && failed -> StandingsSplitStatus(league, split, onSelectSplit) {
+            KBStatusMessage(
+                title = "Couldn't reach ESPN",
+                message = "Standings for ${league.label} are unavailable right now.",
+                onRetry = onRetry,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
-        groups.isNullOrEmpty() -> KBStatusMessage(
-            title = "No standings",
-            message = "No standings for ${league.label} right now.",
-            icon = KB_STATUS_ICON_EMPTY,
-            modifier = Modifier.fillMaxSize()
-        )
+        groups.isNullOrEmpty() -> StandingsSplitStatus(league, split, onSelectSplit) {
+            KBStatusMessage(
+                title = "No standings",
+                message = "No standings for ${league.label} right now.",
+                icon = KB_STATUS_ICON_EMPTY,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         else -> {
             // A LONG table is narrowed to one conference at a time. A college
@@ -3862,6 +3868,31 @@ private fun StandingsConferenceFilter(
                 onSelect(name)
             }
         }
+    }
+}
+
+/**
+ * One of the table's status states (loading, failure, empty), with the
+ * CONFERENCE / DIVISION switch still drawn above it.
+ *
+ * The switch decides WHICH document the body reads, so it has to outlive the
+ * document. Drawn only inside the table, a division read that was slow, failed
+ * or came back empty replaced the whole body with a message and took the only
+ * way back to the conference table with it. Kept above every state, the viewer
+ * can always switch back.
+ */
+@Composable
+private fun StandingsSplitStatus(
+    league: SportsLeague,
+    split: StandingsSplit,
+    onSelectSplit: (StandingsSplit) -> Unit,
+    status: @Composable () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (league.hasDivisions) {
+            StandingsSplitToggle(selected = split, onSelect = onSelectSplit)
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) { status() }
     }
 }
 

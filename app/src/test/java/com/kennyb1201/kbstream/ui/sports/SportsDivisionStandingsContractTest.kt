@@ -186,6 +186,25 @@ class SportsDivisionStandingsContractTest {
     }
 
     @Test
+    fun `the switch outlives the table's status states`() {
+        assertTrue(
+            "each status state draws the switch above itself, so a division read that " +
+                "is slow, failed or empty still shows the way back to the conference table",
+            hub.contains("private fun StandingsSplitStatus(") &&
+                hub.contains("groups == null && loading -> StandingsSplitStatus(") &&
+                hub.contains("groups == null && failed -> StandingsSplitStatus(") &&
+                hub.contains("groups.isNullOrEmpty() -> StandingsSplitStatus(")
+        )
+        assertTrue(
+            "and the phone draws the same switch over the same three states",
+            mobile.contains("private fun StandingsSplitStatusMobile(") &&
+                mobile.contains("groups == null && loading -> StandingsSplitStatusMobile(") &&
+                mobile.contains("groups == null && failed -> StandingsSplitStatusMobile(") &&
+                mobile.contains("groups.isNullOrEmpty() -> StandingsSplitStatusMobile(")
+        )
+    }
+
+    @Test
     fun `the screen hands the body the document the switch names`() {
         assertTrue(
             "the TV body reads the division table exactly when the switch says so and " +

@@ -1824,25 +1824,31 @@ private fun StandingsBodyMobile(
     onRetry: () -> Unit
 ) {
     when {
-        groups == null && loading -> SportsStatusMobile(
-            title = "Loading standings",
-            message = "Reading the ${league.label} table…",
-            modifier = Modifier.fillMaxSize()
-        )
+        groups == null && loading -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
+            SportsStatusMobile(
+                title = "Loading standings",
+                message = "Reading the ${league.label} table…",
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
-        groups == null && failed -> SportsStatusMobile(
-            title = "Couldn't reach ESPN",
-            message = "Standings for ${league.label} are unavailable right now.",
-            actionLabel = "TRY AGAIN",
-            onAction = onRetry,
-            modifier = Modifier.fillMaxSize()
-        )
+        groups == null && failed -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
+            SportsStatusMobile(
+                title = "Couldn't reach ESPN",
+                message = "Standings for ${league.label} are unavailable right now.",
+                actionLabel = "TRY AGAIN",
+                onAction = onRetry,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
-        groups.isNullOrEmpty() -> SportsStatusMobile(
-            title = "No standings",
-            message = "No standings for ${league.label} right now.",
-            modifier = Modifier.fillMaxSize()
-        )
+        groups.isNullOrEmpty() -> StandingsSplitStatusMobile(league, split, onSelectSplit) {
+            SportsStatusMobile(
+                title = "No standings",
+                message = "No standings for ${league.label} right now.",
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         else -> {
             // A phone is always the one-column body: the two-column split needs
@@ -1985,6 +1991,29 @@ private fun StandingsSplitToggleMobile(
         ).forEach { (split, label) ->
             LeagueViewChipMobile(label, selected == split) { onSelect(split) }
         }
+    }
+}
+
+/**
+ * One of the table's status states (loading, failure, empty), with the
+ * CONFERENCE / DIVISION switch still drawn above it.
+ *
+ * Same rule as the TV body: the switch picks the document, so a slow, failed or
+ * empty division read must not take the way back to the conference table off
+ * the screen.
+ */
+@Composable
+private fun StandingsSplitStatusMobile(
+    league: SportsLeague,
+    split: StandingsSplit,
+    onSelectSplit: (StandingsSplit) -> Unit,
+    status: @Composable () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (league.hasDivisions) {
+            StandingsSplitToggleMobile(selected = split, onSelect = onSelectSplit)
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) { status() }
     }
 }
 
