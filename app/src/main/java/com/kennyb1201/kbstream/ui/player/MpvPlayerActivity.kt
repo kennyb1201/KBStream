@@ -23,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -4953,6 +4954,24 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
+     * Scrolls the readout by one press (see [InfoPanelScroll]).
+     *
+     * The row height comes from the VIDEO row, which is the panel's body text,
+     * and the page height from the panel's own inner height - so the step fits
+     * the box the viewer is looking at at any screen size and font scale.
+     */
+    private fun scrollInfoPanel(step: InfoPanelScroll.Step) {
+        val panel = infoPanel as? ScrollView ?: return
+        val row = infoVideo ?: return
+        val metrics = row.paint.fontMetricsInt
+        val linePx = ((metrics.descent - metrics.ascent) + row.lineSpacingExtra)
+            .toInt().coerceAtLeast(1)
+        val pagePx = (panel.height - panel.paddingTop - panel.paddingBottom)
+            .coerceAtLeast(linePx)
+        panel.scrollBy(0, InfoPanelScroll.deltaPx(step, linePx, pagePx))
+    }
+
+    /**
      * Fills every INFO row: this session's source state and mpv's own account
      * of the file (see [MpvPlayerView.fileReport]).
      *
@@ -8725,6 +8744,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     )
             if (confirm) {
                 hideInfoPanel()
+                return true
+            }
+            // UP/DOWN and the page keys scroll the readout instead of falling
+            // through to the view tree (see [InfoPanelScroll]): the panel has
+            // nothing focusable inside it, so the focus system has no row of its
+            // own to move and the bottom of a long readout was unreachable.
+            // Held keys keep scrolling - a repeat is the same press again.
+            val step = if (event.action == KeyEvent.ACTION_DOWN) {
+                InfoPanelScroll.stepFor(event.keyCode)
+            } else {
+                null
+            }
+            if (step != null) {
+                scrollInfoPanel(step)
                 return true
             }
             return super.dispatchKeyEvent(event)

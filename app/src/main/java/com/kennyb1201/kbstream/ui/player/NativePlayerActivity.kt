@@ -5865,13 +5865,25 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         btnNextDismiss.setOnClickListener { finish() }
         infoPanel.setOnKeyListener { _, keyCode, event ->
-            // OK/Back close the panel; D-pad is swallowed so focus can't
-            // escape to the video surface while it's up.
+            // OK/Back close the panel; the rest of the D-pad is swallowed so
+            // focus can't escape to the video surface while it's up - except the
+            // scrolling keys, which the focus system cannot answer for: the
+            // panel has nothing focusable inside, so a readout taller than the
+            // screen used to end at the bottom edge with no way to reach the
+            // rest of it (see [InfoPanelScroll]).
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
             when (keyCode) {
                 KeyEvent.KEYCODE_BACK,
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER -> { hideInfoPanel(); showControls(); true }
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_PAGE_UP,
+                KeyEvent.KEYCODE_PAGE_DOWN -> {
+                    // Held keys keep scrolling: every repeat is the same press.
+                    InfoPanelScroll.stepFor(keyCode)?.let { scrollInfoPanel(it) }
+                    true
+                }
                 else -> true
             }
         }
@@ -10812,6 +10824,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!showSettingsPanel && !isPickerShowing) {
             KbViewMotion.fadeOut(scrim)
         }
+    }
+
+    /**
+     * Scrolls the readout by one press (see [InfoPanelScroll]).
+     *
+     * The row height comes from the VIDEO row, which is the panel's body text,
+     * and the page height from the panel's own inner height - so the step fits
+     * the box the viewer is looking at at any screen size and font scale.
+     */
+    private fun scrollInfoPanel(step: InfoPanelScroll.Step) {
+        val metrics = infoVideo.paint.fontMetricsInt
+        val linePx = ((metrics.descent - metrics.ascent) + infoVideo.lineSpacingExtra)
+            .toInt().coerceAtLeast(1)
+        val pagePx = (infoPanel.height - infoPanel.paddingTop - infoPanel.paddingBottom)
+            .coerceAtLeast(linePx)
+        infoPanel.scrollBy(0, InfoPanelScroll.deltaPx(step, linePx, pagePx))
     }
 
     /** Fills every info row from the live player + stream state. */
