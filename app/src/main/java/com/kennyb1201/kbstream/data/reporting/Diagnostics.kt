@@ -317,6 +317,14 @@ object Diagnostics {
         // the perf summary's ranking below is most likely to crowd out.
         report.begin("launch")
         startupLine()?.let { report.appendLine(it) }
+        // ...and how much of the rail pass in that line was waiting rather
+        // than work. `homeRailReconcile` is a total of a 2.5 s settle, the
+        // stand-aside that keeps the pass off a walk, and a few reads, so the
+        // bare figure reads as eight seconds of reconciling when the pass spent
+        // most of it deliberately out of the way (see RailReconcileTrace).
+        // Next to the breakdown for exactly that reason: the total is the line
+        // a thought about it starts from. Absent when no pass has finished.
+        RailReconcileTrace.line()?.let { report.appendLine(it) }
         playbackLine()?.let { report.appendLine(it) }
         searchLine()?.let { report.appendLine(it) }
         // The recovery ladder in between the two lines around it: which decoder

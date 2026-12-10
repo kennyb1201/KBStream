@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.library
 
 import android.content.Context
+import android.os.SystemClock
 import com.kennyb1201.kbstream.data.anime.AnimeLists
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.bingecat.bingecatShelfId
@@ -8,6 +9,7 @@ import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListUserList
 import com.kennyb1201.kbstream.data.publiclists.PublicListCard
 import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
+import com.kennyb1201.kbstream.data.reporting.RailReconcileTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -108,13 +110,26 @@ object LibraryHomeRailReconcile {
     ): Boolean {
         val appContext = context.applicationContext
         if (remoteSourcesPinned(appContext).isEmpty()) return false
+        val startedMs = SystemClock.elapsedRealtime()
         delay(STARTUP_DELAY_MS)
         val wanted = remoteSourcesPinned(appContext)
         if (wanted.isEmpty()) return false
-        return LibraryHomeRails.reconcilePins(
-            appContext,
-            liveListIds(appContext, wanted, traktRepository, bingecatRepository)
+        val read = liveListIds(appContext, wanted, traktRepository, bingecatRepository)
+        val pruned = LibraryHomeRails.reconcilePins(appContext, read.bySource)
+        // Same pass, split into what it waited for and what it did (see
+        // RailReconcileTrace). `startup.homeRailReconcile` in the launch
+        // breakdown is the total of all three, and a viewer's paste that reads
+        // "8 s reconciling" is the reason the parts are printed beside it.
+        RailReconcileTrace.record(
+            RailReconcileTrace.of(
+                settleMs = STARTUP_DELAY_MS,
+                stoodAsideMs = read.stoodAsideMs,
+                totalMs = SystemClock.elapsedRealtime() - startedMs,
+                sources = wanted.size,
+                pruned = pruned
+            )
         )
+        return pruned
     }
 
     /**
@@ -134,12 +149,16 @@ object LibraryHomeRailReconcile {
      * the same reason it does there - the art a step asked for finishes after
      * the last step.
      */
-    private suspend fun yieldToWalk() {
+    private suspend fun yieldToWalk(): Long {
         var waited = 0L
         while (waited < WALK_YIELD_MAX_MS && UiFrameTrace.inWalkWindow()) {
             delay(WALK_YIELD_STEP_MS)
             waited += WALK_YIELD_STEP_MS
         }
+        // Returned, not dropped: this wait is most of what a slow-looking
+        // `homeRailReconcile` figure is made of, and the report beside it has
+        // to be able to say so (see RailReconcileTrace).
+        return waited
     }
 
     /** The remote sources this profile has a pin for. */
@@ -171,11 +190,12 @@ object LibraryHomeRailReconcile {
         wanted: Set<String>,
         traktRepository: TraktRepository,
         bingecatRepository: BingeCatRepository
-    ): Map<String, List<LibraryHomeRailLiveList>> {
+    ): LiveLists {
         val live = mutableMapOf<String, List<LibraryHomeRailLiveList>>()
+        var stoodAsideMs = 0L
 
         if (LibrarySource.TRAKT_LIST.name in wanted) {
-            yieldToWalk()
+            stoodAsideMs += yieldToWalk()
             val trakt = traktRepository
             if (trakt.isConfigured() && trakt.hasToken()) {
                 val own = runCatchingCancellable { trakt.userLists() }.getOrNull()
@@ -214,7 +234,7 @@ object LibraryHomeRailReconcile {
         }
 
         if (LibrarySource.MDBLIST_LIST.name in wanted && MdbListClient.isConfigured(context)) {
-            yieldToWalk()
+            stoodAsideMs += yieldToWalk()
             // OrNull: a failed MDBList read answers empty from the plain call,
             // and an empty answer here would be read as "every list is gone".
             val own = runCatchingCancellable { MdbListClient.getUserListsOrNull(context) }.getOrNull()
@@ -229,7 +249,7 @@ object LibraryHomeRailReconcile {
         }
 
         if (LibrarySource.BINGECAT_LIST.name in wanted) {
-            yieldToWalk()
+            stoodAsideMs += yieldToWalk()
             val bingecat = bingecatRepository
             if (bingecat.isReady()) {
                 // Stale-while-revalidate, and it keeps its cache after a FAILED
@@ -278,7 +298,7 @@ object LibraryHomeRailReconcile {
             runCatching { LibrarySource.valueOf(name) }.getOrNull()?.takeIf { it.isAnimeList }
         }
         if (animeWanted.isNotEmpty()) {
-            yieldToWalk()
+            stoodAsideMs += yieldToWalk()
             val own = runCatchingCancellable { AnimeLists.own(context) }.getOrNull()
             own?.answered?.forEach { source ->
                 if (source in animeWanted) {
@@ -299,8 +319,21 @@ object LibraryHomeRailReconcile {
             }
         }
 
-        return live
+        return LiveLists(live, stoodAsideMs)
     }
+
+    /**
+     * What one pass read, and how long it stood aside to read it.
+     *
+     * The wait travels back with the answer rather than being timed by the
+     * caller, because only this function knows which of its yields actually
+     * waited: a source that answered outside a walk contributes nothing, and a
+     * caller-side stopwatch around a whole source would count the reads too.
+     */
+    private data class LiveLists(
+        val bySource: Map<String, List<LibraryHomeRailLiveList>>,
+        val stoodAsideMs: Long
+    )
 
     /**
      * The MDBList source's live lists, or null when that source did not answer.
