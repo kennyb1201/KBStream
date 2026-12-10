@@ -56,6 +56,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.data.addon.AddonConfigureUrl
 import com.kennyb1201.kbstream.data.addon.CatalogConfiguration
 import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.ui.components.KBPasteChip
@@ -402,6 +403,19 @@ fun AddonsScreen(
                                         viewModel.clearError()
                                     }
                                 },
+                                // The add-on's own settings page, not its
+                                // manifest (2026-12-10). Absent when the
+                                // address names no manifest file to derive
+                                // one from.
+                                onConfigure = AddonConfigureUrl
+                                    .forManifest(selectedAddon.manifestUrl)
+                                    ?.let { url ->
+                                        {
+                                            openManifest(context, url) {
+                                                viewModel.clearError()
+                                            }
+                                        }
+                                    },
                                 onRefresh = { viewModel.refreshManifest(selectedAddon.id) },
                                 onRemove = { showRemoveConfirm = true },
                                 onToggleEnabled = { enabled ->

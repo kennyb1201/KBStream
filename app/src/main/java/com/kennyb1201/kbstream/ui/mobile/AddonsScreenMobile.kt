@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.data.addon.AddonConfigureUrl
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.CatalogConfiguration
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
@@ -426,6 +427,11 @@ fun AddonsScreenMobile(
                             selectedUrl = null
                         },
                         onOpenManifest = { openManifest(context, addon.manifestUrl) },
+                        // The add-on's own settings page, not its manifest
+                        // (2026-12-10).
+                        onConfigure = AddonConfigureUrl
+                            .forManifest(addon.manifestUrl)
+                            ?.let { url -> { openManifest(context, url) } },
                         onRefresh = { viewModel.refreshManifest(addon.id) },
                         onToggleEnabled = { enabled ->
                             viewModel.setAddonEnabled(addon.id, enabled)
@@ -759,6 +765,8 @@ private fun AddonSheet(
     onMoveDown: () -> Unit,
     onRename: () -> Unit,
     onOpenManifest: () -> Unit,
+    /** Null when no configure page can be named, so no dead button is drawn. */
+    onConfigure: (() -> Unit)? = null,
     onRefresh: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onRemove: () -> Unit
@@ -830,9 +838,18 @@ private fun AddonSheet(
     SheetActionRow(
         firstLabel = "RENAME",
         onFirst = onRename,
-        secondLabel = "OPEN URL",
+        secondLabel = "MANIFEST",
         onSecond = onOpenManifest
     )
+    // Copied to a local so the smart cast is on one name.
+    val configure = onConfigure
+    if (configure != null) {
+        KBButton(
+            label = "CONFIGURE ADD-ON",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = configure
+        )
+    }
     SheetActionRow(
         firstLabel = if (addon.enabled) "DISABLE" else "ENABLE",
         onFirst = { onToggleEnabled(!addon.enabled) },

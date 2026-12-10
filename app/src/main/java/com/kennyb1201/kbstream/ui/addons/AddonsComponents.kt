@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -265,6 +266,8 @@ internal fun AddonDetails(
     onMoveDown: () -> Unit,
     onRename: () -> Unit,
     onOpenManifest: () -> Unit,
+    /** Null when no configure page can be named, so no dead button is drawn. */
+    onConfigure: (() -> Unit)? = null,
     onRefresh: () -> Unit,
     onRemove: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
@@ -425,11 +428,31 @@ internal fun AddonDetails(
                 modifier = Modifier.weight(1f)
             )
             SmallAction(
-                label = "OPEN URL",
+                label = "MANIFEST",
                 icon = Icons.AutoMirrored.Filled.OpenInNew,
                 onClick = onOpenManifest,
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        // Its own row, above the manifest link: this is the page a viewer
+        // actually wants (2026-12-10), and OPEN URL was being read as that
+        // button while it opened JSON.
+        val configure = onConfigure
+        if (configure != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ActionButton(
+                    label = "CONFIGURE",
+                    icon = Icons.Filled.Settings,
+                    onClick = configure,
+                    modifier = Modifier.weight(1f),
+                    horizontalPadding = 14.dp
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(4.dp))
