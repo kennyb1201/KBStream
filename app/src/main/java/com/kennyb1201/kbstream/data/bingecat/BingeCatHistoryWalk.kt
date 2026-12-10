@@ -143,7 +143,23 @@ internal class BingeCatHistoryWalk(
         nowMs: Long,
         fetchPage: suspend (cursor: String?) -> BingeCatHistoryFeed?,
         isParked: () -> Boolean,
-        delayFor: suspend (Long) -> Unit
+        delayFor: suspend (Long) -> Unit,
+        /**
+         * Stands the walk aside while the viewer is moving, at a page boundary
+         * (2026-12-10, F3). Defaults to no wait so the pure tests drive the
+         * policy with no clock at all.
+         *
+         * A page is a network read, a JSON parse of a hundred rows and a merge
+         * into a snapshot of thousands - exactly the neighbour that makes a hero
+         * switch or a step's frame wait, and the 2026-12-10 audit lists this walk
+         * as one of the passes that must not compete with the viewer. The walk
+         * already parks on a 429 ([BingeCatWalkGate]); this is the other reason
+         * to wait, and unlike that one it costs the account nothing.
+         *
+         * Between pages, never inside one: a page that has started is finished,
+         * so a held glide delays the NEXT page and never a half-read cursor.
+         */
+        standAside: suspend () -> Unit = {}
     ): Outcome {
         // Guards only, no clock (see the doc above): a place that belongs to this
         // account, mapping and profile is always worth finishing.
@@ -186,6 +202,8 @@ internal class BingeCatHistoryWalk(
         }
 
         while (pages < maxPages) {
+            // The viewer's frames outrank a history page (2026-12-10, F3).
+            standAside()
             if (!walked) {
                 // Counted once per attempt that reaches the network, not once
                 // per retry, and not at all when a full resume hits the ceiling.

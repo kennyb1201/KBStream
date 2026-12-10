@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListCard
 import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
 import com.kennyb1201.kbstream.data.reporting.RailReconcileTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
+import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import kotlinx.coroutines.delay
@@ -155,6 +156,15 @@ object LibraryHomeRailReconcile {
             delay(WALK_YIELD_STEP_MS)
             waited += WALK_YIELD_STEP_MS
         }
+        // Counted by the one gate, as well as returned (2026-12-10, F3).
+        //
+        // The window asked here stays the trace's - this pass reads six remote
+        // lists and its own tail is deliberate (see above) - but the WAIT is
+        // the same fact the other passes record, so it goes to the same counter:
+        // `walkQuiet: yields` is what the paste reads to tell "nothing stood
+        // aside" from "nothing asked", and a pass that stood aside for 8 s
+        // while reporting zero makes that line a lie.
+        if (waited > 0L) walkQuiet.noteYield(waited)
         // Returned, not dropped: this wait is most of what a slow-looking
         // `homeRailReconcile` figure is made of, and the report beside it has
         // to be able to say so (see RailReconcileTrace).

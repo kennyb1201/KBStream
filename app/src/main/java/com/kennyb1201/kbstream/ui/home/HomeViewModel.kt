@@ -6686,6 +6686,12 @@ Log.d(
             // still cancels this build as intended.
             val stats = upcomingRepairStats
             val derivedBefore = stats?.repairDerived ?: 0
+            // The viewer's frames outrank a repaired air date (2026-12-10, F3).
+            // This pass reads a season list per caught-up show and its answer is
+            // one rail that is already published: a date landing a second later
+            // is invisible, a step's frame is not. Before the card's own timing
+            // starts, so a stand-aside is never charged to that show.
+            yieldToWalk()
             val cardStartedAtMs = SystemClock.elapsedRealtime()
             val repaired = safeSuspend { repairCaughtUpAirDate(item) } ?: item
             // F0: `fast` is every card that ended without going to a season
@@ -16262,14 +16268,20 @@ private suspend fun calculateEpisodesRemaining(
             // Its own permits: this leg's answer is what the pinned snapshot
             // keeps, so it must not wait out the catalog rows' backlog.
             pinnedLeg = pinnedLeg,
-            // Only Home's behind-the-row passes ask for this: their rows are
+            // Only Home's behind-the-row passes pass this: their rows are
             // already drawn, so a verdict landing in three seconds instead of
             // one is invisible, while the walk's frames are not. Every other
             // caller (KB folders, add-on search) keeps the blocking behaviour
             // and the latency it expects.
-            yieldBetweenItems = {
-                com.kennyb1201.kbstream.data.reporting.UiFrameTrace.inWalkWindow()
-            },
+            //
+            // The shared gate, not this pass's own timer (2026-12-10, F3): the
+            // pass used to poll `UiFrameTrace.inWalkWindow()` every 60 ms and
+            // read anyway after a second, which put a read per tick inside a
+            // held glide - and left `walkQuiet: yields` at zero, the number the
+            // paste is judged by. Now one item stands aside through
+            // [yieldToWalk], which waits for the walk (or its 2.5 s cap) and
+            // counts the wait where the report reads it.
+            standAside = { yieldToWalk() },
             onStats = onStats
         )
 

@@ -847,17 +847,23 @@ class LibraryListSyncContractTest {
             "if (animeWanted.isNotEmpty()) { stoodAsideMs += yieldToWalk()",
             "and so does the anime leg"
         )
-        // Same rule on the other background pass that runs under the walk: one
-        // 60 ms sleep was a token, because the read started anyway.
+        // Same rule on the other background pass that runs under the walk - and
+        // since 2026-12-10 (F3) it waits through the ONE gate, so the wait is
+        // both the same fact and the same counter the paste reads.
         assertContains(
             repository,
-            "while (waited < FOREGROUND_YIELD_MAX_MS && yieldBetweenItems())",
-            "the catalog verdict pass waits the walk out too"
+            "standAside?.invoke()",
+            "the catalog verdict pass has a stand-aside at each item boundary"
         )
         assertContains(
-            repository,
-            "private const val FOREGROUND_YIELD_MAX_MS = 1_000L",
-            "and bounds the wait so a long walk slows the pass instead of starving it"
+            source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"),
+            "standAside = { yieldToWalk() },",
+            "and Home supplies the shared gate, so the wait is counted in walkQuiet"
+        )
+        assertContains(
+            reconcile,
+            "if (waited > 0L) walkQuiet.noteYield(waited)",
+            "this pass reports its own stand-aside to the same counter"
         )
     }
 

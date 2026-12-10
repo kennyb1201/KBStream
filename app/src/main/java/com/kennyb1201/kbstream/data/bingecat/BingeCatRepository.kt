@@ -2719,7 +2719,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     }
                 },
                 isParked = { bingeCatReadParkMs() > 0L },
-                delayFor = { delay(it) }
+                delayFor = { delay(it) },
+                // One page per item boundary stands aside for a Home walk
+                // (2026-12-10, F3). The walk is the longest background pass the
+                // app runs - fifty to a hundred pages - so it is the one most
+                // able to own the disk, the CPU and a server round trip while
+                // the viewer is switching heroes. The gate caps one wait, so a
+                // held glide delays pages rather than stopping them.
+                standAside = {
+                    com.kennyb1201.kbstream.ui.components.walkQuiet.awaitQuiet()
+                }
             )
 
             val answer = when (outcome) {

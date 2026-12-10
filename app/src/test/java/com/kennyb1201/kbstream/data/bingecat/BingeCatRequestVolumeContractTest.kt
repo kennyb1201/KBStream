@@ -200,6 +200,13 @@ class BingeCatRequestVolumeContractTest {
                 walk.contains("isParked = { bingeCatReadParkMs() > 0L }") &&
                 walk.contains("delayFor = { delay(it) }")
         )
+        assertTrue(
+            "F3 (2026-12-10): and the one walk gate, so its pages stand aside " +
+                "while the viewer is moving instead of owning the box",
+            walk.contains("standAside = {") &&
+                walk.contains("walkQuiet.awaitQuiet()") &&
+                policy.contains("standAside()")
+        )
         assertFalse(
             "and no cache window: a resume is no longer aged out (`d3debdec3`), so " +
                 "the walk is handed no TTL to judge the partial's age by",

@@ -4147,13 +4147,22 @@ class TmdbRepository private constructor(context: Context) :
          * catalog row (see [pinnedAvailabilitySemaphore]).
          */
         pinnedLeg: Boolean = false,
-        // Whether the caller wants this pass to yield the box to something more
-        // urgent than a verdict. Only the rows that publish BEFORE their
-        // verdicts pass this (see HomeViewModel.filterCatalogRowBehind): they
-        // are already on screen, so their verdicts are invisible work competing
-        // with the viewer's own frames. Defaults to "never yield" so the
-        // blocking callers (KB folders, add-on search) keep their latency.
-        yieldBetweenItems: () -> Boolean = { false },
+        // How this pass stands aside while the viewer is moving, at an item
+        // boundary. Only the rows that publish BEFORE their verdicts pass this
+        // (see HomeViewModel.filterCatalogRowBehind): they are already on
+        // screen, so their verdicts are invisible work competing with the
+        // viewer's own frames. Defaults to "never stand aside" so the blocking
+        // callers (KB folders, add-on search) keep their latency.
+        //
+        // A CALLBACK, not a boolean plus a sleep of this file's own (2026-12-10,
+        // F3). The pass used to poll its caller every 60 ms for up to a second
+        // and start the read anyway, so during a held glide it landed a read per
+        // tick inside the frames; and because that wait was the pass's own, the
+        // paste's `walkQuiet: yields` never counted it - a paste that showed a
+        // walk beside this pass read `yields=0`, which the audit is told to call
+        // a finding. Home supplies [yieldToWalk], which waits the walk out
+        // through the one gate every other bulk pass asks, and counts it there.
+        standAside: (suspend () -> Unit)? = null,
         /*
          * What this pass actually did, once it is done ([AvailabilityPassStats]).
          *
@@ -4254,10 +4263,10 @@ class TmdbRepository private constructor(context: Context) :
                         return@async if (known) item else null
                     }
 
-                    // Yield the box to the viewer's own frames.
+                    // Stand aside for the viewer's own frames.
                     //
                     // This pass is invisible work: its caller already published
-                    // the row (see [yieldBetweenItems]), so the only thing it can
+                    // the row (see [standAside]), so the only thing it can
                     // buy the viewer is a title disappearing later. The 07:26
                     // paste on the 0.9.399 build measured what not yielding cost:
                     // `catalogFilter=14491ms` of one-per-movie detail reads at six
@@ -4267,30 +4276,27 @@ class TmdbRepository private constructor(context: Context) :
                     // cheaper - it makes the walk's frames, decodes and art get
                     // the disk and the CPU first, and the verdicts land a little
                     // later on rows that are already drawn.
-                    if (yieldBetweenItems()) {
-                        // Wait the walk OUT, not one step of it (0.9.425).
-                        //
-                        // A single sleep per item is a token: the pass takes its
-                        // permit and starts the read anyway, so at six permits a
-                        // walking viewer gets a steady stream of disk and network
-                        // reads landing inside the frames. The 0.9.425
-                        // cold-launch paste priced that: `frame: home-walk
-                        // p50=33ms` beside `image: decode duringFrame=380` of 589
-                        // and a slowest decode of 2026 ms for a 640x360 read from
-                        // the disk cache - a decode waiting on disk and CPU, not
-                        // on the decoder. A verdict nobody can see for another
-                        // second should not be buying that wait.
-                        //
-                        // Bounded, though, because a viewer who keeps walking
-                        // must still get verdicts: one item stands aside for at
-                        // most FOREGROUND_YIELD_MAX_MS and then goes, so a long
-                        // walk slows the pass instead of starving it.
-                        var waited = 0L
-                        while (waited < FOREGROUND_YIELD_MAX_MS && yieldBetweenItems()) {
-                            kotlinx.coroutines.delay(FOREGROUND_YIELD_MS)
-                            waited += FOREGROUND_YIELD_MS
-                        }
-                    }
+                    // Wait the walk OUT, not one step of it (0.9.425).
+                    //
+                    // A single sleep per item is a token: the pass takes its
+                    // permit and starts the read anyway, so at six permits a
+                    // walking viewer gets a steady stream of disk and network
+                    // reads landing inside the frames. The 0.9.425
+                    // cold-launch paste priced that: `frame: home-walk
+                    // p50=33ms` beside `image: decode duringFrame=380` of 589
+                    // and a slowest decode of 2026 ms for a 640x360 read from
+                    // the disk cache - a decode waiting on disk and CPU, not
+                    // on the decoder. A verdict nobody can see for another
+                    // second should not be buying that wait.
+                    //
+                    // Bounded, though, because a viewer who keeps walking must
+                    // still get verdicts: the gate caps ONE stand-aside at
+                    // WALK_QUIET_MAX_WAIT_MS and then the item goes, so a long
+                    // walk slows the pass instead of starving it. Called inside
+                    // the item coroutine and before the permit, so the pass
+                    // STANDS STILL (all six workers waiting, no TMDB traffic)
+                    // rather than queueing reads behind one wait.
+                    standAside?.invoke()
 
                     val permits =
                         if (pinnedLeg) pinnedAvailabilitySemaphore else availabilitySemaphore
@@ -6227,28 +6233,6 @@ class TmdbRepository private constructor(context: Context) :
         normalizeMediaType(type)
 
     companion object {
-
-        /**
-         * One step of the back-off an already-published row's verdict pass takes
-         * while the viewer is walking: how long it waits before asking again.
-         *
-         * One frame's worth of a slow TV frame (60 ms, where the walk measures a
-         * p50 of 33-83 ms) is the cadence the frame meter itself is sampled on,
-         * so the pass checks often enough to resume the moment the gesture
-         * closes rather than when a longer timer says so.
-         */
-        private const val FOREGROUND_YIELD_MS = 60L
-
-        /**
-         * How long ONE item stands aside for a walk before it reads anyway.
-         *
-         * The yield is a wait for the gesture to close, not a fixed pause, so
-         * this is the ceiling on how much of a pass a continuous walk can
-         * defer - enough to let a normal walk finish untouched, short enough
-         * that a viewer parked on the D-pad still sees unreleased titles leave
-         * their rows within a build or two.
-         */
-        private const val FOREGROUND_YIELD_MAX_MS = 1_000L
 
         /**
          * How many answered verdicts the session memo holds before it is

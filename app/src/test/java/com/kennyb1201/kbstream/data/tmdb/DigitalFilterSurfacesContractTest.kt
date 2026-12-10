@@ -132,7 +132,9 @@ class DigitalFilterSurfacesContractTest {
         val recall = pass.indexOf(
             "knownHomeAvailabilityVerdict(normalized, verdictId, today)"
         )
-        val yield = pass.indexOf("if (yieldBetweenItems())")
+        // The stand-aside itself, whatever supplies it (2026-12-10, F3: a
+        // callback, so Home routes it through the one walk gate).
+        val yield = pass.indexOf("standAside?.invoke()")
 
         assertTrue(
             "the shared pass must answer a title it has already judged from the " +
