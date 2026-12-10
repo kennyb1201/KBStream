@@ -141,6 +141,7 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.work.ReminderWorker
+import com.kennyb1201.kbstream.work.WorkPolicies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
@@ -499,7 +500,16 @@ fun GuideScreen(
             // exists while the guide is on screen, so without this a reminder
             // fires only if you happen to be sitting in the guide at that
             // moment.
-            if (startUtcMillis > System.currentTimeMillis()) {
+            // The same gate the startup re-arm uses (audit 2026-12-10), not a
+            // bare "has it started?": a program that already ended has nothing to
+            // announce either, and the phone's copy of this screen armed both.
+            if (
+                WorkPolicies.shouldArmReminder(
+                    startUtcMillis,
+                    endUtcMillis,
+                    System.currentTimeMillis()
+                )
+            ) {
                 ReminderWorker.arm(appContext, reminderKey, startUtcMillis)
             }
         }

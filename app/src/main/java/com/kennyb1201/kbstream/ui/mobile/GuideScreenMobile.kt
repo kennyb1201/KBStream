@@ -125,6 +125,7 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
 import com.kennyb1201.kbstream.ui.theme.InterFamily
 import com.kennyb1201.kbstream.work.ReminderWorker
+import com.kennyb1201.kbstream.work.WorkPolicies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -405,7 +406,23 @@ fun GuideScreenMobile(
                         endUtcMillis = endUtcMillis
                     )
                 )
-                ReminderWorker.arm(appContext, key, startUtcMillis)
+                // Armed through the same gate the startup re-arm uses (audit
+                // 2026-12-10). This path armed unconditionally, and `arm` turns
+                // "already started" into a ZERO delay - so a reminder set on a
+                // program that began twenty minutes ago buzzed "starting now" at
+                // once, on the phone only, while the TV guide refused to arm it.
+                // A program that has started is the guide's WATCH NOW banner's
+                // job (see the TV screen's toggle), and one that has ended is only
+                // wasted work.
+                if (
+                    WorkPolicies.shouldArmReminder(
+                        startUtcMillis,
+                        endUtcMillis,
+                        System.currentTimeMillis()
+                    )
+                ) {
+                    ReminderWorker.arm(appContext, key, startUtcMillis)
+                }
             }
             reminders = IptvReminderStore.load(guidePrefs)
         }
