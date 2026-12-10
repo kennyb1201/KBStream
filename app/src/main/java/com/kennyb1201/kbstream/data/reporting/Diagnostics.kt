@@ -601,6 +601,13 @@ object Diagnostics {
         // question a session-wide average cannot answer.
         report.begin("frames")
         UiFrameTrace.lines().forEach { report.appendLine(it) }
+        // What a PRESS costs, which the frame lines cannot say: the wait from the
+        // key event to the next drawn frame, one sample per press, every screen
+        // measured by the same code. A frame line reports work per frame (Home
+        // showed 5ms of it); this reports the response the viewer actually feels,
+        // so "taps feel laggy" has a number that either agrees or does not.
+        report.begin("input")
+        InputLatency.line()?.let { report.appendLine(it) }
         // What the Detail page's season-row reveal decided, per ask: the neighbour
         // row's key, the branch that fired (fit / dont-fit-neighbour /
         // settled-zero / unmeasured) and the delta applied. Empty until a row

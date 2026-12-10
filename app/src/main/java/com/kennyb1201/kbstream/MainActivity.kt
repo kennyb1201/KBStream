@@ -1078,7 +1078,22 @@ class MainActivity : ComponentActivity() {
             // Consume everything: both DOWN and UP of any in-flight press.
             return true
         }
+        // Press-to-picture (see InputLatency). Taken here because this is the one
+        // place every press passes through, on every screen, before any node can
+        // consume it - so a press that never moves focus is still measured, and
+        // one number compares Home with the screens that feel fine. The frame
+        // behind the press is posted now and read by the next Choreographer
+        // callback, which is the first frame that press could have produced.
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            com.kennyb1201.kbstream.data.reporting.InputLatency.press(System.nanoTime())
+            android.view.Choreographer.getInstance().postFrameCallback(inputLatencyFrame)
+        }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** One reusable callback: a press posts it, the next frame consumes it. */
+    private val inputLatencyFrame = android.view.Choreographer.FrameCallback {
+        com.kennyb1201.kbstream.data.reporting.InputLatency.frame(System.nanoTime())
     }
 
     override fun onCreate(
