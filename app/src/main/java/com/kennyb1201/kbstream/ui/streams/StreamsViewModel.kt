@@ -17,6 +17,8 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxCachedOnly
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudCache
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
+import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
+import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.DolbyVisionCapability
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
@@ -727,7 +729,15 @@ class StreamsViewModel @Inject constructor(
     suspend fun resolve(
         contentType: String,
         streamId: String,
-        runtimeMinutes: Int? = null
+        runtimeMinutes: Int? = null,
+        /**
+         * Where the fast-good window's pre-mint starts (spec round 2, F1).
+         *
+         * The caller owns the scope, so the resolve started here outlives the
+         * collection - the walk that follows joins it - and a Back press that
+         * cancels the caller takes it with it. Null for a caller with no walk.
+         */
+        onPremintHead: ((Stream) -> Unit)? = null
     ): ResolvedSources {
         val generation = ++stateGeneration
         val ticket = ++fetchGeneration
@@ -752,7 +762,8 @@ class StreamsViewModel @Inject constructor(
             // whose add-ons are slow or whose list is deep is the one who knows
             // whether 4 s or 30 s is right. One read per press, so a change made
             // in Settings applies to the next Play without a restart.
-            firstResultGraceMs = AppPreferences.getAutoPlayWaitMs(getApplication())
+            firstResultGraceMs = AppPreferences.getAutoPlayWaitMs(getApplication()),
+            onPremintHead = onPremintHead
         )
 
         // The result still goes back to the caller - auto-play needs it - but
@@ -792,6 +803,7 @@ class StreamsViewModel @Inject constructor(
         onAddonResult: (suspend (String, List<Stream>) -> Unit)? = null,
         runtimeMinutes: Int? = null,
         firstResultGraceMs: Long? = null,
+        onPremintHead: ((Stream) -> Unit)? = null,
         bingeGroup: String? = null,
         bingeAddonName: String? = null
     ): ResolvedSources {
@@ -840,6 +852,15 @@ class StreamsViewModel @Inject constructor(
         if (streamAddons.isEmpty()) {
             debugLines.add("No installed addon offers a 'stream' resource -- add one via Manage Add-ons.")
             return ResolvedSources(streams = emptyList(), addons = emptyList())
+        }
+
+        // Spec round 2, F1: whether a resolve of a row could create, read ONCE
+        // per press. It is a local answer (the setting, the resolve memo, the
+        // account snapshot) and not a network call, which is why it may sit on
+        // the grace's path at all. Declared outside the collection so the
+        // grace's own no-I/O rule below stays readable.
+        val premintMayCreate: (Stream) -> Boolean = { row ->
+            TorBoxResolve.mayCreate(getApplication(), row)
         }
 
         // Whether the collection below stopped before every add-on answered.
@@ -896,6 +917,14 @@ class StreamsViewModel @Inject constructor(
             // `fast-good`, `wait-expired` or `all-answered`, for the one line
             // this press reports (see AutoplayGraceTrace).
             var closeReason = "all-answered"
+            // Spec F3: the hashes this press has already sent to the cached
+            // check, and how many of them there were - the count is F4's
+            // `cachedChecked` word, which tells a cold-process fast close from
+            // a memo-warm one.
+            val askedHashes = HashSet<String>()
+            var cachedChecked = 0
+            val answerChecks = mutableListOf<Job>()
+            try {
             while (collected.size < streamAddons.size) {
                 // The wait-all case (the picker) keeps waiting for every
                 // add-on, each of which is already bounded by its own 15 s
@@ -925,11 +954,30 @@ class StreamsViewModel @Inject constructor(
                 if (strongNow && graceOpenedAtMs == 0L) {
                     graceOpenedAtMs = SystemClock.elapsedRealtime()
                 }
-                val fastNow = firstResultGraceMs != null &&
-                    collected.isNotEmpty() &&
-                    goodEnoughHead(collected, streamId, runtimeMinutes) != null
+                // The head is read ONCE per pass: it both earns the short
+                // window and names the row whose resolve starts inside it
+                // (spec F1).
+                val goodHead = if (firstResultGraceMs != null && collected.isNotEmpty()) {
+                    goodEnoughHead(collected, streamId, runtimeMinutes)
+                } else {
+                    null
+                }
+                val fastNow = goodHead != null
                 if (fastNow && fastOpenedAtMs == 0L) {
                     fastOpenedAtMs = SystemClock.elapsedRealtime()
+                    // F1: the resolve of the head starts HERE, overlapping the
+                    // grace the press was already paying, instead of after the
+                    // collection closes. The row is proven cached (that is why
+                    // goodEnoughHead accepted it); the pure rule vetoes a row
+                    // whose resolve could create, so nothing is written to the
+                    // account for a pick that may never happen. The caller owns
+                    // the scope, so the walk that follows joins this run and a
+                    // Back press takes it with the screen.
+                    if (goodHead != null && onPremintHead != null &&
+                        TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)
+                    ) {
+                        onPremintHead(goodHead)
+                    }
                 }
                 val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
                     graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()
@@ -969,7 +1017,36 @@ class StreamsViewModel @Inject constructor(
                     complete = false
                     break
                 }
+                // F3: one batched cached check for THIS answer, beside the
+                // collection. Its answer lands in the memo the next pass reads,
+                // so on a cold process a cached hash head can open the short
+                // window where it used to wait out the full Auto-play Wait. It
+                // is read-only, deduped across answers, and one press cannot
+                // ask past the scope the badge pass covers.
+                if (firstResultGraceMs != null) {
+                    val answer = next.second
+                    if (answer is AddonLoadResult.Success) {
+                        val fresh = TorBoxInstantRules.freshHashes(
+                            rows = answer.streams,
+                            alreadyAsked = askedHashes,
+                            limit = TorBoxInstantRules.MAX_COLLECT_CHECKED - askedHashes.size
+                        )
+                        if (fresh.isNotEmpty()) {
+                            askedHashes += fresh
+                            cachedChecked += fresh.size
+                            answerChecks += viewModelScope.launch {
+                                TorBoxClient.checkCached(getApplication(), fresh)
+                            }
+                        }
+                    }
+                }
                 collected += next
+            }
+            } finally {
+                // Collection closed, or the press was cancelled: the early
+                // checks stop with it. A result that already landed stays in
+                // the memo, where the walk and the badge pass read it.
+                answerChecks.forEach { it.cancel() }
             }
             // One line per press, and only for the auto-play route: the picker's
             // own load passes no grace at all, and a press that waited for every
@@ -981,6 +1058,7 @@ class StreamsViewModel @Inject constructor(
                         waitedMs = SystemClock.elapsedRealtime() - loopStartedAtMs,
                         answered = collected.size,
                         addons = streamAddons.size,
+                        cachedChecked = cachedChecked,
                         pick = headPick(collected, streamId, runtimeMinutes)
                     )
                 )

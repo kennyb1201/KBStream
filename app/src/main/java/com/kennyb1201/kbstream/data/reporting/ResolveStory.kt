@@ -38,7 +38,18 @@ internal data class ResolveStory(
      * `played`, `not-cached`, `uncached-unknown`, `not-in-account`, `no-file`,
      * or `failed:<reason>` with the reason the resolver itself composed.
      */
-    var outcome: String = "failed:unknown"
+    var outcome: String = "failed:unknown",
+    /**
+     * Whether this resolve reused a pre-mint (spec round 2, F1/F4): `hit` when
+     * the walk joined one (or its minted link), `miss` when the pre-mint ran and
+     * produced no link, `none` when no pre-mint was involved.
+     */
+    var premint: String = "none",
+    /**
+     * Whether this resolve was one leg of a two-row race (spec round 2, F2/F4):
+     * `won`, `lost`, or `none` for a resolve that was not raced.
+     */
+    var race: String = "none"
 ) {
 
     /**
@@ -65,7 +76,10 @@ internal data class ResolveStory(
      */
     fun line(): String {
         val text = "resolve cached=$cached account=$account files=$files " +
-            "dl=$dlAttempts total=${totalMs}ms outcome=$outcome"
+            "dl=$dlAttempts total=${totalMs}ms outcome=$outcome premint=$premint" +
+            // Only a raced resolve carries the word, so every line that existed
+            // before this round reads exactly as it did.
+            (if (race == "none") "" else " race=$race")
         val slow = slowStage() ?: return text
         return "$text slow=$slow"
     }

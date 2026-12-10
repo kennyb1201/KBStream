@@ -1,0 +1,159 @@
+package com.kennyb1201.kbstream.data.debrid
+
+import com.kennyb1201.kbstream.data.addon.Stream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Round 2's decisions: what may be pre-minted, what may be raced, and which
+ * hashes a press has already asked about (spec F1, F2, F3).
+ *
+ * These are the rules that keep the overlap honest. A pre-mint or a race that
+ * spends a create is a write to the viewer's account for a row they did not
+ * play, and a pair that spans two tiers can start a worse row first. All of it
+ * is decided before any request, so it is pinned here rather than discovered on
+ * a TV.
+ */
+class TorBoxInstantRulesTest {
+
+    private val one = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+    private val two = "b1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+
+    private fun hashRow(title: String = "Movie 1080p English WEB-DL", hash: String = one) =
+        Stream(title = title, name = title, infoHash = hash)
+
+    private fun linkRow(title: String = "Movie 1080p English WEB-DL") =
+        Stream(title = title, name = title, url = "https://cdn/f.mp4")
+
+    private val neverCreates: (Stream) -> Boolean = { false }
+    private val alwaysCreates: (Stream) -> Boolean = { true }
+
+    // ── F1: the pre-mint ────────────────────────────────────────────────────
+
+    @Test
+    fun `a cached hash head is pre-minted`() {
+        assertTrue(TorBoxInstantRules.shouldPremint(hashRow(), neverCreates))
+    }
+
+    @Test
+    fun `a row with a link is not pre-minted`() {
+        assertFalse(
+            "there is nothing to resolve, and the head already starts as it is",
+            TorBoxInstantRules.shouldPremint(linkRow(), neverCreates)
+        )
+    }
+
+    @Test
+    fun `a head whose resolve could create is never pre-minted`() {
+        assertFalse(
+            "a create is a write to the viewer's account for a row they may not play",
+            TorBoxInstantRules.shouldPremint(hashRow(), alwaysCreates)
+        )
+    }
+
+    @Test
+    fun `a row with no usable hash is not pre-minted`() {
+        assertFalse(TorBoxInstantRules.shouldPremint(hashRow(hash = "abc"), neverCreates))
+        assertFalse(TorBoxInstantRules.shouldPremint(null, neverCreates))
+    }
+
+    // ── F2: the race ────────────────────────────────────────────────────────
+
+    @Test
+    fun `two cached rows in one tier may race`() {
+        assertTrue(
+            TorBoxInstantRules.canRace(
+                hashRow("Show S01E02 1080p English WEB-DL", one),
+                hashRow("Show S01E02 1080p English BluRay", two),
+                setOf(one, two),
+                neverCreates
+            )
+        )
+    }
+
+    @Test
+    fun `a tier crossing never races`() {
+        assertFalse(
+            "a cached 720p must not race the 1080p the walk would have started",
+            TorBoxInstantRules.canRace(
+                hashRow("Show S01E02 1080p English WEB-DL", one),
+                hashRow("Show S01E02 720p English WEB-DL", two),
+                setOf(one, two),
+                neverCreates
+            )
+        )
+    }
+
+    @Test
+    fun `a url row never races a hash row`() {
+        assertFalse(
+            TorBoxInstantRules.canRace(
+                linkRow(),
+                hashRow(hash = two),
+                setOf(one, two),
+                neverCreates
+            )
+        )
+    }
+
+    @Test
+    fun `a hash without a cached verdict never races`() {
+        assertFalse(
+            TorBoxInstantRules.canRace(hashRow(), hashRow(hash = two), setOf(one), neverCreates)
+        )
+    }
+
+    @Test
+    fun `a leg whose resolve could create stops the race`() {
+        val first = hashRow(hash = one)
+        val second = hashRow(hash = two)
+        assertFalse(
+            "no create may be spent by either leg",
+            TorBoxInstantRules.canRace(first, second, setOf(one, two)) { row -> row === second }
+        )
+    }
+
+    @Test
+    fun `a row cannot race itself`() {
+        val row = hashRow()
+        assertFalse(TorBoxInstantRules.canRace(row, row, setOf(one), neverCreates))
+        assertFalse(TorBoxInstantRules.canRace(null, row, setOf(one), neverCreates))
+    }
+
+    // ── F3: the per-answer check ────────────────────────────────────────────
+
+    @Test
+    fun `an answer offers only the hashes this press has not asked about`() {
+        val rows = listOf(hashRow(hash = one), hashRow(hash = two), linkRow())
+        val fresh = TorBoxInstantRules.freshHashes(rows, setOf(one))
+        assertEquals("the asked hash is not asked again, and a link has none", listOf(two), fresh)
+    }
+
+    @Test
+    fun `the same torrent from two add-ons costs one hash`() {
+        val rows = listOf(hashRow(hash = one), hashRow(hash = one), hashRow(hash = one.uppercase()))
+        assertEquals(listOf(one), TorBoxInstantRules.freshHashes(rows, emptySet()))
+    }
+
+    @Test
+    fun `a press cannot ask past the badge pass's own scope`() {
+        val rows = (0 until 10).map { index ->
+            hashRow(hash = "%040x".format(index))
+        }
+        assertEquals(
+            3,
+            TorBoxInstantRules.freshHashes(rows, emptySet(), limit = 3).size
+        )
+        assertEquals(0, TorBoxInstantRules.freshHashes(rows, emptySet(), limit = 0).size)
+    }
+
+    @Test
+    fun `a short hash the check could not look up is skipped`() {
+        assertEquals(
+            emptyList<String>(),
+            TorBoxInstantRules.freshHashes(listOf(hashRow(hash = "abc")), emptySet())
+        )
+    }
+}

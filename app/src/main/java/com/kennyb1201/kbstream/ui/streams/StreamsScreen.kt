@@ -73,6 +73,7 @@ import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.network.ConnectionWarmer
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
+import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
@@ -381,14 +382,20 @@ fun StreamsScreen(
             // holds, so a cached hash row starts ahead of an equal neighbour in
             // its own tier. Within-tier only, and only for this walk - the list
             // on screen keeps its order, so focus does not move.
-            val ordered = CachedInstantPromotion.promote(
-                sources,
-                TorBoxClient.knownCached(sources.map { it.infoHash })
-            )
+            val walkCached = TorBoxClient.knownCached(sources.map { it.infoHash })
+            val ordered = CachedInstantPromotion.promote(sources, walkCached)
             val start = AutoplayWalk.start(
                 candidates = ordered,
                 pick = { remaining -> autoplayPickFrom(remaining) },
-                resolve = { TorBoxResolve.playableStream(context, it) }
+                resolve = { TorBoxResolve.playableStream(context, it) },
+                // Spec round 2, F2: two cached hash rows in the same tier
+                // resolve together, and neither leg may create.
+                canRace = { first, second ->
+                    TorBoxInstantRules.canRace(first, second, walkCached) { row ->
+                        TorBoxResolve.mayCreate(context, row)
+                    }
+                },
+                onRace = TorBoxResolve::noteRace
             )
             StreamRankReport.noteAutoPlay(
                 (start?.let { picked ->

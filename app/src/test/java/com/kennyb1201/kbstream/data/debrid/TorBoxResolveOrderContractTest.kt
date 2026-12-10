@@ -159,7 +159,9 @@ class TorBoxResolveOrderContractTest {
 
     @Test
     fun `the cached check still gates every play`() {
-        val body = source(RESOLVER).substringAfter("suspend fun playableStream(")
+        // The hash path moved into resolveHash in round 2 (the single flight
+        // wraps it), so the pin follows it there: still BEFORE any account work.
+        val body = source(RESOLVER).substringAfter("private suspend fun resolveHash(")
         assertTrue(
             "an uncached hash is still unplayable whatever the memo says",
             body.contains("if (hash !in cached)") &&

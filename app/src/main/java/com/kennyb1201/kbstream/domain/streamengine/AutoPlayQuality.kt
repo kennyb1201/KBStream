@@ -274,9 +274,15 @@ internal object AutoPlayQuality {
         waitedMs: Long,
         answered: Int,
         addons: Int,
-        pick: Stream?
+        pick: Stream?,
+        /**
+         * Hashes the collection checked while it was still open (spec F4), so a
+         * paste can tell a cold-process `fast-good` close (checks landed and
+         * opened the window) from a memo-warm one (nothing was asked).
+         */
+        cachedChecked: Int = 0
     ): String = "autoplay.start reason=$reason waited=${waitedMs}ms " +
-        "addons=$answered/$addons pick=${describePick(pick)}"
+        "addons=$answered/$addons cachedChecked=$cachedChecked pick=${describePick(pick)}"
 
     /** `1080p/english/url` - the pick, in words a report can print. */
     private fun describePick(stream: Stream?): String {

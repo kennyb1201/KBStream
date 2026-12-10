@@ -48,7 +48,10 @@ import okhttp3.Request
  *    that may never finish.
  *  - **One resolution per play.** Nothing is resolved while browsing: creating
  *    a torrent is a write to the viewer's cloud, and doing it for every row of
- *    every list would fill their account with files they never watched.
+ *    every list would fill their account with files they never watched. Round 2
+ *    adds a pre-mint that starts during the collection grace, and the single
+ *    flight below keeps it to ONE resolve: the walk joins the run instead of
+ *    asking twice, and a completed run is answered from the link memo.
  *  - **Adding is opt-in.** A torrent that is not in the account yet is only
  *    added when the viewer switched that on ("Add missing torrents on play",
  *    off by default - see [AppPreferences.getTorboxResolveCreate]). Switched
@@ -125,7 +128,9 @@ internal object TorBoxResolve {
         val url: String,
         val fileIdx: Int?,
         val profile: String?,
-        val atMs: Long
+        val atMs: Long,
+        /** Whether a collection pre-mint produced it (spec F1/F4). */
+        val premint: Boolean = false
     )
 
     /**
@@ -142,6 +147,17 @@ internal object TorBoxResolve {
     private val links = ConcurrentHashMap<String, LinkAt>()
 
     /**
+     * The hash resolves running right now, by profile + hash + file (spec F1).
+     *
+     * The pre-mint starts one during the collection grace and the walk that
+     * follows asks for the same row; this is what makes the second ask a JOIN
+     * instead of a second `requestdl`. The link memo covers a COMPLETED run, so
+     * the two together answer "one resolve per hash per press" for both the
+     * running and the finished case.
+     */
+    private val flights = TorBoxSingleFlight<Stream?>()
+
+    /**
      * A link for [stream], or null when this source cannot be served from the
      * viewer's TorBox account.
      *
@@ -150,7 +166,65 @@ internal object TorBoxResolve {
      * spend an account write to replace a working link.
      */
     suspend fun playableStream(context: Context, stream: Stream): Stream? =
-        withContext(Dispatchers.IO) {
+        prepare(context, stream, premint = false)
+
+    /**
+     * Starts [playableStream]'s work before the walk reaches the row (spec round
+     * 2, F1).
+     *
+     * Called from the collection grace, so the resolve overlaps a wait the press
+     * was already paying. The walk that follows joins this run through
+     * [TorBoxSingleFlight], so the row is resolved once, not twice. The caller
+     * has already proven the row cached and that a resolve of it cannot create
+     * (see TorBoxInstantRules.shouldPremint): a pre-mint must never put a
+     * torrent in the viewer's account for a row they may not end up playing.
+     */
+    suspend fun premint(context: Context, stream: Stream): Stream? =
+        prepare(context, stream, premint = true)
+
+    /** Records a race outcome on the resolve line (spec F2/F4). */
+    fun noteRace(outcome: String) {
+        TorBoxTrace.note(ResolveStory(race = outcome, outcome = "raced").line())
+    }
+
+    /**
+     * Whether resolving [stream] could ADD a torrent to the account.
+     *
+     * The pre-mint and the race both read this (F1/F2): creating is a write to
+     * the viewer's account, so neither may overlap a wait when the resolve could
+     * take that step. Off by setting, the answer is false for every row. On, it
+     * is false for a torrent the resolve memo or the account snapshot already
+     * names, because that resolve has nothing to create.
+     */
+    fun mayCreate(context: Context, stream: Stream): Boolean {
+        if (!AppPreferences.getTorboxResolveCreate(context)) return false
+        val hash = normalizedHash(stream.infoHash) ?: return false
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (apiKey.isBlank()) return false
+        val now = System.currentTimeMillis()
+        val entry = memoEntry(context, apiKey, hash)
+        if (entry != null &&
+            (TorBoxResolveMemo.usable(entry, now) || TorBoxResolveMemo.fresh(entry, now))
+        ) {
+            return false
+        }
+        if (snapshotTorrent(apiKey, hash) != null) return false
+        return true
+    }
+
+    /**
+     * The shared body of [playableStream] and [premint].
+     *
+     * The hash path is wrapped in one single flight, so a pre-mint still running
+     * when the walk asks for the same row is awaited instead of duplicated. The
+     * cached check and the account work travel inside the flight for the same
+     * reason: it is the same resolve.
+     */
+    private suspend fun prepare(
+        context: Context,
+        stream: Stream,
+        premint: Boolean
+    ): Stream? = withContext(Dispatchers.IO) {
             // A cloud row names a file in the account rather than a hash, and
             // its link is minted from exactly the same `requestdl` call: the
             // row is playable for the same reason a matched one is, with no
@@ -161,16 +235,58 @@ internal object TorBoxResolve {
             if (!isUnresolved(stream)) return@withContext null
             val hash = normalizedHash(stream.infoHash) ?: return@withContext null
             // The next-episode preload resolves this row a few seconds before
-            // the handoff asks for it. Answering from the memo is the whole
-            // point of that preload for debrid sources - the bytes it cached
-            // are only half of it - and it is deliberately BELOW the cloud-row
-            // branch above: a cloud row names a file, never a hash.
-            rememberedLink(context, hash, stream.fileIdx)?.let { url ->
+            // the handoff asks for it, and round 2's pre-mint starts one during
+            // the collection grace. Answering from the memo is the whole point
+            // of both - and it is deliberately BELOW the cloud-row branch above:
+            // a cloud row names a file, never a hash.
+            rememberedLink(context, hash, stream.fileIdx)?.let { entry ->
                 TorBoxTrace.note("resolve · reusing the preloaded link")
-                return@withContext playable(stream, url)
+                // `hit` only when a PRE-MINT produced it: a next-episode
+                // preload is an earlier resolve, not this round's overlap.
+                if (entry.premint) {
+                    TorBoxTrace.note(ResolveStory(premint = "hit", outcome = "played").line())
+                    // The funnel counts what reached a watch, so the play is
+                    // counted HERE when the pre-mint's link is the one used.
+                    TorBoxFunnel.played()
+                }
+                return@withContext playable(stream, entry.url)
             }
+            val joined = flights.run(flightKey(context, hash, stream.fileIdx)) {
+                resolveHash(context, stream, hash, premint)
+            }
+            if (joined.joined) {
+                val url = joined.value
+                // The walk's own line, near zero: the work was already running
+                // when it asked (spec F4). `miss` says the pre-mint ran but
+                // produced no link, so the row is treated exactly as it was.
+                if (url != null) TorBoxFunnel.played()
+                TorBoxTrace.note(
+                    ResolveStory(
+                        premint = if (url != null) "hit" else "miss",
+                        outcome = if (url != null) "played" else "premint-failed"
+                    ).line()
+                )
+            }
+            joined.value
+        }
+
+    /** The flight key: one resolve per hash, file and profile. */
+    private fun flightKey(context: Context, hash: String, fileIdx: Int?): String =
+        "${ProfileStorage.activeProfileId(context).orEmpty()}:$hash:${fileIdx ?: "-"}"
+
+    /**
+     * The network half of a hash resolve: the cached check, the account, and
+     * the link. [premint] marks the link memo entry this run creates, so a later
+     * walk can say the link was pre-minted rather than freshly resolved.
+     */
+    private suspend fun resolveHash(
+        context: Context,
+        stream: Stream,
+        hash: String,
+        premint: Boolean
+    ): Stream? {
             val apiKey = AppPreferences.getTorboxApiKey(context)
-            if (apiKey.isBlank()) return@withContext null
+            if (apiKey.isBlank()) return null
             val allowCreate = AppPreferences.getTorboxResolveCreate(context)
 
             // Shares the badge pass's memo: when the chip is already on screen
@@ -196,7 +312,7 @@ internal object TorBoxResolve {
                             outcome = "uncached-unknown"
                         ).line()
                     )
-                    return@withContext null
+                    return null
                 }
             }
             if (hash !in cached) {
@@ -208,7 +324,7 @@ internal object TorBoxResolve {
                         outcome = "not-cached"
                     ).line()
                 )
-                return@withContext null
+                return null
             }
 
             // One line per resolve (spec F7): every stage named, so a cold play
@@ -226,7 +342,7 @@ internal object TorBoxResolve {
             // pressed Back on the "Finding sources" splash, spending the
             // budget for a result nobody will see (spec 2026-12-01, V4).
             val played = runCatchingCancellable {
-                resolve(context, apiKey, stream, hash, allowCreate, story)
+                resolve(context, apiKey, stream, hash, allowCreate, story, premint)
             }
                 .onFailure {
                     // Never the key or the hash, and never a raw exception message:
@@ -241,8 +357,11 @@ internal object TorBoxResolve {
                 .getOrNull()
             story.totalMs = System.currentTimeMillis() - resolveStartedAt
             TorBoxTrace.note(story.line())
-            if (played != null) TorBoxFunnel.played()
-            played
+            // A pre-mint that nothing plays is not a play: its funnel count is
+            // taken by the caller that uses the link (see [prepare]), so a
+            // superseded pre-mint cannot inflate the funnel.
+            if (played != null && !premint) TorBoxFunnel.played()
+            return played
         }
 
     /**
@@ -260,7 +379,7 @@ internal object TorBoxResolve {
      * The link [hash] was resolved to, when one was minted recently enough and
      * by THIS profile.
      */
-    private fun rememberedLink(context: Context, hash: String, fileIdx: Int?): String? {
+    private fun rememberedLink(context: Context, hash: String, fileIdx: Int?): LinkAt? {
         val entry = links[hash] ?: return null
         if (System.currentTimeMillis() - entry.atMs >= LINK_TTL_MS) {
             links.remove(hash, entry)
@@ -268,7 +387,7 @@ internal object TorBoxResolve {
         }
         if (entry.profile != ProfileStorage.activeProfileId(context)) return null
         if (fileIdx != null && entry.fileIdx != null && fileIdx != entry.fileIdx) return null
-        return entry.url
+        return entry
     }
 
     /**
@@ -291,14 +410,20 @@ internal object TorBoxResolve {
      * Remembers the link just minted. Never throws: a memo that fails is a spent
      * resolve, not a failed play, so nothing here may reach the caller.
      */
-    private fun rememberLink(context: Context, hash: String, fileIdx: Int?, url: String) {
+    private fun rememberLink(
+        context: Context,
+        hash: String,
+        fileIdx: Int?,
+        url: String,
+        premint: Boolean = false
+    ) {
         runCatching {
             val now = System.currentTimeMillis()
             links.entries.removeAll { now - it.value.atMs >= LINK_TTL_MS }
             if (links.size >= MAX_LINKS) {
                 links.minByOrNull { it.value.atMs }?.key?.let { links.remove(it) }
             }
-            links[hash] = LinkAt(url, fileIdx, ProfileStorage.activeProfileId(context), now)
+            links[hash] = LinkAt(url, fileIdx, ProfileStorage.activeProfileId(context), now, premint)
         }
     }
 
@@ -394,7 +519,8 @@ internal object TorBoxResolve {
         stream: Stream,
         hash: String,
         allowCreate: Boolean,
-        story: ResolveStory
+        story: ResolveStory,
+        premint: Boolean = false
     ): Stream? {
         val startedAt = System.currentTimeMillis()
         val memo = memoEntry(context, apiKey, hash)
@@ -422,7 +548,7 @@ internal object TorBoxResolve {
                     }
                     .getOrNull()
                 if (url != null) {
-                    rememberLink(context, hash, stream.fileIdx, url)
+                    rememberLink(context, hash, stream.fileIdx, url, premint)
                     TorBoxTrace.note("resolve · playing TorBox link (file ${file.id})")
                     story.outcome = "played"
                     return playable(stream, url)
@@ -455,7 +581,7 @@ internal object TorBoxResolve {
         }
         TorBoxFunnel.resolved()
         val url = requestDownloadUrl(apiKey, torrent.id, file.id, story)
-        rememberLink(context, hash, stream.fileIdx, url)
+        rememberLink(context, hash, stream.fileIdx, url, premint)
         TorBoxTrace.note("resolve · playing TorBox link (file ${file.id})")
         story.outcome = "played"
         return playable(stream, url)

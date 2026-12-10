@@ -114,7 +114,7 @@ class NextEpisodeHeadStartContractTest {
         // The memo is what makes the preload a MOVE of the handoff's own
         // request rather than an extra one against a request budget.
         val resolver = source(TORBOX)
-        val remember = resolver.indexOf("rememberLink(context, hash, stream.fileIdx, url)")
+        val remember = resolver.indexOf("rememberLink(context, hash, stream.fileIdx, url, premint)")
         val reuse = resolver.indexOf("rememberedLink(context, hash, stream.fileIdx)")
         assertTrue("a minted link must be remembered", remember > 0)
         assertTrue("and answered on the next ask", reuse > 0)

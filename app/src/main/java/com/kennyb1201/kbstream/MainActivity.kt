@@ -87,6 +87,7 @@ import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
+import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
@@ -1976,7 +1977,12 @@ fun AppRoot(
             // the ranker score a file's size as a density rather than as bulk
             // (see StreamRanker), which is the difference between a healthy
             // 45-minute encode and a bloated one.
-            pending.target.runtimeMinutes
+            pending.target.runtimeMinutes,
+            // Spec round 2, F1: the fast-good head's resolve starts inside the
+            // collection grace, on THIS press's scope. The walk below joins it
+            // (one resolve per hash), and the splash's Back press cancels the
+            // effect this launch belongs to, so it stops with the screen.
+            onPremintHead = { row -> launch { TorBoxResolve.premint(context, row) } }
         )
         // A Back press cancels this effect - the splash's own BackHandler clears
         // `pendingAutoPlay`, which is this LaunchedEffect's key - but the
@@ -2126,14 +2132,12 @@ fun AppRoot(
         //
         // Not when the viewer pressed ONE cloud file: that press names the row it
         // wants first, and a promotion in front of it would override the press.
+        val walkCached = TorBoxClient.knownCached(walkCandidates.map { it.infoHash })
         val walkOrdered =
             if (tappedRow != null) {
                 walkCandidates
             } else {
-                CachedInstantPromotion.promote(
-                    walkCandidates,
-                    TorBoxClient.knownCached(walkCandidates.map { it.infoHash })
-                )
+                CachedInstantPromotion.promote(walkCandidates, walkCached)
             }
         // One TOTAL budget for the walk (spec C20): the per-call timeouts stay
         // as they are on each request, and this bounds their sum, so the worst
@@ -2152,7 +2156,18 @@ fun AppRoot(
                     tappedStarted = prepared != null
                 }
                 prepared
-            }
+            },
+            // Spec round 2, F2: two hash rows the account already holds, in
+            // the same tier, resolve at the same time and the first link wins.
+            // A press that named a row (a tapped cloud file) never races, and
+            // neither leg may be able to create.
+            canRace = { first, second ->
+                tappedRow == null &&
+                    TorBoxInstantRules.canRace(first, second, walkCached) { row ->
+                        TorBoxResolve.mayCreate(context, row)
+                    }
+            },
+            onRace = TorBoxResolve::noteRace
         )
         val walkSpentMs = System.currentTimeMillis() - walkStartedAt
         // The walk's own attempt boundary is `withTimeoutOrNull`, and a preparer

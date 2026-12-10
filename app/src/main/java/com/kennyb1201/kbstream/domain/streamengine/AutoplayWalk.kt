@@ -2,6 +2,9 @@ package com.kennyb1201.kbstream.domain.streamengine
 
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -32,6 +35,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * would not resolve cannot change which rules apply to the rest. MANUAL presses
  * do not come through here: one attempt and a message is the right answer to a
  * press on a row the viewer chose.
+ *
+ * Round 2 overlaps one wait it used to pay serially: when the pick and the row
+ * behind it are a pair the caller allows to RACE ([start]'s `canRace`), both are
+ * resolved at once and the first link wins. One race at a time, two resolves at
+ * most, one budget charge for the pair, and never across a tier, a URL row or a
+ * row whose resolve could create - the caller owns those facts and passes the
+ * answer in.
  */
 object AutoplayWalk {
 
@@ -81,7 +91,16 @@ object AutoplayWalk {
         pick: (remaining: List<Stream>) -> Stream?,
         resolve: suspend (Stream) -> Stream?,
         maxAttempts: Int = MAX_RESOLVE_ATTEMPTS,
-        budgetMs: Long = DEFAULT_BUDGET_MS
+        budgetMs: Long = DEFAULT_BUDGET_MS,
+        /**
+         * Whether the picked row and the row behind it may be resolved at the
+         * same time (spec round 2, F2). The caller owns the rule because it is
+         * the caller that knows the account's cached verdict and whether a
+         * resolve could create; the walk only knows what it was handed.
+         */
+        canRace: (Stream, Stream) -> Boolean = { _, _ -> false },
+        /** `won` or `lost`, once per race, for the resolve line (spec F4). */
+        onRace: (String) -> Unit = {}
     ): Start? {
         var remaining = candidates
         var attempts = 0
@@ -122,7 +141,46 @@ object AutoplayWalk {
                 remaining = remaining.without(candidate) ?: return null
                 continue
             }
+            // F2: the row the pick would reach NEXT is read here only for a
+            // hash candidate (a URL row starts without a resolve, so there is
+            // nothing to race). The rule that decides whether the pair may
+            // race is the caller's.
+            val hashCandidate = candidate.url.isNullOrBlank() && !candidate.infoHash.isNullOrBlank()
+            val rival = if (hashCandidate) {
+                remaining.without(candidate)?.let { rest -> pick(rest) }
+            } else {
+                null
+            }
+            val race = rival != null && canRace(candidate, rival)
+            // One attempt for the pair, not one each: the budget bounds the
+            // WAIT, and the two legs share it.
             attempts++
+            if (race) {
+                val second = rival
+                val raced = if (second == null) null else withTimeoutOrNull(leftMs) {
+                    raceTopTwo(candidate, second, resolve)
+                }
+                val winner = raced?.winner
+                val winnerRow = raced?.winnerRow
+                if (winner != null && winnerRow != null) {
+                    onRace("won")
+                    return Start(
+                        stream = winner,
+                        sources = TorBoxCloudPicker.forPlayer(sourcesFor(winner, winnerRow)),
+                        resolved = true
+                    )
+                }
+                // Both legs failed (or the budget ran out): this is exactly the
+                // serial walk's outcome for these two rows, in one wait. Both
+                // are abandoned, and the reasons are already in the trace from
+                // each resolve.
+                onRace("lost")
+                abandoned += candidate
+                if (second != null) abandoned += second
+                val rest = remaining.without(candidate)
+                remaining = (if (second == null) rest else rest?.without(second)) ?: return null
+                continue
+            }
             // The attempt is bounded by what is LEFT of the budget, and a timeout
             // cancels the resolve (which cancels its HTTP call - see
             // Call.awaitResponse), so a hung host cannot outlive the budget.
@@ -142,6 +200,42 @@ object AutoplayWalk {
             abandoned += candidate
             remaining = remaining.without(candidate) ?: return null
         }
+    }
+
+    /** A race's answer: the stream to start and the row it came from. */
+    private class RaceOutcome(val winner: Stream?, val winnerRow: Stream?)
+
+    /**
+     * Resolves [first] and [second] at the same time, and starts the first
+     * playable link. Both must already be allowed to race (see [start]'s
+     * `canRace`), and the loser is cancelled: its minted link, if it already
+     * completed, is in the resolver's link memo and is never played or filed.
+     *
+     * A channel rather than `select`: a leg that answers NULL is not a race
+     * result, so the other leg keeps running - the first SUCCESS wins.
+     */
+    private suspend fun raceTopTwo(
+        first: Stream,
+        second: Stream,
+        resolve: suspend (Stream) -> Stream?
+    ): RaceOutcome = coroutineScope {
+        val results = Channel<Pair<Stream, Stream?>>(2)
+        val legs = listOf(first, second).map { row ->
+            launch { results.send(row to resolve(row)) }
+        }
+        var answered = 0
+        var winner: Stream? = null
+        var winnerRow: Stream? = null
+        while (answered < 2 && winner == null) {
+            val (row, prepared) = results.receive()
+            answered++
+            if (prepared != null) {
+                winner = prepared
+                winnerRow = row
+            }
+        }
+        legs.forEach { it.cancel() }
+        RaceOutcome(winner, winnerRow)
     }
 
     /**

@@ -7,8 +7,8 @@ package com.kennyb1201.kbstream.data.reporting
  * The complaint is "loading is slow with autoplay": the collection used to wait
  * the viewer's whole Auto-play Wait after the first STRONG answer, and nothing in
  * a paste said whether the press waited that out or closed on a good source. One
- * line per press - `autoplay.start reason=… waited=…ms addons=…/… pick=…` -
- * answers it, and the reason is the whole point: `fast-good` is the new short
+ * line per press - `autoplay.start reason=… waited=…ms addons=…/… cachedChecked=…
+ * pick=…` - answers it, and the reason is the whole point: `fast-good` is the new short
  * grace, `wait-expired` is the setting being spent, `all-answered` is every
  * add-on having said something.
  *

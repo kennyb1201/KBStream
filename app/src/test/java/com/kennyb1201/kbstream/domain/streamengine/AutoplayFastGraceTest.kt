@@ -155,9 +155,23 @@ class AutoplayFastGraceTest {
             pick = row("Movie 1080p English WEB-DL")
         )
         assertEquals(
-            "autoplay.start reason=fast-good waited=1500ms addons=2/4 pick=1080p/english/url",
+            "autoplay.start reason=fast-good waited=1500ms addons=2/4 " +
+                "cachedChecked=0 pick=1080p/english/url",
             line
         )
+    }
+
+    @Test
+    fun `the line counts the hashes checked during collection`() {
+        val line = AutoPlayQuality.graceLine(
+            reason = "fast-good",
+            waitedMs = 1_500L,
+            answered = 1,
+            addons = 4,
+            pick = null,
+            cachedChecked = 37
+        )
+        assertTrue("a cold fast close is distinguishable from a memo-warm one", line.contains("cachedChecked=37"))
     }
 
     @Test

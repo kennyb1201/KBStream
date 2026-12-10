@@ -133,6 +133,119 @@ class AutoplayWalkTest {
         assertEquals(1, resolves)
     }
 
+    // ── the two-row race (spec round 2, F2) ─────────────────────────────────
+
+    @Test
+    fun `two cached same-tier hashes resolve together and the first link wins`() = runBlocking {
+        val first = hash("first")
+        val second = hash("second")
+        val won = link("second-link")
+        var active = 0
+        var most = 0
+        val raced = mutableListOf<String>()
+        val start = AutoplayWalk.start(
+            candidates = listOf(first, second),
+            pick = headPick,
+            resolve = { row ->
+                active++
+                most = maxOf(most, active)
+                kotlinx.coroutines.delay(20)
+                active--
+                if (row === second) won else null
+            },
+            canRace = { _, _ -> true },
+            onRace = { raced += it }
+        )
+        assertEquals("both legs ran at the same time, not one after the other", 2, most)
+        assertSame(won, start?.stream)
+        assertTrue(start!!.resolved)
+        assertEquals(listOf("won"), raced)
+    }
+
+    @Test
+    fun `a race the rule forbids stays serial`() = runBlocking {
+        val first = hash("first")
+        val second = hash("second")
+        var active = 0
+        var most = 0
+        val tried = mutableListOf<Stream>()
+        AutoplayWalk.start(
+            candidates = listOf(first, second),
+            pick = headPick,
+            resolve = { row ->
+                tried += row
+                active++
+                most = maxOf(most, active)
+                kotlinx.coroutines.delay(10)
+                active--
+                null
+            },
+            canRace = { _, _ -> false },
+            onRace = { error("no race was allowed") }
+        )
+        assertEquals("the walk never ran two resolves at once", 1, most)
+        assertEquals("and it still tried the rows in order", listOf(first, second), tried)
+    }
+
+    @Test
+    fun `a raced pair that both fail continues the walk`() = runBlocking {
+        val first = hash("first")
+        val second = hash("second")
+        val free = link("free")
+        val raced = mutableListOf<String>()
+        val start = AutoplayWalk.start(
+            candidates = listOf(first, second, free),
+            pick = headPick,
+            resolve = { kotlinx.coroutines.delay(10); null },
+            canRace = { _, _ -> true },
+            onRace = { raced += it }
+        )
+        assertSame("the walk goes on exactly as the serial walk would", free, start?.stream)
+        assertEquals(listOf("lost"), raced)
+    }
+
+    @Test
+    fun `a race charges the budget once`() = runBlocking {
+        val first = hash("first")
+        val second = hash("second")
+        val third = hash("third")
+        val free = link("free")
+        val resolved = mutableListOf<Stream>()
+        val start = AutoplayWalk.start(
+            candidates = listOf(first, second, third, free),
+            pick = headPick,
+            resolve = { row ->
+                resolved += row
+                kotlinx.coroutines.delay(5)
+                null
+            },
+            maxAttempts = 1,
+            canRace = { _, _ -> true },
+            onRace = {}
+        )
+        assertEquals(
+            "one attempt spent the whole race - two legs, one charge",
+            listOf(first, second),
+            resolved
+        )
+        assertSame("the third hash is never reached, and the link still starts", free, start?.stream)
+    }
+
+    @Test
+    fun `a url head never races the hash behind it`() = runBlocking {
+        val free = link("free")
+        var resolves = 0
+        val start = AutoplayWalk.start(
+            candidates = listOf(free, hash("behind")),
+            pick = headPick,
+            resolve = { resolves++; null },
+            canRace = { _, _ -> true },
+            onRace = { error("a url row has nothing to race") }
+        )
+        assertSame(free, start?.stream)
+        assertEquals(0, resolves)
+    }
+
     @Test
     fun `a pick that never leaves the list cannot spin the walk`() = runBlocking {
         val row = hash("only")

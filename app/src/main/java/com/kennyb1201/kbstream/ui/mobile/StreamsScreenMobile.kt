@@ -43,6 +43,7 @@ import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
+import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
@@ -309,14 +310,19 @@ fun StreamsScreenMobile(
                 // Spec F5, the TV picker's own rule: a cached hash row starts
                 // ahead of an equal neighbour inside its tier, and the list on
                 // screen keeps the order it published.
-                val ordered = CachedInstantPromotion.promote(
-                    sources,
-                    TorBoxClient.knownCached(sources.map { it.infoHash })
-                )
+                val walkCached = TorBoxClient.knownCached(sources.map { it.infoHash })
+                val ordered = CachedInstantPromotion.promote(sources, walkCached)
                 val start = AutoplayWalk.start(
                     candidates = ordered,
                     pick = { remaining -> autoplayPickFrom(remaining) },
-                    resolve = { TorBoxResolve.playableStream(context, it) }
+                    resolve = { TorBoxResolve.playableStream(context, it) },
+                    // Spec round 2, F2: the phone's half of the race rule.
+                    canRace = { first, second ->
+                        TorBoxInstantRules.canRace(first, second, walkCached) { row ->
+                            TorBoxResolve.mayCreate(context, row)
+                        }
+                    },
+                    onRace = TorBoxResolve::noteRace
                 )
                 StreamRankReport.noteAutoPlay(
                     (start?.let { picked ->

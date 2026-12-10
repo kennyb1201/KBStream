@@ -27,9 +27,20 @@ class ResolveStoryTest {
             outcome = "played"
         ).line()
         assertEquals(
-            "resolve cached=memo account=memo files=memo dl=1 total=180ms outcome=played",
+            "resolve cached=memo account=memo files=memo dl=1 total=180ms " +
+                "outcome=played premint=none",
             line
         )
+    }
+
+    @Test
+    fun `a reused pre-mint names itself and a raced one names the race`() {
+        val hit = ResolveStory(premint = "hit", outcome = "played").line()
+        assertTrue(hit.contains("premint=hit"))
+        assertTrue("a resolve that was not raced says nothing about a race", !hit.contains("race="))
+        val raced = ResolveStory(race = "won", outcome = "raced").line()
+        assertTrue(raced.contains("race=won"))
+        assertTrue(raced.contains("premint=none"))
     }
 
     @Test
