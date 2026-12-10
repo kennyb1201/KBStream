@@ -171,6 +171,7 @@ import com.kennyb1201.kbstream.data.library.LibraryIds
 import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.data.library.libraryRailTypeSuffix
 import com.kennyb1201.kbstream.data.reporting.CwFilterTrace
+import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
 import com.kennyb1201.kbstream.data.reporting.RecompositionTrace
 import com.kennyb1201.kbstream.data.reporting.SpotlightDiagTrace
@@ -1448,7 +1449,7 @@ private class HeroHeldBitmap {
  * prefetch half already pays for.
  */
 @Composable
-private fun HeroBackdropArt(url: String?) {
+private fun HeroBackdropArt(url: String?, switchKey: String? = null) {
     val context = LocalContext.current
     val held = remember { HeroHeldBitmap() }
     AsyncImage(
@@ -1491,9 +1492,14 @@ private fun HeroBackdropArt(url: String?) {
             // Coil hands back the key it wrote under, so the entry this draw
             // replaced can be removed without reconstructing Coil's key.
             held.hold(context, url, state.result.memoryCacheKey)
-            ImageLoadTrace.noteHeroDraw(
-                state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE
-            )
+            val fromMemory = state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE
+            ImageLoadTrace.noteHeroDraw(fromMemory)
+            // The other end of the `hero.switch` sample (2026-12-10, F1): the
+            // ViewModel notes when focus settled, this notes when the art the
+            // viewer is waiting for is actually on screen. Keyed by title, not
+            // by url - the url drawn is the display site's (an override or the
+            // full-resolution upgrade), and the sample is about the title.
+            HeroSwitchTrace.drawn(switchKey, fromMemory)
         }
     )
 }
@@ -1864,6 +1870,12 @@ private fun HomeHero(
     val backdrop = backdropArt
         ?: meta?.poster
         ?: preview.poster
+
+    // What the `hero.switch` sample is filed under (2026-12-10, F1) - the same
+    // "$id:$type" HomeViewModel notes when focus settles. A KB folder or a Browse
+    // tile owns the hero through its own path, not through the ViewModel, so its
+    // draw finds no pending settle and is simply not sampled.
+    val heroSwitchKey = "${preview.id}:${preview.type}"
 
     // TMDB's English wordmark, and nothing else. The hero used to fall back to
     // the add-on's own `logo` (via the resolved meta and the raw preview) when
@@ -2858,12 +2870,12 @@ private fun HomeHero(
                                 modifier = Modifier.fillMaxSize()
                             ) { rendered ->
                                 if (!rendered) {
-                                    HeroBackdropArt(backdrop)
+                                    HeroBackdropArt(backdrop, heroSwitchKey)
                                 }
                             }
                         }
                     } else {
-                        HeroBackdropArt(backdrop)
+                        HeroBackdropArt(backdrop, heroSwitchKey)
                     }
                 }
 

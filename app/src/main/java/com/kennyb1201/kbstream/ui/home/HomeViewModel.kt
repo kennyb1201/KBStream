@@ -46,6 +46,7 @@ import com.kennyb1201.kbstream.data.mdblist.mdbListNextEpisodeShowIndex
 import com.kennyb1201.kbstream.data.notifications.NewEpisodeRules
 import com.kennyb1201.kbstream.data.player.rerootedEpisodeStreamId
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
+import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.reporting.CwLoadTrace
@@ -2168,30 +2169,65 @@ class HomeViewModel @Inject constructor(
         }
 
     /**
-     * Waits out the art tier's dwell (spec 2026-11-15, scrolling round two F2).
+     * Waits until the hero art for [artwork] can be DRAWN - not until a clock says
+     * so (2026-12-10, "hero takes forever to switch").
      *
-     * The hero's resolution has two tiers. META - title, year, rating, synopsis,
-     * cast, the trailer key - lands after [HERO_RESOLVE_DWELL_MS], as it always
-     * has. ART - the backdrop and clearlogo URLs, which are what makes the screen
-     * decode a 1280x720 bitmap - lands only once the focus has been still for
-     * [HERO_ART_DWELL_MS].
+     * This replaces the art tier's fixed 600 ms publish gate,
+     * which stacked on top of two 150 ms settle windows and put the backdrop URL on
+     * screen ~750 ms after focus stopped - before its decode and crossfade. The
+     * dwell existed to hide a 1280x720 decode that measured ~500 ms warm, and the
+     * fix it was waiting for is readiness:
      *
-     * 600ms sits above a rail walk step (a held repeat is ~30-100ms, a deliberate
-     * step ~300ms) and above the glow settle (220ms), and below a viewer's pause
-     * (~1s), so a walk pays the meta resolve per card and the decode only where
-     * the viewer stops.
+     *  - the decode happens HERE, through the same request the hero draws with
+     *    (url, size and bitmap config, see [warmHeroArtBitmap]), so a warm hit
+     *    returns in about a frame and the publish below is immediate;
+     *  - a cold title pays its decode now, into the memory entry the draw reads, so
+     *    the draw does NOT decode it a second time and the old backdrop holds only
+     *    until the bitmap exists;
+     *  - a decode that cannot finish in [HERO_ART_READY_TIMEOUT_MS] does not hold
+     *    the resolve: the URL publishes anyway and the draw takes over, which is
+     *    exactly yesterday's behaviour. A dead host must not pin the previous
+     *    title's art to the screen.
      *
-     * The gate needs no timer of its own: this runs inside `heroResolveJob`, which
-     * [resolveHeroMeta] cancels the moment focus moves, so a step that does not
-     * survive the dwell never reaches the publish below. The old art stays up in
-     * the meantime - the hold-over the method already keeps for exactly this
-     * reason - so nothing flashes and nothing blanks while a walk passes through.
+     * No per-step churn is introduced: this still runs inside `heroResolveJob`,
+     * which [resolveHeroMeta] cancels the moment focus moves, and the job only
+     * starts once the host's single settle window has expired. A card merely
+     * crossed is never decoded.
      */
-    private suspend fun awaitHeroArtDwell(startedAtMs: Long) {
-        val remaining =
-            HERO_ART_DWELL_MS -
-                (android.os.SystemClock.elapsedRealtime() - startedAtMs)
-        if (remaining > 0) delay(remaining)
+    private suspend fun awaitHeroArtReady(artwork: HeroArtwork?) {
+        if (artwork?.backdropUrl.isNullOrBlank()) return
+        // A decode that runs past the window keeps running behind the draw, which
+        // joins that same request instead of starting another (Coil dedupes by
+        // url + size): the timeout only stops THIS await from holding the publish.
+        withTimeoutOrNull(HERO_ART_READY_TIMEOUT_MS) { heroBackdropDecoded(artwork) }
+    }
+
+    /**
+     * Decodes [artwork]'s backdrop into the memory entry the hero draws from.
+     *
+     * The request is [warmHeroArtBitmap]'s, without that method's warm accounting:
+     * this decode is the hero's OWN draw moving earlier, not a lookahead warm, and
+     * counting it as a warm would report a hit rate that the walk did not earn.
+     *
+     * @return true when the bitmap is in the cache (a memory hit or a fresh
+     *   decode); false when the request failed, in which case the publish proceeds
+     *   and the draw reports the failure the way it always has.
+     */
+    private suspend fun heroBackdropDecoded(artwork: HeroArtwork?): Boolean {
+        val url = TmdbRepository.fullResBackdropUrl(artwork?.backdropUrl) ?: return false
+        val application = getApplication<Application>()
+        return runCatchingCancellable {
+            val result = coil3.SingletonImageLoader.get(application).execute(
+                coil3.request.ImageRequest.Builder(application)
+                    .data(url)
+                    .size(HERO_LOOKAHEAD_BITMAP_WIDTH, HERO_LOOKAHEAD_BITMAP_HEIGHT)
+                    // The draw's own config: a software warm writes an entry the
+                    // hardware draw never reads (see [warmHeroArtBitmap]).
+                    .allowBackdropHardware(application)
+                    .build()
+            )
+            result is coil3.request.SuccessResult
+        }.getOrDefault(false)
     }
 
     fun resolveHeroMeta(
@@ -2244,21 +2280,22 @@ class HomeViewModel @Inject constructor(
 
         heroResolveJob = viewModelScope.launch {
             try {
-                // Dwell before any network work: scrolling a rail with the
-                // D-pad fires one focus event per card. Without this pause
-                // every transitively-focused title launched a full meta +
-                // detail + artwork chain before being canceled, wasting
-                // requests and starving the ones that mattered. Focus that
-                // survives 150ms is a deliberate stop - resolve it fully.
-                val resolveStartedAtMs = android.os.SystemClock.elapsedRealtime()
-                delay(HERO_RESOLVE_DWELL_MS)
+                // ONE settle clock (2026-12-10, F1). Both callers - HomeHeroHost
+                // and SpotlightHeroFocusDriver - already wait the same 150 ms
+                // window before calling this, so the 150 ms this job used to
+                // delay a second time was pure stacking: every hero switch paid
+                // it twice. The stillness guarantee is the caller's, and it is
+                // what makes the legs below safe to start immediately.
+                //
+                // The start of this job is the settle instant the hero-switch
+                // line measures from: focus stopped, and the resolve that the
+                // viewer is waiting for began.
+                HeroSwitchTrace.settled("$requestedId:$requestedType")
 
                 // The near-field warms are NOT here any more (spec 2026-11-17,
-                // F1). They used to run after this dwell, which a held D-pad
-                // never survives - so the walk outran them. They fire from the
-                // focus handler instead, through [warmHeroFocus], before the
-                // debounce even starts. What stays gated by the dwell is what
-                // this job PUBLISHES.
+                // F1). They fire from the focus handler instead, through
+                // [warmHeroFocus], before the settle window even starts. What
+                // stays gated by the window is what this job PUBLISHES.
 
                 coroutineScope {
                     val addonMetaDeferred = async {
@@ -2369,22 +2406,42 @@ class HomeViewModel @Inject constructor(
                     // them is what made the hero show a plain title for a
                     // beat before the backdrop/logo appeared. Metadata
                     // (year, synopsis, cast) still lands with finalMeta.
+                    // The settled marker's two legs (2026-12-10, F1).
+                    //
+                    // `_heroSettledKey` used to publish only after the add-on
+                    // meta leg answered, so the slowest network round trip held
+                    // the marker - and with it the expanded panel's backdrop,
+                    // logo and counts - even though the text and the art were
+                    // already on screen. It now publishes when those two are up
+                    // (or when the art says it has none), and the add-on leg
+                    // refines the same fields in place afterwards, exactly as the
+                    // text already does.
+                    val readyLegs = java.util.concurrent.atomic.AtomicInteger(0)
+                    fun markHeroLegReady() {
+                        if (readyLegs.incrementAndGet() != 2) return
+                        _heroSettledKey.value = "$requestedId:$requestedType"
+                    }
+
                     launch {
                         val earlyArt = artworkDeferred.await()
-                        // F2 (spec 2026-11-15, scrolling round two): the art
-                        // FETCH runs here, in parallel and at meta time, but its
-                        // result is HELD until the focus has been still for
-                        // [HERO_ART_DWELL_MS]. A rail walk then pays the meta
-                        // resolve per card and the 1280x720 decode only where
-                        // the viewer actually stops - the old art stays up in
-                        // the meantime, so nothing flashes and nothing blanks.
-                        awaitHeroArtDwell(resolveStartedAtMs)
+                        // F2 (spec 2026-11-15, scrolling round two), rewritten
+                        // from a dwell to readiness (2026-12-10, F1): the art
+                        // FETCH still runs in parallel and at meta time, but the
+                        // publish now waits for the BITMAP, not for 600 ms of
+                        // stillness. A warm hit publishes in about a frame, a cold
+                        // title holds the previous backdrop only until its decode
+                        // lands, and a card merely crossed is never decoded -
+                        // this job is cancelled the moment focus moves.
+                        awaitHeroArtReady(earlyArt)
                         earlyArt?.backdropUrl
                             ?.takeIf { it.isNotBlank() }
                             ?.let { _heroBackdropUrl.value = it }
                         earlyArt?.logoUrl
                             ?.takeIf { it.isNotBlank() }
                             ?.let { _heroLogoUrl.value = it }
+                        // A title with no backdrop is an answer too: the hero has
+                        // nothing to wait for, so the marker must not wait either.
+                        markHeroLegReady()
 
                         // The hero-size warm is NOT fired here any more
                         // (0.9.400): this is the frame the hero draws in, so a
@@ -2433,14 +2490,16 @@ class HomeViewModel @Inject constructor(
                             addonMeta = null,
                             tmdb = earlyDetail,
                             // No artwork leg yet: the art tier publishes on its
-                            // own dwell-gated path, so this is only the Meta's
-                            // own fallback chain (the card's own backdrop today).
+                            // own readiness path, so this is only the Meta's own
+                            // fallback chain (the card's own backdrop today).
                             backdrop = earlyDetail?.backdropPath
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { TmdbRepository.BACKDROP_BASE + it }
                                 ?: item.background,
                             logo = null
                         )
+                        // Text is the marker's other leg (see markHeroLegReady).
+                        markHeroLegReady()
                     }
 
                     val resolvedAddonMeta = addonMetaDeferred.await()
@@ -2528,12 +2587,12 @@ Log.d(
                     // resolvedLogo/resolvedBackdrop are resolved independently above (TMDB
                     // + heroArtwork), so publish them on their own state regardless of
                     // whether finalMeta exists, instead of losing them via the ?.copy() above.
-                    // Art is the SLOW tier (F2, spec 2026-11-15): the same dwell
-                    // gate as the early publish above, so a resolve that lands a
-                    // full set inside a walk step still leaves the walking art
-                    // alone. At rest this is a no-op wait - the dwell has already
-                    // passed - and the published set is byte-identical.
-                    awaitHeroArtDwell(resolveStartedAtMs)
+                    // Art is the SLOW tier: the same readiness wait as the early
+                    // publish above (2026-12-10, F1), which at this point is a
+                    // memory hit for the bitmap that publish already decoded -
+                    // so it costs about a frame and the published set is
+                    // byte-identical to yesterday's.
+                    awaitHeroArtReady(heroArtwork)
                     _heroBackdropUrl.value = resolvedBackdrop
                     _heroBackdropPicture.value = resolvedBackdropPicture
                     _heroLogoUrl.value = resolvedLogo
@@ -4339,11 +4398,11 @@ Log.d(
      *
      * So the settle is the unit, not the step: every arrival cancels the pending
      * warm and restarts the delay, and the only card that survives is the one the
-     * walk stopped on - which is also the only card the hero will publish, after
-     * [HERO_ART_DWELL_MS] of stillness. [HERO_WARM_AFTER_ART_MS] of the dwell is
-     * all the warm is given up front, and since 2026-11-27 that is short enough
-     * for the measured decode to fit the lead the dwell leaves it - the card's
-     * url is resolved at the arrival, so the delay gates only the decode. A
+     * walk stopped on - which is also the only card the hero will publish, once
+     * its art is READY (2026-12-10). [HERO_WARM_AFTER_ART_MS] is all the warm is
+     * given up front, and since 2026-11-27 that is short enough for the measured
+     * decode to fit the lead the resolve leaves it - the card's url is resolved at
+     * the arrival, so the delay gates only the decode. A
      * cancelled warm is not a lost one:
      * the next settle asks again, and the cancelled job's own `finally` releases
      * [heroArtPrefetchInFlight] so a card is never left wedged in it.
@@ -19526,18 +19585,25 @@ private suspend fun calculateEpisodesRemaining(
         // card), but 100ms less dead time per resolve than the old 250ms —
         // artwork+detail are cached/aggressive enough to absorb the extra
         // in-flight requests.
-        private const val HERO_RESOLVE_DWELL_MS = 150L
+        //
+        // NOT DELAYED HERE ANY MORE (2026-12-10, F1). Both hosts already wait
+        // this window before calling [resolveHeroMeta], so the ViewModel's own
+        // copy of it made every hero switch pay the settle twice.
 
         /**
-         * How long the focus must be STILL before the hero's ART publishes (spec
-         * 2026-11-15, scrolling round two F2).
+         * How long the art readiness wait may hold the publish (2026-12-10, F1).
          *
-         * The meta tier keeps [HERO_RESOLVE_DWELL_MS]; this is the art tier - the
-         * backdrop and clearlogo, i.e. the 1280x720 decode. Longer than a walk
-         * step (~300ms) and than the glow settle (220ms), shorter than a
-         * deliberate pause (~1s).
+         * [awaitHeroArtReady] decodes the backdrop before publishing its URL so
+         * the hero can drawn it instead of holding the old art through an unseen
+         * decode. A warm hit answers in about a frame. A cold title's decode is the
+         * box's own number, and the only case this bounds is a fetch that will not
+         * finish at all: past this window the URL publishes anyway and the draw
+         * takes over, which is what the hero did before this change. Sized at two
+         * measured warm decodes (~500 ms each) so a slow-but-working box still
+         * gets the readiness path, while a dead host cannot pin the previous
+         * title's art to the screen.
          */
-        private const val HERO_ART_DWELL_MS = 600L
+        private const val HERO_ART_READY_TIMEOUT_MS = 1_200L
 
         /**
          * Cards after the focused one that the EPISODE-ROW warm covers (F3).
@@ -19579,11 +19645,13 @@ private suspend fun calculateEpisodesRemaining(
          * still owed a warm 80ms later.
          *
          * The upper bound is the arithmetic the hit rate is made of, and it is
-         * tight: the hero publishes its art (and draws) after
-         * [HERO_ART_DWELL_MS] of stillness, and the warm's decode alone measured
-         * `warmP50=499ms` on the 6390 walk. At 250ms that left ~350ms for a
-         * 499ms decode - every settle warm landed after its draw, which is the
-         * 6395 walk's `hits=1 misses=6 rate=14%`. So the delay can be at most
+         * tight: the warm's decode alone measured `warmP50=499ms` on the 6390
+         * walk, against a window that used to be a fixed 600 ms art dwell. At
+         * 250ms that left ~350ms for a 499ms decode - every settle warm landed
+         * after its draw, which is the 6395 walk's `hits=1 misses=6 rate=14%`.
+         * The publish is a readiness wait today rather than a dwell, so a warm
+         * that lands after the decode has started joins that decode instead of
+         * losing to it. So the delay can be at most
          * ~100ms; 80 leaves a frame or two of margin and is still several times
          * the measured step cadence (169 arrivals over 216 frames), so a walk
          * that is still moving cancels the timer before it ever decodes.

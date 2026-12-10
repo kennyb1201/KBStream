@@ -7,8 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The scrolling round-two wiring (spec 2026-11-15): the two-tier hero dwell, the
- * lookahead warm, and the graded bitmap trim.
+ * The scrolling round-two wiring (spec 2026-11-15): the two-tier hero resolve,
+ * the lookahead warm, and the graded bitmap trim.
+ *
+ * The art tier's mechanism changed on 2026-12-10 (spec F1): it publishes when the
+ * bitmap is READY instead of after a 600 ms dwell, and the ViewModel no longer
+ * repeats the host's settle window. The cases below pin the new spelling; the
+ * lookahead and trim cases are unchanged.
  *
  * Each of these is a small number of lines in a very large file, and each has a
  * slower spelling that looks just as correct in review: art published with the
@@ -47,53 +52,59 @@ class ScrollRoundTwoContractTest {
         const val MEMORY = "com/kennyb1201/kbstream/data/memory/MemoryPressure.kt"
     }
 
-    // ── F2: meta at 150ms, art at a real stop ─────────────────────────────
+    // ── F2/F1: one settle window, art on readiness ─────────────────────────
 
     @Test
-    fun `the art tier waits for its own dwell, the meta tier does not`() {
+    fun `the settle window is paid once and art publishes on readiness`() {
         val vm = source(VIEW_MODEL)
-        assertTrue(
-            "the art dwell must be 600ms",
-            vm.contains("private const val HERO_ART_DWELL_MS = 600L")
-        )
-        assertTrue(
-            "the meta tier must keep its 150ms dwell",
-            vm.contains("private const val HERO_RESOLVE_DWELL_MS = 150L")
-        )
-        // Every art publish inside the hero resolve goes through the gate.
         val resolve = vm.substringAfter("fun resolveHeroMeta(")
             .substringBefore("// ── The phone Home billboard")
-        assertTrue(
-            "the hero resolve must gate its art",
-            resolve.contains("awaitHeroArtDwell(resolveStartedAtMs)")
+        assertFalse(
+            "both hosts already wait the settle window; a ViewModel copy made every " +
+                "hero switch pay it twice",
+            resolve.contains("delay(HERO_RESOLVE_DWELL_MS)")
         )
-        assertEquals(
-            "both art publishes - the early one and the full set - go through the " +
-                "gate; a third, ungated assignment would flash the art on a step",
-            2,
-            resolve.windowed("awaitHeroArtDwell(resolveStartedAtMs)".length)
-                .count { it == "awaitHeroArtDwell(resolveStartedAtMs)" }
+        assertFalse(
+            "the fixed 600ms art dwell is gone: it stacked on the two settle windows",
+            vm.contains("HERO_ART_DWELL_MS")
         )
-        // The gate is only useful because the job dies on a focus move.
+        // Every art publish inside the hero resolve goes through the readiness
+        // wait - the early one and the full set.
         assertTrue(
-            "the dwell gate rides the resolve job's cancellation",
+            "the hero resolve must publish art when it can be drawn",
+            resolve.contains("awaitHeroArtReady(earlyArt)") &&
+                resolve.contains("awaitHeroArtReady(heroArtwork)")
+        )
+        assertTrue(
+            "a fetch that never finishes may not pin the old art: the wait is bounded",
+            vm.contains("withTimeoutOrNull(HERO_ART_READY_TIMEOUT_MS)")
+        )
+        assertTrue(
+            "readiness decodes through the hero draw's own request, so the draw does " +
+                "not decode it again",
+            vm.contains("private suspend fun heroBackdropDecoded") &&
+                vm.contains("allowBackdropHardware(application)")
+        )
+        // The wait is only cheap because the job dies on a focus move.
+        assertTrue(
+            "the readiness wait rides the resolve job's cancellation",
             vm.contains("heroResolveJob?.cancel()")
         )
     }
 
     @Test
-    fun `the early art fetch still runs in parallel, only its publish is held`() {
+    fun `the early art fetch still runs in parallel, only its publish waits`() {
         val vm = source(VIEW_MODEL)
         val resolve = vm.substringAfter("fun resolveHeroMeta(")
             .substringBefore("// ── The phone Home billboard")
         val artworkFetch = resolve.indexOf("val artworkDeferred = async")
         val earlyLaunch = resolve.indexOf("val earlyArt = artworkDeferred.await()")
-        val dwell = resolve.indexOf("awaitHeroArtDwell(resolveStartedAtMs)")
+        val ready = resolve.indexOf("awaitHeroArtReady(earlyArt)")
         assertTrue("the artwork fetch must stay in the parallel block", artworkFetch > 0)
         assertTrue("the early publish still awaits the fetch", earlyLaunch > artworkFetch)
         assertTrue(
-            "and then waits out the art dwell before publishing",
-            dwell > earlyLaunch
+            "and then waits for the bitmap before publishing it",
+            ready > earlyLaunch
         )
     }
 
@@ -178,8 +189,8 @@ class ScrollRoundTwoContractTest {
             resolve.contains("warmHeroLookahead(item)")
         )
         assertTrue(
-            "while the dwells still gate what the resolve PUBLISHES",
-            resolve.contains("delay(HERO_RESOLVE_DWELL_MS)")
+            "while readiness still gates what the resolve PUBLISHES",
+            resolve.contains("awaitHeroArtReady(")
         )
         // The focus handler still starts the half that is cheap per step.
         val screen = source(SCREEN)

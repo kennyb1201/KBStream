@@ -608,6 +608,12 @@ object Diagnostics {
         // so "taps feel laggy" has a number that either agrees or does not.
         report.begin("input")
         InputLatency.line()?.let { report.appendLine(it) }
+        // What the hero switch cost, which nothing else can say: from focus stop to
+        // the new backdrop on screen, split into a warm hit and a cold decode. The
+        // 2026-12-10 report was "the hero takes forever to switch", and every
+        // existing line measured a clock or a decode, not that wait.
+        report.begin("hero")
+        HeroSwitchTrace.lines().forEach { report.appendLine(it) }
         // What the Detail page's season-row reveal decided, per ask: the neighbour
         // row's key, the branch that fired (fit / dont-fit-neighbour /
         // settled-zero / unmeasured) and the delta applied. Empty until a row
