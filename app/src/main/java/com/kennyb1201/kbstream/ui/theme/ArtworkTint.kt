@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
+import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -166,6 +167,14 @@ internal fun rememberArtworkTintState(url: String?): ArtworkTintState {
     LaunchedEffect(key) {
         if (key == null || tint != null) return@LaunchedEffect
         if (ArtworkTintCache.isRecentMiss(key)) return@LaunchedEffect
+        // A walk asks for a colour on every focus step, and the strip is the least
+        // urgent thing on the screen: each answer lands as two colour crossfades
+        // plus a fade, 420 ms of frame work, in the same frames as the viewer's
+        // presses. So the sample STANDS ASIDE while the keys are moving and takes
+        // its colour when they stop (see WalkQuietGate). The 2026-12-10 paste had
+        // `walkQuiet: yields=0` with `input: p50=33ms over33=33` - nothing on
+        // Home ever asked the gate - so this pass asks, and counts.
+        yieldToWalk()
         // This runs before the header's own image request has necessarily
         // finished - and the tint exists to describe THAT art - so a sample that
         // finds no file yet asks again shortly instead of giving up for the rest
@@ -195,6 +204,10 @@ internal fun rememberArtworkTintState(url: String?): ArtworkTintState {
             .filter { arrived -> arrived == key }
             .collect {
                 if (ArtworkTintCache.get(key) != null) return@collect
+                // Same rule as the window above: art that lands mid-walk is
+                // sampled when the walk ends, not under the press that is drawing
+                // the next card.
+                yieldToWalk()
                 val computed = withContext(Dispatchers.IO) { sampleFromCache(context, key) }
                 if (computed != null) {
                     ArtworkTintCache.put(key, computed)
