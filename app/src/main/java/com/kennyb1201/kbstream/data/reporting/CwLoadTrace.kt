@@ -27,17 +27,46 @@ internal object CwLoadTrace {
     /** Lines kept. A few entries, not a session's worth: the last entry is the report. */
     private const val MAX_LINES = 24
 
+    /**
+     * A span between two lines of one build that is worth naming (audit
+     * 2026-12-10).
+     *
+     * The 0.9.753 paste published at `t=+45s` and again at `t=+75s`, and the
+     * question it could not answer was where the first 45 seconds went: every
+     * line carried its own offset, so the answer was a subtraction across two
+     * lines that a reader has to find and pair up - and on this device the
+     * rail's paint and the ViewModel's publishes arrive on different threads, so
+     * the pair is not always the adjacent pair.
+     *
+     * Five seconds is the threshold: the load's own deadline is 8s, and a gap
+     * below a second is a normal hand-off, not a stall.
+     */
+    private const val GAP_MS = 5_000L
+
     private val lines = ArrayDeque<String>()
+
+    /** The build and offset of the line added last, for [GAP_MS]. */
+    private var lastBuildId = 0L
+    private var lastAtMs = 0L
 
     /**
      * Records [what] for the load [buildId], [atMs] after that load started.
      *
      * Safe from any thread: the rail reports its first paint from the composition
      * and the ViewModel reports the publishes from its own coroutine.
+     *
+     * A line more than [GAP_MS] after the previous line of the SAME build is
+     * marked with that span, so the paste names the stall instead of leaving it
+     * to be subtracted out. A first line, a new build, or a clock that went
+     * backwards carries no mark: the span is then not this build's waiting.
      */
     fun note(buildId: Long, atMs: Long, what: String) {
         synchronized(lines) {
-            lines.addLast("build=$buildId t=+${atMs}ms $what")
+            val gap = if (buildId == lastBuildId) atMs - lastAtMs else 0L
+            val mark = if (gap >= GAP_MS) " (gap +${gap}ms)" else ""
+            lines.addLast("build=$buildId t=+${atMs}ms $what$mark")
+            lastBuildId = buildId
+            lastAtMs = atMs
             while (lines.size > MAX_LINES) lines.removeFirst()
         }
     }

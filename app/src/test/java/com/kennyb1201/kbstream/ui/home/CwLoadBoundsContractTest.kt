@@ -153,7 +153,16 @@ class CwLoadBoundsContractTest {
     fun `the load's records carry the build they belong to`() {
         assertTrue(
             "the trace has to key its lines by load",
-            squash(trace).contains("lines.addLast(\"build=\$buildId t=+\${atMs}ms \$what\")")
+            squash(trace).contains(
+                "lines.addLast(\"build=\$buildId t=+\${atMs}ms \$what\$mark\")"
+            )
+        )
+        assertTrue(
+            "and a long span inside one build is named on the line that follows it, " +
+                "so the paste says where the load stalled instead of leaving it to be " +
+                "subtracted out across two lines",
+            squash(trace).contains("val gap = if (buildId == lastBuildId) atMs - lastAtMs else 0L") &&
+                squash(trace).contains("val mark = if (gap >= GAP_MS) \" (gap +\${gap}ms)\" else \"\"")
         )
         assertTrue(
             "each pass starts its own build",
