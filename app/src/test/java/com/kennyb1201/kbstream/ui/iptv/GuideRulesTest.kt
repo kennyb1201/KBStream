@@ -7,6 +7,7 @@ import com.kennyb1201.kbstream.data.iptv.IptvPlaylist
 import com.kennyb1201.kbstream.data.iptv.XmltvChannel
 import com.kennyb1201.kbstream.data.iptv.XmltvProgram
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
 import java.util.TimeZone
@@ -66,6 +67,13 @@ class GuideRulesTest {
     private fun utc(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
         LocalDateTime.of(year, month, day, hour, minute)
             .toInstant(ZoneOffset.UTC)
+            .toEpochMilli()
+
+    /** A wall-clock instant in the zone whose DST days the two cases use. */
+    private fun ny(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+        LocalDateTime.of(year, month, day, hour, minute)
+            .atZone(ZoneId.of("America/New_York"))
+            .toInstant()
             .toEpochMilli()
 
     // ---------------------------------------------------------------- remaining
@@ -256,6 +264,45 @@ class GuideRulesTest {
             formatCatchupWindow(
                 oneMinuteBefore,
                 oneMinuteBefore + 30L * 60_000L,
+                nowMillis = now
+            ).substringBefore(" \u00b7")
+        )
+    }
+
+    /**
+     * A day is not always 24 hours, and the caption used to assume it was: the
+     * window was "today + one day's milliseconds", so on a DST-change day one
+     * label ran late and the other ran early. Both cases below are the viewer's
+     * own clock, in the zone that changes.
+     */
+    @Test
+    fun `a window late on the fall-back day is still Today`() {
+        // 2026-11-01 is the US fall-back day and has 25 hours, so "today plus a
+        // day" lands at 23:00 and a start at 23:30 read as the weekday.
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        val now = ny(2026, 11, 1, 22, 0)
+        assertEquals(
+            "Today",
+            formatCatchupWindow(
+                ny(2026, 11, 1, 23, 30),
+                ny(2026, 11, 1, 23, 59),
+                nowMillis = now
+            ).substringBefore(" \u00b7")
+        )
+    }
+
+    @Test
+    fun `a window early on the day after the spring-forward day is not Today`() {
+        // 2026-03-08 is the US spring-forward day and has 23 hours, so "today
+        // plus a day" reached 01:00 the next morning and a 00:30 start read as
+        // "Today" on the Sunday when it was already the Monday.
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        val now = ny(2026, 3, 8, 12, 0)
+        assertEquals(
+            "Mon",
+            formatCatchupWindow(
+                ny(2026, 3, 9, 0, 30),
+                ny(2026, 3, 9, 1, 0),
                 nowMillis = now
             ).substringBefore(" \u00b7")
         )

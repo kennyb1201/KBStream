@@ -23,8 +23,6 @@ import java.util.Locale
  * and the reason this file has no Compose import: nothing here needs one.
  */
 
-private const val DAY_MS = 86_400_000L
-
 /**
  * Time left in the program now on air, or null when there is none to show.
  *
@@ -135,12 +133,29 @@ internal fun formatCatchupWindow(
     dayStart.set(Calendar.SECOND, 0)
     dayStart.set(Calendar.MILLISECOND, 0)
     val today = dayStart.timeInMillis
-    val dayLabel: String = when {
-        // Today, then yesterday, then the weekday name for anything older - and
-        // for anything in the future, which is what this branch did before the
-        // past was handled properly.
-        startUtcMillis >= today && startUtcMillis < today + DAY_MS -> "Today"
-        startUtcMillis >= today - DAY_MS && startUtcMillis < today -> "Yesterday"
+    // A calendar day is not always 24 hours: on the two DST-change days it is
+    // 23 or 25, so adding a day's worth of milliseconds to today's midnight
+    // walks into the wrong day.
+    // A window that began at 23:30 on a fall-back evening read as a weekday
+    // name instead of "Today", and one that began at 00:30 on the following
+    // morning read as "Today". Both days are found instead by flooring the
+    // start to its own midnight, which is the same day the viewer's clock shows.
+    val yesterday = (dayStart.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_MONTH, -1)
+    }.timeInMillis
+    val startDay = (dayStart.clone() as Calendar).apply {
+        timeInMillis = startUtcMillis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    // Today, then yesterday, then the weekday name for anything older - and
+    // for anything in the future, which is what this branch did before the
+    // past was handled properly.
+    val dayLabel: String = when (startDay) {
+        today -> "Today"
+        yesterday -> "Yesterday"
         else -> DateFormats.time(startUtcMillis, DateFormats.WEEKDAY)
     }
     return "$dayLabel \u00b7 ${fmt(startUtcMillis)}\u2013${fmt(endUtcMillis)}"
