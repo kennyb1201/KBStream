@@ -216,7 +216,12 @@ class TorBoxCloudPickerContractTest {
         assertTrue(
             "the resolver mints the link through the same requestdl path",
             resolve.contains("playCloudFile(context, stream, ref)") &&
-                resolve.contains("requestDownloadUrl(apiKey, ref.torrentId, ref.fileId)")
+                resolve.contains("requestDownloadUrl(") &&
+                resolve.contains("ref.torrentId,") &&
+                resolve.contains("ref.fileId,") &&
+                // The resolve story is the hash path's; a cloud row files a
+                // throwaway one rather than a `torbox.resolve` line.
+                resolve.contains("ResolveStory()")
         )
         assertTrue(
             "and a download of a cloud row resolves it first",
@@ -239,7 +244,7 @@ class TorBoxCloudPickerContractTest {
         )
         assertTrue(
             "the sync's own read feeds the picker's cache",
-            source(SYNC).contains("TorBoxCloudCache.seed(torrents)")
+            source(SYNC).contains("TorBoxCloudCache.seed(torrents, ")
         )
         assertTrue(
             "and the files are only read for names that already matched a title",

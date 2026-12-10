@@ -93,7 +93,9 @@ class PlayerFixWaveContractTest {
         )
         assertTrue(
             "and a spent window ends the collection as a limit, not as a straggler",
-            loop.contains("graceLeftMs != null && graceLeftMs <= 0L -> null")
+            // `leftMs` since 2026-12-10 (F6): the shortest of the viewer's own
+            // window and the fast good-enough one is what the press spends.
+            loop.contains("leftMs != null && leftMs <= 0L -> null")
         )
         assertFalse(
             "the per-wait grace - the shape that spent six windows on six answers - is gone",

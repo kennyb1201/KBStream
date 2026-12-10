@@ -66,9 +66,13 @@ class StreamsDeepDiveContractTest {
                 loop.contains("graceOpenedAtMs = SystemClock.elapsedRealtime()")
         )
         assertTrue(
-            "what each wait sees is the window's REMAINDER, not a fresh grace",
+            "what each wait sees is the window's REMAINDER, not a fresh grace - and " +
+                "since 2026-12-10 (F6) the press spends the SHORTER of that window and " +
+                "the fast good-enough one, never a fresh copy of either",
             loop.contains("graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()") &&
-                loop.contains("withTimeoutOrNull(graceLeftMs)")
+                loop.contains("fastOpenedAtMs + FAST_GOOD_GRACE_MS - SystemClock.elapsedRealtime()") &&
+                loop.contains("listOfNotNull(graceLeftMs, fastLeftMs).minOrNull()") &&
+                loop.contains("withTimeoutOrNull(leftMs)")
         )
         assertFalse(
             "no per-wait grace value may come back: that is what multiplied the wait",
@@ -83,10 +87,13 @@ class StreamsDeepDiveContractTest {
 
     @Test
     fun `a hash row counts as startable, so a cold start does not wait for everyone`() {
+        // This one function, not the neighbourhood (2026-12-10): the slice used
+        // to run to requestCachedBadges and now takes in goodEnoughHead, whose
+        // memo read is its own rule below.
         val body = slice(
             viewModel,
             "private fun hasStartableRow(",
-            "private fun requestCachedBadges("
+            "private fun hasStrongHead("
         )
         assertTrue(
             "a hash row the walk can resolve is startable",
@@ -97,6 +104,18 @@ class StreamsDeepDiveContractTest {
                 "(requestCachedBadges), so consulting it made every cold-start hash-first " +
                 "answer unstartable by construction",
             body.contains("knownCached")
+        )
+        // The good-enough head MAY ask, and only as a process memo (F6): the
+        // spec says a hash row counts as startable for the fast start only when
+        // TorBox is already known to hold it, and a memory read is not I/O.
+        val goodEnough = slice(
+            viewModel,
+            "private fun goodEnoughHead(",
+            "private fun headPick("
+        )
+        assertTrue(
+            "the fast-start verdict counts a hash only when the memo already says cached",
+            goodEnough.contains("cachedHashes = TorBoxClient.knownCached(rows.map { it.infoHash })")
         )
     }
 
@@ -127,16 +146,19 @@ class StreamsDeepDiveContractTest {
         assertTrue(
             "and a strong hand still waits the short grace, so the common case is untouched",
             loop.contains("strongNow") &&
-                loop.contains("withTimeoutOrNull(graceLeftMs)")
+                loop.contains("withTimeoutOrNull(leftMs)")
         )
     }
 
     @Test
     fun `the strong-head test is autoplay's own pick, asked with no IO`() {
+        // Up to goodEnoughHead, not requestCachedBadges (2026-12-10): the
+        // fast-start test was added in between and it reads the cached memo on
+        // purpose (F6), which is a different rule from this one's.
         val predicate = slice(
             viewModel,
             "private fun hasStrongHead(",
-            "private fun requestCachedBadges("
+            "private fun goodEnoughHead("
         )
         assertTrue(
             "the episode identity comes from the id the request carries, the runtime from " +
@@ -158,7 +180,9 @@ class StreamsDeepDiveContractTest {
             "while (collected.size < streamAddons.size) {",
             "if (next == null) {"
         )
-        listOf("TorBoxResolve", "checkCached", "knownCached").forEach { io ->
+        // Call-shaped markers (2026-12-10): the memo's name appears in prose in
+        // the function that must NOT read it, and a sentence is not a call.
+        listOf("TorBoxResolve", "checkCached", "TorBoxClient.knownCached(").forEach { io ->
             assertFalse(
                 "no I/O in the grace decision - whether a hash is cached is the walk's " +
                     "business, and a round trip here is the cost the grace exists to bound: $io",

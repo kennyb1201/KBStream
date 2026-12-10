@@ -179,8 +179,13 @@ class TorBoxCloudTapAutoplayContractTest {
             main.contains("val walkCandidates = tappedRow?.let { listOf(it) + ordered } ?: ordered")
         )
         assertTrue(
-            "and the walk is handed the seeded list",
-            main.contains("candidates = walkCandidates,")
+            "and the walk is handed the seeded list - `walkOrdered`, which IS that " +
+                "list for a tapped press (2026-12-10: the cached promotion is " +
+                "skipped when one cloud file was pressed, so nothing is put in " +
+                "front of the row the viewer named)",
+            main.contains("candidates = walkOrdered,") &&
+                main.contains("val walkOrdered =") &&
+                main.contains("CachedInstantPromotion.promote(")
         )
         val resolveEnd = main.indexOf("val tappedRow =")
         val walkAt = main.indexOf("AutoplayWalk.start(")
