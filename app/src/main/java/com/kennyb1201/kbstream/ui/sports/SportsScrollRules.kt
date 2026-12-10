@@ -32,3 +32,22 @@ internal fun sportsScrollStep(rowHeight: Int, viewportHeight: Int): Int {
     val row = if (rowHeight > 0) rowHeight else viewportHeight
     return row.coerceIn(viewportHeight / 4, viewportHeight)
 }
+
+/**
+ * Whether a selected league tab has to be scrolled into view (spec 2026-12-10).
+ *
+ * The hub put the selection on screen with an UNCONDITIONAL `scrollToItem(\n * selectedIndex)` on every selection change, and that is what made the league
+ * chips feel wrong: a press on a chip in the middle of the strip slid that chip
+ * to the row's left edge, so the neighbouring chips jumped under the D-pad and
+ * the chip to the left disappeared for a press the viewer read as "choose this
+ * one". The row had also just been scrolled by the focus system to show the
+ * chip they pressed, so the two did a visible half-step against each other.
+ *
+ * A reveal is only a reveal when the tab is NOT already showing. [showing] is
+ * the row's own laid-out indices, so the first composition - where nothing is
+ * laid out yet and a restored selection deep in a long row has to exist before
+ * it can be focused (audit C10) - still scrolls; every press on a tab the
+ * viewer can already see does not.
+ */
+internal fun leagueTabNeedsReveal(index: Int, showing: Iterable<Int>): Boolean =
+    index >= 0 && index !in showing

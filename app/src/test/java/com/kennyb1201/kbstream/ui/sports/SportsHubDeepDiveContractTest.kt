@@ -160,9 +160,12 @@ class SportsHubDeepDiveContractTest {
             "LazyRow("
         )
         assertTrue(
-            "after scrolling it into view, which is what makes a deep restored " +
-                "selection exist at all",
-            rowScroll.contains("if (selectedIndex >= 0) state.scrollToItem(selectedIndex)") &&
+            "after revealing it, which is what makes a deep restored selection exist " +
+                "at all - and only when the row is not already showing it (spec " +
+                "2026-12-10: the unconditional scroll slid a pressed chip to the row's " +
+                "left edge and the chips either side jumped under the ring)",
+            rowScroll.contains("if (leagueTabNeedsReveal(selectedIndex, showing)) {") &&
+                rowScroll.contains("state.scrollToItem(selectedIndex)") &&
                 rowScroll.contains("onSelectionPlaced()")
         )
         assertTrue(

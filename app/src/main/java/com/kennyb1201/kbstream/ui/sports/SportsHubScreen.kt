@@ -1405,9 +1405,19 @@ private fun LeagueTabRow(
     // C10, 2026-10-23). Scrolling to the selection is what makes that claim
     // land; switching leagues scrolls the chosen tab into view for the same
     // reason, and nothing here moves focus.
+    // Revealing is for a selection the row is NOT already showing (spec
+    // 2026-12-10). The scroll used to run on every selection change, so a press
+    // on a chip in the middle of the strip slid it to the row's left edge - the
+    // chips either side jumped under the D-pad, and the revealed chip had just
+    // been scrolled into view by focus anyway, so the two moved against each
+    // other. `showing` is empty on the first pass, which is exactly when a
+    // restored selection deep in the row does have to be scrolled to exist.
     val selectedIndex = leagues.indexOfFirst { it.path == selectedPath }
     LaunchedEffect(selectedIndex, leagues.size) {
-        if (selectedIndex >= 0) state.scrollToItem(selectedIndex)
+        val showing = state.layoutInfo.visibleItemsInfo.map { info -> info.index }
+        if (leagueTabNeedsReveal(selectedIndex, showing)) {
+            state.scrollToItem(selectedIndex)
+        }
         // The selection is on screen now (or there is none to show), so say so:
         // the screen re-arms its entry claim on this and retries its frames
         // again (see SportsHubScreen). Being told a frame before the tab

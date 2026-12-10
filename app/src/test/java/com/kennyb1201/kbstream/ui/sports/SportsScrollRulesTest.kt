@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.sports
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,6 +48,30 @@ class SportsScrollRulesTest {
     fun `a viewport too small to measure has no step`() {
         assertEquals(0, sportsScrollStep(rowHeight = 200, viewportHeight = 0))
         assertEquals(0, sportsScrollStep(rowHeight = 200, viewportHeight = -10))
+    }
+
+    // ── the league tab row's reveal (spec 2026-12-10) ──────────────────────
+
+    @Test
+    fun `a tab the row is already showing is not scrolled to`() {
+        // The reported feel: pressing OK on a chip slid that chip to the row's
+        // left edge, so the chips either side jumped under the ring.
+        assertFalse(leagueTabNeedsReveal(2, listOf(0, 1, 2, 3, 4)))
+        assertFalse(leagueTabNeedsReveal(0, listOf(0, 1, 2)))
+    }
+
+    @Test
+    fun `a tab outside the viewport is revealed`() {
+        assertTrue(leagueTabNeedsReveal(7, listOf(0, 1, 2, 3)))
+        // Before the first layout pass nothing is showing, which is the case a
+        // restored selection deep in the row depends on.
+        assertTrue(leagueTabNeedsReveal(12, emptyList()))
+    }
+
+    @Test
+    fun `no selection has nothing to reveal`() {
+        assertFalse(leagueTabNeedsReveal(-1, emptyList()))
+        assertFalse(leagueTabNeedsReveal(-1, listOf(0, 1)))
     }
 
     @Test
