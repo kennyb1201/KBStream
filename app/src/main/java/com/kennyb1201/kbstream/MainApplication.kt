@@ -32,6 +32,7 @@ import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.reporting.CrashReporter
+import com.kennyb1201.kbstream.data.reporting.CrashReportPrefs
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.ProcessExitRecord
@@ -705,9 +706,24 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
      * names.
      */
     private fun initCrashReporting() {
-        // Refuses for a build with no DSN baked in, and for any JVM unit test
-        // even when one is - see CrashReporter.shouldInitCrashReporting.
-        if (!CrashReporter.shouldInitCrashReporting(BuildConfig.SENTRY_DSN)) return
+        // F9 (release blocker spec 2026-12-11): a shipped build may not fall
+        // back to a plaintext token store. Debug builds and unit tests keep the
+        // fallback, which is what they rely on to survive a process.
+        if (!BuildConfig.DEBUG) {
+            com.kennyb1201.kbstream.data.security.SecureTokenStore
+                .allowPlaintextFallback = false
+        }
+        // Refuses for a build with no DSN baked in, for any JVM unit test even
+        // when one is, and when the viewer has switched crash reports off (F5) - 
+        // see CrashReporter.shouldInitCrashReporting.
+        if (
+            !CrashReporter.shouldInitCrashReporting(
+                BuildConfig.SENTRY_DSN,
+                CrashReportPrefs.enabled(this)
+            )
+        ) {
+            return
+        }
         SentryAndroid.init(this) { options ->
             options.dsn = BuildConfig.SENTRY_DSN
             // Build identity on every event: crash reports aggregate per
@@ -764,6 +780,35 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 }
                 event
             }
+            // PERFORMANCE events were the hole in the scrub above (F5):
+            // `beforeSend` never runs for them, so a transaction name, a span
+            // description or a span's data map could carry the URL of an add-on
+            // manifest or an IPTV provider - and those embed account
+            // credentials in the path or the query. Only the host is kept: it
+            // answers "which service was slow", which is the whole point of the
+            // span, and carries nobody's account.
+            options.beforeSendTransaction =
+                io.sentry.SentryOptions.BeforeSendTransactionCallback { transaction, _ ->
+                    runCatching {
+                        val name = transaction.name
+                        if (name != null) transaction.name = Redaction.hostOnly(name)
+                    }
+                    transaction.spans?.forEach { span ->
+                        runCatching {
+                            span.description = Redaction.hostOnly(span.description)
+                            val data = span.data
+                            if (data != null) {
+                                data.keys.toList().forEach { key ->
+                                    val value = data[key]
+                                    if (value is String) {
+                                        data[key] = Redaction.hostOnly(value)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    transaction
+                }
             // Breadcrumbs carry text too, and a future logcat/HTTP integration
             // would route Log.* and request URLs through here without any other
             // code change, so they get the same scrub.

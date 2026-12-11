@@ -847,6 +847,14 @@ jobs:
           KBSTREAM_KEY_ALIAS: ${{ secrets.KBSTREAM_KEY_ALIAS }}
           KBSTREAM_KEY_PASSWORD: ${{ secrets.KBSTREAM_KEY_PASSWORD }}
 
+      # F4 (release blocker spec 2026-12-11): what the release BuildConfig
+      # carries, checked on the bytes the APK was compiled from. A key compiled
+      # into a published build is extractable with one `strings`, so MDBList's
+      # and InnerTube's must be blank here and no new *SECRET* field may appear
+      # beyond the recorded AniList exception.
+      - name: Check the release BuildConfig carries no extra secrets
+        run: bash ./scripts/check_release_buildconfig.sh
+
       # The baseline profile is INPUT to this build, not something this run
       # generates: app/src/release/generated/baselineProfiles/baseline-prof.txt
       # is committed, and AGP bundles it as assets/dexopt/baseline.prof. Nothing

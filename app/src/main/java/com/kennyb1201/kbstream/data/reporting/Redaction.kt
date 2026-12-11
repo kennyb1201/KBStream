@@ -99,6 +99,25 @@ object Redaction {
     }
 
     /**
+     * A URL reduced to `scheme://host` (release blocker spec 2026-12-11, F5).
+     *
+     * Span descriptions and span data carry add-on and IPTV URLs, and a
+     * provider can embed an account in the PATH or the QUERY - where [text] has
+     * no field name to recognize, so it leaves them alone. For performance data
+     * the host is all that is needed to tell a slow add-on from a slow LAN box,
+     * and nothing below the host is kept. A value that is not a URL is passed
+     * through [text] and nothing else.
+     */
+    fun hostOnly(input: String?): String {
+        val value = text(input).trim()
+        if (value.isEmpty()) return value
+        val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return value
+        val scheme = uri.scheme ?: return value
+        val host = uri.host ?: return value
+        return "$scheme://$host"
+    }
+
+    /**
      * Masks an email to its first character plus the domain — enough to tell
      * two accounts apart without naming one: `alice@example.com` →
      * `a***@example.com`. A value that is not an email is returned unchanged.

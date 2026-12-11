@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
@@ -56,6 +57,19 @@ fun SyncSection() {
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
+    // Account deletion (release blocker spec 2026-12-11, F6). Its own state so
+    // the form survives a sync refresh: the press is deliberate, and losing a
+    // half-typed confirmation to an unrelated recomposition would read as
+    // "nothing happened".
+    var deleteOpen by remember { mutableStateOf(false) }
+    var deleteEmail by remember { mutableStateOf("") }
+    var deletePassword by remember { mutableStateOf("") }
+    var deleteBusy by remember { mutableStateOf(false) }
+    var deleteAlsoLocal by remember { mutableStateOf(false) }
+    var deleteMessage by remember { mutableStateOf<String?>(null) }
+    var deleteFailed by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
     LaunchedEffect(authState) {
         busy = authState is SupabaseSync.AuthState.SigningIn
     }
@@ -66,6 +80,17 @@ fun SyncSection() {
 
     val credentialsValid =
         email.isNotBlank() && password.length >= 6
+
+    // Kept OUTSIDE the signed-in branch: a finished deletion signs this device
+    // out, and the sentence that says so must not disappear with the branch
+    // that started the flow.
+    deleteMessage?.let { line ->
+        Text(
+            text = line,
+            color = if (deleteFailed) KBDanger else KBTextLo,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+    }
 
     when (val state = authState) {
         is SupabaseSync.AuthState.SignedIn -> {
@@ -120,6 +145,119 @@ fun SyncSection() {
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 6.dp)
             )
+
+            // Deletion, not disconnect: this erases the account and everything
+            // synced to it, so it is only offered where signing out is (never
+            // on a kids profile), it asks for the password again, and it asks
+            // the viewer to type the account email - a remote press cannot do
+            // that by accident.
+            if (!kidsProfile) {
+                Text(
+                    text = "Delete account and synced data",
+                    color = KBTextHi,
+                    modifier = Modifier.padding(top = 14.dp)
+                )
+                if (!deleteOpen) {
+                    KBButton(
+                        label = "DELETE ACCOUNT…",
+                        danger = true,
+                        enabled = !deleteBusy,
+                        onClick = {
+                            deleteEmail = ""
+                            deletePassword = ""
+                            deleteMessage = null
+                            deleteOpen = true
+                        }
+                    )
+                } else {
+                    Text(
+                        text = "This deletes the account and every row synced to it " +
+                            "(history, settings, profiles, tracker sign-ins, saved keys) " +
+                            "on every device. Your other devices sign out. It cannot be undone.",
+                        color = KBTextLo,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                    KBTextField(
+                        value = deleteEmail,
+                        onValueChange = { deleteEmail = it },
+                        placeholder = "Type ${state.email} to confirm",
+                        keyboardType = KeyboardType.Email,
+                        keepFocusOnDone = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .settingsTextEntryHold()
+                    )
+                    KBSecretField(
+                        value = deletePassword,
+                        onValueChange = { deletePassword = it },
+                        placeholder = "Password",
+                        keepFocusOnDone = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .settingsTextEntryHold()
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        KBButton(
+                            label = if (deleteAlsoLocal) {
+                                "ALSO CLEAR THIS DEVICE: ON"
+                            } else {
+                                "ALSO CLEAR THIS DEVICE: OFF"
+                            },
+                            enabled = !deleteBusy,
+                            onClick = { deleteAlsoLocal = !deleteAlsoLocal }
+                        )
+                        KBButton(
+                            label = if (deleteBusy) "DELETING…" else "DELETE FOREVER",
+                            danger = true,
+                            enabled = !deleteBusy &&
+                                deletePassword.isNotBlank() &&
+                                deleteEmail.trim().equals(state.email, ignoreCase = true),
+                            onClick = {
+                                deleteBusy = true
+                                deleteMessage = null
+                                deleteFailed = false
+                                scope.launch {
+                                    when (
+                                        val result = SupabaseSync.deleteAccount(
+                                            context,
+                                            deletePassword,
+                                            deleteAlsoLocal
+                                        )
+                                    ) {
+                                        is SupabaseSync.DeleteAccountResult.Deleted -> {
+                                            deleteMessage =
+                                                "Account deleted. This device is signed out."
+                                            deleteFailed = false
+                                            deleteOpen = false
+                                        }
+                                        is SupabaseSync.DeleteAccountResult.Failed -> {
+                                            deleteMessage = result.message
+                                            deleteFailed = true
+                                        }
+                                    }
+                                    deletePassword = ""
+                                    deleteBusy = false
+                                }
+                            }
+                        )
+                        KBButton(
+                            label = "CANCEL",
+                            enabled = !deleteBusy,
+                            onClick = {
+                                deleteOpen = false
+                                deletePassword = ""
+                                deleteMessage = null
+                            }
+                        )
+                    }
+                }
+            }
         }
 
         else -> {

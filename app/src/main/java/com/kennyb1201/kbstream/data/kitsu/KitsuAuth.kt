@@ -5,6 +5,7 @@ import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -45,6 +46,12 @@ internal object KitsuAuth {
 
     /** Serializes refresh: one network exchange, every waiter adopts its result. */
     private val refreshMutex = Mutex()
+
+    /** Carries the one-shot revocation after a disconnect; never awaited. */
+    private val revokeScope =
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+        )
 
     /** What one connect attempt produced. */
     sealed interface ConnectResult {
@@ -256,14 +263,58 @@ internal object KitsuAuth {
     fun accessTokenSnapshot(context: Context): String? =
         KitsuTokenStore(context).read()?.accessToken?.takeIf { it.isNotBlank() }
 
-    /** Settings → Trackers → Kitsu → Disconnect. Local data is untouched. */
+    /**
+     * Settings → Trackers → Kitsu → Disconnect. Local data is untouched.
+     *
+     * Two halves, in this order (release blocker spec 2026-12-11, F8): the local
+     * session goes at once and the tombstone publishes, then the token is revoked
+     * at Kitsu best-effort. Revocation never blocks the disconnect - a box with
+     * no network must still disconnect - and its outcome is logged by status
+     * only, never with the token.
+     */
     fun disconnect(context: Context) {
+        val token = KitsuTokenStore(context).read()?.accessToken?.takeIf { it.isNotBlank() }
         KitsuTokenStore(context).markSignedOut()
         // The tombstone has no token to trip the bulk push's gate, so it is
         // published here - otherwise the sibling keeps writing under a grant
         // the viewer took back.
         publishAuthToSync(context)
+        if (token != null) revokeBestEffort(token)
         Log.i(TAG, "Kitsu disconnected for this profile")
+    }
+
+    /**
+     * `POST /oauth/revoke` for [token], fire and forget.
+     *
+     * Doorkeeper may refuse a public client (no secret), answer 404 on an
+     * instance with revocation disabled, or not answer at all; every one of
+     * those leaves the local state correct, which is why the caller does not
+     * wait and nothing here can fail the disconnect.
+     */
+    private fun revokeBestEffort(token: String) {
+        revokeScope.launch {
+            val form = buildString {
+                append("token=")
+                append(java.net.URLEncoder.encode(token, "UTF-8"))
+                if (KitsuConfig.clientId.isNotBlank()) {
+                    append("&client_id=")
+                    append(java.net.URLEncoder.encode(KitsuConfig.clientId, "UTF-8"))
+                }
+            }
+            runCatching {
+                val request =
+                    Request.Builder()
+                        .url(KitsuConfig.REVOKE_URL)
+                        .header("User-Agent", KitsuConfig.USER_AGENT)
+                        .post(form.toRequestBody(FORM.toMediaType()))
+                        .build()
+                httpClient.newCall(request).execute().use { response ->
+                    Log.i(TAG, "Kitsu revoke answered ${response.code}")
+                }
+            }.onFailure { error ->
+                Log.w(TAG, "Kitsu revoke did not reach Kitsu: ${error.javaClass.simpleName}")
+            }
+        }
     }
 
     /**

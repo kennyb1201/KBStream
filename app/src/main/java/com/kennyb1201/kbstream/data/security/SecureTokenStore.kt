@@ -132,6 +132,9 @@ object SecureTokenStore {
     /** Every name EncryptedSharedPreferences reserves for itself in a store. */
     private const val RESERVED_PREFIX = "__androidx_security_crypto_encrypted_prefs_"
 
+    /** Remembers that a keyset was built once on this device (never a secret). */
+    private const val KEY_ENCRYPTION_WORKED = "encryption_worked_v1"
+
     private const val ENCRYPTED_SUFFIX = ".secure"
 
     private const val PLAIN_SUFFIX = ".plain"
@@ -161,6 +164,29 @@ object SecureTokenStore {
     private var encryptionAvailable = true
 
     /**
+     * How each opened store ended up (release blocker spec 2026-12-11, F9).
+     *
+     * A plain or in-memory store is a fact the viewer is entitled to see, and
+     * the only way to say it is to remember which path each name took. Purely a
+     * diagnostic: nothing reads this to decide behaviour.
+     */
+    enum class StoreMode { ENCRYPTED, PLAIN, SESSION_ONLY }
+
+    private val modes = ConcurrentHashMap<String, StoreMode>()
+
+    /**
+     * Whether a store that cannot be encrypted may be written to DISK.
+     *
+     * True for tests and debug builds, which rely on the plain file surviving a
+     * process. A release build sets this false at startup
+     * ([com.kennyb1201.kbstream.MainApplication]): a stranger's refresh token
+     * must not sit readable on a box whose keystore failed, so the store becomes
+     * [SessionOnlyPrefs] and costs one sign-in per launch instead.
+     */
+    @Volatile
+    var allowPlaintextFallback: Boolean = true
+
+    /**
      * The store for [name]: encrypted, or a plain store if the platform cannot
      * provide a key. Never throws.
      *
@@ -181,10 +207,40 @@ object SecureTokenStore {
                 existing.prefs
             } else {
                 existing?.prefs?.close()
-                open(appContext, name, legacyPlaintext).also {
-                    cache[name] = Open(it, appContext)
+                open(appContext, name, legacyPlaintext).also { store ->
+                    // Only a persisted store can be cached: the session-only one
+                    // must be returned again (the next call would otherwise get a
+                    // DataStorePrefs over a file we deliberately did not write).
+                    if (store is DataStorePrefs) cache[name] = Open(store, appContext)
                 }
             }
+        }
+    }
+
+    /**
+     * How [name] was opened, or null when this process never opened it.
+     *
+     * The settings surfaces use this to warn when a token store could not be
+     * encrypted; diagnostics print [healthWord].
+     */
+    fun mode(name: String): StoreMode? = modes[name]
+
+    /** True when any store this process opened is not encrypted. */
+    fun isFallingBack(): Boolean = modes.values.any { it != StoreMode.ENCRYPTED }
+
+    /**
+     * The paste line for diagnostics: `encrypted`, or the worst mode with a
+     * count, e.g. `plain:2` / `session-only:1`. Values are never included.
+     */
+    fun healthWord(): String {
+        val counts = modes.values.toList().groupingBy { it }.eachCount()
+        if (counts.isEmpty()) return "unknown"
+        val session = counts[StoreMode.SESSION_ONLY] ?: 0
+        val plain = counts[StoreMode.PLAIN] ?: 0
+        return when {
+            session > 0 -> "session-only:$session"
+            plain > 0 -> "plain:$plain"
+            else -> "encrypted"
         }
     }
 
@@ -200,6 +256,9 @@ object SecureTokenStore {
         val prefix = "$profileId."
         cache.keys.toList().forEach { key ->
             if (key.startsWith(prefix)) evict(key)
+        }
+        modes.keys.toList().forEach { key ->
+            if (key.startsWith(prefix)) modes.remove(key)
         }
     }
 
@@ -251,11 +310,105 @@ object SecureTokenStore {
 
     // ── Opening ──────────────────────────────────────────────────────
 
-    private fun open(context: Context, name: String, legacyPlaintext: Boolean): DataStorePrefs {
-        val store = encrypted(context, name) ?: plain(context, name)
+    /**
+     * Opens [name] in the strongest form this device allows.
+     *
+     * Three outcomes, in order of preference, and the difference between the
+     * last two is the whole point of F9:
+     *
+     *  - encrypted: the normal path;
+     *  - session only: no keyset, and this build may not write a credential to
+     *    disk in the clear. The values live in memory and a restart asks the
+     *    viewer to reconnect - named, logged and warned about, never silent;
+     *  - plain: no keyset and the build is allowed to fall back (debug builds
+     *    and unit tests, which depend on the file surviving a process).
+     */
+    private fun open(context: Context, name: String, legacyPlaintext: Boolean): SharedPreferences {
+        val encryptedStore = encrypted(context, name)
+        if (encryptedStore != null) {
+            modes[name] = StoreMode.ENCRYPTED
+            markEncryptionWorked(context)
+            adopt(context, name, encryptedStore, legacyPlaintext)
+            recoverPlaintextStore(context, name, encryptedStore)
+            return encryptedStore
+        }
+        // A keystore that worked earlier in this store's life and does not now
+        // (a re-flashed box, a restored backup, a key deleted by the platform)
+        // is NOT a device that never had one: writing the token in the clear
+        // here would be a quiet downgrade of a secret that was already protected.
+        val everWorked = encryptionEverWorked(context)
+        if (everWorked || !allowPlaintextFallback) {
+            modes[name] = StoreMode.SESSION_ONLY
+            Log.e(
+                TAG,
+                "token store '$name' cannot be encrypted on this device " +
+                    "(earlier=$everWorked) - keeping it in memory only, " +
+                    "sign-in will be needed again after a restart"
+            )
+            reportFallback(name, "session-only")
+            return SessionOnlyPrefs()
+        }
+        modes[name] = StoreMode.PLAIN
+        Log.w(TAG, "token store '$name' is using the plaintext fallback (debug/test build)")
+        val store = plain(context, name)
         adopt(context, name, store, legacyPlaintext)
         return store
     }
+
+    /**
+     * Once per process per store: lets Kenny see how common the fallback is
+     * without a store name leaving the device in a form that identifies anyone.
+     */
+    private fun reportFallback(name: String, mode: String) {
+        runCatching {
+            com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
+                IllegalStateException("token store fallback"),
+                mapOf("store" to name, "tokenStore" to mode, "plaintext" to "false")
+            )
+        }
+    }
+
+    /** The plaintext fallback file for [name], if a previous launch left one. */
+    private fun recoverPlaintextStore(
+        context: Context,
+        name: String,
+        target: SharedPreferences
+    ) {
+        val file = File(secureDir(context), "$name$PLAIN_SUFFIX")
+        if (!file.exists()) return
+        val marker = Prefs.file(context, MIGRATION_PREFS)
+        val key = "recovered:$name"
+        if (marker.getBoolean(key, false)) {
+            // Already drained in an earlier run; the file is dead weight.
+            runCatching { file.delete() }
+            return
+        }
+        // Opening the old plain file is the only way to read it, and it is
+        // opened through the same encrypted-or-plain factory so its format is
+        // whatever the build that wrote it used.
+        val reader = plain(context, name)
+        val entries = runCatching { reader.all }.getOrDefault(emptyMap())
+        val copied = copyInto(target, entries)
+        reader.close()
+        if (!copied) return
+        runCatching { file.delete() }
+        marker.edit().putBoolean(key, true).apply()
+        Log.i(TAG, "moved '$name' from the plaintext fallback into the encrypted store")
+    }
+
+    /** Remembers that a keyset was built once on this device (never a secret). */
+    private fun markEncryptionWorked(context: Context) {
+        runCatching {
+            val marker = Prefs.file(context, MIGRATION_PREFS)
+            if (!marker.getBoolean(KEY_ENCRYPTION_WORKED, false)) {
+                marker.edit().putBoolean(KEY_ENCRYPTION_WORKED, true).apply()
+            }
+        }
+    }
+
+    private fun encryptionEverWorked(context: Context): Boolean = runCatching {
+        Prefs.file(context, MIGRATION_PREFS).getBoolean(KEY_ENCRYPTION_WORKED, false)
+    }.getOrDefault(false)
 
     /** The encrypted store, or null when this device cannot provide a key. */
     private fun encrypted(context: Context, name: String): DataStorePrefs? {
@@ -455,6 +608,7 @@ object SecureTokenStore {
 
     private fun evict(name: String) {
         cache.remove(name)?.prefs?.close()
+        modes.remove(name)
     }
 
     private fun secureDir(context: Context): File =

@@ -41,6 +41,15 @@ internal object KitsuConfig {
     /** Doorkeeper's token endpoint. Both grants POST here. */
     const val TOKEN_URL = "https://kitsu.app/api/oauth/token"
 
+    /**
+     * Doorkeeper's revocation endpoint, beside the token one (release blocker
+     * spec 2026-12-11, F8). Disconnect calls it best-effort: a grant taken back
+     * locally but left live on Kitsu's side is a session the viewer believes
+     * ended and did not. A build without a client id still posts the token
+     * alone, which is what Doorkeeper's public-client form takes.
+     */
+    const val REVOKE_URL = "https://kitsu.app/api/oauth/revoke"
+
     /** What every Kitsu request calls itself, so a report pins the release. */
     const val USER_AGENT = "KBStream/" + BuildConfig.VERSION_NAME
 

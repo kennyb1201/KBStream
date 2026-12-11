@@ -159,6 +159,15 @@ internal fun KitsuConnectDialog(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                         )
                     }
+                    // F8: the token is revoked at Kitsu best-effort. When that
+                    // request does not land, the grant outlives the press - and
+                    // this is where the viewer reads that, not after.
+                    Text(
+                        text = com.kennyb1201.kbstream.data.trackers.TrackerDisconnectCopy.KITSU,
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
                 } else {
                     AnimeDialogButton(
                         phone = phone,

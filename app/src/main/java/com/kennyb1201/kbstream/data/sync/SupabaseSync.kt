@@ -11,6 +11,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.channel
@@ -722,6 +723,103 @@ object SupabaseSync {
         scope.launch {
             runCatching { c.auth.signOut() }
         }
+    }
+
+    // ── Account deletion (release blocker spec 2026-12-11, F6) ───────
+
+    /** What [deleteAccount] did, in words a settings row can show as-is. */
+    sealed interface DeleteAccountResult {
+        /** The account and every synced row are gone; this device is signed out. */
+        data object Deleted : DeleteAccountResult
+
+        /** Nothing was deleted. [message] is safe to show to the user. */
+        data class Failed(val message: String) : DeleteAccountResult
+    }
+
+    /**
+     * Deletes the signed-in account, everything synced to it, and everything
+     * this device holds for it.
+     *
+     * Play requires a deletion path inside the app where account creation is
+     * offered, and it must be a deliberate, verified action: the password is
+     * re-entered here and checked by Supabase Auth before a single row is
+     * touched. The deletion itself runs in the database
+     * (`public.kbstream_delete_account`, docs/supabase_account_delete.sql), on
+     * the caller's OWN token, so this device never needs a service-role key and
+     * cannot delete another account even if it asked to.
+     *
+     * Local state is cleared only AFTER the server confirms: a failure leaves a
+     * working signed-in device that can try again, never a signed-out one whose
+     * cloud account still exists. [alsoClearLocalWatchData] clears this device's
+     * watch history and markers too - a separate choice, because deleting the
+     * account does not have to throw away what is already on this TV.
+     */
+    suspend fun deleteAccount(
+        context: Context,
+        password: String,
+        alsoClearLocalWatchData: Boolean = false
+    ): DeleteAccountResult {
+        val c = client ?: return DeleteAccountResult.Failed(SYNC_NOT_CONFIGURED_MESSAGE)
+        val email = (_authState.value as? AuthState.SignedIn)?.email
+            ?: syncPrefs(context).getString(KEY_EMAIL, null)
+            ?: return DeleteAccountResult.Failed(
+                "This device is not signed in. Sign in, then try again."
+            )
+        // Re-authenticate. A session restored at launch has no password behind
+        // it, so this is also what proves the person at the remote is the
+        // account holder rather than someone who found an unlocked TV.
+        val accepted = withContext(Dispatchers.IO) {
+            runCatching {
+                c.auth.signInWith(io.github.jan.supabase.auth.providers.builtin.Email) {
+                    this.email = email
+                    this.password = password
+                }
+            }.isSuccess
+        }
+        if (!accepted) {
+            return DeleteAccountResult.Failed("Password not accepted. Nothing was deleted.")
+        }
+        val failure = withContext(Dispatchers.IO) {
+            runCatching { c.postgrest.rpc("kbstream_delete_account") }.exceptionOrNull()
+        }
+        if (failure != null) {
+            if (failure is CancellationException) throw failure
+            // 401/403 means this token no longer owns an account - an earlier
+            // run finished, or the app deleted it on another device. That is
+            // the finished state, not a failure to retry.
+            val status = (failure as? io.github.jan.supabase.exceptions.RestException)
+                ?.statusCode
+            if (status != 401 && status != 403) {
+                Log.w(TAG, "account deletion failed: ${Redaction.text(failure.message)}")
+                recordSyncError(
+                    "Account deletion",
+                    failure as? Exception ?: RuntimeException(failure.javaClass.simpleName)
+                )
+                return DeleteAccountResult.Failed(
+                    "Deletion did not finish. Nothing on this device changed - try again."
+                )
+            }
+        }
+        // The account is gone. Nothing queued for it may outlive it: the outbox
+        // belongs to that account, and a staged delete would replay into a NEW
+        // account on the same email. Both go before the local wipe below.
+        runCatchingCancellable { outbox.clear() }
+        runCatching { SyncDeferredDeletes.forgetAccount(context) }
+        // The data key sealed this account's SECRET blobs; it protects nothing
+        // now, and leaving it on the device would keep a deleted account
+        // readable. signOut() wipes it as part of the local state change.
+        signOut(context)
+        if (alsoClearLocalWatchData) {
+            runCatchingCancellable {
+                com.kennyb1201.kbstream.data.watched.WatchedStatusRepository(context)
+                    .clearLocalWatchState(clearSimklAuth = false)
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                Log.w(TAG, "local watch data clear failed: ${Redaction.text(e.message)}")
+            }
+        }
+        Log.i(TAG, "account deleted; signed out on this device")
+        return DeleteAccountResult.Deleted
     }
 
     private suspend fun persistSession(context: Context, email: String) {

@@ -109,6 +109,27 @@ internal object SyncDeferredDeletes {
         }
     }
 
+    /**
+     * Forgets the account entirely: its staged deletes and both identities
+     * (release blocker spec 2026-12-11, F6).
+     *
+     * Called when the account is DELETED, never on a plain sign-out. A staged
+     * delete is a write waiting for the same account to come back, and a deleted
+     * account never comes back - what would come back is a NEW account on the
+     * same email, whose user id differs but whose email matches, so replaying
+     * the old stages would let a deleted account's deletes land in someone
+     * else's brand-new library. Dropping them here is what keeps deletion from
+     * outliving the account.
+     */
+    @Synchronized
+    fun forgetAccount(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_ACCOUNT)
+            .remove(KEY_ACCOUNT_EMAIL)
+            .remove(KEY_DELETES)
+            .apply()
+    }
+
     /** Drops the staged deletes with [ids] (called once they are replayed). */
     @Synchronized
     fun remove(context: Context, ids: Collection<String>) {

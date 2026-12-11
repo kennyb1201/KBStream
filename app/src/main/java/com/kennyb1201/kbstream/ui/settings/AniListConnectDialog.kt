@@ -225,6 +225,15 @@ internal fun AniListConnectDialog(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                         )
                     }
+                    // F8: AniList cannot cancel a token, and it lives about a
+                    // year. The press disconnects KBStream; the grant needs the
+                    // provider's own page, so that page is named here.
+                    Text(
+                        text = com.kennyb1201.kbstream.data.trackers.TrackerDisconnectCopy.ANILIST,
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
                 } else if (authorizeUrl != null) {
                     AnimeDialogButton(
                         phone = phone,

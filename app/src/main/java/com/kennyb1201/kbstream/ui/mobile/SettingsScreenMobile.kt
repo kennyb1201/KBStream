@@ -4660,6 +4660,16 @@ private fun SyncPaneMobile() {
     // same. The line comes from SupabaseSync so the TV page describes the same
     // run the same way.
     var resyncStatus by remember { mutableStateOf<String?>(null) }
+    // Account deletion (release blocker spec 2026-12-11, F6): its own state so
+    // the confirmation survives a sync refresh.
+    var deleteOpen by remember { mutableStateOf(false) }
+    var deleteEmail by remember { mutableStateOf("") }
+    var deletePassword by remember { mutableStateOf("") }
+    var deleteBusy by remember { mutableStateOf(false) }
+    var deleteAlsoLocal by remember { mutableStateOf(false) }
+    var deleteMessage by remember { mutableStateOf<String?>(null) }
+    var deleteFailed by remember { mutableStateOf(false) }
+    val deleteScope = rememberCoroutineScope()
 
     // The sign-in form's own state. Kept here rather than in the section below
     // so a forced resync does not clear what has been typed.
@@ -4677,6 +4687,15 @@ private fun SyncPaneMobile() {
         // reorg §10.1, Q1): the phone had no account surface in Settings at all,
         // so the pane that explains sync had nothing to sign in with.
         SettingsSectionMobile("Account", first = true)
+        // Outside the signed-in branch on purpose: a finished deletion signs the
+        // device out, and the sentence that says so has to outlive the branch.
+        deleteMessage?.let { line ->
+            Text(
+                text = line,
+                color = if (deleteFailed) KBDanger else KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
         if (kidsProfile) {
             // Kids-lock masking, unchanged (§1.5): the account controls - and
             // signing the household out of that account - are the parent's.
@@ -4711,6 +4730,105 @@ private fun SyncPaneMobile() {
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { SupabaseSync.signOut(context) }
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    // Deletion, not disconnect. Offered where signing out is,
+                    // and gated behind the password plus a typed email: a
+                    // deliberate act cannot be a stray tap.
+                    if (!deleteOpen) {
+                        SettingsCaptionMobile(
+                            "Delete account and synced data - erases the account and " +
+                                "everything synced to it, on every device. Cannot be undone."
+                        )
+                        KBButton(
+                            label = "DELETE ACCOUNT…",
+                            danger = true,
+                            enabled = !deleteBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                deleteEmail = ""
+                                deletePassword = ""
+                                deleteMessage = null
+                                deleteOpen = true
+                            }
+                        )
+                    } else {
+                        SettingsCaptionMobile(
+                            "Type ${state.email} to confirm, then your password. History, " +
+                                "settings, profiles, tracker sign-ins and saved keys are " +
+                                "deleted on every device; the others sign out."
+                        )
+                        KBTextField(
+                            value = deleteEmail,
+                            onValueChange = { deleteEmail = it },
+                            placeholder = "Type ${state.email} to confirm",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        KBSecretField(
+                            value = deletePassword,
+                            onValueChange = { deletePassword = it },
+                            placeholder = "Password",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        KBButton(
+                            label = if (deleteAlsoLocal) {
+                                "ALSO CLEAR THIS DEVICE: ON"
+                            } else {
+                                "ALSO CLEAR THIS DEVICE: OFF"
+                            },
+                            enabled = !deleteBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { deleteAlsoLocal = !deleteAlsoLocal }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        KBButton(
+                            label = if (deleteBusy) "DELETING…" else "DELETE FOREVER",
+                            danger = true,
+                            enabled = !deleteBusy &&
+                                deletePassword.isNotBlank() &&
+                                deleteEmail.trim().equals(state.email, ignoreCase = true),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                deleteBusy = true
+                                deleteMessage = null
+                                deleteFailed = false
+                                deleteScope.launch {
+                                    when (
+                                        val result = SupabaseSync.deleteAccount(
+                                            context,
+                                            deletePassword,
+                                            deleteAlsoLocal
+                                        )
+                                    ) {
+                                        is SupabaseSync.DeleteAccountResult.Deleted -> {
+                                            deleteMessage =
+                                                "Account deleted. This device is signed out."
+                                            deleteFailed = false
+                                            deleteOpen = false
+                                        }
+                                        is SupabaseSync.DeleteAccountResult.Failed -> {
+                                            deleteMessage = result.message
+                                            deleteFailed = true
+                                        }
+                                    }
+                                    deletePassword = ""
+                                    deleteBusy = false
+                                }
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        KBButton(
+                            label = "CANCEL",
+                            enabled = !deleteBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                deleteOpen = false
+                                deletePassword = ""
+                                deleteMessage = null
+                            }
+                        )
+                    }
                 }
 
                 else -> {
@@ -4776,6 +4894,18 @@ private fun SyncPaneMobile() {
         SyncStatRowMobile("REALTIME", "$realtime ($channels channel(s))")
         SyncStatRowMobile("LOCAL DATA", localRows ?: "reading…")
         SyncStatRowMobile("CLEANUP", SupabaseSync.poisonSweepStatus(context))
+        // F9: the encryption the saved sign-ins actually got, and the warning
+        // when it was not the encrypted store.
+        SyncStatRowMobile(
+            "TOKEN STORE",
+            com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
+        )
+        if (com.kennyb1201.kbstream.data.security.SecureTokenStore.isFallingBack()) {
+            SettingsCaptionMobile(
+                "This device couldn't encrypt stored sign-ins. Trackers stay signed " +
+                    "in for this session and need reconnecting after the app restarts."
+            )
+        }
 
         SettingsSectionMobile("Actions")
         KBButton(
@@ -4857,6 +4987,32 @@ private fun SyncPaneMobile() {
                 "session's caught errors — copied to the clipboard, written to " +
                 "logcat (tag DIAGNOSTICS), and saved to a file in this app's " +
                 "diagnostics folder."
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+        // F5: a real opt-out, taking effect on the next start.
+        var crashReportsOn by remember {
+            mutableStateOf(com.kennyb1201.kbstream.data.reporting.CrashReportPrefs.enabled(context))
+        }
+        KBButton(
+            label = if (crashReportsOn) {
+                "SEND CRASH REPORTS: ON"
+            } else {
+                "SEND CRASH REPORTS: OFF"
+            },
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                crashReportsOn = !crashReportsOn
+                com.kennyb1201.kbstream.data.reporting.CrashReportPrefs.setEnabled(
+                    context,
+                    crashReportsOn
+                )
+            }
+        )
+        SettingsCaptionMobile(
+            "Crash reports and a 10% sample of performance timings, with URLs " +
+                "reduced to their host and credentials masked. Changing this takes " +
+                "effect the next time the app starts."
         )
 
         Spacer(modifier = Modifier.height(12.dp))

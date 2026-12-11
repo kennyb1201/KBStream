@@ -6145,6 +6145,25 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
         SyncStatRow("REALTIME", "$realtime ($channels channel(s))")
         SyncStatRow("LOCAL DATA", localRows ?: "reading…")
         SyncStatRow("CLEANUP", sync.poisonSweepStatus(context))
+        SyncStatRow(
+            "TOKEN STORE",
+            com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
+        )
+        // F9: which encryption the saved sign-ins actually got. "encrypted" is
+        // the normal answer; anything else is said out loud here and below, not
+        // just in a log line nobody reads.
+        val tokenStore = com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
+        SyncStatRow("TOKEN STORE", tokenStore)
+        if (com.kennyb1201.kbstream.data.security.SecureTokenStore.isFallingBack()) {
+            Text(
+                text = "This device couldn't encrypt stored sign-ins. Trackers stay " +
+                    "signed in for this session and need reconnecting after the app " +
+                    "restarts.",
+                color = KBDanger,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
         // What the last press actually did. The button had busy feedback and
@@ -6234,6 +6253,47 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                         "and this session's caught errors — copied to the clipboard, " +
                         "written to logcat (tag DIAGNOSTICS), and saved to a file in " +
                         "this app's diagnostics folder.",
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        // F5: a real opt-out. It used to be "use a build with no DSN", which a
+        // public install cannot do; the switch takes effect on the next start
+        // because Sentry is set up once, as the app starts.
+        var crashReportsOn by remember {
+            mutableStateOf(com.kennyb1201.kbstream.data.reporting.CrashReportPrefs.enabled(context))
+        }
+        KBCard(
+            onClick = {
+                crashReportsOn = !crashReportsOn
+                com.kennyb1201.kbstream.data.reporting.CrashReportPrefs.setEnabled(
+                    context,
+                    crashReportsOn
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(KBSurfaceRaised, KBShapeSmall)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = if (crashReportsOn) {
+                        "SEND CRASH REPORTS: ON"
+                    } else {
+                        "SEND CRASH REPORTS: OFF"
+                    },
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
+                    text = "Crash reports, and a 10% sample of performance timings, " +
+                        "with URLs reduced to their host and credentials masked. " +
+                        "Changing this takes effect the next time the app starts.",
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )

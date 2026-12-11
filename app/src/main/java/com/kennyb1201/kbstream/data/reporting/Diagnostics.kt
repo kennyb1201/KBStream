@@ -182,6 +182,12 @@ object Diagnostics {
         // point at instead of every poller at once.
         report.appendLine(PollerRegistry.line())
         report.appendLine(syncLine(app))
+        // F9 (release blocker spec 2026-12-11): which encryption the stored
+        // sign-ins got. No values, no store names - "plain:2" is enough to say
+        // a device is in the fallback, which is the question a paste answers.
+        report.appendLine(
+            "tokenStore=" + com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
+        )
         // The MDBList key's day (counts only, never key material), directly
         // after sync: that is where a capture's reader looks for it, and the
         // tracker section once grew in front of it and pushed it out.

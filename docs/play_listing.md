@@ -111,7 +111,23 @@ that is what a phone screenshot is expected to look like.
 - [ ] Short description ≤ 80 characters (the one above is 75)
 - [ ] Full description pasted without markdown (Play renders plain text)
 - [ ] `What's new` matches the release being uploaded
-- [ ] Data safety form updated for the phone build (same data as before: no new
-      collection paths were added by the port)
+- [ ] **Account deletion URL** set in the listing (Play Console → App content →
+      Data deletion): the published address of `docs/delete-account.html`. Play
+      requires a web deletion path wherever account creation is offered.
+- [ ] **Data safety form** matches `PRIVACY.md` line by line (release blocker
+      spec 2026-12-11, F7). The answers the policy now requires:
+  - *Account info*: email address - collected, for account management;
+  - *App activity*: watch history and in-app actions - collected, for sync;
+  - *App info and performance*: crash logs and diagnostics - collected, shared
+    with Sentry as a processor, for crash reporting and analytics-adjacent
+    performance work (declare it as diagnostics, not advertising);
+  - *Other info*: app settings, lists and connected-service credentials -
+    collected, for sync. Mark the credentials as encrypted in transit, and note
+    that they are also encrypted at rest before upload;
+  - **All data: encrypted in transit, not sold, no advertising use, deletion
+    available** (the in-app path and the deletion URL above), and the data is
+    not shared beyond the processors named in PRIVACY.md §2.4.
+- [ ] Crash reports switch (Settings → Sync health) described in the listing's
+      privacy section, so the Data Safety "optional collection" answer is true.
 - [ ] TV listing untouched: its banner and its screenshots still describe the
       TV app

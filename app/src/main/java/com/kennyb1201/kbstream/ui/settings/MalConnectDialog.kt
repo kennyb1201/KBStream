@@ -179,6 +179,15 @@ internal fun MalConnectDialog(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                         )
                     }
+                    // What the press cannot do (F8): MAL has no revocation
+                    // endpoint, so the grant outlives the disconnect. Said
+                    // BEFORE the press, where it can still change the choice.
+                    Text(
+                        text = com.kennyb1201.kbstream.data.trackers.TrackerDisconnectCopy.MAL,
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
                 }
                 AnimeDialogButton(phone = phone, onClick = onDismiss) {
                     Text(

@@ -1,0 +1,121 @@
+# Release checks only the owner can run
+
+Release blocker spec 2026-12-11. Everything here needs a browser session on the
+Supabase project, a set of throwaway accounts, or a device — so it cannot run in
+CI and cannot be proven by reading the repo. Each entry has the command or page
+to use, what a pass looks like, and a line to fill in.
+
+Do not tick an entry from memory. Tick it from the date you ran it and the
+result you saw.
+
+## F2 — Row level security on the live project
+
+Repo SQL is not proof the deployed project matches it: dashboard policy edits
+are invisible to the repository.
+
+1. **Configuration.** Run `docs/supabase_rls_verify.sql` in Database → SQL
+   Editor. Pass: every row reads `PASS` (RLS on, exactly one owner policy per
+   table, `user_id` not null with `auth.uid()` default, composite primary keys,
+   `sync_keys` absent from the realtime publication).
+2. **Behaviour.** Create two throwaway accounts (A and B, both confirmed), then:
+
+   ```bash
+   SUPABASE_URL=https://<project>.supabase.co \
+   ANON_KEY=<anon key> \
+   A_EMAIL=a@example.com A_PASSWORD=<pw> \
+   B_EMAIL=b@example.com B_PASSWORD=<pw> \
+   bash docs/supabase_rls_probe.sh
+   ```
+
+   Pass: `RESULT: PASS (0 failures)`.
+3. **Auth settings.** Authentication → Settings: email confirmation on, a
+   minimum password length at 6 or more, rate limits left at their defaults.
+4. **No service-role key in the repo or the app.** `git grep -l 'service_role'`
+   returns nothing, and the `SUPABASE_SERVICE_ROLE_KEY` secret does not exist in
+   this repository's Actions secrets. GitHub secret scanning stays enabled.
+5. Re-run 1 and 2 after ANY dashboard policy change, and record the new date.
+
+Record: configuration (1) passed on ______ ; probe (2) passed on ______ ; auth
+settings verified (3) = on/off, min length ____ ; service-role key absent (4) =
+yes/no.
+
+## F3 — AniList secret, terms and rotation
+
+Decided option: **backend exchange via a Supabase Edge Function holding the
+client secret** (Kenny, 2026-12-11). The app sends the auth code + PKCE verifier
+and receives tokens from the function.
+
+1. Deploy `supabase/functions/anilist-exchange` (see its README) with
+   `ANILIST_CLIENT_ID` and `ANILIST_CLIENT_SECRET` set as function secrets.
+2. Remove `ANILIST_CLIENT_SECRET` from the GitHub Actions env and from
+   `app/build.gradle.kts`'s BuildConfig, then drop the allowlist entry in
+   `scripts/check_release_buildconfig.sh` and the cited exception in
+   `SimklClientConfigTest`.
+3. Rotate the client secret at AniList (the shipped one is burned by definition),
+   then connect from a fresh install and confirm the row reads "connected as …".
+4. Verify the registered redirect URI on AniList's app page matches the app's
+   (`anilist://kbstream-auth` style value in `AniListConfig`). Record what the
+   page shows.
+5. Terms: either AniList's answer in writing, or Kenny's recorded acceptance that
+   AniList may revoke API access and KBStream then degrades to no-AniList without
+   crashing or losing local data.
+
+Record: function deployed ______ ; secret removed from build ______ ; rotated
+______ ; fresh-install connect verified ______ ; redirect verified ______ ;
+terms = answer/acceptance, dated ______.
+
+## F4 — Bundled keys and fail-soft
+
+`docs/key_rotation.md` has the runbook. Two owner steps:
+
+1. Confirm the CI step "Check the release BuildConfig carries no extra secrets"
+   is green on the release candidate.
+2. Run the fail-soft drill once per artwork/metadata leg (TMDB, Fanart, TVDB)
+   with a deliberately invalid key.
+
+Record: gate green on ______ ; fail-soft drill (TMDB/Fanart/TVDB) ______.
+
+## F5 — Sentry
+
+1. Sentry project quota and spike alerts configured (Sentry → Settings →
+   Usage & billing / Alerts).
+2. Ship a release build with the new `beforeSendTransaction` scrub; trigger one
+   real transaction (open a rail, start a stream) and read its span descriptions
+   in Sentry. Pass: no path, query string or token — hosts only.
+3. Trigger a test crash from a release build and confirm it arrives
+   symbolicated with the right release/dist.
+4. Settings → Sync health → SEND CRASH REPORTS: OFF, restart the app, confirm a
+   crash in that run does not arrive.
+
+Record: quota/alerts set ______ ; spans read clean ______ ; symbolicated crash
+______ ; opt-out honoured ______.
+
+## F6 — Account deletion, end to end
+
+1. Apply `docs/supabase_account_delete.sql` and verify the function's owner is
+   `postgres` (the query at the bottom of that file).
+2. In the app, signed in on a throwaway account: Settings → Account → DELETE
+   ACCOUNT…, type the email, enter the password. Pass: "Account deleted", signed
+   out, and every `sync_*` table has no rows for that user id (check in the SQL
+   editor).
+3. Repeat with a wrong password: pass means nothing is deleted and the account
+   still signs in.
+4. Publish `docs/delete-account.html` (GitHub Pages → main → /docs, or any static
+   host), fill `docs/delete-account-config.js` with the project URL and anon key,
+   and delete a second throwaway account from the page alone.
+5. Put the page's URL in the Play listing (see `docs/play_listing.md`).
+
+Record: function applied ______ ; in-app delete verified ______ ; wrong password
+verified ______ ; page published at ______ ; page delete verified ______ ;
+listing updated ______.
+
+## F9 — Token store fallback
+
+No action is required on a healthy device: the row reads `TOKEN STORE encrypted`.
+To see the other state, run a debug build with a damaged keystore (or read the
+diagnostics paste of a device that reports it) and confirm the warning appears,
+the paste reads `tokenStore=session-only:N`, and signing in again after a
+restart is required.
+
+Record: healthy device reads `encrypted` on ______ ; fallback warning seen on
+______.

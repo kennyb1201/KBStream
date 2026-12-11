@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Delete your KBStream account</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d10;
+    --card: #14181d;
+    --line: #262c34;
+    --text: #eef2f6;
+    --dim: #9aa6b2;
+    --danger: #e0564f;
+    --ok: #4fbf8b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1200px 600px at 50% -10%, #1b2530 0%, var(--bg) 60%);
+    color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 32px 16px;
+  }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--dim); margin: 0 0 24px; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); margin: 0 0 12px; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  label { display: block; font-size: 13px; color: var(--dim); margin: 14px 0 6px; }
+  input {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: #0e1216;
+    color: var(--text);
+    font: inherit;
+  }
+  input:focus { outline: 2px solid #3b7dd8; outline-offset: 1px; }
+  button {
+    width: 100%;
+    margin-top: 18px;
+    padding: 13px 16px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--danger);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .msg { margin-top: 14px; border-radius: 10px; padding: 12px 14px; display: none; }
+  .msg.show { display: block; }
+  .msg.err { background: rgba(224, 86, 79, 0.14); border: 1px solid rgba(224, 86, 79, 0.4); }
+  .msg.ok { background: rgba(79, 191, 139, 0.12); border: 1px solid rgba(79, 191, 139, 0.4); }
+  .fine { color: var(--dim); font-size: 13px; margin: 10px 0 0; }
+  a { color: #7fb4ff; }
+  code { background: #0e1216; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Delete your KBStream account</h1>
+  <p class="sub">This page deletes your KBStream sync account and everything synced to it. You do not need the app to use it.</p>
+
+  <section>
+    <h2>What gets deleted</h2>
+    <ul>
+      <li>Your account: email, password and sign-in sessions.</li>
+      <li>Everything synced to it: watch history, resume points, watched markers, settings, profiles, libraries, lists, add-ons, IPTV sources, tracker sign-ins (Trakt, Simkl, BingeCat, Kitsu, MAL, AniList) and saved API keys.</li>
+      <li>The encrypted key that protects your saved tracker sign-ins.</li>
+    </ul>
+    <p class="fine">This cannot be undone. Data on your own devices stays on those devices unless you clear it in the app. Supabase (our database provider) may keep encrypted backups for a short period after deletion, as described in the <a href="PRIVACY.md">privacy policy</a>.</p>
+  </section>
+
+  <section>
+    <h2>Delete it</h2>
+    <form id="form" autocomplete="off">
+      <label for="email">Account email</label>
+      <input id="email" type="email" required autocomplete="username">
+
+      <label for="password">Password</label>
+      <input id="password" type="password" required autocomplete="current-password">
+
+      <label for="confirm">Type your email again to confirm</label>
+      <input id="confirm" type="email" required autocomplete="off" placeholder="type it, do not paste">
+
+      <button id="go" type="submit">Delete my account and synced data</button>
+    </form>
+    <div id="msg" class="msg" role="status" aria-live="polite"></div>
+    <p class="fine">Problems? Email <a id="contact" href="mailto:">the developer</a>.</p>
+  </section>
+</main>
+
+<script src="delete-account-config.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var cfg = window.KBSTREAM_SUPABASE || {};
+  var form = document.getElementById("form");
+  var go = document.getElementById("go");
+  var msg = document.getElementById("msg");
+  var contact = document.getElementById("contact");
+
+  if (cfg.contactEmail) {
+    contact.href = "mailto:" + cfg.contactEmail;
+    contact.textContent = cfg.contactEmail;
+  }
+
+  function show(text, ok) {
+    msg.textContent = text;
+    msg.className = "msg show " + (ok ? "ok" : "err");
+  }
+
+  function configured() {
+    return !!(cfg.url && cfg.anonKey &&
+              cfg.url.indexOf("YOUR-PROJECT") === -1 &&
+              cfg.anonKey.indexOf("YOUR-") === -1);
+  }
+
+  if (!configured()) {
+    show("This page is not configured yet. Set the project URL and public anon key in delete-account-config.js.", false);
+  }
+
+  /** Signs in with the account's own credentials and returns its access token. */
+  function signIn(email, password) {
+    return fetch(cfg.url.replace(/\/$/, "") + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "apikey": cfg.anonKey },
+      body: JSON.stringify({ email: email, password: password })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok || !body.access_token) {
+          throw new Error("Email or password not accepted. Check them and try again.");
+        }
+        return body.access_token;
+      });
+    });
+  }
+
+  /** Runs the deletion function as the signed-in user. */
+  function deleteAccount(token) {
+    return fetch(cfg.url.replace(/\/$/, "") + "/rest/v1/rpc/kbstream_delete_account", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": cfg.anonKey,
+        "Authorization": "Bearer " + token
+      },
+      body: "{}"
+    }).then(function (res) {
+      if (res.ok) return true;
+      return res.text().then(function (detail) {
+        // 401/403 with no session left means the account is already gone (an
+        // earlier run finished, or the app deleted it first): success.
+        if (res.status === 401 || res.status === 403) return true;
+        throw new Error("Deletion failed. " + (detail || "").slice(0, 300));
+      });
+    });
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (!configured()) return;
+
+    var email = document.getElementById("email").value.trim();
+    var password = document.getElementById("password").value;
+    var confirm = document.getElementById("confirm").value.trim();
+
+    if (!email || password.length < 6) {
+      show("Enter the account email and password.", false);
+      return;
+    }
+    if (confirm.toLowerCase() !== email.toLowerCase()) {
+      show("The confirmation does not match the account email.", false);
+      return;
+    }
+
+    go.disabled = true;
+    go.textContent = "Deleting…";
+    show("Checking your sign-in…", true);
+
+    signIn(email, password)
+      .then(function (token) {
+        show("Deleting the account and its synced data…", true);
+        return deleteAccount(token);
+      })
+      .then(function () {
+        form.style.display = "none";
+        show("Your account and synced data are deleted. You can close this page.", true);
+      })
+      .catch(function (err) {
+        go.disabled = false;
+        go.textContent = "Delete my account and synced data";
+        show(err && err.message ? err.message : "Deletion failed. Try again.", false);
+      });
+  });
+})();
+</script>
+</body>
+</html>

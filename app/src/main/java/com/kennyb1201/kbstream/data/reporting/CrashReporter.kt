@@ -60,6 +60,15 @@ object CrashReporter {
     internal fun shouldInitCrashReporting(dsn: String): Boolean =
         dsn.isNotBlank() && !isJvmUnitTest()
 
+    /**
+     * [shouldInitCrashReporting] plus the viewer's own switch (release blocker
+     * spec 2026-12-11, F5). Off means Sentry is never initialised in this
+     * process, so nothing is captured and nothing queued is flushed - a real
+     * opt-out, not a filter applied after the fact.
+     */
+    internal fun shouldInitCrashReporting(dsn: String, userEnabled: Boolean): Boolean =
+        userEnabled && shouldInitCrashReporting(dsn)
+
     /** One retained non-fatal, as shown in Settings → Sync diagnostics. */
     data class RecentError(val atMs: Long, val source: String, val summary: String)
 
