@@ -11948,7 +11948,15 @@ Log.d(
                                 cwSeasonLine(
                                     net = net,
                                     cards = localProgress.landedCount(),
-                                    buildMs = walk?.buildMs ?: 0L
+                                    // The build's own elapsed time, from the
+                                    // same stamp every other CW line is offset
+                                    // by; there is no per-walk object in this
+                                    // scope.
+                                    buildMs = if (cwBuildStartedAtMs > 0L) {
+                                        cwClockMs()
+                                    } else {
+                                        0L
+                                    }
                                 )
                             )
                         }
