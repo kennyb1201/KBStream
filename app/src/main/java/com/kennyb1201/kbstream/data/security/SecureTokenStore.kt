@@ -387,7 +387,7 @@ object SecureTokenStore {
         // opened through the same encrypted-or-plain factory so its format is
         // whatever the build that wrote it used.
         val reader = plain(context, name)
-        val entries = runCatching { reader.all }.getOrDefault(emptyMap())
+        val entries: Map<String, *> = runCatching { reader.all }.getOrNull().orEmpty()
         val copied = copyInto(target, entries)
         reader.close()
         if (!copied) return

@@ -44,10 +44,17 @@ class ReleasePrivacyContractTest {
         val end = app.indexOf("options.beforeBreadcrumb", start)
         assertTrue("the transaction scrub cannot be delimited", end > start)
         val body = app.substring(start, end)
-        assertTrue("the transaction name must be scrubbed", body.contains("transaction.name = Redaction.hostOnly("))
-        assertTrue("span descriptions must be scrubbed", body.contains("span.description = Redaction.hostOnly("))
-        assertTrue("span data values must be scrubbed", body.contains("Redaction.hostOnly(value)"))
-        assertTrue("the callback must return the event", body.contains("transaction\n"))
+        // The protocol objects are read-only in this callback, so the rule is a
+        // DROP, not a rewrite: anything that hostOnly would shorten costs the
+        // whole event.
+        assertTrue(
+            "the transaction name must be read for judging",
+            body.contains("runCatching { transaction.transaction }")
+        )
+        assertTrue("the name is judged by the same rule", body.contains("Redaction.isHostOnlySafe(name)"))
+        assertTrue("span descriptions are judged", body.contains("Redaction.isHostOnlySafe(span.description)"))
+        assertTrue("span data values are judged", body.contains("Redaction.isHostOnlySafe(value)"))
+        assertTrue("an unsafe event is dropped", body.contains("if (unsafe) null else transaction"))
     }
 
     @Test
@@ -69,6 +76,15 @@ class ReleasePrivacyContractTest {
     }
 
     // ── F5: the opt-out is real ─────────────────────────────────────
+
+    @Test
+    fun aHostOnlyValueIsTheSafeShapeAndAPathIsNot() {
+        assertTrue(Redaction.isHostOnlySafe("https://addon.example"))
+        assertTrue(Redaction.isHostOnlySafe("GET /streams"))
+        assertTrue(Redaction.isHostOnlySafe(null))
+        assertTrue(!Redaction.isHostOnlySafe("https://addon.example/manifest.json?password=x"))
+        assertTrue(!Redaction.isHostOnlySafe("http://192.168.1.10:8080/live/a/b/1.ts"))
+    }
 
     @Test
     fun theOptOutStopsInitialisationRatherThanFilteringAfterwards() {

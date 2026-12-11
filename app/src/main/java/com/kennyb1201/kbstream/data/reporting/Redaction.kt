@@ -118,6 +118,21 @@ object Redaction {
     }
 
     /**
+     * True when [input] carries nothing below a host: no path, no query, no
+     * body that [hostOnly] would have to shorten.
+     *
+     * The Sentry transaction callback cannot rewrite what it is handed (the
+     * protocol objects are read-only there), so this is the question it asks
+     * instead: a value that [hostOnly] would shorten is a value that has to
+     * leave the device or cost the whole event. Plain text - "GET /streams", a
+     * span operation - is safe and unchanged.
+     */
+    fun isHostOnlySafe(input: String?): Boolean {
+        if (input.isNullOrEmpty()) return true
+        return hostOnly(input) == input
+    }
+
+    /**
      * Masks an email to its first character plus the domain — enough to tell
      * two accounts apart without naming one: `alice@example.com` →
      * `a***@example.com`. A value that is not an email is returned unchanged.

@@ -787,27 +787,25 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             // credentials in the path or the query. Only the host is kept: it
             // answers "which service was slow", which is the whole point of the
             // span, and carries nobody's account.
+            // The protocol objects this callback receives (SentryTransaction,
+            // SentrySpan) expose their name, description and data READ-ONLY, so
+            // there is nothing here to rewrite. The rule is applied instead of
+            // a scrub: a transaction whose name, span descriptions or span data
+            // carry anything below a host is DROPPED. Perf data is a 10% sample
+            // and losing one is invisible; a provider password in a span is
+            // not.
             options.beforeSendTransaction =
                 io.sentry.SentryOptions.BeforeSendTransactionCallback { transaction, _ ->
-                    runCatching {
-                        val name = transaction.name
-                        if (name != null) transaction.name = Redaction.hostOnly(name)
-                    }
-                    transaction.spans?.forEach { span ->
-                        runCatching {
-                            span.description = Redaction.hostOnly(span.description)
-                            val data = span.data
-                            if (data != null) {
-                                data.keys.toList().forEach { key ->
-                                    val value = data[key]
-                                    if (value is String) {
-                                        data[key] = Redaction.hostOnly(value)
-                                    }
-                                }
-                            }
+                    val name = runCatching { transaction.transaction }.getOrNull()
+                    val spans = transaction.spans.orEmpty()
+                    val unsafe = !Redaction.isHostOnlySafe(name) ||
+                        spans.any { span ->
+                            !Redaction.isHostOnlySafe(span.description) ||
+                                span.data?.values?.any { value ->
+                                    value is String && !Redaction.isHostOnlySafe(value)
+                                } == true
                         }
-                    }
-                    transaction
+                    if (unsafe) null else transaction
                 }
             // Breadcrumbs carry text too, and a future logcat/HTTP integration
             // would route Log.* and request URLs through here without any other
