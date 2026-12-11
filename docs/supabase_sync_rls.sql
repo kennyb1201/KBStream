@@ -81,6 +81,26 @@ alter table public.sync_prefs add column if not exists pref_key text;
 alter table public.sync_prefs add column if not exists payload jsonb;
 alter table public.sync_prefs add column if not exists updated_at timestamptz;
 
+-- ── sync_keys ───────────────────────────────────────────────────────
+-- The account's WRAPPED data key (release blocker spec 2026-12-11, F1).
+--
+-- One row per account: salt, KDF parameters, key id, and the data key sealed
+-- under the key derived from the account password. The SECRET blobs in
+-- sync_prefs are AES-GCM ciphertext under that data key, whose AAD binds each
+-- one to this account and its own pref_key.
+--
+-- Owner-only like every other table, and NOT in the realtime publication: the
+-- row changes only on a password change or a reset, and both paths re-read it
+-- explicitly.
+create table if not exists public.sync_keys (
+  pref_key text primary key,
+  payload jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.sync_keys add column if not exists pref_key text;
+alter table public.sync_keys add column if not exists payload jsonb;
+alter table public.sync_keys add column if not exists updated_at timestamptz;
+
 -- ── Ownership: user_id column, backfill, default, NOT NULL ─────────
 -- Runs before the primary-key rebuild below, because the PK references
 -- user_id and its NOT NULL constraint needs the backfill to have happened.
@@ -90,7 +110,8 @@ declare
   owner uuid;
 begin
   foreach t in array array[
-    'sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs'
+    'sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs',
+    'sync_keys'
   ]
   loop
     execute format('alter table public.%I add column if not exists user_id uuid', t);
@@ -102,7 +123,8 @@ begin
   select id into owner from auth.users order by created_at asc limit 1;
 
   foreach t in array array[
-    'sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs'
+    'sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs',
+    'sync_keys'
   ]
   loop
     if owner is null then
@@ -131,8 +153,9 @@ declare
 begin
   for t, keycol in
     select * from unnest(
-      array['sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs'],
-      array['item_id','item_key','override_key','pref_key']
+      array['sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs',
+            'sync_keys'],
+      array['item_id','item_key','override_key','pref_key','pref_key']
     )
   loop
     want := array(select unnest(array['user_id', keycol]) order by 1);
@@ -166,6 +189,7 @@ alter table public.sync_watch_history enable row level security;
 alter table public.sync_watched_status enable row level security;
 alter table public.sync_image_overrides enable row level security;
 alter table public.sync_prefs enable row level security;
+alter table public.sync_keys enable row level security;
 
 -- Retire the old shared-everything policies if they are present.
 drop policy if exists "kbstream_authenticated_all_watch_history"
@@ -208,6 +232,14 @@ create policy "kbstream_own_prefs"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+drop policy if exists "kbstream_own_keys" on public.sync_keys;
+create policy "kbstream_own_keys"
+  on public.sync_keys
+  for all
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 -- ── Converge: leave exactly one policy per table ────────────────────
 -- Drops any policy this file did not create, whoever added it and by whatever
 -- route (the dashboard policy editor is not visible to this repo). Without
@@ -228,13 +260,15 @@ begin
     from pg_policies
     where schemaname = 'public'
       and tablename in (
-        'sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs'
+        'sync_watch_history','sync_watched_status','sync_image_overrides','sync_prefs',
+        'sync_keys'
       )
       and policyname not in (
         'kbstream_own_watch_history',
         'kbstream_own_watched_status',
         'kbstream_own_image_overrides',
-        'kbstream_own_prefs'
+        'kbstream_own_prefs',
+        'kbstream_own_keys'
       )
   loop
     execute format('drop policy %I on public.%I', p.policyname, p.tablename);

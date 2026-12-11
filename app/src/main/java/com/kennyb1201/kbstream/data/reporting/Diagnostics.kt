@@ -1221,6 +1221,18 @@ object Diagnostics {
             // flush set of one row was the contradiction this settles.
             appendLine()
             append(SupabaseSync.pendingOutboxLine())
+            // F1 (release blocker spec 2026-12-11): whether the account's
+            // SECRET blobs have converged on ciphertext. `plain` must reach 0
+            // before release; `ring` says whether this device could read them
+            // at all, which is what separates a converged account from one
+            // whose only device is locked.
+            appendLine()
+            append(
+                com.kennyb1201.kbstream.data.sync.secret.syncSecretsLine(
+                    com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.counts(),
+                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateWord()
+                )
+            )
             SupabaseSync.parkedOutboxRows().takeIf { it.isNotEmpty() }?.let { parked ->
                 appendLine()
                 append(SyncPushDiagnostics.parkedLine(parked))

@@ -234,6 +234,21 @@ object SupabaseSync {
     private const val TABLE_PREFS = "sync_prefs"
 
     /**
+     * The account's wrapped data key (release blocker spec 2026-12-11, F1).
+     *
+     * A table of its own rather than a `sync_prefs` row: the wrapped key is not
+     * profile-scoped, it is never merged by stamp, and it must be readable at
+     * sign-in BEFORE any prefs row is applied. Its RLS policy is the same
+     * owner-only shape as the other tables (docs/supabase_sync_rls.sql), and it
+     * is deliberately NOT in the realtime publication: the key changes only on
+     * a password change or a reset, and both paths re-read it explicitly.
+     */
+    private const val TABLE_KEYS = "sync_keys"
+
+    /** The single row's `pref_key`; the table is one row per account. */
+    private const val KEYRING_ROW = "keyring"
+
+    /**
      * Poster / backdrop overrides, one row per (title, kind, surface) - the
      * cloud twin of the local `image_overrides` table. Its key column is
      * `override_key` rather than `item_key`: the realtime applier identifies a
@@ -441,6 +456,15 @@ object SupabaseSync {
                         // reuse detection, which revokes the whole session
                         // family — the "signed out after updating" report.
                         persistSession(context, savedEmail.orEmpty())
+                        // F1: a restored session has no password in hand, so the
+                        // data key comes from this device's own encrypted store.
+                        // A device that never had one stays LOCKED (it reads no
+                        // ciphertext and publishes no SECRET row) until the user
+                        // signs in again.
+                        com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.restore(
+                            context,
+                            currentUserId().orEmpty()
+                        )
                         _authState.value = AuthState.SignedIn(savedEmail.orEmpty())
                         _syncEnabled.value = true
                         rememberDeferredDeleteAccount(context, savedEmail.orEmpty())
@@ -561,6 +585,11 @@ object SupabaseSync {
                     this.password = password
                 }
                 persistSession(context, email.trim())
+                // F1: unlock the account's data key BEFORE the pull, so the
+                // ciphertext this very pull delivers can be read. A device that
+                // cannot unlock still signs in; it simply publishes no SECRET
+                // blob (see SyncSecretBlobs).
+                unlockSecretKeyRing(context, password)
                 _authState.value = AuthState.SignedIn(email.trim())
                 _syncEnabled.value = true
                 rememberDeferredDeleteAccount(context, email.trim())
@@ -622,6 +651,11 @@ object SupabaseSync {
                     return@launch
                 }
                 persistSession(context, email.trim())
+                // F1: a fresh account gets its data key here, under the password
+                // that was just entered - there is nothing wrapped yet, and
+                // waiting for a second sign-in would let the first push carry
+                // plaintext rows.
+                unlockSecretKeyRing(context, password)
                 _authState.value = AuthState.SignedIn(email.trim())
                 _syncEnabled.value = true
                 rememberDeferredDeleteAccount(context, email.trim())
@@ -658,6 +692,10 @@ object SupabaseSync {
         // sign-in recovers from. Blocking sign-out on the network to chase them
         // would trade a correct, immediate sign-out for a tardy one.
         outbox.clear()
+        // F1: the data key belongs to the account being left. Wiping it here is
+        // what makes a sign-out mean what it says - the next account on this
+        // device must not be able to open the previous one's SECRET blobs.
+        com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.wipe(context)
         periodicFlushJob?.cancel()
         periodicFlushJob = null
         // Reset the one-shot guards so a subsequent sign-in on the SAME
@@ -1731,6 +1769,23 @@ object SupabaseSync {
         profileId: String? = currentProfileId()
     ) {
         if (!isSignedIn()) return
+        // F1 (release blocker spec 2026-12-11): a SECRET row is only queued when
+        // this device holds a data key for the account, because a row that
+        // cannot be sealed would either go up in the clear or erase the
+        // account's ciphertext with blanks on a sibling. A locked ring (or one
+        // that could not unwrap after a password reset) publishes nothing.
+        //
+        // The SEAL itself happens at flush ([flushOutbox]), not here: the row on
+        // disk is this device's own plaintext (no worse than its prefs store),
+        // and keeping it plaintext is what preserves the tracker backfill's
+        // change fingerprint - a random nonce per seal would otherwise read as
+        // "this session changed" on every bulk push.
+        if (com.kennyb1201.kbstream.data.sync.secret.SyncSecretRegistry.isSecret(prefKey) &&
+            !com.kennyb1201.kbstream.data.sync.secret.SyncSecretBlobs.canPublishSecret()
+        ) {
+            Log.i(TAG, "prefs $prefKey: no data key on this device, SECRET row not published")
+            return
+        }
         val stored = if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) {
             prefKey
         } else {
@@ -1908,8 +1963,27 @@ object SupabaseSync {
         for ((table, rows) in byTable) {
             rows.chunked(100).forEach { chunk ->
                 try {
-                    val bodies = chunk.map { row ->
-                        buildJsonObject {
+                    // F1: a SECRET pref row that entered the outbox on a build
+                    // without a data key (an upgrade mid-session) is sealed
+                    // here too, so what goes on the wire is ALWAYS ciphertext.
+                    // The row on disk is left as it was; a row this device
+                    // cannot seal is held back rather than uploaded plaintext,
+                    // and the next enqueue or bulk push replaces it.
+                    val sent = ArrayList<OutboxItem>(chunk.size)
+                    val bodies = ArrayList<JsonObject>(chunk.size)
+                    chunk.forEach row@{ row ->
+                        val payload = if (row.table == TABLE_PREFS &&
+                            com.kennyb1201.kbstream.data.sync.secret.SyncSecretRegistry
+                                .isSecret(row.key)
+                        ) {
+                            com.kennyb1201.kbstream.data.sync.secret.SyncSecretBlobs
+                                .sealForPublish(SyncKeys.unscoped(row.key), row.payload)
+                                ?: return@row
+                        } else {
+                            row.payload
+                        }
+                        sent += row
+                        bodies += buildJsonObject {
                             put(
                                 when (row.keyColumn) {
                                     "item_id" -> "item_id"
@@ -1919,7 +1993,7 @@ object SupabaseSync {
                                 },
                                 row.key
                             )
-                            put("payload", row.payload)
+                            put("payload", payload)
                             // `updated_at` is NOT sent (release blocker spec
                             // 2026-12-11, F1): the server stamps it with a
                             // BEFORE INSERT OR UPDATE trigger, so two devices'
@@ -1929,6 +2003,7 @@ object SupabaseSync {
                             // and coalescing locally.
                         }
                     }
+                    if (bodies.isEmpty()) return@forEach
                     c.from(table).upsert(bodies)
                     // Remove only if the slot still maps to the EXACT row we
                     // just uploaded. If a newer write for the same key was
@@ -1936,7 +2011,7 @@ object SupabaseSync {
                     // holds that newer row — removing by key alone would
                     // silently drop a write that never reached the cloud
                     // (lost update).
-                    chunk.forEach { row ->
+                    sent.forEach { row ->
                         if (outbox.remove(row)) {
                             removed++
                             // A row that landed is no longer a retry candidate.
@@ -4515,6 +4590,137 @@ object SupabaseSync {
      */
     private fun currentUserId(): String? =
         runCatching { client?.auth?.currentUserOrNull()?.id }.getOrNull()
+
+    // ── Secret-blob key ring (release blocker spec 2026-12-11, F1) ───
+
+    /**
+     * Unlocks this device's data key for the account, creating it on the
+     * account's first signed-in device.
+     *
+     * Runs at sign-in, where the password is in hand and auth has already
+     * accepted it. Three outcomes, and only one of them publishes SECRET blobs:
+     *
+     *  - a row exists and unwraps: the DEK is installed, existing ciphertext
+     *    reads, and new writes seal;
+     *  - no row exists: this is the account's first device, so a DEK is created,
+     *    wrapped under the password-derived key and POSTed BEFORE it is used -
+     *    a key that never reached the cloud would make this device's blobs
+     *    unreadable on every other one;
+     *  - the row exists but does not unwrap: the ring goes to NEEDS_RECONNECT
+     *    and the row is left untouched. A device that cannot unwrap must never
+     *    decide the account's ciphertext is invalid.
+     *
+     * Returns true only when the ring is unlocked.
+     */
+    private suspend fun unlockSecretKeyRing(context: Context, password: String): Boolean {
+        val c = client ?: return false
+        val account = currentUserId() ?: return false
+        if (com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.isUnlockedFor(account)) {
+            return true
+        }
+        val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+        val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
+        val row = try {
+            pullRows(TABLE_KEYS, "pref_key")
+                .firstOrNull { it.prefKey == KEYRING_ROW }
+                ?.payload
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            // A missing table is the owner's deployment step (docs/
+            // supabase_sync_rls.sql). Stay LOCKED and publish nothing secret
+            // rather than sealing under a key no other device can fetch.
+            Log.w(TAG, "key ring read failed: ${Redaction.text(e.message)}")
+            return false
+        }
+        if (row == null) {
+            val dek = crypto.newDek()
+            val salt = crypto.newSalt()
+            val kid = crypto.newKeyId()
+            val kek = withContext(Dispatchers.Default) { crypto.deriveKek(password, salt) }
+            val wrapped = crypto.wrapDek(kek, account, kid, dek, salt)
+            if (!postKeyRingRow(c, wrapped)) return false
+            ring.install(context, account, dek, kid)
+            return true
+        }
+        val kek = try {
+            withContext(Dispatchers.Default) {
+                crypto.deriveKek(password, crypto.rowSalt(row), crypto.rowIterations(row))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "key derivation failed: ${e.javaClass.simpleName}")
+            return false
+        }
+        return try {
+            val dek = crypto.unwrapDek(kek, account, row)
+            ring.install(context, account, dek, crypto.rowKeyId(row))
+            true
+        } catch (e: com.kennyb1201.kbstream.data.sync.secret.SyncSecretOpenException) {
+            ring.markNeedsReconnect()
+            Log.w(
+                TAG,
+                "key ring did not open with this password; SECRET blobs are not read or published"
+            )
+            false
+        }
+    }
+
+    /**
+     * Writes the `sync_keys` row synchronously, unlike a prefs row.
+     *
+     * Deliberately not queued: the callers install the DEK only after this
+     * returns true, and a queued write could fail hours later on a device that
+     * has already sealed its tracker sessions under a key no sibling can fetch.
+     */
+    private suspend fun postKeyRingRow(
+        c: io.github.jan.supabase.SupabaseClient,
+        wrapped: JsonObject
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            c.from(TABLE_KEYS).upsert(
+                listOf(
+                    buildJsonObject {
+                        put("pref_key", KEYRING_ROW)
+                        put("payload", wrapped)
+                    }
+                )
+            )
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Log.w(TAG, "key ring write failed: ${Redaction.text(e.message)}")
+            recordSyncError("Secret keys", e)
+        }.isSuccess
+    }
+
+    /**
+     * Starts a fresh key ring after a password reset (spec F1.5).
+     *
+     * Only reachable from an explicit user action, because it is destructive by
+     * design: the old DEK is gone with the old password, so every SECRET blob
+     * sealed under it is unreadable forever. This device's LOCAL credentials are
+     * the source of truth from here on, and the caller must republish them - and
+     * tell the user which trackers need reconnecting - rather than claim they
+     * were recovered.
+     */
+    suspend fun startFreshSecretKeyRing(context: Context, password: String) {
+        val c = client ?: return
+        val account = currentUserId() ?: return
+        val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+        val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
+        val dek = crypto.newDek()
+        val salt = crypto.newSalt()
+        val kid = crypto.newKeyId()
+        val kek = withContext(Dispatchers.Default) { crypto.deriveKek(password, salt) }
+        val wrapped = crypto.wrapDek(kek, account, kid, dek, salt)
+        if (!postKeyRingRow(c, wrapped)) return
+        ring.install(context, account, dek, kid)
+        // Re-seal every SECRET blob this device holds under the new key. The old
+        // rows are replaced in place (same pref_key, newer server stamp), and a
+        // sibling that still holds the old ciphertext will overwrite them on its
+        // next push - which is why the copy asks the user to reconnect rather
+        // than promising recovery.
+        pushPrefsBlobs(context)
+    }
 
     /**
      * Stages a signed-out delete for replay on the account's next sign-in. A
