@@ -109,9 +109,14 @@ internal fun rememberLibraryHomeRailsState(
     // so a held rail is published synchronously only when neither is on. With
     // one on, the held cards wait for the first off-main pass rather than
     // flashing a card the viewer's own settings exclude.
-    val filtersOn = ProfileManager.activeProfile.value?.kidsMaxAge != null ||
+    //
+    // Collected, not read: a profile switch is one of the facts a rail depends
+    // on (spec F4), and `StateFlow.value` in composition would neither observe
+    // it nor pass lint.
+    val activeProfile by ProfileManager.activeProfile.collectAsState()
+    val filtersOn = activeProfile?.kidsMaxAge != null ||
         AppPreferences.getHomeRailHideUpcoming(context)
-    val quick = remember(pins, hidden, arranged, mappedId, filtersOn) {
+    val quick = remember(pins, hidden, arranged, mappedId, filtersOn, activeProfile?.id) {
         if (filtersOn) {
             skeleton(pins, hidden, arranged)
         } else {
@@ -125,7 +130,8 @@ internal fun rememberLibraryHomeRailsState(
         arranged,
         revision,
         ready,
-        mappedId
+        mappedId,
+        activeProfile?.id
     ) {
         val loaded = loadPinnedRails(context, pins, hidden, arranged, mappedId) { state ->
             value = state
