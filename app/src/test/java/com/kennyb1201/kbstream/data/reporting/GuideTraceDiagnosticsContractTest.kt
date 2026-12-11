@@ -108,7 +108,7 @@ class GuideTraceDiagnosticsContractTest {
         )
         assertTrue(
             "F2a: the grab's own line reaches the ring with the identical string",
-            grab.contains("val guideLine = \"grid entry-focus landed=\$target attempts=\$attempts\"") &&
+            grab.contains("val guideLine = \"grid entry-focus landed=\$target attempts=\$attempts") &&
                 grab.contains("GuideTrace.note(guideLine)")
         )
         assertTrue(

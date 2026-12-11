@@ -15,6 +15,7 @@ import com.kennyb1201.kbstream.data.kitsu.KitsuTokenStore
 import com.kennyb1201.kbstream.data.library.LibraryTombstones
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
+import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.data.mal.MalToken
 import com.kennyb1201.kbstream.data.mal.MalTokenStore
 import com.kennyb1201.kbstream.data.trakt.TraktToken

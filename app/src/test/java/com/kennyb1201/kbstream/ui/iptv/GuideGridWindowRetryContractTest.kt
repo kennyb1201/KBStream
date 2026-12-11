@@ -49,12 +49,12 @@ class GuideGridWindowRetryContractTest {
     }
 
     /** What a failed read does. */
-    private val failure by lazy {
-        read.slice(
-            "result.onFailure { error ->",
-            "_gridLoadingChannelIds.value = _gridLoadingChannelIds.value - chunkKeyIds"
-        )
-    }
+    private         val failure by lazy {
+            read.slice(
+                "result.onFailure { error ->",
+                "_gridLoadingChannelIds.value = _gridLoadingChannelIds.value - doneIds"
+            )
+        }
 
     // ── F1: marking is the success path, not the request path ──────────────
 
@@ -198,7 +198,7 @@ class GuideGridWindowRetryContractTest {
             "each chunk clears its own loading ids once, when that chunk settles - " +
                 "a chunk that has not answered keeps its cue",
             1,
-            read.count("_gridLoadingChannelIds.value - chunkKeyIds")
+            read.count("_gridLoadingChannelIds.value - doneIds")
         )
         assertTrue(
             "and set once, before the launch",
