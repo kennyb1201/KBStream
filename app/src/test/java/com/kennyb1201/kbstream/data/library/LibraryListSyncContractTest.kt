@@ -786,7 +786,7 @@ class LibraryListSyncContractTest {
         )
         assertContains(
             launch,
-            "trakt.isConfigured() && trakt.hasToken()",
+            "if (!trakt.isConfigured() || !trakt.hasToken()) return null",
             "an unconfigured Trakt says nothing about its lists"
         )
         // A saved community list is a row on the same rail as an own list, so its
