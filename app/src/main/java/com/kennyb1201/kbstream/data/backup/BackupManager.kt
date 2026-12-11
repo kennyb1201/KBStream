@@ -3,52 +3,94 @@ package com.kennyb1201.kbstream.data.backup
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.kennyb1201.kbstream.data.backup.setup.SetupPairingRules
 import com.kennyb1201.kbstream.data.cache.WatchedStatusEntity
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.looksLikeMarkedWatchedRow
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
+import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.json.JSONArray
 import org.json.JSONObject
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
- * Export/import of everything that makes a reinstall painful: player
- * settings, installed add-ons, watched overrides, watch history, and the
- * watched-status cache. Simkl credentials are intentionally NOT included —
- * the user reconnects the account after restoring.
+ * Export/import of everything that makes a reinstall painful (spec 2026-12-11:
+ * backup document v2, encrypted export, empty restore, restore tombstones).
  *
- * Export/import operate on SAF URIs (storage-access-framework pickers) so
- * the user chooses where the file lives — USB drive, cloud, downloads.
+ * The document is version 2. It names the profile it belongs to, carries every
+ * section the sync builders can round-trip, and lists what it deliberately does
+ * not carry: tracker sessions, API keys, PINs and the Supabase account. Those
+ * are credentials, and a credential restored onto a new device is a grant the
+ * viewer never gave - the summary names them as still to connect instead.
  *
- * Both entry points hop to [Dispatchers.IO]: they read whole Room tables,
- * serialize them, and touch a SAF stream, none of which may run on the
- * caller's thread. The Settings screen launches them from its composition
- * scope, whose dispatcher is Main, so without the hop a large library
- * dropped frames and could ANR.
+ * Two properties shape the code below:
+ *
+ *  - VALIDATE EVERYTHING FIRST. [plan] parses and validates the whole document
+ *    before [apply] is allowed to touch a pref or clear a table, so a refused
+ *    import changes nothing at all.
+ *  - A RESTORE IS A REPLACEMENT, NOT AN UPLOAD. Rows the backup does not hold
+ *    are tombstoned through the existing durable outbox before the survivors
+ *    are enqueued; otherwise the next pull (or a sibling's next push) would
+ *    resurrect exactly what the restore removed.
+ *
+ * File writes are encrypted by default ([export]); plaintext survives only
+ * behind the explicit [exportPlaintext] choice, and legacy plaintext files
+ * still import.
  */
 object BackupManager {
 
-    private const val APP_TAG = "kbstream"
-    private const val BACKUP_VERSION = 1
+    private const val APP_TAG = BackupDocument.APP
+    private const val BACKUP_VERSION = BackupDocument.VERSION
 
-    /**
-     * Characters this importer will read from a chosen file (m26).
-     *
-     * A real backup - even a very large history - is a few MB; 64 million
-     * characters is an order of magnitude of headroom and still refuses the
-     * mislabeled video file that used to be read whole into a 192 MB heap.
-     */
+    /** Characters this importer will read from a chosen file (m26). */
     private const val MAX_BACKUP_CHARS = 64 * 1024 * 1024
 
     private const val PLAYER_PREFS = "kbstream_player_prefs"
     private const val ADDON_PREFS = "kbstream_addons"
     private const val WATCHED_OVERRIDES_PREFS = "kbstream_watched_overrides"
+
+    private val prefsJson = Json { ignoreUnknownKeys = true }
+
+    /** Sections carried in `prefs` rather than `sections`, so a v1 reader still works. */
+    private val PREFS_MEMBERS = setOf(
+        PrefsPayloadBuilder.KEY_ADDONS,
+        PrefsPayloadBuilder.KEY_WATCHED_OVERRIDES
+    )
+
+
+    /** The chosen file is encrypted and no passphrase (or a wrong one) was given. */
+    class NeedsPassphrase : Exception("This backup is encrypted. Enter its passphrase to continue.")
+
+    /**
+     * The file belongs to a different profile. The caller shows [message] and,
+     * on an explicit yes, retries with `acceptProfileMismatch = true`.
+     */
+    class ProfileConflict(override val message: String) : Exception(message)
+
+    /**
+     * A parsed, fully validated document. Nothing here may write; only [apply]
+     * does, which is what makes a refusal a no-op.
+     */
+    internal data class Plan(
+        val parsed: BackupDocument.Parsed,
+        val history: List<WatchHistoryEntity>,
+        val watched: List<WatchedStatusEntity>,
+        val sections: List<Pair<String, JsonObject>>,
+        val mismatch: String?,
+        val counts: SetupPairingRules.Counts,
+        val summary: String
+    )
 
     /**
      * Backups are per-profile artifacts: every prefs path resolves through
@@ -57,38 +99,50 @@ object BackupManager {
      * no profiles these resolve to the legacy/global names unchanged.
      */
     private fun scopedPrefs(context: Context, baseName: String) =
-        Prefs.file(context, com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(context, baseName))
+        Prefs.file(context, ProfileManager.prefsName(context, baseName))
 
-    /** The document this class exports, and the two counts its summary reads. */
-    data class Document(val text: String, val titles: Int, val markers: Int)
+    /** Serializes current state. Returns a summary. */
+    suspend fun export(context: Context, uri: Uri, passphrase: String): String =
+        withContext(Dispatchers.IO) {
+            val document = exportDocument(context)
+            val sealed = BackupEncryption.encrypt(document.text, passphrase)
+            writeText(context, uri, sealed)
+            "Encrypted backup saved — ${document.titles} title${suffixes(document.titles)}, " +
+                "${document.markers} watched marker${suffixes(document.markers)}. " +
+                "You need this passphrase to import it."
+        }
 
-    /** Serializes current state and writes it to [uri]. Returns a summary. */
-    suspend fun export(context: Context, uri: Uri): String =
-        withContext(Dispatchers.IO) { exportBlocking(context, uri) }
+    /**
+     * Writes the backup in the clear. Only reachable behind the explicit
+     * "Export unencrypted" confirmation, whose copy names the risk: add-on
+     * URLs can embed config passwords and history rows can carry stream URLs.
+     */
+    suspend fun exportPlaintext(context: Context, uri: Uri): String =
+        withContext(Dispatchers.IO) {
+            val document = exportDocument(context)
+            writeText(context, uri, document.text)
+            "Unencrypted backup saved — ${document.titles} title${suffixes(document.titles)}, " +
+                "${document.markers} watched marker${suffixes(document.markers)}. Anyone " +
+                "with this file has your setup."
+        }
 
     /**
      * The same document [export] writes, in memory (spec 2026-12-08, QR setup).
      *
      * The device-to-device transfer is a TRANSPORT, not a second backup
-     * format: it seals exactly what the file holds, so a restored setup is the
-     * same restore either way and an old backup file can still be read. Kept
-     * here rather than duplicated in the setup package for that reason - one
-     * serializer, two ways of moving its bytes.
+     * format: it seals exactly what the file holds.
      */
     suspend fun exportJson(context: Context): String =
         withContext(Dispatchers.IO) { exportDocument(context).text }
 
-    private suspend fun exportBlocking(context: Context, uri: Uri): String {
-        val document = exportDocument(context)
-        val bytes = document.text.toByteArray(Charsets.UTF_8)
+    private suspend fun writeText(context: Context, uri: Uri, text: String) {
         val stream = context.contentResolver.openOutputStream(uri)
             ?: error("Could not open the chosen file for writing")
-        stream.use { it.write(bytes) }
-
-        return "Backup saved — " +
-            "${document.titles} title${if (document.titles == 1) "" else "s"}, " +
-            "${document.markers} watched marker${if (document.markers == 1) "" else "s"}"
+        stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
     }
+
+    /** The document this class exports, and the two counts its summary reads. */
+    data class Document(val text: String, val titles: Int, val markers: Int)
 
     private suspend fun exportDocument(context: Context): Document {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
@@ -99,16 +153,43 @@ object BackupManager {
         val history = db.watchHistoryDao().getAllRows()
         val watched = db.watchedStatusDao().getAll()
 
+        val sections = PrefsPayloadBuilder.buildAll(context)
+            .filter { (key, _) ->
+                key !in BackupDocument.EXCLUDED_SECTIONS && key !in PREFS_MEMBERS
+            }
+
+        val profile = ProfileManager.activeProfile.value
         val json = JSONObject().apply {
             put("app", APP_TAG)
             put("version", BACKUP_VERSION)
             put("exportedAt", System.currentTimeMillis())
+            // "complete" is never claimed here: this export is one profile.
+            put("scope", BackupDocument.SCOPE_PROFILE)
+            if (profile != null) {
+                put("profile", JSONObject().apply {
+                    put("id", profile.id)
+                    put("name", profile.name)
+                    if (profile.kidsMaxAge != null) put("kidsMaxAge", profile.kidsMaxAge)
+                })
+            }
+            put("excluded", JSONArray().apply {
+                put("tracker sessions")
+                put("API keys")
+                put("profile PINs")
+                put("the Supabase account")
+            })
+            put("sections", JSONArray().apply {
+                sections.forEach { (key, payload) ->
+                    put(JSONObject().apply {
+                        put("key", key)
+                        put("payload", JSONObject(payload.toString()))
+                    })
+                }
+            })
             put("prefs", JSONObject().apply {
                 put("player", JSONObject().apply {
                     scopedPrefs(context, PLAYER_PREFS)
-                        .all.forEach { (key, value) ->
-                            put(key, value)
-                        }
+                        .all.forEach { (key, value) -> put(key, value) }
                 })
                 put("addons", scopedPrefs(context, ADDON_PREFS)
                     .getString("installed_addons_json", null))
@@ -120,7 +201,9 @@ object BackupManager {
                 })
             })
             put("watchHistory", JSONArray().apply {
-                history.forEach { put(it.toJson()) }
+                // F3: a stale signed stream URL is a credential with no restore
+                // value; resume re-resolves. Export drops it, import sets null.
+                history.forEach { put(it.toJson().also { row -> row.remove("streamUrl") }) }
             })
             put("watchedStatus", JSONArray().apply {
                 watched.forEach { put(it.toJson()) }
@@ -131,163 +214,198 @@ object BackupManager {
     }
 
     /** Reads [uri], validates it, and replaces local state with its contents. */
-    suspend fun import(context: Context, uri: Uri): String =
-        withContext(Dispatchers.IO) { importBlocking(context, uri) }
-
-    private suspend fun importBlocking(context: Context, uri: Uri): String {
-        val stream = context.contentResolver.openInputStream(uri)
-            ?: error("Could not open the chosen file")
-        // m26: read bounded. readText() materialized whatever the picker
-        // returned - a mislabeled multi-GB file was fully in memory on a device
-        // class with a 192 MB heap, before any parsing. The cap is far above a
-        // real backup (a 50k-row history is a few MB) and is checked as the
-        // bytes arrive, so the refusal happens before the allocation grows.
-        val text = stream.bufferedReader().use { reader ->
-            val buffer = CharArray(64 * 1024)
-            val out = StringBuilder()
-            var read = 0
-            while (true) {
-                val n = reader.read(buffer)
-                if (n < 0) break
-                read += n
-                if (read > MAX_BACKUP_CHARS) {
-                    error("That file is too large to be a KBStream backup and was not imported")
-                }
-                out.append(buffer, 0, n)
+    suspend fun import(
+        context: Context,
+        uri: Uri,
+        passphrase: String? = null,
+        acceptProfileMismatch: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
+        val text = readBounded(context, uri)
+        val plain = if (BackupEncryption.isEncrypted(text)) {
+            val secret = passphrase?.takeIf { it.isNotEmpty() }
+                ?: throw NeedsPassphrase()
+            try {
+                BackupEncryption.decrypt(text, secret)
+            } catch (wrong: BackupEncryption.WrongPassphrase) {
+                throw NeedsPassphrase()
             }
-            out.toString()
+        } else {
+            text
         }
-
-        return importDocument(context, text)
+        importDocument(context, plain, acceptProfileMismatch)
     }
 
     /**
      * The import [import] performs, from a document already in memory.
      *
      * Same validation, same order, same single transaction as the file path:
-     * the QR transfer hands its payload to this, so "it worked from a file" and
-     * "it worked from a phone" cannot drift into two restores. Everything below
-     * the read is the file importer's own body, moved, not rewritten.
+     * the QR transfer hands its payload to [plan] and [apply], so "it worked
+     * from a file" and "it worked from a phone" cannot drift into two restores.
      */
-    suspend fun importJson(context: Context, text: String): String =
-        withContext(Dispatchers.IO) { importDocument(context, text) }
+    suspend fun importJson(
+        context: Context,
+        text: String,
+        acceptProfileMismatch: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
+        importDocument(context, text, acceptProfileMismatch)
+    }
 
-    private suspend fun importDocument(context: Context, text: String): String {
-        val json = runCatching { JSONObject(text) }
-            .getOrElse { error("Not a valid backup file") }
+    private suspend fun importDocument(
+        context: Context,
+        text: String,
+        acceptProfileMismatch: Boolean
+    ): String {
+        val plan = try {
+            plan(context, text)
+        } catch (malformed: BackupDocument.Malformed) {
+            error(malformed.message ?: "This backup is unreadable and nothing was imported")
+        }
+        val mismatch = plan.mismatch
+        if (mismatch != null && !acceptProfileMismatch) throw ProfileConflict(mismatch)
+        return apply(context, plan)
+    }
 
-        if (json.optString("app") != APP_TAG) {
-            error("This file is not a KBStream backup")
+    /**
+     * Parses and validates [text] without writing anything.
+     *
+     * Throws [BackupDocument.Malformed] for an unreadable or newer document;
+     * the profile comparison is returned in [Plan.mismatch] so the caller can
+     * ask the viewer before [apply] is reached.
+     */
+    internal suspend fun plan(context: Context, text: String): Plan = withContext(Dispatchers.IO) {
+        val parsed = BackupDocument.parse(text)
+        val history = parsed.historyRows.map { row ->
+            // F3: import sets streamUrl null; a signed URL from another day
+            // does not play and is a credential besides.
+            row.toWatchHistoryEntity().copy(streamUrl = null)
         }
-
-        // A file written by a NEWER app may carry fields and shapes this build
-        // cannot read; refusing it is better than silently importing a partial
-        // restore. A missing version is read as the current one (older exports
-        // predate the field).
-        val version = json.optInt("version", BACKUP_VERSION)
-        if (version > BACKUP_VERSION) {
-            error(
-                "This backup was made by a newer version of KBStream " +
-                    "(v$version). Update the app, then try again."
-            )
+        val watched = parsed.watchedRows.map { row -> row.toWatchedStatusEntity() }
+        val sections = parsed.sections.map { (key, payload) ->
+            key to prefsJson.parseToJsonElement(payload.toString()).jsonObject
         }
-
-        // A backup WITHOUT the history array is a malformed one, not an empty
-        // library: the restore clears both tables before upserting, so treating
-        // a missing key as "no rows" would wipe the device and report "Backup
-        // restored - 0 titles". The version gate above already rejects a newer
-        // file; this is the same objection one level down.
-        val historyArr = json.optJSONArray("watchHistory")
-            ?: error("This backup file is missing its watch history and was not imported")
-        // m26: a PRESENT-but-garbage array bypassed the guard above. Every row
-        // mapper is default-filled and never null, so malformed objects became
-        // rows with blank ids, passed the guard, wiped both tables and upserted
-        // onto each other - while reporting "Backup restored". Validate BEFORE
-        // anything is cleared: a row needs the two ids every later read joins
-        // on, and a file whose rows mostly fail that is refused outright rather
-        // than half-imported over the viewer's library.
-        val parsedHistory = (0 until historyArr.length()).mapNotNull { i ->
-            historyArr.optJSONObject(i)?.toWatchHistoryEntity()
-        }
-        val history = parsedHistory.filter { row ->
-            row.id.isNotBlank() && row.parentId.isNotBlank()
-        }
-        val droppedHistory = parsedHistory.size - history.size
-        if (parsedHistory.isEmpty() || history.isEmpty()) {
-            error(
-                "This backup's watch history is unreadable and nothing was " +
-                    "imported. Your library is unchanged."
-            )
-        }
-        if (droppedHistory > parsedHistory.size / 2) {
-            error(
-                "This backup's watch history is damaged (${droppedHistory} of " +
-                    "${parsedHistory.size} entries unreadable) and nothing was " +
-                    "imported. Your library is unchanged."
-            )
-        }
-
-        val watched = json.optJSONArray("watchedStatus")
-            ?.let { arr ->
-                (0 until arr.length()).mapNotNull { i ->
-                    arr.optJSONObject(i)?.toWatchedStatusEntity()
-                }
-            }
-            .orEmpty()
-
-        val prefs = json.optJSONObject("prefs")
-        restorePrefsMap(context, PLAYER_PREFS, prefs?.optJSONObject("player"))
-        // A backup that carries no add-on snapshot says NOTHING about this
-        // device's add-ons, so the restore steps aside instead of handing the
-        // empty string through (which wiped every installed add-on).
-        restoreAddons(
-            context,
-            prefs?.let { if (it.has("addons")) it.optString("addons") else null }
+        val profile = ProfileManager.activeProfile.value
+        val mismatch = BackupDocument.mismatch(
+            parsed = parsed,
+            activeId = profile?.id,
+            activeName = profile?.name,
+            activeKids = profile?.kidsMaxAge != null
         )
-        restoreWatchedOverrides(context, prefs?.optJSONArray("watchedOverrides"))
+        val counts = SetupPairingRules.Counts(
+            addons = addonCount(parsed.addonsJson),
+            settings = (parsed.playerPrefs?.length() ?: 0) + sections.size,
+            titles = history.size,
+            markers = watched.size
+        )
+        val summary = importSummary(parsed, counts)
+        Plan(
+            parsed = parsed,
+            history = history,
+            watched = watched,
+            sections = sections,
+            mismatch = mismatch,
+            counts = counts,
+            summary = summary
+        )
+    }
 
+    private fun importSummary(parsed: BackupDocument.Parsed, counts: SetupPairingRules.Counts): String {
+        val sentence = SetupPairingRules.summary(
+            counts = counts,
+            household = parsed.scope == BackupDocument.SCOPE_HOUSEHOLD
+        )
+        val notCarried = if (parsed.version < BackupDocument.VERSION) {
+            " This is an older backup: tracker sessions, API keys and PINs are not in it."
+        } else {
+            " API keys and PINs are not in it; re-enter or re-set them here."
+        }
+        return sentence + notCarried
+    }
+
+    private fun addonCount(addonsJson: String?): Int {
+        if (addonsJson.isNullOrBlank()) return 0
+        return runCatching { JSONArray(addonsJson).length() }.getOrDefault(0)
+    }
+
+    /**
+     * Writes an already-validated [plan]. The only function here that changes
+     * anything, so every refusal above is provably a no-op.
+     */
+    internal suspend fun apply(context: Context, plan: Plan): String = withContext(Dispatchers.IO) {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
+        val profileId = ProfileManager.activeProfile.value?.id
+        val localHistory = db.watchHistoryDao().getAllRows()
+        val localWatched = db.watchedStatusDao().getAll()
+
+        restorePrefsMap(context, PLAYER_PREFS, plan.parsed.playerPrefs)
+        restoreAddons(context, plan.parsed.addonsJson)
+        restoreWatchedOverrides(context, plan.parsed.watchedOverrides)
+        PrefsPayloadApplier.applyRestore(context, plan.sections)
+
         db.withTransaction {
             db.watchHistoryDao().clearAll()
             db.watchedStatusDao().clearAll()
-            // upsertAllRaw, not upsertAll: the merge form reads each stored row
-            // first so a partial caller cannot blank metadata, but the table
-            // was just cleared above - every one of those reads would miss.
-            // This keeps the whole restore in one transaction without a
-            // per-row lookup on a large history.
-            db.watchHistoryDao().upsertAllRaw(history)
-            watched.chunked(150).forEach { chunk ->
+            // upsertAllRaw, not upsertAll: the table was just cleared, so the
+            // merge form's per-row read would miss every time.
+            db.watchHistoryDao().upsertAllRaw(plan.history)
+            plan.watched.chunked(150).forEach { chunk ->
                 db.watchedStatusDao().upsertAll(chunk)
             }
         }
-        // A restore REPLACES the history the ownership map was derived from, so
-        // the map's claims are stale evidence (a title the backup does not hold
-        // may be recorded as this profile's). Drop it; the next pull and the
-        // next Home pass rebuild it from the restored rows (spec §5.3).
         com.kennyb1201.kbstream.data.history.TitleProfileOwnership.clear(context)
 
-        // The restore is a LOCAL write only; push it to the account so the
-        // restored rows reach the cloud and the other devices, instead of
-        // sitting in this device's Room tables where the next pull could
-        // overwrite them. It goes through the durable outbox, so an offline
-        // import still lands on reconnect. No-op when signed out.
-        history.forEach { SupabaseSync.enqueueHistory(it) }
-        watched.forEach { SupabaseSync.enqueueWatched(it) }
+        // F5: rows the restore removed are TOMBSTONED before the survivors are
+        // enqueued. The local rows are already gone, so without this the next
+        // pull (or a sibling's next push) puts them straight back.
+        val keptIds = plan.history.map { it.id }.toSet()
+        val keptKeys = plan.watched.map { it.key }.toSet()
+        val removedIds = localHistory.map { it.id }.filter { it !in keptIds }
+        val removedKeys = localWatched
+            .filter { it.isWatched || it.isPartiallyWatched }
+            .map { it.key }
+            .filter { it !in keptKeys }
+        // Durable first (both awaits), then the survivors' enqueues.
+        SupabaseSync.deleteHistoryRows(removedIds, profileId)
+        SupabaseSync.supersedeWatchedMarkers(removedKeys, profileId)
+        plan.history.forEach { SupabaseSync.enqueueHistory(it, profileId) }
+        plan.watched.forEach { SupabaseSync.enqueueWatched(it, profileId) }
 
-        // Drop in-memory watched snapshots so restored markers appear
-        // immediately, and rebuild the TV launcher rail from restored data.
         WatchedStatusRepository.invalidateAllCaches()
-        // The restore replaced the whole history table in one shot, so the
-        // Continue Watching rails have to re-read it: without this they kept
-        // the pre-restore rows until the next unrelated refresh.
         ContinueWatchingRefreshBus.requestRefresh()
-        TvLauncherPublisher.sync(context, history)
+        TvLauncherPublisher.sync(context, plan.history)
 
-        return "Backup restored — " +
-            "${history.size} title${if (history.size == 1) "" else "s"}, " +
-            "${watched.size} watched marker${if (watched.size == 1) "" else "s"}" +
-            // m26: a partial restore says so instead of reading as a clean one.
-            if (droppedHistory > 0) ", $droppedHistory unreadable skipped" else ""
+        val summary = if (plan.parsed.droppedHistory > 0) {
+            plan.summary + " (${plan.parsed.droppedHistory} unreadable skipped)"
+        } else {
+            plan.summary
+        }
+        if (plan.parsed.addonsJson != null &&
+            ProfileManager.activeProfile.value?.kidsMaxAge != null
+        ) {
+            summary + " Add-ons were not installed on a kids profile."
+        } else {
+            summary
+        }
+    }
+
+    /** Reads [uri] bounded, so a mislabeled video file is never fully in memory. */
+    private fun readBounded(context: Context, uri: Uri): String {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: error("Could not open the chosen file")
+        return stream.bufferedReader().use { reader ->
+            val buffer = CharArray(64 * 1024)
+            val out = StringBuilder()
+            var read = 0
+            while (true) {
+                val count = reader.read(buffer)
+                if (count < 0) break
+                read += count
+                if (read > MAX_BACKUP_CHARS) {
+                    error("That file is too large to be a KBStream backup and was not imported")
+                }
+                out.append(buffer, 0, count)
+            }
+            out.toString()
+        }
     }
 
     private fun restorePrefsMap(
@@ -314,40 +432,26 @@ object BackupManager {
 
     private fun restoreAddons(context: Context, addonsJson: String?) {
         // Null is "this backup has nothing to say about the add-ons", not
-        // "install none": the writer above stores null for a device with no
-        // add-ons, and the reader cannot tell the two apart - so only a backup
-        // that actually carries the key may replace them.
+        // "install none".
         if (addonsJson == null) return
-        // M11 (audit): a kids profile does not take add-ons from a file. The
-        // import pane is reachable from the kids Settings, and an add-on is an
-        // unfiltered catalog source - a crafted (or simply old, adult) backup
-        // would install one behind the ceiling. The profile's own add-on list
-        // is left exactly as it is; everything else in the backup still
-        // restores.
-        if (com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null) {
-            return
-        }
+        // M11 (audit): a kids profile does not take add-ons from a file. An
+        // add-on is an unfiltered catalog source, and the profile's own list is
+        // left exactly as it is; everything else still restores.
+        if (ProfileManager.activeProfile.value?.kidsMaxAge != null) return
         scopedPrefs(context, ADDON_PREFS)
             .edit()
             .putString("installed_addons_json", addonsJson)
             .apply()
     }
 
-    private fun restoreWatchedOverrides(
-        context: Context,
-        arr: JSONArray?
-    ) {
-        val set = mutableSetOf<String>()
-        if (arr != null) {
-            for (i in 0 until arr.length()) {
-                arr.optString(i).takeIf { it.isNotBlank() }?.let { set.add(it) }
-            }
-        }
+    private fun restoreWatchedOverrides(context: Context, overrides: List<String>) {
         scopedPrefs(context, WATCHED_OVERRIDES_PREFS)
             .edit()
-            .putStringSet("watched_overrides", set)
+            .putStringSet("watched_overrides", overrides.toSet())
             .apply()
     }
+
+    private fun suffixes(count: Int): String = if (count == 1) "" else "s"
 
     // ── Serialization ──────────────────────────────────────────────
 
@@ -362,7 +466,6 @@ object BackupManager {
         put("backdropUrl", backdropUrl)
         put("totalEpisodesInSeason", totalEpisodesInSeason)
         put("poster", poster)
-        put("streamUrl", streamUrl)
         put("season", season)
         put("episode", episode)
         put("episodeStreamId", episodeStreamId)

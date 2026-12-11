@@ -1,13 +1,6 @@
 package com.kennyb1201.kbstream.data.backup.setup
 
-import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
 
 /**
@@ -16,9 +9,12 @@ import kotlin.random.Random
  * Why this file exists: a transfer between two devices is mostly a security
  * argument, and the argument is easier to check than to trust. The QR carries a
  * one-time code and which device to move to - never a setting, never a key,
- * never a token - and the payload itself never travels in the clear: it is
- * sealed under a key derived from that code plus that device id, and the code
- * dies after five minutes or the first use, whichever happens first.
+ * never a token - and the payload never travels in the clear. The code itself
+ * never travels at all: both ends prove they know it ([SetupWire]), agree on an
+ * ephemeral ECDH secret, and seal the payload under a key that secret derives -
+ * so a captured transfer stays unreadable even if the code is later guessed.
+ * The code dies after five minutes, five wrong proofs or the first use,
+ * whichever happens first.
  *
  * Kept apart from the socket, the NSD advert and the screens for the reason
  * [com.kennyb1201.kbstream.data.remote.RemoteRules] is: every rule a field test
@@ -53,8 +49,12 @@ internal object SetupPairingRules {
     /** How long a displayed code may be used. */
     const val TTL_MS = 5L * 60L * 1000L
 
-    /** Bumped when the sealed envelope or the QR shape changes incompatibly. */
-    const val WIRE_VERSION = 1
+    /**
+     * The wire this build speaks. Version 1 sent the code in the clear and is
+     * refused (see [SetupWire]): there is no silent downgrade, because the
+     * downgrade IS the hole.
+     */
+    const val WIRE_VERSION = SetupWire.VERSION
 
     /**
      * The NSD service type the new device advertises while its code is live.
@@ -65,7 +65,7 @@ internal object SetupPairingRules {
     const val SERVICE_TYPE = "_kbstream-setup._tcp"
 
     /** The first token on the wire, so a stray connection is refused cheaply. */
-    const val WIRE_HELLO = "KBSTREAM-SETUP"
+    const val WIRE_HELLO = SetupWire.HELLO
 
     /**
      * The NSD name the new device registers while its code is live.
@@ -111,17 +111,17 @@ internal object SetupPairingRules {
     /** Refuse a payload larger than this before allocating for it (8 MB). */
     const val MAX_PAYLOAD_CHARS = 8 * 1024 * 1024
 
-    /** PBKDF2 rounds. Cheap next to the code's own 39 bits, expensive for a sniffer. */
-    private const val ITERATIONS = 60_000
-    private const val KEY_BITS = 256
-    private const val IV_BYTES = 12
-    private const val TAG_BITS = 128
-
     /** What the QR says: the one-time code and which device is being set up. */
     data class Request(val code: String, val deviceId: String)
 
-    /** A fresh code, formatted for a screen. */
-    fun newCode(random: Random = Random.Default): String {
+    /**
+     * A fresh code, formatted for a screen.
+     *
+     * Drawn from [SecureRandom]: [`Random.Default`] is a seeded PRNG, and the
+     * code is the only secret that authorises a transfer. Tests pass their own
+     * seeded source so the draw stays repeatable.
+     */
+    fun newCode(random: Random = SecureCodes): String {
         val raw = buildString(GROUP_LENGTH * GROUPS) {
             while (length < GROUP_LENGTH * GROUPS) {
                 append(ALPHABET[random.nextInt(ALPHABET.length)])
@@ -216,51 +216,14 @@ internal object SetupPairingRules {
         return Request(code, device)
     }
 
-    /**
-     * Seals [payload] under a key derived from the code and the device id.
-     *
-     * AES-GCM, so the receiver gets confidentiality AND tamper detection: a
-     * truncated or edited envelope fails to open rather than restoring a
-     * half payload. The IV is random per seal and rides in front of the
-     * ciphertext; the envelope is Base64 so it can travel in one write.
-     *
-     * Both halves of the key matter. The code alone is short and lives five
-     * minutes; adding the device id means an envelope captured from one setup
-     * cannot be replayed at another device even inside that window.
-     */
-    fun seal(payload: String, code: String, deviceId: String): String {
-        val key = key(code, deviceId)
-        val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-        val body = cipher.doFinal(payload.toByteArray(Charsets.UTF_8))
-        val envelope = ByteArray(iv.size + body.size)
-        iv.copyInto(envelope, 0)
-        body.copyInto(envelope, iv.size)
-        return Base64.getEncoder().encodeToString(envelope)
-    }
+    /** SecureRandom-backed code draws, with the repeatable test path kept separate. */
+    private object SecureCodes : Random() {
+        private val source = SecureRandom()
 
-    /** The payload [sealed], or null when it cannot be trusted (wrong code, edited). */
-    fun open(sealed: String, code: String, deviceId: String): String? = runCatching {
-        val envelope = Base64.getDecoder().decode(sealed.trim())
-        if (envelope.size <= IV_BYTES) return null
-        val iv = envelope.copyOfRange(0, IV_BYTES)
-        val body = envelope.copyOfRange(IV_BYTES, envelope.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(code, deviceId), GCMParameterSpec(TAG_BITS, iv))
-        String(cipher.doFinal(body), Charsets.UTF_8)
-    }.getOrNull()
+        override fun nextBits(bitCount: Int): Int =
+            if (bitCount <= 0) 0 else source.nextInt() ushr (32 - bitCount)
 
-    private fun key(code: String, deviceId: String): SecretKeySpec {
-        val normalised = normaliseCode(code) ?: code.trim().uppercase()
-        val salt = MessageDigest.getInstance("SHA-256").digest(
-            "kbstream-setup:$normalised:${deviceId.trim()}".toByteArray(Charsets.UTF_8)
-        )
-        val spec = PBEKeySpec(normalised.toCharArray(), salt, ITERATIONS, KEY_BITS)
-        val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            .generateSecret(spec)
-            .encoded
-        return SecretKeySpec(bytes, "AES")
+        override fun nextInt(until: Int): Int = source.nextInt(until)
     }
 
     /**
@@ -279,16 +242,36 @@ internal object SetupPairingRules {
     /**
      * The sessions a backup cannot carry, named rather than skipped.
      *
-     * Every tracker login is an OAuth grant to THIS device; the backup carries
-     * the watched marks those accounts produced, never the grant. Listing them
-     * is the difference between "setup done" and "setup done, reconnect these".
+     * Every tracker login is an OAuth grant to THIS device, and every API key
+     * is the account's own secret; the backup carries the watched marks and
+     * settings those accounts produced, never the grant or the key. Listing
+     * them is the difference between "setup done" and "setup done, reconnect
+     * these". The Supabase account is first because a restore that skipped it
+     * would read as a synced device when it is not one.
      */
-    val PER_DEVICE_RECONNECTS = listOf("Trakt", "Simkl", "MyAnimeList", "AniList")
+    val PER_DEVICE_RECONNECTS = listOf(
+        "the Supabase account",
+        "Trakt",
+        "Simkl",
+        "BingeCat",
+        "Kitsu",
+        "MyAnimeList",
+        "AniList",
+        "MDBList",
+        "TorBox"
+    )
 
-    /** The one sentence the restore summary reads, counts first, debt last. */
+    /**
+     * The one sentence the restore summary reads, counts first, debt last.
+     *
+     * "Complete" is only earned by a household export, which is the only one
+     * that carries every profile; a profile export says so plainly instead of
+     * claiming a whole-house restore it did not perform.
+     */
     fun summary(
         counts: Counts,
-        owed: List<String> = PER_DEVICE_RECONNECTS
+        owed: List<String> = PER_DEVICE_RECONNECTS,
+        household: Boolean = false
     ): String {
         val landed = buildList {
             add(plural(counts.addons, "add-on"))
@@ -296,11 +279,15 @@ internal object SetupPairingRules {
             add(plural(counts.titles, "title"))
             add(plural(counts.markers, "watched marker"))
         }.joinToString(", ")
-        return if (owed.isEmpty()) {
-            "Setup complete — $landed."
+        val head = if (household) {
+            "Household setup complete — $landed."
         } else {
-            "Setup complete — $landed. Still to connect on this device: " +
-                owed.joinToString(", ") + "."
+            "Profile setup restored — $landed."
+        }
+        return if (owed.isEmpty()) {
+            head
+        } else {
+            "$head Still to connect on this device: " + owed.joinToString(", ") + "."
         }
     }
 
@@ -350,6 +337,24 @@ internal object SetupPairingRules {
         TOO_LARGE(
             "This backup is too large for the setup link. Use Export Backup and " +
                 "Import Backup instead — nothing was sent."
+        ),
+
+        /** The other device speaks wire version 1 (or a newer one). */
+        UPDATE_NEEDED(
+            "The other device speaks an older setup format. Update KBStream on " +
+                "both devices and show a fresh code — nothing was sent."
+        ),
+
+        /** The person holding the new device said no, or did not answer. */
+        DENIED_BY_RECEIVER(
+            "The new device declined this setup. Nothing changed on either " +
+                "device and the code is now dead — show a fresh code to try again."
+        ),
+
+        /** Too many wrong codes were offered; the code is burned. */
+        TOO_MANY_ATTEMPTS(
+            "Too many wrong setup codes. That code is dead — show a fresh one " +
+                "and nothing was sent."
         )
     }
 

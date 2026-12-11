@@ -1647,6 +1647,78 @@ object SupabaseSync {
     }
 
     /**
+     * Retracts the watched markers for [keys] everywhere (release blocker spec
+     * 2026-12-11, F5: a restore must not resurrect what it removed).
+     *
+     * The watched table has no tombstone field, so a retraction is a NEGATIVE
+     * marker with a fresh stamp - the same shape the Settings clear uses. The
+     * write is AWAITED and replaces any queued upload for those keys, so a
+     * restore cannot enqueue the negative markers and a survivor's positive row
+     * in an order the flush later reverses. Signed out, the markers are staged
+     * for the last account exactly like [deleteHistoryRows], or the next
+     * same-account sign-in would pull the removed markers straight back.
+     */
+    suspend fun supersedeWatchedMarkers(
+        keys: List<String>,
+        profileId: String? = currentProfileId()
+    ) {
+        val clean = keys.mapNotNull { key -> key.trim().takeIf { it.isNotBlank() } }.distinct()
+        if (clean.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (!isSignedIn()) {
+            val context = appContextRef?.get() ?: return
+            val accountId = SyncDeferredDeletes.lastAccountId(context) ?: return
+            clean.forEach { key ->
+                SyncDeferredDeletes.stage(
+                    context,
+                    SyncDeferredDeletes.Staged(
+                        accountId = accountId,
+                        table = TABLE_WATCHED,
+                        keyColumn = "item_key",
+                        key = scopedKey(key, profileId),
+                        payloadJson = WatchedMarkerRules.payload(
+                            key = key,
+                            imdbId = "",
+                            mediaType = "",
+                            isWatched = false,
+                            isPartiallyWatched = false,
+                            updatedAt = now
+                        ).toString(),
+                        enqueuedAtMs = now
+                    )
+                )
+            }
+            Log.i(TAG, "staged ${clean.size} signed-out watched retraction(s)")
+            return
+        }
+        val negatives = clean.map { key ->
+            OutboxItem(
+                TABLE_WATCHED,
+                "item_key",
+                scopedKey(key, profileId),
+                WatchedMarkerRules.payload(
+                    key = key,
+                    imdbId = "",
+                    mediaType = "",
+                    isWatched = false,
+                    isPartiallyWatched = false,
+                    updatedAt = now
+                )
+            )
+        }
+        if (!outbox.replaceKeys(
+                TABLE_WATCHED,
+                "item_key",
+                clean.map { key -> scopedKey(key, profileId) },
+                negatives
+            )
+        ) {
+            Log.w(TAG, "watched retraction: ${clean.size} marker(s) queued, not yet durable")
+        }
+        scheduleFlush()
+    }
+
+    /**
      * Prefs/addons/Simkl/IPTV blobs. [prefKey] is a stable string like
      * "display_prefs". Everything except the profiles list itself is stored
      * profile-scoped ("p:<profileId>:<prefKey>") so sibling profiles never

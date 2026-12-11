@@ -143,11 +143,12 @@ class SettingsDeepDiveContractTest {
                 launcher.contains("$state = uri") &&
                     !launcher.contains("BackupManager.import(")
             )
-            // Exactly one place applies a file: the dialog's answer.
+            // Exactly one place applies a file: applyImport, reached from the
+            // dialog's answer (and, for an encrypted file, its passphrase).
             assertTrue(
                 "$path: the import must be reachable from ONE place - the confirm, " +
-                    "not the launcher: ${count(src, "BackupManager.import(context, uri)")}",
-                count(src, "BackupManager.import(context, uri)") == 1
+                    "not the launcher: ${count(src, "BackupManager.import(context, uri, passphrase, acceptMismatch)")}",
+                count(src, "BackupManager.import(context, uri, passphrase, acceptMismatch)") == 1
             )
         }
     }
@@ -175,10 +176,11 @@ class SettingsDeepDiveContractTest {
                 tv.indexOf("applyImport(uri)") > tv.indexOf("SettingsImportBackupDialog(")
         )
         assertTrue(
-            "EXPORT FIRST answers the wrong-pick case with the export launcher",
+            "EXPORT FIRST answers the wrong-pick case with the export choice dialog " +
+                "(so an export cannot skip the passphrase/plaintext decision)",
             tv.contains("onExportFirst = {") &&
                 between(tv, "onExportFirst = {", "onConfirm = {")
-                    .contains("exportLauncher.launch(")
+                    .contains("showBackupExportDialog = true")
         )
 
         val mobile = source(MOBILE)

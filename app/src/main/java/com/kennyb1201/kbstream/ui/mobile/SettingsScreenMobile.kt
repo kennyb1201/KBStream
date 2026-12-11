@@ -120,6 +120,9 @@ import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
 import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
+import com.kennyb1201.kbstream.ui.settings.BackupExportDialog
+import com.kennyb1201.kbstream.ui.settings.BackupImportPassphraseDialog
+import com.kennyb1201.kbstream.ui.settings.BackupProfileConflictDialog
 import com.kennyb1201.kbstream.ui.settings.SetupFromDeviceDialog
 import com.kennyb1201.kbstream.ui.settings.SettingsGroup
 import com.kennyb1201.kbstream.ui.settings.SettingsPane
@@ -3591,23 +3594,70 @@ private fun DataPaneMobile(
     // (newer version, missing history) still run after the answer.
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
 
-    fun applyImport(uri: Uri) {
+    // Export is encrypted by default (F4); the dialog supplies the passphrase
+    // or the explicit unencrypted choice, and nothing here can skip it.
+    var exportPassphrase by remember { mutableStateOf<String?>(null) }
+    var exportPlaintextChoice by remember { mutableStateOf(false) }
+    var showBackupExportDialog by remember { mutableStateOf(false) }
+    var importPassphraseUri by remember { mutableStateOf<Uri?>(null) }
+    var importPassphraseWrong by remember { mutableStateOf(false) }
+    var importPassphraseUsed by remember { mutableStateOf<String?>(null) }
+    var importConflict by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+
+    fun applyImport(uri: Uri, passphrase: String? = null, acceptMismatch: Boolean = false) {
         scope.launch {
-            status = runCatching { BackupManager.import(context, uri) }
-                .getOrElse { "Import failed: ${it.message}" }
+            try {
+                status = BackupManager.import(context, uri, passphrase, acceptMismatch)
+                importPassphraseUri = null
+                importPassphraseWrong = false
+                importPassphraseUsed = null
+                importConflict = null
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (needs: BackupManager.NeedsPassphrase) {
+                importPassphraseUsed = passphrase
+                importPassphraseWrong = passphrase != null
+                importPassphraseUri = uri
+            } catch (conflict: BackupManager.ProfileConflict) {
+                importPassphraseUri = null
+                importConflict = uri to conflict.message
+            } catch (error: Exception) {
+                status = "Import failed: ${error.message}"
+            }
         }
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                status = runCatching { BackupManager.export(context, uri) }
-                    .getOrElse { "Export failed: ${it.message}" }
+                val secret = exportPassphrase
+                val plain = exportPlaintextChoice
+                status = runCatching {
+                    if (plain || secret == null) {
+                        BackupManager.exportPlaintext(context, uri)
+                    } else {
+                        BackupManager.export(context, uri, secret)
+                    }
+                }.getOrElse { "Export failed: ${it.message}" }
             }
         }
     }
+
+    fun launchExport() {
+        val name = if (exportPlaintextChoice) {
+            "kbstream-backup-${System.currentTimeMillis()}.json"
+        } else {
+            "kbstream-backup-${System.currentTimeMillis()}.kbbackup"
+        }
+        try {
+            exportLauncher.launch(name)
+        } catch (_: ActivityNotFoundException) {
+            status = "No file picker on this device."
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -3623,13 +3673,11 @@ private fun DataPaneMobile(
         SettingsSectionMobile("Backup & Restore", first = true)
         SettingsNavRowMobile(
             label = "Export backup",
-            description = "Save settings, add-ons & watched state to a file",
+            description = "Save this profile to an encrypted file",
             onClick = {
-                try {
-                    exportLauncher.launch("kbstream-backup-${System.currentTimeMillis()}.json")
-                } catch (_: ActivityNotFoundException) {
-                    status = "No file picker on this device."
-                }
+                exportPassphrase = null
+                exportPlaintextChoice = false
+                showBackupExportDialog = true
             }
         )
         SettingsNavRowMobile(
@@ -3779,7 +3827,7 @@ private fun DataPaneMobile(
                 )
                 Text(
                     text = "A file from a newer version is refused, and so is one " +
-                        "with no watch history in it.",
+                        "whose history is unreadable. An empty library imports as empty.",
                     color = KBTextLo.copy(alpha = 0.8f),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp)
@@ -3800,13 +3848,9 @@ private fun DataPaneMobile(
                         modifier = Modifier.weight(1f),
                         onClick = {
                             pendingImport = null
-                            try {
-                                exportLauncher.launch(
-                                    "kbstream-backup-${System.currentTimeMillis()}.json"
-                                )
-                            } catch (_: ActivityNotFoundException) {
-                                status = "No file picker on this device."
-                            }
+                            exportPassphrase = null
+                            exportPlaintextChoice = false
+                            showBackupExportDialog = true
                         }
                     )
                 }
@@ -3824,6 +3868,55 @@ private fun DataPaneMobile(
                 )
             }
         }
+    }
+
+    if (showBackupExportDialog) {
+        BackupExportDialog(
+            onDismiss = { showBackupExportDialog = false },
+            onEncrypted = { passphrase ->
+                exportPassphrase = passphrase
+                exportPlaintextChoice = false
+                showBackupExportDialog = false
+                launchExport()
+            },
+            onPlaintext = {
+                exportPassphrase = null
+                exportPlaintextChoice = true
+                showBackupExportDialog = false
+                launchExport()
+            }
+        )
+    }
+
+    if (importPassphraseUri != null) {
+        BackupImportPassphraseDialog(
+            wrong = importPassphraseWrong,
+            onDismiss = {
+                importPassphraseUri = null
+                importPassphraseWrong = false
+                importPassphraseUsed = null
+            },
+            onSubmit = { passphrase ->
+                val uri = importPassphraseUri
+                if (uri != null) applyImport(uri, passphrase)
+            }
+        )
+    }
+
+    if (importConflict != null) {
+        val conflict = importConflict
+        BackupProfileConflictDialog(
+            message = conflict?.second.orEmpty(),
+            onDismiss = {
+                importConflict = null
+                importPassphraseUsed = null
+            },
+            onConfirm = {
+                val uri = conflict?.first
+                importConflict = null
+                if (uri != null) applyImport(uri, importPassphraseUsed, acceptMismatch = true)
+            }
+        )
     }
 }
 

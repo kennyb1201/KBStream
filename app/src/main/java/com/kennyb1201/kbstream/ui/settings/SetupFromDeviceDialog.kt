@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.data.backup.setup.SetupPairingRules
+import com.kennyb1201.kbstream.data.backup.setup.SetupSession
 import com.kennyb1201.kbstream.data.backup.setup.SetupTransfer
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
@@ -31,18 +32,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * "Set up from another device" on the NEW device (spec 2026-12-08, QR setup).
+ * "Set up from another device" on the NEW device (spec 2026-12-08, QR setup;
+ * receiver gate from spec 2026-12-11, F2).
  *
  * The QR is a pointer, not a payload: it carries a one-time code and this
  * device's id, so a photograph of the screen after the countdown is worthless
- * and nothing about the household's settings is ever on screen. The code is
- * printed under the QR as well because a phone whose camera will not focus is
- * still a phone with a keyboard.
+ * and nothing about the household's settings is ever on screen.
  *
- * The sheet is the whole state machine, and every branch says what happened:
- * waiting (with the countdown), done (with what landed), or a named failure
- * whose answer is always the same button - show a fresh code - because a dead
- * code never comes back to life.
+ * The sheet is the whole state machine. The step that matters here is CONFIRM:
+ * a photographed QR cannot restore anything, because the person holding THIS
+ * device has to accept what the other device sends - and that screen names the
+ * sender, the fingerprint, the backup's profile and the counts before the
+ * import is allowed to run.
  */
 @Composable
 fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
@@ -72,7 +73,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium
                 )
 
-                current.phase == SetupTransfer.Session.Phase.DONE -> {
+                current.phase == SetupSession.Phase.DONE -> {
                     Text(
                         text = current.summary.ifBlank {
                             SetupPairingRules.summary(SetupPairingRules.Counts())
@@ -85,7 +86,7 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                     }
                 }
 
-                current.phase == SetupTransfer.Session.Phase.FAILED -> {
+                current.phase == SetupSession.Phase.FAILED -> {
                     Text(
                         text = current.failure?.message
                             ?: SetupPairingRules.Failure.UNREADABLE.message,
@@ -104,12 +105,92 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                     }
                 }
 
+                current.phase == SetupSession.Phase.CONFIRM -> {
+                    val confirm = current.confirm
+                    if (confirm == null) {
+                        Text(
+                            text = "Waiting for the other device…",
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        Text(
+                            text = "${confirm.senderName} is sending this profile's setup " +
+                                "here.",
+                            color = KBAccent,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            text = "Compare this fingerprint with the one on the other " +
+                                "device. If they are not the same, deny.",
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                        Text(
+                            text = confirm.fingerprint,
+                            color = KBAccent,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        Text(
+                            text = buildString {
+                                append("Backup: ")
+                                append(confirm.profileName ?: "unknown profile")
+                                if (confirm.profileKids) append(" (kids)")
+                                append(". ")
+                                append(confirm.counts.addons).append(" add-ons, ")
+                                append(confirm.counts.settings).append(" settings, ")
+                                append(confirm.counts.titles).append(" titles, ")
+                                append(confirm.counts.markers).append(" markers.")
+                            },
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                        confirm.mismatch?.let { warning ->
+                            Text(
+                                text = warning,
+                                color = KBDanger,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                        Text(
+                            text = "Accepting replaces this profile's setup with the " +
+                                "backup. Denying imports nothing and ends this code.",
+                            color = KBTextLo.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 12.dp)
+                        ) {
+                            KBButton(label = "ACCEPT") { SetupTransfer.confirmImport() }
+                            KBButton(label = "DENY") {
+                                SetupTransfer.denyImport()
+                            }
+                        }
+                    }
+                }
+
+                current.phase == SetupSession.Phase.CLAIMED -> {
+                    Text(
+                        text = "The other device is sending your setup. Accept or deny " +
+                            "here when it asks.",
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
                 else -> {
                     val live = current.isLive(nowMs)
                     Text(
                         text = "On the device that already has your KBStream setup, " +
                             "scan this code and approve. Nothing moves until that " +
-                            "device says yes.",
+                            "device says yes - and nothing imports until you accept " +
+                            "it here.",
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -126,7 +207,10 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
                     )
                     Text(
                         text = if (live) {
-                            "Expires in ${countdown(SetupPairingRules.remainingMs(current.issuedAtMs, nowMs))}"
+                            "Expires in " +
+                                countdown(
+                                    SetupPairingRules.remainingMs(current.issuedAtMs, nowMs)
+                                )
                         } else {
                             SetupPairingRules.Failure.EXPIRED.message
                         },
@@ -152,18 +236,23 @@ fun SetupFromDeviceDialog(onDismiss: () -> Unit) {
 
 /**
  * The approval screen on the SET-UP device, opened by scanning the new device's
- * QR (spec 2026-12-08).
+ * QR (spec 2026-12-08; fingerprint gate from spec 2026-12-11, F1).
  *
  * This is the only place a transfer can begin, and it names the device it is
- * about to move a household's setup TO. Deny sends nothing at all - the payload
- * is built after the tap, not before it, so "no" is not a cancelled upload but
- * a transfer that never existed.
+ * about to move a household's setup TO - by fingerprint, not by the name the
+ * device gave itself. Approve stays disabled until the viewer affirms that the
+ * six digits match the new device's screen; Deny sends nothing at all.
  */
 @Composable
 fun SetupApprovalDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val approval by SetupTransfer.approval.collectAsState()
     val scope = rememberCoroutineScope()
+    var affirmed by remember { mutableStateOf(false) }
+    val fingerprint = approval?.fingerprint.orEmpty()
+    // A new handshake (or a retry) is a new fingerprint: the affirmation does
+    // not carry over.
+    LaunchedEffect(fingerprint) { affirmed = false }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
@@ -188,7 +277,8 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                 )
 
                 SetupTransfer.Approval.Phase.SENDING -> Text(
-                    text = "Sending your setup to ${current.deviceName}…",
+                    text = "Sent. Waiting for the new device to accept — accept or deny " +
+                        "on its screen.",
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -215,34 +305,38 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        // A failure with a reachable device is a retry; one the
-                        // socket could not reach is not, so RETRY only appears
-                        // when there is somewhere to retry to.
-                        if (current.host.isNotBlank()) {
-                            KBButton(label = "TRY AGAIN") {
-                                scope.launch {
-                                    runCatching { SetupTransfer.approve(context) }
-                                }
-                            }
-                        }
                         KBButton(label = "CLOSE", onClick = onDismiss)
                     }
                 }
 
                 SetupTransfer.Approval.Phase.READY -> {
                     Text(
-                        text = "${current.deviceName} wants your KBStream setup.",
+                        text = "A device calling itself ${current.deviceName} wants your " +
+                            "KBStream setup.",
                         color = KBAccent,
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Text(
+                        text = "Check that this fingerprint matches the one on that " +
+                            "device's screen. A name proves nothing; the fingerprint is " +
+                            "the connection.",
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                    Text(
+                        text = current.fingerprint,
+                        color = KBAccent,
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Text(
                         text = "Approving sends this profile's settings, add-ons and " +
-                            "watched state to that device. Tracker logins stay here: " +
-                            "Trakt, Simkl, MyAnimeList and AniList have to be " +
-                            "connected again over there.",
+                            "watched state. Tracker logins and API keys stay here: " +
+                            "they have to be connected again over there.",
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 8.dp)
+                        modifier = Modifier.padding(top = 10.dp)
                     )
                     Text(
                         text = "Denying sends nothing at all.",
@@ -254,11 +348,26 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(top = 12.dp)
                     ) {
-                        KBButton(label = "APPROVE") {
-                            scope.launch {
-                                runCatching { SetupTransfer.approve(context) }
+                        KBButton(label = "FINGERPRINTS MATCH") { affirmed = true }
+                        KBButton(
+                            label = "CLEAR",
+                            enabled = affirmed,
+                            onClick = { affirmed = false }
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 10.dp)
+                    ) {
+                        KBButton(
+                            label = "APPROVE",
+                            enabled = affirmed,
+                            onClick = {
+                                scope.launch {
+                                    runCatching { SetupTransfer.approve(context) }
+                                }
                             }
-                        }
+                        )
                         KBButton(
                             label = "DENY",
                             onClick = {

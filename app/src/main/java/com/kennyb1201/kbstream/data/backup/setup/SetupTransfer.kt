@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.util.Log
+import com.kennyb1201.kbstream.data.backup.BackupDocument
 import com.kennyb1201.kbstream.data.backup.BackupManager
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import java.net.Inet4Address
@@ -14,6 +15,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.UUID
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,35 +26,39 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
+import org.json.JSONArray
 
 /**
- * The QR setup transfer's Android half (spec 2026-12-08, F-QR).
+ * The QR setup transfer's Android half (spec 2026-12-08; wire v2 and the
+ * receiver gate from spec 2026-12-11).
  *
  * Two roles, one package:
  *
- *  - the NEW device shows a QR and runs [SetupHost]: it advertises a service
- *    named after its own device id and accepts exactly one framed payload,
- *    after which the code is dead;
- *  - the SET-UP device reads that QR ([SetupTransfer.offerLink]) and, once the
- *    viewer approves, runs [SetupTransfer.approve]: it exports the existing
- *    backup document, seals it under the code and the device id, and posts it.
+ *  - the NEW device shows a QR and runs [SetupHost]: it completes the v2
+ *    handshake, decrypts exactly one payload, asks the person holding it to
+ *    confirm what is about to be replaced, and only then imports;
+ *  - the SET-UP device reads that QR ([SetupTransfer.offerLink]), shows the
+ *    fingerprint and the device's self-supplied name, and sends nothing until
+ *    the viewer approves AND affirms the fingerprint.
  *
- * The rules live in [SetupPairingRules] and are tested on the JVM. What is left
- * here is transport and state, and the two constraints that shaped it:
+ * The rules live in [SetupPairingRules] and [SetupWire] and are tested on the
+ * JVM. What is left here is transport and state, and the four constraints that
+ * shaped it:
  *
- *  - nothing transfers before approval, and approval happens on the set-up
- *    device, so a link arriving in a notification cannot move a household's
- *    setup without a person saying yes;
+ *  - the code never crosses the wire; both ends prove they know it;
+ *  - nothing transfers before the sender approves, and nothing is imported
+ *    before the receiver confirms - the person holding the TV is the final gate;
+ *  - one session, one generation: [consume] is a CAS on the session, so two
+ *    racing pushes cannot both restore, and a stale handler cannot clobber a
+ *    regenerated one;
  *  - every failure is named ([SetupPairingRules.Failure]) and says whether
- *    anything changed. A socket that times out is "not answering on this
- *    network", not a spinner.
+ *    anything changed.
  *
- * Nothing here binds a cloud relay. The payload crosses the LAN the two devices
- * already share, which is why an off-network attempt is a message rather than a
- * queue: a transfer that cannot reach the peer has nothing to fall back on yet.
+ * Nothing here binds a cloud relay; the payload crosses the LAN the two devices
+ * already share.
  */
 internal object SetupTransfer {
 
@@ -69,48 +75,44 @@ internal object SetupTransfer {
     /** How long a scan may look for the device before it says "not on this network". */
     private const val DISCOVERY_WINDOW_MS = 12_000L
 
+    /** How long the new device waits for its person to accept or decline. */
+    private const val CONFIRM_TIMEOUT_MS = 60_000L
+
+    /** How long the sender waits for the import, which follows a confirmation. */
+    private const val FINAL_REPLY_TIMEOUT_MS = 120_000
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // ── the new device ─────────────────────────────────────────────────────
 
-    /**
-     * One displayed code and how far the transfer got.
-     *
-     * [phase] is the screen's whole state machine: WAITING draws the QR and the
-     * countdown, DONE replaces both with the summary, FAILED keeps the code
-     * usable so REGENERATE is a retry rather than a restart.
-     */
-    data class Session(
-        val code: String,
-        val deviceId: String,
-        val issuedAtMs: Long,
-        val phase: Phase = Phase.WAITING,
-        val summary: String = "",
-        val failure: SetupPairingRules.Failure? = null
-    ) {
-        enum class Phase { WAITING, DONE, FAILED }
-
-        /** True while the code may still be used (the QR is worth showing). */
-        fun isLive(nowMs: Long): Boolean =
-            phase == Phase.WAITING && !SetupPairingRules.isExpired(issuedAtMs, nowMs)
-    }
-
-    private val _session = MutableStateFlow<Session?>(null)
+    private val registry = SetupSessionRegistry()
 
     /** The code on screen, or null when the sheet is closed. */
-    val session: StateFlow<Session?> = _session.asStateFlow()
+    val session: StateFlow<SetupSession?> = registry.session
+
+    private class Pending(
+        val generation: String,
+        val answer: CompletableDeferred<Boolean>
+    )
+
+    private val pendingLock = Any()
+    private var pending: Pending? = null
 
     /**
      * Starts (or restarts) the displayed attempt on the new device.
      *
-     * Regenerating is the same call: a fresh code invalidates the old one by
-     * replacement, which is the only way a dead code comes back to life - it
-     * never does.
+     * Regenerating is the same call: a fresh code and a fresh generation
+     * invalidate the old one by replacement, which is the only way a dead code
+     * comes back to life - it never does.
      */
     fun begin(context: Context, nowMs: Long = System.currentTimeMillis()): Session {
         val app = context.applicationContext
         val deviceId = deviceId(app)
-        val fresh = Session(
+        synchronized(pendingLock) {
+            pending?.answer?.complete(false)
+            pending = null
+        }
+        val fresh = registry.begin(
             code = SetupPairingRules.newCode(),
             deviceId = deviceId,
             issuedAtMs = nowMs
@@ -122,19 +124,22 @@ internal object SetupTransfer {
             fresh
         } else {
             fresh.copy(
-                phase = Session.Phase.FAILED,
+                phase = SetupSession.Phase.FAILED,
                 failure = SetupPairingRules.Failure.NO_NETWORK
-            )
+            ).also { registry.replace(it) }
         }
-        _session.value = shown
         Log.i(TAG, "setup code shown for $deviceId")
         return shown
     }
 
     /** The sheet closed, or the code was abandoned: stop listening. */
     fun end(context: Context) {
+        synchronized(pendingLock) {
+            pending?.answer?.complete(false)
+            pending = null
+        }
         SetupHost.stop(context)
-        _session.value = null
+        registry.end()
     }
 
     /** The same device id across the sheet, the QR and the sealed envelope. */
@@ -146,50 +151,89 @@ internal object SetupTransfer {
         return fresh
     }
 
-    /** What the approval screen names: the device's own model, which is what a viewer calls it. */
+    /** What the approval screen names: the device's own model. */
     fun deviceName(): String {
         val clean = Build.MODEL?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
         return clean.ifEmpty { "KBStream device" }
     }
 
     /**
-     * Consumes the live code for [offered] on [deviceId], or names why not.
+     * Claims the live code for [offered] on [deviceId] and [generation].
      *
-     * Called by the host the moment a payload opens, so the code is spent
-     * BEFORE the import starts: a second push racing the first cannot restore
-     * twice, and a failure after this point keeps the failure, not the code.
+     * A CAS on the session: WAITING -> CLAIMED succeeds for exactly one caller;
+     * every loser is REFUSED. Called the moment the sender proves it knows the
+     * code, so the code is spent BEFORE the payload is read and an import is
+     * never doubled by a second push.
      */
     internal fun consume(
         deviceId: String,
+        generation: String,
         offeredCode: String?,
         nowMs: Long = System.currentTimeMillis()
-    ): SetupPairingRules.Failure? {
-        val current = _session.value ?: return SetupPairingRules.Failure.REFUSED
-        if (current.deviceId != deviceId) return SetupPairingRules.Failure.REFUSED
-        if (current.phase != Session.Phase.WAITING) return SetupPairingRules.Failure.REFUSED
-        if (SetupPairingRules.isExpired(current.issuedAtMs, nowMs)) {
-            _session.value = current.copy(failure = SetupPairingRules.Failure.EXPIRED)
-            return SetupPairingRules.Failure.EXPIRED
-        }
-        if (!SetupPairingRules.codeAccepts(current.code, current.issuedAtMs, nowMs, offeredCode)) {
-            return SetupPairingRules.Failure.REFUSED
-        }
-        _session.value = current.copy(phase = Session.Phase.DONE)
-        return null
-    }
+    ): SetupPairingRules.Failure? =
+        registry.consume(deviceId, generation, offeredCode, nowMs)
+
+    /**
+     * Counts a failed proof for this session and burns the code on the fifth.
+     *
+     * Returns the new count, so the socket can answer TOO_MANY_ATTEMPTS instead
+     * of a plain refusal once the code is dead.
+     */
+    internal fun recordFailedProof(deviceId: String, generation: String): Int =
+        registry.recordFailedProof(deviceId, generation)
 
     /** The import finished: what landed, and what this device still owes. */
-    internal fun landed(deviceId: String, summary: String) {
-        val current = _session.value ?: return
-        if (current.deviceId != deviceId) return
-        _session.value = current.copy(phase = Session.Phase.DONE, summary = summary)
-    }
+    internal fun landed(deviceId: String, generation: String, summary: String) =
+        registry.landed(deviceId, generation, summary)
 
     /** The import refused the payload, or the socket failed after consuming. */
-    internal fun failed(deviceId: String, failure: SetupPairingRules.Failure) {
-        val current = _session.value ?: return
-        if (current.deviceId != deviceId) return
-        _session.value = current.copy(phase = Session.Phase.FAILED, failure = failure)
+    internal fun failed(
+        deviceId: String,
+        generation: String,
+        failure: SetupPairingRules.Failure
+    ) = registry.failed(deviceId, generation, failure)
+
+    // ── the receiver's confirmation gate ───────────────────────────────────
+
+    /** The person holding the new device accepted: import, once. */
+    fun confirmImport() {
+        val answer = synchronized(pendingLock) { pending }
+        val current = registry.current() ?: return
+        if (answer == null || answer.generation != current.generation) return
+        if (current.phase != SetupSession.Phase.CONFIRM) return
+        synchronized(pendingLock) { pending = null }
+        answer.answer.complete(true)
+    }
+
+    /** The person holding the new device declined: nothing is imported, the code dies. */
+    fun denyImport() {
+        val answer = synchronized(pendingLock) { pending }
+        val current = registry.current() ?: return
+        if (answer == null || answer.generation != current.generation) return
+        synchronized(pendingLock) { pending = null }
+        answer.answer.complete(false)
+    }
+
+    /**
+     * Publishes the confirmation and waits for an answer, or (after 60 s) a
+     * denial. A denial burns the code - the session is FAILED, not WAITING.
+     */
+    private suspend fun awaitConfirmation(
+        deviceId: String,
+        generation: String,
+        confirm: SetupConfirm
+    ): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        synchronized(pendingLock) {
+            pending?.answer?.complete(false)
+            pending = Pending(generation, answer)
+        }
+        if (!registry.markConfirm(deviceId, generation, confirm)) return false
+        val accepted = withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { answer.await() } ?: false
+        synchronized(pendingLock) {
+            if (pending?.answer === answer) pending = null
+        }
+        return accepted
     }
 
     // ── the set-up device ──────────────────────────────────────────────────
@@ -199,8 +243,7 @@ internal object SetupTransfer {
      *
      * [host] and [port] are NOT in the QR: they are resolved over NSD at
      * approval time, so a QR photographed on one network is a dead code rather
-     * than an address to probe, and the link carries a code and a device id and
-     * nothing else.
+     * than an address to probe.
      */
     data class Approval(
         val code: String,
@@ -209,6 +252,7 @@ internal object SetupTransfer {
         val host: String,
         val port: Int,
         val phase: Phase = Phase.READY,
+        val fingerprint: String = "",
         val summary: String = "",
         val failure: SetupPairingRules.Failure? = null
     ) {
@@ -223,21 +267,37 @@ internal object SetupTransfer {
     /** A transfer that stopped for a named reason. */
     class SetupFailure(val failure: SetupPairingRules.Failure) : Exception(failure.message)
 
+    /** The negotiated half of a transfer, held between approval and send. */
+    private class Ready(
+        val socket: Socket,
+        val key: SecretKeySpec,
+        val fingerprint: String
+    )
+
+    private val readyLock = Any()
+    private var ready: Ready? = null
+
+    private fun closeReady() {
+        synchronized(readyLock) {
+            runCatching { ready?.socket?.close() }
+            ready = null
+        }
+    }
+
     /**
      * Takes a `kbstream://setup?code=…&device=…` link (a scanned QR) and starts
      * looking for the device it names.
      *
-     * Returns false for anything that is not this protocol, so the caller can
-     * leave a link it does not understand to whatever else routes it. The
-     * found device is published through [approval]; nothing is sent until
-     * [approve] runs.
+     * Returns false for anything that is not this protocol. The found device
+     * is published through [approval] once the v2 handshake has verified both
+     * proofs; nothing is sent until [approve] runs.
      */
     fun offerLink(context: Context, link: String?): Boolean {
         val request = SetupPairingRules.parse(link) ?: return false
         val app = context.applicationContext
+        closeReady()
         if (request.deviceId == deviceId(app)) {
-            // Scanning your own QR is not a transfer; naming it is kinder than
-            // searching for a device this phone already is.
+            // Scanning your own QR is not a transfer.
             _approval.value = Approval(
                 code = request.code,
                 deviceId = request.deviceId,
@@ -275,97 +335,184 @@ internal object SetupTransfer {
         _approval.value = current.copy(
             deviceName = found.name.ifBlank { "the new device" },
             host = found.host,
-            port = found.port,
-            phase = Approval.Phase.READY
+            port = found.port
         )
+        val handshake = runCatching { openHandshake(request, found) }.getOrElse { error ->
+            val named = if (error is SetupFailure) {
+                error.failure
+            } else {
+                SetupPairingRules.Failure.WRONG_NETWORK
+            }
+            _approval.value = current.copy(
+                deviceName = found.name.ifBlank { "the new device" },
+                host = found.host,
+                port = found.port,
+                phase = Approval.Phase.FAILED,
+                failure = named
+            )
+            null
+        } ?: return
+        synchronized(readyLock) {
+            ready = handshake
+        }
+        val latest = _approval.value
+        if (latest == null || latest.code != request.code) {
+            closeReady()
+            return
+        }
+        _approval.value = latest.copy(
+            deviceName = found.name.ifBlank { "the new device" },
+            host = found.host,
+            port = found.port,
+            phase = Approval.Phase.READY,
+            fingerprint = handshake.fingerprint
+        )
+        Log.i(TAG, "handshake verified with ${request.deviceId}")
+    }
+
+    /**
+     * Connects and completes the handshake, and stops there.
+     *
+     * The socket stays open while the viewer reads the fingerprint; that is
+     * what makes the comparison meaningful (the transcript it names is this
+     * connection) and what lets [approve] send without a second race.
+     */
+    private fun openHandshake(
+        request: SetupPairingRules.Request,
+        found: Found
+    ): Ready {
+        if (!SetupPairingRules.isLanHost(found.host)) {
+            throw SetupFailure(SetupPairingRules.Failure.WRONG_NETWORK)
+        }
+        val socket = Socket()
+        try {
+            socket.connect(java.net.InetSocketAddress(found.host, found.port), CONNECT_TIMEOUT_MS)
+            socket.soTimeout = SOCKET_TIMEOUT_MS
+            val reader = socket.getInputStream().bufferedReader(Charsets.UTF_8)
+            val writer = socket.getOutputStream()
+
+            val hello = readLineBounded(reader)
+                ?: throw SetupFailure(SetupPairingRules.Failure.REFUSED)
+            val receiver = when (val line = SetupWire.parse(hello, expectReceiverHello = true)) {
+                is SetupWire.Line.ReceiverHello -> line
+                is SetupWire.Line.WrongVersion ->
+                    throw SetupFailure(SetupPairingRules.Failure.UPDATE_NEEDED)
+                else -> throw SetupFailure(SetupPairingRules.Failure.REFUSED)
+            }
+            if (receiver.deviceId != request.deviceId) {
+                throw SetupFailure(SetupPairingRules.Failure.REFUSED)
+            }
+            val peerKey = SetupWire.parsePublicKey(receiver.publicKey)
+                ?: throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
+
+            val pair = SetupWire.newKeyPair()
+            val nonce = SetupWire.newNonce()
+            val publicKey = SetupWire.publicKeyText(pair.public)
+            val transcript = SetupWire.transcript(
+                deviceId = request.deviceId,
+                nonceReceiver = receiver.nonce,
+                nonceSender = nonce,
+                publicReceiver = receiver.publicKey,
+                publicSender = publicKey
+            )
+            val codeKey = SetupWire.codeKey(request.code, request.deviceId)
+            writeLine(
+                writer,
+                SetupWire.senderHello(
+                    nonce = nonce,
+                    publicKey = publicKey,
+                    name = deviceName(),
+                    proof = SetupWire.proof(codeKey, transcript)
+                )
+            )
+
+            val proofLine = readLineBounded(reader)
+                ?: throw SetupFailure(SetupPairingRules.Failure.REFUSED)
+            val hostProof = when (val line = SetupWire.parse(proofLine, expectReceiverHello = false)) {
+                is SetupWire.Line.Proof -> line.proof
+                is SetupWire.Line.WrongVersion ->
+                    throw SetupFailure(SetupPairingRules.Failure.UPDATE_NEEDED)
+                else -> throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
+            }
+            if (!SetupWire.matches(SetupWire.proof(codeKey, transcript), hostProof)) {
+                // A host that cannot prove the code is not the TV the QR named.
+                throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
+            }
+            val secret = SetupWire.sharedSecret(pair.private, peerKey)
+                ?: throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
+            val key = SetupWire.sessionKey(secret, transcript)
+            socket.soTimeout = FINAL_REPLY_TIMEOUT_MS
+            return Ready(socket, key, SetupWire.fingerprint(transcript))
+        } catch (timeout: SocketTimeoutException) {
+            runCatching { socket.close() }
+            throw SetupFailure(SetupPairingRules.Failure.WRONG_NETWORK)
+        } catch (failure: SetupFailure) {
+            runCatching { socket.close() }
+            throw failure
+        } catch (_: Exception) {
+            runCatching { socket.close() }
+            throw SetupFailure(SetupPairingRules.Failure.WRONG_NETWORK)
+        }
     }
 
     /** The viewer said no: forget the request, send nothing. */
     fun deny() {
+        closeReady()
         _approval.value = null
     }
 
     /** The sheet was closed after a result: forget it (a later link starts over). */
     fun dismissApproval() {
+        closeReady()
         _approval.value = null
     }
 
     /**
-     * The viewer approved: export, seal, post.
-     *
-     * The export is the SAME document the file path writes (see
-     * [BackupManager.exportJson]); the seal is keyed by the code and the target
-     * device id. Returns the new device's summary sentence on success and
-     * throws [SetupFailure] with a named reason otherwise - every branch ends in
-     * a message the screen can show, never in a spinner.
+     * The viewer approved (and affirmed the fingerprint): export, seal, post,
+     * then wait for the new device's person to accept.
      */
     suspend fun approve(context: Context): String {
         val current = _approval.value ?: throw SetupFailure(SetupPairingRules.Failure.REFUSED)
         if (current.phase != Approval.Phase.READY) {
             throw SetupFailure(current.failure ?: SetupPairingRules.Failure.REFUSED)
         }
+        val negotiated = synchronized(readyLock) { ready }
+            ?: throw SetupFailure(SetupPairingRules.Failure.WRONG_NETWORK)
         val app = context.applicationContext
         _approval.value = current.copy(phase = Approval.Phase.SENDING)
         return try {
             // The export reads Room and the post writes a socket: neither may
             // run on the caller's thread, which is the dialog's Main scope.
-            withContext(Dispatchers.IO) { sendNow(app, current) }
+            withContext(Dispatchers.IO) { sendNow(app, current, negotiated) }
         } catch (failure: SetupFailure) {
+            closeReady()
             _approval.value = current.copy(phase = Approval.Phase.FAILED, failure = failure.failure)
             throw failure
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             val named = SetupPairingRules.Failure.WRONG_NETWORK
+            closeReady()
             _approval.value = current.copy(phase = Approval.Phase.FAILED, failure = named)
             throw SetupFailure(named)
         }
     }
 
-    private suspend fun sendNow(context: Context, current: Approval): String =
-        run {
-            val payload = BackupManager.exportJson(context)
-            if (payload.length > SetupPairingRules.MAX_PAYLOAD_CHARS) {
-                throw SetupFailure(SetupPairingRules.Failure.TOO_LARGE)
-            }
-            val sealed = SetupPairingRules.seal(payload, current.code, current.deviceId)
-            val reply = post(current.host, current.port, current.code, current.deviceId, sealed)
-            _approval.value = current.copy(phase = Approval.Phase.DONE, summary = reply)
-            Log.i(TAG, "setup sent to ${current.deviceId}")
-            reply
+    private suspend fun sendNow(context: Context, current: Approval, negotiated: Ready): String {
+        val payload = BackupManager.exportJson(context)
+        if (payload.length > SetupPairingRules.MAX_PAYLOAD_CHARS) {
+            throw SetupFailure(SetupPairingRules.Failure.TOO_LARGE)
         }
-
-    /**
-     * One framed request, one framed reply.
-     *
-     * The frame is a single header line (`KBSTREAM-SETUP <version> <code>
-     * <device> <bytes>`) followed by exactly that many Base64 characters, so
-     * neither side has to parse a body: the length is the read.
-     */
-    private fun post(
-        host: String,
-        port: Int,
-        code: String,
-        deviceId: String,
-        sealed: String
-    ): String {
-        if (!SetupPairingRules.isLanHost(host)) {
-            throw SetupFailure(SetupPairingRules.Failure.WRONG_NETWORK)
-        }
-        val socket = Socket()
+        val sealed = SetupWire.seal(payload, negotiated.key)
+        val socket = negotiated.socket
         try {
-            socket.connect(java.net.InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-            socket.soTimeout = SOCKET_TIMEOUT_MS
+            val writer = socket.getOutputStream()
             val bytes = sealed.toByteArray(Charsets.UTF_8)
-            val header = "${SetupPairingRules.WIRE_HELLO} ${SetupPairingRules.WIRE_VERSION} " +
-                "$code $deviceId ${bytes.size}\n"
-            // A refusal arrives BEFORE the body is finished, and the host then
-            // closes: the write failing is not the answer, the answer is what
-            // it already wrote - so the reply is read either way.
             val wrote = runCatching {
-                val writer = socket.getOutputStream()
-                writer.write(header.toByteArray(Charsets.UTF_8))
+                writeLine(writer, SetupWire.payloadHeader(bytes.size))
                 writer.write(bytes)
                 writer.flush()
             }.isSuccess
+            // A refusal may arrive before the body is written; either way the
+            // answer is what the host wrote, not whether our write succeeded.
             val reply = runCatching { readAll(socket) }.getOrElse { "" }
             if (reply.isBlank()) {
                 throw SetupFailure(
@@ -387,10 +534,14 @@ internal object SetupTransfer {
                         SetupPairingRules.failureNamed(firstLine.removePrefix("ERR").trim())
                     )
                 else -> throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
+            }.also { summary ->
+                _approval.value = current.copy(phase = Approval.Phase.DONE, summary = summary)
+                Log.i(TAG, "setup sent to ${current.deviceId}")
             }
         } catch (timeout: SocketTimeoutException) {
             throw SetupFailure(SetupPairingRules.Failure.WRONG_NETWORK)
         } finally {
+            closeReady()
             runCatching { socket.close() }
         }
     }
@@ -417,10 +568,9 @@ internal object SetupTransfer {
     /**
      * Resolves the one service whose name carries [deviceId].
      *
-     * Deliberately resolves a single, named device rather than listing whatever
-     * is advertising: the QR named a device, and a household may have two TVs
-     * offering a setup. A resolution that names a public address is discarded
-     * ([SetupPairingRules.isLanHost]) rather than trusted.
+     * The advertised `name` attribute is a LABEL, not an identity: any device
+     * can claim any name, so the approval screen presents it as "a device
+     * calling itself X". Identity is the proof and the fingerprint.
      */
     @Suppress("DEPRECATION")
     private suspend fun discover(context: Context, deviceId: String): Found? {
@@ -450,7 +600,7 @@ internal object SetupTransfer {
                                 }.getOrNull().orEmpty()
                                 found.complete(
                                     Found(
-                                        name = name.ifEmpty { "the new device" },
+                                        name = name,
                                         host = host,
                                         port = serviceInfo.port
                                     )
@@ -473,7 +623,11 @@ internal object SetupTransfer {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
         }
         runCatching {
-            manager.discoverServices(SetupPairingRules.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            manager.discoverServices(
+                SetupPairingRules.SERVICE_TYPE,
+                NsdManager.PROTOCOL_DNS_SD,
+                listener
+            )
         }.onFailure { error ->
             Log.w(TAG, "discovery failed: ${error.javaClass.simpleName}")
             return null
@@ -487,61 +641,58 @@ internal object SetupTransfer {
 
     // ── the listener the new device runs (see [SetupHost]) ─────────────────
 
+    /**
+     * Validates the whole document, asks the person holding this device, and
+     * applies it only on an explicit yes.
+     */
     internal suspend fun pay(
         context: Context,
-        code: String,
         deviceId: String,
-        sealed: String
+        generation: String,
+        payload: String,
+        senderName: String,
+        fingerprint: String
     ): String {
-        val failure = consume(deviceId, code)
-        if (failure != null) throw SetupFailure(failure)
-        val payload = SetupPairingRules.open(sealed, code, deviceId)
-            ?: run {
-                failed(deviceId, SetupPairingRules.Failure.UNREADABLE)
-                throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
-            }
-        val counts = countsOf(payload) ?: run {
-            failed(deviceId, SetupPairingRules.Failure.UNREADABLE)
+        val plan = try {
+            BackupManager.plan(context, payload)
+        } catch (error: Exception) {
+            failed(deviceId, generation, SetupPairingRules.Failure.UNREADABLE)
             throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
         }
-        val imported = try {
-            // The existing restore, unchanged: same validation, same tables,
-            // same single transaction as Import Backup (spec: this adds a
-            // transport, not a format).
-            BackupManager.importJson(context, payload)
+        val confirm = SetupConfirm(
+            senderName = senderName.ifBlank { "the other device" },
+            fingerprint = fingerprint,
+            profileName = plan.parsed.profile.name,
+            profileKids = plan.parsed.profile.kids,
+            scope = plan.parsed.scope,
+            counts = plan.counts,
+            mismatch = plan.mismatch
+        )
+        if (!awaitConfirmation(deviceId, generation, confirm)) {
+            failed(deviceId, generation, SetupPairingRules.Failure.DENIED_BY_RECEIVER)
+            throw SetupFailure(SetupPairingRules.Failure.DENIED_BY_RECEIVER)
+        }
+        val summary = try {
+            BackupManager.apply(context, plan)
         } catch (error: Exception) {
             Log.w(TAG, "import refused the payload: ${error.javaClass.simpleName}")
-            failed(deviceId, SetupPairingRules.Failure.UNREADABLE)
+            failed(deviceId, generation, SetupPairingRules.Failure.UNREADABLE)
             throw SetupFailure(SetupPairingRules.Failure.UNREADABLE)
         }
-        val sentence = SetupPairingRules.summary(counts)
-        // A restore that dropped unreadable rows says so; a clean one would
-        // only repeat the counts above it.
-        val reply = if (imported.contains("unreadable")) "$sentence ($imported)" else sentence
-        landed(deviceId, reply)
-        return reply
+        landed(deviceId, generation, summary)
+        return summary
     }
 
-    /**
-     * Counts for the summary, read from the backup document itself.
-     *
-     * The transfer cannot report what it did not parse: a payload that is not
-     * the export shape is refused before anything is written, and the counts
-     * are what the viewer sees land.
-     */
+    /** Counts for a summary, read from the backup document itself. */
     internal fun countsOf(payload: String): SetupPairingRules.Counts? = runCatching {
-        val json = JSONObject(payload)
-        if (json.optString("app") != "kbstream") return null
-        val prefs = json.optJSONObject("prefs")
-        val addons = prefs?.optString("addons").orEmpty().let { raw ->
-            if (raw.isBlank()) 0 else runCatching { org.json.JSONArray(raw).length() }.getOrDefault(0)
-        }
-        val settings = prefs?.optJSONObject("player")?.length() ?: 0
+        val parsed = BackupDocument.parse(payload)
         SetupPairingRules.Counts(
-            addons = addons,
-            settings = settings,
-            titles = json.optJSONArray("watchHistory")?.length() ?: 0,
-            markers = json.optJSONArray("watchedStatus")?.length() ?: 0
+            addons = parsed.addonsJson.orEmpty().let { raw ->
+                if (raw.isBlank()) 0 else runCatching { JSONArray(raw).length() }.getOrDefault(0)
+            },
+            settings = (parsed.playerPrefs?.length() ?: 0) + parsed.sections.size,
+            titles = parsed.historyRows.size,
+            markers = parsed.watchedRows.size
         )
     }.getOrNull()
 }
@@ -552,16 +703,18 @@ internal object SetupTransfer {
  * Deliberately its own socket and its own NSD type rather than a route on the
  * remote channel: that server authenticates phones for a D-pad, and borrowing
  * its token model would let a remote pairing move a household's setup. Here the
- * only thing that authorises a payload is the code on screen, once.
+ * only thing that authorises a payload is a PROOF of the code on screen, once.
  *
- * Bound to the device's own LAN address, never `0.0.0.0` - the same rule the
- * remote server states, for the same reason: no port should exist off the LAN.
+ * Bound to the device's own LAN address, never `0.0.0.0`. Handlers are capped so
+ * a LAN flood cannot spawn unbounded work, and every line is length-capped.
  */
 internal object SetupHost {
 
     private const val TAG = "SetupHost"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val handlers = Semaphore(4)
 
     private var server: ServerSocket? = null
     private var acceptJob: Job? = null
@@ -615,12 +768,17 @@ internal object SetupHost {
                 } catch (_: Exception) {
                     break
                 }
+                if (!handlers.tryAcquire()) {
+                    runCatching { client.close() }
+                    continue
+                }
                 scope.launch {
                     try {
                         handle(context, deviceId, client)
                     } catch (_: Exception) {
                         // One malformed connection must not stop the listener.
                     } finally {
+                        handlers.release()
                         runCatching { client.close() }
                     }
                 }
@@ -630,56 +788,146 @@ internal object SetupHost {
         }
     }
 
+    /**
+     * One connection: hello, proof, counter-proof, payload, confirmation.
+     *
+     * The order matters. The host proves nothing until the sender has proved
+     * the code, and the code is spent before the payload is read. A v1 sender
+     * (which writes its header immediately, in the clear) is refused with the
+     * update copy rather than downgraded.
+     */
     private suspend fun handle(context: Context, deviceId: String, client: Socket) {
         client.soTimeout = 8_000
         if (!SetupPairingRules.isLanHost(client.inetAddress?.hostAddress)) {
             Log.w(TAG, "refusing a peer that is not on the LAN")
             return
         }
+        val session = SetupTransfer.session.value
+        if (session == null || session.deviceId != deviceId ||
+            session.phase != SetupSession.Phase.WAITING
+        ) {
+            reply(client, refuse(SetupPairingRules.Failure.REFUSED))
+            return
+        }
+        val generation = session.generation
+        if (SetupPairingRules.isExpired(session.issuedAtMs, System.currentTimeMillis())) {
+            reply(client, refuse(SetupPairingRules.Failure.EXPIRED))
+            return
+        }
+
         val reader = client.getInputStream().bufferedReader(Charsets.UTF_8)
-        val header = reader.readLine()?.trim() ?: return
-        val parts = header.split(" ")
-        if (parts.size != 5 || parts[0] != SetupPairingRules.WIRE_HELLO) {
+        val writer = client.getOutputStream()
+        val pair = SetupWire.newKeyPair()
+        val nonce = SetupWire.newNonce()
+        val publicKey = SetupWire.publicKeyText(pair.public)
+        writeLine(
+            writer,
+            SetupWire.receiverHello(
+                deviceId = deviceId,
+                nonce = nonce,
+                publicKey = publicKey,
+                name = SetupTransfer.deviceName()
+            )
+        )
+
+        val answer = readLineBounded(reader)
+        if (answer == null) {
             reply(client, refuse(SetupPairingRules.Failure.REFUSED))
             return
         }
-        val version = parts[1].toIntOrNull()
-        if (version != SetupPairingRules.WIRE_VERSION) {
+        val hello = when (val line = SetupWire.parse(answer, expectReceiverHello = false)) {
+            is SetupWire.Line.SenderHello -> line
+            is SetupWire.Line.WrongVersion -> {
+                reply(client, refuse(SetupPairingRules.Failure.UPDATE_NEEDED))
+                return
+            }
+            else -> {
+                reply(client, refuse(SetupPairingRules.Failure.REFUSED))
+                return
+            }
+        }
+        val peerKey = SetupWire.parsePublicKey(hello.publicKey)
+        if (peerKey == null) {
             reply(client, refuse(SetupPairingRules.Failure.REFUSED))
             return
         }
-        val code = parts[2]
-        val peer = parts[3]
-        val bytes = parts[4].toIntOrNull() ?: -1
-        if (peer != deviceId) {
+        val transcript = SetupWire.transcript(
+            deviceId = deviceId,
+            nonceReceiver = nonce,
+            nonceSender = hello.nonce,
+            publicReceiver = publicKey,
+            publicSender = hello.publicKey
+        )
+        val codeKey = SetupWire.codeKey(session.code, deviceId)
+        if (!SetupWire.matches(SetupWire.proof(codeKey, transcript), hello.proof)) {
+            val attempts = SetupTransfer.recordFailedProof(deviceId, generation)
+            val failure = if (attempts >= SetupWire.MAX_PROOF_FAILURES) {
+                SetupPairingRules.Failure.TOO_MANY_ATTEMPTS
+            } else {
+                SetupPairingRules.Failure.REFUSED
+            }
+            Log.w(TAG, "setup proof refused (attempt $attempts)")
+            reply(client, refuse(failure))
+            return
+        }
+
+        // The code is spent here, before a payload byte is read: two racing
+        // senders cannot both restore.
+        val claimed = SetupTransfer.consume(deviceId, generation, session.code)
+        if (claimed != null) {
+            reply(client, refuse(claimed))
+            return
+        }
+        writeLine(writer, SetupWire.receiverProof(SetupWire.proof(codeKey, transcript)))
+        // The viewer on the sending device may read the fingerprint for a
+        // while before approving; the payload read must not time out first.
+        client.soTimeout = 120_000
+
+        val frame = readLineBounded(reader)
+        val payloadBytes = frame?.let { line ->
+            when (val parsed = SetupWire.parse(line, expectReceiverHello = false)) {
+                is SetupWire.Line.Payload -> parsed.bytes
+                else -> null
+            }
+        }
+        if (payloadBytes == null || payloadBytes > SetupPairingRules.MAX_PAYLOAD_CHARS) {
+            SetupTransfer.failed(deviceId, generation, SetupPairingRules.Failure.REFUSED)
             reply(client, refuse(SetupPairingRules.Failure.REFUSED))
             return
         }
-        if (bytes <= 0 || bytes > SetupPairingRules.MAX_PAYLOAD_CHARS) {
-            reply(client, refuse(SetupPairingRules.Failure.TOO_LARGE))
-            return
-        }
-        val sealed = CharArray(bytes)
-        var read = 0
-        while (read < bytes) {
-            val count = reader.read(sealed, read, bytes - read)
-            if (count < 0) break
-            read += count
-        }
-        if (read < bytes) {
+        val sealed = readExactly(reader, payloadBytes)
+        if (sealed == null) {
+            SetupTransfer.failed(deviceId, generation, SetupPairingRules.Failure.REFUSED)
             reply(client, refuse(SetupPairingRules.Failure.REFUSED))
             return
         }
-        val answer = try {
-            val summary = SetupTransfer.pay(context, code, deviceId, String(sealed, 0, read))
-            "OK\n$summary\n"
+        val secret = SetupWire.sharedSecret(pair.private, peerKey)
+        val payload = secret
+            ?.let { SetupWire.open(sealed, SetupWire.sessionKey(it, transcript)) }
+        if (payload == null) {
+            SetupTransfer.failed(deviceId, generation, SetupPairingRules.Failure.UNREADABLE)
+            reply(client, refuse(SetupPairingRules.Failure.UNREADABLE))
+            return
+        }
+
+        val summary = try {
+            SetupTransfer.pay(
+                context = context,
+                deviceId = deviceId,
+                generation = generation,
+                payload = payload,
+                senderName = hello.name,
+                fingerprint = SetupWire.fingerprint(transcript)
+            )
         } catch (failure: SetupTransfer.SetupFailure) {
-            refuse(failure.failure)
+            reply(client, refuse(failure.failure))
+            return
         }
-        reply(client, answer)
+        reply(client, "OK\n$summary\n")
     }
 
-    private fun refuse(failure: SetupPairingRules.Failure): String = "ERR\n${failure.name}\n"
+    /** One line, so the sender's `firstLine` carries the reason and not just "ERR". */
+    private fun refuse(failure: SetupPairingRules.Failure): String = "ERR ${failure.name}\n"
 
     private fun reply(client: Socket, text: String) {
         runCatching {
@@ -695,8 +943,9 @@ internal object SetupHost {
             serviceName = SetupPairingRules.serviceNameFor(deviceId)
             serviceType = SetupPairingRules.SERVICE_TYPE
             setPort(port)
-            // The name the approval screen reads. The code and the id stay in
-            // the QR; nothing here is a secret either.
+            // A label the viewer reads, never an identity: any advertiser can
+            // claim any name, so the approval screen says "a device calling
+            // itself X" and trusts only the proof and the fingerprint.
             runCatching { setAttribute("name", SetupTransfer.deviceName()) }
         }
         val listener = object : NsdManager.RegistrationListener {
@@ -745,4 +994,39 @@ internal object SetupHost {
 
     /** Exposed for the sheet: whether a listener is up (the QR is worth showing). */
     fun isListening(): Boolean = server != null
+}
+
+/**
+ * One bounded line (a header, never a body). An over-long line is null, which
+ * every caller already treats as a refusal - the point is not to allocate for
+ * it in the first place.
+ */
+private fun readLineBounded(reader: java.io.Reader): String? {
+    val builder = StringBuilder()
+    while (true) {
+        val next = reader.read()
+        if (next < 0) return if (builder.isEmpty()) null else builder.toString()
+        val char = next.toChar()
+        if (char == '\n') return builder.toString().trimEnd('\r')
+        if (builder.length >= SetupWire.MAX_LINE) return null
+        builder.append(char)
+    }
+}
+
+/** Exactly [bytes] characters, or null if the peer closed early. */
+private fun readExactly(reader: java.io.Reader, bytes: Int): String? {
+    if (bytes <= 0) return null
+    val buffer = CharArray(bytes)
+    var read = 0
+    while (read < bytes) {
+        val count = reader.read(buffer, read, bytes - read)
+        if (count < 0) return null
+        read += count
+    }
+    return String(buffer, 0, read)
+}
+
+private fun writeLine(writer: java.io.OutputStream, text: String) {
+    writer.write((text + "\n").toByteArray(Charsets.UTF_8))
+    writer.flush()
 }

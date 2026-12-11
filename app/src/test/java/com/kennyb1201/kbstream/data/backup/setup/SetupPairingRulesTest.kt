@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.data.backup.setup
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -148,47 +147,24 @@ class SetupPairingRulesTest {
         )
     }
 
-    // ── the payload ─────────────────────────────────────────────────────────
+    // ── the wire's version ─────────────────────────────────────────────────
 
     @Test
-    fun `a sealed payload opens to the identical export on the other device`() {
-        val payload = """{"app":"kbstream","version":1,"watchHistory":[{"id":"1"}]}"""
-
-        val sealed = SetupPairingRules.seal(payload, code, device)
-
-        assertFalse("the bytes must not be the payload in the clear", sealed.contains("kbstream"))
+    fun `a v1 peer is refused with update copy, not downgraded`() {
+        assertEquals("this build speaks wire version 2", 2, SetupPairingRules.WIRE_VERSION)
+        assertTrue(
+            "the refusal tells the viewer to update the other device",
+            SetupWire.versionRefusal(1).contains("Update KBStream on both devices")
+        )
+        assertTrue(
+            "and says nothing moved",
+            SetupWire.versionRefusal(1).contains("nothing was sent")
+        )
         assertEquals(
-            "the restored payload is byte-identical: this adds a transport, not a format",
-            payload,
-            SetupPairingRules.open(sealed, code, device)
+            "the sender's failure for an old peer is the same story",
+            SetupPairingRules.Failure.UPDATE_NEEDED,
+            SetupPairingRules.failureNamed("update_needed")
         )
-        assertNotEquals(
-            "sealing twice is two different envelopes, so a sniffer learns nothing",
-            SetupPairingRules.seal(payload, code, device),
-            SetupPairingRules.seal(payload, code, device)
-        )
-    }
-
-    @Test
-    fun `a wrong code, a wrong device or an edited envelope opens to nothing`() {
-        val payload = """{"app":"kbstream","version":1,"watchHistory":[]}"""
-        val sealed = SetupPairingRules.seal(payload, code, device)
-
-        assertNull(
-            "the code is half the key",
-            SetupPairingRules.open(sealed, "AAAA-AAAA", device)
-        )
-        assertNull(
-            "and the device id is the other half, so one envelope cannot be replayed at " +
-                "another device inside the same five minutes",
-            SetupPairingRules.open(sealed, code, "kb-000000")
-        )
-        val tampered = sealed.dropLast(1) + if (sealed.last() == 'A') "B" else "A"
-        assertNull(
-            "GCM detects an edit rather than restoring half a backup",
-            SetupPairingRules.open(tampered, code, device)
-        )
-        assertNull("garbage is not an envelope", SetupPairingRules.open("not base64 !!", code, device))
     }
 
     // ── what the viewer is told ────────────────────────────────────────────
@@ -200,26 +176,42 @@ class SetupPairingRulesTest {
         )
 
         assertTrue(
-            "a restore summary is counts, not a payload: $summary",
-            summary.contains("3 add-ons") &&
+            "a profile restore says so and counts, not a payload: $summary",
+            summary.startsWith("Profile setup restored") &&
+                summary.contains("3 add-ons") &&
                 summary.contains("41 settings") &&
                 summary.contains("812 titles") &&
                 summary.contains("640 watched markers")
         )
-        SetupPairingRules.PER_DEVICE_RECONNECTS.forEach { tracker ->
+        SetupPairingRules.PER_DEVICE_RECONNECTS.forEach { need ->
             assertTrue(
-                "$tracker is an OAuth grant to the old device and has to be named, " +
-                    "not silently skipped",
-                summary.contains(tracker)
+                "$need is an account or grant the old device holds and has to be " +
+                    "named, not silently skipped",
+                summary.contains(need)
             )
         }
         assertEquals(
             "one of a thing reads as one",
-            "Setup complete — 1 add-on, 0 settings, 0 titles, 0 watched markers.",
+            "Profile setup restored — 1 add-on, 0 settings, 0 titles, 0 watched markers.",
             SetupPairingRules.summary(
                 SetupPairingRules.Counts(addons = 1),
                 owed = emptyList()
             )
+        )
+        assertTrue(
+            "the word complete is only earned by a household export",
+            SetupPairingRules.summary(
+                SetupPairingRules.Counts(),
+                owed = emptyList(),
+                household = true
+            ).startsWith("Household setup complete")
+        )
+        assertFalse(
+            "a profile export never claims the whole household",
+            SetupPairingRules.summary(
+                SetupPairingRules.Counts(),
+                owed = emptyList()
+            ).contains("complete")
         )
     }
 

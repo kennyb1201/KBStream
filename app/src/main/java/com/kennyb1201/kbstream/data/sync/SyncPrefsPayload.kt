@@ -2180,6 +2180,44 @@ object PrefsPayloadApplier {
     }
 
     /**
+     * Applies a restored backup's sections to this device (release blocker spec
+     * 2026-12-11, F3).
+     *
+     * Reuses the cloud path's own [applyForKey] handlers rather than a second
+     * serializer, so a section that round-trips through sync also round-trips
+     * through a backup. The stamp gate is deliberately bypassed: a backup is an
+     * explicit replacement, not an arriving row, and "stale compared with what
+     * this device already applied" is exactly what a restore is. The applied
+     * stamp is still recorded so a realtime row older than the restore cannot
+     * overwrite it afterwards.
+     *
+     * Auth keys, API keys and the profiles blob are NOT here: the caller filters
+     * them out (tracker grants never travel, and PIN hashes are re-set on the
+     * new device).
+     */
+    suspend fun applyRestore(
+        context: Context,
+        sections: List<Pair<String, JsonObject>>
+    ) {
+        if (sections.isEmpty()) return
+        val profileId = ProfileStorage.activeProfileId(context)
+        val stampScope = PrefsApplyStamps.scopeOf(profileId)
+        prefsApplyMutex.withLock {
+            sections.forEach { (prefKey, payload) ->
+                applyForKey(context, profileId, prefKey, payload, live = true)
+                PrefsApplyStamps.recordApplied(
+                    context,
+                    stampScope,
+                    prefKey,
+                    (payloadUpdatedAt(payload) ?: 0L)
+                        .coerceAtLeast(System.currentTimeMillis())
+                )
+            }
+            _revision.value += 1
+        }
+    }
+
+    /**
      * Every key's handler, run under the per-key apply gate above.
      *
      * Split out of [applyForProfile] so the gate cannot be bypassed by a new key

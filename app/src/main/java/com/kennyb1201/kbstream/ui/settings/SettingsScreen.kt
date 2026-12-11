@@ -953,16 +953,44 @@ fun SettingsScreen(
         }
     }
 
+    // Export is encrypted by default (release blocker spec 2026-12-11, F4).
+    // The dialog picks the passphrase, or the explicit unencrypted choice; the
+    // launcher only carries the answer, so no plaintext export can happen
+    // without that tap.
+    var exportPassphrase by remember { mutableStateOf<String?>(null) }
+    var exportPlaintextChoice by remember { mutableStateOf(false) }
+    var showBackupExportDialog by remember { mutableStateOf(false) }
+    var importPassphraseUri by remember { mutableStateOf<Uri?>(null) }
+    var importPassphraseWrong by remember { mutableStateOf(false) }
+    var importPassphraseUsed by remember { mutableStateOf<String?>(null) }
+    var importConflict by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) {
             backupScope.launch {
+                val secret = exportPassphrase
+                val plain = exportPlaintextChoice
                 backupStatus = runCatchingCancellable {
-                    BackupManager.export(context, uri)
+                    if (plain || secret == null) {
+                        BackupManager.exportPlaintext(context, uri)
+                    } else {
+                        BackupManager.export(context, uri, secret)
+                    }
                 }.getOrElse { "Export failed: ${it.message}" }
             }
         }
+    }
+
+    fun launchExport() {
+        val stamp = DateFormats.now(DateFormats.FILE_STAMP)
+        val name = if (exportPlaintextChoice) {
+            "kbstream-backup-$stamp.json"
+        } else {
+            "kbstream-backup-$stamp.kbbackup"
+        }
+        exportLauncher.launch(name)
     }
 
     // A picked file is not yet an apply.
@@ -979,11 +1007,26 @@ fun SettingsScreen(
     // missing history) still run after it.
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
 
-    fun applyImport(uri: Uri) {
+    fun applyImport(uri: Uri, passphrase: String? = null, acceptMismatch: Boolean = false) {
         backupScope.launch {
-            backupStatus = runCatchingCancellable {
-                BackupManager.import(context, uri)
-            }.getOrElse { "Import failed: ${it.message}" }
+            try {
+                backupStatus = BackupManager.import(context, uri, passphrase, acceptMismatch)
+                importPassphraseUri = null
+                importPassphraseWrong = false
+                importPassphraseUsed = null
+                importConflict = null
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (needs: BackupManager.NeedsPassphrase) {
+                importPassphraseUsed = passphrase
+                importPassphraseWrong = passphrase != null
+                importPassphraseUri = uri
+            } catch (conflict: BackupManager.ProfileConflict) {
+                importPassphraseUri = null
+                importConflict = uri to conflict.message
+            } catch (error: Exception) {
+                backupStatus = "Import failed: ${error.message}"
+            }
         }
     }
 
@@ -2658,10 +2701,11 @@ fun SettingsScreen(
 
                 NavigationRow(
                     label = "Export Backup",
-                    description = "Save settings, add-ons & watched state to a file",
+                    description = "Save this profile to an encrypted file",
                     onClick = {
-                        val stamp = DateFormats.now(DateFormats.FILE_STAMP)
-                        exportLauncher.launch("kbstream-backup-$stamp.json")
+                        exportPassphrase = null
+                        exportPlaintextChoice = false
+                        showBackupExportDialog = true
                     }
                 )
 
@@ -5042,17 +5086,64 @@ fun SettingsScreen(
         SetupFromDeviceDialog(onDismiss = { showSetupTransfer = false })
     }
 
+    if (showBackupExportDialog) {
+        BackupExportDialog(
+            onDismiss = { showBackupExportDialog = false },
+            onEncrypted = { passphrase ->
+                exportPassphrase = passphrase
+                exportPlaintextChoice = false
+                showBackupExportDialog = false
+                launchExport()
+            },
+            onPlaintext = {
+                exportPassphrase = null
+                exportPlaintextChoice = true
+                showBackupExportDialog = false
+                launchExport()
+            }
+        )
+    }
+
+    if (importPassphraseUri != null) {
+        BackupImportPassphraseDialog(
+            wrong = importPassphraseWrong,
+            onDismiss = {
+                importPassphraseUri = null
+                importPassphraseWrong = false
+                importPassphraseUsed = null
+            },
+            onSubmit = { passphrase ->
+                val uri = importPassphraseUri
+                if (uri != null) applyImport(uri, passphrase)
+            }
+        )
+    }
+
+    if (importConflict != null) {
+        val conflict = importConflict
+        BackupProfileConflictDialog(
+            message = conflict?.second.orEmpty(),
+            onDismiss = {
+                importConflict = null
+                importPassphraseUsed = null
+            },
+            onConfirm = {
+                val uri = conflict?.first
+                importConflict = null
+                if (uri != null) applyImport(uri, importPassphraseUsed, acceptMismatch = true)
+            }
+        )
+    }
+
     if (pendingImportUri != null) {
         SettingsImportBackupDialog(
             onDismiss = { pendingImportUri = null },
             onExportFirst = {
-                val uri = pendingImportUri
                 pendingImportUri = null
                 backupStatus = null
-                if (uri != null) {
-                    val stamp = DateFormats.now(DateFormats.FILE_STAMP)
-                    exportLauncher.launch("kbstream-backup-$stamp.json")
-                }
+                exportPassphrase = null
+                exportPlaintextChoice = false
+                showBackupExportDialog = true
             },
             onConfirm = {
                 val uri = pendingImportUri
@@ -6426,8 +6517,8 @@ private fun SettingsImportBackupDialog(
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                text = "A file from a newer version is refused, and so is one with " +
-                    "no watch history in it.",
+                text = "A file from a newer version is refused, and so is one whose " +
+                    "history is unreadable. An empty library is imported as empty.",
                 color = KBTextLo.copy(alpha = 0.8f),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp)
