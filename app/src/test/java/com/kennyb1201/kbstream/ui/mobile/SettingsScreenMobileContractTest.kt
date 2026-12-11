@@ -620,7 +620,7 @@ class SettingsScreenMobileContractTest {
         // Backup goes through the shared manager and SAF, with a picker-missing
         // fallback rather than a crash.
         assertTrue(
-            "export and import use the shared manager, through the passphrase "/ +
+            "export and import use the shared manager, through the passphrase " +
                 "choice and the typed import failures",
             mobile.contains("BackupManager.export(context, uri, secret)") &&
                 mobile.contains("BackupManager.exportPlaintext(context, uri)") &&
