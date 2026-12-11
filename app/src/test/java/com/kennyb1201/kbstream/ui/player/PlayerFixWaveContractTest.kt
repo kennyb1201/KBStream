@@ -89,7 +89,11 @@ class PlayerFixWaveContractTest {
         )
         assertTrue(
             "every wait sees the remainder of that one window",
-            loop.contains("graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()")
+            // Spec 2026-12-11, F1: the remainder is read through the debrid
+            // extension rule (which returns the setting's own close time when
+            // no debrid add-on is outstanding), so the one window is still one.
+            loop.contains("AutoplayDebridWait.graceCloseAtMs(") &&
+                loop.contains("graceOpenedAtMs = graceOpenedAtMs")
         )
         assertTrue(
             "and a spent window ends the collection as a limit, not as a straggler",
