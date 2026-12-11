@@ -131,7 +131,7 @@ class LibraryHomeRailsContractTest {
             // Library L1: the TV reads the same STATE the phone does (rails +
             // unreadable pins), never a copy of the loader.
             "the TV column asks the shared loader - not a copy of its own",
-            squash(home).contains("val pinnedLibraryRailsState by rememberLibraryHomeRailsState()") &&
+            squash(home).contains("val pinnedLibraryRailsState by rememberLibraryHomeRailsState(") &&
                 !squash(home).contains("private fun rememberLibraryHomeRails")
         )
         assertTrue(
