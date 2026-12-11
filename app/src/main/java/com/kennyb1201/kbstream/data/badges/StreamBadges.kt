@@ -3,11 +3,8 @@ package com.kennyb1201.kbstream.data.badges
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Immutable
-import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.squareup.moshi.JsonClass
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,12 +72,6 @@ data class StreamBadge(
     val borderColor: String = ""
 )
 
-/** One compiled filter: the parsed regex plus its badge display payload. */
-private data class CompiledBadgeFilter(
-    val regex: Regex,
-    val badge: StreamBadge
-)
-
 object StreamBadgeEngine {
 
     private const val TAG = "StreamBadges"
@@ -110,11 +101,32 @@ object StreamBadgeEngine {
      */
     internal const val KEY_CLEARED_AT = "badge_pack_cleared_at"
 
-    private val moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
+    /**
+     * The compiled pack, keyed by profile + pack fingerprint (spec F2).
+     *
+     * Volatile immutable snapshot: concurrent merged/tab callers share one
+     * compile, and a pack change invalidates it rather than being compared
+     * field by field. The profile name is part of the key, so a profile switch
+     * can never reuse another profile's filters.
+     */
+    @Volatile
+    private var compiledPack: CachedPack? = null
+    private val cacheLock = Any()
 
-    private val packAdapter = moshi.adapter(StreamBadgePack::class.java)
+    /**
+     * The last compiled count per profile's prefs file, for Settings.
+     *
+     * [filterCount] reads this instead of parsing the pack: a count read during
+     * composition must never pay for a parse/compile (spec F1/F2). A cold entry
+     * reads 0 and [filterCountAsync] fills it off Main.
+     */
+    private val lastCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private class CachedPack(
+        val key: String,
+        val filters: List<BadgeFilter>,
+        val oversized: Boolean
+    )
 
     private val client = BaseHttpClient.derived {
         connectTimeout(10, TimeUnit.SECONDS)
@@ -131,8 +143,61 @@ object StreamBadgeEngine {
     fun hasPack(context: Context): Boolean =
         prefs(context).getString(KEY_PACK_JSON, null)?.isNotBlank() == true
 
-    /** Number of active (enabled, valid) filters in the loaded pack. */
-    fun filterCount(context: Context): Int = loadFilters(context).size
+    /**
+     * Number of active filters as of the last compile, never a fresh parse.
+     *
+     * 0 while the cache is cold: Settings shows that placeholder and calls
+     * [filterCountAsync], which warms the compiled pack off Main.
+     */
+    fun filterCount(context: Context): Int = lastCounts[prefsFile(context)] ?: 0
+
+    /** Compile (or read the cached) pack off Main and answer its count. */
+    internal suspend fun filterCountAsync(context: Context): Int =
+        session(context).filterCount()
+
+    /**
+     * One fetch's badge work: the compiled pack for this profile plus a
+     * per-row resolution cache shared by the merged list and its tabs.
+     *
+     * Compiles on [Dispatchers.Default], and owns that hop so no caller - the
+     * picker, auto-play, refresh, or a future one - can put pack parsing or
+     * regex matching on Main (spec F1).
+     */
+    internal suspend fun session(context: Context): BadgeSession =
+        withContext(Dispatchers.Default) {
+            val prefsName = prefsFile(context)
+            val json = prefs(context).getString(KEY_PACK_JSON, null)
+            val key = prefsName + "#" + fingerprint(json)
+            compiledPack?.takeIf { it.key == key }?.let { cached ->
+                return@withContext BadgeSession(
+                    filters = cached.filters,
+                    oversizedPack = cached.oversized,
+                    loadMs = 0L,
+                    cacheHit = true
+                )
+            }
+            synchronized(cacheLock) {
+                compiledPack?.takeIf { it.key == key }?.let { cached ->
+                    return@synchronized BadgeSession(
+                        filters = cached.filters,
+                        oversizedPack = cached.oversized,
+                        loadMs = 0L,
+                        cacheHit = true
+                    )
+                }
+                val started = System.nanoTime()
+                val compiled = BadgePackCompiler.compile(json)
+                val loadMs = (System.nanoTime() - started) / 1_000_000L
+                compiledPack = CachedPack(key, compiled.filters, compiled.oversized)
+                lastCounts[prefsName] = compiled.filters.size
+                BadgeSession(
+                    filters = compiled.filters,
+                    oversizedPack = compiled.oversized,
+                    loadMs = loadMs,
+                    cacheHit = false
+                )
+            }
+        }
 
     /** Store a fetched pack; returns false when parsing failed. */
     fun savePack(context: Context, url: String, json: String): Boolean {
@@ -166,10 +231,21 @@ object StreamBadgeEngine {
                     if (!response.isSuccessful) {
                         return@withContext "Download failed (HTTP ${response.code})"
                     }
-                    response.body?.string()
-                } ?: return@withContext "Empty response"
+                    // Read at most one byte past the cap, so an oversized
+                    // response cannot be pulled whole into memory (spec F4).
+                    val source = response.body?.source()
+                        ?: return@withContext "Empty response"
+                    val bytes = source.readByteArray(
+                        BadgePackLimits.MAX_PACK_BYTES.toLong() + 1L
+                    )
+                    if (bytes.size > BadgePackLimits.MAX_PACK_BYTES) {
+                        return@withContext "Badge pack is too large (max 512 KB)"
+                    }
+                    bytes.toString(Charsets.UTF_8)
+                }
                 if (!savePack(context, url, body)) {
-                    return@withContext "Not a valid badge pack (no usable filters)"
+                    return@withContext BadgePackCompiler.rejection(body)
+                        ?: "Not a valid badge pack (no usable filters)"
                 }
                 null
             } catch (e: Exception) {
@@ -221,6 +297,10 @@ object StreamBadgeEngine {
 
     fun notifyPackChanged() {
         _revision.value += 1
+        // Invalidate the compiled snapshot as well as the Settings field: a
+        // changed pack must never be matched with the previous filters, and
+        // the fingerprint alone would only be checked on the next read.
+        synchronized(cacheLock) { compiledPack = null }
     }
 
     /** Hand the pack to sync immediately: a removal the viewer just made must land now. */
@@ -235,107 +315,33 @@ object StreamBadgeEngine {
     }
 
     /** Parse + normalize a pack JSON: drops filters without name/pattern/valid regex. */
-    fun normalizePack(json: String): String? {
-        val pack = runCatching { packAdapter.fromJson(json) }.getOrNull() ?: return null
-        val usable = pack.filters.filter { filter ->
-            val name = filter.name?.trim().orEmpty()
-            val pattern = filter.pattern?.trim().orEmpty()
-            name.isNotBlank() && pattern.isNotBlank() &&
-                runCatching { Regex(pattern) }.isSuccess
-        }
-        if (usable.isEmpty()) return null
-        return runCatching { packAdapter.toJson(pack.copy(filters = usable)) }.getOrNull()
-    }
+    fun normalizePack(json: String): String? = BadgePackCompiler.normalize(json)
 
-    private fun prefs(context: Context) =
-        Prefs.file(context, com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(context, PREFS_NAME))
+    private fun prefsFile(context: Context): String =
+        com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(context, PREFS_NAME)
+
+    private fun prefs(context: Context) = Prefs.file(context, prefsFile(context))
+
+    /**
+     * The pack's identity for the compile cache: a hash of the stored JSON, so
+     * a synced adoption with different content misses rather than serving the
+     * previous filters.
+     */
+    private fun fingerprint(json: String?): String {
+        if (json.isNullOrEmpty()) return "empty"
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { byte ->
+            val value = byte.toInt() and 0xff
+            value.toString(16).padStart(2, '0')
+        } + ":" + bytes.size
+    }
 
     // ------------------------------------------------------------------
     // Matching
     // ------------------------------------------------------------------
 
-    private fun loadFilters(context: Context): List<CompiledBadgeFilter> {
-        val json = prefs(context).getString(KEY_PACK_JSON, null) ?: return emptyList()
-        val pack = runCatching { packAdapter.fromJson(json) }.getOrNull() ?: return emptyList()
-        return pack.filters.mapNotNull { filter ->
-            val pattern = filter.pattern?.trim().orEmpty()
-            if (filter.isEnabled == false) return@mapNotNull null
-            val regex = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
-                ?: return@mapNotNull null
-            CompiledBadgeFilter(
-                regex = regex,
-                badge = StreamBadge(
-                    name = filter.name?.trim().orEmpty(),
-                    imageURL = filter.imageURL.orEmpty(),
-                    tagColor = filter.tagColor.orEmpty(),
-                    tagStyle = filter.tagStyle.orEmpty(),
-                    textColor = filter.textColor.orEmpty(),
-                    borderColor = filter.borderColor.orEmpty()
-                )
-            )
-        }
-    }
-
-    /**
-     * Text fields a badge pattern may match against: KB's candidates
-     * (name / title / description) plus the URL. The URL is beyond KB's
-     * set — direct-link addons often keep quality/host info only in the
-     * link, and packs with host or release-name patterns need it to match.
-     */
-    private fun matchCandidates(stream: Stream): List<String> = listOfNotNull(
-        stream.name,
-        stream.title,
-        stream.description,
-        stream.url
-    ).filter { it.isNotBlank() }
-
-    /**
-     * Resolve badges for one stream: every enabled filter whose pattern
-     * matches any of the stream's text fields, de-duplicated by badge key,
-     * in pack order.
-     */
-    private fun resolveBadges(stream: Stream, filters: List<CompiledBadgeFilter>): List<StreamBadge> {
-        if (filters.isEmpty()) return emptyList()
-        val candidates = matchCandidates(stream)
-        if (candidates.isEmpty()) return emptyList()
-
-        val matched = LinkedHashMap<String, StreamBadge>()
-        for (filter in filters) {
-            if (candidates.any { filter.regex.containsMatchIn(it) }) {
-                val key = StreamBadgeGrouping.badgeKey(filter.badge)
-                if (key !in matched) matched[key] = filter.badge
-            }
-        }
-        return matched.values.toList()
-    }
-
-    /**
-     * Attach badges to every stream in a list (used after fetching sources).
-     *
-     * A `behaviorHints.bingeGroup` names the same release across addons, and the
-     * addons do not describe it the same way: one carries the quality in its
-     * title line, another carries only the host. Resolving each row on its own
-     * text therefore gave the same release two different badge sets - and left
-     * the row whose line said nothing bare (2026-12-06, the bingeGroup badge
-     * match Nuvio shipped in 1.2.0-beta.5).
-     *
-     * So a grouped row takes its group's UNION, not its own list: every row of
-     * the release reads the same, and a fact one addon stated is not lost on the
-     * others. The union is only ever built from patterns that matched a member's
-     * own text, so a badge cannot appear on a release nobody described that way.
-     * An ungrouped row keeps exactly its own badges.
-     */
-    fun apply(streams: List<Stream>, context: Context): List<Stream> {
-        val filters = loadFilters(context)
-        if (filters.isEmpty() || streams.isEmpty()) return streams
-        val byGroup = StreamBadgeGrouping.badgesByBingeGroup(streams) { stream ->
-            resolveBadges(stream, filters)
-        }
-        return streams.map { stream ->
-            val own = resolveBadges(stream, filters)
-            val group = StreamBadgeGrouping.groupKey(stream)
-            val badges = group?.let { byGroup[it] }?.takeIf { it.isNotEmpty() } ?: own
-            if (badges.isEmpty()) stream else stream.copy(badges = badges)
-        }
-    }
+    // The match itself lives in [BadgeSession]: one resolve per row, the
+    // group union built from those results, and a bounded matcher budget.
+    // Its output semantics are the pre-fix ones (see BadgeSession.apply).
 }

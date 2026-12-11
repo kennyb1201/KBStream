@@ -234,10 +234,13 @@ class StreamsDeepDiveContractTest {
         // default pool, and the merged rank above it does too. The third is the
         // progressive paint (2026-12-06): it runs the same ranker on every
         // add-on arrival, so leaving it on Main would reintroduce that ANR on
-        // the load path itself.
+        // the load path itself. The fourth is the badge stage (Sentry
+        // ANDROID-1X): pack parsing and regex matching are the other per-row
+        // text work, and they were caught on Main here.
         assertEquals(
-            "every ranking pass (progressive, merged, per-tab) runs off Main",
-            3,
+            "every text-heavy pass (progressive rank, merged rank, per-tab " +
+                "rank, merged badges) runs off Main",
+            4,
             Regex("withContext\\(Dispatchers\\.Default\\)").findAll(viewModel).count()
         )
         assertTrue(

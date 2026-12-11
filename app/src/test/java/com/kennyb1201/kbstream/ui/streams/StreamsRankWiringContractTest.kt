@@ -98,7 +98,7 @@ class StreamsRankWiringContractTest {
         // before the collapse picks a survivor.
         val binge = fetch.indexOf("BingeGroupResolver.orderedForNextEpisode(")
         val collapse = fetch.indexOf("StreamDedup.collapse(bingeOrdered)")
-        val badges = fetch.indexOf("StreamBadgeEngine.apply(")
+        val badges = fetch.indexOf("badgeSession.apply(")
 
         assertTrue("the addon reorder must still be applied", reorder >= 0)
         assertTrue("the binge continuation must still be applied", binge >= 0)
@@ -112,6 +112,40 @@ class StreamsRankWiringContractTest {
         assertTrue(
             "and BEFORE the badges, so the surviving row keeps its badges",
             badges > collapse
+        )
+    }
+
+    /**
+     * Spec F1/F3 (Sentry ANDROID-1X): the badge stage that was caught on Main.
+     *
+     * A pin on apply-after-collapse alone would still pass with the match work
+     * inline on Main, which is exactly the shape that ANR'd. Here the merged
+     * pass must be inside `Dispatchers.Default`, the tabs must reuse the same
+     * per-fetch session, and the diagnostics line must be built from it.
+     */
+    @Test
+    fun `the badge stage runs off Main and shares one session with the tabs`() {
+        val fetch = functionBody(viewModel, "private suspend fun fetch(")
+        val session = fetch.indexOf("val badgeSession = StreamBadgeEngine.session(getApplication())")
+        assertTrue("one compiled session per fetch", session >= 0)
+
+        val merged = fetch
+            .substringAfter("val badgeSession = StreamBadgeEngine.session(getApplication())")
+            .substringBefore("val badgeHashes")
+        assertTrue(
+            "the merged badge stage must own its dispatcher hop, or the picker, " +
+                "auto-play and refresh can all run it on Main again: $merged",
+            merged.contains("withContext(Dispatchers.Default) { badgeSession.apply(deduped) }")
+        )
+        assertTrue(
+            "a tab must resolve through the SAME session, so a merged row is " +
+                "matched once rather than once per tab",
+            fetch.contains("badgeSession.apply(StreamDedup.collapse(ordered))")
+        )
+        assertTrue(
+            "and the report must carry the badges line from that session",
+            fetch.contains("val badgesLine = badgeSession.reportLine()") &&
+                fetch.contains("badgesLine")
         )
     }
 

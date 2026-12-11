@@ -3655,22 +3655,42 @@ fun SettingsScreen(
                         // update it live.
                         // Keyed like the pack URL beside it: the status
                         // describes THAT profile's pack, so it re-seeds with it.
+                        // The count is a CACHED read and the compile is warmed
+                        // off Main (spec F1/F2): reading the pack here used to
+                        // parse the whole JSON and recompile every regex during
+                        // composition. The line shows the last compiled count
+                        // (0 on a cold cache) and corrects itself when the
+                        // off-Main warm answers.
+                        val badgeFilterCount by produceState(
+                            initialValue = StreamBadgeEngine.filterCount(context),
+                            key1 = profileRowKey,
+                            key2 = badgePackRevision
+                        ) {
+                            value = StreamBadgeEngine.filterCountAsync(context)
+                        }
                         var badgeStatus by remember(profileRowKey, badgePackRevision) {
-                            mutableStateOf(
-                                when {
-                                    StreamBadgeEngine.hasPack(context) ->
-                                        "Badge pack imported — " +
-                                            StreamBadgeEngine.filterCount(context) +
-                                            " filters active"
-                                    // The store says this was a REMOVAL, not a device
-                                    // that never had a pack, so the line survives
-                                    // leaving Settings - and reads the same when
-                                    // the removal arrived from the other device.
-                                    StreamBadgeEngine.wasRemoved(context) ->
-                                        "Badge pack removed"
-                                    else -> null
+                            mutableStateOf<String?>(null)
+                        }
+                        // Import errors win; otherwise the seeded line comes
+                        // from the store, with the count the warm above knows.
+                        val badgeStatusLine = badgeStatus ?: when {
+                            StreamBadgeEngine.hasPack(context) ->
+                                // A cold count is 0, not a pack with no filters
+                                // (an empty pack is refused at import): say the
+                                // pack is there and let the warm add the count.
+                                if (badgeFilterCount > 0) {
+                                    "Badge pack imported — " +
+                                        "$badgeFilterCount filters active"
+                                } else {
+                                    "Badge pack imported"
                                 }
-                            )
+                            // The store says this was a REMOVAL, not a device
+                            // that never had a pack, so the line survives
+                            // leaving Settings - and reads the same when
+                            // the removal arrived from the other device.
+                            StreamBadgeEngine.wasRemoved(context) ->
+                                "Badge pack removed"
+                            else -> null
                         }
                         var badgeImporting by remember { mutableStateOf(false) }
                         val scope = rememberCoroutineScope()
@@ -3679,10 +3699,11 @@ fun SettingsScreen(
                             if (badgePackInput.isNotBlank() && !badgeImporting) {
                                 badgeImporting = true
                                 scope.launch {
+                                    // Null means success: the revision tick
+                                    // re-runs the warm above and the seeded
+                                    // line reports the imported count.
                                     badgeStatus = StreamBadgeEngine
                                         .importFromUrl(context, badgePackInput)
-                                        ?: "Badge pack imported — " +
-                                            "${StreamBadgeEngine.filterCount(context)} filters active"
                                     badgeImporting = false
                                 }
                             }
@@ -3756,7 +3777,7 @@ fun SettingsScreen(
                             }
                         }
 
-                        badgeStatus?.let {
+                        badgeStatusLine?.let {
                             Text(
                                 text = it,
                                 color = if (it.startsWith("Badge pack imported")) KBAccent else KBTextLo,

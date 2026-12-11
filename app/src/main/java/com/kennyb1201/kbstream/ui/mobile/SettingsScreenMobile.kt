@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -2601,17 +2602,31 @@ private fun PlaybackPaneMobile() {
         var badgePackInput by remember(profileRowKey, badgePackRevision) {
             mutableStateOf(StreamBadgeEngine.getPackUrl(context))
         }
+        // Cached count + off-Main warm, never a parse during composition
+        // (spec F1/F2): see the TV pane's own line.
+        val badgeFilterCount by produceState(
+            initialValue = StreamBadgeEngine.filterCount(context),
+            key1 = profileRowKey,
+            key2 = badgePackRevision
+        ) {
+            value = StreamBadgeEngine.filterCountAsync(context)
+        }
         var badgeStatus by remember(profileRowKey, badgePackRevision) {
-            mutableStateOf(
-                when {
-                    StreamBadgeEngine.hasPack(context) ->
-                        "Badge pack imported — ${StreamBadgeEngine.filterCount(context)} " +
-                            "filters active"
-                    // A recorded removal, not a device that never had a pack.
-                    StreamBadgeEngine.wasRemoved(context) -> "Badge pack removed"
-                    else -> null
+            mutableStateOf<String?>(null)
+        }
+        // Import errors win; otherwise the seeded line reads the store.
+        val badgeStatusLine = badgeStatus ?: when {
+            StreamBadgeEngine.hasPack(context) ->
+                // A cold count is 0, not a pack with no filters: the warm
+                // below adds the count to the line.
+                if (badgeFilterCount > 0) {
+                    "Badge pack imported — $badgeFilterCount filters active"
+                } else {
+                    "Badge pack imported"
                 }
-            )
+            // A recorded removal, not a device that never had a pack.
+            StreamBadgeEngine.wasRemoved(context) -> "Badge pack removed"
+            else -> null
         }
         var badgeImporting by remember { mutableStateOf(false) }
         val badgeScope = rememberCoroutineScope()
@@ -2620,9 +2635,9 @@ private fun PlaybackPaneMobile() {
             if (badgePackInput.isNotBlank() && !badgeImporting) {
                 badgeImporting = true
                 badgeScope.launch {
+                    // Null means success: the revision tick re-runs the warm
+                    // and the seeded line reports the imported count.
                     badgeStatus = StreamBadgeEngine.importFromUrl(context, badgePackInput)
-                        ?: "Badge pack imported — " +
-                        "${StreamBadgeEngine.filterCount(context)} filters active"
                     badgeImporting = false
                 }
             }
@@ -2674,7 +2689,7 @@ private fun PlaybackPaneMobile() {
                 )
             }
         }
-        badgeStatus?.let { text ->
+        badgeStatusLine?.let { text ->
             Text(
                 text = text,
                 color = if (text.startsWith("Badge pack imported")) KBAccent else KBTextLo,

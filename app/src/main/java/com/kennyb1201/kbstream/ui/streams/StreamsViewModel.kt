@@ -1314,9 +1314,13 @@ class StreamsViewModel @Inject constructor(
         // the badges below, so the surviving row keeps them.
         val deduped = StreamDedup.collapse(bingeOrdered)
 
-        // KB-compatible badge packs: attach matched badge chips before
-        // the list reaches the UI.
-        val withBadges = StreamBadgeEngine.apply(deduped, getApplication())
+        // KB-compatible badge packs: attach matched badge chips before the
+        // list reaches the UI. The pack compile and every regex match run on
+        // the default pool (Sentry ANDROID-1X: a large pack against a deep
+        // list was caught on Main here), and one session per fetch means a row
+        // shared by All and an add-on's tab is resolved once (spec F1/F3).
+        val badgeSession = StreamBadgeEngine.session(getApplication())
+        val withBadges = withContext(Dispatchers.Default) { badgeSession.apply(deduped) }
 
         // Which copies the viewer's own debrid account already holds (see
         // TorBoxClient): a cached hash starts instantly off the CDN, with no
@@ -1395,7 +1399,11 @@ class StreamsViewModel @Inject constructor(
                     StreamAddonGroup(
                         addonName = result.addonName,
                         streams = TorBoxCachedBadges.mark(
-                            StreamBadgeEngine.apply(StreamDedup.collapse(ordered), getApplication()),
+                            // Same session as the merged list: a tab's rows are
+                            // the merged list's own objects, so this reuses
+                            // their own badges and only rebuilds the tab-local
+                            // group unions.
+                            badgeSession.apply(StreamDedup.collapse(ordered)),
                             knownCached
                         )
                     )
@@ -1407,6 +1415,12 @@ class StreamsViewModel @Inject constructor(
         if (isCurrentRequest(generation)) {
             publishGroups(addonGroupList)
         }
+
+        // One line that can settle a recurrence of the badge ANR (spec F5):
+        // the pack size, how many rows were resolved, whether the compile was
+        // cached, the load/match split and any budget/cap cut. No pattern,
+        // title, URL or profile text.
+        val badgesLine = badgeSession.reportLine()
 
         val rankedMsg = if (useRanker) "ranked total = ${markedStreams.size}" else "unranked total = ${markedStreams.size}"
         val topMsg = "top stream = ${markedStreams.firstOrNull()?.let(::describeStream) ?: "none"}"
@@ -1433,7 +1447,7 @@ class StreamsViewModel @Inject constructor(
                 // on a stored scheme. In the report as well as the debug lines,
                 // so a capture can answer "why is this list short" without the
                 // log.
-                notes = listOfNotNull(typeGuardLine, schemeLine)
+                notes = listOfNotNull(typeGuardLine, schemeLine, badgesLine)
             )
         )
 
