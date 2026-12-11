@@ -90,6 +90,40 @@ data class BingeCatWatchedShow(
  * Pure and top-level so the fold is a unit test: the repository's job is only
  * the paged read.
  */
+/**
+ * The rows a folded snapshot came from, well enough to fold it back (2026-12-10, F5).
+ *
+ * The walk's held place has to survive a process, and what it holds is the pages
+ * it landed. Those pages are stored folded - the prefix record is shows and
+ * episode pairs, which is all the Upcoming rail reads - so a place restored from
+ * disk is given rows rebuilt here instead of the feed's own rows. One row per
+ * show is enough: the fold unions pairs per show and reads nothing else off a
+ * row, so `bingeCatWatchedSnapshot(bingeCatHistoryItems(s))` is `s` again.
+ *
+ * Movies are not rebuilt because a movie row has no episodes and the fold drops
+ * it; the prefix never held one.
+ */
+fun bingeCatHistoryItems(snapshot: BingeCatWatchedSnapshot): List<BingeCatHistoryItem> =
+    snapshot.shows.map { show ->
+        BingeCatHistoryItem(
+            type = "show",
+            show = BingeCatMedia(ids = bingeCatIdsFor(show.parentId)),
+            episodes = show.episodes
+                .sortedWith(compareBy({ it.first }, { it.second }))
+                .map { (season, episode) ->
+                    BingeCatHistoryEpisodeEntry(season = season, number = episode)
+                }
+        )
+    }
+
+/** The id pair that makes [bingeCatShowKey] answer [parentId] again. */
+private fun bingeCatIdsFor(parentId: String): BingeCatIds =
+    if (parentId.startsWith("tmdb:")) {
+        BingeCatIds(tmdb = parentId.removePrefix("tmdb:").toIntOrNull())
+    } else {
+        BingeCatIds(imdb = parentId)
+    }
+
 fun bingeCatWatchedSnapshot(
     items: List<BingeCatHistoryItem>
 ): BingeCatWatchedSnapshot {

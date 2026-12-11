@@ -596,6 +596,49 @@ class BingeCatRequestVolumeContractTest {
         )
     }
 
+    // ── F5 (2026-12-10): the place survives the process ───────────────────
+
+    /**
+     * A restart must continue the walk, not buy it again.
+     *
+     * The 2026-12-10 field line is `bingecat walk: pages=49 outcome=failed
+     * last_error=429` on every launch: the place was memory, the process died,
+     * and the next launch paid the same forty-nine pages into the same rate
+     * limit. The prefix record already survives a restart - it now carries the
+     * cursor and the page count with the pages it holds, and the walk is handed
+     * that place before it asks for a page.
+     */
+    @Test
+    fun `a restarted process resumes the walk instead of buying its pages again`() {
+        assertTrue(
+            "the call reaches the walk through the repository that owns it",
+            walk.contains("restoreWalkPlace(mapped, activeProfile, token)") &&
+                walk.indexOf("restoreWalkPlace(") < walk.indexOf("watchedHistoryWalk.walk(")
+        )
+        assertTrue(
+            "and the place is written with the pages it belongs to",
+            repository.contains("cursor = held.cursor") &&
+                repository.contains("pages = held.pagesFetched")
+        )
+        assertTrue(
+            "and a dropped place takes its record with it, so the next launch does " +
+                "not seed the same dead cursor",
+            walk.substringAfter("BingeCatHistoryWalk.Outcome.Failed ->")
+                .substringBefore("Outcome.Truncated")
+                .contains("if (watchedHistoryWalk.resume == null)") &&
+                walk.contains("diskCache.clearWatchedPrefix()")
+        )
+        val policy = normalized(read("data/bingecat/BingeCatHistoryWalk.kt"))
+        assertTrue(
+            "a cursor that stopped answering must not pin this account's walk: the " +
+                "place is dropped when its own page fails and no park caused it",
+            policy.contains(
+                "val deadCursor = carried != null && pages == carried.pagesFetched && !isParked()"
+            ) &&
+                policy.contains("if (deadCursor) resume = null")
+        )
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────
 
     private fun read(relative: String): String {

@@ -220,6 +220,151 @@ class BingeCatWalkResumeTest {
         )
     }
 
+    // ── F5: the place survives the process ────────────────────────────────
+
+    private fun show(id: String, season: Int, episode: Int) = BingeCatHistoryItem(
+        type = "show",
+        show = BingeCatMedia(
+            ids = if (id.startsWith("tmdb:")) {
+                BingeCatIds(tmdb = id.removePrefix("tmdb:").toInt())
+            } else {
+                BingeCatIds(imdb = id)
+            }
+        ),
+        episodes = listOf(BingeCatHistoryEpisodeEntry(season = season, number = episode))
+    )
+
+    private fun seed(walk: BingeCatHistoryWalk, cursor: String, pages: Int) {
+        val landed = BingeCatWatchedSnapshot(
+            shows = listOf(BingeCatWatchedShow(parentId = "tt1", episodes = setOf(1 to 1)))
+        )
+        walk.seed(
+            BingeCatHistoryWalk.Resume(
+                items = bingeCatHistoryItems(landed),
+                cursor = cursor,
+                pagesFetched = pages,
+                firstLandedAtMs = t0,
+                mappedId = 7,
+                profileId = "profile",
+                tokenFingerprint = "token"
+            )
+        )
+    }
+
+    @Test
+    fun `a place kept by an earlier process is continued, not bought again`() {
+        runBlocking {
+            val walk = BingeCatHistoryWalk(maxPages = 50)
+            // What the prefix record holds after a launch that died at page 49.
+            seed(walk, cursor = "c49", pages = 49)
+
+            val asked = mutableListOf<String?>()
+            val outcome = walk.walk(
+                mappedId = 7,
+                profileId = "profile",
+                tokenFingerprint = "token",
+                nowMs = t0 + 60L * 60_000L,
+                fetchPage = { cursor ->
+                    asked += cursor
+                    BingeCatHistoryFeed(
+                        nextCursor = null,
+                        items = listOf(show("tt2", 1, 2))
+                    )
+                },
+                isParked = { false },
+                delayFor = { }
+            )
+
+            assertTrue("the next process resumes", walk.lastRunResumed)
+            assertEquals("at the page that did not answer", listOf<String?>("c49"), asked)
+            assertEquals("and counts the pages it did not re-buy", 50, walk.lastRunPages)
+            val complete = outcome as BingeCatHistoryWalk.Outcome.Complete
+            assertEquals(
+                "the answer is the whole timeline, not the tail the restart fetched",
+                listOf("tt1", "tt2"),
+                bingeCatWatchedSnapshot(complete.items).shows.map { it.parentId }
+            )
+        }
+    }
+
+    @Test
+    fun `a kept cursor that no longer answers is dropped instead of pinning the walk`() {
+        runBlocking {
+            val walk = BingeCatHistoryWalk(maxPages = 50)
+            seed(walk, cursor = "gone", pages = 49)
+
+            val first = walk.walk(
+                mappedId = 7,
+                profileId = "profile",
+                tokenFingerprint = "token",
+                nowMs = t0,
+                fetchPage = { null },
+                isParked = { false },
+                delayFor = { }
+            )
+
+            assertTrue("the page did not answer", first is BingeCatHistoryWalk.Outcome.Failed)
+            assertNull(
+                "a cursor the server has forgotten is not a place: holding it would " +
+                    "spend every later attempt on the same dead page",
+                walk.resume
+            )
+
+            val asked = mutableListOf<String?>()
+            walk.walk(
+                mappedId = 7,
+                profileId = "profile",
+                tokenFingerprint = "token",
+                nowMs = t0 + 1_000L,
+                fetchPage = { cursor ->
+                    asked += cursor
+                    BingeCatHistoryFeed(nextCursor = null, items = listOf(show("tt2", 1, 2)))
+                },
+                isParked = { false },
+                delayFor = { }
+            )
+            assertFalse("so the next attempt starts over", walk.lastRunResumed)
+            assertEquals(listOf<String?>(null), asked)
+        }
+    }
+
+    @Test
+    fun `a page lost to a park keeps the place, because the cursor is not the fault`() {
+        runBlocking {
+            val walk = BingeCatHistoryWalk(maxPages = 50)
+            seed(walk, cursor = "c49", pages = 49)
+
+            val outcome = walk.walk(
+                mappedId = 7,
+                profileId = "profile",
+                tokenFingerprint = "token",
+                nowMs = t0,
+                fetchPage = { null },
+                isParked = { true },
+                delayFor = { }
+            )
+
+            assertTrue(outcome is BingeCatHistoryWalk.Outcome.Failed)
+            assertEquals("the place is kept", "c49", walk.resume?.cursor)
+            assertEquals(49, walk.resume?.pagesFetched)
+            assertTrue("and so are its pages", walk.resume?.items?.isNotEmpty() == true)
+        }
+    }
+
+    @Test
+    fun `the rows rebuilt from a folded snapshot fold back to the same picture`() {
+        val snapshot = bingeCatWatchedSnapshot(
+            listOf(show("tt1", 1, 2), show("tt1", 1, 1), show("tmdb:95396", 4, 10))
+        )
+
+        assertEquals(
+            "a restored place must fold to the pages it was written from, or a " +
+                "restart would answer a shortened timeline",
+            snapshot,
+            bingeCatWatchedSnapshot(bingeCatHistoryItems(snapshot))
+        )
+    }
+
     private fun read(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {

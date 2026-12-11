@@ -244,4 +244,56 @@ class BingeCatCacheCodecTest {
             )
         )
     }
+
+    @Test
+    fun `the prefix keeps the place an unfinished walk stopped at`() {
+        // 2026-12-10 (F5): a restarted process resumed at page zero and bought
+        // the same pages into the same 429. The cursor and the page count travel
+        // with the pages the record already holds.
+        val prefix = BingeCatCache.CachedWatchedHistory(
+            snapshot = BingeCatWatchedSnapshot(
+                shows = listOf(BingeCatWatchedShow(parentId = "tt11280740", episodes = setOf(1 to 1)))
+            ),
+            mappedId = 42L,
+            profileId = "profile-1",
+            fetchedAtMs = 1_700_000_123_000L,
+            cursor = "keyset:49",
+            pages = 49
+        )
+
+        val decoded = BingeCatCacheCodec.decodeWatchedPrefix(
+            BingeCatCacheCodec.encodeWatchedPrefix("fp", prefix)
+        )
+        assertEquals("keyset:49", decoded?.cursor)
+        assertEquals(49, decoded?.pages)
+        assertEquals(prefix.snapshot, decoded?.snapshot)
+
+        // A complete walk is written with no place: it covers the timeline, so
+        // there is nothing left to continue.
+        val timeline = BingeCatCacheCodec.decodeWatchedHistory(
+            BingeCatCacheCodec.encodeWatchedHistory(
+                "fp",
+                BingeCatCache.CachedWatchedHistory(
+                    snapshot = prefix.snapshot,
+                    mappedId = 42L,
+                    profileId = "profile-1",
+                    fetchedAtMs = 1L
+                )
+            )
+        )
+        assertNull("a complete timeline carries no place", timeline?.cursor)
+        assertEquals(0, timeline?.pages)
+    }
+
+    @Test
+    fun `a record written before the place existed still decodes, without one`() {
+        val old = "bcp1\tfp\t42\tprofile-1\t1700000123000\nS\ttt11280740\t1:1"
+
+        val decoded = BingeCatCacheCodec.decodeWatchedPrefix(old)
+
+        assertTrue("five header fields are this build's record too", decoded != null)
+        assertEquals(listOf("tt11280740"), decoded?.snapshot?.shows?.map { it.parentId })
+        assertNull(decoded?.cursor)
+        assertEquals("and it cannot be resumed", 0, decoded?.pages)
+    }
 }

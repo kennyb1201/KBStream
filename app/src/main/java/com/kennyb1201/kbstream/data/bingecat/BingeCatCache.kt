@@ -54,7 +54,15 @@ internal class BingeCatCache(private val context: Context?) {
         val snapshot: BingeCatWatchedSnapshot,
         val mappedId: Long,
         val profileId: String?,
-        val fetchedAtMs: Long
+        val fetchedAtMs: Long,
+        /**
+         * The page an unfinished walk stopped at, for the PREFIX record
+         * (2026-12-10, F5). Null on a complete timeline, and on every record an
+         * older build wrote - those still decode, they just cannot be resumed.
+         */
+        val cursor: String? = null,
+        /** Pages the held place landed; 0 when there is no place. */
+        val pages: Int = 0
     )
 
     private fun prefs() = context?.applicationContext?.let { app ->
@@ -176,7 +184,9 @@ internal class BingeCatCache(private val context: Context?) {
             snapshot = stored.snapshot,
             mappedId = stored.mappedId,
             profileId = stored.profileId,
-            fetchedAtMs = stored.fetchedAtMs
+            fetchedAtMs = stored.fetchedAtMs,
+            cursor = stored.cursor,
+            pages = stored.pages
         )
     }
 
@@ -278,9 +288,13 @@ internal class BingeCatCache(private val context: Context?) {
  * ...and the PREFIX an unfinished walk landed (2026-12-02), in the same shape
  * under its own tag, so no build can ever read one as the other:
  * ```
- * bcp1  <fingerprint>  <mappedId>  <profileId>  <firstLandedAtMs>
+ * bcp1  <fingerprint>  <mappedId>  <profileId>  <firstLandedAtMs>  <cursor>  <pages>
  * S  <parentId>  <season:episode[,season:episode…]>        (one per show)
  * ```
+ * The cursor and the page count are the walk's PLACE (2026-12-10, F5), written
+ * on the prefix because that is the record an unfinished walk already writes:
+ * with them a restarted process continues at page 49 instead of buying it again.
+ * A record from an older build has five header fields and decodes with no place.
  * Tabs inside a field are escaped as `\t`, newlines as `\n`, and a backslash as
  * `\\` - the same three the pinned snapshot escapes, and nothing else can occur
  * in an id or a title.
@@ -307,7 +321,11 @@ internal object BingeCatCacheCodec {
         val mappedId: Long,
         val profileId: String?,
         val fetchedAtMs: Long,
-        val snapshot: BingeCatWatchedSnapshot
+        val snapshot: BingeCatWatchedSnapshot,
+        /** The page an unfinished walk stopped at; null when the record has no place. */
+        val cursor: String? = null,
+        /** Pages the record's place landed; 0 when it has none. */
+        val pages: Int = 0
     )
 
     private const val SNAPSHOT_TAG = "bcs1"
@@ -456,6 +474,8 @@ internal object BingeCatCacheCodec {
             append('\t').append(record.mappedId)
             append('\t').append(escape(record.profileId))
             append('\t').append(record.fetchedAtMs)
+            append('\t').append(escape(record.cursor))
+            append('\t').append(record.pages)
             record.snapshot.shows.forEach { show ->
                 append('\n').append("S")
                 append('\t').append(escape(show.parentId))
@@ -485,6 +505,12 @@ internal object BingeCatCacheCodec {
         val fingerprint = header[1].takeIf { it.isNotBlank() } ?: return null
         val mappedId = header[2].toLongOrNull() ?: return null
         val fetchedAtMs = header[4].toLongOrNull() ?: return null
+        // A record written before the place existed has five header fields and
+        // is still a valid timeline: it simply cannot be resumed.
+        val cursor = header.getOrNull(5)
+            ?.let(::unescape)
+            ?.takeIf { it.isNotBlank() }
+        val pages = header.getOrNull(6)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val shows = mutableListOf<BingeCatWatchedShow>()
         lines.drop(1).forEach { line ->
             val parts = line.split('\t')
@@ -512,7 +538,11 @@ internal object BingeCatCacheCodec {
             mappedId = mappedId,
             profileId = unescape(header[3]).takeIf { it.isNotBlank() },
             fetchedAtMs = fetchedAtMs,
-            snapshot = BingeCatWatchedSnapshot(shows = shows)
+            snapshot = BingeCatWatchedSnapshot(shows = shows),
+            cursor = cursor,
+            // A place without pages would resume at a page it never counted, so
+            // the two travel together or not at all.
+            pages = if (cursor == null) 0 else pages
         )
     }
 

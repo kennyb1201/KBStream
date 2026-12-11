@@ -2302,6 +2302,54 @@ class BingeCatRepository private constructor(private val context: Context?) {
             ?: BingeCatWalkGate.NO_ACCOUNT
 
     /**
+     * Hands the walk the place an earlier process kept (2026-12-10, F5).
+     *
+     * The resume the walk holds is memory, and a TV box that is restarted - or a
+     * process Android reclaims - dropped it, so the next launch bought the same
+     * pages into the same 429 and the walk never got past where it stopped. The
+     * prefix record already survives that: it carries the pages the walk landed,
+     * and now the cursor and the page count too.
+     *
+     * The guards are the record's own (mapping and profile, read at the call
+     * site) plus the token the record was written with, which
+     * [BingeCatCache.readWatchedPrefix] checks. A place whose cursor no longer
+     * answers is dropped by the walk itself on its first failed page, so seeding
+     * a stale record costs one request, not a pinned walk.
+     *
+     * The rows are rebuilt from the folded shows: the record holds shows and
+     * episode pairs, which is everything the fold reads (see
+     * [bingeCatHistoryItems]).
+     */
+    private suspend fun restoreWalkPlace(
+        mapped: Long,
+        activeProfile: String?,
+        token: String?
+    ) {
+        if (token == null) return
+        // This process's own place is the newer one, and it is already in hand.
+        if (watchedHistoryWalk.resume != null) return
+        val stored = withContext(Dispatchers.IO) { diskCache.readWatchedPrefix(token) } ?: return
+        if (stored.mappedId != mapped || stored.profileId != activeProfile) return
+        val cursor = stored.cursor ?: return
+        if (stored.pages <= 0) return
+        if (stored.snapshot.shows.isEmpty()) return
+        watchedHistoryWalk.seed(
+            BingeCatHistoryWalk.Resume(
+                items = bingeCatHistoryItems(stored.snapshot),
+                cursor = cursor,
+                pagesFetched = stored.pages,
+                firstLandedAtMs = stored.fetchedAtMs,
+                mappedId = mapped,
+                profileId = activeProfile,
+                tokenFingerprint = token
+            )
+        )
+        // The record already holds these pages, so an attempt that lands none of
+        // its own must not re-encode them.
+        watchedPrefixPages = stored.pages
+    }
+
+    /**
      * The place an unfinished walk is holding, when this caller's walk may use
      * it (spec 2026-12-09, F4).
      *
@@ -2703,6 +2751,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // first shape of this gate was one process-wide deadline, so one
             // profile's 429 stopped every profile's walk.
             if (bingeCatWalkParkMs(walkParkTag(token)) > 0L) return@withLock kept?.snapshot
+            // The place an earlier process kept (2026-12-10, F5). Without this
+            // a restarted device started at page zero, so a walk that cannot
+            // reach its end inside one budget window never advanced: the paste
+            // read `pages=49 outcome=failed last_error=429` on every launch.
+            restoreWalkPlace(mapped, activeProfile, token)
             val outcome = watchedHistoryWalk.walk(
                 mappedId = mapped,
                 profileId = activeProfile,
@@ -2760,6 +2813,12 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // instead of paying this walk again (2026-12-02).
                     diskCache.writeFailureAtMs(nowMs)
                     persistWatchedPrefix(mapped, activeProfile, token)
+                    // A place the walk DROPPED (a cursor that stopped answering,
+                    // 2026-12-10 F5) must not be seeded again on the next launch,
+                    // or every process would pay one dead request for ever.
+                    if (watchedHistoryWalk.resume == null) {
+                        withContext(Dispatchers.IO) { diskCache.clearWatchedPrefix() }
+                    }
                     // A 429 is read from the read park, which [authorizedBody]
                     // armed when the page was refused: that park is the only
                     // evidence of WHY this attempt failed. With pages on disk
@@ -2893,7 +2952,15 @@ class BingeCatRepository private constructor(private val context: Context?) {
         activeProfile: String?,
         token: String?
     ) {
-        val held = watchedHistoryWalk.resume ?: return
+        val held = watchedHistoryWalk.resume
+        if (held == null) {
+            // The walk dropped its place (a cursor that stopped answering,
+            // 2026-12-10 F5). The prefix record on disk is that place's pages,
+            // and the next walk will start at page zero: whatever it lands is
+            // progress against an empty record, not against the dropped one.
+            watchedPrefixPages = 0
+            return
+        }
         if (held.items.isEmpty()) return
         if (!held.matches(mapped, activeProfile, token)) return
         if (held.pagesFetched <= watchedPrefixPages) return
@@ -2903,7 +2970,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             snapshot = bingeCatWatchedSnapshot(held.items),
             mappedId = mapped,
             profileId = activeProfile,
-            fetchedAtMs = held.firstLandedAtMs
+            fetchedAtMs = held.firstLandedAtMs,
+            // The PLACE travels with its pages (F5): the next process resumes
+            // here instead of paying these pages again.
+            cursor = held.cursor,
+            pages = held.pagesFetched
         )
         // The encode is five thousand rows on a 1.9GB box: off the caller's
         // thread, and a write that cannot land is not an error - the memory copy

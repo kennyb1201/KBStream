@@ -26,6 +26,12 @@ package com.kennyb1201.kbstream.data.bingecat
  * gets the last COMPLETE walk or null (m24). It is only a starting point for
  * the next attempt.
  *
+ * Since 2026-12-10 (F5) that place is also on DISK, with the pages it holds: a
+ * process that dies between two attempts - the field case on a TV box - used to
+ * come back at page zero and buy the same forty-nine pages into the same 429.
+ * The place is still a starting point only, and it is dropped the moment its own
+ * cursor stops answering, so a stale record cannot pin the walk.
+ *
  * The loop lives here rather than in the repository so it can be driven by a
  * JVM test: everything Android-shaped is a lambda ([fetchPage], [isParked],
  * [delayFor]), and the leg counters it spends are the same
@@ -53,7 +59,16 @@ internal class BingeCatHistoryWalk(
      * thing a cold start pays is the pages it never landed, not all of them.
      */
     internal data class Resume(
-        /** The items landed so far, in page order. */
+        /**
+         * The rows landed so far, in page order.
+         *
+         * A place restored from DISK carries the folded shows re-expanded into
+         * rows ([bingeCatHistoryItems]) rather than the page rows the feed sent:
+         * the prefix record is the only thing that survives a process, and a fold
+         * of those rows produces the same picture back. Both shapes are mixed in
+         * one list, which is safe because the only reader of [items] folds them
+         * ([bingeCatWatchedSnapshot]) and never reads a row's own fields.
+         */
         val items: List<BingeCatHistoryItem>,
         /**
          * The page to request next: the one that did not answer, or (on a
@@ -111,6 +126,20 @@ internal class BingeCatHistoryWalk(
     /** Drops the partial walk - a landed local write, or a session/profile change. */
     fun forget() {
         resume = null
+    }
+
+    /**
+     * Hands this walk a place kept by an earlier process (2026-12-10, F5).
+     *
+     * The place used to live only in memory, so a device that restarted paid the
+     * first pages again on every launch: `pages=49 outcome=failed resumed=0` on
+     * an account whose walk cannot reach its end inside one budget window. The
+     * guards travel with the place it is given here - [BingeCatRepository] only
+     * seeds one whose mapping, profile and token are this caller's - and [walk]
+     * drops it anyway the moment the first resumed page stops answering.
+     */
+    fun seed(place: Resume?) {
+        resume = place
     }
 
     /**
@@ -212,10 +241,18 @@ internal class BingeCatHistoryWalk(
             }
             val body = fetchWithRetry(cursor, fetchPage, isParked, delayFor)
             if (body == null) {
+                // A place whose FIRST page does not answer is not a place any
+                // more (2026-12-10, F5): a cursor the server has forgotten, or a
+                // place restored from a record written days ago, would pin this
+                // account's walk on the same page for ever. Dropped only when the
+                // failure is not a park - a 429 is about the account's budget, not
+                // about the cursor, and its pages are still worth finishing.
+                val deadCursor = carried != null && pages == carried.pagesFetched && !isParked()
                 // Not the walk: keep its place, and let the caller arm the
                 // backoff so the next caller does not spend the same pages into
                 // the same failure.
                 hold()
+                if (deadCursor) resume = null
                 return Outcome.Failed
             }
             // Only a page that answered counts; a retried page counts once.
