@@ -1860,7 +1860,7 @@ private fun MobileGuideSetup(
             if (freeLineupInstalled) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = com.kennyb1201.kbstream.data.iptv.FreeLineup.INSTALLED_LABEL,
+                        text = com.kennyb1201.kbstream.data.iptv.FreeLineup.installedLabel,
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
@@ -1887,7 +1887,7 @@ private fun MobileGuideSetup(
                             "again, or add your own playlist below."
                     )
                 }
-            } else {
+            } else if (com.kennyb1201.kbstream.data.iptv.FreeLineup.builtInOfferAllowed) {
                 KBButton(
                     label = if (freeLineupInstalling) {
                         "INSTALLING FREE TV…"

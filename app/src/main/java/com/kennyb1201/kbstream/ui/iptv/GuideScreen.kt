@@ -3079,7 +3079,7 @@ private fun FreeLineupSetupBlock(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = FreeLineup.INSTALLED_LABEL,
+                        text = FreeLineup.installedLabel,
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
@@ -3116,7 +3116,7 @@ private fun FreeLineupSetupBlock(
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
-        } else {
+        } else if (FreeLineup.builtInOfferAllowed) {
             KBCard(
                 onClick = if (installing) ({}) else onInstall,
                 modifier = Modifier.fillMaxWidth()

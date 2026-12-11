@@ -139,13 +139,14 @@ class FreeLineupWiringContractTest {
             tvGuide.contains("ADD YOUR PLAYLIST")
         )
         assertTrue(
-            "the installed entry is labelled built-in and can be removed",
-            tvGuide.contains("FreeLineup.INSTALLED_LABEL") &&
+            "the installed entry is labelled (built-in only where it can be offered) " +
+                "and can be removed",
+            tvGuide.contains("FreeLineup.installedLabel") &&
                 tvGuide.contains("\"REMOVE\"")
         )
         assertTrue(
             "the phone form says the same thing",
-            mobileGuide.contains("FreeLineup.INSTALLED_LABEL") &&
+            mobileGuide.contains("FreeLineup.installedLabel") &&
                 mobileGuide.contains("\"REMOVE FREE TV\"")
         )
     }

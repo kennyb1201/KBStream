@@ -210,6 +210,10 @@ class IptvViewModel @Inject constructor(
      * multi-thousand-channel fetch takes.
      */
     fun installFreeLineup(onReady: () -> Unit = {}) {
+        // No entry point renders the offer on a Play build (see
+        // FreeLineup.builtInOfferAllowed), and this is the backstop under that:
+        // a path that reaches here anyway must not add the lineup to a profile.
+        if (!FreeLineup.builtInOfferAllowed) return
         if (installJob?.isActive == true) return
         installJob = viewModelScope.launch {
             _freeLineupInstalling.value = true

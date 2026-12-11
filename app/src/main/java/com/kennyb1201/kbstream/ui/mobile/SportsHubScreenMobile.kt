@@ -77,6 +77,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.data.iptv.FreeLineup
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
 import com.kennyb1201.kbstream.data.sports.EspnGameSummary
@@ -1034,7 +1035,10 @@ private fun LineupMissingNoticeMobile(
         }
 
         // The same offer the no-playlist Live TV screen makes, here for the hub.
-        KBCard(
+        // Offered only where the build may offer it (see
+        // FreeLineup.builtInOfferAllowed); an install the profile already
+        // carries keeps its retry card, because that is a repair, not the offer.
+        if (freeInstalled || FreeLineup.builtInOfferAllowed) KBCard(
             onClick = {
                 if (!freeInstalling) {
                     iptvViewModel.installFreeLineup(onReady = onLineupInstalled)

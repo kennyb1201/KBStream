@@ -93,6 +93,12 @@ and a dark-mode device pair only if the listing wants both — otherwise AMOLED 
 7. **Settings** — the Playback section (the phone's two-column rows).
 8. **Library** — a populated watched/watchlist grid.
 
+Artwork rule, 2026-12-11: no shot may show a copyrighted poster, still or
+logo that KBStream does not own. Home, Detail, Player and Library use
+public-domain titles or blurred posters; the sports shot shows the card layout
+only, with no broadcaster or league mark. Names too: no add-on or debrid name
+in any frame.
+
 Capture with the debug build over adb, then crop nothing: Play accepts the raw
 frames as long as the short side is ≥ 1080 px.
 
@@ -103,6 +109,59 @@ adb pull /sdcard/shot-home.png
 
 Keep the system status bar and navigation bar visible in at least one shot;
 that is what a phone screenshot is expected to look like.
+
+## Release decisions — 2026-12-11
+
+Recorded before the first Play upload, per the Play/build release-blocker spec.
+Each decision names what it costs; changing one later is a new entry, not an
+edit.
+
+**Free TV: out of the Play build.** The built-in lineup is not offered there
+(`FreeLineup.builtInOfferAllowed`, `!BuildConfig.PLAY_BUILD`). A lineup already
+installed on a profile is kept as an ordinary source and can be typed in by
+hand. Reason: the listing says KBStream ships no content, and a one-press
+directory of third-party broadcaster streams reads as bundling it. Cost: Play
+users do not get the no-playlist on-ramp.
+
+**Downloads: kept.** Offline downloads stay in the Play build, with the
+foreground-service (dataSync) declaration filed in Console and the
+user-initiated video recorded. Cost: one Console form and one video, and the
+6-hour Android 15 budget must degrade gracefully (`DownloadsService.onTimeout`).
+
+**CPU types: ARM only.** The Play bundle ships `arm64-v8a` and `armeabi-v7a`.
+x86_64 (Chromebooks, x86 boxes) is excluded on purpose until the player
+library, FFmpeg extension, libass and libdovi are built and 16 KB-aligned for
+it. Cost: Play shows the exclusion in the device catalog.
+
+**Version code: the CI run number, for both channels.** Every Play upload is a
+CI run and never a hand-built AAB. The publish guard refuses a Play upload whose
+code is not above the last Play-uploaded code.
+
+**Native symbols: symbol table only.**
+`android.bundle.nativeDebugSymbolLevel = "SYMBOL_TABLE"`, not `FULL`.
+Cost: native stack traces are usable but not line-level; `FULL` is a later,
+measured decision.
+
+### Reviewer note (paste-ready)
+
+```
+KBStream is a player, not a content service. It ships no movies, channels or
+streams and hosts nothing.
+
+- Default add-on: Cinemeta only (metadata and artwork from TMDB). Anything else
+  is installed by the user from a manifest URL they supply.
+- IPTV: the user types their own M3U playlist and XMLTV guide URL. There is no
+  bundled playlist in this build.
+- Debrid: if the user connects a debrid account, links resolve through their own
+  account. KBStream has no account of its own and resells nothing.
+- Downloads: offline copies of streams the user selected, started by the user,
+  shown in a notification with a cancel action.
+- Cleartext traffic: only for user-entered LAN, IPTV and add-on sources, which are
+  often plain HTTP on the local network. All KBStream services use HTTPS.
+- Permissions: `largeHeap` for the video decoders, package-visibility queries for
+  the external players and the sideload update check, `WRITE_EPG_DATA` for the
+  guide database.
+```
 
 ## Pre-publish checklist
 
@@ -127,6 +186,15 @@ that is what a phone screenshot is expected to look like.
   - **All data: encrypted in transit, not sold, no advertising use, deletion
     available** (the in-app path and the deletion URL above), and the data is
     not shared beyond the processors named in PRIVACY.md §2.4.
+- [ ] Decisions above recorded and dated (Free TV out, downloads kept, ARM
+      only, CI run number as version code, symbol table)
+- [ ] Play App Signing enrolled with the EXISTING upload key, certificate
+      fingerprint matching the sideload APK
+- [ ] Version code authority enforced by CI: no Play upload whose code is not
+      above the last Play-uploaded code, and no hand-built AAB
+- [ ] Keystore backup exists offline; place recorded (not the key)
+- [ ] Foreground-service declaration (dataSync) filed with the user-initiated
+      download video, or downloads gated out and the overlay CI-verified
 - [ ] Crash reports switch (Settings → Sync health) described in the listing's
       privacy section, so the Data Safety "optional collection" answer is true.
 - [ ] TV listing untouched: its banner and its screenshots still describe the

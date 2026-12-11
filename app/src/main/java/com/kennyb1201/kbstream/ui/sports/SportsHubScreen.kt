@@ -113,6 +113,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.data.iptv.FreeLineup
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.sports.EspnGameSummary
 import com.kennyb1201.kbstream.data.sports.GameState
@@ -2446,7 +2447,11 @@ private fun LineupMissingNotice(
         // state already uses: a viewer with no playlist gets a real lineup to
         // match against instead of a hub that can match nothing. It is an
         // on-ramp - cable and RSN games stay "not in your playlist".
-        KBCard(
+        //
+        // Offered only where the build may offer it (see
+        // FreeLineup.builtInOfferAllowed); a profile that already carries the
+        // lineup keeps its retry card, because that is a repair, not the offer.
+        if (freeInstalled || FreeLineup.builtInOfferAllowed) KBCard(
             onClick = {
                 if (!freeInstalling) {
                     iptvViewModel.installFreeLineup(onReady = onLineupInstalled)

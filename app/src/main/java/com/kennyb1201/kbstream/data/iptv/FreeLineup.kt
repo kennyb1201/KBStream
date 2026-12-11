@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.iptv
 
+import com.kennyb1201.kbstream.BuildConfig
 import java.util.Locale
 
 /**
@@ -158,6 +159,31 @@ object FreeLineup {
      * in themselves.
      */
     const val INSTALLED_LABEL = "$NAME (built-in)"
+
+    /**
+     * Whether this build may OFFER the built-in lineup.
+     *
+     * The Play build may not. Reviewers read a listing that says KBStream hosts
+     * nothing, and a one-press built-in directory of third-party broadcaster
+     * streams reads as bundling content rather than bringing your own source.
+     * The decision is recorded in `docs/play_listing.md` (2026-12-11); sideload
+     * builds are unchanged.
+     *
+     * The gate covers the OFFER, not the lineup. A profile that already has it
+     * (an install carried over from a sideload build, or the same URL typed by
+     * hand) keeps it as an ordinary extra source: it loads, plays and removes
+     * like any user playlist, and nothing here deletes it.
+     */
+    val builtInOfferAllowed: Boolean get() = !BuildConfig.PLAY_BUILD
+
+    /**
+     * The label an installed lineup shows.
+     *
+     * "(built-in)" only where this build can offer it: on a Play build the
+     * lineup the profile carries is the viewer's own source, and calling it
+     * built-in would claim an offer this build does not make.
+     */
+    val installedLabel: String get() = if (builtInOfferAllowed) INSTALLED_LABEL else NAME
 
     /**
      * The country an entry's `tvg-id` names, lowercased, or null when the id
