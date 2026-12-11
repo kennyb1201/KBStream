@@ -894,6 +894,12 @@ class StreamsViewModel @Inject constructor(
             TorBoxResolve.mayCreate(getApplication(), row)
         }
 
+        // The press's chain clock (spec 2026-12-11, F5). The collection runs in
+        // its own nested scope, so the stage it measures is hoisted here where
+        // the one `autoplay.chain` line below can read it.
+        val chainStartedAtMs = SystemClock.elapsedRealtime()
+        var collectMs = 0L
+
         // Spec F1/F2 (2026-12-10): the stream add-ons that can still answer
         // with a DEBRID row, by their position in [streamAddons]. A good-enough
         // HTTP row may only take the fast window while this set has an
@@ -1182,7 +1188,7 @@ class StreamsViewModel @Inject constructor(
             }
             // The collection is over: this is the one stage of the press's
             // chain that is measured here (spec 2026-12-11, F5).
-            val collectMs = SystemClock.elapsedRealtime() - loopStartedAtMs
+            collectMs = SystemClock.elapsedRealtime() - loopStartedAtMs
             // One line per press, and only for the auto-play route: the picker's
             // own load passes no grace at all, and a press that waited for every
             // add-on closed for its own reason (see AutoplayGraceTrace).
@@ -1610,9 +1616,9 @@ class StreamsViewModel @Inject constructor(
             val chainNow = SystemClock.elapsedRealtime()
             AutoplayGraceTrace.note(
                 "autoplay.chain collectMs=$collectMs " +
-                    "rankMs=${chainNow - loopStartedAtMs - collectMs} " +
-                    "badgeAwaitMs=${badgeSession.awaitedMs()} " +
-                    "rankedMs=${chainNow - loopStartedAtMs}"
+                    "rankMs=${chainNow - chainStartedAtMs - collectMs} " +
+                    "badgeAwaitMs=${badgeSession.awaitedMs()} tabAwaitMs=0 " +
+                    "rankedMs=${chainNow - chainStartedAtMs}"
             )
         }
 

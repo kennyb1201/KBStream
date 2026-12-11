@@ -1967,9 +1967,12 @@ fun AppRoot(
                         waitedMs = 0L,
                         answered = 0,
                         addons = 0,
-                        pick = replay,
-                        pickWhy = "replay",
-                        pickAddon = if (cached.addons.any { name ->
+                        // A replay has no collection hand: the row it plays IS
+                        // the head of the link it is handing over (spec
+                        // 2026-12-11, F2 - the fields are `head*` now, so a
+                        // paste cannot read them as the walk's pick).
+                        head = replay,
+                        headAddon = if (cached.addons.any { name ->
                                 DebridAddons.isDebridCapable(name)
                             }
                         ) {
@@ -1977,7 +1980,7 @@ fun AppRoot(
                         } else {
                             "http"
                         },
-                        pickClass = if (StreamRanker.isDebridServed(replay)) {
+                        headClass = if (StreamRanker.isDebridServed(replay)) {
                             AutoPlayQuality.CLASS_DEBRID
                         } else {
                             AutoPlayQuality.CLASS_HTTP
