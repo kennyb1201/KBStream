@@ -5,7 +5,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
@@ -486,10 +488,15 @@ object AppUpdater {
                 // a sentence instead of the installer's raw status text.
                 PackageInstaller.STATUS_FAILURE_ABORTED -> {
                     Log.i(TAG, "install canceled by the user")
+                    discardStaged(context, "user cancel")
                     state.value = UpdateState.Failed("Install canceled")
                 }
                 PackageInstaller.STATUS_FAILURE_BLOCKED -> {
                     Log.w(TAG, "install blocked by the device")
+                    // Usually the unknown-sources switch. The file goes too, so
+                    // the retry after granting it is a clean one, and the switch
+                    // is offered on the press (see [ensureInstallPermission]).
+                    discardStaged(context, "install blocked")
                     state.value = UpdateState.Failed(
                         "This device blocked the install. Allow KBStream to install " +
                             "updates, then try again."
@@ -500,6 +507,7 @@ object AppUpdater {
                         intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                             ?: "Install failed (status $status)"
                     Log.e(TAG, "PackageInstaller status $status: $message")
+                    discardStaged(context, "installer status $status")
                     state.value = UpdateState.Failed(message)
                 }
             }
@@ -757,6 +765,12 @@ object AppUpdater {
      * nobody asked for, and this one was asked for.
      */
     fun downloadAndInstall(context: Context, available: UpdateState.Available) {
+        // On a sideload install Android refuses the install until the viewer has
+        // granted this app "install unknown apps", and a first update used to
+        // dead-end at a blocked install with no way to reach the switch. Ask
+        // first, open the switch, and leave the press's own file staged so the
+        // next press installs without downloading anything again.
+        if (!ensureInstallPermission(context)) return
         // This press owns the flow until the installer answers (see
         // [manualInstallInFlight]): a background stage that finishes meanwhile
         // must not replace the progress with a second INSTALL NOW.
@@ -1175,10 +1189,72 @@ object AppUpdater {
     }
 
     /** The one staged APK in the update directory, or null. */
-    internal fun stagedApk(context: Context): File? =
-        File(context.cacheDir, UPDATES_DIR)
+    internal fun stagedApk(context: Context): File? {
+        val apk = File(context.cacheDir, UPDATES_DIR)
             .listFiles()
             ?.firstOrNull { it.isFile && it.name.endsWith(".apk") && it.length() > 0L }
+            ?: return null
+        // The hash was checked when the file was downloaded, but a file on disk
+        // is not the file that was checked: process death during the rename, a
+        // full disk, or a damaged cache all leave something with the right name.
+        // Re-hash before it is offered as staged - the cost is one file read
+        // against an install that fails with a status code nobody can read.
+        val offer = persistedOffer(context)
+        if (offer != null && apk.name.endsWith("-build${offer.versionCode}.apk") &&
+            !shaMatches(apk, offer.sha256)
+        ) {
+            Log.w(TAG, "staged update failed its hash check; deleting so the next check re-downloads")
+            apk.delete()
+            clearPendingInstall(Prefs.file(context, PREFS))
+            return null
+        }
+        return apk
+    }
+
+    /**
+     * True when this app may start an install, opening the switch when not.
+     *
+     * API 26 is the app's floor, so `canRequestPackageInstalls` is always the
+     * answer. The first intent is the per-app unknown-sources screen; some TV
+     * settings builds do not carry it, so app details is the fallback. Neither
+     * opening is fatal: the message still says what to change.
+     */
+    private fun ensureInstallPermission(context: Context): Boolean {
+        val allowed = runCatching {
+            context.packageManager.canRequestPackageInstalls()
+        }.getOrDefault(true)
+        if (allowed) return true
+        state.value = UpdateState.Failed(
+            "Allow KBStream to install updates, then press Update again."
+        )
+        val opened = runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                    .setData(Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.isSuccess || runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.isSuccess
+        Log.i(TAG, "install unknown apps not granted; settings opened=$opened")
+        return false
+    }
+
+    /**
+     * Removes the staged APK after an installer failure, so the next check
+     * starts from a clean download instead of retrying the same bad file.
+     */
+    private fun discardStaged(context: Context, reason: String) {
+        val removed = File(context.cacheDir, UPDATES_DIR)
+            .listFiles()
+            ?.count { it.delete() } ?: 0
+        clearPendingInstall(Prefs.file(context, PREFS))
+        Log.i(TAG, "discarded staged update after $reason (files=$removed)")
+    }
 
     /**
      * Installs a staged APK because the viewer pressed something - the Settings
@@ -1191,6 +1267,9 @@ object AppUpdater {
      * which lets the caller fall back to a fresh download.
      */
     fun installStagedNow(context: Context): Boolean {
+        // The staged file is verified below; what a sideload device may also
+        // lack is the switch that lets this app install anything at all.
+        if (!ensureInstallPermission(context)) return false
         val apk = stagedApk(context) ?: return false
         // Same ownership rule as the download route: no background stage may
         // interrupt the flow this press started.
@@ -1622,15 +1701,27 @@ object AppUpdater {
     ) {
         val request = Request.Builder().url(url).build()
         val digest = java.security.MessageDigest.getInstance("SHA-256")
+        // Written to a `.part` file and renamed only after the hash matches: a
+        // process killed mid-download used to leave a partial file under the
+        // final name, which looked staged, failed to install, and was retried
+        // forever. `stagedApk` only accepts `.apk`, so a `.part` is never staged.
+        val part = File(target.parentFile, "${target.name}${UpdateDownloadRules.PART_SUFFIX}")
+        part.delete()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Download HTTP ${response.code}")
             val body = response.body ?: throw IOException("Empty download body")
             val total = body.contentLength()
+            // Before the first byte: a download that cannot fit must not fill
+            // the phone and then fail while the installer copies it.
+            val usable = runCatching { target.parentFile?.usableSpace ?: 0L }.getOrDefault(0L)
+            if (!UpdateDownloadRules.hasRoom(usable, total)) {
+                throw IOException(UpdateDownloadRules.spaceMessage(usable, total))
+            }
             var done = 0L
             var lastPercent = -1
             var lastEmitBytes = 0L
             body.byteStream().use { input ->
-                target.outputStream().use { output ->
+                part.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val read = input.read(buffer)
@@ -1667,10 +1758,14 @@ object AppUpdater {
         if (!expectedSha256.isNullOrBlank()) {
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
-                target.delete()
+                part.delete()
                 throw IOException(
                     "Update failed its integrity check (SHA-256 mismatch)"
                 )
+            }
+            if (!part.renameTo(target)) {
+                part.delete()
+                throw IOException("Downloaded update could not be saved")
             }
             Log.i(TAG, "update APK verified (sha256=$actual)")
         } else {
@@ -1678,7 +1773,7 @@ object AppUpdater {
             // writes sha256 into metadata.json, so its absence means the feed
             // was tampered with or is broken — not a reason to install a build
             // we cannot verify.
-            target.delete()
+            part.delete()
             throw IOException(
                 "Update refused: the release published no SHA-256 to verify against"
             )
