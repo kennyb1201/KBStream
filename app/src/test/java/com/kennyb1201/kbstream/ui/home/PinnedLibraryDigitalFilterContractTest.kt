@@ -100,7 +100,11 @@ class PinnedLibraryDigitalFilterContractTest {
         assertTrue(
             "a list that filters to empty must still drop its rail rather than " +
                 "draw an empty heading",
-            loader.contains("if (items.isNotEmpty()) rails += LibraryHomeRailUi(pin, items)")
+            // Since spec 2026-12-10 (F3) a filtered-to-empty answer falls back
+            // to the HELD rows, or draws nothing when there are none - never an
+            // empty heading.
+            loader.contains("PinnedRailTrace.REASON_DIGITAL") &&
+                loader.contains("heldOrNothing(")
         )
         assertTrue(
             "one loader for both Home screens - no per-screen copy",

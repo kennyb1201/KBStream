@@ -6144,8 +6144,19 @@ fun HomeScreen(
     // nothing, and used to do it silently (spec audit 2026-11-18, Library L1).
     // The pins are kept either way, so the line names the list and the rail comes
     // back on its own once the read answers.
-    val pinnedLibraryRailsState by rememberLibraryHomeRailsState()
+    // The arrangement decides hidden and placed (spec 2026-12-10, F4): a
+    // hidden pin is not loaded at all, and a pin the viewer placed keeps its
+    // slot while it loads or draws held rows.
+    val libraryHiddenKeys = kbState.arrangement.hiddenSet
+    val libraryArrangedKeys = remember(kbState.arrangement) {
+        kbState.arrangement.pinned.toSet() + kbState.arrangement.order.toSet()
+    }
+    val pinnedLibraryRailsState by rememberLibraryHomeRailsState(
+        hidden = libraryHiddenKeys,
+        arranged = libraryArrangedKeys
+    )
     val pinnedLibraryRails = pinnedLibraryRailsState.rails
+    val pinnedLibraryPins = pinnedLibraryRailsState.pins
 
     // ...and the marker pass has to see those rows too. The rails live outside
     // the ViewModel's own rails (the loader above is the screens'), so a title
@@ -6159,7 +6170,8 @@ fun HomeScreen(
         )
     }
 
-    val mergedEntries = remember(rails, kbState, builtinWithContent, pinnedLibraryRails) {
+    val mergedEntries =
+        remember(rails, kbState, builtinWithContent, pinnedLibraryRails, pinnedLibraryPins) {
         com.kennyb1201.kbstream.ui.kb.KBHomeSlots
             .buildMergedEntries(
                 context,
@@ -6167,9 +6179,12 @@ fun HomeScreen(
                 kbState,
                 builtinWithContent,
                 // The pinned Library lists are rails OF the column now: the
-                // merge places them by the one Home order, and the column below
-                // draws whichever entry the order produced.
-                libraryPins = pinnedLibraryRails.map { rail -> rail.pin }
+                // merge places them by the one Home order, and the column
+                // below draws whichever entry the order produced. EVERY pin is
+                // passed, not only the loaded rails - the merge decides
+                // placement and hide, so a pin that is still loading keeps its
+                // slot instead of disappearing from the order.
+                libraryPins = pinnedLibraryPins
             )
     }
 

@@ -434,6 +434,21 @@ object Diagnostics {
         // tell those apart (see [LibraryRailArtTrace]). Absent until a pinned
         // rail has loaded.
         LibraryRailArtTrace.lines().forEach { report.appendLine(it) }
+        // Every pinned Library rail's outcome on the last Home load (spec
+        // 2026-12-10, F6): one line per pin naming pin-gone vs empty vs hidden
+        // vs held vs loaded, with the row read's own exit. Below them, the last
+        // PRUNE and the last stamped sync adoption - the two events that can
+        // take a pin away, kept after the fact so a paste taken later still
+        // names what did it. These are the lines the "my BingeCat lists are
+        // gone from Home" report could not answer from before.
+        report.begin("pinned-rails", protected = true)
+        PinnedRailTrace.lines().forEach { report.appendLine(it) }
+        runCatching {
+            com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                .lastReconcile(app)?.let { report.appendLine(it) }
+            com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                .lastSync(app)?.let { report.appendLine(it) }
+        }
         // What the detail page's vertical focus last did: one line per chain
         // move (row, direction, target, landed or fell through), the top
         // landing's exhaustion, the toggle's and the Media row's internal

@@ -1533,10 +1533,18 @@ class LibraryViewModel @Inject constructor(
                     bingecatSnapshot.listsComplete &&
                     bingecatSnapshot.refreshedAtMs >= bingecatReadAt
                 ) {
-                    put(
-                        LibrarySource.BINGECAT_LIST.name,
-                        bingecatLists.map { libraryHomeRailLiveList(it) }
-                    )
+                    // BingeCat pins are addressed by the list REF (spec
+                    // 2026-12-10, F2), so a row the service answered without
+                    // one names no healthy pin. And a read whose every list was
+                    // filtered out is UNANSWERED, not an empty account (F1):
+                    // contributing an empty set here would let one bad read
+                    // prune every BingeCat rail.
+                    val liveRows = bingecatLists
+                        .map { libraryHomeRailLiveList(it) }
+                        .filter { row -> row.spellings.isNotEmpty() }
+                    if (liveRows.isNotEmpty() || bingecatSnapshot.lists.isEmpty()) {
+                        put(LibrarySource.BINGECAT_LIST.name, liveRows)
+                    }
                 }
                 // The anime sources join on the same rule: only a service that
                 // ANSWERED contributes its id set. A missing username, a private

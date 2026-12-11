@@ -136,8 +136,8 @@ class LibraryRailWatchMarkersContractTest {
             // the rails plus the pins that could not be read.
             "the loading stays in the one shared loader; a second copy is how " +
                 "the TV's rails and the phone's would drift",
-            tv.contains("rememberLibraryHomeRailsState()") &&
-                phone.contains("rememberLibraryHomeRailsState()") &&
+            tv.contains("rememberLibraryHomeRailsState(") &&
+                phone.contains("rememberLibraryHomeRailsState(") &&
                 !tv.contains("fun rememberLibraryHomeRailsState(") &&
                 !phone.contains("fun rememberLibraryHomeRailsState(")
         )

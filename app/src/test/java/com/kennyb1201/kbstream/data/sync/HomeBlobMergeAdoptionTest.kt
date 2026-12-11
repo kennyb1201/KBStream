@@ -53,6 +53,7 @@ class HomeBlobMergeAdoptionTest {
         orderPrefs().edit().clear().commit()
         railsPrefs().edit().clear().commit()
         libraryPrefs().edit().clear().commit()
+        prefs("kbstream_pinned_rail_state").edit().clear().commit()
         HomeOrderSyncTrace.reset()
     }
 
@@ -488,17 +489,25 @@ class HomeBlobMergeAdoptionTest {
     }
 
     @Test
-    fun `a stamped pins pull drops a pin the remote omits`() {
+    fun `a stamped pins pull drops an omitted pin only on the confirming pull`() {
         LibraryHomeRails.write(context, listOf(traktPin, mdblistPin))
         val localStamp = railsPrefs().getLong(LibraryHomeRails.SYNCED_AT_KEY, 0L)
+        val payload = railsPayload(listOf(traktPin), updatedAt = localStamp + 60_000)
 
-        apply(
-            PrefsPayloadBuilder.KEY_LIBRARY_HOME_RAILS,
-            railsPayload(listOf(traktPin), updatedAt = localStamp + 60_000)
+        apply(PrefsPayloadBuilder.KEY_LIBRARY_HOME_RAILS, payload)
+
+        // Spec 2026-12-10, F5: one sibling that pruned its rails by mistake
+        // publishes the smaller set, so the first pull holds the removal.
+        assertEquals(
+            "the first pull must not apply a shrink",
+            listOf(traktPin, mdblistPin),
+            LibraryHomeRails.pins(context)
         )
 
-        // A stamped remote wrote its pins after this device's; the omission IS
-        // the unpin (no tombstone records pin events), so it must propagate.
+        apply(PrefsPayloadBuilder.KEY_LIBRARY_HOME_RAILS, payload)
+
+        // The same omission on the next pull IS the unpin (no tombstone records
+        // pin events), so it propagates after one confirmation.
         assertEquals(listOf(traktPin), LibraryHomeRails.pins(context))
     }
 

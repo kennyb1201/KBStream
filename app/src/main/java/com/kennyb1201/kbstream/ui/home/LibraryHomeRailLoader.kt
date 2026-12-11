@@ -1,8 +1,11 @@
 package com.kennyb1201.kbstream.ui.home
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -13,141 +16,472 @@ import com.kennyb1201.kbstream.data.library.LibraryHomeRailPin
 import com.kennyb1201.kbstream.data.library.LibraryHomeRails
 import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.data.library.LibrarySource
+import com.kennyb1201.kbstream.data.library.PinnedRailFeed
+import com.kennyb1201.kbstream.data.library.PinnedRailHoldCard
+import com.kennyb1201.kbstream.data.library.PinnedRailHoldStore
+import com.kennyb1201.kbstream.data.reporting.PinnedRailTrace
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
  * One Library list the viewer pinned to Home, with its rows already fetched.
  *
- * The pin is kept beside the items because the title has to be drawable before
- * the fetch resolves (and after a fetch that failed): the rail's name is the
- * list's, not something the service tells us per item.
- *
- * Shared rather than the television's own, because the phone draws the same
- * rails: the pins are one prefs row on the account, so the two Home screens
- * must not disagree about which lists are on Home. Only the drawing differs
- * (the TV's focus-aware rail in HomeScreen, the phone's touch rail in
- * HomeScreenMobile) - what a rail IS, and which lists make one, is decided
- * here once.
+ * [held] means these rows are the last GOOD answer (spec 2026-12-10, F3): the
+ * read this load did not come back, was empty or was filtered to nothing, so the
+ * rail draws what it last drew instead of going blank. [outcome] is the word the
+ * diagnostics report prints, so a paste can name which of those it was.
  */
 internal data class LibraryHomeRailUi(
     val pin: LibraryHomeRailPin,
-    val items: List<MetaPreview>
+    val items: List<MetaPreview>,
+    val held: Boolean = false,
+    val outcome: String = PinnedRailTrace.OUTCOME_LOADED,
+    val heldAgeMs: Long = 0L,
+    val reason: String? = null
 )
 
 /**
- * What the pinned-rail loader produced: the rails Home draws, and the pins whose
- * list could not be READ (spec audit 2026-11-18, Library L1).
+ * What the pinned-rail loader produced: EVERY pin and its state, the rails Home
+ * draws, and the pins Home has to explain or hide.
  *
- * The two are separate because they are different messages: a rail with rows is
- * a rail, and a list that did not answer is a line naming it. A genuinely empty
- * list is in neither - it stays silent, as it always did.
+ * The state carries every pin, not only the ones that loaded, because the merge
+ * has to place a rail the viewer arranged even while it loads or holds, and
+ * because "why is this rail not here" has four different answers (hidden, held,
+ * empty, unreadable) that only the loader can tell apart.
  */
 internal data class LibraryHomeRailsState(
+    val pins: List<LibraryHomeRailPin> = emptyList(),
     val rails: List<LibraryHomeRailUi> = emptyList(),
-    val unreadable: List<String> = emptyList()
+    /** Pins whose list could not be READ and that have nothing held to draw. */
+    val unreadable: List<String> = emptyList(),
+    /** Pins the arrangement hides (they were not loaded at all). */
+    val hidden: List<LibraryHomeRailPin> = emptyList(),
+    /** One outcome per pin key, for the diagnostics block. */
+    val outcomes: Map<String, PinnedRailTrace.PinOutcome> = emptyMap()
 )
+
+/** How many pinned lists may be read at once. */
+private const val RAIL_FANOUT = 3
 
 /**
  * The pinned Library lists, loaded off the main thread.
  *
- * Re-runs when the pinned set changes: [LibraryHomeRails.pins] is read on each
- * composition (a small prefs row, the same read the rail below does for other
- * arrangement data), so pinning a list in Library and backing out to Home shows
- * the rail without a restart. An empty list is the ordinary state - most
- * profiles never pin one - so nothing draws and nothing is fetched.
+ * Re-runs when anything a rail depends on changes (spec F4): the pins, the
+ * arrangement's hidden set, BingeCat's readiness and mapping, and
+ * [PinnedRailFeed]'s counter - which the snapshot, the stored list-rows walk and
+ * a session/mapping change all bump. Nothing polls.
  *
- * This is deliberately the WHOLE loader for both Home screens, not a
- * TV-private copy with a phone twin: the empty-rail rule, the kids ceiling and
- * the id rule below are the reasons a list that cannot answer simply does not
- * appear, and a second copy is how one of them would drift.
+ * A held rail (F3) is published before the network is asked, so a cold start
+ * paints the last good rows instead of a gap; the fresh rows replace it when
+ * they land. A read that fails, is empty, or filters to nothing keeps the held
+ * rail drawn and records why.
  */
 @Composable
 internal fun rememberLibraryHomeRails(): State<List<LibraryHomeRailUi>> {
-    // `derivedStateOf`, not a hand-rolled State: a custom State object would
-    // read through without Compose tracking it, so Home would never recompose
-    // when the pins resolve.
     val state = rememberLibraryHomeRailsState()
     return remember(state) { derivedStateOf { state.value.rails } }
 }
 
-/**
- * The pinned rails AND the pins that could not be read.
- *
- * One load, two answers: a second composable reading the pins separately would
- * fetch every pinned list twice.
- */
 @Composable
-internal fun rememberLibraryHomeRailsState(): State<LibraryHomeRailsState> {
+internal fun rememberLibraryHomeRailsState(
+    /** The arrangement's hidden keys: a hidden pin is not loaded at all (F4). */
+    hidden: Set<String> = emptySet(),
+    /** Every key the arrangement names, for the `arrangement=` word. */
+    arranged: Set<String> = emptySet()
+): State<LibraryHomeRailsState> {
     val context = LocalContext.current
     val pins = LibraryHomeRails.pins(context)
-    return produceState(initialValue = LibraryHomeRailsState(), pins) {
-        value = withContext(Dispatchers.IO) {
-            val tmdb = TmdbRepository.getInstance(context)
-            val rails = mutableListOf<LibraryHomeRailUi>()
-            val unreadable = mutableListOf<String>()
-            pins.forEach { pin ->
-                // The Kids Mode ceiling applies here for the same reason it
-                // applies to the Library's own remote rows: the list belongs to
-                // the ACCOUNT, so a kids profile on that account must not see a
-                // pinned list's adult titles on Home.
-                val rows = LibraryHomeRailItems.loadOrNull(context, pin)
-                if (rows == null) {
-                    // Could not read: name it rather than returning a Home with
-                    // one fewer row and no explanation (Library L1).
-                    unreadable += pin.name
-                    return@forEach
-                }
-                val ceilinged = tmdb.kidsFilterMetas(rows.mapNotNull { it.homeRailMeta() })
-                // The digital-release switch applies to a pinned Library list
-                // exactly as it applies to every other rail on Home.
-                //
-                // It did not, and that was the field report of 2026-11-20: The
-                // Hunger Games: Sunrise on the Reaping - theatrical that same
-                // day, no digital date - drew on Home inside a pinned list with
-                // the filter switched on, and on no other surface. The catalog
-                // rails get this pass at publish (filterCatalogRowBehind) and
-                // the pinned "Top … Today" rails get it by deferral, but this
-                // loader, which is the ONLY source of pinned Library rails for
-                // both Home screens, applied the kids ceiling and nothing else.
-                //
-                // The shared raw-id entry point, not a second verdict path: the
-                // rows carry an IMDb id or `tmdb:<n>` (see homeRailMeta), which
-                // is the id shape it resolves. It is gated on the Settings
-                // switch itself, so the toggle-off case costs nothing, and it
-                // is inline rather than deferred because this load is already
-                // off the main thread and the rail cannot draw until it lands -
-                // there is no published row here to get out of the way of.
-                // Verdicts are process-cached, so re-pinning or recomposing does
-                // not ask again.
-                val items = tmdb.filterByHomeAvailabilityById(
-                    items = ceilinged,
-                    id = { meta -> meta.id },
-                    type = { meta -> meta.type },
-                    // The same year source HomeViewModel's rails pass: it
-                    // reads a plain "2026" and a full "2026-12-25" alike, so
-                    // the age gate can answer "definitely released" without a
-                    // detail fetch per card.
-                    releasedYear = { meta -> meta.yearOrNull }
-                )
-                // A list that answered with nothing is not a rail: an empty
-                // heading is a promise Home cannot keep.
-                if (items.isNotEmpty()) rails += LibraryHomeRailUi(pin, items)
-            }
-            LibraryHomeRailsState(rails = rails, unreadable = unreadable)
+    val revision by PinnedRailFeed.revision.collectAsState()
+    val bingecat = remember(context) { BingeCatRepository.getInstance(context) }
+    val ready = bingecat.isReady()
+    val mappedId = if (ready) bingecat.mappedProfileId() else null
+    // The two filters can be applied only off the main thread (they ask TMDB),
+    // so a held rail is published synchronously only when neither is on. With
+    // one on, the held cards wait for the first off-main pass rather than
+    // flashing a card the viewer's own settings exclude.
+    val filtersOn = ProfileManager.activeProfile.value?.kidsMaxAge != null ||
+        AppPreferences.getHomeRailHideUpcoming(context)
+    val quick = remember(pins, hidden, arranged, mappedId, filtersOn) {
+        if (filtersOn) {
+            skeleton(pins, hidden, arranged)
+        } else {
+            heldOnly(context, pins, hidden, arranged, mappedId)
         }
+    }
+    return produceState(
+        initialValue = quick,
+        pins,
+        hidden,
+        arranged,
+        revision,
+        ready,
+        mappedId
+    ) {
+        val loaded = loadPinnedRails(context, pins, hidden, arranged, mappedId) { state ->
+            value = state
+        }
+        value = loaded
+        PinnedRailTrace.record(
+            profile = ProfileStorage.activeProfileId(context),
+            pins = loaded.outcomes.values.toList(),
+            prunedLast = com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                .lastPrunedCount(context)
+        )
     }
 }
 
 /**
- * The line Home draws for pinned lists that could not be read (Library L1).
- *
- * One function for both surfaces, for the reason [libraryWatchlistEmptyText]
- * exists: the TV's status card and the phone's line must not drift apart about
- * the same failure. The pin is never dropped, so this is a "not now", not an
- * "unpinned".
+ * The state with no rows: every pin gets its outcome word, hidden pins are
+ * named, and nothing is fetched. This is the first frame when a filter has to
+ * run before anything can be drawn.
  */
+private fun skeleton(
+    pins: List<LibraryHomeRailPin>,
+    hidden: Set<String>,
+    arranged: Set<String>
+): LibraryHomeRailsState {
+    val outcomes = LinkedHashMap<String, PinnedRailTrace.PinOutcome>()
+    val hiddenPins = mutableListOf<LibraryHomeRailPin>()
+    pins.forEach { pin ->
+        if (pin.key in hidden) {
+            hiddenPins += pin
+            outcomes[pin.key] = outcomeOf(pin, PinnedRailTrace.OUTCOME_HIDDEN, hidden = true, arranged = arranged)
+        } else {
+            outcomes[pin.key] = outcomeOf(pin, PinnedRailTrace.OUTCOME_LOADING, arranged = arranged)
+        }
+    }
+    return LibraryHomeRailsState(
+        pins = pins,
+        hidden = hiddenPins,
+        outcomes = outcomes
+    )
+}
+
+/** The held-first paint: what this profile last drew, before any network. */
+private fun heldOnly(
+    context: Context,
+    pins: List<LibraryHomeRailPin>,
+    hidden: Set<String>,
+    arranged: Set<String>,
+    mappedId: Long?
+): LibraryHomeRailsState {
+    val now = System.currentTimeMillis()
+    val held = PinnedRailHoldStore.holds(context)
+    val rails = mutableListOf<LibraryHomeRailUi>()
+    pins.forEach { pin ->
+        if (pin.key in hidden) return@forEach
+        val hold = held.firstOrNull { it.key == pin.key && it.mappedId == mappedId && it.cards.isNotEmpty() }
+            ?: return@forEach
+        val cards = hold.cards.mapNotNull { it.toMeta() }
+        if (cards.isEmpty()) return@forEach
+        rails += LibraryHomeRailUi(
+            pin = pin,
+            items = cards,
+            held = true,
+            outcome = PinnedRailTrace.OUTCOME_HELD,
+            heldAgeMs = (now - hold.savedAtMs).coerceAtLeast(0L)
+        )
+    }
+    return skeleton(pins, hidden, arranged).copy(rails = rails)
+}
+
+/**
+ * Reads every visible pin, publishes each rail as it lands, and returns the
+ * complete state.
+ *
+ * [onProgress] is called once per landed rail (and with the held-first state
+ * before the network), so one slow list cannot hold another rail off the screen
+ * (F4). The rails are kept in PIN order, so the publish order never changes
+ * where the arrangement puts them.
+ */
+private suspend fun loadPinnedRails(
+    context: Context,
+    pins: List<LibraryHomeRailPin>,
+    hidden: Set<String>,
+    arranged: Set<String>,
+    mappedId: Long?,
+    onProgress: suspend (LibraryHomeRailsState) -> Unit
+): LibraryHomeRailsState = withContext(Dispatchers.IO) {
+    val tmdb = TmdbRepository.getInstance(context)
+    val nowMs = System.currentTimeMillis()
+    val rails = LinkedHashMap<String, LibraryHomeRailUi>()
+    val unreadable = LinkedHashSet<String>()
+
+    fun snapshot(): LibraryHomeRailsState {
+        val outcomes = LinkedHashMap<String, PinnedRailTrace.PinOutcome>()
+        val hiddenPins = mutableListOf<LibraryHomeRailPin>()
+        val drawn = mutableListOf<LibraryHomeRailUi>()
+        pins.forEach { pin ->
+            val rail = rails[pin.key]
+            if (pin.key in hidden) hiddenPins += pin
+            if (rail != null) drawn += rail
+            outcomes[pin.key] = outcomeOf(
+                pin = pin,
+                outcome = rail?.outcome ?: if (pin.key in hidden) {
+                    PinnedRailTrace.OUTCOME_HIDDEN
+                } else {
+                    PinnedRailTrace.OUTCOME_LOADING
+                },
+                hidden = pin.key in hidden,
+                arranged = arranged,
+                rail = rail
+            )
+        }
+        return LibraryHomeRailsState(
+            pins = pins,
+            rails = drawn,
+            unreadable = unreadable.toList(),
+            hidden = hiddenPins,
+            outcomes = outcomes
+        )
+    }
+
+    // The held rows first, with the current filters applied: a held rail may
+    // draw nothing under a kids profile, but it is not deleted.
+    val heldState = heldFiltered(context, pins, hidden, arranged, mappedId, tmdb, nowMs)
+    heldState.rails.forEach { rails[it.pin.key] = it }
+    heldState.unreadable.forEach { unreadable += it }
+    onProgress(snapshot())
+
+    val visible = pins.filterNot { it.key in hidden }
+    if (visible.isNotEmpty()) {
+        coroutineScope {
+            val results = Channel<Pair<LibraryHomeRailPin, PinLoad>>(Channel.UNLIMITED)
+            val gate = Semaphore(RAIL_FANOUT)
+            visible.forEach { pin ->
+                launch {
+                    gate.withPermit {
+                        results.send(pin to loadOne(context, pin, mappedId, nowMs, tmdb))
+                    }
+                }
+            }
+            repeat(visible.size) {
+                val (pin, load) = results.receive()
+                when (load) {
+                    is PinLoad.Drawn -> {
+                        // A fresh answer replaces the held one; a held answer
+                        // replaces nothing unless there was no hold at first
+                        // paint (the filters run here, off main).
+                        rails[pin.key] = load.rail
+                        if (!load.rail.held) unreadable.remove(pin.name)
+                    }
+                    is PinLoad.Nothing -> {
+                        // Keep whatever was held; only a pin with no held rail is
+                        // named on Home.
+                        val heldRail = rails[pin.key]
+                        if (heldRail == null || !heldRail.held) unreadable += pin.name
+                    }
+                }
+                onProgress(snapshot())
+            }
+        }
+    }
+    snapshot()
+}
+
+/** One pin's answer: a rail to draw (fresh or held), or nothing at all. */
+private sealed class PinLoad {
+    data class Drawn(val rail: LibraryHomeRailUi) : PinLoad()
+    data object Nothing : PinLoad()
+}
+
+/**
+ * The held rails, with the kids ceiling and the digital filter applied at DRAW
+ * time (F3): a held rail that filters to zero under a kids profile draws
+ * nothing there, and the hold itself survives.
+ */
+private suspend fun heldFiltered(
+    context: Context,
+    pins: List<LibraryHomeRailPin>,
+    hidden: Set<String>,
+    arranged: Set<String>,
+    mappedId: Long?,
+    tmdb: TmdbRepository,
+    nowMs: Long
+): LibraryHomeRailsState {
+    val holds = PinnedRailHoldStore.holds(context)
+    val rails = mutableListOf<LibraryHomeRailUi>()
+    pins.forEach { pin ->
+        if (pin.key in hidden) return@forEach
+        val hold = holds.firstOrNull {
+            it.key == pin.key && it.mappedId == mappedId && it.cards.isNotEmpty()
+        } ?: return@forEach
+        val metas = hold.cards.mapNotNull { it.toMeta() }
+        val items = filtered(metas, tmdb)
+        if (items.isEmpty()) return@forEach
+        rails += LibraryHomeRailUi(
+            pin = pin,
+            items = items,
+            held = true,
+            outcome = PinnedRailTrace.OUTCOME_HELD,
+            heldAgeMs = (nowMs - hold.savedAtMs).coerceAtLeast(0L)
+        )
+    }
+    return skeleton(pins, hidden, arranged).copy(rails = rails)
+}
+
+/** One pin's fresh read, with the reason it drew nothing when it did. */
+private suspend fun loadOne(
+    context: Context,
+    pin: LibraryHomeRailPin,
+    mappedId: Long?,
+    nowMs: Long,
+    tmdb: TmdbRepository
+): PinLoad {
+    val rows = LibraryHomeRailItems.loadOrNull(context, pin)
+    if (rows == null) {
+        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_NULL_ROWS)
+    }
+    if (rows.isEmpty()) {
+        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_EMPTY)
+    }
+    val metas = rows.mapNotNull { it.homeRailMeta() }
+    if (metas.isEmpty()) {
+        return heldOrNothing(context, pin, mappedId, nowMs, "noIds")
+    }
+    val ceilinged = tmdb.kidsFilterMetas(metas)
+    if (ceilinged.isEmpty()) {
+        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_KIDS)
+    }
+    val items = tmdb.filterByHomeAvailabilityById(
+        items = ceilinged,
+        id = { meta -> meta.id },
+        type = { meta -> meta.type },
+        releasedYear = { meta -> meta.yearOrNull },
+        // The pinned rows' own permits, as this pass already had.
+        pinnedLeg = true
+    )
+    if (items.isEmpty()) {
+        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_DIGITAL)
+    }
+    PinnedRailHoldStore.put(
+        context = context,
+        pin = pin,
+        cards = items.map { it.toHoldCard() },
+        mappedId = mappedId,
+        nowMs = nowMs
+    )
+    return PinLoad.Drawn(
+        LibraryHomeRailUi(
+            pin = pin,
+            items = items,
+            held = false,
+            outcome = PinnedRailTrace.OUTCOME_LOADED
+        )
+    )
+}
+
+/**
+ * The held rail for [pin] when a fresh read drew nothing, or [PinLoad.Nothing]
+ * when there is no hold either.
+ *
+ * The reason travels with the rail so the diagnostics line can say WHY it is
+ * held: a park, a backoff, an empty answer, an emptied filter.
+ */
+private suspend fun heldOrNothing(
+    context: Context,
+    pin: LibraryHomeRailPin,
+    mappedId: Long?,
+    nowMs: Long,
+    reason: String
+): PinLoad {
+    val hold = PinnedRailHoldStore.held(context, pin, mappedId) ?: return PinLoad.Nothing
+    val metas = hold.cards.mapNotNull { it.toMeta() }
+    if (metas.isEmpty()) return PinLoad.Nothing
+    return PinLoad.Drawn(
+        LibraryHomeRailUi(
+            pin = pin,
+            items = metas,
+            held = true,
+            outcome = PinnedRailTrace.OUTCOME_HELD,
+            heldAgeMs = (nowMs - hold.savedAtMs).coerceAtLeast(0L),
+            reason = reason
+        )
+    )
+}
+
+/** Kids ceiling and digital filter, the two passes a pinned rail already had. */
+private suspend fun filtered(metas: List<MetaPreview>, tmdb: TmdbRepository): List<MetaPreview> {
+    if (metas.isEmpty()) return metas
+    val ceilinged = tmdb.kidsFilterMetas(metas)
+    return tmdb.filterByHomeAvailabilityById(
+        items = ceilinged,
+        id = { meta -> meta.id },
+        type = { meta -> meta.type },
+        releasedYear = { meta -> meta.yearOrNull },
+        pinnedLeg = true
+    )
+}
+
+/**
+ * One pin's diagnostic word.
+ *
+ * [rowsSeen] is the rows the fresh read produced, which is what tells a rail
+ * that loaded from a BingeCat read that answered nothing. `listRows` names the
+ * row read's own exit, so `none` really means "the loader never asked".
+ */
+private fun outcomeOf(
+    pin: LibraryHomeRailPin,
+    outcome: String,
+    hidden: Boolean = false,
+    arranged: Set<String> = emptySet(),
+    rail: LibraryHomeRailUi? = null
+): PinnedRailTrace.PinOutcome = PinnedRailTrace.PinOutcome(
+    source = pin.source,
+    name = pin.name,
+    id = pin.id,
+    outcome = outcome,
+    rows = rail?.items?.size ?: 0,
+    heldAgeMs = rail?.heldAgeMs ?: 0L,
+    listRows = if (pin.source == LibrarySource.BINGECAT_LIST.name) {
+        PinnedRailTrace.rowsOutcome(pin.id)
+    } else {
+        "none"
+    },
+    hidden = hidden,
+    arrangement = when {
+        hidden -> "hidden"
+        pin.key in arranged -> "placed"
+        else -> "unplaced"
+    },
+    reason = rail?.reason ?: if (outcome == PinnedRailTrace.OUTCOME_EMPTY) {
+        PinnedRailTrace.REASON_EMPTY
+    } else {
+        null
+    }
+)
+
+/** One Library row as a rail card (the shape held rows are stored in). */
+private fun MetaPreview.toHoldCard(): PinnedRailHoldCard = PinnedRailHoldCard(
+    id = id,
+    type = type,
+    name = name,
+    poster = poster,
+    releaseInfo = releaseInfo
+)
+
+/** A held card as a rail card, or null when it could not be drawn anyway. */
+private fun PinnedRailHoldCard.toMeta(): MetaPreview? {
+    if (id.isBlank() || name.isBlank()) return null
+    return MetaPreview(
+        id = id,
+        type = type,
+        name = name,
+        poster = poster,
+        releaseInfo = releaseInfo
+    )
+}
+
+/** The line Home draws for pinned lists that could not be read (Library L1). */
 internal fun libraryRailUnreadableLine(names: List<String>): String {
     if (names.isEmpty()) return ""
     val list = names.joinToString(", ")
@@ -160,16 +494,7 @@ internal fun libraryRailUnreadableLine(names: List<String>): String {
     }
 }
 
-/**
- * True when a pinned BingeCat list cannot load because BingeCat needs a
- * reconnect (spec F2).
- *
- * A pinned rail whose list cannot be read is dropped rather than drawn empty
- * (see [rememberLibraryHomeRails]), so without this line Home simply came up a
- * row short and only the Library said why. Read where the pins are read, and
- * re-read whenever the pinned set changes - which is also when the rail
- * disappears or comes back.
- */
+/** True when a pinned BingeCat list cannot load because BingeCat needs a reconnect. */
 @Composable
 internal fun rememberBingeCatReconnectNotice(): Boolean {
     val context = LocalContext.current

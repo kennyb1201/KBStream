@@ -531,8 +531,19 @@ fun HomeScreenMobile(
         // The state, not only the rails: a pinned list that could not be READ
         // draws nothing, and used to do it silently (spec audit 2026-11-18,
         // Library L1).
-        val pinnedLibraryRailsState by rememberLibraryHomeRailsState()
+        // The arrangement is what decides hidden and placed (spec 2026-12-10,
+        // F4): a hidden pin is not loaded at all, and a pin the viewer placed
+        // keeps its slot while it loads or holds.
+        val libraryHiddenKeys = kbState.arrangement.hiddenSet
+        val libraryArrangedKeys = remember(kbState.arrangement) {
+            kbState.arrangement.pinned.toSet() + kbState.arrangement.order.toSet()
+        }
+        val pinnedLibraryRailsState by rememberLibraryHomeRailsState(
+            hidden = libraryHiddenKeys,
+            arranged = libraryArrangedKeys
+        )
         val pinnedLibraryRails = pinnedLibraryRailsState.rails
+        val pinnedLibraryPins = pinnedLibraryRailsState.pins
         // The marker pass must see these rows as well as the catalog rails: a
         // title that exists only on a pinned list was never preloaded, which is
         // why pinned Trakt / MDBList cards wore no eye or checkmark here while
@@ -544,15 +555,19 @@ fun HomeScreenMobile(
                 pinnedLibraryRails.flatMap { rail -> rail.items }
             )
         }
-        val homeEntries = remember(railsShown, kbState, builtinWithContent, pinnedLibraryRails) {
-            KBHomeSlots.buildMergedEntries(
-                context,
-                railsShown,
-                kbState,
-                builtinWithContent,
-                libraryPins = pinnedLibraryRails.map { rail -> rail.pin }
-            )
-        }
+        val homeEntries =
+            remember(railsShown, kbState, builtinWithContent, pinnedLibraryRails, pinnedLibraryPins) {
+                KBHomeSlots.buildMergedEntries(
+                    context,
+                    railsShown,
+                    kbState,
+                    builtinWithContent,
+                    // EVERY pin, not only the loaded rails: the merge decides
+                    // placement and hide from the arrangement, so a pin that is
+                    // still loading or drawing held rows keeps its slot.
+                    libraryPins = pinnedLibraryPins
+                )
+            }
 
         // The two rows this screen draws itself, titled the way the television
         // titles them (see `HomeScreen.builtinRailTitle`): the name the home

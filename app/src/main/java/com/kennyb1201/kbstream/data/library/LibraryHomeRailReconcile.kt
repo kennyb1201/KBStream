@@ -277,24 +277,31 @@ object LibraryHomeRailReconcile {
                 if (snapshot != null && snapshot.listsComplete &&
                     snapshot.refreshedAtMs >= readAt
                 ) {
-                    live[LibrarySource.BINGECAT_LIST.name] =
-                        snapshot.lists.mapIndexedNotNull { index, list ->
-                            list.name.takeIf { it.isNotBlank() }?.let { name ->
-                                libraryHomeRailLiveList(
-                                    LibraryList(
-                                        // Shelf id by position, exactly as the
-                                        // rail builds it; the pin's identity is
-                                        // the ref, and this only covers a row
-                                        // whose ref is blank.
-                                        id = bingecatShelfId(index),
-                                        name = name,
-                                        itemCount = list.itemCount,
-                                        source = LibrarySource.BINGECAT_LIST,
-                                        remoteId = list.ref
-                                    )
-                                )
-                            }
-                        }
+                    val raw = snapshot.lists
+                    val rows = raw.mapIndexedNotNull { index, list ->
+                        val name = list.name.takeIf { it.isNotBlank() }
+                            ?: return@mapIndexedNotNull null
+                        libraryHomeRailLiveList(
+                            LibraryList(
+                                id = bingecatShelfId(index),
+                                name = name,
+                                itemCount = list.itemCount,
+                                source = LibrarySource.BINGECAT_LIST,
+                                remoteId = list.ref
+                            )
+                        )
+                    }
+                        // A pin is addressed by its ref (spec F2), so a list the
+                        // service answered without one cannot name a healthy pin.
+                        .filter { row -> row.spellings.isNotEmpty() }
+                    // Filtering must not manufacture an empty account (spec
+                    // F1): an answer whose every list was dropped is
+                    // unanswered, and unanswered prunes nothing. A real empty
+                    // answer still contributes, so the guard can hold it once
+                    // and prune it on a confirmed second read.
+                    if (rows.isNotEmpty() || raw.isEmpty()) {
+                        live[LibrarySource.BINGECAT_LIST.name] = rows
+                    }
                 }
             }
         }

@@ -45,6 +45,16 @@ internal data class LibraryHomeRailsBlob(
 )
 
 /**
+ * What a pushed pins blob parsed to: the pins, and how many entries were
+ * unusable (spec F5). A non-zero [dropped] beside an empty [pins] is a FAILED
+ * read, not an account with no pins.
+ */
+internal data class ParsedPins(
+    val pins: List<LibraryHomeRailPin>,
+    val dropped: Int = 0
+)
+
+/**
  * This profile's pinned Library lists, and the switch that puts one there.
  *
  * Stored under the profile-scoped prefs name (see [ProfileStorage.prefsName]),
@@ -259,14 +269,75 @@ object LibraryHomeRails {
      */
     fun reconcilePins(
         context: Context,
-        live: Map<String, List<LibraryHomeRailLiveList>>
+        live: Map<String, List<LibraryHomeRailLiveList>>,
+        nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         if (live.isEmpty()) return false
         val current = pinsForWrite(context) ?: return false
-        val kept = reconciledPins(current, live)
-        if (kept == current) return false
-        write(context, kept)
+        // Spec F1 (2026-12-10): a collapse is not a deletion on the first read.
+        // One shared guard, here, because all three reconcile callers (launch,
+        // Library full refresh, Library lists-only refresh) go through this
+        // function - a guard per caller is how one of them would be forgotten.
+        val stored = PinnedRailStateStore.guardStates(context)
+        val allowed = mutableMapOf<String, List<LibraryHomeRailLiveList>>()
+        val guards = mutableMapOf<String, String>()
+        val touched = mutableListOf<PinnedRailGuardState>()
+        live.forEach { (source, rows) ->
+            val previous = stored[source] ?: PinnedRailGuardState(source)
+            val verdict = guardPinnedRailPrune(
+                pinsForSource = current.count { pin -> pin.source == source },
+                liveCount = rows.size,
+                state = previous,
+                nowMs = nowMs
+            )
+            guards[source] = verdict.guard
+            if (verdict.state != previous) touched += verdict.state
+            if (verdict.allow) allowed[source] = rows
+        }
+        if (touched.isNotEmpty()) PinnedRailStateStore.putGuardStates(context, touched)
+        val decision = reconciledRailPins(current, allowed)
+        if (decision.pins != current || guards.any { it.value != PINNED_RAIL_GUARD_NONE }) {
+            PinnedRailStateStore.recordReconcile(
+                context,
+                pinnedReconcileLine(current, decision, live, guards),
+                pruned = decision.removed.size
+            )
+        }
+        if (decision.pins == current) return false
+        // The holds of pins this pass removed go with the pins: a hold is a
+        // promise about a PIN, and the rail is gone. An explicit unpin drops
+        // its own through [write].
+        PinnedRailHoldStore.drop(context, decision.removed.map { it.key })
+        write(context, decision.pins)
         return true
+    }
+
+    /**
+     * The one line a reconcile leaves behind (spec F6).
+     *
+     * Per source: what it answered, what the pin set looked like before and
+     * after, which rails went, and which guard decided. Words, numbers and the
+     * lists' own ids - never a token, and nothing the viewer cannot already see
+     * in the Library.
+     */
+    private fun pinnedReconcileLine(
+        current: List<LibraryHomeRailPin>,
+        decision: PinnedRailReconcile,
+        live: Map<String, List<LibraryHomeRailLiveList>>,
+        guards: Map<String, String>
+    ): String {
+        val pruned = decision.removed.joinToString(",") { "${it.source}:${it.id}" }
+            .ifEmpty { "[]" }
+        val repointed = decision.repointed.joinToString(",") { "${it.source}:${it.id}" }
+            .ifEmpty { "[]" }
+        val detail = live.keys.joinToString(" ") { source ->
+            val before = current.count { it.source == source }
+            val after = decision.pins.count { it.source == source }
+            "src=$source live=${live[source]?.size ?: 0} before=$before after=$after " +
+                "guard=${guards[source] ?: PINNED_RAIL_GUARD_NONE}"
+        }
+        return "pinned-reconcile: pinsBefore=${current.size} pinsAfter=${decision.pins.size} " +
+            "pruned=$pruned repointed=$repointed $detail"
     }
 
     /**
@@ -306,6 +377,10 @@ object LibraryHomeRails {
      * the rail order both learned the hard way).
      */
     fun write(context: Context, rails: List<LibraryHomeRailPin>) {
+        // A hold outlives a failed read, never an unpin: the pin set this write
+        // stores is the whole promise, so holds for pins it no longer names go
+        // at the same moment (spec F3).
+        PinnedRailHoldStore.retain(context, rails)
         prefs(context).edit()
             .putString(KEY_BLOB, encode(rails))
             .putLong(SYNCED_AT_KEY, System.currentTimeMillis())
@@ -318,6 +393,10 @@ object LibraryHomeRails {
                 buildBlob(appContext)
             )
         }
+        // A pin edit is the loudest "re-run the loader" there is (spec F4):
+        // Home already keys on the pin list, and this also reaches a screen that
+        // is composing right now on a value it read a moment ago.
+        PinnedRailFeed.bump()
     }
 
     /**
@@ -360,19 +439,39 @@ object LibraryHomeRails {
     fun shouldPublish(context: Context): Boolean =
         prefs(context).getLong(SYNCED_AT_KEY, 0L) > 0L
 
-    /** The one read of a pushed blob: the pins it carries, or null when unreadable. */
-    internal fun parseBlob(payload: JsonObject): List<LibraryHomeRailPin>? {
+    /** The pins a pushed blob carries, or null when the payload has no rails array. */
+    internal fun parseBlob(payload: JsonObject): List<LibraryHomeRailPin>? =
+        parseBlobCounted(payload)?.pins
+
+    /**
+     * [parseBlob] with the count of entries it could not use (spec F5).
+     *
+     * A dropped entry is a pin the account HAS and this device cannot read
+     * (a blank field, a shape a newer build writes). Summing them is what makes
+     * "the blob parsed to nothing" distinguishable from "the blob was empty":
+     * the first is a failed read and must not be adopted as an unpin of every
+     * rail, the second is a real statement.
+     */
+    internal fun parseBlobCounted(payload: JsonObject): ParsedPins? {
         val array = payload["rails"] as? JsonArray ?: return null
-        return array.mapNotNull { element ->
-            val object_ = element as? JsonObject ?: return@mapNotNull null
+        var dropped = 0
+        val pins = array.mapNotNull { element ->
+            val object_ = element as? JsonObject ?: run {
+                dropped += 1
+                return@mapNotNull null
+            }
             fun text(name: String): String =
                 (object_[name] as? JsonPrimitive)?.content.orEmpty()
             val source = text("source")
             val id = text("id")
             val name = text("name")
-            if (source.isBlank() || id.isBlank() || name.isBlank()) return@mapNotNull null
+            if (source.isBlank() || id.isBlank() || name.isBlank()) {
+                dropped += 1
+                return@mapNotNull null
+            }
             LibraryHomeRailPin(source = source, id = id, name = name)
         }
+        return ParsedPins(pins = pins, dropped = dropped)
     }
 
     /**

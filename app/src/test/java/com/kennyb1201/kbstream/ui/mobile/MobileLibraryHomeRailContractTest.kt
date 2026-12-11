@@ -64,14 +64,14 @@ class MobileLibraryHomeRailContractTest {
         assertTrue(
             "the loader must be shared, not copied: the TV calls it and holds no " +
                 "private copy of its own",
-            tvHome.contains("rememberLibraryHomeRailsState()") &&
+            tvHome.contains("rememberLibraryHomeRailsState(") &&
                 !tvHome.contains("private fun rememberLibraryHomeRails")
         )
         assertTrue(
             // Both screens read the same state since Library L1 (2026-11-18):
             // the rails AND the pins that could not be read, from one load.
             "and the phone calls the same state",
-            mobileHome.contains("rememberLibraryHomeRailsState()")
+            mobileHome.contains("rememberLibraryHomeRailsState(")
         )
         // The rules travel with it, unchanged.
         assertTrue(
@@ -81,7 +81,10 @@ class MobileLibraryHomeRailContractTest {
         )
         assertTrue(
             "an empty answer is not a rail - never an empty heading",
-            loader.contains("if (items.isNotEmpty()) rails += LibraryHomeRailUi(pin, items)")
+            // Since spec 2026-12-10 (F3): an empty answer falls back to the
+            // HELD rail, and draws nothing when there is none.
+            loader.contains("if (items.isEmpty()) {") &&
+                loader.contains("heldOrNothing(")
         )
         assertTrue(
             "the kids ceiling applies to a pinned list on both screens",
@@ -128,7 +131,7 @@ class MobileLibraryHomeRailContractTest {
         assertTrue(
             "the merge is handed the pins, so it can place them - and in the order " +
                 "they were pinned, no sort, no alphabet",
-            mobileHome.contains("libraryPins = pinnedLibraryRails.map { rail -> rail.pin }") &&
+            mobileHome.contains("libraryPins = pinnedLibraryPins") &&
                 !mobileHome.contains("pinnedLibraryRails.sorted")
         )
     }
@@ -187,12 +190,13 @@ class MobileLibraryHomeRailContractTest {
             "the pins are read on each composition of Home, keyed on the pins " +
                 "themselves - not remembered against the Library screen",
             loader.contains("val pins = LibraryHomeRails.pins(context)") &&
-                loader.contains("produceState(initialValue = LibraryHomeRailsState(), pins)")
+                loader.contains("produceState(") &&
+                loader.contains("initialValue = quick")
         )
         assertTrue(
             "Home reads the pins itself: the Library screen's homeRailRevision is " +
                 "remember-local there and never reaches this screen",
-            mobileHome.contains("rememberLibraryHomeRailsState()") &&
+            mobileHome.contains("rememberLibraryHomeRailsState(") &&
                 !mobileHome.contains("homeRailRevision += 1")
         )
         assertFalse(

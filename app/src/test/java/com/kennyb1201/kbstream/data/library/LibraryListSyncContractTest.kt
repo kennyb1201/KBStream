@@ -602,7 +602,7 @@ class LibraryListSyncContractTest {
         )
         assertContains(
             rails,
-            "fun reconcilePins(\n        context: Context,\n        live: Map<String, List<LibraryHomeRailLiveList>>\n    ): Boolean",
+            "fun reconcilePins(\n        context: Context,\n        live: Map<String, List<LibraryHomeRailLiveList>>,\n        nowMs: Long = System.currentTimeMillis()\n    ): Boolean",
             "the store drops them"
         )
         val reconcile = rails
@@ -610,17 +610,17 @@ class LibraryListSyncContractTest {
             .substringBefore("internal fun dropLocalPinsAdopted(")
         assertContains(
             reconcile,
-            "reconciledPins(current, live)",
+            "reconciledRailPins(current, allowed)",
             "spelling expansion, prune and re-point are one shared decision"
         )
         assertContains(
             reconcile,
-            "if (kept == current) return false",
+            "if (decision.pins == current) return false",
             "an unchanged answer writes nothing, so a reconcile cannot publish a no-op"
         )
         assertContains(
             reconcile,
-            "write(context, kept)",
+            "write(context, decision.pins)",
             "and republishes, so the sibling devices lose the rail too"
         )
     }

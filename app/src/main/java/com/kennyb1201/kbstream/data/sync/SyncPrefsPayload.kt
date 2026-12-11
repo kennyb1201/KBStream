@@ -2209,8 +2209,21 @@ object PrefsPayloadApplier {
         profileId: String?,
         live: Boolean
     ) {
-        val rails = com.kennyb1201.kbstream.data.library.LibraryHomeRails
-            .parseBlob(payload) ?: return
+        val parsed = com.kennyb1201.kbstream.data.library.LibraryHomeRails
+            .parseBlobCounted(payload) ?: return
+        val railEntries = (payload["rails"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+        // A blob whose entries are all unusable is a READ failure, not an
+        // account with no pins (spec 2026-12-10, F5): adopting it would unpin
+        // every rail on this device on the strength of a parse.
+        if (parsed.pins.isEmpty() && railEntries > 0 && parsed.dropped > 0) {
+            com.kennyb1201.kbstream.data.library.PinnedRailStateStore.recordSync(
+                context,
+                "pinned-sync: adopted=no reason=unreadable droppedEntries=${parsed.dropped}",
+                profileId
+            )
+            return
+        }
+        val rails = parsed.pins
         val prefs = profilePrefs(
             context,
             com.kennyb1201.kbstream.data.library.LibraryHomeRails.SYNC_STORE,
@@ -2231,22 +2244,37 @@ object PrefsPayloadApplier {
         // is adopted whole: its omissions include a deliberate unpin, which
         // leaves no other trace (tombstones record removed titles, not pin
         // events).
-        val merged = if (remoteUpdated == null) {
-            val localPins = com.kennyb1201.kbstream.data.library.LibraryHomeRails
-                .storedPins(
-                    prefs.getString(
-                        com.kennyb1201.kbstream.data.library.LibraryHomeRails
-                            .SYNC_BLOB_KEY,
-                        null
-                    )
-                ).orEmpty()
-            com.kennyb1201.kbstream.data.library.unionLibraryHomeRailPins(
-                localPins,
-                rails
+        val localPins = com.kennyb1201.kbstream.data.library.LibraryHomeRails
+            .storedPins(
+                prefs.getString(
+                    com.kennyb1201.kbstream.data.library.LibraryHomeRails
+                        .SYNC_BLOB_KEY,
+                    null
+                )
+            ).orEmpty()
+        // A STAMPED adoption no longer applies its removals on the first pull
+        // (spec 2026-12-10, F5): one sibling that pruned its rails by mistake
+        // publishes the smaller set, and adopting it whole wiped every device.
+        // A removal is held once and applied on the next pull that still omits
+        // it, so a deliberate unpin propagates while a single bad blob cannot
+        // cascade. An UNSTAMPED payload keeps its union rule and removes
+        // nothing anyway.
+        val adoption = if (remoteUpdated != null) {
+            com.kennyb1201.kbstream.data.library.adoptStampedPins(
+                local = localPins,
+                remote = rails,
+                pending = com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                    .pendingSyncRemovals(context, profileId)
             )
         } else {
-            rails
+            com.kennyb1201.kbstream.data.library.PinnedRailAdoption(
+                pins = com.kennyb1201.kbstream.data.library.unionLibraryHomeRailPins(
+                    localPins,
+                    rails
+                )
+            )
         }
+        val merged = adoption.pins
         // A pin whose local list this device already deleted is not adopted: the
         // sibling may not have seen the tombstone yet, and taking its copy would
         // put a rail back for a list that does not exist here.
@@ -2272,9 +2300,27 @@ object PrefsPayloadApplier {
                 stamp
             )
             .apply()
+        // The removals this adoption is holding (or applied) are the only trace
+        // a stamped shrink leaves; a paste after the fact has to name them.
+        com.kennyb1201.kbstream.data.library.PinnedRailStateStore.putPendingSyncRemovals(
+            context,
+            adoption.pending,
+            profileId
+        )
+        com.kennyb1201.kbstream.data.library.PinnedRailStateStore.recordSync(
+            context,
+            "pinned-sync: adopted=${if (remoteUpdated == null) "union" else "stamped"} " +
+                "stamp=${remoteUpdated ?: 0} localStamp=$localSyncedAt " +
+                "pinsBefore=${localPins.size} pinsAfter=${adopted.size} " +
+                "removed=[${adoption.removed.joinToString(",") { it.key }}] " +
+                "held=[${adoption.held.joinToString(",") { it.key }}] " +
+                "droppedEntries=${parsed.dropped}",
+            profileId
+        )
         // Home reads the pins while it composes, so a rail adopted from the
         // account appears without waiting for some other state change.
         if (live) _revision.value += 1
+        com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
     }
 
     /**

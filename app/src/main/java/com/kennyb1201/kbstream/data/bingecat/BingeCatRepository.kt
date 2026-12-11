@@ -607,6 +607,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
      */
     fun onSyncedSessionChanged() {
         forgetCache()
+        // A session that just changed is a pinned rail's evidence changing with
+        // it (spec 2026-12-10, F4); the loader re-runs rather than waiting for
+        // the viewer to leave Home and come back.
+        com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
         // The same honesty the gates use: a refused pair the applier left in
         // place is not a connection, and the screen must not read as one.
         val present = store.read() != null
@@ -627,6 +631,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
      */
     fun onSyncedMappingChanged() {
         forgetCache()
+        com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
         BingeCatTrace.recordMapping(mapping.mappedProfileId(), mapping.mappedProfileName())
     }
 
@@ -2248,6 +2253,13 @@ class BingeCatRepository private constructor(private val context: Context?) {
             val refreshed = refresh(mapped, activeProfile, nowMs, current)
             if (refreshed != null) {
                 cached = refreshed
+                // The lists leg just answered, so a pinned rail the loader read
+                // before this landed has new evidence (spec 2026-12-10, F4).
+                // Only a completed lists leg is a change the rails wait for;
+                // the other legs say nothing about which lists exist.
+                if (refreshed.listsComplete) {
+                    com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
+                }
                 // Rule 1: the read that just answered is the next launch's
                 // first paint, and rule 3's clock starts over with it.
                 cacheToken()?.let { diskCache.writeSnapshot(it, refreshed) }
@@ -2403,7 +2415,20 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * answer must never be served as a complete one - nor stored as one.
      */
     suspend fun listRows(ref: String): List<BingeCatRow>? {
-        if (!isReady()) return null
+        // Every outcome is recorded (spec 2026-12-10, F6), so `listRows=0` in a
+        // paste can mean "the loader never asked" and nothing else. The legs are
+        // counted apart for the same reason: a parked read and a cache answer
+        // both used to be invisible.
+        fun done(outcome: String, rows: List<BingeCatRow>?): List<BingeCatRow>? {
+            com.kennyb1201.kbstream.data.reporting.PinnedRailTrace.noteRows(ref, outcome)
+            when (outcome) {
+                "cache" -> BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_CACHE)
+                "backoff" -> BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_BACKOFF)
+                "notReady" -> BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_NOT_READY)
+            }
+            return rows
+        }
+        if (!isReady()) return done("notReady", null)
         val nowMs = System.currentTimeMillis()
         val token = cacheToken()
         val stored = token?.let { diskCache.readRows(it, ref) }
@@ -2411,13 +2436,13 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // walk per page, up to fifty of them), and a pinned Home rail asked for
         // them on every load. Inside the TTL the stored walk is the answer.
         if (stored != null && nowMs - stored.savedAtMs < CACHE_TTL_MS) {
-            return stored.rows
+            return done("cache", stored.rows)
         }
         // Rules 2 and 3: a parked or recently-failed leg serves the last good
         // walk. A rail must not empty because a refresh failed, and the next
         // screen must not re-fire the walk that just failed.
         if (bingeCatReadParkMs() > 0L || failedRecently(nowMs)) {
-            return stored?.rows
+            return done("backoff", stored?.rows)
         }
         BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS)
         val rows = mutableListOf<BingeCatRow>()
@@ -2432,7 +2457,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 // serve the stored one, and arm the backoff so the next screen
                 // does not re-walk the same pages into the same failure.
                 diskCache.writeFailureAtMs(nowMs)
-                return stored?.rows
+                return done("backoff", stored?.rows)
             }
             BingeCatLegMeter.record(BingeCatLegMeter.LIST_ROWS_PAGES)
             rows += body.items.mapNotNull { bingecatListRow(it) }
@@ -2451,12 +2476,15 @@ class BingeCatRepository private constructor(private val context: Context?) {
         if (truncated) {
             // Not a failure of the leg, so no backoff: another list's walk is
             // not this one being over the ceiling.
-            return stored?.rows
+            return done("truncated", stored?.rows)
         }
         // Rule 1: only a COMPLETE walk replaces the stored one (the
         // all-or-nothing rule the walk already keeps for its callers).
         token?.let { diskCache.writeRows(it, ref, rows, nowMs) }
-        return rows
+        // A stored walk just landed for a pinned list, which is exactly the
+        // moment a rail that had nothing should be asked again (F4).
+        com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
+        return done("network", rows)
     }
 
     /**

@@ -110,14 +110,17 @@ class LibraryHomeRailsContractTest {
             // Library L1 (2026-11-18): the state carries the rails AND the pins
             // that could not be read, so the failure can be named.
             "they are loaded once per pinned set, off the main thread",
-            squash(railLoader).contains("produceState(initialValue = LibraryHomeRailsState(), pins)") &&
+            squash(railLoader).contains("produceState(") &&
+                squash(railLoader).contains("initialValue = quick") &&
                 squash(railLoader).contains("withContext(Dispatchers.IO)")
         )
         assertTrue(
             "an empty list draws nothing rather than an empty heading",
-            squash(railLoader).contains(
-                "if (items.isNotEmpty()) rails += LibraryHomeRailUi(pin, items)"
-            )
+            // Since spec 2026-12-10 (F3/F4) an empty or filtered answer draws
+            // nothing NEW: the pin returns early and only a held rail can draw,
+            // which the hold store can only ever fill from a non-empty list.
+            squash(railLoader).contains("if (items.isEmpty()) {") &&
+                squash(railLoader).contains("if (cards.isEmpty()) return")
         )
         assertTrue(
             "and a kids profile on the account that owns the list must not see its " +

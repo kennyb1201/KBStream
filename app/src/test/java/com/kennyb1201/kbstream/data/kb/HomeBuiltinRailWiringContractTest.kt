@@ -118,7 +118,7 @@ class HomeBuiltinRailWiringContractTest {
                 "pinned Library lists are entries of that same merge, which pins exist)",
             home.contains("buildMergedEntries(") &&
                 home.contains("builtinWithContent,") &&
-                home.contains("libraryPins = pinnedLibraryRails.map { rail -> rail.pin }")
+                home.contains("libraryPins = pinnedLibraryPins")
         )
     }
 

@@ -54,6 +54,19 @@ internal object BingeCatLegMeter {
     /** One page inside a list-rows walk. */
     const val LIST_ROWS_PAGES = "listRowsPages"
 
+    /**
+     * A list-rows call the stored walk answered inside the TTL (spec 2026-12-10,
+     * F6). Split from [LIST_ROWS] so `listRows=0` can mean "nobody asked" - the
+     * ambiguity the 6880 paste was read through.
+     */
+    const val LIST_ROWS_CACHE = "listRowsCache"
+
+    /** A list-rows call a park or a recent failure answered with stored rows. */
+    const val LIST_ROWS_BACKOFF = "listRowsBackoff"
+
+    /** A list-rows call refused because BingeCat is not ready for this profile. */
+    const val LIST_ROWS_NOT_READY = "listRowsNotReady"
+
     /** One public-category tree read. */
     const val PUBLIC_CATEGORY = "publicCategory"
 
@@ -98,6 +111,9 @@ internal object BingeCatLegMeter {
         SNAPSHOT_LEGS,
         LIST_ROWS,
         LIST_ROWS_PAGES,
+        LIST_ROWS_CACHE,
+        LIST_ROWS_BACKOFF,
+        LIST_ROWS_NOT_READY,
         "public",
         IMPORT_POLL,
         WRITES,

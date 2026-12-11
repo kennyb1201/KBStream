@@ -120,15 +120,37 @@ internal fun libraryHomeRailLiveSpellings(list: LibraryList): Set<String> =
  */
 data class LibraryHomeRailLiveList(
     val id: String,
-    val spellings: Set<String>
+    val spellings: Set<String>,
+    /**
+     * The list's title as the service answered it. Carried for the one rule
+     * that resolves a legacy positional BingeCat pin by its name (spec
+     * 2026-12-10, F2); every other rule reads [id] and [spellings].
+     */
+    val name: String = ""
 )
 
 /** [list] as the reconcile sees it. */
 internal fun libraryHomeRailLiveList(list: LibraryList): LibraryHomeRailLiveList =
-    LibraryHomeRailLiveList(
-        id = libraryHomeRailId(list),
-        spellings = libraryHomeRailLiveSpellings(list)
-    )
+    if (list.source == LibrarySource.BINGECAT_LIST) {
+        // BingeCat's pin identity is the list REF and nothing else (spec F2):
+        // the shelf id is a position, and a position names a different list
+        // after any deletion above it. A row with no ref is not pinnable (see
+        // [libraryHomeRailPinFor]) and contributes no spelling here; the
+        // caller counts it as a filtered row, which is what keeps such a read
+        // from pruning anything.
+        val ref = list.remoteId?.trim().orEmpty()
+        LibraryHomeRailLiveList(
+            id = ref,
+            spellings = if (ref.isEmpty()) emptySet() else setOf(ref),
+            name = list.name
+        )
+    } else {
+        LibraryHomeRailLiveList(
+            id = libraryHomeRailId(list),
+            spellings = libraryHomeRailLiveSpellings(list),
+            name = list.name
+        )
+    }
 
 /**
  * [pins] with every pin an older spelling still names re-pointed at the id its
@@ -228,6 +250,13 @@ fun libraryRailTypeSuffix(mediaTypes: Collection<String>): String {
  */
 fun libraryHomeRailPinFor(list: LibraryList): LibraryHomeRailPin? {
     val name = list.name.trim().takeIf { it.isNotEmpty() } ?: return null
+    if (list.source == LibrarySource.BINGECAT_LIST && list.remoteId.isNullOrBlank()) {
+        // A BingeCat rail is addressed by its list ref. Pinning `id:<shelf>`
+        // would name whatever list sits at that index next week, so a row the
+        // service answered without a ref is not pinnable (spec 2026-12-10, F2).
+        // The row still opens in the Library; only Home refuses it.
+        return null
+    }
     return LibraryHomeRailPin(
         source = list.source.name,
         id = libraryHomeRailId(list),

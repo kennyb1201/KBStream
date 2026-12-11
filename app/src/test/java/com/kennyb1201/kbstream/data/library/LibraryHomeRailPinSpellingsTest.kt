@@ -5,6 +5,7 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListCard
 import com.kennyb1201.kbstream.data.publiclists.PublicListVendor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,7 +107,10 @@ class LibraryHomeRailPinSpellingsTest {
     }
 
     @Test
-    fun `a bingecat list pinned by its shelf id is kept and re-pointed to the ref`() {
+    fun `a bingecat pin keeps the ref the service answered under`() {
+        // Since spec 2026-12-10 (F2) a BingeCat row's only live spelling is its
+        // ref; the shelf id is a position and names a different list after any
+        // deletion above it. A pin already on the ref is untouched.
         val list = LibraryList(
             id = bingecatShelfId(3),
             name = "BingeCat shelf",
@@ -114,15 +118,38 @@ class LibraryHomeRailPinSpellingsTest {
             source = LibrarySource.BINGECAT_LIST,
             remoteId = "abc123"
         )
-        val old = pin(LibrarySource.BINGECAT_LIST, "id:" + list.id)
+        val current = pin(LibrarySource.BINGECAT_LIST, "abc123")
 
-        val kept = reconciledPins(listOf(old), live(LibrarySource.BINGECAT_LIST, list))
-
-        assertEquals(listOf(old.copy(id = "abc123")), kept)
+        assertEquals(
+            listOf(current),
+            reconciledRailPins(listOf(current), live(LibrarySource.BINGECAT_LIST, list)).pins
+        )
     }
 
     @Test
-    fun `a row with no ref keeps the shelf id as the current spelling`() {
+    fun `a positional bingecat pin is re-pointed only by a unique name match`() {
+        val list = LibraryList(
+            id = bingecatShelfId(3),
+            name = "BingeCat shelf",
+            itemCount = 11,
+            source = LibrarySource.BINGECAT_LIST,
+            remoteId = "abc123"
+        )
+        val positional = LibraryHomeRailPin(
+            source = LibrarySource.BINGECAT_LIST.name,
+            id = "id:" + list.id,
+            name = "BingeCat shelf"
+        )
+        val kept = reconciledRailPins(
+            listOf(positional),
+            live(LibrarySource.BINGECAT_LIST, list)
+        )
+        assertEquals(listOf(positional.copy(id = "abc123")), kept.pins)
+        assertEquals("and reported as a re-point", 1, kept.repointed.size)
+    }
+
+    @Test
+    fun `a row with no ref contributes no spelling, so it cannot pin or prune`() {
         val list = LibraryList(
             id = bingecatShelfId(1),
             name = "No ref",
@@ -130,14 +157,11 @@ class LibraryHomeRailPinSpellingsTest {
             source = LibrarySource.BINGECAT_LIST,
             remoteId = null
         )
-        val current = "id:" + list.id
 
-        assertEquals(
-            listOf(pin(LibrarySource.BINGECAT_LIST, current)),
-            reconciledPins(
-                listOf(pin(LibrarySource.BINGECAT_LIST, current)),
-                live(LibrarySource.BINGECAT_LIST, list)
-            )
+        assertTrue(libraryHomeRailLiveList(list).spellings.isEmpty())
+        assertNull(
+            "a rail addressed by its slot is not pinnable",
+            libraryHomeRailPinFor(list)
         )
     }
 
