@@ -93,6 +93,21 @@ internal class ContinueWatchingArrivals(
     private var seededLocalAdvanceCount: Int = 0
 
     /**
+     * How many advance cards this build carried as PROVISIONAL - the slot's
+     * seeded cards, whose mark tells the publish path to weigh the evidence
+     * already in hand before they paint (spec 2026-12-10, F1/F2).
+     *
+     * A count rather than the cards: the `cwload:` `nextupSlot` line reports it
+     * beside `held=`, so a paste can say how many cards were carried into the
+     * wait and how many of them the gate withheld. Kept after the walk answers
+     * so the same line can still tell the two apart.
+     */
+    private var provisionalAdvanceCount: Int = 0
+
+    val localAdvanceProvisionalCount: Int
+        get() = provisionalAdvanceCount
+
+    /**
      * How many advance cards the slot was seeded with, for the build's trace line
      * (see the `cwload:` `nextupSlot` record in HomeViewModel).
      *
@@ -130,13 +145,19 @@ internal class ContinueWatchingArrivals(
         // merge would have collapsed it with its own twin anyway.
         previousTrackerCards.forEach { card ->
             if (isLocalAdvanceCard(card)) {
-                localAdvance = localAdvance + card
+                // Marked PROVISIONAL (spec 2026-12-10, F1): this card is carried,
+                // not fresh, so the publish path weighs the evidence it already
+                // has before letting it paint (see
+                // [provisionalAdvanceVerdicts]). The mark goes away with the
+                // walk's own answer below.
+                localAdvance = localAdvance + card.copy(advanceProvisional = true)
                 return@forEach
             }
             val feed = card.resumeSource.toTrackerFeed() ?: return@forEach
             feeds[feed] = feeds[feed].orEmpty() + card
         }
         seededLocalAdvanceCount = localAdvance.size
+        provisionalAdvanceCount = localAdvance.size
     }
 
     /** Publishes the local cards plus whatever trackers already answered. */
@@ -173,7 +194,10 @@ internal class ContinueWatchingArrivals(
      */
     suspend fun arriveLocalAdvance(items: List<UpNextItem>) {
         arrivals.withLock {
-            localAdvance = items
+            // The walk's own cards are NOT provisional (F1): they are the fresh
+            // answer the gate was waiting for, so the mark is cleared here even
+            // if a carried card somehow reaches this call already wearing it.
+            localAdvance = items.map { card -> card.copy(advanceProvisional = false) }
             publish(snapshot())
         }
     }

@@ -13,16 +13,24 @@ package com.kennyb1201.kbstream.ui.home
  * produces a list that is not `==` to the published one even though every card
  * on screen is identical. So the comparison is made on the drawn card instead.
  *
- * The projection drops the clock and nothing else. Everything the app READS from
- * a card - its id, its title art, its progress, its episode, its stream - stays
+ * The projection drops the ordering clock and the internal provisional mark
+ * (spec 2026-12-10, F1: the walk's answer clears that mark on cards the rail
+ * draws identically, and a publish that changes nothing on screen is a publish
+ * the rail does not need) and nothing else. Everything the app READS from a
+ * card - its id, its title art, its progress, its episode, its stream - stays
  * in the comparison, because a publish that changes one of those is a publish
  * the rail needs: dropping it is how a card would keep a stale stream URL.
  */
 internal object CwCardFingerprint {
 
-    /** [items] with the ordering clock dropped: the rail does not draw it. */
+    /** [items] with the clock and the provisional mark dropped: nothing draws them. */
     fun of(items: List<UpNextItem>): List<UpNextItem> =
-        items.map { card -> card.copy(recencyTimestamp = 0L) }
+        items.map { card ->
+            card.copy(
+                recencyTimestamp = 0L,
+                advanceProvisional = false
+            )
+        }
 
     /** True when the two rails draw the same cards, in the same order. */
     fun same(previous: List<UpNextItem>, next: List<UpNextItem>): Boolean =

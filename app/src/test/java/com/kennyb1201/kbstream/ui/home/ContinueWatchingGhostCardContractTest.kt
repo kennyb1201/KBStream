@@ -129,7 +129,7 @@ class ContinueWatchingGhostCardContractTest {
         assertTrue(
             "the caller asks WatchedStatusRepository - the feeds' watched state " +
                 "merged with the profile's rows",
-            viewModel.contains("private suspend fun trackerCaughtUpShowKeys(") &&
+            viewModel.contains("private suspend fun caughtUpShowKeysFor(") &&
                 viewModel.contains("watchedStatusRepository.isWatchedCached(form, mediaType)")
         )
         assertTrue(
@@ -138,8 +138,14 @@ class ContinueWatchingGhostCardContractTest {
         )
         assertTrue(
             "and the verdict is handed to the pure rule",
-            viewModel.contains("trackerCaughtUpShowKeys(items)") &&
+            viewModel.contains("caughtUpShowKeysFor(provisionalSafe)") &&
                 viewModel.contains("caughtUpShowKeys")
+        )
+        assertTrue(
+            "the carried advance cards ask the same repository (spec 2026-12-10, F2), " +
+                "through the one widened call rather than a second vocabulary",
+            viewModel.contains("caughtUpShowKeysFor(provisional, includeCarriedAdvance = true)") &&
+                viewModel.contains("includeCarriedAdvance: Boolean = false")
         )
     }
 
@@ -158,8 +164,14 @@ class ContinueWatchingGhostCardContractTest {
         val rules = source(RULES)
         assertTrue(
             "and the pure path keeps a tracker-only verdict alive too",
-            rules.contains("if (completedRows.isEmpty() && caughtUpShowKeys.isEmpty()) return items") &&
-                rules.contains("if (marks.isEmpty() && caughtUpShowKeys.isEmpty()) return items")
+            rules.contains(
+                "if (completedRows.isEmpty() && caughtUpShowKeys.isEmpty() && " +
+                    "provisionalVerdicts.isEmpty()) {"
+            ) &&
+                rules.contains(
+                    "if (marks.isEmpty() && caughtUpShowKeys.isEmpty() && " +
+                        "provisionalVerdicts.isEmpty()) return items"
+                )
         )
         assertTrue(
             "only positive verdicts are used: a cold or failed read keeps the card",

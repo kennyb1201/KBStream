@@ -587,6 +587,29 @@ class HomeViewModel @Inject constructor(
      */
     private var cwSettleWatchdog: Job? = null
 
+    /**
+     * The carried advance cards' verdicts for this build's slot (spec
+     * 2026-12-10, F2), keyed by the provisional ids they were reached for.
+     *
+     * One verdict per build, not one read set per publish: the slot cannot gain
+     * a carried card while the walk is in flight, so a later publish - a feed
+     * landing, a resume slice - reuses the same answer instead of asking the
+     * history and the feeds again. Cleared by [beginCwBuild].
+     */
+    private var cwProvisionalHolds:
+        Pair<Set<String>, Map<String, ProvisionalAdvanceHold>>? = null
+
+    /**
+     * Every carried advance card this build held, by the reason it was held,
+     * for the `nextupSlot` trace line's `held=` counts (spec 2026-12-10, F4).
+     *
+     * Keyed by card id so the same card is counted once however many publishes
+     * pass through the gate - and so a card already held cannot be counted
+     * again by a later feed arrival in the same build.
+     */
+    private val cwHeldProvisionalAdvance =
+        LinkedHashMap<String, ProvisionalAdvanceHold>()
+
     private var watchedRefreshVersion = 0L
 
     private var periodicRefreshJob: Job? = null
@@ -5421,6 +5444,110 @@ Log.d(
     }
 
     /**
+     * Holds the CARRIED advance cards the evidence already in hand proves stale,
+     * before they paint (spec 2026-12-10, F2).
+     *
+     * The field report is the ghost card: a Continue Watching card was on
+     * screen for a minute or two and then vanished. The slot that carries a
+     * `nextup:` card is seeded from the previous rail (and, on a cold start,
+     * from the last launch's stored set) so the local half paints first - and
+     * until the walk answered, nothing asked whether this device's own rows, or
+     * the feeds' caught-up verdict, already proved the card's episode watched.
+     * Tracker cards have obeyed those classes for a long time; a carried card is
+     * the same kind of offer, so it obeys them too.
+     *
+     * Per card, never per slot: a show the evidence clears paints with its
+     * neighbours, so the rail is never held back waiting for Simkl or the walk.
+     * A card that proves nothing (a cold cache, a failed read, no rows) is not
+     * held - fail open, exactly as before.
+     */
+    private suspend fun dropHeldAdvanceCards(
+        items: List<UpNextItem>
+    ): List<UpNextItem> {
+        val provisional = items.filter { item -> item.advanceProvisional }
+        if (provisional.isEmpty()) return items
+
+        val verdicts = provisionalAdvanceHolds(provisional)
+        if (verdicts.isEmpty()) return items
+
+        noteCwProvisionalHeld(verdicts)
+
+        return items.filterNot { item ->
+            when (verdicts[item.id]) {
+                // Proved watched / caught up: out of the publish before paint.
+                ProvisionalAdvanceHold.COMPLETED,
+                ProvisionalAdvanceHold.CAUGHT_UP -> true
+
+                // Proved to name its own unaired episode: counted as held, but
+                // left in the list - the read-site rule withholds it from
+                // Continue Watching and Upcoming's leg (a) keeps the card
+                // (spec 2026-12-10, F3).
+                ProvisionalAdvanceHold.UNAIRED,
+                null -> false
+            }
+        }
+    }
+
+    /**
+     * The carried cards' verdicts, reached ONCE per build and reused by every
+     * later publish (see [cwProvisionalHolds]).
+     *
+     * The reads are the ones [dropJustCompletedTrackerCards] already performs
+     * for the tracker half - this device's completed rows and the feeds' own
+     * watched-state cache - so a rail WITH tracker cards pays nothing new, and a
+     * rail without them pays one set for the build instead of one per publish.
+     */
+    private suspend fun provisionalAdvanceHolds(
+        provisional: List<UpNextItem>
+    ): Map<String, ProvisionalAdvanceHold> {
+        val key = provisional.mapTo(LinkedHashSet()) { item -> item.id }
+
+        cwProvisionalHolds
+            ?.takeIf { entry -> entry.first == key }
+            ?.let { entry -> return entry.second }
+
+        val recentRows =
+            try {
+                historyDao.getRecentlyCompletedWithoutResume(
+                    System.currentTimeMillis() - JUST_COMPLETED_CARD_SUPPRESSION_MS
+                )
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+        val completedRows =
+            try {
+                historyDao.getCompletedSeriesRows()
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+        val completedRowList = recentRows + completedRows
+
+        val holds =
+            provisionalAdvanceVerdicts(
+                cards = provisional,
+                completed =
+                    completedTargetMarks(
+                        completedRowList,
+                        resolveCompletedRowTmdbIds(completedRowList)
+                    ),
+                caughtUpShowKeys =
+                    caughtUpShowKeysFor(provisional, includeCarriedAdvance = true)
+            )
+
+        cwProvisionalHolds = key to holds
+        return holds
+    }
+
+    /** Records this build's held carried cards for the `nextupSlot` trace line. */
+    private fun noteCwProvisionalHeld(
+        verdicts: Map<String, ProvisionalAdvanceHold>
+    ) {
+        verdicts.forEach { (id, reason) -> cwHeldProvisionalAdvance.putIfAbsent(id, reason) }
+    }
+
+    /**
      * Drops TRACKER cards whose target this profile has already watched on this
      * device - the rule the rail used to apply only once, when a completion's
      * push landed.
@@ -5451,10 +5578,20 @@ Log.d(
         items: List<UpNextItem>
     ): List<UpNextItem> {
         if (items.isEmpty()) return items
+
+        // The CARRIED advance cards first (spec 2026-12-10, F2): a `nextup:`
+        // card seeded from the previous rail, or from the last launch's stored
+        // set, paints before the walk can rebuild it - and nothing used to ask
+        // whether the evidence already in hand proved it stale. Held cards are
+        // out of the list from here on, so the tracker rule below never sees
+        // them. One read set per build, and only while a carried card is
+        // present (see [dropHeldAdvanceCards]).
+        val provisionalSafe = dropHeldAdvanceCards(items)
+
         // Only tracker cards can be stale here: local cards are built from the
         // rows this rule reads. Skipping the reads for a local-only rail keeps
         // the common case free.
-        if (items.none { item -> isTrackerSourcedCard(item) }) return items
+        if (provisionalSafe.none { item -> isTrackerSourcedCard(item) }) return provisionalSafe
 
         // Two reads, one rule. The recent one is the completion's own event
         // window and the only evidence a MOVIE completion leaves (a film has
@@ -5490,10 +5627,10 @@ Log.d(
         // profile's watch_history, so the local reads below are empty and the
         // ghost card survived every re-merge. Read BEFORE the early return:
         // "no local rows" is exactly the case that return used to swallow.
-        val caughtUpShowKeys = trackerCaughtUpShowKeys(items)
+        val caughtUpShowKeys = caughtUpShowKeysFor(provisionalSafe)
 
         if (recentRows.isEmpty() && completedRows.isEmpty() && caughtUpShowKeys.isEmpty()) {
-            return items
+            return provisionalSafe
         }
 
         // The rows carry no TMDB id (watch_history has no such column), and the
@@ -5506,16 +5643,16 @@ Log.d(
 
         val kept =
             dropTrackerCardsForCompletedTargets(
-                items,
+                provisionalSafe,
                 completedRowList,
                 tmdbByParentId,
                 caughtUpShowKeys
             )
 
-        if (kept.size != items.size) {
+        if (kept.size != provisionalSafe.size) {
             Log.d(
                 "HOME_UPNEXT",
-                "Dropped ${items.size - kept.size} tracker card(s) for watched episodes"
+                "Dropped ${provisionalSafe.size - kept.size} tracker card(s) for watched episodes"
             )
         }
 
@@ -5524,8 +5661,14 @@ Log.d(
 
     /**
      * The tracker feeds' own "nothing left to watch" verdict for the shows
-     * behind this build's tracker cards, as the identity keys a card answers to
+     * behind the cards this pass weighs, as the identity keys a card answers to
      * ([upNextStrongIdentityKeys]).
+     *
+     * Two classes of card ask it now (spec 2026-12-10, F2): a TRACKER card, as
+     * it always has, and - through [includeCarriedAdvance] - a CARRIED advance
+     * card, which is the rail's own `nextup:` pointer to a show the viewer is
+     * owed. The verdict is about the show, not about who offered it, so both
+     * read the same answer and profile-scoped evidence.
      *
      * WHY THIS EXISTS (spec 2026-11-12, F2). The merge's completion rule reads
      * this DEVICE's watch_history, and only that. An episode finished on another
@@ -5544,14 +5687,27 @@ Log.d(
      * never drop a card on missing information, and can never over-match on a
      * title (the keys here are ids, not names).
      */
-    private suspend fun trackerCaughtUpShowKeys(
-        items: List<UpNextItem>
+    private suspend fun caughtUpShowKeysFor(
+        items: List<UpNextItem>,
+        /**
+         * Also answer for CARRIED advance cards (spec 2026-12-10, F2). A
+         * `nextup:` card is this rail's own offer rather than a feed's, but the
+         * verdict is about the SHOW - "nothing aired is left" - so it is the
+         * same evidence, read from the same repository, and the carried card
+         * must obey it before it paints. Off for the tracker path, which has no
+         * local advance cards to weigh.
+         */
+        includeCarriedAdvance: Boolean = false
     ): Set<String> {
-        if (items.none { item -> isTrackerSourcedCard(item) }) return emptySet()
+        fun answersFor(item: UpNextItem): Boolean =
+            isTrackerSourcedCard(item) ||
+                (includeCarriedAdvance && item.advanceProvisional)
+
+        if (items.none { item -> answersFor(item) }) return emptySet()
 
         return buildSet {
             items.forEach { item ->
-                if (!isTrackerSourcedCard(item)) return@forEach
+                if (!answersFor(item)) return@forEach
 
                 val mediaType =
                     item.parentType?.takeIf { type -> type.isNotBlank() } ?: "series"
@@ -10088,6 +10244,11 @@ Log.d(
         cwSettledNoted = false
         cwSettleWatchdog?.cancel()
         cwSettleWatchdog = null
+        // The carried-card verdicts and their counts belong to the pass that
+        // reached them (spec 2026-12-10, F2/F4): a new build's slot may hold
+        // different cards, so neither can be inherited.
+        cwProvisionalHolds = null
+        cwHeldProvisionalAdvance.clear()
     }
 
     /** The cards whose art the rail can actually draw (the card's own rule). */
@@ -11563,18 +11724,48 @@ Log.d(
                                     walk?.slowestBuilds.orEmpty()
                                 )
                         )
+                        // F4 (spec 2026-12-10): the carried cards' own half of
+                        // the line. `provisional` is how many advance cards this
+                        // build carried into the wait, `held` how many of them
+                        // the evidence gate withheld before paint - and the
+                        // split names which class did it. A paste whose publish
+                        // lines still show a large drop AFTER first paint is the
+                        // ghost this spec closes: the card was carried, not
+                        // held, and a later reconcile removed it.
+                        val provisionalHoldLine =
+                            "provisional=${arrivals.localAdvanceProvisionalCount} " +
+                                "held=${cwHeldProvisionalAdvance.size}" +
+                                if (cwHeldProvisionalAdvance.isEmpty()) {
+                                    ""
+                                } else {
+                                    " heldCompleted=" +
+                                        cwHeldProvisionalAdvance.values.count {
+                                            reason -> reason == ProvisionalAdvanceHold.COMPLETED
+                                        } +
+                                        " heldCaughtUp=" +
+                                        cwHeldProvisionalAdvance.values.count {
+                                            reason -> reason == ProvisionalAdvanceHold.CAUGHT_UP
+                                        } +
+                                        " heldUnaired=" +
+                                        cwHeldProvisionalAdvance.values.count {
+                                            reason -> reason == ProvisionalAdvanceHold.UNAIRED
+                                        }
+                                }
+
                         CwLoadTrace.note(
                             cwBuildId,
                             cwClockMs(),
-                            if (freshNextUp != null) {
-                                "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
-                                    "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
-                                    "replaced=${freshNextUp.size}"
-                            } else {
-                                "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
-                                    "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
-                                    "kept (step failed)"
-                            }
+                            (
+                                if (freshNextUp != null) {
+                                    "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
+                                        "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
+                                        "replaced=${freshNextUp.size}"
+                                } else {
+                                    "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
+                                        "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
+                                        "kept (step failed)"
+                                }
+                            ) + " " + provisionalHoldLine
                         )
 
                         // F5f (spec 2026-11-27): the counts half, off the rows'

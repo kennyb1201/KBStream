@@ -553,9 +553,18 @@ class ContinueWatchingArrivalsTest {
                 listOf("Another Resume", "Paused Show", "South Park").sorted(),
                 titles(published.last()).sorted()
             )
-            assertTrue(
+            val carriedThrough =
+                published.last().single { card -> card.title == "South Park" }
+
+            assertEquals(
                 "and the carried advance card is still the carried one",
-                published.last().contains(advance)
+                advance.episode,
+                carriedThrough.episode
+            )
+            assertTrue(
+                "still marked provisional while the walk is in flight (spec " +
+                    "2026-12-10, F1)",
+                carriedThrough.advanceProvisional
             )
         }
 
@@ -582,6 +591,45 @@ class ContinueWatchingArrivalsTest {
                 "the feeds land beside the advance cards, never instead of them",
                 listOf("Paused Show", "Simkl Show", "Trakt Show", "South Park").sorted(),
                 titles(published.last()).sorted()
+            )
+        }
+
+    // ── T7: the carried advance cards are provisional (spec 2026-12-10) ───
+
+    @Test
+    fun `the slot's seeded cards carry the provisional mark, and the walk's answer clears it`() =
+        runBlocking {
+
+            val carried = advanceCard("tt9", "South Park", episode = 6)
+            val published = mutableListOf<List<UpNextItem>>()
+
+            val arrivals =
+                arrivals(
+                    published = published,
+                    localCards = listOf(local),
+                    previousTrackerCards = listOf(carried)
+                )
+
+            assertEquals(
+                "the build counts what it carried into the wait",
+                1,
+                arrivals.localAdvanceProvisionalCount
+            )
+
+            arrivals.publishLocal()
+
+            assertTrue(
+                "the carried card paints FIRST - and wears the mark the publish " +
+                    "path's evidence gate reads",
+                published.single().single { it.title == "South Park" }.advanceProvisional
+            )
+
+            arrivals.arriveLocalAdvance(listOf(advanceCard("tt9", "South Park", episode = 6)))
+
+            assertFalse(
+                "the walk's own answer is not provisional, so a fresh card is never " +
+                    "held by the gate",
+                published.last().single { it.title == "South Park" }.advanceProvisional
             )
         }
 

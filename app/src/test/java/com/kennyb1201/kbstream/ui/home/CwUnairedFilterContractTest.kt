@@ -39,9 +39,12 @@ class CwUnairedFilterContractTest {
             .substringBefore("internal fun upNextContinueWatchingDecision(")
 
         assertTrue(
-            "1. tracker cards only - local cards are built from rows the walk " +
-                "already skips unaired episodes for",
-            predicate.contains("if (!isTrackerSourcedCard(item)) return null")
+            "1. tracker cards and this rail's own `nextup:` advance cards (spec " +
+                "2026-12-10, F3) - a history/resume card is built from a row the " +
+                "viewer already played, so it is never this rule's business",
+            predicate.contains(
+                "if (!isTrackerSourcedCard(item) && !isLocalAdvanceCard(item)) return null"
+            )
         )
         assertTrue(
             "2. a real resume keeps its card whatever the air date says",

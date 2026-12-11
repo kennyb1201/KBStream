@@ -123,14 +123,25 @@ class AnimeCardsAreTrackerCardsContractTest {
             )
         }
         assertTrue(
-            "and the merge pass that skips the reads for a local-only rail",
-            rules.contains("if (items.none { item -> isTrackerSourcedCard(item) }) return items")
+            "and the merge pass that skips the reads for a local-only rail " +
+                "(widened, not bypassed: a carried advance card with a verdict is " +
+                "weighed by the same pass - spec 2026-12-10, F2)",
+            rules.contains(
+                "if (items.none { item -> isTrackerSourcedCard(item) || " +
+                    "item.id in provisionalVerdicts }) {"
+            )
         )
         assertTrue(
-            "the Home passes that early-out on the same predicate",
+            "the Home passes that early-out on the same predicate - here under " +
+                "the one `answersFor` that also admits a carried advance card " +
+                "(spec 2026-12-10, F2)",
             source(VIEW_MODEL).contains(
-                "if (items.none { item -> isTrackerSourcedCard(item) }) return emptySet()"
-            )
+                "if (items.none { item -> answersFor(item) }) return emptySet()"
+            ) &&
+                source(VIEW_MODEL).contains(
+                    "isTrackerSourcedCard(item) ||\n" +
+                        "                (includeCarriedAdvance && item.advanceProvisional)"
+                )
         )
     }
 

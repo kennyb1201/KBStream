@@ -265,7 +265,28 @@ data class UpNextItem(
     val nextEpisodeAir: TmdbEpisodeAirInfo? = null,
 
     /** TMDB show id when enrichment resolved one, for episode-title fallback. */
-    val tmdbId: Int? = null
+    val tmdbId: Int? = null,
+
+    /**
+     * True while this card is a CARRIED advance card (`nextup:`) - the rail's
+     * own copy from the previous rail, or the set the last launch stored - and
+     * the walk that rebuilds those cards has not answered yet (spec 2026-12-10,
+     * F1).
+     *
+     * The card paints first on purpose: the local half must not wait for the
+     * walk. What the mark buys is the evidence gate in front of that paint
+     * (see [provisionalAdvanceVerdicts] and
+     * `HomeViewModel.dropHeldAdvanceCards`): a carried card can be held when
+     * this device's own completed rows, or the feeds' caught-up verdict, prove
+     * it is stale. It is cleared by the fresh walk answer, which replaces the
+     * slot wholesale - so a fresh card is never held by that gate, and a card
+     * the walk no longer offers cannot come back.
+     *
+     * Deliberately NOT drawn, persisted or read by any surface: it is the
+     * publish path's own note about where a card came from, so it stays out of
+     * [com.kennyb1201.kbstream.ui.home.CwCardFingerprint].
+     */
+    val advanceProvisional: Boolean = false
 ) {
 
     /**
@@ -960,8 +981,12 @@ internal const val CW_UNAIRED_DROP_SUFFIX = " dropped=unaired"
  * Three conditions, all required, so the rule can only ever fire on the shape it
  * was written for:
  *
- *  1. a TRACKER card - local cards are built from history rows, and the
- *     resolver's walk already skips unaired episodes for them;
+ *  1. a TRACKER card OR this rail's own carried/fresh `nextup:` advance card
+ *     (spec 2026-12-10, F3). Local cards are built from history rows, and the
+ *     resolver's walk already skips unaired episodes for them - but the advance
+ *     card names a next episode the walk resolved from a cached detail, and a
+ *     stale one can name an episode that airs today. History/resume cards stay
+ *     out of this rule;
  *  2. no progress - a genuine resume keeps its card whatever the air date says;
  *  3. [trackerCardNamesUnairedEpisode] - the air record must name the CARD's own
  *     episode and date it today or later. A card with no air info, or one whose
@@ -996,7 +1021,11 @@ internal fun upNextUnairedForCW(
  * a record for a different episode, or a date that does not parse.
  */
 internal fun upNextOwnEpisodeAirEpochDay(item: UpNextItem): Long? {
-    if (!isTrackerSourcedCard(item)) return null
+    // Tracker cards and this rail's own `nextup:` advance cards (F3): both are
+    // built from a CACHED show detail, so both can name an episode that airs
+    // today. A resume/history card is built from a row the viewer already
+    // played, so it keeps its card whatever the air record says.
+    if (!isTrackerSourcedCard(item) && !isLocalAdvanceCard(item)) return null
     if (item.startPositionMs != 0L) return null
     val air = item.nextEpisodeAir ?: return null
 
@@ -1499,7 +1528,7 @@ internal fun trackerCardJustCompletedByProfile(
      * ever saw it, with the tracker as the only witness - leaves no local row,
      * so the ghost card survived every merge (Eternally Yours S1E6). The caller
      * supplies the feeds' own verdict here (see
-     * `HomeViewModel.trackerCaughtUpShowKeys`), which is what makes the rule
+     * `HomeViewModel.caughtUpShowKeysFor`), which is what makes the rule
      * independent of which device did the watching. Empty keeps the local-only
      * rule, which is exactly what a cold cache or a tracker-less setup gets.
      */
@@ -1642,32 +1671,191 @@ internal fun dropTrackerCardsForCompletedTargets(
      * same name for why local rows are not the only evidence a completion
      * leaves (F2, 2026-11-12). Empty = local rows only.
      */
-    caughtUpShowKeys: Set<String> = emptySet()
+    caughtUpShowKeys: Set<String> = emptySet(),
+    /**
+     * The verdict [provisionalAdvanceVerdicts] reached for the carried advance
+     * cards in [items], keyed by card id (spec 2026-12-10, F2). The caller owns
+     * the classification because it also reports the counts; this rule owns
+     * what a verdict means. Empty = no carried card was classified, which is
+     * the behaviour for every rail that has no provisional cards.
+     */
+    provisionalVerdicts: Map<String, ProvisionalAdvanceHold> = emptyMap()
 ): List<UpNextItem> {
     if (items.isEmpty()) return items
-    if (items.none { item -> isTrackerSourcedCard(item) }) return items
+    if (items.none { item -> isTrackerSourcedCard(item) || item.id in provisionalVerdicts }) {
+        return items
+    }
     // The rows read is skipped only when there is no evidence of EITHER kind:
     // a completion that lives in the tracker alone has no local row to build a
     // mark from, and returning here was what let that card survive (F2).
-    if (completedRows.isEmpty() && caughtUpShowKeys.isEmpty()) return items
+    if (completedRows.isEmpty() && caughtUpShowKeys.isEmpty() && provisionalVerdicts.isEmpty()) {
+        return items
+    }
 
-    val marks =
-        completedRows.mapNotNull { row ->
-            completedTitleMark(
-                parentId = row.parentId,
-                parentType = row.type,
-                tmdbId = upNextIdentifier(row.parentId)
-                    ?.let { identifier -> tmdbByParentId[identifier] },
-                season = row.season,
-                episode = row.episode,
-                title = row.name
-            )
-        }
+    val marks = completedTargetMarks(completedRows, tmdbByParentId)
 
-    if (marks.isEmpty() && caughtUpShowKeys.isEmpty()) return items
+    if (marks.isEmpty() && caughtUpShowKeys.isEmpty() && provisionalVerdicts.isEmpty()) return items
 
     return items.filterNot { item ->
-        trackerCardJustCompletedByProfile(item, marks, caughtUpShowKeys)
+        when (provisionalVerdicts[item.id]) {
+            // A carried advance card held before paint: positively proved stale,
+            // so it is out of the publish entirely (and out of Upcoming's leg
+            // (a), which reads this list).
+            ProvisionalAdvanceHold.COMPLETED,
+            ProvisionalAdvanceHold.CAUGHT_UP -> true
+
+            // Proven to name its own unaired episode: withheld from Continue
+            // Watching at the READ site instead (see [upNextUnairedForCW]), so
+            // the card stays in the list for Upcoming's leg (a) - the same
+            // arrangement the tracker card above has always had.
+            ProvisionalAdvanceHold.UNAIRED -> false
+
+            null -> trackerCardJustCompletedByProfile(item, marks, caughtUpShowKeys)
+        }
+    }
+}
+
+/**
+ * The completed rows as [CompletedTitleMark]s - one construction, so the drop
+ * above and the carried-card gate beside it cannot read the same rows two
+ * different ways.
+ */
+internal fun completedTargetMarks(
+    completedRows: List<WatchHistoryEntity>,
+    tmdbByParentId: Map<String, Int> = emptyMap()
+): List<CompletedTitleMark> =
+    completedRows.mapNotNull { row ->
+        completedTitleMark(
+            parentId = row.parentId,
+            parentType = row.type,
+            tmdbId = upNextIdentifier(row.parentId)
+                ?.let { identifier -> tmdbByParentId[identifier] },
+            season = row.season,
+            episode = row.episode,
+            title = row.name
+        )
+    }
+
+/**
+ * Why a CARRIED advance card must not paint - the evidence gate's three
+ * answers (spec 2026-12-10, F2).
+ *
+ * The ghost card this exists for: Continue Watching published 80 cards, then
+ * 49, then 106, and a card was on screen for a minute or two before a later
+ * reconcile removed it. The card that did that was a `nextup:` card carried
+ * from the previous rail (or the last launch's stored set) and painted before
+ * `loadLocalNextUpItems` could replace the slot - and nothing in the publish
+ * path ever asked whether the evidence already in hand had anything to say
+ * about it. Tracker cards have obeyed these classes for a long time; a carried
+ * advance card is the same kind of offer and must obey them too.
+ *
+ * The classes, and ONLY positive proof of one of them, may hold a card:
+ *
+ *  - [UNAIRED] - its own air record dates the card's own episode today or
+ *    later (the shared [upNextUnairedForCW] rule, now also reached by a local
+ *    advance card, spec 2026-12-10 F3);
+ *  - [CAUGHT_UP] - the feeds' own verdict (`isWatchedCached` over this show)
+ *    proves the show has nothing aired left;
+ *  - [COMPLETED] - this device's rows prove the card's own episode, or a later
+ *    one, was already watched (see [provisionalAdvanceCompletedTarget]).
+ *
+ * A card that proves nothing is not held: a cold cache, a failed read, a show
+ * with no rows and no verdict all answer null and it paints exactly as before.
+ * That is the fail-open rule the whole rail keeps - the gate may only remove a
+ * card for a reason it can name.
+ */
+internal enum class ProvisionalAdvanceHold {
+    COMPLETED,
+    CAUGHT_UP,
+    UNAIRED
+}
+
+/**
+ * Classifies one rail's carried advance cards against the evidence the publish
+ * pass already has (spec 2026-12-10, F2).
+ *
+ * Pure, and per card rather than per slot: a show the evidence proves stale is
+ * held while its neighbours paint, because holding the whole slot until the
+ * walk answers is exactly the wait this spec must not add.
+ *
+ * [completed] is the caller's own mark list (see [completedTargetMarks]), so the
+ * identity vocabulary here is the one the tracker rule already uses. [today] is
+ * the caller's day, so one pass cannot see two dates, and the morning after an
+ * episode airs the same card classifies as aired without a publish.
+ */
+internal fun provisionalAdvanceVerdicts(
+    cards: List<UpNextItem>,
+    completed: List<CompletedTitleMark>,
+    caughtUpShowKeys: Set<String> = emptySet(),
+    today: LocalDate = LocalDate.now(ZoneId.systemDefault())
+): Map<String, ProvisionalAdvanceHold> {
+    val verdicts = LinkedHashMap<String, ProvisionalAdvanceHold>()
+
+    cards.forEach { item ->
+        if (!isLocalAdvanceCard(item)) return@forEach
+
+        val reason =
+            when {
+                upNextUnairedForCW(item, today) ->
+                    ProvisionalAdvanceHold.UNAIRED
+
+                caughtUpShowKeys.isNotEmpty() &&
+                    upNextStrongIdentityKeys(item).any { key -> key in caughtUpShowKeys } ->
+                    ProvisionalAdvanceHold.CAUGHT_UP
+
+                provisionalAdvanceCompletedTarget(item, completed) ->
+                    ProvisionalAdvanceHold.COMPLETED
+
+                else -> return@forEach
+            }
+
+        verdicts[item.id] = reason
+    }
+
+    return verdicts
+}
+
+/**
+ * True when local completed rows prove this carried advance card's own episode
+ * - or a LATER episode of the same show - is already watched (spec 2026-12-10,
+ * F2).
+ *
+ * Stricter than the tracker twin beside it, and on purpose. That rule may fall
+ * back to "same title AND same episode" when the ids do not meet, because a
+ * tracker card can arrive with no usable id. A carried advance card is built by
+ * this rail's own walk, always with its parent id and, once enriched, its TMDB
+ * id - so the identity here must meet on a STRONG id: a title-only match is
+ * not enough for a series, and a same-named show can never be held by its
+ * namesake's completion.
+ *
+ * The comparison is season-major against the furthest watched episode: a card
+ * pointing at or before it is the stale twin, and a card pointing PAST it is
+ * exactly the episode the viewer is owed, so it survives. A mark with no
+ * episode is a movie (or a row that named none) and proves the whole title.
+ */
+internal fun provisionalAdvanceCompletedTarget(
+    item: UpNextItem,
+    completed: List<CompletedTitleMark>
+): Boolean {
+    if (completed.isEmpty()) return false
+
+    val cardIds = upNextStrongIdentityKeys(item)
+    if (cardIds.isEmpty()) return false
+
+    val cardSeason = namedEpisodeNumber(item.season)
+    val cardEpisode = namedEpisodeNumber(item.episode)
+
+    return completed.any { mark ->
+        val idsMeet =
+            mark.keys.any { key -> !key.startsWith(TITLE_KEY_PREFIX) && key in cardIds }
+
+        if (!idsMeet) return@any false
+
+        if (mark.season == null || mark.episode == null) return@any true
+        if (cardSeason == null || cardEpisode == null) return@any true
+
+        cardSeason < mark.season ||
+            (cardSeason == mark.season && cardEpisode <= mark.episode)
     }
 }
 
