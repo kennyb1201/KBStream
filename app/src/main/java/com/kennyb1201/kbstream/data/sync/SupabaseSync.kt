@@ -206,6 +206,13 @@ object SupabaseSync {
     // start a second build before the first one assigns.
     private val initStarted = AtomicBoolean(false)
 
+    // Whether THIS launch ran the one-time watermark reset that goes with
+    // server-stamped `updated_at` (release blocker spec 2026-12-11, F1). Only
+    // the diagnostics read it; the decision itself is a versioned pref, so it
+    // survives the process and runs exactly once per device.
+    @Volatile
+    private var watermarkResetForStamps = false
+
     // Last-resort net under every launch {} in this object: the per-path
     // try/catch blocks only catch Exception, but an Error/Throwable escaping
     // a launch on an unhandled scope CRASHES THE PROCESS (black screen →
@@ -274,8 +281,54 @@ object SupabaseSync {
         // instead of crashing the process.
         scope.launch {
             hydrateOutbox()
+            applyWatermarkStampUpgrade(context)
             startClient(context)
         }
+    }
+
+    /**
+     * Clears the pull watermarks ONCE per device, for the move to server-stamped
+     * `updated_at` (release blocker spec 2026-12-11, F1).
+     *
+     * Watermarks stored by an older build were computed against timestamps the
+     * DEVICE wrote, so a row a fast clock stamped into the future - or one that
+     * flushed behind a sibling's watermark - sits behind a cursor that will
+     * never reach it. A full read fixes it, and every applier is idempotent and
+     * timestamp-compared, so a re-read writes only what is genuinely newer.
+     *
+     * Runs before [startClient]: the first pull of this launch must already be
+     * unfiltered. Idempotent through [SyncWatermarkReset.PREF_KEY].
+     */
+    private fun applyWatermarkStampUpgrade(context: Context) {
+        val stored = runCatching {
+            syncPrefs(context).getInt(SyncWatermarkReset.PREF_KEY, 0)
+        }.getOrDefault(0)
+        if (!SyncWatermarkReset.shouldReset(stored)) {
+            Log.i(TAG, SyncWatermarkReset.line(reset = false))
+            return
+        }
+        watermarkResetForStamps = true
+        runCatching { clearPullWatermarks(context) }
+            .onFailure { Log.w(TAG, "watermark reset failed: ${Redaction.text(it.message)}") }
+        runCatching {
+            syncPrefs(context).edit()
+                .putInt(SyncWatermarkReset.PREF_KEY, SyncWatermarkReset.VERSION)
+                .apply()
+        }
+        Log.i(TAG, SyncWatermarkReset.line(reset = true))
+    }
+
+    /**
+     * The `sync.watermark` diagnostics line: whether this launch ran the
+     * one-time reset, and who stamps `updated_at`. Never a row, an id or a
+     * timestamp.
+     */
+    fun watermarkDiagnostic(context: Context): String {
+        val reset = watermarkResetForStamps || runCatching {
+            syncPrefs(context).getInt(SyncWatermarkReset.PREF_KEY, 0) >=
+                SyncWatermarkReset.VERSION
+        }.getOrDefault(false)
+        return SyncWatermarkReset.line(reset = reset)
     }
 
     /**
@@ -1795,10 +1848,13 @@ object SupabaseSync {
                                 row.key
                             )
                             put("payload", row.payload)
-                            put(
-                                "updated_at",
-                                java.time.Instant.ofEpochMilli(row.enqueuedAtMs).toString()
-                            )
+                            // `updated_at` is NOT sent (release blocker spec
+                            // 2026-12-11, F1): the server stamps it with a
+                            // BEFORE INSERT OR UPDATE trigger, so two devices'
+                            // clocks can never decide whether a row is pulled.
+                            // See docs/supabase_sync_server_stamp.sql; the
+                            // outbox's own enqueue time still orders retries
+                            // and coalescing locally.
                         }
                     }
                     c.from(table).upsert(bodies)
@@ -2972,6 +3028,34 @@ object SupabaseSync {
             ) {
                 return@forEach
             }
+            // F2 (release blocker spec 2026-12-11): the four bulk blobs below
+            // carry the stamp of this device's last LOCAL edit, and a device
+            // that never edited one publishes NOTHING for it. Before this,
+            // every bulk push (sign-in, Sync now, full resync) stamped them with
+            // build time and skipped no gate, so a fresh install's My List,
+            // dismissals and badge pack overwrote a real sibling. Deliberate
+            // clears still publish: they are edits, and their tombstones ride
+            // in the payload (an empty-but-edited list is not "never edited").
+            if (key == PrefsPayloadBuilder.KEY_LIBRARY &&
+                !SyncEditStamps.shouldPublish(context, SyncEditStamps.LIBRARY)
+            ) {
+                return@forEach
+            }
+            if (key == PrefsPayloadBuilder.KEY_DISMISSALS &&
+                !SyncEditStamps.shouldPublish(context, SyncEditStamps.DISMISSALS)
+            ) {
+                return@forEach
+            }
+            if (key == PrefsPayloadBuilder.KEY_BADGE_PACK &&
+                !SyncEditStamps.shouldPublish(context, SyncEditStamps.BADGE_PACK)
+            ) {
+                return@forEach
+            }
+            if (key == PrefsPayloadBuilder.KEY_LIBRARY_LISTS &&
+                !SyncEditStamps.shouldPublish(context, SyncEditStamps.LIBRARY_LISTS)
+            ) {
+                return@forEach
+            }
             // And the Library lists pinned to Home, on the same rule plus one
             // half of its own: a profile that never pinned one publishes
             // nothing, while a profile that removed its LAST pin still does -
@@ -3830,20 +3914,56 @@ object SupabaseSync {
         // Remote rows arrive as JSON records; apply via the same merge rules.
         scope.launch {
             try {
+                // A DELETE carries its old row (and, with REPLICA IDENTITY
+                // FULL, only the key columns): it is handled BEFORE the payload
+                // is required, because a tombstone has none (spec 2026-12-11,
+                // F5 - it used to be dropped entirely).
+                val isDelete =
+                    action is io.github.jan.supabase.realtime.PostgresAction.Delete
                 val record = when (action) {
                     is io.github.jan.supabase.realtime.PostgresAction.Update ->
                         action.record as? JsonObject ?: return@launch
                     is io.github.jan.supabase.realtime.PostgresAction.Insert ->
                         action.record as? JsonObject ?: return@launch
+                    is io.github.jan.supabase.realtime.PostgresAction.Delete ->
+                        action.oldRecord as? JsonObject ?: return@launch
                     else -> return@launch
                 }
-                val payload = record["payload"]?.jsonObject ?: return@launch
                 val table = when {
                     record["item_id"] != null -> TABLE_HISTORY
                     record["item_key"] != null -> TABLE_WATCHED
                     record[KEY_OVERRIDES] != null -> TABLE_OVERRIDES
                     else -> TABLE_PREFS
                 }
+                if (isDelete) {
+                    // Only the prefs table owns a row THIS device may have
+                    // written (a token store, a blob). History/watched/override
+                    // deletes still have no local meaning: their rows are
+                    // re-pushed from the local merge, which is the tombstone
+                    // path those tables already use.
+                    if (table == TABLE_PREFS) {
+                        val context = appContextRef?.get() ?: return@launch
+                        val deletedKey = record["pref_key"]?.jsonPrimitive?.content
+                            ?: return@launch
+                        val deletedOwner = SyncKeys.scopeOf(deletedKey)
+                        val known = ProfileManager.profiles.value
+                            .mapTo(mutableSetOf()) { it.id }
+                        val gone = ProfileManager.deletedIds(context)
+                        if (!RealtimePrefRules.ownerAllowed(deletedOwner, known, gone)) {
+                            Log.i(TAG, "realtime prefs delete dropped (owner)")
+                            return@launch
+                        }
+                        PrefsPayloadApplier.applyDeletionForProfile(
+                            context,
+                            deletedOwner,
+                            unscopedKey(deletedKey)
+                        )
+                        _lastSyncAtMs.value = System.currentTimeMillis()
+                        Log.i(TAG, "realtime prefs delete applied")
+                    }
+                    return@launch
+                }
+                val payload = record["payload"]?.jsonObject ?: return@launch
 
                 // Reuse the pull merge for a single row by decoding through the DTO.
                 val row = json.decodeFromJsonElement(SyncRowDto.serializer(), record)
@@ -3862,8 +3982,27 @@ object SupabaseSync {
                         // can never reach the profile on screen. Dropping it
                         // (the old storedKeyApplies pin) is what made a guest
                         // profile's change wait for a restart.
+                        // F5 (release blocker spec 2026-12-11): the owner is
+                        // captured ONCE, here, and validated before anything
+                        // is written. A row for a profile this device does not
+                        // have - or one it knows is DELETED - used to recreate
+                        // that profile's namespace (token stores included); the
+                        // history path already had this guard, and now the prefs
+                        // path shares it.
                         val owner = SyncKeys.scopeOf(storedKey)
                         if (owner != null) {
+                            val known = ProfileManager.profiles.value
+                                .mapTo(mutableSetOf()) { it.id }
+                            val gone = ProfileManager.deletedIds(context)
+                            if (!RealtimePrefRules.ownerAllowed(owner, known, gone)) {
+                                // Count, never the payload: a paste has to say a
+                                // row was refused without naming its contents.
+                                Log.i(
+                                    TAG,
+                                    "realtime prefs row dropped (owner ${if (owner in gone) "deleted" else "unknown"})"
+                                )
+                                return@launch
+                            }
                             PrefsPayloadApplier.applyForProfile(
                                 context, owner, unscopedKey(storedKey), row.payload
                             )

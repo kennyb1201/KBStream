@@ -37,7 +37,17 @@ data class TraktTokenResponse(
 data class TraktToken(
     val accessToken: String,
     val refreshToken: String?,
-    val expiresAtEpochMillis: Long
+    val expiresAtEpochMillis: Long,
+    /**
+     * The pair's ordering across devices (release blocker spec 2026-12-11, F6).
+     *
+     * Trakt rotates the refresh token on every refresh, and the session is
+     * account-shared, so two devices can mint from the same token. A generation
+     * makes the pair's age explicit: it only moves forward, and a pair with an
+     * older generation is one this device has already replaced. 0 is a pair
+     * written by a build before this field existed.
+     */
+    val generation: Long = 0L
 )
 
 /** `GET /users/settings`, only for the account line on the connect screen. */

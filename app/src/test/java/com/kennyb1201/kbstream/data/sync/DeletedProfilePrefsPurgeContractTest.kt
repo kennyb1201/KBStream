@@ -219,12 +219,22 @@ class DeletedProfilePrefsPurgeContractTest {
         val payloads = readSource(PAYLOADS)
         val body = functionBody("suspend fun applyForProfile(", payloads)
         val retired = body.indexOf("if (PrefsRowTombstones.isRetired(payload)) return")
-        val whenAt = body.indexOf("when (prefKey) {")
+        // The key dispatch moved into its own function with the F5 apply gate
+        // (release blocker spec 2026-12-11), so the ordering this pins is
+        // "retired is refused before the dispatch is reached" rather than a
+        // text offset inside one function.
+        val dispatch = body.indexOf("applyForKey(")
         assertTrue("F1: the applier recognises a retired row", retired >= 0)
+        assertTrue("F1: and the dispatch is still reached from applyForProfile", dispatch >= 0)
         assertTrue(
             "F1: and refuses it before any store write, or a blank tombstone would be applied as " +
                 "an empty value",
-            retired < whenAt
+            retired < dispatch
+        )
+        val keyed = functionBody("private fun applyForKey(", payloads)
+        assertTrue(
+            "F1: every key is dispatched in one place",
+            keyed.contains("when (prefKey) {")
         )
     }
 

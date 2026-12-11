@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -86,6 +88,17 @@ private fun scopedPrefs(context: Context, baseName: String) =
  * A null [profileId] is the legacy "no profile system" store, exactly
  * [scopedPrefs].
  */
+/**
+ * One prefs apply at a time (release blocker spec 2026-12-11, F5).
+ *
+ * A single queue rather than a mutex per key: every apply here is a handful of
+ * prefs writes, and the order two events for DIFFERENT keys land in does not
+ * matter - what mattered was two events for the SAME key racing, which is what
+ * this serializes to arrival order. The stamp gate on top makes even that order
+ * harmless.
+ */
+private val prefsApplyMutex = Mutex()
+
 private fun profilePrefs(context: Context, baseName: String, profileId: String?) =
     if (profileId == null) {
         scopedPrefs(context, baseName)
@@ -851,6 +864,9 @@ object PrefsPayloadBuilder {
             put(KitsuTokenStore.KEY_ACCESS_TOKEN, session?.accessToken.orEmpty())
             put(KitsuTokenStore.KEY_REFRESH_TOKEN, session?.refreshToken.orEmpty())
             put(KitsuTokenStore.KEY_EXPIRES_AT, session?.expiresAtMs ?: 0L)
+            // F6 (spec 2026-12-11): the pair's generation, so a refresh race
+            // is resolved by age rather than by whichever wrote last.
+            put(KitsuTokenStore.KEY_GENERATION, session?.generation ?: 0L)
             put(KitsuTokenStore.KEY_VIEWER_ID, session?.viewerId.orEmpty())
             put(KitsuTokenStore.KEY_VIEWER_NAME, session?.viewerName.orEmpty())
             put(KitsuAuthRules.SIGNED_OUT_FIELD, signedOut)
@@ -873,6 +889,8 @@ object PrefsPayloadBuilder {
             put(MalTokenStore.KEY_ACCESS_TOKEN, session?.accessToken.orEmpty())
             put(MalTokenStore.KEY_REFRESH_TOKEN, session?.refreshToken.orEmpty())
             put(MalTokenStore.KEY_EXPIRES_AT, session?.expiresAtMs ?: 0L)
+            // F6 (spec 2026-12-11): same generation rule as Kitsu and Trakt.
+            put(MalTokenStore.KEY_GENERATION, session?.generation ?: 0L)
             put(MalAuthRules.SIGNED_OUT_FIELD, signedOut)
         }
     }
@@ -962,7 +980,11 @@ object PrefsPayloadBuilder {
     fun buildBadgePack(context: Context): JsonObject {
         val prefs = scopedPrefs(context, StreamBadgeEngine.PREFS_NAME)
         return buildJsonObject {
-            put("updatedAt", System.currentTimeMillis())
+            // The last LOCAL edit, never build time (release blocker spec
+            // 2026-12-11, F2): a device that only adopted the account's pack
+            // must not look like the newest writer, and the applier's LWW gate
+            // reads this same number.
+            put("updatedAt", SyncEditStamps.publishStamp(context, SyncEditStamps.BADGE_PACK))
             put(
                 StreamBadgeEngine.KEY_PACK_URL,
                 prefs.getString(StreamBadgeEngine.KEY_PACK_URL, null).orEmpty()
@@ -1413,6 +1435,10 @@ object PrefsPayloadBuilder {
             put(TraktTokenStore.KEY_ACCESS_TOKEN, session?.accessToken.orEmpty())
             put(TraktTokenStore.KEY_REFRESH_TOKEN, session?.refreshToken.orEmpty())
             put(TraktTokenStore.KEY_EXPIRES_AT, session?.expiresAtEpochMillis ?: 0L)
+            // The pair's generation (spec 2026-12-11, F6): it is what lets a
+            // sibling tell a rotated pair from an older copy it already
+            // replaced, so a refresh race cannot undo the winner.
+            put(TraktTokenStore.KEY_GENERATION, session?.generation ?: 0L)
             put(TraktTokenStore.KEY_ACCOUNT_SLUG, store.accountSlug().orEmpty())
             put(TraktAuthRules.SIGNED_OUT_FIELD, signedOut)
         }
@@ -1612,7 +1638,10 @@ object PrefsPayloadBuilder {
      */
     fun buildLibrary(context: Context): JsonObject =
         buildJsonObject {
-            put("updatedAt", System.currentTimeMillis())
+            // The stamp is this device's last My List edit (spec 2026-12-11,
+            // F2), not the build time: a fresh install's first Sync-now must
+            // not outrank the account's real list.
+            put("updatedAt", SyncEditStamps.publishStamp(context, SyncEditStamps.LIBRARY))
             val prefs = scopedPrefs(context, "kbstream_library")
             put("my_list", prefs.getString("my_list", null) ?: "")
             // The personal lists are NOT here any more: they travel on their
@@ -1637,7 +1666,10 @@ object PrefsPayloadBuilder {
     fun buildLibraryLists(context: Context): JsonObject {
         val prefs = scopedPrefs(context, "kbstream_library")
         return buildJsonObject {
-            put("updatedAt", System.currentTimeMillis())
+            put(
+                "updatedAt",
+                SyncEditStamps.publishStamp(context, SyncEditStamps.LIBRARY_LISTS)
+            )
             put("lists", prefs.getString("personal_lists", null) ?: "")
             put("deleted", prefs.getString("personal_lists_deleted", null) ?: "")
         }
@@ -1657,7 +1689,10 @@ object PrefsPayloadBuilder {
      */
     fun buildDismissals(context: Context): JsonObject =
         buildJsonObject {
-            put("updatedAt", System.currentTimeMillis())
+            // Last local dismissal (spec 2026-12-11, F2), not build time: an
+            // offline dismissal must keep its own, older-than-build stamp so a
+            // sibling's Sync-now cannot resurrect it.
+            put("updatedAt", SyncEditStamps.publishStamp(context, SyncEditStamps.DISMISSALS))
             val prefs = scopedPrefs(context, "continue_watching_dismissals")
             put(
                 "dismissals_json",
@@ -2100,6 +2135,63 @@ object PrefsPayloadApplier {
         // Kitsu, MAL and AniList were enrolled - the reason is unchanged.)
         if (PrefsRowTombstones.isRetired(payload)) return
 
+        // F5 (release blocker spec 2026-12-11): ONE apply per key at a time, and
+        // a stamp gate on every one. The realtime collector launches each event
+        // on the shared scope, so two events for the same key used to land in
+        // whichever order the scheduler chose - an older blob could overwrite a
+        // newer one. The mutex makes the order the arrival order; the stamps
+        // make a replay or a genuinely stale payload a no-op instead of a win.
+        val incomingStamp = payloadUpdatedAt(payload)
+        val stampScope = PrefsApplyStamps.scopeOf(profileId)
+        prefsApplyMutex.withLock {
+            if (RealtimePrefRules.isDeletedBy(
+                    incomingStamp,
+                    PrefsApplyStamps.deleted(context, stampScope, prefKey)
+                )
+            ) {
+                return
+            }
+            if (RealtimePrefRules.isStale(
+                    incomingStamp,
+                    PrefsApplyStamps.applied(context, stampScope, prefKey)
+                )
+            ) {
+                return
+            }
+            applyForKey(context, profileId, prefKey, payload, live)
+            PrefsApplyStamps.recordApplied(context, stampScope, prefKey, incomingStamp)
+
+            // A tracker session this device just ADOPTED is a new grant that
+            // never went through a connect screen (spec 2026-11-18, taste drain
+            // F2): the ratings queue could sit behind it forever, because
+            // `isLegClosed` re-opens a leg whose grant changed only when a drain
+            // runs. Draining here - only for a ratings leg's auth key, only for
+            // the active profile, and only when the pulled blob actually
+            // differed - is what makes an adopted session land the pending
+            // queue, per tracker, where the tracker is known.
+            if (changed && live) {
+                adoptedRatingsTracker(prefKey)?.let { tracker ->
+                    com.kennyb1201.kbstream.data.library.TasteRatingSubmission
+                        .onTrackerConnected(context, tracker)
+                }
+                _revision.value += 1
+            }
+        }
+    }
+
+    /**
+     * Every key's handler, run under the per-key apply gate above.
+     *
+     * Split out of [applyForProfile] so the gate cannot be bypassed by a new key
+     * being added here with its own early returns.
+     */
+    private fun applyForKey(
+        context: Context,
+        profileId: String?,
+        prefKey: String,
+        payload: JsonObject,
+        live: Boolean
+    ) {
         when (prefKey) {
             PrefsPayloadBuilder.KEY_DISPLAY_PREFS ->
                 applyDisplayPrefs(context, payload, profileId, live)
@@ -2150,20 +2242,36 @@ object PrefsPayloadApplier {
                     context, payload
                 )
         }
+    }
 
-        // A tracker session this device just ADOPTED is a new grant that never
-        // went through a connect screen (spec 2026-11-18, taste drain F2): the
-        // ratings queue could sit behind it forever, because `isLegClosed`
-        // re-opens a leg whose grant changed only when a drain runs. Draining here
-        // - only for a ratings leg's auth key, only for the active profile, and
-        // only when the pulled blob actually differed - is what makes an adopted
-        // session land the pending queue, per tracker, where the tracker is known.
-        if (changed && live) {
-            adoptedRatingsTracker(prefKey)?.let { tracker ->
-                com.kennyb1201.kbstream.data.library.TasteRatingSubmission
-                    .onTrackerConnected(context, tracker)
+    /**
+     * A hard DELETE of a prefs row (release blocker spec 2026-12-11, F5).
+     *
+     * The row is gone from the account, so the local copy must not be resurrected
+     * by a replay: the deletion is stamped, which drops every later UPSERT at or
+     * below it. The stores whose SYNCED state is that key alone are cleared; a
+     * store shared by two keys (the library holds My List AND the personal
+     * lists) is left alone, because clearing it would wipe the other key's data
+     * and a stamped deletion is what actually stops the resurrection.
+     */
+    fun applyDeletionForProfile(
+        context: Context,
+        profileId: String?,
+        prefKey: String,
+        deletedAtMs: Long = System.currentTimeMillis()
+    ) {
+        PrefsApplyStamps.recordDeleted(
+            context,
+            PrefsApplyStamps.scopeOf(profileId),
+            prefKey,
+            deletedAtMs
+        )
+        val exclusive = STORE_KEYS.firstOrNull { it.first == prefKey }?.second.orEmpty()
+            .filter { store -> STORE_KEYS.count { pair -> store in pair.second } == 1 }
+        exclusive.forEach { store ->
+            runCatching {
+                profilePrefs(context, store, profileId).edit().clear().apply()
             }
-            _revision.value += 1
         }
     }
 
@@ -2318,6 +2426,25 @@ object PrefsPayloadApplier {
                 "droppedEntries=${parsed.dropped}",
             profileId
         )
+        // F4 (release blocker spec 2026-12-11): a HELD removal is not left to
+        // wait for a second pull. This device republishes the pin set it kept,
+        // with a newer stamp, so the account's blob heals instead of the
+        // omission landing later - the self-healing half of the one-pull hold.
+        // Only for the profile on screen: the publish builder reads the ACTIVE
+        // profile's store, and a sibling's pins are that sibling's to repair.
+        if (
+            adoption.held.isNotEmpty() &&
+            (profileId == null ||
+                profileId == com.kennyb1201.kbstream.data.sync.ProfileManager
+                    .activeProfile.value?.id)
+        ) {
+            runCatching {
+                com.kennyb1201.kbstream.data.library.LibraryHomeRails
+                    .write(context, adopted)
+            }.onFailure {
+                android.util.Log.w(TAG, "held pin republish failed: ${it.message}")
+            }
+        }
         // Home reads the pins while it composes, so a rail adopted from the
         // account appears without waiting for some other state change.
         if (live) _revision.value += 1
@@ -2354,7 +2481,11 @@ object PrefsPayloadApplier {
                 remotePackJson = str(StreamBadgeEngine.KEY_PACK_JSON),
                 localPackJson = prefs.getString(StreamBadgeEngine.KEY_PACK_JSON, null)
                     .orEmpty(),
-                localStamp = localStamp
+                localStamp = localStamp,
+                // F2 (spec 2026-12-11): the payload's own stamp is the
+                // sibling's last LOCAL edit, so an older pack (or a fresh
+                // install that never edited one) cannot replace this device's.
+                remoteUpdatedAt = stamp("updatedAt")
             )
         ) {
             BadgePackSyncRules.Decision.Ignore -> Unit
@@ -3119,11 +3250,18 @@ object PrefsPayloadApplier {
             return
         }
 
+        // F6 (spec 2026-12-11): the adopted pair keeps the SENDER's generation,
+        // never a fresh one of this device's - this device minted nothing, and
+        // bumping the number here would make its copy look newer than the pair
+        // it just received on the next round trip.
+        val incomingGeneration =
+            text(TraktTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
         store.save(
             TraktToken(
                 accessToken = access,
                 refreshToken = nextRefresh,
-                expiresAtEpochMillis = expiresAt
+                expiresAtEpochMillis = expiresAt,
+                generation = maxOf(local?.generation ?: 0L, incomingGeneration)
             )
         )
         store.setAccountSlug(slug)
@@ -3328,7 +3466,14 @@ object PrefsPayloadApplier {
                 refreshToken = nextRefresh,
                 expiresAtMs = expiresAt,
                 viewerId = nextViewerId,
-                viewerName = nextViewerName
+                viewerName = nextViewerName,
+                // F6 (spec 2026-12-11): the sender's generation, floored by
+                // this device's own - a pull never claims a newer pair than the
+                // one it received.
+                generation = maxOf(
+                    local?.generation ?: 0L,
+                    text(KitsuTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
+                )
             )
         )
         AuthSyncTrace.record(PrefsPayloadBuilder.KEY_KITSU_AUTH, profileId, AuthSyncTrace.ADOPTED)
@@ -3410,7 +3555,12 @@ object PrefsPayloadApplier {
             MalToken(
                 accessToken = access,
                 refreshToken = nextRefresh,
-                expiresAtMs = expiresAt
+                expiresAtMs = expiresAt,
+                // F6 (spec 2026-12-11): same generation rule as Kitsu.
+                generation = maxOf(
+                    local?.generation ?: 0L,
+                    text(MalTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
+                )
             )
         )
         AuthSyncTrace.record(PrefsPayloadBuilder.KEY_MAL_AUTH, profileId, AuthSyncTrace.ADOPTED)

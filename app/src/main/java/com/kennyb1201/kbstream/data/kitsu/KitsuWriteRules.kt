@@ -17,7 +17,14 @@ internal data class KitsuToken(
     val refreshToken: String?,
     val expiresAtMs: Long,
     val viewerId: String? = null,
-    val viewerName: String? = null
+    val viewerName: String? = null,
+    /**
+     * The pair's ordering across devices (release blocker spec 2026-12-11, F6).
+     * Kitsu rotates the refresh token, and the session is account-shared, so a
+     * sibling's newer pair is adopted instead of refreshing over it. 0 is a pair
+     * written before this field existed.
+     */
+    val generation: Long = 0L
 ) {
     fun isUsable(nowMs: Long): Boolean = accessToken.isNotBlank() && expiresAtMs > nowMs
 }

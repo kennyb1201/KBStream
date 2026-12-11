@@ -1,0 +1,67 @@
+package com.kennyb1201.kbstream.data.sync
+
+/**
+ * How a pulled profiles blob merges ONE profile record (release blocker spec
+ * 2026-12-11, F3).
+ *
+ * The old merge was "remote wins per id", with one exception: an absent
+ * `pinHash` kept the local one. Two field failures came out of that:
+ *
+ *  - a stale blob (an old device coming online) reverted a ceiling, a name or a
+ *    PIN the household had just changed on another device;
+ *  - clearing a PIN never propagated, because "absent" meant "keep local" - so a
+ *    removed PIN stayed on every sibling.
+ *
+ * The record now carries its own `updatedAtMs`, and the merge is last-write-wins
+ * per id: the newer record wins WHOLE (including an absent PIN meaning "this
+ * profile has no PIN"), a tie keeps local, and a blob from a build without the
+ * stamp is the oldest claim there is.
+ *
+ * Pure, so the conservative cases (a legacy blob, a tie, a PIN clear) are JVM
+ * tests rather than a promise.
+ */
+internal object ProfileMergeRules {
+
+    const val KEEP_LOCAL = "local"
+    const val TAKE_REMOTE = "remote"
+
+    /**
+     * Which copy of one profile the merge keeps.
+     *
+     * Strictly newer wins, so equal stamps keep this device's copy: a tie means
+     * two devices wrote at the same millisecond and neither is more right, and
+     * flipping between them on every pull is the ping-pong a tie-break exists
+     * to stop. A legacy remote record has no stamp, i.e. 0, so it can only win
+     * over a local record that has no stamp either.
+     */
+    fun winner(localEditMs: Long, remoteEditMs: Long): String =
+        if (remoteEditMs > localEditMs) TAKE_REMOTE else KEEP_LOCAL
+
+    /**
+     * The merged profile's PIN hash, given the winner.
+     *
+     * When the REMOTE record wins, its own statement decides: an explicit
+     * `pinClearedAtMs` means the PIN was removed there (and the clear must
+     * propagate), and otherwise the record's `pinHash` is authoritative - which
+     * may be absent because the profile has no PIN, which is a statement too.
+     * When the LOCAL record wins, its hash stands unchanged.
+     */
+    fun pinFor(
+        chosen: String,
+        localPinHash: String?,
+        remotePinHash: String?,
+        remotePinClearedAtMs: Long
+    ): String? = when (chosen) {
+        TAKE_REMOTE -> if (remotePinClearedAtMs > 0L) null else remotePinHash
+        else -> localPinHash
+    }
+
+    /**
+     * Whether a payload record may be treated as a statement at all.
+     *
+     * A record with no `updatedAtMs` came from a build that predates the stamp
+     * (or a device that never wrote one): it is merged as the oldest claim, so
+     * it never replaces a stamped local record.
+     */
+    fun isLegacy(remoteEditMs: Long): Boolean = remoteEditMs <= 0L
+}

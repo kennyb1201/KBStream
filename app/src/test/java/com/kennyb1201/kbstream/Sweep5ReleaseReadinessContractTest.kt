@@ -40,21 +40,24 @@ class Sweep5ReleaseReadinessContractTest {
         )
         assertTrue(
             "the exchange must be inside the lock",
-            source.contains("return refreshMutex.withLock { refreshIfDueLocked(nowMs) }")
+            source.contains("return refreshMutex.withLock {") &&
+                source.contains("refreshIfDueLocked(nowMs, first.accessToken, first.generation)")
         )
-        // Two due-checks: the cheap pre-check outside the lock and the
-        // authoritative one inside it. A queued caller that finds a fresh pair
+        // Three due-checks: the cheap pre-check outside the lock, the one that
+        // decides whether an adopted (sibling-refreshed) pair may be used as-is,
+        // and the authoritative one. A queued caller that finds a fresh pair
         // must return without spending the single-use refresh token.
         assertEquals(
             "a refresh must be re-checked under the lock as well as before it",
-            2,
+            3,
             Regex("TraktDeviceFlowRules\\.refreshDue\\(token\\.expiresAtEpochMillis, nowMs\\)")
                 .findAll(source)
                 .count()
         )
         assertTrue(
-            "the locked body is what does the exchange",
-            source.contains("private suspend fun refreshIfDueLocked(nowMs: Long): Boolean")
+            "the locked body is what does the exchange, starting from the pair it saw",
+            source.contains("private suspend fun refreshIfDueLocked(") &&
+                source.contains("basedOnGeneration: Long")
         )
     }
 

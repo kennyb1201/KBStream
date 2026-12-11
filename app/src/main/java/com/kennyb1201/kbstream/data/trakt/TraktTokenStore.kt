@@ -58,6 +58,9 @@ internal class TraktTokenStore(
         const val KEY_ACCESS_TOKEN = "access_token"
         const val KEY_REFRESH_TOKEN = "refresh_token"
         const val KEY_EXPIRES_AT = "expires_at_ms"
+
+        /** The pair's ordering across devices (spec 2026-12-11, F6). */
+        const val KEY_GENERATION = "generation"
         const val KEY_ACCOUNT_SLUG = "account_slug"
 
         /**
@@ -129,6 +132,9 @@ internal class TraktTokenStore(
             ?.putString(KEY_ACCESS_TOKEN, token.accessToken)
             ?.putString(KEY_REFRESH_TOKEN, token.refreshToken)
             ?.putLong(KEY_EXPIRES_AT, token.expiresAtEpochMillis)
+            // The pair's ordering across devices (spec 2026-12-11, F6): a
+            // sibling's rotated pair only replaces this one when it is newer.
+            ?.putLong(KEY_GENERATION, token.generation)
             // A fresh session retires a lingering disconnect marker, so it
             // cannot be republished over the live token on the next push.
             ?.putBoolean(KEY_SIGNED_OUT, false)
@@ -186,7 +192,8 @@ internal class TraktTokenStore(
         return TraktToken(
             accessToken = access,
             refreshToken = prefs?.getString(KEY_REFRESH_TOKEN, null),
-            expiresAtEpochMillis = prefs?.getLong(KEY_EXPIRES_AT, 0L) ?: 0L
+            expiresAtEpochMillis = prefs?.getLong(KEY_EXPIRES_AT, 0L) ?: 0L,
+            generation = prefs?.getLong(KEY_GENERATION, 0L) ?: 0L
         )
     }
 

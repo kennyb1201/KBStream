@@ -427,6 +427,18 @@ object ProfileManager {
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(pinHash = clean.takeIf { it.isNotEmpty() }?.let { hashPin(it) })
         }
+        // The PIN removal gets its own stamp (spec 2026-12-11, F3): it is the
+        // statement that lets a sibling clear the same PIN instead of keeping
+        // the hash the old "absent means keep local" rule preserved. Setting a
+        // PIN spends the marker, so a later merge cannot read the record as
+        // "cleared" because an old removal stamp was still lying around.
+        val pinMarker = Prefs.file(context, PREFS).edit()
+        if (clean.isEmpty()) {
+            pinMarker.putLong(profilePinClearedKey(profileId), System.currentTimeMillis())
+        } else {
+            pinMarker.remove(profilePinClearedKey(profileId))
+        }
+        pinMarker.apply()
         saveProfiles(context, updated)
         _profiles.value = updated
         pushProfilesBlob(context, updated)
@@ -958,7 +970,13 @@ object ProfileManager {
     private fun saveProfiles(
         context: Context,
         profiles: List<Profile>,
-        cloudRepair: Boolean = false
+        cloudRepair: Boolean = false,
+        /**
+         * Whether this write is a LOCAL edit (spec 2026-12-11, F3). Every edit
+         * stamps each profile it writes, which is the merge's LWW input; the
+         * cloud-apply path passes false because a pulled blob is not an edit.
+         */
+        stampEdits: Boolean = true
     ): Boolean {
         if (servingUnreadableBlob && !cloudRepair) {
             Log.e(
@@ -990,10 +1008,19 @@ object ProfileManager {
                 profile.copy(pinHash = null)
             }
         }
-        Prefs.file(context, PREFS)
-            .edit()
+        val prefs = Prefs.file(context, PREFS)
+        val editor = prefs.edit()
             .putString(KEY_PROFILES, json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Profile.serializer()), stripped))
-            .apply()
+        if (stampEdits) {
+            // One stamp per record this write changed: the merge compares it
+            // against the sibling's, so a local ceiling/PIN/name edit must
+            // outrank the account's older copy.
+            val now = System.currentTimeMillis()
+            profiles.forEach { profile ->
+                editor.putLong(profileEditKey(profile.id), now)
+            }
+        }
+        editor.apply()
         if (cloudRepair) {
             // The blob just became readable, and this session has to know it: a
             // stale flag would refuse the NEXT edit the viewer makes.
@@ -1006,6 +1033,11 @@ object ProfileManager {
     fun profilesSyncBlob(context: Context): JsonObject =
         buildJsonObject {
             put("updatedAt", System.currentTimeMillis())
+            // Per-record stamps (spec 2026-12-11, F3). The blob-level
+            // `updatedAt` above is the payload's age; the merge below it is the
+            // per-id LWW, so each record carries its own edit time and its PIN
+            // removal when it has one.
+            val profileStamps = Prefs.file(context, PREFS)
             // The removals ride along with the list: without them a sibling
             // cannot tell "this profile was deleted" from "this blob was built
             // by a device that never had it" and puts it back (see
@@ -1075,6 +1107,17 @@ object ProfileManager {
                             }
                             put("guest", p.guest)
                             put("createdAt", p.createdAt)
+                            // This device's last edit of THIS record, or 0 when
+                            // it only ever adopted it. 0 is the merge's "oldest
+                            // claim", so a record this device never edited can
+                            // never revert a sibling's newer one.
+                            put(
+                                "updatedAtMs",
+                                profileStamps.getLong(profileEditKey(p.id), 0L)
+                            )
+                            profileStamps.getLong(profilePinClearedKey(p.id), 0L)
+                                .takeIf { it > 0L }
+                                ?.let { put("pinClearedAtMs", it) }
                         }
                     )
                 }
@@ -1186,6 +1229,12 @@ object ProfileManager {
      * tombstones (the last profile on the account was deleted) is a payload to
      * apply, not an empty one to ignore.
      */
+    /** Prefs key of one profile's last LOCAL edit stamp (spec 2026-12-11, F3). */
+    private fun profileEditKey(id: String): String = "profile_edit_at:$id"
+
+    /** Prefs key of one profile's last PIN REMOVAL stamp (spec 2026-12-11, F3). */
+    private fun profilePinClearedKey(id: String): String = "profile_pin_cleared_at:$id"
+
     fun applyProfilesPayload(context: Context, payload: kotlinx.serialization.json.JsonObject) {
         val arr = payload["profiles"] as? JsonArray ?: return
         val list = arr.mapNotNull { el ->
@@ -1221,6 +1270,22 @@ object ProfileManager {
                 createdAt = lng("createdAt") ?: 0L
             )
         }
+        // Per-record stamps (spec 2026-12-11, F3): the record's own last edit,
+        // and its PIN removal when it made one. Absent = a legacy blob, which
+        // the merge treats as the oldest claim there is.
+        val remoteStamps = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val id = str("id") ?: return@mapNotNull null
+            id to (str("updatedAtMs")?.toLongOrNull() ?: 0L)
+        }.toMap()
+        val remotePinCleared = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val id = str("id") ?: return@mapNotNull null
+            val cleared = str("pinClearedAtMs")?.toLongOrNull() ?: 0L
+            if (cleared <= 0L) null else id to cleared
+        }.toMap()
         // The usage each profile's blob carried, applied AFTER the merge so a
         // pulled blob can never hand a child a fresh budget (Settings M1).
         val usage = arr.mapNotNull { el ->
@@ -1265,31 +1330,67 @@ object ProfileManager {
 
         val local = loadProfiles(context)
         val localById = local.associateBy { it.id }
-        val byId = (local + list).associateBy { it.id }
-        val merged = byId.values
-            // A blob from an OLDER build carries no pinHash (the field used to
-            // be left out on purpose, see profilesSyncBlob): a remote entry for a
-            // profile this device holds then arrives with null, and this merge
-            // (remote wins per id) would replace the local hash with it -
-            // erasing the PIN on the very device that set one. A present hash is
-            // account state now and wins; an absent one keeps what this device
-            // has.
-            .map { remote ->
-                val localPin = localById[remote.id]?.pinHash
-                if (remote.pinHash == null && !localPin.isNullOrBlank()) {
-                    remote.copy(pinHash = localPin)
-                } else {
-                    remote
+        val remoteById = list.associateBy { it.id }
+        val stampPrefs = Prefs.file(context, PREFS)
+        val adoptedStamps = mutableMapOf<String, Long>()
+        val adoptedPinClears = mutableMapOf<String, Long>()
+        // Per-id LWW (release blocker spec 2026-12-11, F3). The old merge was
+        // "remote wins per id" with an absent `pinHash` kept from local: a stale
+        // blob reverted a ceiling/name/PIN, and a CLEARED PIN never propagated.
+        // Now the newer record wins whole, a tie keeps local, and a legacy blob
+        // (no stamp) is the oldest claim there is.
+        val merged = (local.map { it.id } + list.map { it.id }).distinct()
+            .mapNotNull { id ->
+                val localProfile = localById[id]
+                val remote = remoteById[id]
+                when {
+                    remote == null -> localProfile
+                    localProfile == null -> remote
+                    else -> {
+                        val localStamp = stampPrefs.getLong(profileEditKey(id), 0L)
+                        val remoteStamp = remoteStamps[id] ?: 0L
+                        val chosen = ProfileMergeRules.winner(localStamp, remoteStamp)
+                        if (chosen == ProfileMergeRules.TAKE_REMOTE) {
+                            val cleared = remotePinCleared[id] ?: 0L
+                            if (remoteStamp > 0L) adoptedStamps[id] = remoteStamp
+                            if (cleared > 0L) adoptedPinClears[id] = cleared
+                            remote.copy(
+                                pinHash = ProfileMergeRules.pinFor(
+                                    chosen = chosen,
+                                    localPinHash = localProfile.pinHash,
+                                    remotePinHash = remote.pinHash,
+                                    remotePinClearedAtMs = cleared
+                                )
+                            )
+                        } else {
+                            localProfile
+                        }
+                    }
                 }
             }
             .filterNot { it.id in deleted }
             .sortedBy { it.createdAt }
         val removed = local.map { it.id }.filterNot { id -> merged.any { it.id == id } }
 
+        // The adopted stamps land BEFORE the save so the write below cannot
+        // restamp a record this device only received (that would make a pull
+        // look like a local edit and beat the sibling on the next round trip).
+        if (adoptedStamps.isNotEmpty() || adoptedPinClears.isNotEmpty()) {
+            val stampEditor = stampPrefs.edit()
+            adoptedStamps.forEach { (id, stamp) ->
+                stampEditor.putLong(profileEditKey(id), stamp)
+            }
+            adoptedPinClears.forEach { (id, stamp) ->
+                stampEditor.putLong(profilePinClearedKey(id), stamp)
+            }
+            stampEditor.apply()
+        }
+
         // cloudRepair: a pulled payload is a COMPLETE list, not "the local list
         // plus a change", so writing it over a blob this build could not read is
-        // the repair that flag exists to allow - and it clears the flag.
-        saveProfiles(context, merged, cloudRepair = true)
+        // the repair that flag exists to allow - and it clears the flag. The
+        // stamps were handled above, so this write must not claim them as edits.
+        saveProfiles(context, merged, cloudRepair = true, stampEdits = false)
         _profiles.value = merged
         // Today's usage, per profile, MAX-merged into this device's counters
         // (Settings M1). Nothing here can lower a counter: a pull is a
@@ -1342,6 +1443,17 @@ object ProfileManager {
             Prefs.file(context, PREFS)
                 .edit().remove(KEY_ACTIVE).apply()
             onActiveProfileChanged(null)
+        } else if (activeBefore != null) {
+            // F3: the profile on screen was CHANGED by another device. Replace
+            // this device's copy in place - no switch, no restart - so a
+            // tightened (or loosened) kids ceiling, a new PIN and the limits
+            // are live the moment the merge lands. MainActivity collects
+            // activeProfile, which is what re-applies Kids Mode to the screen.
+            val fresh = merged.firstOrNull { it.id == activeBefore }
+            if (fresh != null && fresh != _activeProfile.value) {
+                _activeProfile.value = fresh
+                Log.i(TAG, "active profile refreshed from sync")
+            }
         }
         // Nothing is activated when this device has no active profile, for the
         // same reason the delete branches above activate nothing: a pull is not

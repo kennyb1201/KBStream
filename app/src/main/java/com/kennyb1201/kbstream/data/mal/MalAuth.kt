@@ -151,6 +151,16 @@ internal object MalAuth {
                 fresh.accessToken != current.accessToken &&
                 fresh.expiresAtMs > System.currentTimeMillis()
             ) {
+                // F6 (spec 2026-12-11): the adopted pair is traced, and an
+                // expired one is never taken - it would turn a recoverable race
+                // into a reconnect.
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                    context = context.applicationContext,
+                    tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.MAL,
+                    generation = fresh.generation,
+                    adopted = true,
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED
+                )
                 return@withLock fresh.accessToken
             }
 
@@ -183,7 +193,19 @@ internal object MalAuth {
                 }
             }
 
-            MalTokenStore(context).save(refreshed)
+            val nextGeneration =
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
+                    localGeneration = fresh?.generation ?: 0L,
+                    accountGeneration = 0L
+                )
+            MalTokenStore(context).save(refreshed.copy(generation = nextGeneration))
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                context = context.applicationContext,
+                tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.MAL,
+                generation = nextGeneration,
+                adopted = false,
+                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED
+            )
             // MAL's access token lives one hour and its refresh token is
             // single-use: the account copy is stale the moment this rotates, and
             // a sibling left holding the consumed token is stranded within the

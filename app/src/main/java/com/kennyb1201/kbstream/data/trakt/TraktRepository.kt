@@ -456,12 +456,48 @@ class TraktRepository private constructor(private val context: Context?) {
         // it must not queue behind another screen's refresh.
         val first = store.read() ?: return false
         if (!TraktDeviceFlowRules.refreshDue(first.expiresAtEpochMillis, nowMs)) return true
-        return refreshMutex.withLock { refreshIfDueLocked(nowMs) }
+        return refreshMutex.withLock {
+            refreshIfDueLocked(nowMs, first.accessToken, first.generation)
+        }
     }
 
-    /** [refreshIfDue]'s body, run under [refreshMutex] with a re-read pair. */
-    private suspend fun refreshIfDueLocked(nowMs: Long): Boolean {
+    /**
+     * [refreshIfDue]'s body, run under [refreshMutex] with a re-read pair.
+     *
+     * F6 (release blocker spec 2026-12-11): Trakt's refresh token is single-use
+     * and the session is account-shared, so a sibling that refreshed first has
+     * already spent the token this call was about to present. The re-read pair
+     * is checked for that: a HIGHER generation than the one this call started
+     * from is the sibling's rotated pair, and adopting it is the only answer
+     * that does not burn a `invalid_grant` and sign the viewer out.
+     */
+    private suspend fun refreshIfDueLocked(
+        nowMs: Long,
+        basedOnAccessToken: String,
+        basedOnGeneration: Long
+    ): Boolean {
         val token = store.read() ?: return false
+        if (token.accessToken != basedOnAccessToken || token.generation > basedOnGeneration) {
+            // Another device's pair was adopted while this call queued. It is
+            // used as-is when it is still valid; an expired one is never taken
+            // as an answer and falls through to this device's own refresh.
+            val usable = !TraktDeviceFlowRules.refreshDue(token.expiresAtEpochMillis, nowMs)
+            if (com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.shouldAdopt(
+                    before = basedOnGeneration,
+                    after = token.generation,
+                    usable = usable
+                )
+            ) {
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                    context = context?.applicationContext,
+                    tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT,
+                    generation = token.generation,
+                    adopted = true,
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED
+                )
+                return true
+            }
+        }
         if (!TraktDeviceFlowRules.refreshDue(token.expiresAtEpochMillis, nowMs)) return true
         val refresh = token.refreshToken ?: return false
         if (!TraktConfig.isConfigured) return false
@@ -473,9 +509,40 @@ class TraktRepository private constructor(private val context: Context?) {
                     clientId = TraktConfig.clientId
                 )
             )
-        }.getOrNull() ?: return false
-        val body = response.body() ?: return false
-        val access = body.accessToken?.takeIf { it.isNotBlank() } ?: return false
+        }.getOrNull()
+        val body = response?.body()
+        val access = body?.accessToken?.takeIf { it.isNotBlank() }
+        if (body == null || access == null) {
+            // One recovery re-read before anything declares the grant dead
+            // (spec F6): the sibling's rotated pair can land DURING this call,
+            // and a refresh refused because of it says nothing about the grant.
+            val recovered = store.read()
+            val adopted = recovered != null &&
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.shouldAdopt(
+                    before = token.generation,
+                    after = recovered.generation,
+                    usable = !TraktDeviceFlowRules
+                        .refreshDue(recovered.expiresAtEpochMillis, nowMs)
+                )
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                context = context?.applicationContext,
+                tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT,
+                generation = recovered?.generation ?: token.generation,
+                adopted = adopted,
+                outcome = if (adopted) {
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED
+                } else if (response == null) {
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                } else {
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFUSED
+                }
+            )
+            return adopted
+        }
+        val generation = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
+            localGeneration = token.generation,
+            accountGeneration = 0L
+        )
         store.save(
             TraktToken(
                 accessToken = access,
@@ -484,8 +551,16 @@ class TraktRepository private constructor(private val context: Context?) {
                     createdAtEpochSeconds = body.createdAtEpochSeconds,
                     expiresInSeconds = body.expiresInSeconds,
                     nowMs = nowMs
-                )
+                ),
+                generation = generation
             )
+        )
+        com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+            context = context?.applicationContext,
+            tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT,
+            generation = generation,
+            adopted = false,
+            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED
         )
         // A refresh ROTATES the single-use refresh token, so the account copy
         // is now stale: push the new pair or a sibling will be signed out as

@@ -5626,6 +5626,13 @@ Log.d(
             // Timestamped like the library blob so an offline dismissal on
             // one device isn't clobbered by an older cloud row.
             val appCtx = getApplication<Application>()
+            // F2 (release blocker spec 2026-12-11): the blob's stamp is THIS
+            // edit, and only a device that dismissed something publishes one -
+            // a fresh install's Sync-now must not resurrect them.
+            com.kennyb1201.kbstream.data.sync.SyncEditStamps.markEdited(
+                appCtx,
+                com.kennyb1201.kbstream.data.sync.SyncEditStamps.DISMISSALS
+            )
             com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
                 appCtx,
                 com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_DISMISSALS,

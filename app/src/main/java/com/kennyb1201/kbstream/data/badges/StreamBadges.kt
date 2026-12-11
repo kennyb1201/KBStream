@@ -205,6 +205,13 @@ object StreamBadgeEngine {
     /** Store a fetched pack; returns false when parsing failed. */
     fun savePack(context: Context, url: String, json: String): Boolean {
         val normalized = normalizePack(json) ?: return false
+        // F2 (release blocker spec 2026-12-11): this import IS the edit the
+        // published blob is stamped with. Without it the bulk push has nothing
+        // to say about the pack, and a fresh install cannot overwrite it.
+        com.kennyb1201.kbstream.data.sync.SyncEditStamps.markEdited(
+            context,
+            com.kennyb1201.kbstream.data.sync.SyncEditStamps.BADGE_PACK
+        )
         prefs(context).edit()
             .putString(KEY_PACK_URL, url.trim())
             .putString(KEY_PACK_JSON, normalized)
@@ -267,6 +274,12 @@ object StreamBadgeEngine {
      */
     fun clearPack(context: Context) {
         val now = System.currentTimeMillis()
+        // A removal is an EDIT (F2): it publishes with its own stamp and rides
+        // the cleared-at tombstone, so removing the last pack still propagates.
+        com.kennyb1201.kbstream.data.sync.SyncEditStamps.markEdited(
+            context,
+            com.kennyb1201.kbstream.data.sync.SyncEditStamps.BADGE_PACK
+        )
         prefs(context).edit().clear().apply()
         prefs(context).edit()
             .putLong(KEY_CLEARED_AT, now)

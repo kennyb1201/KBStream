@@ -128,15 +128,24 @@ internal object KitsuAuth {
         }
 
         return refreshMutex.withLock {
-            // Another waiter may have refreshed while this one queued; Kitsu
-            // rotates the refresh token, so adopting theirs is the only correct
-            // answer.
+            // Another waiter - or another DEVICE through sync - may have
+            // refreshed while this one queued; Kitsu rotates the refresh token,
+            // so adopting theirs is the only correct answer (spec 2026-12-11,
+            // F6: the adopted pair is traced, and an expired one is never
+            // taken).
             val fresh = KitsuTokenStore(context).read()
             if (
                 fresh != null &&
                 fresh.accessToken != current.accessToken &&
                 fresh.isUsable(System.currentTimeMillis())
             ) {
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                    context = context.applicationContext,
+                    tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.KITSU,
+                    generation = fresh.generation,
+                    adopted = true,
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED
+                )
                 return@withLock fresh.accessToken
             }
 
@@ -168,11 +177,25 @@ internal object KitsuAuth {
                 }
             }
 
+            val nextGeneration =
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
+                    localGeneration = fresh?.generation ?: 0L,
+                    accountGeneration = 0L
+                )
             KitsuTokenStore(context).save(
                 refreshed.copy(
                     viewerId = refreshed.viewerId ?: fresh?.viewerId ?: store.viewerId(),
-                    viewerName = refreshed.viewerName ?: fresh?.viewerName
+                    viewerName = refreshed.viewerName ?: fresh?.viewerName,
+                    // F6: the mint is one generation past the pair it replaced.
+                    generation = nextGeneration
                 )
+            )
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                context = context.applicationContext,
+                tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.KITSU,
+                generation = nextGeneration,
+                adopted = false,
+                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED
             )
             // A refresh ROTATES the single-use refresh token, so the account
             // copy is stale until this lands: a sibling left holding the

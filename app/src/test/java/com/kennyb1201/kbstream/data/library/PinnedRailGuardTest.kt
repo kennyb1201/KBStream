@@ -81,15 +81,20 @@ class PinnedRailGuardTest {
     }
 
     @Test
-    fun `exactly half is not a collapse`() {
+    fun `exactly half is held until a second read agrees`() {
+        // CHANGED by spec 2026-12-11, F4: "exactly half is not a collapse" was
+        // the old floor, and it is the ratchet's own doorway - 100 -> 51 passes
+        // it, then 51 -> 26 passes it, and the rails are gone in three reads.
+        // Any answer below the baseline is now held until the same-or-worse
+        // count is confirmed, while the half rule below still reads as before.
         val verdict = guardPinnedRailPrune(
             pinsForSource = 2,
             liveCount = 3,
             state = state(count = 6),
             nowMs = 5L
         )
-        assertTrue("half of the lists is a plausible account", verdict.allow)
-        assertEquals(PINNED_RAIL_GUARD_NONE, verdict.guard)
+        assertFalse("half of the lists is still below what was accepted", verdict.allow)
+        assertEquals(PINNED_RAIL_GUARD_RATCHET_WAIT, verdict.guard)
     }
 
     @Test
@@ -103,6 +108,80 @@ class PinnedRailGuardTest {
         assertTrue(verdict.allow)
         assertEquals(0L, verdict.state.collapseSeenAtMs)
         assertEquals(4, verdict.state.lastGoodCount)
+    }
+
+    @Test
+    fun `a first reconcile on a fresh install cannot prune from one of ten`() {
+        // No guard history at all: the baseline comes from the PINS, so a read
+        // that answers one list while ten are pinned is a hold, not a prune.
+        val verdict = guardPinnedRailPrune(
+            pinsForSource = 10,
+            liveCount = 1,
+            state = PinnedRailGuardState(source = "BINGECAT_LIST"),
+            nowMs = 1_000L
+        )
+        assertFalse("1 of 10 is not a shrink", verdict.allow)
+        assertEquals(PINNED_RAIL_GUARD_RATCHET_WAIT, verdict.guard)
+        assertEquals(1, verdict.state.pendingLowerCount)
+    }
+
+    @Test
+    fun `a ratchet of lower counts never confirms`() {
+        // The reported 100 -> 51 -> 26 sequence, one hour apart. None of these
+        // is a confirmation of the previous one, because each read is lower
+        // than the count under confirmation and the count then REPLACES the
+        // pending claim.
+        var cursor = PinnedRailGuardState(source = "BINGECAT_LIST", lastGoodCount = 100)
+        var now = 0L
+        listOf(51, 26, 14, 7).forEach { live ->
+            now += PINNED_RAIL_RATCHET_CONFIRM_MS
+            val verdict = guardPinnedRailPrune(
+                pinsForSource = 100,
+                liveCount = live,
+                state = cursor,
+                nowMs = now
+            )
+            assertFalse("a ratchet step ($live) is never a prune", verdict.allow)
+            cursor = verdict.state
+        }
+    }
+
+    @Test
+    fun `the same-or-worse count one window later does prune`() {
+        // A genuine deletion: the read agrees with itself an hour apart, so the
+        // smaller set is the truth and the pins go.
+        val first = guardPinnedRailPrune(
+            pinsForSource = 10,
+            liveCount = 4,
+            state = PinnedRailGuardState(source = "BINGECAT_LIST", lastGoodCount = 10),
+            nowMs = 1_000L
+        )
+        assertFalse(first.allow)
+        val second = guardPinnedRailPrune(
+            pinsForSource = 10,
+            liveCount = 4,
+            state = first.state,
+            nowMs = 1_000L + PINNED_RAIL_RATCHET_CONFIRM_MS
+        )
+        assertTrue("two agreeing complete reads are a statement", second.allow)
+        assertEquals(PINNED_RAIL_GUARD_PRUNE, second.guard)
+        assertEquals(4, second.state.lastGoodCount)
+        assertEquals(0, second.state.pendingLowerCount)
+    }
+
+    @Test
+    fun `a partial drop inside the ratchet window never confirms`() {
+        var cursor = PinnedRailGuardState(source = "BINGECAT_LIST", lastGoodCount = 10)
+        repeat(10) { index ->
+            val verdict = guardPinnedRailPrune(
+                pinsForSource = 10,
+                liveCount = 4,
+                state = cursor,
+                nowMs = 1_000L + index * 60_000L
+            )
+            assertFalse("read ${index + 1} is inside the hour", verdict.allow)
+            cursor = verdict.state
+        }
     }
 
     @Test

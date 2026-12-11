@@ -191,7 +191,7 @@ object Diagnostics {
         // one. The blobs are skipped silently when a profile never connected a
         // leg, so without this line a capture reads the same whether the row was
         // filtered out or the whole sync was broken (spec 2026-11-13, F6.2/F6.3).
-        report.appendLine(authSyncLine())
+        report.appendLine(authSyncLine(context))
         // The home manager's arrangement, per key (spec 2026-11-27): a rail
         // moved on the phone that never arrives on the TV used to read the same
         // whether the push never queued or the guard rejected the pull. This is
@@ -1202,6 +1202,12 @@ object Diagnostics {
             append("lastPush=${absoluteOrNever(SupabaseSync.lastPushAtMs.value)} ")
             append("pending=${SupabaseSync.pendingOutboxCount.value} ")
             append("realtime=${SupabaseSync.realtimeStatus.value}/${SupabaseSync.realtimeChannelCount.value}ch")
+            // F1 (spec 2026-12-11): whether the move to server-stamped
+            // `updated_at` has cleared this device's pull watermarks once, and
+            // who stamps the column. A paste can then tell a repaired install
+            // from one still pulling against device clocks.
+            appendLine()
+            append(SupabaseSync.watermarkDiagnostic(context))
             // The automatic push's two halves, on their own lines under the same
             // section (spec 2026-11-14, F3). `lastPush=never pending=0` could not
             // say which half was dead; these two can. Both read from the sync
@@ -1235,7 +1241,7 @@ object Diagnostics {
      * process saw ([AuthSyncTrace]). Keys, profile labels and outcomes only -
      * never a token, a viewer name or an account id.
      */
-    private fun authSyncLine(): String {
+    private fun authSyncLine(context: Context): String {
         val profiles = ProfileManager.profiles.value
         val published = SupabaseSync.lastPushedPrefKeys.value
             .split(',')
@@ -1244,8 +1250,13 @@ object Diagnostics {
             val who = event.profileId?.let { profileLabel(profiles, it) } ?: "global"
             "${event.key.removeSuffix("_auth")}=$who/${event.outcome}"
         }
+        // F6 (spec 2026-12-11): the last refresh verdict per tracker, so a
+        // "it disconnected by itself" paste can tell a rotation race the device
+        // ADOPTED from a grant that was actually refused.
+        val refreshes = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.line(context)
         return "sync auth: published=${published.joinToString(",").ifEmpty { "none" }} " +
-            "pulled=${pulled.joinToString(",").ifEmpty { "none" }}"
+            "pulled=${pulled.joinToString(",").ifEmpty { "none" }}" +
+            if (refreshes.isEmpty()) "" else "\n" + refreshes
     }
 
     /**

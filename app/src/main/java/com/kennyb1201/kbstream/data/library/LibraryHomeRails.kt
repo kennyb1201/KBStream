@@ -381,6 +381,16 @@ object LibraryHomeRails {
         // stores is the whole promise, so holds for pins it no longer names go
         // at the same moment (spec F3).
         PinnedRailHoldStore.retain(context, rails)
+        // A sync adoption holding a pin's removal waited for a second pull to
+        // agree (spec 2026-12-10, F5). A local re-pin of that same ref IS the
+        // newer statement (spec 2026-12-11, F4), so the hold is spent here
+        // instead of letting the next stale blob remove the pin the viewer just
+        // put back.
+        val pending = PinnedRailStateStore.pendingSyncRemovals(context)
+        val rePinned = rails.map { it.key }.filter { it in pending }.toSet()
+        if (rePinned.isNotEmpty()) {
+            PinnedRailStateStore.putPendingSyncRemovals(context, pending - rePinned)
+        }
         prefs(context).edit()
             .putString(KEY_BLOB, encode(rails))
             .putLong(SYNCED_AT_KEY, System.currentTimeMillis())

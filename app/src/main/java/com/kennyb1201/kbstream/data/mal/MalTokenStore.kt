@@ -43,6 +43,9 @@ internal class MalTokenStore(
         const val KEY_ACCESS_TOKEN = "access_token"
         const val KEY_REFRESH_TOKEN = "refresh_token"
         const val KEY_EXPIRES_AT = "expires_at_ms"
+
+        /** The pair's ordering across devices (spec 2026-12-11, F6). */
+        const val KEY_GENERATION = "generation"
         const val KEY_SIGNED_OUT = "signed_out"
         const val KEY_NEEDS_RECONNECT = "needs_reconnect"
 
@@ -89,6 +92,7 @@ internal class MalTokenStore(
             ?.putString(KEY_ACCESS_TOKEN, token.accessToken)
             ?.putString(KEY_REFRESH_TOKEN, token.refreshToken)
             ?.putLong(KEY_EXPIRES_AT, token.expiresAtMs)
+            ?.putLong(KEY_GENERATION, token.generation)
             // A fresh session retires both markers: it is neither a deliberate
             // disconnect nor a dead grant any more.
             ?.putBoolean(KEY_SIGNED_OUT, false)
@@ -126,7 +130,12 @@ internal class MalTokenStore(
 
     fun read(): MalToken? {
         val access = accessToken() ?: return null
-        return MalToken(access, refreshToken(), expiresAtMs())
+        return MalToken(
+            access,
+            refreshToken(),
+            expiresAtMs(),
+            prefs?.getLong(KEY_GENERATION, 0L) ?: 0L
+        )
     }
 
     fun hasSession(): Boolean = accessToken() != null

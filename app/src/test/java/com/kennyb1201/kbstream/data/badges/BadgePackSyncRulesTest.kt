@@ -32,14 +32,66 @@ class BadgePackSyncRulesTest {
     }
 
     @Test
-    fun `a pack this device does not have is adopted`() {
+    fun `a pack this device does not have is adopted when it is newer`() {
         assertEquals(
             Decision.AdoptPack,
             BadgePackSyncRules.decide(
                 remoteClearedAt = 0L,
                 remotePackJson = otherPack,
                 localPackJson = somePack,
-                localStamp = 1_000L
+                localStamp = 1_000L,
+                remoteUpdatedAt = 2_000L
+            )
+        )
+    }
+
+    @Test
+    fun `an older or equal pack keeps the local one`() {
+        assertEquals(
+            "F2: a pack is a blob like any other - only a strictly newer edit wins",
+            Decision.Ignore,
+            BadgePackSyncRules.decide(
+                remoteClearedAt = 0L,
+                remotePackJson = otherPack,
+                localPackJson = somePack,
+                localStamp = 2_000L,
+                remoteUpdatedAt = 1_000L
+            )
+        )
+        assertEquals(
+            Decision.Ignore,
+            BadgePackSyncRules.decide(
+                remoteClearedAt = 0L,
+                remotePackJson = otherPack,
+                localPackJson = somePack,
+                localStamp = 2_000L,
+                remoteUpdatedAt = 2_000L
+            )
+        )
+    }
+
+    @Test
+    fun `a legacy payload cannot replace a configured device`() {
+        assertEquals(
+            "a payload with no stamp is the oldest claim there is",
+            Decision.Ignore,
+            BadgePackSyncRules.decide(
+                remoteClearedAt = 0L,
+                remotePackJson = otherPack,
+                localPackJson = somePack,
+                localStamp = 5_000L,
+                remoteUpdatedAt = 0L
+            )
+        )
+        assertEquals(
+            "but a device with nothing of its own may still take it",
+            Decision.AdoptPack,
+            BadgePackSyncRules.decide(
+                remoteClearedAt = 0L,
+                remotePackJson = otherPack,
+                localPackJson = "",
+                localStamp = 0L,
+                remoteUpdatedAt = 1_000L
             )
         )
     }
@@ -101,14 +153,15 @@ class BadgePackSyncRulesTest {
     }
 
     @Test
-    fun `a payload with an older removal but a pack still adopts the pack`() {
+    fun `a payload with an older removal but a NEWER pack still adopts the pack`() {
         assertEquals(
             Decision.AdoptPack,
             BadgePackSyncRules.decide(
                 remoteClearedAt = 1_000L,
                 remotePackJson = otherPack,
                 localPackJson = somePack,
-                localStamp = 2_000L
+                localStamp = 2_000L,
+                remoteUpdatedAt = 3_000L
             )
         )
     }

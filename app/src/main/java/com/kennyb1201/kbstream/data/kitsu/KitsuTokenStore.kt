@@ -46,6 +46,9 @@ internal class KitsuTokenStore(
         const val KEY_ACCESS_TOKEN = "access_token"
         const val KEY_REFRESH_TOKEN = "refresh_token"
         const val KEY_EXPIRES_AT = "expires_at_ms"
+
+        /** The pair's ordering across devices (spec 2026-12-11, F6). */
+        const val KEY_GENERATION = "generation"
         const val KEY_VIEWER_ID = "viewer_id"
         const val KEY_VIEWER_NAME = "viewer_name"
         const val KEY_SIGNED_OUT = "signed_out"
@@ -77,6 +80,7 @@ internal class KitsuTokenStore(
             ?.putString(KEY_ACCESS_TOKEN, token.accessToken)
             ?.putString(KEY_REFRESH_TOKEN, token.refreshToken)
             ?.putLong(KEY_EXPIRES_AT, token.expiresAtMs)
+            ?.putLong(KEY_GENERATION, token.generation)
             ?.putString(KEY_VIEWER_ID, token.viewerId)
             ?.putString(KEY_VIEWER_NAME, token.viewerName)
             // A fresh session retires both markers: it is neither a deliberate
@@ -94,6 +98,7 @@ internal class KitsuTokenStore(
             accessToken = access,
             refreshToken = p.getString(KEY_REFRESH_TOKEN, null),
             expiresAtMs = p.getLong(KEY_EXPIRES_AT, 0L),
+            generation = p.getLong(KEY_GENERATION, 0L),
             viewerId = p.getString(KEY_VIEWER_ID, null)?.takeIf { it.isNotBlank() },
             viewerName = p.getString(KEY_VIEWER_NAME, null)?.takeIf { it.isNotBlank() }
         )

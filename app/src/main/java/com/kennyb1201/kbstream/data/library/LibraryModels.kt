@@ -592,6 +592,13 @@ object LocalLibraryStore {
      * survive) and enqueues a push (a no-op outbox entry when signed out).
      */
     private fun pushLibrarySync(context: Context) {
+        // F2 (release blocker spec 2026-12-11): this is the only path a My List
+        // edit takes, so it is where the blob's publish stamp and its "this
+        // device edited" gate are set.
+        com.kennyb1201.kbstream.data.sync.SyncEditStamps.markEdited(
+            context,
+            com.kennyb1201.kbstream.data.sync.SyncEditStamps.LIBRARY
+        )
         prefs(context).edit()
             .putLong("library_synced_at", System.currentTimeMillis())
             .apply()
@@ -1114,6 +1121,13 @@ object LocalLibraryStore {
      * [com.kennyb1201.kbstream.data.sync.LocalListSyncRules]).
      */
     private fun pushListsSync(context: Context) {
+        // F2 (release blocker spec 2026-12-11): the account blob carries this
+        // edit's stamp, and the bulk push only sends it because this device
+        // actually edited - a fresh install's empty lists publish nothing.
+        com.kennyb1201.kbstream.data.sync.SyncEditStamps.markEdited(
+            context,
+            com.kennyb1201.kbstream.data.sync.SyncEditStamps.LIBRARY_LISTS
+        )
         com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
             context,
             com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_LIBRARY_LISTS,

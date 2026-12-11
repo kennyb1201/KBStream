@@ -35,12 +35,17 @@ internal object BadgePackSyncRules {
      * @param localPackJson this device's stored pack, empty when it has none.
      * @param localStamp the time of this device's last pack state change - its
      *   own import or removal, or the last pack it adopted from a sibling.
+     * @param remoteUpdatedAt the payload's own stamp, which since F2 (release
+     *   blocker spec 2026-12-11) is the sibling's last LOCAL edit - never its
+     *   build time. A pack replaces this device's only when it is strictly
+     *   newer; equal or older keeps local.
      */
     internal fun decide(
         remoteClearedAt: Long,
         remotePackJson: String,
         localPackJson: String,
-        localStamp: Long
+        localStamp: Long,
+        remoteUpdatedAt: Long = 0L
     ): Decision {
         if (remoteClearedAt > 0L) {
             // The removal is a statement about the pack the sibling had. It wins
@@ -56,6 +61,11 @@ internal object BadgePackSyncRules {
         // behind it proves nothing, and must not clear a configured device.
         if (remotePackJson.isBlank()) return Decision.Ignore
         if (remotePackJson == localPackJson) return Decision.Ignore
+        // F2: same LWW rule as the other bulk blobs. A payload with no stamp
+        // (an older build's) is the oldest claim there is, so it only wins on a
+        // device with nothing of its own; a pack equal to the local stamp keeps
+        // local rather than ping-ponging the two devices' copies.
+        if (remoteUpdatedAt <= localStamp) return Decision.Ignore
         return Decision.AdoptPack
     }
 }

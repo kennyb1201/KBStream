@@ -55,11 +55,15 @@ object PinnedRailStateStore {
             if (!key.startsWith(KEY_GUARD_PREFIX)) return@forEach
             val value = (raw as? String) ?: return@forEach
             val parts = value.split(',')
-            if (parts.size != 2) return@forEach
+            // Two parts is a state written before the ratchet existed (spec
+            // 2026-12-11, F4); it reads as "nothing being confirmed", which is
+            // the safe default.
+            if (parts.size < 2 || parts.size > 3) return@forEach
             val count = parts[0].toIntOrNull() ?: return@forEach
             val seenAt = parts[1].toLongOrNull() ?: return@forEach
+            val pending = parts.getOrNull(2)?.toIntOrNull() ?: 0
             val source = key.removePrefix(KEY_GUARD_PREFIX)
-            out[source] = PinnedRailGuardState(source, count, seenAt)
+            out[source] = PinnedRailGuardState(source, count, seenAt, pending)
         }
         return out
     }
@@ -75,7 +79,7 @@ object PinnedRailStateStore {
         states.forEach { state ->
             editor.putString(
                 KEY_GUARD_PREFIX + state.source,
-                "${state.lastGoodCount},${state.collapseSeenAtMs}"
+                "${state.lastGoodCount},${state.collapseSeenAtMs},${state.pendingLowerCount}"
             )
         }
         editor.apply()

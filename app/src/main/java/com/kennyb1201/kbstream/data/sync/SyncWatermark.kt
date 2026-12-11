@@ -78,3 +78,41 @@ internal object SyncWatermark {
         }.getOrNull()
     }
 }
+
+/**
+ * The ONE-TIME watermark reset that goes with server-stamped `updated_at`
+ * (release blocker spec 2026-12-11, F1).
+ *
+ * Until this build the client wrote `updated_at` from the DEVICE clock, so rows
+ * a fast or offline device stamped could sit behind a pull watermark and never
+ * be read again. The server now owns that column (see
+ * `docs/supabase_sync_server_stamp.sql`), but every device upgrading still holds
+ * watermarks computed against the OLD, device-written stamps. Clearing them once
+ * makes the next pull read everything; every applier is idempotent and
+ * timestamp-compared, so a full re-read writes nothing it should not.
+ *
+ * The version lives in the sync prefs, so a second launch is a no-op and the
+ * reset itself is a `reset=true` ONCE in the logs - a paste can then tell the
+ * upgrade apart from an ordinary cycle.
+ */
+internal object SyncWatermarkReset {
+
+    /** Bump only when a different watermark scheme needs another full read. */
+    const val VERSION = 1
+
+    /** The pref holding the last version this device reset for (absent = 0). */
+    const val PREF_KEY = "pull_watermark_reset_version"
+
+    /** What stamps `updated_at` today: the server trigger, not the client. */
+    const val SERVER_STAMP_TRIGGER = "trigger"
+
+    /** Whether a device still at [storedVersion] has to clear its watermarks. */
+    fun shouldReset(storedVersion: Int): Boolean = storedVersion < VERSION
+
+    /**
+     * The diagnostics line: whether the one-time reset has run on this device,
+     * and who stamps the column. Words only - no ids, no timestamps.
+     */
+    fun line(reset: Boolean, serverStamp: String = SERVER_STAMP_TRIGGER): String =
+        "sync.watermark reset=$reset serverStamp=$serverStamp"
+}

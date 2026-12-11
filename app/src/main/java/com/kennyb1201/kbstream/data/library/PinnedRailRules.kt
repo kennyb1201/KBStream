@@ -20,7 +20,16 @@ data class PinnedRailGuardState(
     val source: String,
     val lastGoodCount: Int = 0,
     /** When this source first answered with a collapse, or 0 when it did not. */
-    val collapseSeenAtMs: Long = 0L
+    val collapseSeenAtMs: Long = 0L,
+    /**
+     * The count of the read being confirmed, or 0 when none is (spec
+     * 2026-12-11, F4). A confirmation has to be of the SAME-OR-WORSE count:
+     * otherwise a source that answers 51, then 26, then 14 would "confirm" a
+     * smaller number with evidence about a larger one and ratchet its way down
+     * one read at a time - which is exactly the reported 100 -> 51 -> 26 -> 14
+     * loss.
+     */
+    val pendingLowerCount: Int = 0
 )
 
 /** What the guard says about one source's answer this pass. */
@@ -36,6 +45,12 @@ const val PINNED_RAIL_GUARD_NONE = "none"
 const val PINNED_RAIL_GUARD_COLLAPSE = "collapse"
 const val PINNED_RAIL_GUARD_SECOND_READ = "secondRead"
 
+/** A partial drop below the pin-count baseline, waiting for its confirming read. */
+const val PINNED_RAIL_GUARD_RATCHET_WAIT = "ratchet-wait"
+
+/** A partial drop confirmed by a second agreeing read: the prune is allowed. */
+const val PINNED_RAIL_GUARD_PRUNE = "prune"
+
 /**
  * How long a collapsed answer must stand before a second one is believed.
  *
@@ -46,54 +61,101 @@ const val PINNED_RAIL_GUARD_SECOND_READ = "secondRead"
 const val PINNED_RAIL_COLLAPSE_REPEAT_MS = 30L * 60L * 1000L
 
 /**
+ * How long a PARTIAL drop must stand before a second read may accept it
+ * (spec 2026-12-11, F4).
+ *
+ * Longer than the collapse window on purpose: a collapse to nothing is either a
+ * failed read or a deleted account, while a partial drop is the shape a paged
+ * or rate-limited read takes - and that is the one that used to ratchet a rail
+ * list down a little on every refresh.
+ */
+const val PINNED_RAIL_RATCHET_CONFIRM_MS = 60L * 60L * 1000L
+
+/**
  * Whether one source's [liveCount] answer may prune its [pinsForSource] pins.
  *
- * A source that answers with NOTHING while pins name it, or with less than half
- * of its last accepted count, is a COLLAPSE: it is not believed on the first
- * read. It is recorded, and the same answer is believed only when it repeats at
- * least [repeatMs] after it was first seen - which is what lets a genuinely
- * deleted-everything account converge while a one-off bad read never deletes a
- * rail.
+ * Two floors now stand under a prune (spec 2026-12-11, F4):
  *
- * [state] carries the last good count and the first collapse stamp, and the
- * verdict returns the state to store. A well-formed answer clears the collapse
- * stamp and becomes the new good count.
+ *  - **A baseline seeded from the pins themselves.** The effective last-good
+ *    count is `max(lastGoodCount, pinsForSource)`: a first reconcile on a fresh
+ *    install has no history, and "one of ten" used to look like an ordinary
+ *    shrink because there was nothing to compare it to. A read that cannot
+ *    account for the pinned lists never prunes them.
+ *  - **A confirmation of the SAME-OR-WORSE count.** A drop below the baseline is
+ *    held, and only a later read at the same-or-lower count, at least the
+ *    window apart, may accept it. A 100 -> 51 -> 26 sequence therefore never
+ *    confirms: 26 is not 51's confirmation, and 51 was not 100's.
+ *
+ * A source that answers with NOTHING while pins name it is still the special
+ * case it was: [PINNED_RAIL_GUARD_COLLAPSE], believed one TTL later, because a
+ * genuinely deleted-everything account has to converge.
+ *
+ * [state] carries the baseline and the pending confirmation, and the verdict
+ * returns the state to store. A well-formed answer clears both and becomes the
+ * new good count.
  */
 fun guardPinnedRailPrune(
     pinsForSource: Int,
     liveCount: Int,
     state: PinnedRailGuardState,
     nowMs: Long,
-    repeatMs: Long = PINNED_RAIL_COLLAPSE_REPEAT_MS
+    repeatMs: Long = PINNED_RAIL_COLLAPSE_REPEAT_MS,
+    ratchetMs: Long = PINNED_RAIL_RATCHET_CONFIRM_MS
 ): PinnedRailGuardVerdict {
-    val collapsed = pinsForSource > 0 && (
-        liveCount <= 0 ||
-            (state.lastGoodCount > 0 && liveCount * 2 < state.lastGoodCount)
-        )
-    if (!collapsed) {
+    val live = liveCount.coerceAtLeast(0)
+    // The pins are EVIDENCE, not a memory: a read that cannot account for them
+    // is below the floor no matter what the last accepted count was.
+    val baseline = maxOf(state.lastGoodCount, pinsForSource.coerceAtLeast(0))
+    val belowBaseline = baseline > 0 && live < baseline
+    if (!belowBaseline) {
         return PinnedRailGuardVerdict(
             allow = true,
             guard = PINNED_RAIL_GUARD_NONE,
-            state = state.copy(lastGoodCount = liveCount.coerceAtLeast(0), collapseSeenAtMs = 0L)
+            state = state.copy(
+                lastGoodCount = live,
+                collapseSeenAtMs = 0L,
+                pendingLowerCount = 0
+            )
         )
     }
+    // A collapse to NOTHING keeps its own, shorter window.
+    val total = live <= 0
+    val window = if (total) repeatMs else ratchetMs
     val seenAt = state.collapseSeenAtMs
-    val confirmed = seenAt > 0L && nowMs - seenAt >= repeatMs
+    val pendingCount = state.pendingLowerCount
+    // AGREEMENT is the whole rule: the confirming read must report the SAME
+    // count this device is confirming, and the stamp says how long that
+    // pending answer has stood. `seenAt > 0` is what marks a pending claim, so
+    // a collapse to zero (pending count 0) confirms like any other count.
+    //
+    // A LOWER read is a different claim, not a confirmation - that is what
+    // stops 100 -> 51 -> 26, where each read "confirms" the one before it and
+    // the rails are gone in three refreshes.
+    val agrees = live == pendingCount
+    val confirmed = seenAt > 0L && agrees && nowMs - seenAt >= window
     if (confirmed) {
         return PinnedRailGuardVerdict(
             allow = true,
-            guard = PINNED_RAIL_GUARD_SECOND_READ,
-            state = state.copy(lastGoodCount = liveCount.coerceAtLeast(0), collapseSeenAtMs = 0L)
+            guard = if (total) PINNED_RAIL_GUARD_SECOND_READ else PINNED_RAIL_GUARD_PRUNE,
+            state = state.copy(
+                lastGoodCount = live,
+                collapseSeenAtMs = 0L,
+                pendingLowerCount = 0
+            )
         )
     }
+    // Held: the pin set is not trusted to this answer. The FIRST stamp of a
+    // confirmation is kept, not overwritten - a read every launch must still add
+    // up to the window passing - but a read that is HIGHER than the one being
+    // confirmed replaces it, because it is a different claim.
+    val keepStamp = seenAt > 0L && agrees
     return PinnedRailGuardVerdict(
-        // Held: the pin set is not trusted to this answer. The FIRST stamp is
-        // kept, not overwritten - a read every launch must still add up to the
-        // window passing, or a source that is broken every morning would never
-        // confirm and never converge either.
         allow = false,
-        guard = PINNED_RAIL_GUARD_COLLAPSE,
-        state = state.copy(collapseSeenAtMs = if (seenAt > 0L) seenAt else nowMs)
+        guard = if (total) PINNED_RAIL_GUARD_COLLAPSE else PINNED_RAIL_GUARD_RATCHET_WAIT,
+        state = state.copy(
+            collapseSeenAtMs = if (keepStamp) seenAt else nowMs,
+            pendingLowerCount = if (keepStamp) pendingCount else live
+        )
     )
 }
 

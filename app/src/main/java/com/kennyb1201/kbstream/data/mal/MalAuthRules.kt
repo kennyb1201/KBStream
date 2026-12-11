@@ -83,7 +83,14 @@ internal data class MalToken(
     val accessToken: String,
     val refreshToken: String?,
     /** Epoch ms after which [accessToken] is dead. */
-    val expiresAtMs: Long
+    val expiresAtMs: Long,
+    /**
+     * The pair's ordering across devices (release blocker spec 2026-12-11, F6).
+     * MAL rotates the refresh token, and the session is account-shared, so a
+     * sibling's newer pair is adopted instead of refreshing over it. 0 is a pair
+     * written before this field existed.
+     */
+    val generation: Long = 0L
 )
 
 /**
