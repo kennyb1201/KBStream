@@ -173,7 +173,8 @@ object StreamBadgeEngine {
                     filters = cached.filters,
                     oversizedPack = cached.oversized,
                     loadMs = 0L,
-                    cacheHit = true
+                    cacheHit = true,
+                    packKey = key
                 )
             }
             synchronized(cacheLock) {
@@ -182,7 +183,8 @@ object StreamBadgeEngine {
                         filters = cached.filters,
                         oversizedPack = cached.oversized,
                         loadMs = 0L,
-                        cacheHit = true
+                        cacheHit = true,
+                        packKey = key
                     )
                 }
                 val started = System.nanoTime()
@@ -194,7 +196,8 @@ object StreamBadgeEngine {
                     filters = compiled.filters,
                     oversizedPack = compiled.oversized,
                     loadMs = loadMs,
-                    cacheHit = false
+                    cacheHit = false,
+                    packKey = key
                 )
             }
         }

@@ -333,7 +333,12 @@ internal object TorBoxResolve {
             // thrown out of it still prints the stages it got through.
             val story = ResolveStory(
                 cached = if (cachedWasMemo) "memo" else "net",
-                cachedMs = System.currentTimeMillis() - checkStartedAt
+                cachedMs = System.currentTimeMillis() - checkStartedAt,
+                // Spec 2026-12-11, F4: `none` on a create-capable resolve used
+                // to read exactly like "no pre-mint was possible". It was
+                // VETOED, and the veto is the invariant (never create for a row
+                // that was not played), not a missing optimisation.
+                premint = if (allowCreate && !premint) "vetoed-create" else "none"
             )
             val resolveStartedAt = System.currentTimeMillis()
             // Cancellable, not plain runCatching: a cancel is not a failed
@@ -701,16 +706,25 @@ internal object TorBoxResolve {
             return torrent
         }
 
-        story.account = "mylist"
-        story.files = "memo"
-        findInAccount(apiKey, hash)?.let { torrent ->
-            rememberTorrent(context, apiKey, hash, torrent)
-            return torrent
+        // Spec 2026-12-11, F4: a fresh snapshot for this key that does NOT list
+        // the hash has already answered the question `mylist` would ask. The
+        // full account download was pure toll on the reported press - the paste
+        // read `account=create`, which hid the `mylist` stage that preceded it.
+        // Only a missing or stale snapshot pays it.
+        val snapshotAnswered = TorBoxCloudCache.snapshotFor(apiKey) != null
+        if (!snapshotAnswered) {
+            story.account = "mylist"
+            story.files = "memo"
+            findInAccount(apiKey, hash)?.let { torrent ->
+                rememberTorrent(context, apiKey, hash, torrent)
+                return torrent
+            }
         }
 
         if (!allowCreate) return null
 
-        story.account = "create"
+        story.account = if (snapshotAnswered) "snapshot-miss-create" else "create"
+        val filesStartedAt = System.currentTimeMillis()
         val id = createTorrent(apiKey, hash)
         if (id == null) {
             // DUPLICATE_ITEM (spec F2): the account already holds it, so the
@@ -732,17 +746,21 @@ internal object TorBoxResolve {
         // delay, not Thread.sleep: this runs on a coroutine, and the wait has to
         // be cancellable like the calls around it (spec F2).
         story.files = "net"
-        repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
-            val torrent = fetchTorrent(apiKey, id)
-            if (torrent != null && torrent.files.isNotEmpty()) {
-                rememberTorrent(context, apiKey, hash, torrent)
-                return torrent
+        try {
+            repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
+                val torrent = fetchTorrent(apiKey, id)
+                if (torrent != null && torrent.files.isNotEmpty()) {
+                    rememberTorrent(context, apiKey, hash, torrent)
+                    return torrent
+                }
+                // Retries are 1-based: attempt 0 is the first try, and the wait
+                // before the second try is delayMs(1) = 300 ms, then 600 ms.
+                if (attempt < TorBoxBackoff.ATTEMPTS - 1) delay(TorBoxBackoff.delayMs(attempt + 1))
             }
-            // Retries are 1-based: attempt 0 is the first try, and the wait
-            // before the second try is delayMs(1) = 300 ms, then 600 ms.
-            if (attempt < TorBoxBackoff.ATTEMPTS - 1) delay(TorBoxBackoff.delayMs(attempt + 1))
+            return Torrent(id, emptyList())
+        } finally {
+            story.filesMs += System.currentTimeMillis() - filesStartedAt
         }
-        return Torrent(id, emptyList())
     }
 
     /**

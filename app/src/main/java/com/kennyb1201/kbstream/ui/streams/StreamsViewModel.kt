@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.SourceAddonMemory
 import com.kennyb1201.kbstream.data.reporting.AutoplayGraceTrace
+import com.kennyb1201.kbstream.data.reporting.BadgeTrace
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
@@ -97,6 +98,17 @@ data class ResolvedSources(
      * add-on's rows, no tabs and no way out, however long they waited.
      */
     val complete: Boolean = true,
+    /**
+     * Whether the badge pack AND the per-add-on tabs were applied before this
+     * answer returned (spec 2026-12-11, F3).
+     *
+     * False for the press-of-Play resolve: badges and tabs are picker concerns,
+     * and awaiting them was 13.1 s of the reported 34.6 s start (see
+     * `badges: ... matchMs=13110`). The picker's own load applies them, so a
+     * picker opened on this answer must not treat it as the target's finished
+     * load - the same rule [complete] already follows for a partial collection.
+     */
+    val badgesAwaited: Boolean = true,
     /**
      * The add-ons that FAILED for this answer, by their own names.
      *
@@ -798,7 +810,11 @@ class StreamsViewModel @Inject constructor(
             // answer is what froze one add-on's rows into the picker forever.
             // A partial answer still paints - it is a real list - and the
             // picker that opens on it loads in full.
-            if (resolved.complete) {
+            //
+            // Spec 2026-12-11, F3: an answer that skipped the badge pack and
+            // the tabs is not the target's finished load either, for the same
+            // reason. The picker opens on it and runs its own load.
+            if (resolved.complete && resolved.badgesAwaited) {
                 _loadedKey.value = "$contentType:$streamId"
             }
             _isLoading.value = false
@@ -965,9 +981,11 @@ class StreamsViewModel @Inject constructor(
             // opened, which is also the pure rule's word for it.
             var fastHeadKind = AutoPlayQuality.CLASS_NONE
             val loopStartedAtMs = SystemClock.elapsedRealtime()
-            // `fast-good`, `wait-expired` or `all-answered`, for the one line
-            // this press reports (see AutoplayGraceTrace).
+            // `fast-good`, `wait-expired`, `debrid-deadline` or `all-answered`,
+            // for the one line this press reports (see AutoplayGraceTrace), and
+            // WHICH deadline reached it (spec 2026-12-11, F1).
             var closeReason = "all-answered"
+            var closeClock = "none"
             // Spec F3: the hashes this press has already sent to the cached
             // check, and how many of them there were - the count is F4's
             // `cachedChecked` word, which tells a cold-process fast close from
@@ -1095,10 +1113,39 @@ class StreamsViewModel @Inject constructor(
                     // has now either answered or run out its own 15 s), and a
                     // strong hand had its grace. Either way nobody is still
                     // answering that collection should wait for.
-                    closeReason = AutoplayDebridWait.closeReason(
-                        fastExpired = fastLeftMs != null && fastLeftMs <= 0L,
-                        heldOpen = debridHeldOpen
+                    //
+                    // Spec 2026-12-11, F1: the reason is read from the clock
+                    // that ACTUALLY reached its deadline, recomputed AFTER the
+                    // wait. Deciding it from `fastLeftMs` as computed before
+                    // the wait named every waited-out close "wait-expired" -
+                    // the field paste read `reason=wait-expired waited=4147ms
+                    // waitSetting=10` beside `debridOutstanding=1`.
+                    val closedAt = SystemClock.elapsedRealtime()
+                    val graceCloseAt = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
+                        AutoplayDebridWait.graceCloseAtMs(
+                            graceOpenedAtMs = graceOpenedAtMs,
+                            waitMs = firstResultGraceMs,
+                            pressStartedAtMs = loopStartedAtMs,
+                            hold = debridHeldOpen
+                        )
+                    } else {
+                        null
+                    }
+                    val fastCloseAt = if (fastOpenedAtMs > 0L) {
+                        fastOpenedAtMs + FAST_GOOD_GRACE_MS
+                    } else {
+                        null
+                    }
+                    val clock = AutoplayDebridWait.closeClock(
+                        fastLeftMs = fastCloseAt?.let { it - closedAt },
+                        graceLeftMs = graceCloseAt?.let { it - closedAt }
                     )
+                    closeClock = if (clock == AutoplayDebridWait.CLOCK_WAIT && debridHeldOpen) {
+                        AutoplayDebridWait.CLOCK_DEBRID
+                    } else {
+                        clock
+                    }
+                    closeReason = AutoplayDebridWait.closeReason(clock, debridHeldOpen)
                     complete = false
                     break
                 }
@@ -1133,6 +1180,9 @@ class StreamsViewModel @Inject constructor(
                 // the memo, where the walk and the badge pass read it.
                 answerChecks.forEach { it.cancel() }
             }
+            // The collection is over: this is the one stage of the press's
+            // chain that is measured here (spec 2026-12-11, F5).
+            val collectMs = SystemClock.elapsedRealtime() - loopStartedAtMs
             // One line per press, and only for the auto-play route: the picker's
             // own load passes no grace at all, and a press that waited for every
             // add-on closed for its own reason (see AutoplayGraceTrace).
@@ -1147,17 +1197,22 @@ class StreamsViewModel @Inject constructor(
                         cachedChecked = cachedChecked,
                         fastHead = fastHeadKind,
                         debridOutstanding = debridOutstanding(debridCapable, collected),
-                        pick = pickNow,
+                        // The HEAD, not the pick (spec 2026-12-11, F2): this
+                        // is the row the answer-order hand would start, and it
+                        // is not the row the walk plays - the ranked, deduped
+                        // and fenced list is built after this line. The true
+                        // pick names its own row in `autoplay.pick`.
+                        head = pickNow,
                         // Spec 2026-12-11, F7: the fields that name WHICH
                         // mechanism fired. Read from the same facts the rules
-                        // read, so a paste cannot disagree with the pick.
+                        // read, so a paste cannot disagree with the head.
                         waitSetting = firstResultGraceMs / 1000L,
                         debridCapable = debridCapable.size,
                         debridAnswered = AutoplayDebridWait.answeredWord(
                             debridAnswerKinds(debridCapable, collected)
                         ),
-                        pickAddon = pickAddonWord(pickNow, collected),
-                        pickClass = pickNow?.let { row ->
+                        headAddon = headAddonWord(pickNow, collected),
+                        headClass = pickNow?.let { row ->
                             AutoPlayQuality.fastClass(
                                 stream = row,
                                 addonOf = addonOfCollected(collected),
@@ -1165,7 +1220,7 @@ class StreamsViewModel @Inject constructor(
                                 cachedHashes = TorBoxClient.knownCached(listOf(row.infoHash))
                             )
                         } ?: AutoPlayQuality.CLASS_NONE,
-                        pickWhy = "rank",
+                        closeClock = closeClock,
                         ranker = AppPreferences.getUseStreamRanker(getApplication()),
                         torboxKey = if (hasDebridServiceConfigured()) "profile" else "none"
                     )
@@ -1423,8 +1478,22 @@ class StreamsViewModel @Inject constructor(
         // the default pool (Sentry ANDROID-1X: a large pack against a deep
         // list was caught on Main here), and one session per fetch means a row
         // shared by All and an add-on's tab is resolved once (spec F1/F3).
+        //
+        // Spec 2026-12-11, F3: the PRESS-OF-PLAY resolve does not wait for
+        // them at all. On the reported press the pack cost 13.1 s of a 34.6 s
+        // start, between collection and the walk, for chips and tabs the walk
+        // never reads. Badges and tabs are the picker's concerns: the picker's
+        // own load applies them (and [ResolvedSources.badgesAwaited] says an
+        // autoplay answer must not stand as that finished load).
+        val badgesAwaited = firstResultGraceMs == null
         val badgeSession = StreamBadgeEngine.session(getApplication())
-        val withBadges = withContext(Dispatchers.Default) { badgeSession.apply(deduped) }
+        val badgeStartedAt = SystemClock.elapsedRealtime()
+        val withBadges = if (badgesAwaited) {
+            withContext(Dispatchers.Default) { badgeSession.apply(deduped) }
+        } else {
+            deduped
+        }
+        badgeSession.noteAwaited(SystemClock.elapsedRealtime() - badgeStartedAt)
 
         // Which copies the viewer's own debrid account already holds (see
         // TorBoxClient): a cached hash starts instantly off the CDN, with no
@@ -1472,7 +1541,12 @@ class StreamsViewModel @Inject constructor(
         // again here, and this is the pass the ANR was caught in. Nothing in
         // the block below reads or writes the UI - it builds lists - so it runs
         // off Main and the grouped answer is published back on it.
-        val addonGroupList = withContext(Dispatchers.Default) {
+        // Picker-only work (spec F3): an autoplay resolve returns without it,
+        // and publishes none of it - the picker that opens later runs its own
+        // load, which builds and applies the tabs exactly as before.
+        val addonGroupList = if (!badgesAwaited) {
+            emptyList<StreamAddonGroup>()
+        } else withContext(Dispatchers.Default) {
             results
                 .filterIsInstance<AddonLoadResult.Success>()
                 .map { result ->
@@ -1516,7 +1590,7 @@ class StreamsViewModel @Inject constructor(
         }
 
         // Same ticket guard as the streams themselves - see [isCurrentRequest].
-        if (isCurrentRequest(generation)) {
+        if (badgesAwaited && isCurrentRequest(generation)) {
             publishGroups(addonGroupList)
         }
 
@@ -1525,6 +1599,22 @@ class StreamsViewModel @Inject constructor(
         // cached, the load/match split and any budget/cap cut. No pattern,
         // title, URL or profile text.
         val badgesLine = badgeSession.reportLine()
+        // The badges line for the press-of-Play path too (spec F3): it carries
+        // `awaitedMs=0`, which is the measurement the budget names.
+        if (!badgesAwaited) {
+            BadgeTrace.note(badgesLine)
+            // The chain, stage by stage (spec F5): the press's own line, so a
+            // paste reads where the seconds went without lining up three
+            // different traces. The walk's own time is `auto-play walk=` in the
+            // caller's log.
+            val chainNow = SystemClock.elapsedRealtime()
+            AutoplayGraceTrace.note(
+                "autoplay.chain collectMs=$collectMs " +
+                    "rankMs=${chainNow - loopStartedAtMs - collectMs} " +
+                    "badgeAwaitMs=${badgeSession.awaitedMs()} " +
+                    "rankedMs=${chainNow - loopStartedAtMs}"
+            )
+        }
 
         val rankedMsg = if (useRanker) "ranked total = ${markedStreams.size}" else "unranked total = ${markedStreams.size}"
         val topMsg = "top stream = ${markedStreams.firstOrNull()?.let(::describeStream) ?: "none"}"
@@ -1577,6 +1667,7 @@ class StreamsViewModel @Inject constructor(
             streams = markedStreams,
             addons = markedStreams.map { addonByStream[streamKey(it)] },
             complete = complete,
+            badgesAwaited = badgesAwaited,
             // Which add-ons did not answer at all. A failed add-on contributes
             // no rows, so a picker built from three add-ons where one is down
             // looked exactly like a title whose third source had nothing today
@@ -1774,7 +1865,12 @@ class StreamsViewModel @Inject constructor(
      * Which side of the debrid/HTTP line the picked row's add-on is on (F7):
      * `debrid-family`, `http`, or `unknown` when the row names no add-on.
      */
-    private fun pickAddonWord(
+    /**
+     * Whose row the collection HEAD is (spec 2026-12-11, F2 renamed this from
+     * `pickAddonWord`): the answer-order hand's own startable row, never the
+     * ranked pick. The true pick's add-on is named by `autoplay.pick`.
+     */
+    private fun headAddonWord(
         pick: Stream?,
         collected: List<Pair<Int, AddonLoadResult>>
     ): String {

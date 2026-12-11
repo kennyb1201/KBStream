@@ -71,7 +71,10 @@ class ResolveStoryTest {
             outcome = "played"
         )
         assertEquals("account", story.slowStage())
-        assertTrue(story.line().endsWith("slow=account"))
+        // Spec 2026-12-11, F4: a slow line carries the stage times, so the next
+        // paste says which stage to shorten without another repro.
+        assertTrue(story.line().contains("slow=account"))
+        assertTrue("the stages are timed", story.line().contains("cachedMs=200 accountMs=4100"))
     }
 
     @Test

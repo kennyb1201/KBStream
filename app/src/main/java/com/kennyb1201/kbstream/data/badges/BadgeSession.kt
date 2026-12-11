@@ -8,7 +8,12 @@ import java.util.concurrent.atomic.AtomicLong
 /** One compiled filter: the parsed regex plus its badge display payload. */
 internal class BadgeFilter(
     val regex: Regex,
-    val badge: StreamBadge
+    val badge: StreamBadge,
+    /**
+     * A lowercase literal every match must contain, or null (spec 2026-12-11,
+     * F3 - see [BadgePrefilter]). The cheapest possible no-match test.
+     */
+    val required: String? = null
 )
 
 /**
@@ -85,7 +90,13 @@ internal class BadgeSession(
     private val filters: List<BadgeFilter>,
     private val oversizedPack: Boolean,
     private val loadMs: Long,
-    private val cacheHit: Boolean
+    private val cacheHit: Boolean,
+    /**
+     * The profile + pack fingerprint (spec 2026-12-11, F3). Part of the result
+     * memo's key, so a different pack - or another profile's pack - never
+     * reads this one's badges.
+     */
+    private val packKey: String = ""
 ) {
     private val lock = Any()
     private val ownByStream = IdentityHashMap<Stream, List<StreamBadge>>()
@@ -98,7 +109,26 @@ internal class BadgeSession(
     private val truncated = AtomicInteger()
     private val matchNanos = AtomicLong()
 
+    /** Counters the report adds for the resolve path (spec F3). */
+    private val memoHits = AtomicInteger()
+    private val prefilterSkips = AtomicInteger()
+    private val awaitedNanos = AtomicLong()
+    private val asyncNanos = AtomicLong()
+
     fun filterCount(): Int = filters.size
+
+    /** How long a caller WAITED for this session's badges (0 for autoplay). */
+    fun noteAwaited(ms: Long) {
+        if (ms > 0L) awaitedNanos.addAndGet(ms * 1_000_000L)
+    }
+
+    /** What the caller actually waited for badges (0 for autoplay). */
+    fun awaitedMs(): Long = awaitedNanos.get() / 1_000_000L
+
+    /** How long the async fold-in took, when the caller did not wait for it. */
+    fun noteAsync(ms: Long) {
+        if (ms > 0L) asyncNanos.addAndGet(ms * 1_000_000L)
+    }
 
     /**
      * Attach badges to a list from this session's one resolution per row.
@@ -143,6 +173,9 @@ internal class BadgeSession(
             "cache=${if (cacheHit) "hit" else "miss"} loadMs=$loadMs " +
             "matchMs=${matchNanos.get() / 1_000_000L} " +
             "budgetSkips=${budgetSkips.get()} truncated=${truncated.get()} " +
+            "memoHits=${memoHits.get()} prefilterSkips=${prefilterSkips.get()} " +
+            "awaitedMs=${awaitedNanos.get() / 1_000_000L} " +
+            "asyncMs=${asyncNanos.get() / 1_000_000L} " +
             "oversizedPack=${if (oversizedPack) 1 else 0}"
 
     /**
@@ -177,9 +210,25 @@ internal class BadgeSession(
                 }
             }
         if (candidates.isEmpty()) return emptyList()
+        // One lowercase copy of the row's text for every prefilter (spec F3):
+        // the regexes read the original fields, the prefilters read this.
+        val rowText = BadgeResultMemo.rowKey(candidates)
+        BadgeResultMemo.get(packKey, rowText)?.let { remembered ->
+            memoHits.incrementAndGet()
+            return remembered
+        }
+        val lowered = candidates.joinToString("\n") { it.lowercase() }
 
         val matched = LinkedHashMap<String, StreamBadge>()
         for (filter in filters) {
+            // The cheap test first (spec F3): a filter whose required literal is
+            // absent from this row cannot match, and skipping it is proved safe
+            // by [BadgePrefilter].
+            val required = filter.required
+            if (required != null && !lowered.contains(required)) {
+                prefilterSkips.incrementAndGet()
+                continue
+            }
             val budget = BadgeWorkBudget(BadgeMatchLimits.MATCH_BUDGET_PER_FILTER)
             val hit = try {
                 candidates.any { candidate ->
@@ -192,6 +241,8 @@ internal class BadgeSession(
             }
             if (hit) matched.putIfAbsent(StreamBadgeGrouping.badgeKey(filter.badge), filter.badge)
         }
-        return matched.values.toList()
+        val result = matched.values.toList()
+        BadgeResultMemo.put(packKey, rowText, result)
+        return result
     }
 }

@@ -36,6 +36,28 @@ internal object AutoplayDebridWait {
     const val CLOSE_WAIT = "wait-expired"
     const val CLOSE_DEBRID = "debrid-deadline"
 
+    /** Which deadline the wait actually reached (spec 2026-12-11, F1). */
+    const val CLOCK_FAST = "fast"
+    const val CLOCK_WAIT = "wait"
+    const val CLOCK_DEBRID = "debrid-deadline"
+
+    /**
+     * The clock that closed a collection, from the time ACTUALLY left on each.
+     *
+     * Read after the wait, never before it: the loop used to compute both
+     * remainders before waiting and then ask whether the fast one was `<= 0`,
+     * which named every close "wait-expired" - the press that commissioned this
+     * spec read `reason=wait-expired waited=4147ms waitSetting=10`, a
+     * combination no clock can produce. [fastLeftMs] and [graceLeftMs] are the
+     * remainders as they stand at the close.
+     */
+    fun closeClock(fastLeftMs: Long?, graceLeftMs: Long?): String = when {
+        fastLeftMs == null -> CLOCK_WAIT
+        graceLeftMs == null -> CLOCK_FAST
+        fastLeftMs <= graceLeftMs -> CLOCK_FAST
+        else -> CLOCK_WAIT
+    }
+
     /**
      * Whether the viewer's wait must be extended past its own setting.
      *
@@ -80,9 +102,9 @@ internal object AutoplayDebridWait {
      * reached is named for it, so a paste cannot read a debrid timeout as the
      * viewer's own limit.
      */
-    fun closeReason(fastExpired: Boolean, heldOpen: Boolean): String = when {
-        fastExpired -> CLOSE_FAST
-        heldOpen -> CLOSE_DEBRID
+    fun closeReason(clock: String, heldOpen: Boolean): String = when {
+        clock == CLOCK_FAST -> CLOSE_FAST
+        heldOpen || clock == CLOCK_DEBRID -> CLOSE_DEBRID
         else -> CLOSE_WAIT
     }
 

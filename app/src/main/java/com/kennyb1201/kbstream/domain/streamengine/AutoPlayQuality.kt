@@ -338,7 +338,19 @@ internal object AutoPlayQuality {
         waitedMs: Long,
         answered: Int,
         addons: Int,
-        pick: Stream?,
+        /**
+         * The row the RAW collected hand would start, by answer order (spec
+         * 2026-12-11, F2 renamed this `head` from `pick`).
+         *
+         * It is NOT the row autoplay plays: the played row comes from the
+         * ranked, deduped and fenced list, which this line is written before.
+         * Calling both "pick" is how the field paste came to read
+         * `pickAddon=http pickClass=hash` for a press that played an AIOSInstant
+         * hash row - two different rows with the same `res/language/kind`. The
+         * true pick is named by the `autoplay.pick` line (see
+         * [AutoplayPick]), from the list the walk was handed.
+         */
+        head: Stream?,
         /**
          * Hashes the collection checked while it was still open (spec F4), so a
          * paste can tell a cold-process `fast-good` close (checks landed and
@@ -372,22 +384,26 @@ internal object AutoPlayQuality {
          * still out when the clock ran out".
          */
         debridAnswered: String = AutoplayDebridWait.ANSWER_NONE,
-        /** `debrid-family`, `http` or `unknown` - whose row was picked (F3). */
-        pickAddon: String = "unknown",
-        /** `debrid`, `http`, `hash` or `none` - the pick's own class (F7). */
-        pickClass: String = CLASS_NONE,
-        /** `rank`, `remembered`, `binge`, `memory`, `replay`, `ceiling`, `walk-fallthrough`. */
-        pickWhy: String = "rank",
+        /** `debrid-family`, `http` or `unknown` - whose row the HEAD is (F3). */
+        headAddon: String = "unknown",
+        /** `debrid`, `http`, `hash` or `none` - the head's own class (F7). */
+        headClass: String = CLASS_NONE,
+        /**
+         * Which deadline closed the collection (spec F1): `fast`, `wait`,
+         * `debrid-deadline`, or `none` for a wait-all.
+         */
+        closeClock: String = "none",
         /** Whether the ranker ran for this press (F7): a setting, not a bug. */
         ranker: Boolean = true,
         /** `profile`, `other-profile` or `none` - where the TorBox key lives (F2/F7). */
         torboxKey: String = "none"
-    ): String = "autoplay.start reason=$reason waited=${waitedMs}ms " +
+    ): String = "autoplay.start reason=$reason closeClock=$closeClock " +
+        "waited=${waitedMs}ms " +
         "addons=$answered/$addons cachedChecked=$cachedChecked " +
         "fastHead=$fastHead debridOutstanding=$debridOutstanding " +
-        "pick=${describePick(pick)} waitSetting=$waitSetting " +
+        "head=${describePick(head)} waitSetting=$waitSetting " +
         "debridCapable=$debridCapable debridAnswered=$debridAnswered " +
-        "pickAddon=$pickAddon pickClass=$pickClass pickWhy=$pickWhy " +
+        "headAddon=$headAddon headClass=$headClass " +
         "ranker=${if (ranker) "on" else "off"} torboxKey=$torboxKey"
 
     /** The words [fastClass] and [graceLine] use for a row's class. */

@@ -453,6 +453,15 @@ object Diagnostics {
         // tell those apart (see [LibraryRailArtTrace]). Absent until a pinned
         // rail has loaded.
         LibraryRailArtTrace.lines().forEach { report.appendLine(it) }
+        // The badge line of a press-of-Play resolve, which does not wait for
+        // badges (spec 2026-12-11, F3). Its `awaitedMs=0` is the number the
+        // autoplay budget is checked against; the picker's own `badges:` line
+        // still prints inside the rank report. Absent until such a press.
+        BadgeTrace.lines().forEach { report.appendLine(it) }
+        // The row auto-play actually started and the mechanism that chose it
+        // (spec 2026-12-11, F2): the collection line names only its HEAD, and
+        // the two are different rows. Absent until a press has picked one.
+        AutoplayPickTrace.lines().forEach { report.appendLine(it) }
         // Every pinned Library rail's outcome on the last Home load (spec
         // 2026-12-10, F6): one line per pin naming pin-gone vs empty vs hidden
         // vs held vs loaded, with the row read's own exit. Below them, the last

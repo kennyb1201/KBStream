@@ -87,15 +87,64 @@ class AutoplayDebridRound2Test {
         assertEquals(
             "a debrid timeout must not read as the viewer's own limit",
             AutoplayDebridWait.CLOSE_DEBRID,
-            AutoplayDebridWait.closeReason(fastExpired = false, heldOpen = true)
+            AutoplayDebridWait.closeReason(AutoplayDebridWait.CLOCK_WAIT, heldOpen = true)
         )
         assertEquals(
             AutoplayDebridWait.CLOSE_WAIT,
-            AutoplayDebridWait.closeReason(fastExpired = false, heldOpen = false)
+            AutoplayDebridWait.closeReason(AutoplayDebridWait.CLOCK_WAIT, heldOpen = false)
         )
         assertEquals(
             AutoplayDebridWait.CLOSE_FAST,
-            AutoplayDebridWait.closeReason(fastExpired = true, heldOpen = false)
+            AutoplayDebridWait.closeReason(AutoplayDebridWait.CLOCK_FAST, heldOpen = false)
+        )
+        assertEquals(
+            "and a fast close that overlaps a held-open extension is still fast",
+            AutoplayDebridWait.CLOSE_FAST,
+            AutoplayDebridWait.closeReason(AutoplayDebridWait.CLOCK_FAST, heldOpen = true)
+        )
+    }
+
+    @Test
+    fun `the clock is the deadline that actually reached zero`() {
+        // Spec 2026-12-11, F1: read AFTER the wait, from the remainders as they
+        // stand. A press with 1.5 s of fast window and 5 s of wait left, whose
+        // wait timed out at 1.5 s, is a fast-good close.
+        assertEquals(
+            AutoplayDebridWait.CLOCK_FAST,
+            AutoplayDebridWait.closeClock(fastLeftMs = 0L, graceLeftMs = 3_500L)
+        )
+        assertEquals(
+            AutoplayDebridWait.CLOCK_WAIT,
+            AutoplayDebridWait.closeClock(fastLeftMs = 3_500L, graceLeftMs = 0L)
+        )
+        assertEquals(
+            "a fast window that is exactly as late is the shorter one",
+            AutoplayDebridWait.CLOCK_FAST,
+            AutoplayDebridWait.closeClock(fastLeftMs = 0L, graceLeftMs = 0L)
+        )
+        assertEquals(
+            "no fast window ever opened",
+            AutoplayDebridWait.CLOCK_WAIT,
+            AutoplayDebridWait.closeClock(fastLeftMs = null, graceLeftMs = 0L)
+        )
+        assertEquals(
+            "no wait window: a fast close",
+            AutoplayDebridWait.CLOCK_FAST,
+            AutoplayDebridWait.closeClock(fastLeftMs = 0L, graceLeftMs = null)
+        )
+    }
+
+    @Test
+    fun `the reported impossible combination is now readable`() {
+        // The 6880 paste: `reason=wait-expired waited=4147ms waitSetting=10`
+        // beside `debridOutstanding=1`. With the clocks read after the wait it
+        // is a fast-good close, and the debrid add-on still being out is legal
+        // under round 2's own rule (a cached hash head is a debrid head).
+        val clock = AutoplayDebridWait.closeClock(fastLeftMs = 0L, graceLeftMs = 9_800L)
+        assertEquals(AutoplayDebridWait.CLOCK_FAST, clock)
+        assertEquals(
+            AutoplayDebridWait.CLOSE_FAST,
+            AutoplayDebridWait.closeReason(clock, heldOpen = false)
         )
     }
 

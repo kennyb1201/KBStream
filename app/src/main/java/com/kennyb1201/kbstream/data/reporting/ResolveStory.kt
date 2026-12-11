@@ -31,6 +31,8 @@ internal data class ResolveStory(
     var dlAttempts: Int = 0,
     var cachedMs: Long = 0L,
     var accountMs: Long = 0L,
+    /** The file-list half of the account stage (spec 2026-12-11, F4). */
+    var filesMs: Long = 0L,
     var dlMs: Long = 0L,
     /** The whole resolve, as the viewer waited it. */
     var totalMs: Long = 0L,
@@ -81,7 +83,11 @@ internal data class ResolveStory(
             // before this round reads exactly as it did.
             (if (race == "none") "" else " race=$race")
         val slow = slowStage() ?: return text
-        return "$text slow=$slow"
+        // The stage times only when the resolve was felt (spec 2026-12-11, F4):
+        // a fast line stays exactly the line it always was, and a slow one says
+        // which stage to shorten without a second paste.
+        return "$text slow=$slow cachedMs=$cachedMs accountMs=$accountMs " +
+            "filesMs=$filesMs dlMs=$dlMs"
     }
 
     internal companion object {

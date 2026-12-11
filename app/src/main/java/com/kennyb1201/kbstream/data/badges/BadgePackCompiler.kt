@@ -98,6 +98,8 @@ internal object BadgePackCompiler {
             }.getOrNull() ?: return@mapNotNull null
             BadgeFilter(
                 regex = regex,
+                // Proven once per compile (spec 2026-12-11, F3), never per row.
+                required = BadgePrefilter.requiredLiteral(pattern),
                 badge = StreamBadge(
                     name = filter.name?.trim().orEmpty(),
                     imageURL = filter.imageURL.orEmpty(),

@@ -135,11 +135,26 @@ internal object AutoplayPick {
         // it falls back to the ranker like any other row above the ceiling.
         if (rememberedPick != null && AutoPlayQuality.atOrUnderCap(rememberedPick, cap)) {
             trace(rememberedPick, remaining, season, episode, cap)
+            notePick(rememberedPick, remaining, WHY_REMEMBERED, addonOf, debridAddons)
             return rememberedPick
         }
         // A blank identity answers false for every row (see [preferBinge]), so
         // the tier's own order stands untouched.
         val preferBinge = preferBinge(binge, addonOf)
+        // The same decision without the binge tie-break, so a pick the identity
+        // moved can say so instead of claiming the ranker did it (spec F2).
+        val plainPick = AutoPlayQuality.cappedPick(
+            pick = EpisodeMatch.autoplayPick(remaining, season, episode, runtimeMinutes),
+            candidates = remaining,
+            season = season,
+            episode = episode,
+            runtimeMinutes = runtimeMinutes,
+            cap = cap
+        )
+        // What the ranker + ceiling + binge landed on, captured on its way
+        // through the bitrate gate: the gate may move the pick one row lighter,
+        // and that is its own reason word.
+        var beforeGate: Stream? = null
         val picked = AutoplayBitrate.gatedPick(
             candidates = remaining,
             ceilingMbps = com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -161,11 +176,83 @@ internal object AutoplayPick {
                     episode = episode,
                     runtimeMinutes = runtimeMinutes,
                     cap = cap
-                )
+                ).also { beforeGate = it }
             }
         )
+        // Spec F2: the reason is COMPUTED, never a literal. `ceiling` covers the
+        // every-row-too-tall answer, which starts nothing on purpose.
+        val why = when {
+            picked == null -> WHY_CEILING
+            picked !== beforeGate -> WHY_BITRATE
+            beforeGate !== plainPick -> WHY_BINGE
+            else -> WHY_RANK
+        }
         trace(picked, remaining, season, episode, cap)
+        notePick(picked, remaining, why, addonOf, debridAddons)
         return picked
+    }
+
+    /** The reason words [notePick] prints, one per mechanism. */
+    const val WHY_REMEMBERED = "remembered"
+    const val WHY_BINGE = "binge"
+    const val WHY_CEILING = "ceiling"
+    const val WHY_BITRATE = "bitrate"
+    const val WHY_RANK = "rank"
+
+    /**
+     * The line that names the TRUE pick beside the collection's head (spec
+     * 2026-12-11, F2).
+     *
+     * Written from the list the walk is handed and the surface's own add-on
+     * lookup, so `addon=` and `class=` describe the row that starts - not a
+     * second opinion built from the answer-order hand.
+     */
+    private fun notePick(
+        picked: Stream?,
+        rows: List<Stream>,
+        why: String,
+        addonOf: (Stream) -> String?,
+        debridAddons: Set<String>
+    ) {
+        val index = if (picked == null) -1 else rows.indexOfFirst { it === picked }
+        val addon = picked?.let(addonOf)
+        val addonWord = when {
+            addon == null -> "unknown"
+            DebridAddons.isDebridCapable(addon) -> "debrid-family"
+            else -> "http"
+        }
+        val classWord = picked?.let { row ->
+            AutoPlayQuality.fastClass(
+                stream = row,
+                addonOf = addonOf,
+                debridAddons = debridAddons,
+                cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
+                    .knownCached(listOf(row.infoHash))
+            )
+        } ?: AutoPlayQuality.CLASS_NONE
+        com.kennyb1201.kbstream.data.reporting.AutoplayPickTrace.note(
+            "autoplay.pick pick=${describe(picked)} addon=$addonWord class=$classWord " +
+                "why=$why index=${if (index < 0) "none" else "${index + 1}"}/${rows.size}"
+        )
+    }
+
+    /** `1080p/english/url`, the same shape `autoplay.start` prints. */
+    private fun describe(stream: Stream?): String {
+        if (stream == null) return "none"
+        val resolution = when (StreamRanker.resolutionRank(stream)) {
+            5 -> "2160p"
+            4 -> "1440p"
+            3 -> "1080p"
+            2 -> "720p"
+            1 -> "480p"
+            else -> "unlabeled"
+        }
+        val language = when (StreamRanker.languageClass(stream)) {
+            2 -> "english"
+            1 -> "dub"
+            else -> "silent"
+        }
+        return "$resolution/$language/${if (stream.url.isNullOrBlank()) "hash" else "url"}"
     }
 
     /**

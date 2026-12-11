@@ -154,7 +154,7 @@ class AutoplayFastGraceTest {
     // ── the report line ──────────────────────────────────────────────────────
 
     @Test
-    fun `the line names the reason, the wait, the add-ons and the pick`() {
+    fun `the line names the reason, the wait, the add-ons and the head`() {
         val line = AutoPlayQuality.graceLine(
             reason = "fast-good",
             waitedMs = 1_500L,
@@ -163,10 +163,13 @@ class AutoplayFastGraceTest {
             pick = row("Movie 1080p English WEB-DL")
         )
         assertEquals(
-            "autoplay.start reason=fast-good waited=1500ms addons=2/4 " +
-                "cachedChecked=0 fastHead=none debridOutstanding=0 pick=1080p/english/url " +
-                "waitSetting=0 debridCapable=0 debridAnswered=none pickAddon=unknown " +
-                "pickClass=none pickWhy=rank ranker=on torboxKey=none",
+            // Spec 2026-12-11, F2: the collection line names its HEAD, not the
+            // pick (the pick is ranked/deduped afterwards and has its own
+            // `autoplay.pick` line), and the clock that closed it.
+            "autoplay.start reason=fast-good closeClock=none waited=1500ms addons=2/4 " +
+                "cachedChecked=0 fastHead=none debridOutstanding=0 head=1080p/english/url " +
+                "waitSetting=0 debridCapable=0 debridAnswered=none headAddon=unknown " +
+                "headClass=none ranker=on torboxKey=none",
             line
         )
     }
@@ -193,9 +196,9 @@ class AutoplayFastGraceTest {
             addons = 4,
             pick = row("Movie 1080p English WEB-DL", hash = hash, url = null)
         )
-        assertTrue(line.contains("pick=1080p/english/hash"))
+        assertTrue(line.contains("head=1080p/english/hash"))
         assertTrue("no hash in the report", !line.contains(hash))
-        assertTrue(AutoPlayQuality.graceLine("wait-expired", 1L, 0, 2, null).contains("pick=none"))
+        assertTrue(AutoPlayQuality.graceLine("wait-expired", 1L, 0, 2, null).contains("head=none"))
     }
 
     // ── the pick the line describes is the pick the walk takes ───────────────
