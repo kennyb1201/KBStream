@@ -30,19 +30,27 @@ class AutoplayFastGraceTest {
     private fun row(title: String, hash: String? = null, url: String? = "https://cdn/f.mp4") =
         Stream(title = title, name = title, url = url, infoHash = hash)
 
+    /** The add-ons the ranker treats as debrid-backed, as the ViewModel hands them over. */
+    private val debridAddons = DebridAddons.normalizedIds()
+
     private fun goodEnough(
         rows: List<Stream>,
         cap: Int = AutoPlayQuality.CAP_AUTO,
         cached: Set<String> = emptySet(),
         season: Int? = null,
-        episode: Int? = null
+        episode: Int? = null,
+        addon: String? = null,
+        outstanding: Int = 0
     ) = AutoPlayQuality.goodEnoughHead(
         rows = rows,
         season = season,
         episode = episode,
         runtimeMinutes = null,
         cap = cap,
-        cachedHashes = cached
+        cachedHashes = cached,
+        addonOf = { addon },
+        debridAddons = debridAddons,
+        debridOutstanding = outstanding
     )
 
     // ── what qualifies ───────────────────────────────────────────────────────
@@ -156,7 +164,7 @@ class AutoplayFastGraceTest {
         )
         assertEquals(
             "autoplay.start reason=fast-good waited=1500ms addons=2/4 " +
-                "cachedChecked=0 pick=1080p/english/url",
+                "cachedChecked=0 fastHead=none debridOutstanding=0 pick=1080p/english/url",
             line
         )
     }
@@ -195,5 +203,106 @@ class AutoplayFastGraceTest {
         val rows = listOf(row("Movie 1080p English WEB-DL"))
         assertTrue(AutoPlayQuality.hasStrongHead(rows, null, null, null, AutoPlayQuality.CAP_AUTO))
         assertSame(rows.first(), AutoPlayQuality.headPick(rows, null, null, null, AutoPlayQuality.CAP_AUTO))
+    }
+
+    // ── debrid above HTTP: WHO serves the fast row (2026-12-10) ──────────────
+    //
+    // The reported bug: HDHub or Penguplay answered first with a 1080p English
+    // HTTP link, the 1.5 s window opened, and the collection closed before
+    // AIOStreams answered - so the ranker's debrid-over-HTTP tier never ran,
+    // because the debrid rows were absent rather than demoted.
+
+    @Test
+    fun `a fast HTTP row does not close the window while a debrid add-on is out`() {
+        val http = row("Show S01E02 1080p English WEB-DL")
+        assertNull(
+            "HDHub's 1080p closing the window is how the AIOStreams rows never landed",
+            goodEnough(listOf(http), addon = "HDHub", outstanding = 1)
+        )
+    }
+
+    @Test
+    fun `the same HTTP row fast-closes once the last debrid add-on has answered`() {
+        val http = row("Show S01E02 1080p English WEB-DL")
+        assertSame(
+            "an empty or failed debrid answer must not cost the viewer the full wait",
+            http,
+            goodEnough(listOf(http), addon = "HDHub", outstanding = 0)
+        )
+    }
+
+    @Test
+    fun `no debrid account configured leaves the HTTP fast start as it was`() {
+        // The caller hands the same set the ranker gets, which is EMPTY without
+        // an account (DebridAddons.servedIds), so nothing is outstanding.
+        val http = row("Show S01E02 1080p English WEB-DL")
+        assertSame(
+            http,
+            AutoPlayQuality.goodEnoughHead(
+                rows = listOf(http),
+                season = null,
+                episode = null,
+                runtimeMinutes = null,
+                cap = AutoPlayQuality.CAP_AUTO,
+                cachedHashes = emptySet(),
+                addonOf = { "AIOStreams" },
+                debridAddons = DebridAddons.servedIds(false),
+                debridOutstanding = 0
+            )
+        )
+    }
+
+    @Test
+    fun `a debrid-backed row opens the window although debrid is still out`() {
+        val aio = row("Show S01E02 1080p English WEB-DL", hash = hash, url = null)
+        assertSame(
+            "the row that answers IS the debrid source; waiting longer cannot beat it",
+            aio,
+            goodEnough(listOf(aio), cached = setOf(hash), addon = "AIOStreams", outstanding = 1)
+        )
+    }
+
+    @Test
+    fun `a debrid-served link from an unlisted add-on opens the window by its host`() {
+        val served = row("Show S01E02 1080p English WEB-DL", url = "https://cdn.torbox.app/x.mkv")
+        assertSame(
+            "the URL rule is the ranker's own evidence, not the add-on's name",
+            served,
+            goodEnough(listOf(served), addon = "FlixStreams", outstanding = 3)
+        )
+    }
+
+    @Test
+    fun `a weak HTTP row is never a fast start, debrid outstanding or not`() {
+        assertNull(goodEnough(listOf(row("Show S01E02 720p English WEB-DL")), addon = "HDHub", outstanding = 0))
+        assertNull(goodEnough(listOf(row("Show S01E02 1080p WEB-DL")), addon = "HDHub", outstanding = 0))
+        assertNull(goodEnough(listOf(row("Show S01E02 1080p CAM English")), addon = "HDHub", outstanding = 0))
+    }
+
+    @Test
+    fun `the class the report names is the class the rule decided on`() {
+        fun classOf(stream: Stream, cached: Set<String> = emptySet(), addon: String? = null) =
+            AutoPlayQuality.fastClass(stream, { addon }, debridAddons, cached)
+
+        assertEquals(
+            "a cached hash row is the pre-mint's own word",
+            AutoPlayQuality.CLASS_HASH,
+            classOf(row("Movie 1080p English", hash = hash, url = null), setOf(hash), "AIOStreams")
+        )
+        assertEquals(
+            "a debrid-backed add-on's link is debrid class even with no debrid host in it",
+            AutoPlayQuality.CLASS_DEBRID,
+            classOf(row("Movie 1080p English"), addon = "AIOStreams")
+        )
+        assertEquals(
+            "a debrid host is the ranker's own URL evidence",
+            AutoPlayQuality.CLASS_DEBRID,
+            classOf(row("Movie 1080p English", url = "https://store-030.akm.torbox.app/x"), addon = "HDHub")
+        )
+        assertEquals(
+            "a plain hoster link is the class the window must not close on",
+            AutoPlayQuality.CLASS_HTTP,
+            classOf(row("Movie 1080p English"), addon = "HDHub")
+        )
     }
 }

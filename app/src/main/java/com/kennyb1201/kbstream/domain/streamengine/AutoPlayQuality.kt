@@ -231,9 +231,21 @@ internal object AutoPlayQuality {
      *     account is already proven to hold ([cachedHashes]). An uncached hash
      *     is a create and a wait, which is exactly what the grace is not.
      *
+     * ... and one fact about WHO serves it (spec 2026-12-10): while a
+     * debrid-capable add-on has not answered yet, only a debrid-class row earns
+     * the fast window (see [fastClass]). A plain HTTP row stays in hand as the
+     * fallback and the collection keeps listening, because a faster HTTP answer
+     * from HDHub or Penguplay used to close the window before AIOStreams' row -
+     * the one the ranker ranks above it - had even been collected. When the
+     * last debrid-capable add-on answers (or none is installed, or no debrid
+     * account is configured), [debridOutstanding] reaches zero and the HTTP row
+     * may take the window exactly as before.
+     *
      * Nothing here reads the network: [cachedHashes] is the answer a batch
      * already gave (see TorBoxClient), so this is the same no-I/O test the
-     * collection loop needs on the path to the first frame.
+     * collection loop needs on the path to the first frame. [addonOf] is the
+     * add-on that offered each row, the same evidence the ranker's debrid tier
+     * reads; it is a function so this rule does not depend on the picker's map.
      */
     fun goodEnoughHead(
         rows: List<Stream>,
@@ -241,7 +253,10 @@ internal object AutoPlayQuality {
         episode: Int?,
         runtimeMinutes: Int?,
         cap: Int,
-        cachedHashes: Set<String>
+        cachedHashes: Set<String>,
+        addonOf: (Stream) -> String? = { null },
+        debridAddons: Set<String> = emptySet(),
+        debridOutstanding: Int = 0
     ): Stream? {
         if (rows.isEmpty()) return null
         val limit = capRank(cap)
@@ -253,13 +268,55 @@ internal object AutoPlayQuality {
             if (StreamRanker.languageClass(stream) < 1) return@firstOrNull false
             val rank = StreamRanker.resolutionRank(stream)
             if (rank < floor || rank > limit) return@firstOrNull false
-            startableNow(stream, cachedHashes)
+            if (!startableNow(stream, cachedHashes)) return@firstOrNull false
+            // Debrid above HTTP is the ranker's own promise; the collection
+            // must not stop before the add-on that can keep it has answered.
+            fastClass(stream, addonOf, debridAddons, cachedHashes) != CLASS_HTTP ||
+                debridOutstanding <= 0
+        }
+    }
+
+    /**
+     * Which class of row [stream] is for the fast-good decision (spec F1/F3):
+     *
+     *  - `hash`  - a hash row the memo already proved cached, so it starts now;
+     *  - `debrid` - debrid-served by the ranker's own evidence: a debrid host or
+     *    completion tag in the row ([StreamRanker.isDebridServed]), or an add-on
+     *    the install classifies as debrid-backed with an account configured
+     *    ([StreamRanker.isDebridBackedByAddon]);
+     *  - `http`  - anything else: a plain hoster link.
+     *
+     * The rule and the report read this one function, so a paste that says
+     * `fastHead=debrid` cannot describe a window the rule opened for another
+     * reason. A hash row counts as `hash` even though a debrid service is what
+     * resolves it: "proven cached" is the stronger fact and the one the report
+     * needs to tell a pre-mint-shaped start from a direct link.
+     */
+    fun fastClass(
+        stream: Stream,
+        addonOf: (Stream) -> String?,
+        debridAddons: Set<String>,
+        cachedHashes: Set<String>
+    ): String {
+        if (stream.url.isNullOrBlank() && isCachedHash(stream, cachedHashes)) return CLASS_HASH
+        return if (
+            StreamRanker.isDebridServed(stream) ||
+            StreamRanker.isDebridBackedByAddon(addonOf(stream), debridAddons)
+        ) {
+            CLASS_DEBRID
+        } else {
+            CLASS_HTTP
         }
     }
 
     /** A row that needs no round trip to play: a link, or a cached hash. */
     private fun startableNow(stream: Stream, cachedHashes: Set<String>): Boolean {
         if (!stream.url.isNullOrBlank()) return true
+        return isCachedHash(stream, cachedHashes)
+    }
+
+    /** A hash row the process memo already says TorBox holds. */
+    private fun isCachedHash(stream: Stream, cachedHashes: Set<String>): Boolean {
         val hash = stream.infoHash?.trim()?.lowercase() ?: return false
         return hash.isNotEmpty() && hash in cachedHashes
     }
@@ -280,9 +337,31 @@ internal object AutoPlayQuality {
          * paste can tell a cold-process `fast-good` close (checks landed and
          * opened the window) from a memo-warm one (nothing was asked).
          */
-        cachedChecked: Int = 0
+        cachedChecked: Int = 0,
+        /**
+         * The class of row that opened the fast window (spec F3):
+         * `debrid`, `http`, `hash`, or `none` when no window ever opened.
+         * [fastClass]'s own words, so the line and the rule cannot differ.
+         */
+        fastHead: String = CLASS_NONE,
+        /**
+         * Debrid-capable add-ons still unanswered when the collection closed
+         * (spec F3). `fastHead=http` beside a number above zero is the bug this
+         * shape fixed; it must not appear in a paste after it.
+         */
+        debridOutstanding: Int = 0
     ): String = "autoplay.start reason=$reason waited=${waitedMs}ms " +
-        "addons=$answered/$addons cachedChecked=$cachedChecked pick=${describePick(pick)}"
+        "addons=$answered/$addons cachedChecked=$cachedChecked " +
+        "fastHead=$fastHead debridOutstanding=$debridOutstanding " +
+        "pick=${describePick(pick)}"
+
+    /** The words [fastClass] and [graceLine] use for a row's class. */
+    const val CLASS_DEBRID = "debrid"
+    const val CLASS_HTTP = "http"
+    const val CLASS_HASH = "hash"
+
+    /** No row opened the fast window. */
+    const val CLASS_NONE = "none"
 
     /** `1080p/english/url` - the pick, in words a report can print. */
     private fun describePick(stream: Stream?): String {

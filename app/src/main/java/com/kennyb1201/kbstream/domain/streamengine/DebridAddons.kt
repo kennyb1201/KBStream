@@ -96,4 +96,56 @@ internal object DebridAddons {
             com.kennyb1201.kbstream.data.settings.AppPreferences
                 .getTorboxApiKey(context).isNotBlank()
         )
+
+    /**
+     * Whether an installed add-on can be one that answers with debrid rows
+     * (spec F2, 2026-12-10) - the OUTSTANDING-WAIT question only.
+     *
+     * Auto-play's short collection window is earned by a debrid-class first
+     * answer, and a plain HTTP first answer may only take it while no
+     * debrid-capable add-on is still out (see [AutoPlayQuality.goodEnoughHead]).
+     * Asking that question by exact display-name match missed the installs
+     * people actually run: a self-hosted AIOStreams can be called
+     * "AIOStreams | ElfHosted", a second P2P config can be renamed, and a
+     * manifest id can be an `aiostreams-…` variant. Any of those would read as
+     * "not debrid", the HTTP row would close the collection, and the debrid row
+     * would never be collected - the reported bug, one spelling further on.
+     *
+     * Matching is on the name's WORDS, not its exact spelling, so the decoration
+     * a rename adds cannot hide the family: the whole name is normalized the way
+     * the ranker normalizes names (`media-fusion` -> `mediafusion`), it counts
+     * when it IS a family name or BEGINS with one (`aiostreams-elfhosted`,
+     * `aiostreamselfhosted`), and it also counts when any of its separate words
+     * IS one (`ElfHosted | AIOStreams`). [identities] is every name the install
+     * holds for one add-on - manifest id, manifest name, custom name - so a
+     * rename cannot lose the family the manifest still declares.
+     *
+     * Deliberately NOT the ranker's debrid tier. This only decides whether a
+     * press keeps listening; it never promotes a row (see
+     * [StreamRanker.isDebridBackedByAddon], which keeps the exact-name rule).
+     * The cost of being wrong here is a longer wait, never a wrong pick.
+     */
+    fun isDebridCapable(vararg identities: String?): Boolean =
+        identities.any { identity ->
+            if (identity.isNullOrBlank()) return@any false
+            // The whole name, with its punctuation gone: "media-fusion" keys to
+            // "mediafusion", and "aiostreams-elfhosted" to a name that BEGINS
+            // with the family. This is the same spelling [normalizedIds] holds.
+            val key = SourceAddonPreference.normalize(identity)
+            if (key in FAMILY_TOKENS) return@any true
+            if (FAMILY_TOKENS.any { family -> key.startsWith(family) }) return@any true
+            // ... and the words the decoration leaves: "ElfHosted | AIOStreams"
+            // does not start with the family, but one of its tokens is it.
+            val tokens = identity
+                .lowercase()
+                .split(TOKEN_BOUNDARY)
+                .filter { it.isNotEmpty() }
+            tokens.any { it in FAMILY_TOKENS }
+        }
+
+    /** The family names in the spelling [isDebridCapable] compares against. */
+    private val FAMILY_TOKENS: Set<String> = normalizedIds()
+
+    /** Where one identity's words begin and end: everything not a letter or digit. */
+    private val TOKEN_BOUNDARY = Regex("[^a-z0-9]+")
 }

@@ -64,6 +64,53 @@ class DebridAddonsTest {
         )
     }
 
+    // ── the outstanding-wait question (spec F2, 2026-12-10) ────────────────
+
+    @Test
+    fun `a decorated or renamed debrid add-on is still debrid-capable`() {
+        // The exact-name rule stays for the ranker; this broader one only decides
+        // whether a press keeps listening, so the cost of a false positive is a
+        // longer wait, never a wrong pick.
+        for (identity in listOf(
+            "AIOStreams",
+            "AIOStreams | ElfHosted",
+            "aiostreams-elfhosted",
+            "AIOStreams v2",
+            "Comet | Self-hosted",
+            "media-fusion",
+            "PeerFlix"
+        )) {
+            assertTrue(
+                "\"$identity\" must keep the press listening for the debrid row",
+                DebridAddons.isDebridCapable(identity)
+            )
+        }
+    }
+
+    @Test
+    fun `a rename does not lose the family the manifest still declares`() {
+        assertTrue(
+            "the custom name is decoration; the manifest name is the evidence",
+            DebridAddons.isDebridCapable("aiostreams", "AIOStreams", "My Streams")
+        )
+        assertTrue(
+            "and a renamed-only install is still debrid-capable",
+            DebridAddons.isDebridCapable(null, null, "AIOStreams | ElfHosted")
+        )
+    }
+
+    @Test
+    fun `a non-debrid stream add-on does not keep the press listening`() {
+        for (identity in listOf("HDHub", "Penguplay", "FlixStreams", "Torrentio", "", "   ")) {
+            assertTrue(
+                "\"$identity\" is not debrid-capable: it would hold the HTTP fast start " +
+                    "for a row it can never serve",
+                !DebridAddons.isDebridCapable(identity)
+            )
+        }
+        assertTrue("no name at all settles nothing", !DebridAddons.isDebridCapable(null, null, null))
+    }
+
     @Test
     fun `the list is deliberate`() {
         // An addon goes in only when it is VERIFIED debrid-first: a wrong entry

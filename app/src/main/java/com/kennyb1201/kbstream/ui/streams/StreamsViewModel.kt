@@ -863,6 +863,30 @@ class StreamsViewModel @Inject constructor(
             TorBoxResolve.mayCreate(getApplication(), row)
         }
 
+        // Spec F1/F2 (2026-12-10): the stream add-ons that can still answer
+        // with a DEBRID row, by their position in [streamAddons]. A good-enough
+        // HTTP row may only take the fast window while this set has an
+        // unanswered member, because HDHub's 1080p used to close the window
+        // before AIOStreams - whose row the ranker ranks ABOVE it - answered at
+        // all. Empty without a debrid account: a debrid-first add-on serves
+        // nothing then, and the HTTP fast start stays exactly as it was.
+        //
+        // Classified from all three names an install holds (id, manifest name,
+        // custom name) by [DebridAddons.isDebridCapable], so a decorated or
+        // renamed AIOStreams still keeps the press listening. Waiting only - the
+        // ranker's own debrid rule is untouched.
+        // Gated on the grace as well: the picker's own load waits for every
+        // add-on and has no fast window to earn, so it does not ask.
+        val debridCapable: Set<Int> =
+            if (firstResultGraceMs != null && hasDebridServiceConfigured()) {
+                streamAddons.indices.filterTo(mutableSetOf()) { index ->
+                    val addon = streamAddons[index]
+                    DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)
+                }
+            } else {
+                emptySet()
+            }
+
         // Whether the collection below stopped before every add-on answered.
         // Declared outside the scope so the returned answer can say so.
         var complete = true
@@ -913,6 +937,10 @@ class StreamsViewModel @Inject constructor(
             // a 1080p English source in hand, and a hand without one still waits
             // exactly as long as the setting says.
             var fastOpenedAtMs = 0L
+            // F3: the class of the row that opened that window, in the report's
+            // own words (see [AutoPlayQuality.fastClass]). `none` = it never
+            // opened, which is also the pure rule's word for it.
+            var fastHeadKind = AutoPlayQuality.CLASS_NONE
             val loopStartedAtMs = SystemClock.elapsedRealtime()
             // `fast-good`, `wait-expired` or `all-answered`, for the one line
             // this press reports (see AutoplayGraceTrace).
@@ -954,29 +982,40 @@ class StreamsViewModel @Inject constructor(
                 if (strongNow && graceOpenedAtMs == 0L) {
                     graceOpenedAtMs = SystemClock.elapsedRealtime()
                 }
+                // F1: whether a debrid-capable add-on is still out is re-read
+                // every pass, because an answer on the line below removes one
+                // from this count - and the last one answering is what may let
+                // an HTTP row already in hand take the window.
+                val debridOutstandingNow = debridOutstanding(debridCapable, collected)
                 // The head is read ONCE per pass: it both earns the short
                 // window and names the row whose resolve starts inside it
                 // (spec F1).
                 val goodHead = if (firstResultGraceMs != null && collected.isNotEmpty()) {
-                    goodEnoughHead(collected, streamId, runtimeMinutes)
+                    goodEnoughHead(collected, streamId, runtimeMinutes, debridOutstandingNow)
                 } else {
                     null
                 }
                 val fastNow = goodHead != null
                 if (fastNow && fastOpenedAtMs == 0L) {
                     fastOpenedAtMs = SystemClock.elapsedRealtime()
-                    // F1: the resolve of the head starts HERE, overlapping the
-                    // grace the press was already paying, instead of after the
-                    // collection closes. The row is proven cached (that is why
-                    // goodEnoughHead accepted it); the pure rule vetoes a row
-                    // whose resolve could create, so nothing is written to the
-                    // account for a pick that may never happen. The caller owns
-                    // the scope, so the walk that follows joins this run and a
-                    // Back press takes it with the screen.
-                    if (goodHead != null && onPremintHead != null &&
-                        TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)
-                    ) {
-                        onPremintHead(goodHead)
+                    if (goodHead != null) {
+                        // F3: name the class of the row that earned the window,
+                        // through the same pure rule that earned it.
+                        fastHeadKind = fastHeadClass(collected, goodHead)
+                        // F1: the resolve of the head starts HERE, overlapping
+                        // the grace the press was already paying, instead of
+                        // after the collection closes. The row is proven cached
+                        // (that is why goodEnoughHead accepted it); the pure
+                        // rule vetoes a row whose resolve could create, so
+                        // nothing is written to the account for a pick that may
+                        // never happen. The caller owns the scope, so the walk
+                        // that follows joins this run and a Back press takes it
+                        // with the screen.
+                        if (onPremintHead != null &&
+                            TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)
+                        ) {
+                            onPremintHead(goodHead)
+                        }
                     }
                 }
                 val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
@@ -1059,6 +1098,8 @@ class StreamsViewModel @Inject constructor(
                         answered = collected.size,
                         addons = streamAddons.size,
                         cachedChecked = cachedChecked,
+                        fastHead = fastHeadKind,
+                        debridOutstanding = debridOutstanding(debridCapable, collected),
                         pick = headPick(collected, streamId, runtimeMinutes)
                     )
                 )
@@ -1497,7 +1538,8 @@ class StreamsViewModel @Inject constructor(
     private fun goodEnoughHead(
         collected: List<Pair<Int, AddonLoadResult>>,
         streamId: String,
-        runtimeMinutes: Int?
+        runtimeMinutes: Int?,
+        debridOutstanding: Int
     ): Stream? {
         val rows = collectedRows(collected)
         val episode = EpisodeMatch.requestedFrom(streamId)
@@ -1507,7 +1549,10 @@ class StreamsViewModel @Inject constructor(
             episode = episode?.second,
             runtimeMinutes = runtimeMinutes,
             cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication()),
-            cachedHashes = TorBoxClient.knownCached(rows.map { it.infoHash })
+            cachedHashes = TorBoxClient.knownCached(rows.map { it.infoHash }),
+            addonOf = addonOfCollected(collected),
+            debridAddons = debridBackedAddons(),
+            debridOutstanding = debridOutstanding
         )
     }
 
@@ -1525,6 +1570,61 @@ class StreamsViewModel @Inject constructor(
             runtimeMinutes = runtimeMinutes,
             cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication())
         )
+    }
+
+    /**
+     * F3's `fastHead=` word for the row that just opened the fast window: the
+     * same [AutoPlayQuality.fastClass] the rule used, read from the same facts
+     * (the row's own evidence, its add-on, and the cached memo). Called once per
+     * press, when the window opens - never on a later pass.
+     */
+    private fun fastHeadClass(
+        collected: List<Pair<Int, AddonLoadResult>>,
+        head: Stream
+    ): String = AutoPlayQuality.fastClass(
+        stream = head,
+        addonOf = addonOfCollected(collected),
+        debridAddons = debridBackedAddons(),
+        cachedHashes = TorBoxClient.knownCached(listOf(head.infoHash))
+    )
+
+    /**
+     * How many debrid-capable add-ons (by index in the press's own stream list)
+     * have not answered yet (spec F1).
+     *
+     * An answer of any kind removes one: success, failure and the add-on's own
+     * 15 s timeout all arrive as an [AddonLoadResult] in [collected]. Empty set
+     * (no debrid account, or none installed) is always zero, which is what lets
+     * an HTTP row fast-close as it did before F6.
+     */
+    private fun debridOutstanding(
+        debridCapable: Set<Int>,
+        collected: List<Pair<Int, AddonLoadResult>>
+    ): Int {
+        if (debridCapable.isEmpty()) return 0
+        return debridCapable.count { index ->
+            collected.none { answer -> answer.first == index }
+        }
+    }
+
+    /**
+     * Which add-on offered each collected row, by object identity.
+     *
+     * [AddonLoadResult.Success] carries the manifest name of the add-on that
+     * answered, which is the same evidence [StreamRanker.isDebridBackedByAddon]
+     * reads for the ranked list - so this is not a second opinion about a row's
+     * source, and nothing is re-derived from the row's text.
+     */
+    private fun addonOfCollected(
+        collected: List<Pair<Int, AddonLoadResult>>
+    ): (Stream) -> String? {
+        val byStream = java.util.IdentityHashMap<Stream, String>()
+        collected.forEach { (_, result) ->
+            if (result is AddonLoadResult.Success) {
+                result.streams.forEach { byStream[it] = result.addonName }
+            }
+        }
+        return { stream -> byStream[stream] }
     }
 
     /** Every row the add-ons collected so far have offered. */
