@@ -160,7 +160,7 @@ class AutoplayFastGraceTest {
             waitedMs = 1_500L,
             answered = 2,
             addons = 4,
-            pick = row("Movie 1080p English WEB-DL")
+            head = row("Movie 1080p English WEB-DL")
         )
         assertEquals(
             // Spec 2026-12-11, F2: the collection line names its HEAD, not the
@@ -181,7 +181,7 @@ class AutoplayFastGraceTest {
             waitedMs = 1_500L,
             answered = 1,
             addons = 4,
-            pick = null,
+            head = null,
             cachedChecked = 37
         )
         assertTrue("a cold fast close is distinguishable from a memo-warm one", line.contains("cachedChecked=37"))
@@ -194,7 +194,7 @@ class AutoplayFastGraceTest {
             waitedMs = 20_000L,
             answered = 4,
             addons = 4,
-            pick = row("Movie 1080p English WEB-DL", hash = hash, url = null)
+            head = row("Movie 1080p English WEB-DL", hash = hash, url = null)
         )
         assertTrue(line.contains("head=1080p/english/hash"))
         assertTrue("no hash in the report", !line.contains(hash))
