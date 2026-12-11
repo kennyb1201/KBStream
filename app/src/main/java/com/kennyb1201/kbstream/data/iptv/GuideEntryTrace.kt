@@ -72,16 +72,26 @@ internal object GuideEntryTrace {
      * Recorded only while an entry is open and not yet reported, so a scroll's
      * window read costs two clock reads and writes nothing.
      */
-    fun markStage(name: String, ms: Long) {
+    fun markStage(name: String, ms: Long, chunk: String = CHUNK_HEAD) {
+        // F7: only the entry's own head read may write the entry line. A tail,
+        // fill or scroll read used to be able to contribute a stage to an entry
+        // it did not own (fact 7 of the 2026-12-10 spec), because `marks` had no
+        // request identity at all.
+        if (chunk != CHUNK_HEAD) return
         synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
             if (!marks.add(name)) return
             val span = ms.coerceAtLeast(0L)
             stages.append(name).append('=').append(span).append("ms ")
+            lastMark = name
             noteSpanLocked(name, span)
+            noteInteractivePendingLocked()
             noteStalledEntryLocked()
         }
     }
+
+    /** F7: the one word that names which read this entry's stages came from. */
+    const val CHUNK_HEAD = "head"
 
     /**
      * The longest finished span of this entry, so the closed line NAMES it
@@ -113,13 +123,79 @@ internal object GuideEntryTrace {
      * halves the entry then paid. The flag rides in the same `stages[...]` list,
      * so the line it lands on already exists.
      */
-    fun markFlag(name: String) {
+    fun markFlag(name: String, chunk: String = CHUNK_HEAD) {
+        if (chunk != CHUNK_HEAD) return
         synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
             if (!marks.add(name)) return
             stages.append(name).append(' ')
+            lastMark = name
+            noteInteractivePendingLocked()
             noteStalledEntryLocked()
         }
+    }
+
+    /**
+     * F7: the first frame the viewer can actually use - head rows drawn AND
+     * focus landed in the grid - once per entry.
+     *
+     * `first-row` alone was not the budget: a grid whose first row painted at
+     * 900 ms and took focus at 4 s was still an entry the viewer waited on, and
+     * the line could not say so. The two halves arrive from two places (the
+     * window read and the grid's focus grab), so each records its own and the
+     * second one closes the line.
+     */
+    fun markFocusLanded(landing: String, atMs: Long = SystemClock.elapsedRealtime()) {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || focusLandedAtMs > 0L) return
+            focusLandedAtMs = atMs
+            focusLanding = landing
+            noteInteractiveLocked()
+        }
+    }
+
+    /** The last stage that finished, for the interactive-pending line (F7). */
+    private var lastMark = ""
+
+    private var rowsPaintedAtMs = 0L
+    private var focusLandedAtMs = 0L
+    private var focusLanding = "none"
+    private var interactiveNoted = false
+    private var interactivePendingNoted = false
+
+    /**
+     * Writes `guide.entry interactive=` once, when BOTH halves are in (F7).
+     *
+     * Not gated on [reported]: first-row usually lands before focus does, and
+     * an interactive line that had to come first would never be written at all.
+     */
+    private fun noteInteractiveLocked() {
+        if (interactiveNoted) return
+        if (rowsPaintedAtMs <= 0L || focusLandedAtMs <= 0L) return
+        interactiveNoted = true
+        val atMs = maxOf(rowsPaintedAtMs, focusLandedAtMs)
+        val leg = (atMs - entryAtMs).coerceAtLeast(0L)
+        PerfTrace.record("guide.entry.interactive", leg)
+        GuideTrace.note(
+            "guide.entry interactive=${leg}ms focus=$focusLanding rows=painted"
+        )
+    }
+
+    /**
+     * F7: the interactive budget is missed well before the 8 s stall line - say
+     * so at 2 s, naming the last stage that finished, so a paste taken during a
+     * slow entry still has an owner.
+     */
+    private fun noteInteractivePendingLocked() {
+        if (interactivePendingNoted || interactiveNoted) return
+        val elapsed = clockMs() - entryAtMs
+        if (elapsed < INTERACTIVE_ALERT_MS) return
+        interactivePendingNoted = true
+        GuideTrace.note(
+            "guide.entry interactive-pending=${elapsed}ms " +
+                "last=${lastMark.ifBlank { "none" }} " +
+                "stages[${stages.toString().trim()}]"
+        )
     }
 
     /**
@@ -168,6 +244,13 @@ internal object GuideEntryTrace {
     private const val STALL_AFTER_MS = 8_000L
 
     /**
+     * The interactive budget is a second (spec 2026-12-10); its pending line is
+     * written at twice that, early enough that a paste during a bad entry
+     * catches it and late enough that a healthy entry never does.
+     */
+    private const val INTERACTIVE_ALERT_MS = 2_000L
+
+    /**
      * "How long from the entry stamp to now", under [name], once per entry.
      *
      * Added 2026-12-07, with `compose`, `grid` and `request` in that order. The
@@ -200,7 +283,9 @@ internal object GuideEntryTrace {
             if (!marks.add(name)) return
             val span = (SystemClock.elapsedRealtime() - entryAtMs).coerceAtLeast(0L)
             stages.append(name).append('=').append(span).append("ms ")
+            lastMark = name
             noteSpanLocked(name, span)
+            noteInteractivePendingLocked()
             noteStalledEntryLocked()
         }
     }
@@ -232,6 +317,12 @@ internal object GuideEntryTrace {
             entryAtMs = atMs
             reported = false
             stalledNoted = false
+            rowsPaintedAtMs = 0L
+            focusLandedAtMs = 0L
+            focusLanding = "none"
+            interactiveNoted = false
+            interactivePendingNoted = false
+            lastMark = ""
             marks.clear()
             stages.setLength(0)
             // A new entry's top cost is its own: an 18k-lineup entry must not
@@ -251,6 +342,11 @@ internal object GuideEntryTrace {
         atMs: Long = SystemClock.elapsedRealtime()
     ) {
         if (programs <= 0) return
+        synchronized(lock) {
+            if (entryAtMs <= 0L) return
+            if (rowsPaintedAtMs <= 0L) rowsPaintedAtMs = atMs
+            noteInteractiveLocked()
+        }
         val leg = synchronized(lock) {
             val startedAt = entryAtMs
             if (startedAt <= 0L || reported) return

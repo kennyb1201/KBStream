@@ -62,7 +62,7 @@ class GuideGridWindowCacheTest {
         assertTrue(
             "an import invalidates it: its rows were read before the import landed",
             repository.substringAfter("private suspend fun invalidateGuideSnapshot(")
-                .substringBefore("private fun negativeMatchKey(")
+                .substringBefore("private suspend fun loadCachedMatches(")
                 .contains("guideGridWindowCache.clear()")
         )
         assertTrue(
@@ -82,8 +82,9 @@ class GuideGridWindowCacheTest {
                 gridRead.contains("cachedNegative.containsKey(channel.id)")
         )
         assertTrue(
-            "and with nothing unresolved the read is skipped, not built and ignored",
-            gridRead.contains("val snapshots = if (unresolved.isEmpty()) {") &&
+            "and with nothing unresolved the read is skipped, not built and ignored - and " +
+                "the cache-only head skips it too (spec 2026-12-10, F2)",
+            gridRead.contains("val snapshots = if (unresolved.isEmpty() || skipResolve) {") &&
                 gridRead.contains("\"snapshot=skipped\"")
         )
         assertTrue(

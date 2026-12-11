@@ -55,8 +55,9 @@ class GuideEntryStageSplitTest {
     @Test
     fun `the entry line names the stage that spent the time`() {
         assertTrue(
-            "a stage can be recorded",
-            trace.contains("fun markStage(name: String, ms: Long)")
+            "a stage can be recorded - and since 2026-12-10 it carries the chunk that " +
+                "owns it, so a tail read cannot write the entry line",
+            trace.contains("fun markStage(name: String, ms: Long, chunk: String = CHUNK_HEAD)")
         )
         assertTrue(
             "and it rides on the entry line, so COPY DIAGNOSTICS carries it",
@@ -159,8 +160,9 @@ class GuideEntryStageSplitTest {
         assertTrue(
             "an EMPTY snapshot is never memoized: a warm that loses the race with " +
                 "the first import would otherwise leave the grid blank for the life " +
-                "of the process",
-            repository.contains("if (guideChannels.isNotEmpty()) {") &&
+                "of the process - and a build that crossed an import is not held " +
+                "under the old revision (spec 2026-12-10, F4)",
+            repository.contains("if (guideChannels.isNotEmpty() && currentRevision == revision) {") &&
                 repository.contains(
                     "guideSnapshots[normalizedGuideUrl] = CachedGuideSnapshot(revision, snapshot)"
                 )

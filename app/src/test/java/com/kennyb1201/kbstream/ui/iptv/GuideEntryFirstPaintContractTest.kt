@@ -46,8 +46,13 @@ class GuideEntryFirstPaintContractTest {
             )
         )
         assertTrue(
-            "and both are read in that order",
-            request.contains("listOf(headIds, restIds).forEach { chunkIds ->")
+            "the head is read first, from the cached path only (spec 2026-12-10, F2)",
+            request.contains("readChunk(headIds, cachedOnly = true, chunkName = \"head\")")
+        )
+        assertTrue(
+            "then whatever it could not answer, and only then the tail",
+            request.indexOf("readChunk(fillIds, cachedOnly = false, chunkName = \"fill\")") in 0 until
+                request.indexOf("readChunk(restIds, cachedOnly = false, chunkName = \"tail\")")
         )
         assertEquals(
             "one read call, used twice - never two code paths to keep in step",
@@ -67,9 +72,16 @@ class GuideEntryFirstPaintContractTest {
     @Test
     fun `each chunk answers for its own channels only`() {
         assertTrue(
-            "the head's success marks the head's keys",
+            "the head's success marks the head's keys - and a cache-only answer marks " +
+                "only the channels it answered",
+            request.contains("if (it.id in answered) {") &&
+                request.contains("gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd)")
+        )
+        assertTrue(
+            "an unanswered cache-only channel must not be marked read, or the fill " +
+                "would find nothing missing",
             request.contains(
-                "chunk.forEach { gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd) }"
+                "val answered = if (cachedOnly) loaded.keys.toSet() else chunkKeyIds"
             )
         )
         assertFalse(
@@ -78,16 +90,18 @@ class GuideEntryFirstPaintContractTest {
             request.contains("missing.forEach { gridWindowReads")
         )
         assertTrue(
-            "both the success and the failure arm publish the merge for the chunk " +
-                "they actually asked about",
-            Regex(Regex.escape("requestedIds = chunkKeyIds,")).findAll(request).count() == 2
+            "the success arm publishes what it ANSWERED, so a partial head never " +
+                "claims a row it did not read",
+            request.contains("val publishedIds = if (cachedOnly) loaded.keys.toSet() else chunkKeyIds")
         )
         assertTrue(
-            "and the chunk stops being 'loading' when its own read settles, so the " +
-                "rows behind the head keep their loading cue until they answer",
-            request.contains(
-                "_gridLoadingChannelIds.value = _gridLoadingChannelIds.value - chunkKeyIds"
-            )
+            "and the failure arm publishes the merge for the channels it asked about",
+            request.contains("requestedIds = chunkKeyIds,") && request.contains("loaded = emptyMap(),")
+        )
+        assertTrue(
+            "the chunk stops being 'loading' when its own read settles, and a partial " +
+                "head leaves the rest loading until the fill answers them",
+            request.contains("_gridLoadingChannelIds.value = _gridLoadingChannelIds.value - doneIds")
         )
     }
 

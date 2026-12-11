@@ -171,12 +171,13 @@ class GuideGapRowFocusContractTest {
         assertTrue(
             "a negative match is persisted under the guide-set key, so an " +
                 "unmatched channel is not re-matched on every lineup query - and " +
-                "the key changes with a guide import, so it can never be stuck " +
+                "the key changes with a guide import (spec 2026-12-10, F3 made it " +
+                "durable instead of per-process), so it can never be stuck " +
                 "empty forever",
             repository.contains("val epgUrl = resolvedMatch.epgUrl") &&
                 repository.contains("if (epgUrl != null) {") &&
                 repository.contains("epgUrl = negativeKey") &&
-                repository.contains("NEGATIVE_MATCH_NONCE")
+                repository.contains("GuideMatchKey.negative(")
         )
     }
 

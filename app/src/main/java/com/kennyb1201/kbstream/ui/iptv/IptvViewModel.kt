@@ -28,6 +28,7 @@ import com.kennyb1201.kbstream.data.iptv.GuideSourceStamps
 import com.kennyb1201.kbstream.data.iptv.epgEntryImportCoolingDown
 import com.kennyb1201.kbstream.data.iptv.GuideEntryFirstPaint
 import com.kennyb1201.kbstream.data.iptv.GuideImportState
+import com.kennyb1201.kbstream.data.iptv.GuideMatchKey
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.guideWindowFingerprint
 import com.kennyb1201.kbstream.data.iptv.landed
@@ -1252,11 +1253,24 @@ class IptvViewModel @Inject constructor(
             // before.
             val byIdNow = missing.associateBy { it.id }
             val (headIds, restIds) = GuideEntryFirstPaint.split(missing.map { it.id })
+            // F3: every chunk files its verdicts under the FULL lineup's identity,
+            // not the eight-channel slice it was handed - see
+            // [IptvRepository.loadGuideGridWindow]'s playlistIdentity.
+            val playlistIdentity = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id })
 
-            listOf(headIds, restIds).forEach { chunkIds ->
-                if (chunkIds.isEmpty()) return@forEach
+            /**
+             * One chunk's read and publish. Returns the ids it ANSWERED, or null
+             * when the read threw (nothing was marked read, so the next request
+             * asks again - the rule this block has always had).
+             */
+            suspend fun readChunk(
+                chunkIds: List<String>,
+                cachedOnly: Boolean,
+                chunkName: String
+            ): Set<String>? {
+                if (chunkIds.isEmpty()) return emptySet()
                 val chunk = chunkIds.mapNotNull { id -> byIdNow[id] }
-                if (chunk.isEmpty()) return@forEach
+                if (chunk.isEmpty()) return emptySet()
                 val chunkKeyIds = chunk.map { it.id }.toSet()
 
                 val result = runCatching {
@@ -1265,7 +1279,10 @@ class IptvViewModel @Inject constructor(
                         epgUrls = allEpgUrls(),
                         windowStart = windowStart,
                         windowEnd = windowEnd,
-                        perChannelLimit = perChannelLimit
+                        perChannelLimit = perChannelLimit,
+                        cachedOnly = cachedOnly,
+                        chunk = chunkName,
+                        playlistIdentity = playlistIdentity
                     )
                 }
 
@@ -1294,7 +1311,16 @@ class IptvViewModel @Inject constructor(
                         channels = loaded.size,
                         programs = loaded.values.sumOf { it.size }
                     )
-                    chunk.forEach { gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd) }
+                    // F2: a cache-only head read ANSWERS only the channels the
+                    // match table already matched. The rest were not read at
+                    // all, so they must not be marked read - the fill behind
+                    // this read asks for them, and a scroll after it still can.
+                    val answered = if (cachedOnly) loaded.keys.toSet() else chunkKeyIds
+                    chunk.forEach {
+                        if (it.id in answered) {
+                            gridWindowReads += gridWindowKey(it.id, windowStart, windowEnd)
+                        }
+                    }
                     while (gridWindowReads.size > GRID_WINDOW_READ_MEMORY) {
                         val eldest = gridWindowReads.iterator()
                         eldest.next()
@@ -1302,11 +1328,15 @@ class IptvViewModel @Inject constructor(
                     }
 
                     // Unchanged: a successful read merges over what the rows hold
-                    // and never blanks them.
+                    // and never blanks them. A cache-only answer is PARTIAL, so
+                    // only the channels it answered are published - the rest
+                    // stay in the loading set (and out of "read, nothing here")
+                    // until the fill behind this read answers them.
+                    val publishedIds = if (cachedOnly) loaded.keys.toSet() else chunkKeyIds
                     publishGridPrograms(
                         mergeWindowAnswer(
                             existing = _gridPrograms.value,
-                            requestedIds = chunkKeyIds,
+                            requestedIds = publishedIds,
                             loaded = loaded,
                         )
                     )
@@ -1348,8 +1378,33 @@ class IptvViewModel @Inject constructor(
                     )
                 }
 
-                _gridLoadingChannelIds.value = _gridLoadingChannelIds.value - chunkKeyIds
+                // F2: the channels a cache-only head read could not answer stay
+                // LOADING through the fill, so a row never flashes "no program
+                // data" at a channel that simply was not resolved yet.
+                val doneIds = if (cachedOnly && result.isSuccess) {
+                    result.getOrNull()?.keys.orEmpty().toSet()
+                } else {
+                    chunkKeyIds
+                }
+                _gridLoadingChannelIds.value = _gridLoadingChannelIds.value - doneIds
+                return if (result.isSuccess) doneIds else null
             }
+
+            // F2 (spec 2026-12-10): the head answers from the match table and
+            // nothing else - no snapshot build, no display-name index, no fuzzy
+            // pass. Those were 2.1 s and 11.8 s of Kenny's 30 s entry, spent
+            // before a single row could be drawn.
+            val answeredByCachedHead = readChunk(headIds, cachedOnly = true, chunkName = "head")
+            // Whatever the table could not answer is filled in right behind the
+            // first paint by the full read, then the tail follows. A failed head
+            // read answers nothing, so the fill covers all of it.
+            val fillIds = if (answeredByCachedHead == null) {
+                headIds
+            } else {
+                headIds.filterNot { it in answeredByCachedHead }
+            }
+            readChunk(fillIds, cachedOnly = false, chunkName = "fill")
+            readChunk(restIds, cachedOnly = false, chunkName = "tail")
         }
     }
 

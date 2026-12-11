@@ -104,6 +104,66 @@ class GuideEntryTraceTest {
         )
     }
 
+    // ── interactive: rows AND focus (spec 2026-12-10, F7) ──────────────────
+
+    @Test
+    fun `interactive needs both the rows and the focus, and is written once`() {
+        GuideTrace.reset()
+        PerfTrace.reset()
+        GuideEntryTrace.markEntry(atMs = 1_000L)
+
+        // Rows first: the window read answers before the grid's grab lands.
+        GuideEntryTrace.onFirstRows(channels = 8, programs = 70, atMs = 2_400L)
+        assertTrue(
+            "rows alone are not an interactive entry",
+            GuideTrace.lines().none { it.startsWith("guide.entry interactive=") }
+        )
+
+        GuideEntryTrace.markFocusLanded("channel", atMs = 3_100L)
+        val line = GuideTrace.lines().single { it.startsWith("guide.entry interactive=") }
+        assertTrue(
+            "the leg ends at the LATER half - a fast row with slow focus is still slow",
+            line.startsWith("guide.entry interactive=2100ms")
+        )
+        assertTrue("and it says where focus landed", line.contains("focus=channel"))
+
+        GuideEntryTrace.markFocusLanded("cell", atMs = 9_000L)
+        assertEquals(
+            "one interactive line per entry",
+            1,
+            GuideTrace.lines().count { it.startsWith("guide.entry interactive=") }
+        )
+    }
+
+    @Test
+    fun `focus before the rows still closes the line when the rows land`() {
+        GuideTrace.reset()
+        PerfTrace.reset()
+        GuideEntryTrace.markEntry(atMs = 1_000L)
+        GuideEntryTrace.markFocusLanded("channel", atMs = 1_200L)
+        GuideEntryTrace.onFirstRows(channels = 8, programs = 70, atMs = 1_900L)
+
+        val line = GuideTrace.lines().single { it.startsWith("guide.entry interactive=") }
+        assertTrue(line.startsWith("guide.entry interactive=900ms"))
+    }
+
+    @Test
+    fun `a stage from another chunk cannot write the entry line`() {
+        GuideTrace.reset()
+        PerfTrace.reset()
+        GuideEntryTrace.markEntry(atMs = 1_000L)
+
+        GuideEntryTrace.markStage("query", 900L, chunk = "tail")
+        GuideEntryTrace.markFlag("warm=hit", chunk = "fill")
+
+        GuideEntryTrace.onFirstRows(channels = 8, programs = 5, atMs = 2_000L)
+        val line = GuideTrace.lines().single()
+        assertTrue(
+            "the entry owns its head read's stages and nobody else's (fact 7)",
+            !line.contains("query=900ms") && !line.contains("warm=hit")
+        )
+    }
+
     @Test
     fun `nothing is recorded before the guide is opened`() {
         GuideTrace.reset()

@@ -41,7 +41,16 @@ class GuideEntryStallTraceTest {
 
         GuideEntryTrace.markStage("snapshot", 2_900L)
 
-        val line = GuideTrace.lines().single()
+        // F7: the interactive budget is missed long before the 8 s stall line,
+        // so a 2 s line names the last finished stage first; the 8 s line still
+        // follows for an entry that keeps waiting.
+        assertTrue(
+            "the missed interactive budget is named early, with its owner",
+            GuideTrace.lines().any {
+                it.startsWith("guide.entry interactive-pending=19000ms last=snapshot ")
+            }
+        )
+        val line = GuideTrace.lines().single { it.startsWith("guide.entry pending=") }
         assertTrue("the wait is named", line.startsWith("guide.entry pending=19000ms"))
         assertTrue(
             "with the stage that finished, so the next stage is the suspect",
@@ -73,12 +82,22 @@ class GuideEntryStallTraceTest {
         GuideEntryTrace.markStage("snapshot", 2_900L)
         GuideEntryTrace.markStage("matchCache", 11L)
         GuideEntryTrace.markFlag("warm=hit")
-        assertEquals("the pended line is a one-shot", 1, GuideTrace.lines().size)
+        assertEquals(
+            "both pended lines are one-shots per entry",
+            listOf("interactive-pending", "pending"),
+            GuideTrace.lines().map { line ->
+                when {
+                    line.startsWith("guide.entry interactive-pending=") -> "interactive-pending"
+                    line.startsWith("guide.entry pending=") -> "pending"
+                    else -> "other"
+                }
+            }
+        )
 
         GuideEntryTrace.clockMs = { 50_000L }
         GuideEntryTrace.markEntry(atMs = 40_000L)
         GuideEntryTrace.markFlag("warm=miss")
-        assertEquals("a fresh entry starts un-pended", 2, GuideTrace.lines().size)
+        assertEquals("a fresh entry starts un-pended", 4, GuideTrace.lines().size)
         assertTrue(
             "and its own stage list starts empty",
             GuideTrace.lines().last().endsWith("stages[warm=miss]")

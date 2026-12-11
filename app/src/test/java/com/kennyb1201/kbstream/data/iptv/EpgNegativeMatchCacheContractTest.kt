@@ -35,14 +35,25 @@ class EpgNegativeMatchCacheContractTest {
     }
 
     @Test
-    fun `a negative is stored under its own guide-set key, never a source URL`() {
+    fun `a negative is stored under its own durable guide-set key, never a source URL`() {
         assertTrue(
-            repository.contains("private fun negativeMatchKey(guideUrls: List<String>): String") &&
-                repository.contains("private val NEGATIVE_MATCH_NONCE = UUID.randomUUID().toString()")
+            "F3 (2026-12-10): the key is built from the playlist and each source's " +
+                "persisted import stamp, so it survives the process",
+            repository.contains("GuideMatchKey.negative(") &&
+                repository.contains("GuideImportStamp.of(appContext, url)")
         )
         assertTrue(
-            "the nonce makes a previous process's row inert after a guide reimport",
-            repository.contains("GuideRevision.of(it)")
+            "the playlist's own channel ids are part of it, so a reload invalidates it",
+            repository.contains("playlistFingerprint = GuideMatchKey.playlistFingerprint(channelIds)")
+        )
+        assertTrue(
+            "and the old per-process nonce is gone - it made every cold start re-resolve",
+            !repository.contains("NEGATIVE_MATCH_NONCE")
+        )
+        assertTrue(
+            "the stamp moves on a real import, which is the one thing that can make a " +
+                "verdict wrong",
+            repository.contains("GuideImportStamp.record(appContext, normalizedUrl)")
         )
         assertTrue(
             "the resolution pass writes the no-match row",
@@ -59,7 +70,7 @@ class EpgNegativeMatchCacheContractTest {
     fun `both lineup reads consult the negative cache`() {
         assertTrue(
             "the guide lineup and the program window both build the same key",
-            repository.split("val negativeKey = negativeMatchKey(").size - 1 == 2
+            repository.split("val negativeKey = GuideMatchKey.negative(").size - 1 == 2
         )
         assertTrue(
             "both pass the loaded negative map into the resolver",

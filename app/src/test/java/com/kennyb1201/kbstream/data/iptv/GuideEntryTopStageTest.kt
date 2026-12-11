@@ -39,9 +39,10 @@ class GuideEntryTopStageTest {
     private fun markEntryWithPasteStages(snapshotMs: Long = 2_982L) {
         GuideTrace.reset()
         GuideEntryTrace.markEntry(atMs = 1_000L)
-        // Under the 8 s stall budget while the stages land, so this test reads the
-        // closed line only (the pended line has its own class).
-        GuideEntryTrace.clockMs = { 5_000L }
+        // Under both pending budgets while the stages land (8 s stall, and the
+        // 2 s interactive alert added 2026-12-10), so this test reads the closed
+        // line only - the pended lines have their own class.
+        GuideEntryTrace.clockMs = { 2_900L }
         GuideEntryTrace.markStage("compose", 100L)
         GuideEntryTrace.markStage("grid", 3_707L)
         GuideEntryTrace.markStage("zap", 54L)

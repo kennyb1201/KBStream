@@ -16,7 +16,6 @@ import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -671,6 +670,10 @@ class IptvRepository(
                 // other live instance (the guide screen's ViewModel) that the
                 // snapshot and rows it is holding predate this import.
                 GuideRevision.bump(normalizedUrl)
+                // F3: the durable half of the same fact. A "no match" verdict
+                // is keyed to this stamp, so it survives the process and is
+                // invalidated exactly when this source's content really moved.
+                GuideImportStamp.record(appContext, normalizedUrl)
                 invalidateGuideSnapshot(normalizedUrl)
             }
             outcome
@@ -1048,7 +1051,14 @@ class IptvRepository(
         // source URL: the positive loader must keep treating "no source matched"
         // as different from "this source matched". Without it every lineup
         // query re-ran the name/callsign matcher for every unmatched channel.
-        val negativeKey = negativeMatchKey(normalizedGuideUrls)
+        // F3 (spec 2026-12-10): the same durable key the grid window builds, so
+        // the lineup and the grid agree about which verdicts are current.
+        val negativeKey = GuideMatchKey.negative(
+            playlistUrl = normalizedPlaylistUrl,
+            playlistFingerprint = GuideMatchKey.playlistFingerprint(channelIds),
+            guideUrls = normalizedGuideUrls,
+            guideStamp = { url -> GuideImportStamp.of(appContext, url) }
+        )
         val cachedNegative = loadCachedMatches(
             playlistUrl = normalizedPlaylistUrl,
             epgUrl = negativeKey,
@@ -1150,7 +1160,38 @@ class IptvRepository(
         epgUrls: List<String>,
         windowStart: Long,
         windowEnd: Long,
-        perChannelLimit: Int
+        perChannelLimit: Int,
+        /**
+         * Answer from the match table only (spec 2026-12-10, F2).
+         *
+         * The entry's head read used to be a full window read: if even one of
+         * its eight channels had no cached verdict, it built the 15,863-channel
+         * source snapshot and ran the fuzzy resolve - `snapshot=2149ms` and
+         * `resolve=11815ms` on Kenny's 30 s entry - to answer a question the
+         * match table already answered for the others. In this mode no snapshot
+         * is built, no `guideByDisplayName` index is touched and no verdict is
+         * written: only channels the table already matched are answered, and
+         * the caller fills the rest from a full read behind first paint.
+         */
+        cachedOnly: Boolean = false,
+        /**
+         * Which read this is, for [GuideEntryTrace] (spec F7): `head`, `fill`,
+         * `tail`, `scroll`. Only `head` writes the entry line's stages, so a
+         * concurrent tail or scroll read can no longer contribute a stage to
+         * the entry it did not own.
+         */
+        chunk: String = "head",
+        /**
+         * The identity the durable no-match key names (spec F3).
+         *
+         * Defaults to THIS playlist's channels, which is right for the lineup
+         * read. The grid calls it per chunk - a playlist holding only the eight
+         * head channels - and passes the FULL lineup's fingerprint instead, or
+         * the head's verdicts would be filed under a key the lineup read (and
+         * its prune) never sees, and every cold start would re-resolve them.
+         */
+        playlistIdentity: String =
+            GuideMatchKey.playlistFingerprint(playlist.channels.map { channel -> channel.id })
     ): Map<String, List<EpgProgramRow>> = withContext(Dispatchers.IO) {
         val guideUrls = epgUrls.map(String::trim).filter(String::isNotEmpty)
         val playlistUrl = playlist.sourceUrl.orEmpty().trim()
@@ -1227,14 +1268,23 @@ class IptvRepository(
             )
             perSource.forEach { (channelId, match) -> cachedMatches.putIfAbsent(channelId, match) }
         }
-        val negativeKey = negativeMatchKey(guideUrls)
+        // F3: a durable key, so a "no match" verdict survives the process. The
+        // playlist half names its own channel ids (a reload invalidates it), the
+        // guide half each source's persisted import stamp (an unchanged 304
+        // keeps it). See [GuideMatchKey].
+        val negativeKey = GuideMatchKey.negative(
+            playlistUrl = playlistUrl,
+            playlistFingerprint = playlistIdentity,
+            guideUrls = guideUrls,
+            guideStamp = { url -> GuideImportStamp.of(appContext, url) }
+        )
         val cachedNegative = loadCachedMatches(
             playlistUrl = playlistUrl,
             epgUrl = negativeKey,
             playlistChannelIds = channelIds.filterNot { it in cachedMatches }
         )
 
-        GuideEntryTrace.markStage("matchCache", SystemClock.elapsedRealtime() - stageAtMs)
+        GuideEntryTrace.markStage("matchCache", SystemClock.elapsedRealtime() - stageAtMs, chunk)
         stageAtMs = SystemClock.elapsedRealtime()
 
         // The snapshot is an 18k-channel read, and it is needed only to RESOLVE
@@ -1253,7 +1303,11 @@ class IptvRepository(
         val unresolved = playlist.channels.filterNot { channel ->
             usableCached.containsKey(channel.id) || cachedNegative.containsKey(channel.id)
         }
-        val snapshots = if (unresolved.isEmpty()) {
+        // F2: the head path never builds a snapshot. Nothing it does may sit
+        // between the press and the first rows, and the table has already
+        // answered every channel it can.
+        val skipResolve = cachedOnly && unresolved.isNotEmpty()
+        val snapshots = if (unresolved.isEmpty() || skipResolve) {
             emptyList()
         } else {
             guideUrls.mapNotNull { url ->
@@ -1261,18 +1315,28 @@ class IptvRepository(
                 snapshot.takeIf { it.guideChannels.isNotEmpty() }
             }
         }
-        if (unresolved.isNotEmpty() && snapshots.isEmpty()) return@withContext emptyMap()
-        GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs)
-        GuideEntryTrace.markFlag(
-            when {
-                unresolved.isEmpty() -> "snapshot=skipped"
-                snapshotsWarm -> "warm=hit"
-                else -> "warm=miss(${warmMissReason(guideUrls)})"
-            }
-        )
+        if (!skipResolve && unresolved.isNotEmpty() && snapshots.isEmpty()) {
+            return@withContext emptyMap()
+        }
+        if (skipResolve) {
+            // Named `deferred`, not a small number: a paste must say the head
+            // read did no snapshot and no fuzzy pass, not that they were cheap.
+            GuideEntryTrace.markFlag("snapshot=deferred", chunk = chunk)
+            GuideEntryTrace.markFlag("resolve=deferred", chunk = chunk)
+        } else {
+            GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs, chunk)
+            GuideEntryTrace.markFlag(
+                when {
+                    unresolved.isEmpty() -> "snapshot=skipped"
+                    snapshotsWarm -> "warm=hit"
+                    else -> "warm=miss(${warmMissReason(guideUrls)})"
+                },
+                chunk = chunk
+            )
+        }
         stageAtMs = SystemClock.elapsedRealtime()
 
-        val resolvedMatches = if (unresolved.isEmpty()) {
+        val resolvedMatches = if (unresolved.isEmpty() || skipResolve) {
             // Nothing to resolve: the match table IS the resolved answer. Not
             // calling [resolveMatchesMulti] is also what keeps it from writing
             // a new record for a channel it would have re-derived.
@@ -1288,7 +1352,9 @@ class IptvRepository(
                 negativeKey = negativeKey
             )
         }
-        if (unresolved.isNotEmpty() && resolvedMatches.isEmpty()) return@withContext emptyMap()
+        if (!skipResolve && unresolved.isNotEmpty() && resolvedMatches.isEmpty()) {
+            return@withContext emptyMap()
+        }
 
         // Playlist channel id -> the guide channel's raw id. Built in PLAYLIST
         // order on both paths, because [playlistIdByProgramKey] keeps the first
@@ -1296,7 +1362,10 @@ class IptvRepository(
         val guideChannelIdByPlaylistId = LinkedHashMap<String, String>(
             playlist.channels.size
         )
-        if (unresolved.isEmpty()) {
+        if (unresolved.isEmpty() || skipResolve) {
+            // With [skipResolve] the unresolved channels have no verdict yet, so
+            // they simply contribute no row: the caller sees them unanswered by
+            // their absence, not by an empty list that would read as "no data".
             playlist.channels.forEach { channel ->
                 val guideId = usableCached[channel.id]?.epgChannelId
                 if (!guideId.isNullOrBlank()) guideChannelIdByPlaylistId[channel.id] = guideId
@@ -1308,7 +1377,9 @@ class IptvRepository(
                 }
             }
         }
-        GuideEntryTrace.markStage("resolve", SystemClock.elapsedRealtime() - stageAtMs)
+        if (!skipResolve) {
+            GuideEntryTrace.markStage("resolve", SystemClock.elapsedRealtime() - stageAtMs, chunk)
+        }
         stageAtMs = SystemClock.elapsedRealtime()
 
         // Row channel id -> playlist channel id. Programs are stored under the
@@ -1350,7 +1421,7 @@ class IptvRepository(
             }
         }
 
-        GuideEntryTrace.markStage("query", SystemClock.elapsedRealtime() - stageAtMs)
+        GuideEntryTrace.markStage("query", SystemClock.elapsedRealtime() - stageAtMs, chunk)
 
         val seen = HashSet<ProgramKey>(rows.size)
         rows.forEach { row ->
@@ -1368,7 +1439,10 @@ class IptvRepository(
         // returns when the guide has not been imported yet, and caching that
         // would keep a just-imported source blank until the next import bumped
         // the revision.
-        if (answers.isNotEmpty()) {
+        // A cache-only answer is a PARTIAL answer (its unanswered channels are
+        // absent), so it must not be memoized as the whole window: the next read
+        // of this window - the fill just behind it - has to ask again.
+        if (answers.isNotEmpty() && !skipResolve) {
             guideGridWindowCache[windowKey] = CachedGuideGridWindow(
                 revision = revisionNow,
                 answers = answers
@@ -1422,6 +1496,13 @@ class IptvRepository(
 
             val guideById = guideChannels.associateBy { normalizeLookupKey(it.id) }
 
+            // F4: a warm that raced an import must not leave its result held as
+            // current. The revision is re-read AFTER the read, and a result that
+            // crossed a bump is not memoized at all - the store is then empty
+            // (a later warm or a background resolve rebuilds it), never holding
+            // revision N's channels under revision N+1.
+            val currentRevision = GuideRevision.of(normalizedGuideUrl)
+
             GuideSnapshot(
                 sourceUrl = normalizedGuideUrl,
                 guideChannels = guideChannels,
@@ -1434,7 +1515,7 @@ class IptvRepository(
                 // before the first import would have left the grid blank for the
                 // life of the process. [warmGuideSnapshot] makes that race routine
                 // rather than theoretical.
-                if (guideChannels.isNotEmpty()) {
+                if (guideChannels.isNotEmpty() && currentRevision == revision) {
                     guideSnapshots[normalizedGuideUrl] = CachedGuideSnapshot(revision, snapshot)
                 }
                 Log.w(
@@ -1486,24 +1567,6 @@ class IptvRepository(
         // read before this import landed.
         guideGridWindowCache.clear()
     }
-
-    /**
-     * The cache key for "none of [guideUrls] matched this channel".
-     *
-     * It contains the guide URLs, their in-process revisions, and a
-     * process-lifetime nonce. The nonce is what makes a negative row written by
-     * the previous process inert: [GuideRevision] resets when the process does,
-     * so without it an old "no match" could be believed against a guide that
-     * was reimported while the app was closed. The rows themselves stay in the
-     * primary-key table until the next resolution pass prunes old guide sets.
-     */
-    private fun negativeMatchKey(guideUrls: List<String>): String =
-        "no-match:$NEGATIVE_MATCH_NONCE:" +
-            guideUrls
-                .map { it.trim().lowercase(Locale.US) }
-                .distinct()
-                .sorted()
-                .joinToString("|") { "$it#${GuideRevision.of(it)}" }
 
     private suspend fun loadCachedMatches(
         playlistUrl: String,
@@ -2339,8 +2402,6 @@ class IptvRepository(
 
         private const val TAG = "IptvRepository"
 
-        /** See [negativeMatchKey]: one per process, never persisted. */
-        private val NEGATIVE_MATCH_NONCE = UUID.randomUUID().toString()
         private const val CACHE_PAGE_SIZE = 500
         private const val CHANNEL_QUERY_BATCH_SIZE = 400
         private const val PROGRAM_QUERY_BATCH_SIZE = 8

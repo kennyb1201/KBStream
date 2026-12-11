@@ -187,11 +187,18 @@ class GuideSidebarLeftLandingContractTest {
     }
 
     @Test
-    fun `the entry grab and the grid direction are not part of this change`() {
+    fun `the entry grab lands in the grid, and the sidebar's own rules are unchanged`() {
+        // Spec 2026-12-10, F6 superseded the entry grab's home rule: it used to
+        // land on the sidebar row because the sidebar starts visible, and now it
+        // lands the channel column - the sidebar is reached by a deliberate LEFT,
+        // which is the path this file pins above.
         assertTrue(
-            "the entry grab still scrolls its own way - the precedent this fix copies",
-            grid.contains("if (attempts == 0 && home == \"sidebar\" && requester == null) {") &&
-                grid.contains("sidebarState.scrollToItem(groupIndex)")
+            "entry lands the channel column",
+            grid.contains("val home = \"channel\"")
+        )
+        assertFalse(
+            "and never lets sidebar visibility choose the home",
+            grid.contains("val home = if (sidebarVisible) \"sidebar\" else \"channel\"")
         )
         assertTrue(
             "and RIGHT out of the sidebar still hides it and lands in the grid",

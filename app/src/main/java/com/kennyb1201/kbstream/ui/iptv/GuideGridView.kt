@@ -95,6 +95,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.kennyb1201.kbstream.ui.components.logoArt
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
+import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
@@ -1108,7 +1109,13 @@ internal fun GuideGridView(
 
         // F2b: a header return or an in-grid handoff in flight owns focus in
         // those moments; the grab stands down for good rather than racing it.
-        if (pendingFocus != null || pendingSidebarFocus || returnFocusSignal > 0) {
+        //
+        // F6 (spec 2026-12-10): a PRESS owns focus too. If the viewer moved
+        // before the grab landed, moving them back would be the same bug the
+        // reclaim rules exist to prevent - viewer input wins.
+        if (pendingFocus != null || pendingSidebarFocus || returnFocusSignal > 0 ||
+            pressOwnsLanding
+        ) {
             // F3b: which guard fired used to be invisible - a grab that stood
             // down for a handoff in flight looked exactly like a grab that
             // never armed at all, and the first-enter repro cannot be read
@@ -1116,6 +1123,7 @@ internal fun GuideGridView(
             val guard = when {
                 pendingFocus != null -> "pendingFocus"
                 pendingSidebarFocus -> "pendingSidebarFocus"
+                pressOwnsLanding -> "viewerPress"
                 else -> "returnFocusSignal=$returnFocusSignal"
             }
             GuideTrace.note("grid entry-focus stood-down $guard")
@@ -1123,23 +1131,18 @@ internal fun GuideGridView(
             return@LaunchedEffect
         }
 
-        // F1b: the return effect's own home rule - the selected group's sidebar
-        // row while the sidebar is showing, else the first row's channel cell.
-        val groupIndex = groups.indexOf(selectedGroup).coerceAtLeast(0)
-        val label = groups.getOrNull(groupIndex)
-        val home = if (sidebarVisible) "sidebar" else "channel"
+        // F6 (spec 2026-12-10): entry lands in the GRID, never in the sidebar.
+        // The rule used to be `home = if (sidebarVisible) "sidebar" else ...`,
+        // and the sidebar starts visible - so opening the guide put the viewer
+        // on "All" in the groups list, and Down-from-header repeated it. That
+        // is the landing this changes: the sidebar is reached by a deliberate
+        // LEFT from the channel column (the existing walk rules), and the
+        // header's own return table is untouched.
+        val home = "channel"
         val firstRow = rows.first()
-        val target = if (home == "sidebar") {
-            "sidebar group=$label"
-        } else {
-            "channel row=0 key=${firstRow.channelKey}"
-        }
+        val target = "channel row=0 key=${firstRow.channelKey}"
 
-        fun requesterFor(): FocusRequester? = if (home == "sidebar") {
-            label?.let { sidebarRequesters[it] }
-        } else {
-            channelRequesters[firstRow.channelKey]
-        }
+        fun requesterFor(): FocusRequester? = channelRequesters[firstRow.channelKey]
 
         var attempts = 0
         var landed = false
@@ -1151,13 +1154,6 @@ internal fun GuideGridView(
                 landed = true
                 break
             }
-            // A selected group the sidebar has not composed yet (it opens at the
-            // top, and the selection can be far down) has no requester until it
-            // is scrolled into place - the same reason the in-grid handoffs
-            // scroll before they retry.
-            if (attempts == 0 && home == "sidebar" && requester == null) {
-                sidebarState.scrollToItem(groupIndex)
-            }
             awaitFrame()
             attempts++
         }
@@ -1165,11 +1161,15 @@ internal fun GuideGridView(
         if (landed) {
             focusedRow = 0
             focusedCellId = null
-            focusHome = if (home == "sidebar") GridFocusHome.SIDEBAR else GridFocusHome.CHANNEL
+            focusHome = GridFocusHome.CHANNEL
             pendingSidebarFocus = false
-            val guideLine = "grid entry-focus landed=$target attempts=$attempts"
+            val guideLine = "grid entry-focus landed=$target attempts=$attempts " +
+                "sidebar=$sidebarVisible"
             Log.i("GUIDE", guideLine)
             GuideTrace.note(guideLine)
+            // F7: the other half of `guide.entry interactive` - head rows are
+            // marked by the window read; whoever lands second closes the line.
+            GuideEntryTrace.markFocusLanded("channel")
         } else {
             // F1c: a still-dead entry has to be readable in COPY DIAGNOSTICS,
             // not silent - which is what the field report was.
