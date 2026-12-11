@@ -57,6 +57,15 @@ object DownloadsStore {
     internal const val KEY_DOWNLOAD_OVER_CELLULAR = "download_over_cellular"
     internal const val KEY_DELETE_AFTER_FINISH = "delete_after_finish"
 
+    /**
+     * When the platform's `dataSync` budget last ran out, or 0 for never.
+     *
+     * Device-local and per-profile like every other download preference: it
+     * describes one phone's system load, and it must never travel in a profile
+     * export or a sync row. See [DownloadBudget] for what reads it.
+     */
+    internal const val KEY_BUDGET_EXHAUSTED_AT = "budget_exhausted_at"
+
     private const val TAG = "DOWNLOADS"
 
     private val json = Json {
@@ -322,5 +331,24 @@ object DownloadsStore {
         runCatching {
             prefs(context).edit().putBoolean(KEY_DELETE_AFTER_FINISH, enabled).apply()
         }
+    }
+
+    /** When the platform's background budget last ran out; 0 for never. */
+    fun budgetExhaustedAt(context: Context): Long =
+        runCatching { prefs(context).getLong(KEY_BUDGET_EXHAUSTED_AT, 0L) }.getOrDefault(0L)
+
+    /** Records that the platform stopped the service for the day. */
+    fun markBudgetExhausted(context: Context, atMs: Long) {
+        runCatching { prefs(context).edit().putLong(KEY_BUDGET_EXHAUSTED_AT, atMs).apply() }
+    }
+
+    /**
+     * Forgets the timeout stamp.
+     *
+     * Called when a viewer's own action (Resume, or a new download) shows intent
+     * after a timeout, and on a launch that is allowed to resume again.
+     */
+    fun clearBudgetExhausted(context: Context) {
+        runCatching { prefs(context).edit().remove(KEY_BUDGET_EXHAUSTED_AT).apply() }
     }
 }

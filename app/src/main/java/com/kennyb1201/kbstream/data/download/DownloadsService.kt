@@ -1,9 +1,17 @@
 package com.kennyb1201.kbstream.data.download
 
+import android.Manifest
 import android.app.Notification
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
-import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Scheduler
 import com.kennyb1201.kbstream.R
@@ -14,9 +22,14 @@ import com.kennyb1201.kbstream.R
  *
  * Media3 owns this shape: the service is started by the `DownloadService.send*`
  * helpers the manager calls, it keeps the process alive while a transfer runs,
- * and it posts the progress notification through a
- * [DownloadNotificationHelper]. Its whole body is therefore plumbing - the
+ * and it posts the progress notification. Its body is mostly plumbing - the
  * decisions live in the manager.
+ *
+ * The progress notification is built here rather than by media3's
+ * `DownloadNotificationHelper`, because that helper's copy is "Downloading" with
+ * no action: the foreground-service declaration asks Play for a video where the
+ * download is named and can be cancelled from the notification, so this one
+ * names the title and carries a Cancel that removes the running transfers.
  *
  * ## Why a television never sees this notification
  *
@@ -68,17 +81,147 @@ class DownloadsService : DownloadService(
     override fun getForegroundNotification(
         downloads: List<Download>,
         notMetRequirements: Int
-    ): Notification = DownloadNotificationHelper(this, NOTIFICATION_CHANNEL_ID)
-        .buildProgressNotification(
+    ): Notification {
+        // Media3's own progress notification says "Downloading" and nothing
+        // else: no title, no way to stop it. A reviewer watching the declaration
+        // video has to see the download named and cancelled from the
+        // notification, so the title line names the first running download and
+        // the action removes everything this service is doing (the screen's own
+        // rows offer per-download control).
+        val running = downloads.filter {
+            it.state == Download.STATE_DOWNLOADING ||
+                it.state == Download.STATE_RESTARTING ||
+                it.state == Download.STATE_QUEUED
+        }
+        val firstId = running.firstOrNull()?.request?.id
+        val firstTitle = DownloadsManager.currentRecords().firstOrNull { it.id == firstId }?.title
+        val title = when {
+            firstTitle != null && running.size == 1 -> "Downloading $firstTitle"
+            running.size > 1 -> "Downloading ${running.size} items"
+            else -> "Downloads"
+        }
+        val percent = running.mapNotNull { it.percentDownloaded.takeIf { p -> p >= 0f } }
+            .average()
+            .takeIf { percent -> running.isNotEmpty() && percent.isFinite() && percent >= 0.0 }
+            ?.toInt()
+        val text = when {
+            notMetRequirements != 0 -> "Waiting for Wi-Fi"
+            percent != null -> "$percent%"
+            else -> "Starting…"
+        }
+        val cancel = PendingIntent.getService(
             this,
-            R.drawable.ic_notification,
-            null,
-            null,
-            downloads,
-            notMetRequirements
+            CANCEL_REQUEST_CODE,
+            Intent(this, DownloadsService::class.java).setAction(ACTION_CANCEL_ALL),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setProgress(100, percent ?: 0, percent == null)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .addAction(0, "Cancel", cancel)
+            .build()
+    }
+
+    /**
+     * The notification's Cancel action, and the only intent this service reads
+     * itself.
+     *
+     * Cancel means cancel: every running transfer is removed with its partial
+     * bytes, exactly as deleting a row on the Downloads screen does. Media3's
+     * pause is a different thing and stays on the screen's own buttons.
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL_ALL) {
+            val manager = runCatching { getDownloadManager() }.getOrNull()
+            val running = runCatching { manager?.currentDownloads.orEmpty() }
+                .getOrDefault(emptyList())
+            running.forEach { download ->
+                runCatching {
+                    DownloadService.sendRemoveDownload(
+                        this,
+                        DownloadsService::class.java,
+                        download.request.id,
+                        false
+                    )
+                }.onFailure { Log.w(TAG, "cancel ${download.request.id} failed: ${it.message}") }
+            }
+            Log.i(TAG, "notification cancel removed ${running.size} downloads")
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /**
+     * Android 15 and later: the `dataSync` budget ran out.
+     *
+     * The platform gives this service six hours of foreground time per 24 and
+     * then calls this method, with a few seconds to leave the foreground before
+     * it kills the process. Media3's own answer is `stopSelf()`; stopping alone
+     * would leave every transfer looking like a plain pause with no reason, so
+     * this pauses each one with [DownloadBudget.STOP_REASON] and the plain-words
+     * reason first, says what happened in a notification, and then lets media3
+     * stop (its `stopSelf()`), which removes the progress notification.
+     *
+     * A 4 GB download on a slow link is the field case: it must come back
+     * resumable, not as a failure and not as a restart loop (see
+     * [DownloadBudget.mayAutoResume]).
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "platform background budget exhausted; pausing transfers")
+        runCatching { DownloadsManager.onPlatformBudgetExhausted(this) }
+            .onFailure { Log.w(TAG, "budget pause failed: ${it.message}") }
+        postBudgetNotice()
+        super.onTimeout(startId, fgsType)
+    }
+
+    /**
+     * The one-time notice that the day's background time is spent.
+     *
+     * Plain, not a progress notification: the transfers are stopped, and the
+     * sentence says what to do about it. Silent permission failure is fine - a
+     * phone that refused notifications still shows the reason on the download
+     * row itself.
+     */
+    private fun postBudgetNotice() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Downloads paused")
+                .setContentText(DownloadBudget.REASON)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(DownloadBudget.REASON))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setAutoCancel(true)
+                .build()
+            NotificationManagerCompat.from(this).notify(BUDGET_NOTIFICATION_ID, notification)
+        }.onFailure { Log.w(TAG, "budget notice failed: ${it.message}") }
+    }
 
     companion object {
+
+        private const val TAG = "DOWNLOADS"
+
+        /** The notification's Cancel action: remove everything, partials included. */
+        private const val ACTION_CANCEL_ALL =
+            "com.kennyb1201.kbstream.action.CANCEL_ALL_DOWNLOADS"
+
+        private const val CANCEL_REQUEST_CODE = 4302
+
+        /**
+         * The budget notice's own id, beside the progress notification's so the
+         * two never replace each other.
+         */
+        const val BUDGET_NOTIFICATION_ID = 4301
+
         /**
          * The notification's own id. Above the app's other notification ids
          * (NotificationCenter's reminder ids are derived from rule hashes) so a

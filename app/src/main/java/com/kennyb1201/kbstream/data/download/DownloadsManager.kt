@@ -194,9 +194,52 @@ object DownloadsManager {
         if (FormFactor.isTv) return
         val app = context.applicationContext
         val downloadManager = ensure(app) ?: return
+        val exhaustedAt = DownloadsStore.budgetExhaustedAt(app)
+        if (!DownloadBudget.mayAutoResume(exhaustedAt, System.currentTimeMillis())) {
+            // The platform stopped this service for the day. Walking straight
+            // back into the same spent budget is the restart loop the spec
+            // names; the rows stay paused and say why, and a viewer's Resume
+            // press still goes through (see [resume]).
+            Log.i(TAG, "downloads left paused: the platform budget ran out recently")
+            refresh(app, persist = false)
+            return
+        }
+        DownloadsStore.clearBudgetExhausted(app)
         runCatching { applyNetworkRequirement(app, downloadManager) }
         runCatching { DownloadService.start(app, DownloadsService::class.java) }
         refresh(app, persist = false)
+    }
+
+    /**
+     * Answers `Service.onTimeout` for the platform's `dataSync` budget.
+     *
+     * Stops every running transfer with [DownloadBudget.STOP_REASON] (resumable,
+     * unlike a failure), gives each row the plain-words reason, and stamps the
+     * moment so [start] leaves the service alone for a while. Called by
+     * [DownloadsService] while it is being stopped; safe when no manager could
+     * be built - the stamp is written either way, because the budget is spent
+     * whether or not this process had a directory to download into.
+     */
+    fun onPlatformBudgetExhausted(context: Context) {
+        val app = context.applicationContext
+        val downloadManager = ensure(app)
+        val now = System.currentTimeMillis()
+        val active = runCatching { downloadManager?.currentDownloads.orEmpty() }.getOrDefault(emptyList())
+        active.forEach { download ->
+            runCatching {
+                downloadManager?.setStopReason(download.request.id, DownloadBudget.STOP_REASON)
+            }.onFailure { Log.w(TAG, "budget stop ${download.request.id} failed: ${it.message}") }
+            markLocally(app, download.request.id) {
+                it.copy(
+                    state = DownloadState.PAUSED,
+                    percent = null,
+                    reason = DownloadBudget.REASON
+                )
+            }
+        }
+        DownloadsStore.markBudgetExhausted(app, now)
+        refresh(app, persist = true)
+        Log.w(TAG, "downloads paused by the platform budget active=${active.size}")
     }
 
     /**
@@ -377,6 +420,9 @@ object DownloadsManager {
 
     fun resume(context: Context, id: String) {
         val app = context.applicationContext
+        // A press is intent: it overrides the quiet window a platform timeout
+        // left behind, so the next launch starts transfers again too.
+        DownloadsStore.clearBudgetExhausted(app)
         runCatching {
             DownloadService.sendSetStopReason(
                 app,
