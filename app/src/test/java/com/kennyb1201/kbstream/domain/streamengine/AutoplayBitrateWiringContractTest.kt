@@ -70,12 +70,16 @@ class AutoplayBitrateWiringContractTest {
                 pick.contains("AutoPlayQuality.cappedPick(") &&
                 pick.contains("EpisodeMatch.autoplayPick(")
         )
+        // The gate is handed the pick as a lambda (spec 2026-12-11, F2/F3): it
+        // runs ON the row the episode rules and the ceiling landed on, and may
+        // move that row one lighter. The plain pick above it is the same
+        // decision without the binge tie-break, for the reason word.
+        val gateBody = pick.substringAfter("AutoplayBitrate.gatedPick(", "")
         assertTrue(
             "the gate wraps the other two, so it runs on the pick they made",
-            pick.indexOf("AutoplayBitrate.gatedPick(") <
-                pick.indexOf("AutoPlayQuality.cappedPick(") &&
-                pick.indexOf("AutoPlayQuality.cappedPick(") <
-                pick.indexOf("EpisodeMatch.autoplayPick(")
+            gateBody.contains("fullPick = { rows ->") &&
+                gateBody.indexOf("AutoPlayQuality.cappedPick(") in 0 until
+                gateBody.indexOf("EpisodeMatch.autoplayPick(")
         )
         assertTrue(
             "and it reads this device's learned ceiling, not a parameter a surface could forget",

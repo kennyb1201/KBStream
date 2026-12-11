@@ -251,8 +251,10 @@ class BingeCatContractTest {
             "com/kennyb1201/kbstream/data/library/LibraryHomeRailReconcile.kt"
         )
         assertTrue(
-            "the caller that PERSISTS and syncs a prune requires a complete list set",
-            reconcile.contains("snapshot.listsComplete &&")
+            "the caller that PERSISTS and syncs a prune requires a complete list set - " +
+                "the reused snapshot and the fresh one both",
+            reconcile.contains("cachedSnapshot.listsComplete &&") &&
+                reconcile.contains("if (snapshot == null || !snapshot.listsComplete) return null")
         )
         val library = source("com/kennyb1201/kbstream/ui/library/LibraryViewModel.kt")
         assertTrue(

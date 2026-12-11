@@ -372,9 +372,12 @@ class AnimeLibraryListsContractTest {
                 reconcile.contains("LibrarySource.$source.name")
             )
         }
+        // The anime leg is its own read function now (spec 2026-12-11, F5),
+        // and a read that failed is null rather than an empty map.
         assertTrue(
             "and it may only prune from an answer that really arrived",
-            reconcile.contains("own?.answered?.forEach { source ->")
+            reconcile.contains("runCatchingCancellable { AnimeLists.own(context) }.getOrNull()") &&
+                reconcile.contains("own.answered.forEach { source ->")
         )
     }
 

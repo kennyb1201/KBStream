@@ -680,8 +680,15 @@ class LibraryListSyncContractTest {
         )
         assertContains(
             reconcile,
-            "snapshot != null && snapshot.listsComplete && snapshot.refreshedAtMs >= readAt",
+            "if (snapshot == null || !snapshot.listsComplete) return null",
             "and so does the launch reconcile, which writes and syncs what it decides"
+        )
+        // The revalidating reuse (spec 2026-12-11, F5) is its own gate: a
+        // cached snapshot may only answer the prune when its LISTS leg answered.
+        assertContains(
+            reconcile,
+            "cachedSnapshot.listsComplete &&",
+            "and a reused snapshot carries the same promise"
         )
     }
 
@@ -727,7 +734,12 @@ class LibraryListSyncContractTest {
         val runOnce = launch
             .substringAfter("suspend fun runOnce(\n        context: Context,")
             .substringBefore("private fun remoteSourcesPinned(")
-        assertContains(runOnce, "if (remoteSourcesPinned(appContext).isEmpty()) return false", "the gate")
+        assertContains(runOnce, "if (wantedNow.isEmpty()) return false", "the gate")
+        assertContains(
+            runOnce,
+            "val wantedNow = remoteSourcesPinned(appContext)",
+            "the pins are re-read after the settle, so a pin added during it is seen"
+        )
         assertTrue(
             "and it returns before waiting, not after",
             runOnce.indexOf("return false") < runOnce.indexOf("delay(STARTUP_DELAY_MS)")
@@ -821,31 +833,24 @@ class LibraryListSyncContractTest {
             "private const val WALK_YIELD_MAX_MS = 20_000L",
             "a bounded wait, not a pure one"
         )
-        // Every source leg, not just the first: the reads are what must give way.
+        // Every source read, not just the first: the reads are what must give
+        // way. Since the sources are read in parallel (spec 2026-12-11, F5) the
+        // wait is ONE shared gate inside the per-source read, so every leg gets
+        // it by construction - a leg cannot forget it the way four hand-copied
+        // calls could.
+        assertContains(
+            reconcile,
+            "val walkWaited = yieldToWalk()",
+            "the source read waits the walk out"
+        )
         // The wait is also ADDED to the pass's own stand-aside (2026-12-10), so
         // the report beside `homeRailReconcile` can say how much of that figure
         // was this wait rather than work - a leg that waited without counting it
         // would read as a slow read.
         assertContains(
             reconcile,
-            "if (LibrarySource.TRAKT_LIST.name in wanted) { stoodAsideMs += yieldToWalk()",
-            "the Trakt leg waits"
-        )
-        assertContains(
-            reconcile,
-            "if (LibrarySource.MDBLIST_LIST.name in wanted && " +
-                "MdbListClient.isConfigured(context)) { stoodAsideMs += yieldToWalk()",
-            "the MDBList leg waits"
-        )
-        assertContains(
-            reconcile,
-            "if (LibrarySource.BINGECAT_LIST.name in wanted) { stoodAsideMs += yieldToWalk()",
-            "the BingeCat leg waits"
-        )
-        assertContains(
-            reconcile,
-            "if (animeWanted.isNotEmpty()) { stoodAsideMs += yieldToWalk()",
-            "and so does the anime leg"
+            "stoodAsideMs.addAndGet(heroWaited + walkWaited)",
+            "and it is counted, so the report can split the figure"
         )
         // Same rule on the other background pass that runs under the walk - and
         // since 2026-12-10 (F3) it waits through the ONE gate, so the wait is

@@ -44,7 +44,9 @@ class TvScrollFrameMeterContractTest {
         assertTrue(
             "and that is the state the page scrolls with",
             tvHome.contains("state = railListState") &&
-                tvHome.contains("val railListState = rememberIdleLazyListState(")
+                // The page list's own state helper (it remembers an idle state
+                // and restores it), not a rail's.
+                tvHome.contains("val railListState = rememberHomeRailsListState(")
         )
         assertTrue(
             "the spec's own label, so a TV paste and a phone paste read the same",

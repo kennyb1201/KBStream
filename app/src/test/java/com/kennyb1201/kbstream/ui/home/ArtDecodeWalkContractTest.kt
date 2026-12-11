@@ -185,23 +185,29 @@ class ArtDecodeWalkContractTest {
     // ── (c) The walk does not decode hero art ahead ───────────────────────
 
     @Test
-    fun `the walk-ahead resolves URLs but does not decode hero art mid-walk`() {
+    fun `the walk-ahead decodes one card and resolves the rest as URLs`() {
         val ahead = between(
             read(VIEW_MODEL),
             "private fun warmHeroWalkAhead(",
             "/**\n     * Warms the HERO bitmap of the card focus settled on"
         )
+        // Spec 2026-12-11, F3 re-opened what 2026-11-26 closed: the walk does
+        // decode ONE card - the immediate next in the walk direction, the only
+        // one a settle can stop on - and nothing else. The reported press
+        // showed `skippedWalk=63` beside a 897 ms settle decode, so the skipped
+        // work was the CHURN, not this single card.
         assertTrue(
-            "the walk window is the gate",
-            ahead.contains("val walkOpen = UiFrameTrace.inWalkWindow()")
+            "the one card decoded ahead is the immediate next, singular",
+            ahead.contains("val next = forward.first()") &&
+                ahead.contains("val decodeNext = heroNextBitmapInFlight.add(nextKey)")
         )
         assertTrue(
-            "and only a settled walk decodes the next card's bitmap",
-            ahead.contains("val decodeNext = !walkOpen && heroNextBitmapInFlight.add(nextKey)")
+            "and a card whose warm is already running is skipped, and counted",
+            ahead.contains("if (!decodeNext) ImageLoadTrace.noteHeroWarmSkippedInFlight()")
         )
         assertTrue(
-            "the skipped decode is counted, so the trace can prove it",
-            ahead.contains("if (walkOpen) ImageLoadTrace.noteHeroWarmSkippedWalk()")
+            "every other arrival this window starts is cancelled before it queues",
+            ahead.contains("heroWalkAheadJob?.cancel()")
         )
         assertTrue(
             "the URLs still resolve - the settled warm must never wait on a lookup, " +

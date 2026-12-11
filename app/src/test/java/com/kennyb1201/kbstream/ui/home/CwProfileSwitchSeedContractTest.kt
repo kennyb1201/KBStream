@@ -195,7 +195,11 @@ class CwProfileSwitchSeedContractTest {
         )
         assertTrue(
             "the publisher must stamp the pass's profile, not a fresh manager read",
-            viewModel.contains("publishUpNext(items, passProfileId)")
+            // The publish goes through the arrivals' callback now (spec
+            // 2026-12-11), still under the request's own guard and still stamped
+            // with the pass's profile.
+            viewModel.contains("publishUpNext(items, passProfileId, source)") &&
+                viewModel.contains("if (isLatestUpNextRequest(requestVersion)) {")
         )
         assertFalse(
             "every caller must name its profile - the ungated seed is the bug",

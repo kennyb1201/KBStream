@@ -775,12 +775,23 @@ class CwLocalIncrementalPublishContractTest {
             "the pass defines its clock once, as an offset from the build's start",
             pass.contains("val cwClockMs: () -> Long = {")
         )
+        // Every clock read in the pass is build-relative: the pass has gained
+        // stages since this pin was one stamp, and what must stay true is that
+        // NONE of them hands the helper raw uptime. Comment lines are dropped
+        // (one of them explains the old bug), and the line a stamp was split
+        // across is squashed first.
+        val clockPass = pass.lines()
+            .filterNot { it.trimStart().startsWith("//") }
+            .joinToString(" ")
+            .replace(Regex("\\s+"), "")
+        val clockReads = Regex("elapsedRealtime\\(\\)").findAll(clockPass).count()
+        val buildRelative =
+            Regex("elapsedRealtime\\(\\)-cwBuildStartedAtMs").findAll(clockPass).count()
+        assertTrue("the pass reads a clock", clockReads > 0)
         assertEquals(
-            "and every row-timing stamp goes through it, not a second base",
-            1,
-            Regex("android\\.os\\.SystemClock\\.elapsedRealtime\\(\\) - cwBuildStartedAtMs")
-                .findAll(pass)
-                .count()
+            "and every clock read is the build's own, never a second base",
+            clockReads,
+            buildRelative
         )
         assertTrue(
             "the helper reads that clock, not raw uptime",

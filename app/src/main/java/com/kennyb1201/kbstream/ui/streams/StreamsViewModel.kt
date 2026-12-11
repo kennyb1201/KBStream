@@ -1550,10 +1550,10 @@ class StreamsViewModel @Inject constructor(
         // Picker-only work (spec F3): an autoplay resolve returns without it,
         // and publishes none of it - the picker that opens later runs its own
         // load, which builds and applies the tabs exactly as before.
-        val addonGroupList = if (!badgesAwaited) {
-            emptyList<StreamAddonGroup>()
-        } else withContext(Dispatchers.Default) {
-            results
+        val addonGroupList = withContext(Dispatchers.Default) {
+            if (!badgesAwaited) {
+                emptyList()
+            } else results
                 .filterIsInstance<AddonLoadResult.Success>()
                 .map { result ->
                     // This add-on's own identity, not the merged map's: two
@@ -1596,8 +1596,11 @@ class StreamsViewModel @Inject constructor(
         }
 
         // Same ticket guard as the streams themselves - see [isCurrentRequest].
-        if (badgesAwaited && isCurrentRequest(generation)) {
-            publishGroups(addonGroupList)
+        // The guard is kept as its own `if` so the two writes that must check
+        // the ticket (the resolve's clear and this publication) read alike; a
+        // press-of-Play resolve simply has no tabs to publish (spec F3).
+        if (isCurrentRequest(generation)) {
+            if (badgesAwaited) publishGroups(addonGroupList)
         }
 
         // One line that can settle a recurrence of the badge ANR (spec F5):

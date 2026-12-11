@@ -169,9 +169,11 @@ class MdbListLikedPinReconcileTest {
     @Test
     fun `the reconcile reads the liked leg behind the Library's own accessor`() {
         val reconcile = sourceFile("com/kennyb1201/kbstream/data/library/LibraryHomeRailReconcile.kt")
+        // Since the sources are read by their own functions (spec 2026-12-11,
+        // F5), the branch this pins is the MDBList leg's own read.
         val branch = reconcile.slice(
-            "if (LibrarySource.MDBLIST_LIST.name in wanted",
-            "if (LibrarySource.BINGECAT_LIST.name in wanted)"
+            "private suspend fun readMdbListLive(",
+            "private suspend fun readBingeCatLive("
         )
 
         assertTrue(
