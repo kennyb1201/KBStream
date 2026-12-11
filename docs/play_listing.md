@@ -140,7 +140,13 @@ code is not above the last Play-uploaded code.
 **Native symbols: symbol table only.**
 `android.bundle.nativeDebugSymbolLevel = "SYMBOL_TABLE"`, not `FULL`.
 Cost: native stack traces are usable but not line-level; `FULL` is a later,
-measured decision.
+measured decision. CI fails a tag whose AAB carries no symbols for either
+shipped ABI, and prints the AAB size in the same step.
+
+**Version code record.** `docs/play_version_code.txt` holds the last code
+uploaded to Play (0 until the first upload). CI refuses a run whose code is not
+above it. After each successful Play upload, write the new code into that file
+in its own commit — the record is the repo's only evidence of what Play holds.
 
 ### Reviewer note (paste-ready)
 

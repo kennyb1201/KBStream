@@ -497,6 +497,19 @@ android {
         }
     }
 
+    // Play Console's own native crash reports are built from the symbols the
+    // AAB carries, and this app's crashes are mostly native: MPV, FFmpeg,
+    // libass, libdovi. Without this block Play shows addresses where Sentry
+    // shows frames - the Sentry upload on a tag is not a substitute, because
+    // Play vitals never see that upload.
+    //
+    // SYMBOL_TABLE, not FULL (decision 2026-12-11, docs/play_listing.md):
+    // function-level frames for a small size cost. FULL is a later, measured
+    // decision, not a default.
+    bundle {
+        nativeDebugSymbolLevel = "SYMBOL_TABLE"
+    }
+
     // Sentry: upload the R8 mapping on release builds so crash reports
     // arrive with real class/method names instead of obfuscated ones
     // (MainActivity.i). Auth comes from SENTRY_AUTH_TOKEN (CI secret) or

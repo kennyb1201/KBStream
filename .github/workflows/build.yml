@@ -891,8 +891,21 @@ jobs:
       # above deliberately stays on the default variant; only the bundle is the
       # Play artifact.
       - name: Build signed release AAB (Play overlay)
-        run: ./gradlew bundleRelease -PplayBuild -x uploadSentryProguardMappingsRelease --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
+        run: |
+          set -euo pipefail
+          # A Play upload may not ship without the FFmpeg extension: ExoPlayer
+          # would have no software video decoder and a large slice of the
+          # user's files would only play through MPV. The APK path may still
+          # take the allow_missing_ffmpeg escape hatch, because a sideload
+          # build can be replaced in minutes; a Play upload reaches every
+          # install and only a review cycle can replace it.
+          if [[ "${ALLOW_MISSING_FFMPEG:-false}" == "true" ]]; then
+            echo "::error::this run allowed a missing FFmpeg extension (allow_missing_ffmpeg=true); the Play bundle must not be built that way. Fix the extension build and re-run."
+            exit 1
+          fi
+          ./gradlew bundleRelease -PplayBuild -x uploadSentryProguardMappingsRelease --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
+          ALLOW_MISSING_FFMPEG: ${{ inputs.allow_missing_ffmpeg || false }}
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
           KBSTREAM_STORE_FILE: kbstream-release.jks
           KBSTREAM_STORE_PASSWORD: ${{ secrets.KBSTREAM_KEYSTORE_PASSWORD }}
@@ -986,14 +999,18 @@ jobs:
             AAB="$f"
             break
           done
-          if [ -n "$AAB" ]; then
-            echo "Checking native libraries in $AAB"
-            rm -rf /tmp/aab-libs && mkdir -p /tmp/aab-libs
-            unzip -o -q "$AAB" 'base/lib/*' -d /tmp/aab-libs
-            scan /tmp/aab-libs "base/"
-          else
-            echo "No release AAB in the outputs; the Play artifact is not checked in this run."
+          # FAIL-CLOSED: the bundle is built in this job a few steps above, so
+          # an absent AAB means something already went wrong - and "not checked
+          # in this run" is exactly how the one artifact Play receives would
+          # stop being checked without anyone noticing.
+          if [ -z "$AAB" ]; then
+            echo "::error::no release AAB in the outputs; the Play artifact cannot be checked, and a tag build must not publish without this gate"
+            exit 1
           fi
+          echo "Checking native libraries in $AAB"
+          rm -rf /tmp/aab-libs && mkdir -p /tmp/aab-libs
+          unzip -o -q "$AAB" 'base/lib/*' -d /tmp/aab-libs
+          scan /tmp/aab-libs "base/"
           # A vacuous pass is worse than a failure: if the archive layout moved
           # and nothing was checked, this gate would silently stop guarding the
           # release.
@@ -1006,6 +1023,68 @@ jobs:
             exit 1
           fi
           echo "All $checked packaged 64-bit native libraries are 16 KB page aligned."
+
+      # Play Console builds its native crash reports from the symbols inside the
+      # AAB (`android.bundle.nativeDebugSymbolLevel`, set to SYMBOL_TABLE in
+      # app/build.gradle.kts). Nothing in the Sentry upload replaces them: Sentry
+      # reads its own upload, Play vitals read these files, and a bundle without
+      # them shows addresses where a reviewer and a user see a stack trace.
+      # Fail-closed on every run that reaches it, and state the size so the cost
+      # of the level is in the log rather than a guess.
+      - name: Verify native debug symbols reached the Play bundle
+        run: |
+          set -euo pipefail
+          AAB=""
+          for f in app/build/outputs/bundle/release/*.aab; do
+            [ -e "$f" ] || continue
+            AAB="$f"
+            break
+          done
+          if [ -z "$AAB" ]; then
+            echo "::error::no release AAB found, so the Play symbols cannot be verified"
+            exit 1
+          fi
+          # Listing into a variable, not `unzip | grep -q`: this step runs under
+          # `set -o pipefail`, and grep -q stops reading as soon as it matches,
+          # which turns the producer into SIGPIPE and the pipeline into a false
+          # failure.
+          LISTING="$(unzip -l "$AAB")"
+          missing=0
+          for abi in arm64-v8a armeabi-v7a; do
+            if printf '%s\n' "$LISTING" | grep -E "BUNDLE-METADATA/com\\.android\\.tools\\.build\\.debugsymbols/${abi}/.*\\.sym$" > /dev/null; then
+              echo "${abi}: native debug symbols present"
+            else
+              echo "::error::$AAB carries no native debug symbols for ${abi}; Play Console would show addresses instead of frames. Check android.bundle.nativeDebugSymbolLevel in app/build.gradle.kts."
+              missing=1
+            fi
+          done
+          echo "AAB size: $(stat -c%s "$AAB") bytes"
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      # The versionCode is the CI run number for BOTH channels (decision
+      # 2026-12-11, docs/play_listing.md). The publish guard above already
+      # refuses a GitHub release whose code is not above the last one; Play
+      # tracks share one code space per app, and it is not the same space as the
+      # release feed - so this refuses a Play upload whose code is not above the
+      # last code actually uploaded there. The record is a file because a
+      # dashboard edit is invisible to the repo, and a hand-built AAB with an
+      # invented code is the failure this exists to stop.
+      - name: Verify the Play version code is above the last Play upload
+        run: |
+          set -euo pipefail
+          RECORDED="$(tr -d '[:space:]' < docs/play_version_code.txt 2>/dev/null || echo 0)"
+          RECORDED="${RECORDED:-0}"
+          if ! [[ "$RECORDED" =~ ^[0-9]+$ ]]; then
+            echo "::error::docs/play_version_code.txt does not hold a number (found '$RECORDED')"
+            exit 1
+          fi
+          if (( VERSION_CODE <= RECORDED )); then
+            echo "::error::this run stamps versionCode ${VERSION_CODE}, which is not above the last Play upload (${RECORDED}); Play refuses it. Push a newer commit, or correct docs/play_version_code.txt if the record is wrong."
+            exit 1
+          fi
+          echo "Play version code ${VERSION_CODE} is above the last recorded upload (${RECORDED})."
 
       # Best-effort R8 mapping upload: needs an upload-capable Sentry token
       # (org auth token). With the wrong/read-only token this 403s and is
