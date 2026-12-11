@@ -2322,6 +2322,11 @@ object PrefsPayloadApplier {
         // account appears without waiting for some other state change.
         if (live) _revision.value += 1
         com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
+        // An adopted pin set is new evidence about which pins exist, so the
+        // launch reconcile's clean-skip must not stand on the pins it checked
+        // before this landed (spec 2026-12-11, F5).
+        com.kennyb1201.kbstream.data.library.RailReconcileCache
+            .noteAdoption(System.currentTimeMillis())
     }
 
     /**

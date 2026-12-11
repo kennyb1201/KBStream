@@ -89,6 +89,27 @@ internal class HeroLaneGate(
         }
     }
 
+    /**
+     * [awaitIdle] that reports itself (spec 2026-12-11, F2).
+     *
+     * [pass] is the name a paste reads: which bulk pass stood aside, for how
+     * long, and whether it gave up and went anyway. A pass that never asks
+     * cannot show up in that line, which is the point - the 6898 paste could
+     * only say `missed=33` because the four asking sites were unnamed.
+     */
+    suspend fun awaitIdleFor(pass: String, maxWaitMs: Long = HERO_LANE_MAX_WAIT_MS) {
+        val started = nowMs()
+        awaitIdle(maxWaitMs)
+        com.kennyb1201.kbstream.data.reporting.HeroLaneWorkTrace
+            .noteWait(pass, (nowMs() - started).coerceAtLeast(0L))
+        // Still pending after the bound: this pass did not stand aside any
+        // more, it went. Counted apart so a stuck lane is visible as its own
+        // fact rather than as a slow pass.
+        if (isPending()) {
+            com.kennyb1201.kbstream.data.reporting.HeroLaneWorkTrace.noteBypass(pass)
+        }
+    }
+
     /** Test hook. */
     fun resetForTest() {
         depth.set(0)
@@ -131,6 +152,11 @@ internal object HeroLane {
     suspend fun awaitIdle(maxWaitMs: Long = HERO_LANE_MAX_WAIT_MS) {
         gate.awaitIdle(maxWaitMs)
     }
+
+    /** [awaitIdle] reported under [pass] (see [HeroLaneGate.awaitIdleFor]). */
+    suspend fun awaitIdleFor(pass: String, maxWaitMs: Long = HERO_LANE_MAX_WAIT_MS) {
+        gate.awaitIdleFor(pass, maxWaitMs)
+    }
 }
 
 /**
@@ -139,4 +165,12 @@ internal object HeroLane {
  */
 internal suspend fun awaitHeroIdle(maxWaitMs: Long = HERO_LANE_MAX_WAIT_MS) {
     HeroLane.awaitIdle(maxWaitMs)
+}
+
+/**
+ * The same wait, named - the form every bulk pass uses since 2026-12-11 (F2),
+ * so the diagnostics line says which pass stood aside and for how long.
+ */
+internal suspend fun awaitHeroIdle(pass: String, maxWaitMs: Long = HERO_LANE_MAX_WAIT_MS) {
+    HeroLane.awaitIdleFor(pass, maxWaitMs)
 }

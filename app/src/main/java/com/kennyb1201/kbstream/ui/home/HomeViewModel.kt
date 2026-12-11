@@ -48,7 +48,6 @@ import com.kennyb1201.kbstream.data.player.rerootedEpisodeStreamId
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
-import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.reporting.CwComposeTrace
 import com.kennyb1201.kbstream.data.reporting.CwLoadTrace
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
@@ -87,6 +86,7 @@ import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.landscapeArtFor
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.landscapeArtUrls
+import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
@@ -2407,6 +2407,47 @@ class HomeViewModel @Inject constructor(
                 // viewer is waiting for began.
                 HeroSwitchTrace.settled(switchKey)
 
+                // F1 (spec 2026-12-11): the switch publishes the art this
+                // process already KNOWS on this frame, before any leg is
+                // awaited. The 6898 paste measured `resolveP50=596ms` with
+                // `drawP50=29ms` - the bitmap and the draw are not the switch,
+                // the artwork URL lookup is, and the lookahead had already
+                // resolved that URL for most of the cards walked over. A known
+                // URL is now a publish, not something to re-resolve: the
+                // lookahead's own answer, then the artwork repository's, then
+                // the detail's last choice, then the card's own background.
+                // Bitmap readiness still governs the SWAP below, and the fresh
+                // legs refine the same fields in place.
+                val quickTmdbId = when {
+                    requestedId.trim().startsWith("tmdb:", ignoreCase = true) ->
+                        requestedId.trim().substringAfter(":").toIntOrNull()
+
+                    requestedId.trim().toIntOrNull() != null ->
+                        requestedId.trim().toIntOrNull()
+
+                    else -> null
+                }
+                val warmArt = HeroArtWarmCache.peek(requestedId, requestedType)
+                val cachedArt = tmdbHeroArtworkRepository.peek(
+                    requestedType,
+                    quickTmdbId ?: warmArt?.tmdbId
+                )
+                // The detail's rung is deliberately not read here: the only
+                // detail in hand is the PREVIOUS title's, and publishing that
+                // under this title's key is the hold-over the screen already
+                // does by drawing the old backdrop until the new one is ready.
+                // It arrives as a refinement when the info leg answers.
+                val knownBackdrop = heroFirstBackdrop(
+                    warm = warmArt?.backdropUrl,
+                    artworkCache = cachedArt?.backdropUrl,
+                    detailBackdrop = null,
+                    cardBackground = item.background
+                )
+                val knownLogo = heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
+                knownBackdrop?.let { _heroBackdropUrl.value = it }
+                knownLogo?.let { _heroLogoUrl.value = it }
+                if (knownBackdrop != null) HeroSwitchTrace.resolved(switchKey)
+
                 // The near-field warms are NOT here any more (spec 2026-11-17,
                 // F1). They fire from the focus handler instead, through
                 // [warmHeroFocus], before the settle window even starts. What
@@ -2477,19 +2518,14 @@ class HomeViewModel @Inject constructor(
                     // carries one, so the hero-artwork call runs in PARALLEL with
                     // the meta/detail lookups instead of waiting for them. That
                     // makes the clearlogo land before the user scrolls away on a
-                    // cold start (tt ids still fall back to the detail's id).
-                    val quickTmdbId = when {
-                        requestedId.trim().startsWith("tmdb:", ignoreCase = true) ->
-                            requestedId.trim().substringAfter(":").toIntOrNull()
-
-                        requestedId.trim().toIntOrNull() != null ->
-                            requestedId.trim().toIntOrNull()
-
-                        else -> null
-                    }
-
+                    // cold start. For a `tt` id the id is the detail's, but a
+                    // title this process has already resolved carries its own
+                    // tmdb id in the warm cache - so a second visit starts the
+                    // artwork leg beside the enriched detail instead of behind
+                    // it (spec 2026-12-11, F1).
                     val artworkDeferred = async {
                         val artworkTmdbId = quickTmdbId
+                            ?: HeroArtWarmCache.peek(requestedId, requestedType)?.tmdbId
                             ?: tmdbDetailDeferred.await()?.id
 
                         if (artworkTmdbId == null || artworkTmdbId <= 0) {
@@ -2561,6 +2597,21 @@ class HomeViewModel @Inject constructor(
                         earlyArt?.logoUrl
                             ?.takeIf { it.isNotBlank() }
                             ?.let { _heroLogoUrl.value = it }
+                        // The resolved answer is filed for the next visit, with
+                        // the tmdb id it came from: that id is what lets a `tt`
+                        // card's next switch start art without the detail.
+                        earlyArt?.let { art ->
+                            HeroArtWarmCache.put(
+                                requestedId,
+                                requestedType,
+                                HeroArtWarmCache.Known(
+                                    backdropUrl = art.backdropUrl,
+                                    logoUrl = art.logoUrl,
+                                    tmdbId = quickTmdbId
+                                        ?: _heroTmdbDetail.value?.id
+                                )
+                            )
+                        }
                         // A title with no backdrop is an answer too: the hero has
                         // nothing to wait for, so the marker must not wait either.
                         markHeroLegReady()
@@ -4361,6 +4412,15 @@ Log.d(
     private var heroLookaheadJob: kotlinx.coroutines.Job? = null
 
     /**
+     * The walk window's own lookahead job (spec 2026-12-11, F3).
+     *
+     * Cancelled by the next arrival, so a card the walk crossed never has a
+     * decode queued after the fact: the window resolves several URLs, and only
+     * the step that stops is allowed to spend a bitmap.
+     */
+    private var heroWalkAheadJob: kotlinx.coroutines.Job? = null
+
+    /**
      * Resolves the hero-art URLs of the cards at the head of a freshly PAINTED
      * rail, without decoding anything (spec 2026-11-21 F3).
      *
@@ -4435,27 +4495,31 @@ Log.d(
 
         val next = forward.first()
         val nextKey = warmKeyOf(next)
-        // 2026-11-26 (art-decode audit, hero re-decode): do NOT decode the next
-        // card's 1280x720 bitmap inside a walk window - the metered gesture and
-        // the trace's own two-second tail, which is the same gate that scopes
-        // `scroll: heroDecodes`. This ran on every focus arrival, so the walk
-        // paid ~one hero-size decode per step for a card it mostly passed - the
-        // 6390 walk's 124 - and each 3.5MB entry pushed rail tiles out of the
-        // 48MB cache before anything drew it. The settled card is still warmed
-        // by [warmHeroLookahead] after its dwell, which is the only hero bitmap
-        // the walk goes on to draw; the URLs below still resolve, so that warm
-        // never waits on a lookup.
+        // F3 (spec 2026-12-11): the immediate NEXT card is decoded inside the
+        // walk window after all, at low priority and singular.
         //
-        // Counted as `skippedWalk`: from the trace's side this is a hero warm the
-        // walk cancelled before it was spent, exactly like the settle warm's
-        // own debounce.
-        val walkOpen = UiFrameTrace.inWalkWindow()
-        if (walkOpen) ImageLoadTrace.noteHeroWarmSkippedWalk()
-        val decodeNext = !walkOpen && heroNextBitmapInFlight.add(nextKey)
+        // The 6898 paste is the reason to re-open what 2026-11-26 closed: that
+        // walk paid ~one hero decode per step because every ARRIVAL started one
+        // for a window of cards. The measured cost was churn, not the immediate
+        // next card - which is the only card the walk can settle on:
+        // `skippedWalk=63` says the URL was resolved and the bitmap was never
+        // even started, so the settle warm then decoded it from disk while the
+        // hero drew (`decodeP95=897ms`). So: ONE card, the immediate next in
+        // the walk direction, and only while no other walk-ahead decode runs.
+        // A cross-card decode cancels with the job below, before it queues.
+        heroWalkAheadJob?.cancel()
+        val decodeNext = heroNextBitmapInFlight.add(nextKey)
+        // The settle warm asks the same key: while this decode is in flight it
+        // joins it rather than starting a second one (see warmHeroLookahead).
+        if (!decodeNext) ImageLoadTrace.noteHeroWarmSkippedInFlight()
 
-        viewModelScope.launch {
+        heroWalkAheadJob = viewModelScope.launch {
             try {
                 if (decodeNext) {
+                    // The hero's own resolve keeps the box first: this decode is
+                    // speculation for the card the walk may stop on, so it
+                    // stands aside for a hero that is already resolving (F2).
+                    awaitHeroIdle("walk-ahead")
                     // Resolve under the URL permits, decode under the bitmap
                     // permits: a slow lookup must not hold the memory ceiling.
                     val artwork = heroUrlWarmSemaphore.withPermit {
@@ -4550,7 +4614,12 @@ Log.d(
             // goes ahead of this decode, and a step that is still moving takes
             // the slot back before it is spent.
             try {
-                delay(HERO_WARM_AFTER_ART_MS)
+                // F3 (spec 2026-12-11): the delay exists to let the hero's own
+                // art go first. When this card's URL is ALREADY known - the
+                // lookahead resolved it on the way past - there is nothing for
+                // the hero's resolve to beat, so the decode starts now.
+                val urlKnown = !HeroArtWarmCache.peek(item.id, item.type)?.backdropUrl.isNullOrBlank()
+                if (!urlKnown) delay(HERO_WARM_AFTER_ART_MS)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 // The next step took the slot back before it was spent - the
                 // debounce working, not a warm lost. Counted apart from a card
@@ -4693,6 +4762,14 @@ Log.d(
         if (artSize.width <= 0 || artSize.height <= 0) return
 
         viewModelScope.launch {
+            // F4 (spec 2026-12-11): a tile warm is cache fill for cards the
+            // viewer may never look at, so it is the work that waits. It stands
+            // aside for a resolving hero and for a metered walk before it takes
+            // a decode or a disk read - the paste's `decode duringFrame=148` and
+            // its 1407 ms disk decode for a 640x360 tile are exactly this work
+            // landing in the frame the walk was drawing.
+            awaitHeroIdle("rail-tiles")
+            walkQuiet.awaitQuiet()
             neighbours.map { next ->
                 async {
                     val key = "${next.type}:${next.id}"
@@ -4771,29 +4848,25 @@ Log.d(
      */
     private suspend fun resolveHeroArtworkForPrefetch(item: MetaPreview): HeroArtwork? =
         try {
-            val detail = when {
-                item.id.startsWith("tmdb:", ignoreCase = true) ->
-                    item.id.substringAfter(":").toIntOrNull()
-                        ?.let { tmdbRepository.getDetailByTmdbId(it, item.type) }
-
-                item.id.startsWith("tt", ignoreCase = true) ->
-                    tmdbRepository.fetchEnrichedMetaCached(item.id, item.type)
-
-                item.id.toIntOrNull() != null ->
-                    item.id.toIntOrNull()
-                        ?.let { tmdbRepository.getDetailByTmdbId(it, item.type) }
-
-                else -> null
-            }
-
-            val tmdbId = when {
+            // A title this process already resolved needs no detail at all: its
+            // tmdb id came with the warm answer (spec 2026-12-11, F1).
+            val knownTmdbId = HeroArtWarmCache.peek(item.id, item.type)?.tmdbId
+            val quickTmdbId = when {
                 item.id.startsWith("tmdb:", ignoreCase = true) ->
                     item.id.substringAfter(":").toIntOrNull()
                 item.id.toIntOrNull() != null -> item.id.toIntOrNull()
-                else -> detail?.id
+                else -> null
+            }
+            val tmdbId = quickTmdbId ?: knownTmdbId ?: run {
+                val detail = when {
+                    item.id.startsWith("tt", ignoreCase = true) ->
+                        tmdbRepository.fetchEnrichedMetaCached(item.id, item.type)
+                    else -> null
+                }
+                detail?.id
             }
 
-            if (tmdbId != null && tmdbId > 0) {
+            val artwork = if (tmdbId != null && tmdbId > 0) {
                 tmdbHeroArtworkRepository.resolve(
                     id = "tmdb:$tmdbId",
                     type = item.type,
@@ -4802,6 +4875,20 @@ Log.d(
             } else {
                 null
             }
+            // Filed for the arrival: this is the URL a switch on this card can
+            // start from, without being re-resolved.
+            artwork?.let { art ->
+                HeroArtWarmCache.put(
+                    item.id,
+                    item.type,
+                    HeroArtWarmCache.Known(
+                        backdropUrl = art.backdropUrl,
+                        logoUrl = art.logoUrl,
+                        tmdbId = tmdbId
+                    )
+                )
+            }
+            artwork
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {

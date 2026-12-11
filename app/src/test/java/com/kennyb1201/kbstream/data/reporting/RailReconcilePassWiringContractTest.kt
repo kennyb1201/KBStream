@@ -45,23 +45,30 @@ class RailReconcilePassWiringContractTest {
         assertTrue(
             "the pin count and whether anything was dropped, so the line says what " +
                 "the pass was over",
-            body.contains("sources = wanted.size") && body.contains("pruned = pruned")
+            body.contains("sources = wantedNow.size") && body.contains("pruned = pruned")
         )
     }
 
     @Test
     fun `every yield contributes its wait`() {
-        val calls = Regex("stoodAsideMs \\+= yieldToWalk\\(\\)").findAll(pass).count()
+        // Since spec 2026-12-11 (F5) the sources read in parallel, so the yield
+        // is not per leg any more: it is one call in [readOneSource], the one
+        // path every source job goes through. A second copy would be a second
+        // place to forget the count, which is what this pins.
+        val calls = Regex("val walkWaited = yieldToWalk\\(\\)").findAll(pass).count()
         assertEquals(
-            "one per source leg: Trakt, MDBList, BingeCat and the anime trio - a leg " +
-                "that stands aside without counting reads as work",
-            4,
+            "one shared yield, in the one place every source job goes through",
+            1,
             calls
         )
         assertTrue(
             "the yield returns what it waited instead of dropping it",
             pass.contains("private suspend fun yieldToWalk(): Long") &&
                 pass.contains("return waited")
+        )
+        assertTrue(
+            "and both waits - the hero lane and the walk - land on the pass's total",
+            pass.contains("stoodAsideMs.addAndGet(heroWaited + walkWaited)")
         )
     }
 

@@ -62,7 +62,9 @@ class PinnedRailWiringContractTest {
     fun `a filtered-to-empty answer is unanswered, not an empty account`() {
         assertTrue(
             "the launch reconcile drops ref-less rows and keeps the source unanswered when nothing survives",
-            read(RECONCILE).contains("if (rows.isNotEmpty() || raw.isEmpty())")
+            // Since spec 2026-12-11 (F5) the leg answers with a map, so the
+            // unanswered case is a null return rather than an omitted key.
+            read(RECONCILE).contains("if (rows.isEmpty() && raw.isNotEmpty()) return null")
         )
         assertTrue(
             "and so does the Library's own prune map",

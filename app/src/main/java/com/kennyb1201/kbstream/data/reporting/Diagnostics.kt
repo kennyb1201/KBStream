@@ -336,6 +336,14 @@ object Diagnostics {
         // Next to the breakdown for exactly that reason: the total is the line
         // a thought about it starts from. Absent when no pass has finished.
         RailReconcileTrace.line()?.let { report.appendLine(it) }
+        // ...and one line per source it read (spec 2026-12-11, F5): which came
+        // from this process's own answer (`hit`), which was asked (`net`), and
+        // which did not answer at all (`skip`). The workload budget is per
+        // source, so the figure has to be too.
+        RailReconcileTrace.sourceLines().forEach { report.appendLine(it) }
+        // What asked the hero lane, how long it stood aside, and who went
+        // anyway (F2). Absent until a bulk pass has asked.
+        HeroLaneWorkTrace.line()?.let { report.appendLine(it) }
         playbackLine()?.let { report.appendLine(it) }
         searchLine()?.let { report.appendLine(it) }
         // The recovery ladder in between the two lines around it: which decoder

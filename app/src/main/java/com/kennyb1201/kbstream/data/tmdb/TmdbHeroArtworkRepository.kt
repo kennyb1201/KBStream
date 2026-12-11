@@ -125,6 +125,19 @@ class TmdbHeroArtworkRepository @Inject constructor(
     // rail cannot flood TMDB.
     private val fetchSemaphore = Semaphore(permits = MAX_CONCURRENT_FETCHES)
 
+    /**
+     * Every answer this process has given, keyed like the caches, for a reader
+     * with no time to wait (spec 2026-12-11, F1).
+     *
+     * [resolve] is the right call and a suspend one: at a hero switch its
+     * cache read still travels through the mutex, the disk DAO and the resolve
+     * chain the switch is waiting for. The hero needs the URL it could already
+     * know on the settle frame, so every answer is also filed here - a plain
+     * concurrent map, no lock, no I/O - and [peek] is that read. A miss is
+     * simply "resolve as usual".
+     */
+    private val publishedArt = ConcurrentHashMap<String, HeroArtwork>()
+
     // fetchedAt -> artwork, keyed by "<mediaType>:<tmdbId>". Capped: an
     // evening of browsing resolves hundreds of heroes, and an unbounded
     // map kept every one of them alive for the whole process. Over the cap
@@ -186,7 +199,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
                         logo = !artwork.logoUrl.isNullOrBlank(),
                         layer = HeroArtTrace.Layer.MEMORY
                     )
-                    return artwork
+                    return published(key, artwork)
                 }
                 memoryCache.remove(key)
             }
@@ -204,7 +217,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
                         logo = !artwork.logoUrl.isNullOrBlank(),
                         layer = HeroArtTrace.Layer.MEMORY
                     )
-                    return artwork
+                    return published(key, artwork)
                 }
                 seededArtwork.remove(key)
             }
@@ -242,7 +255,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
                                 logo = hasLogo,
                                 layer = HeroArtTrace.Layer.DISK
                             )
-                            return parsed
+                            return published(key, parsed)
                         }
                     }
                 }
@@ -321,6 +334,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
         )
 
         if (artwork != null) {
+            published(key, artwork)
             runCatchingCancellable {
                 tmdbJsonCacheDao?.upsert(
                     TmdbJsonCacheEntity(
@@ -332,6 +346,27 @@ class TmdbHeroArtworkRepository @Inject constructor(
             }
         }
 
+        return artwork
+    }
+
+    /**
+     * The URL this process already resolved for this title, with no suspend and
+     * no I/O (spec 2026-12-11, F1). Null when it has never answered.
+     */
+    fun peek(type: String, tmdbId: Int?): HeroArtwork? {
+        val id = tmdbId ?: return null
+        if (id <= 0) return null
+        return publishedArt["${heroMediaType(type)}:$id"]
+    }
+
+    /** Files an answer for [peek]; see [publishedArt]. */
+    private fun published(key: String, artwork: HeroArtwork?): HeroArtwork? {
+        if (artwork != null &&
+            (!artwork.backdropUrl.isNullOrBlank() || !artwork.logoUrl.isNullOrBlank())
+        ) {
+            if (publishedArt.size >= PUBLISHED_MAX_ENTRIES) publishedArt.clear()
+            publishedArt[key] = artwork
+        }
         return artwork
     }
 
@@ -435,6 +470,9 @@ class TmdbHeroArtworkRepository @Inject constructor(
         // what stops the next bad resolve from doing the same thing again.
         private const val DISK_KEY_PREFIX = "hero_artwork_logo2:"
         private const val MEMORY_CACHE_MAX_ENTRIES = 128
+
+        /** Files [peek] may hold; a clear is cheap and never wrong. */
+        private const val PUBLISHED_MAX_ENTRIES = 256
 
         /** Concurrent artwork fetches (prefetch + foreground hero together). */
         private const val MAX_CONCURRENT_FETCHES = 6

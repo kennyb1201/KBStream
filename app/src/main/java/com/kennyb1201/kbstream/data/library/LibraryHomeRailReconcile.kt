@@ -14,7 +14,9 @@ import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * The pinned Library lists, checked against the services at launch.
@@ -77,6 +79,9 @@ object LibraryHomeRailReconcile {
      */
     private const val WALK_YIELD_MAX_MS = 20_000L
 
+    /** How many sources may be read at once (spec 2026-12-11, F5). */
+    private const val SOURCE_FANOUT = 3
+
     /** The sources a pin can name whose lists live at a service. */
     private val REMOTE_LIST_SOURCES = setOf(
         LibrarySource.TRAKT_LIST.name,
@@ -110,13 +115,47 @@ object LibraryHomeRailReconcile {
         bingecatRepository: BingeCatRepository
     ): Boolean {
         val appContext = context.applicationContext
-        if (remoteSourcesPinned(appContext).isEmpty()) return false
+        val pinsBefore = LibraryHomeRails.pins(appContext)
+        val wanted = pinsBefore
+            .map { it.source }
+            .filterTo(mutableSetOf()) { it in REMOTE_LIST_SOURCES }
+        if (wanted.isEmpty()) return false
+        // A pass over pins nothing has changed, inside the TTL of the last
+        // CLEAN one, is a pass that cannot find a deletion (spec 2026-12-11,
+        // F5). Skipped before the settle, so it costs no delay either - the
+        // thing it is compared against is the pin set the last pass checked.
+        if (RailReconcileCache.shouldSkip(
+                railPinsSignature(pinsBefore),
+                System.currentTimeMillis()
+            )
+        ) {
+            RailReconcileTrace.record(
+                RailReconcileTrace.of(
+                    settleMs = 0L,
+                    stoodAsideMs = 0L,
+                    totalMs = 0L,
+                    sources = wanted.size,
+                    pruned = false,
+                    skipped = true
+                )
+            )
+            return false
+        }
         val startedMs = SystemClock.elapsedRealtime()
         delay(STARTUP_DELAY_MS)
-        val wanted = remoteSourcesPinned(appContext)
-        if (wanted.isEmpty()) return false
-        val read = liveListIds(appContext, wanted, traktRepository, bingecatRepository)
+        val wantedNow = remoteSourcesPinned(appContext)
+        if (wantedNow.isEmpty()) return false
+        RailReconcileTrace.beginSources()
+        val read = liveListIds(appContext, wantedNow, traktRepository, bingecatRepository)
         val pruned = LibraryHomeRails.reconcilePins(appContext, read.bySource)
+        // A pass that pruned nothing set the marker the next one skips by; a
+        // pass that PRUNED is a change and must be re-read next time.
+        if (!pruned) {
+            RailReconcileCache.markClean(
+                railPinsSignature(LibraryHomeRails.pins(appContext)),
+                System.currentTimeMillis()
+            )
+        }
         // Same pass, split into what it waited for and what it did (see
         // RailReconcileTrace). `startup.homeRailReconcile` in the launch
         // breakdown is the total of all three, and a viewer's paste that reads
@@ -126,7 +165,7 @@ object LibraryHomeRailReconcile {
                 settleMs = STARTUP_DELAY_MS,
                 stoodAsideMs = read.stoodAsideMs,
                 totalMs = SystemClock.elapsedRealtime() - startedMs,
-                sources = wanted.size,
+                sources = wantedNow.size,
                 pruned = pruned
             )
         )
@@ -201,143 +240,279 @@ object LibraryHomeRailReconcile {
         traktRepository: TraktRepository,
         bingecatRepository: BingeCatRepository
     ): LiveLists {
-        val live = mutableMapOf<String, List<LibraryHomeRailLiveList>>()
-        var stoodAsideMs = 0L
+        // F5 (spec 2026-12-11): the sources read in PARALLEL, three at a time.
+        //
+        // The 6898 paste is a sequence: `work=4841ms` for three sources one
+        // after another, each preceded by its own walk yield. Nothing about the
+        // sources requires that order - they answer different questions about
+        // different services - and the pass's only reader is a reconcile at the
+        // end. So each source is its own job, bounded by [SOURCE_FANOUT] so the
+        // box is not asked for six connections at once, and each one asks the
+        // hero lane and the walk gate before it starts (F2). A source this
+        // process has already read inside [RAIL_RECONCILE_TTL_MS] answers from
+        // that read instead of the network, which is what makes a launch beside
+        // the Library's own refresh cost one pass, not two.
+        val live = java.util.concurrent.ConcurrentHashMap<String, List<LibraryHomeRailLiveList>>()
+        val stoodAsideMs = java.util.concurrent.atomic.AtomicLong(0L)
 
+        val animeWanted = wanted.mapNotNull { name ->
+            runCatching { LibrarySource.valueOf(name) }.getOrNull()?.takeIf { it.isAnimeList }
+        }
+        class SourceJob(
+            val targets: List<String>,
+            val run: suspend () -> Unit
+        )
+
+        fun job(targets: List<String>, read: suspend () -> Map<String, List<LibraryHomeRailLiveList>>?) =
+            SourceJob(targets) {
+                readOneSource(
+                    targets = targets,
+                    stoodAsideMs = stoodAsideMs,
+                    live = live,
+                    read = read
+                )
+            }
+
+        val jobs = mutableListOf<SourceJob>()
         if (LibrarySource.TRAKT_LIST.name in wanted) {
-            stoodAsideMs += yieldToWalk()
-            val trakt = traktRepository
-            if (trakt.isConfigured() && trakt.hasToken()) {
-                val own = runCatchingCancellable { trakt.userLists() }.getOrNull()
+            jobs += job(listOf(LibrarySource.TRAKT_LIST.name)) { readTraktLive(traktRepository) }
+        }
+        if (LibrarySource.MDBLIST_LIST.name in wanted) {
+            jobs += job(listOf(LibrarySource.MDBLIST_LIST.name)) { readMdbListLive(context) }
+        }
+        if (LibrarySource.BINGECAT_LIST.name in wanted) {
+            jobs += job(listOf(LibrarySource.BINGECAT_LIST.name)) { readBingeCatLive(bingecatRepository) }
+        }
+        if (animeWanted.isNotEmpty()) {
+            // One read answers every anime source this profile pinned, so its
+            // targets are all of them - each is cached and reported by name.
+            jobs += job(animeWanted.map { it.name }) { readAnimeLive(context, animeWanted) }
+        }
+        kotlinx.coroutines.coroutineScope {
+            val fan = kotlinx.coroutines.sync.Semaphore(SOURCE_FANOUT)
+            jobs.map { sourceJob ->
+                kotlinx.coroutines.async {
+                    fan.withPermit { sourceJob.run() }
+                }
+            }.awaitAll()
+        }
+
+        return LiveLists(live.toMap(), stoodAsideMs.get())
+    }
+
+    /**
+     * One source's read, cache-first, named in the trace.
+     *
+     * [targets] is every source name this read answers. A cached answer for all
+     * of them is the answer - mode `hit` - and the read is not made. Otherwise
+     * the hero lane and the walk gate are asked (F2) and [read] runs; whatever
+     * it returns is filed for the rest of the process. A null answer is this
+     * file's "the source did not answer" and prunes nothing, exactly as before.
+     */
+    private suspend fun readOneSource(
+        targets: List<String>,
+        stoodAsideMs: java.util.concurrent.atomic.AtomicLong,
+        live: MutableMap<String, List<LibraryHomeRailLiveList>>,
+        read: suspend () -> Map<String, List<LibraryHomeRailLiveList>>?
+    ) {
+        val nowMs = System.currentTimeMillis()
+        val cached = targets.map { name -> name to RailReconcileCache.cached(name, nowMs) }
+        if (cached.all { (_, rows) -> rows != null }) {
+            cached.forEach { (name, rows) ->
+                if (rows != null) live[name] = rows
+                RailReconcileTrace.recordSource(name, 0L, "hit")
+            }
+            return
+        }
+        val started = SystemClock.elapsedRealtime()
+        // The hero's switch is the one thing on screen: this pass is housekeeping
+        // and stands aside for it, and for a metered walk (F2).
+        val heroWaited = kotlinx.coroutines.coroutineScope {
+            val began = SystemClock.elapsedRealtime()
+            com.kennyb1201.kbstream.ui.home.HeroLane.awaitIdleFor("reconcile")
+            SystemClock.elapsedRealtime() - began
+        }
+        val walkWaited = yieldToWalk()
+        stoodAsideMs.addAndGet(heroWaited + walkWaited)
+        val answer = read()
+        val took = SystemClock.elapsedRealtime() - started
+        targets.forEach { name ->
+            val rows = answer?.get(name)
+            if (rows != null) {
+                live[name] = rows
+                RailReconcileCache.put(name, rows, System.currentTimeMillis())
+            }
+            RailReconcileTrace.recordSource(name, took, if (rows == null) "skip" else "net")
+        }
+    }
+
+    /** The Trakt leg: own and liked read together, both required to answer. */
+    private suspend fun readTraktLive(
+        traktRepository: TraktRepository
+    ): Map<String, List<LibraryHomeRailLiveList>>? {
+        val trakt = traktRepository
+        if (!trakt.isConfigured() || !trakt.hasToken()) return null
+        kotlinx.coroutines.coroutineScope {
+            val ownDeferred = kotlinx.coroutines.async {
+                runCatchingCancellable { trakt.userLists() }.getOrNull()
+            }
+            val likedDeferred = kotlinx.coroutines.async {
+                runCatchingCancellable { trakt.likedPublicLists() }.getOrNull()
+                    ?.let { answer -> (answer as? PublicListsAnswer.Loaded)?.value }
+            }
+            val own = ownDeferred.await()
+            val liked = likedDeferred.await()
+            if (own == null || liked == null) return@coroutineScope null
+            val ownRows = own.mapNotNull { list ->
+                val traktId = list.ids?.trakt ?: 0
+                val remoteId = list.ids?.slug
+                    ?: traktId.takeIf { it > 0 }?.toString()
+                    ?: return@mapNotNull null
+                LibraryList(
+                    id = traktListShelfId(traktId),
+                    name = list.name.orEmpty(),
+                    itemCount = list.itemCount ?: 0,
+                    source = LibrarySource.TRAKT_LIST,
+                    remoteId = remoteId
+                )
+            }
+            // A saved community list is a row on the same rail, so its pin has
+            // to be counted as live or every launch would prune it. The row
+            // comes from the Library's own builder, which is what makes its
+            // `id:<band>` spelling the one the rail and the pin both use -
+            // deriving that id here a second way is how a live pin was read as
+            // a gone list before.
+            val likedRows = liked.map { card ->
+                likedListRow(LibrarySource.TRAKT_LIST, card)
+            }
+            mapOf(
+                LibrarySource.TRAKT_LIST.name to
+                    (ownRows + likedRows).map { libraryHomeRailLiveList(it) }
+            )
+        }
+    }
+
+    /** The MDBList leg: own and liked read together, both required to answer. */
+    private suspend fun readMdbListLive(
+        context: Context
+    ): Map<String, List<LibraryHomeRailLiveList>>? {
+        if (!MdbListClient.isConfigured(context)) return null
+        kotlinx.coroutines.coroutineScope {
+            val ownDeferred = kotlinx.coroutines.async {
+                // OrNull: a failed MDBList read answers empty from the plain
+                // call, and an empty answer here would be read as "every list is
+                // gone".
+                runCatchingCancellable { MdbListClient.getUserListsOrNull(context) }.getOrNull()
+            }
+            val likedDeferred = kotlinx.coroutines.async {
                 // Only a Loaded answer is a statement about which lists exist:
                 // NotConnected / Failed / Blocked mean this source did not
                 // answer, and the map then leaves its pins alone.
-                val liked = runCatchingCancellable { trakt.likedPublicLists() }.getOrNull()
+                runCatchingCancellable { MdbListClient.likedPublicLists(context) }.getOrNull()
                     ?.let { answer -> (answer as? PublicListsAnswer.Loaded)?.value }
-                if (own != null && liked != null) {
-                    val ownRows = own.mapNotNull { list ->
-                        val traktId = list.ids?.trakt ?: 0
-                        val remoteId = list.ids?.slug
-                            ?: traktId.takeIf { it > 0 }?.toString()
-                            ?: return@mapNotNull null
-                        LibraryList(
-                            id = traktListShelfId(traktId),
-                            name = list.name.orEmpty(),
-                            itemCount = list.itemCount ?: 0,
-                            source = LibrarySource.TRAKT_LIST,
-                            remoteId = remoteId
-                        )
-                    }
-                    // A saved community list is a row on the same rail, so its
-                    // pin has to be counted as live or every launch would prune
-                    // it. The row comes from the Library's own builder, which is
-                    // what makes its `id:<band>` spelling the one the rail and
-                    // the pin both use - deriving that id here a second way is
-                    // how a live pin was read as a gone list before.
-                    val likedRows = liked.map { card ->
-                        likedListRow(LibrarySource.TRAKT_LIST, card)
-                    }
-                    live[LibrarySource.TRAKT_LIST.name] =
-                        (ownRows + likedRows).map { libraryHomeRailLiveList(it) }
-                }
             }
-        }
-
-        if (LibrarySource.MDBLIST_LIST.name in wanted && MdbListClient.isConfigured(context)) {
-            stoodAsideMs += yieldToWalk()
-            // OrNull: a failed MDBList read answers empty from the plain call,
-            // and an empty answer here would be read as "every list is gone".
-            val own = runCatchingCancellable { MdbListClient.getUserListsOrNull(context) }.getOrNull()
-            // Only a Loaded answer is a statement about which lists exist:
-            // NotConnected / Failed / Blocked mean this source did not answer,
-            // and the map then leaves its pins alone. Same rule as the Trakt leg.
-            val liked = runCatchingCancellable { MdbListClient.likedPublicLists(context) }.getOrNull()
-                ?.let { answer -> (answer as? PublicListsAnswer.Loaded)?.value }
+            val own = ownDeferred.await()
+            val liked = likedDeferred.await()
             mdbListLiveListIds(own, liked)?.let { ids ->
-                live[LibrarySource.MDBLIST_LIST.name] = ids
+                mapOf(LibrarySource.MDBLIST_LIST.name to ids)
             }
         }
+    }
 
-        if (LibrarySource.BINGECAT_LIST.name in wanted) {
-            stoodAsideMs += yieldToWalk()
-            val bingecat = bingecatRepository
-            if (bingecat.isReady()) {
-                // Stale-while-revalidate, and it keeps its cache after a FAILED
-                // revalidation: only a snapshot this pass actually fetched may
-                // prune, or a half-hour-old cache missing a list created on
-                // another device would delete a live rail on this one.
-                //
-                // And only when the LISTS leg answered: a refresh stamps the
-                // snapshot even when half of it failed, and this is the caller
-                // that WRITES what it decides - `reconcilePins` persists the
-                // pruned set and enqueues it to the account, so one failed lists
-                // read here would delete every BingeCat rail on every device.
-                val readAt = System.currentTimeMillis()
-                val snapshot = runCatchingCancellable { bingecat.snapshot() }.getOrNull()
-                if (snapshot != null && snapshot.listsComplete &&
-                    snapshot.refreshedAtMs >= readAt
-                ) {
-                    val raw = snapshot.lists
-                    val rows = raw.mapIndexedNotNull { index, list ->
-                        val name = list.name.takeIf { it.isNotBlank() }
-                            ?: return@mapIndexedNotNull null
-                        libraryHomeRailLiveList(
-                            LibraryList(
-                                id = bingecatShelfId(index),
-                                name = name,
-                                itemCount = list.itemCount,
-                                source = LibrarySource.BINGECAT_LIST,
-                                remoteId = list.ref
-                            )
-                        )
-                    }
-                        // A pin is addressed by its ref (spec F2), so a list the
-                        // service answered without one cannot name a healthy pin.
-                        .filter { row -> row.spellings.isNotEmpty() }
-                    // Filtering must not manufacture an empty account (spec
-                    // F1): an answer whose every list was dropped is
-                    // unanswered, and unanswered prunes nothing. A real empty
-                    // answer still contributes, so the guard can hold it once
-                    // and prune it on a confirmed second read.
-                    if (rows.isNotEmpty() || raw.isEmpty()) {
-                        live[LibrarySource.BINGECAT_LIST.name] = rows
-                    }
-                }
-            }
+    /**
+     * The BingeCat leg.
+     *
+     * The in-process snapshot is reused when its LISTS leg is complete and
+     * inside [RAIL_RECONCILE_TTL_MS] (spec 2026-12-11, F5): a launch beside the
+     * Library's own refresh used to force a second full snapshot even though
+     * the first one had just answered this exact question. A snapshot this pass
+     * did not fetch may still prune, because it is still the account's own
+     * complete answer - and the collapse guard (F1 of the pinned rails spec),
+     * not the freshness of this read, is what stops a bad one from deleting
+     * rails.
+     */
+    private suspend fun readBingeCatLive(
+        bingecatRepository: BingeCatRepository
+    ): Map<String, List<LibraryHomeRailLiveList>>? {
+        val bingecat = bingecatRepository
+        if (!bingecat.isReady()) return null
+        val readAt = System.currentTimeMillis()
+        val cachedSnapshot = runCatchingCancellable { bingecat.cachedSnapshot() }.getOrNull()
+        val reusable = cachedSnapshot != null &&
+            cachedSnapshot.listsComplete &&
+            railSourceMode(cachedSnapshot.refreshedAtMs, readAt) == "hit"
+        val snapshot = if (reusable) {
+            cachedSnapshot
+        } else {
+            runCatchingCancellable { bingecat.snapshot() }.getOrNull()
         }
+        // Stale-while-revalidate, and it keeps its cache after a FAILED
+        // revalidation. And only when the LISTS leg answered: a refresh stamps
+        // the snapshot even when half of it failed, and this is the caller that
+        // WRITES what it decides - `reconcilePins` persists the pruned set and
+        // enqueues it to the account, so one failed lists read here would delete
+        // every BingeCat rail on every device.
+        if (snapshot == null || !snapshot.listsComplete) return null
+        if (!reusable && snapshot.refreshedAtMs < readAt) return null
+        val raw = snapshot.lists
+        val rows = raw.mapIndexedNotNull { index, list ->
+            val name = list.name.takeIf { it.isNotBlank() }
+                ?: return@mapIndexedNotNull null
+            libraryHomeRailLiveList(
+                LibraryList(
+                    id = bingecatShelfId(index),
+                    name = name,
+                    itemCount = list.itemCount,
+                    source = LibrarySource.BINGECAT_LIST,
+                    remoteId = list.ref
+                )
+            )
+        }
+            // A pin is addressed by its ref (spec F2), so a list the service
+            // answered without one cannot name a healthy pin.
+            .filter { row -> row.spellings.isNotEmpty() }
+        // Filtering must not manufacture an empty account (spec F1 of the
+        // pinned rails spec): an answer whose every list was dropped is
+        // unanswered, and unanswered prunes nothing. A real empty answer still
+        // contributes, so the guard can hold it once and prune it on a
+        // confirmed second read.
+        if (rows.isEmpty() && raw.isNotEmpty()) return null
+        return mapOf(LibrarySource.BINGECAT_LIST.name to rows)
+    }
 
+    /** The anime leg: one read answers every anime source this profile pinned. */
+    private suspend fun readAnimeLive(
+        context: Context,
+        animeWanted: List<LibrarySource>
+    ): Map<String, List<LibraryHomeRailLiveList>>? {
         // Every anime source reads together, once: one object owns the three
         // services' reads (AniList/Kitsu by username, MAL by connection), and a
         // source that did not answer is ABSENT from `answered` - so its pins are
         // left alone rather than pruned. Only a real answer contributes, exactly
         // as the Library's own refresh builds this map.
-        val animeWanted = wanted.mapNotNull { name ->
-            runCatching { LibrarySource.valueOf(name) }.getOrNull()?.takeIf { it.isAnimeList }
-        }
-        if (animeWanted.isNotEmpty()) {
-            stoodAsideMs += yieldToWalk()
-            val own = runCatchingCancellable { AnimeLists.own(context) }.getOrNull()
-            own?.answered?.forEach { source ->
-                if (source in animeWanted) {
-                    live[source.name] = own.lists
-                        .filter { it.source == source }
-                        .map { row ->
-                            libraryHomeRailLiveList(
-                                LibraryList(
-                                    id = animeListShelfId(row.source, row.ref),
-                                    name = row.name,
-                                    itemCount = row.itemCount,
-                                    source = row.source,
-                                    remoteId = row.ref
-                                )
+        val own = runCatchingCancellable { AnimeLists.own(context) }.getOrNull()
+            ?: return null
+        val out = mutableMapOf<String, List<LibraryHomeRailLiveList>>()
+        own.answered.forEach { source ->
+            if (source in animeWanted) {
+                out[source.name] = own.lists
+                    .filter { it.source == source }
+                    .map { row ->
+                        libraryHomeRailLiveList(
+                            LibraryList(
+                                id = animeListShelfId(row.source, row.ref),
+                                name = row.name,
+                                itemCount = row.itemCount,
+                                source = row.source,
+                                remoteId = row.ref
                             )
-                        }
-                }
+                        )
+                    }
             }
         }
-
-        return LiveLists(live, stoodAsideMs)
+        return out
     }
+
 
     /**
      * What one pass read, and how long it stood aside to read it.

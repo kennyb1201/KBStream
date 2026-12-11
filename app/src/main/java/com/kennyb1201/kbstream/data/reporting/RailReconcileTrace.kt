@@ -29,7 +29,9 @@ object RailReconcileTrace {
         val stoodAsideMs: Long,
         val totalMs: Long,
         val sources: Int,
-        val pruned: Boolean
+        val pruned: Boolean,
+        /** The pass never read anything: the pins were unchanged and clean. */
+        val skipped: Boolean = false
     ) {
         /**
          * The pass's own reading: [totalMs] less the two waits it chose.
@@ -49,23 +51,53 @@ object RailReconcileTrace {
         stoodAsideMs: Long,
         totalMs: Long,
         sources: Int,
-        pruned: Boolean
+        pruned: Boolean,
+        skipped: Boolean = false
     ): Pass = Pass(
         settleMs = settleMs.coerceAtLeast(0L),
         stoodAsideMs = stoodAsideMs.coerceAtLeast(0L),
         totalMs = totalMs.coerceAtLeast(0L),
         sources = sources.coerceAtLeast(0),
-        pruned = pruned
+        pruned = pruned,
+        skipped = skipped
     )
+
+    /**
+     * One source's read, as one line (2026-12-11, F5).
+     *
+     * [mode] is `hit` (an in-process answer inside the TTL), `net` (this pass
+     * asked the service) or `skip` (the source did not answer, so it prunes
+     * nothing). The per-source figures are what make the pass's own work budget
+     * checkable instead of a single 4.8 s number nobody can act on.
+     */
+    fun sourceLine(source: String, ms: Long, mode: String): String =
+        "reconcile src=$source ms=${ms.coerceAtLeast(0L)} cache=$mode"
 
     /** The last pass this process finished, which is the one a paste describes. */
     @Volatile
     private var last: Pass? = null
 
+    /** One line per source from the last pass, in the order they were read. */
+    @Volatile
+    private var sourceLines: List<String> = emptyList()
+
     /** Keeps [pass] as the pass the report prints. */
     fun record(pass: Pass) {
         last = pass
     }
+
+    /** Keeps one source's line; the pass replaces the set when it finishes. */
+    fun recordSource(source: String, ms: Long, mode: String) {
+        sourceLines = (sourceLines + sourceLine(source, ms, mode)).takeLast(MAX_SOURCES)
+    }
+
+    /** Starts a fresh pass's per-source set: the last pass is what a paste means. */
+    fun beginSources() {
+        sourceLines = emptyList()
+    }
+
+    /** The per-source lines, after [line] in the report. */
+    fun sourceLines(): List<String> = sourceLines
 
     /**
      * The `railReconcile:` line, or null before any pass has finished.
@@ -78,11 +110,16 @@ object RailReconcileTrace {
         val pass = last ?: return null
         return "railReconcile: total=${pass.totalMs}ms settle=${pass.settleMs}ms " +
             "stoodAside=${pass.stoodAsideMs}ms work=${pass.workMs}ms " +
-            "sources=${pass.sources} pruned=${if (pass.pruned) "yes" else "no"}"
+            "sources=${pass.sources} pruned=${if (pass.pruned) "yes" else "no"}" +
+            (if (pass.skipped) " skipped=clean" else "")
     }
 
     /** Test hook: forget the last pass. */
     fun reset() {
         last = null
+        sourceLines = emptyList()
     }
+
+    /** How many per-source lines one pass may print (the sources are named). */
+    private const val MAX_SOURCES = 8
 }
