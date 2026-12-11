@@ -317,7 +317,7 @@ private suspend fun heldFiltered(
             it.key == pin.key && it.mappedId == mappedId && it.cards.isNotEmpty()
         } ?: return@forEach
         val metas = hold.cards.mapNotNull { it.toMeta() }
-        val items = filtered(metas, tmdb)
+        val items = filtered(metas, tmdb).items
         if (items.isEmpty()) return@forEach
         rails += LibraryHomeRailUi(
             pin = pin,
@@ -349,20 +349,19 @@ private suspend fun loadOne(
     if (metas.isEmpty()) {
         return heldOrNothing(context, pin, mappedId, nowMs, "noIds")
     }
-    val ceilinged = tmdb.kidsFilterMetas(metas)
-    if (ceilinged.isEmpty()) {
-        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_KIDS)
-    }
-    val items = tmdb.filterByHomeAvailabilityById(
-        items = ceilinged,
-        id = { meta -> meta.id },
-        type = { meta -> meta.type },
-        releasedYear = { meta -> meta.yearOrNull },
-        // The pinned rows' own permits, as this pass already had.
-        pinnedLeg = true
-    )
+    // The same two passes the held paint runs (see [filtered]): one ceiling, one
+    // digital verdict, so rows drawn fresh and rows drawn from a hold can never
+    // disagree about what the profile may see.
+    val pass = filtered(metas, tmdb)
+    val items = pass.items
     if (items.isEmpty()) {
-        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_DIGITAL)
+        return heldOrNothing(
+            context,
+            pin,
+            mappedId,
+            nowMs,
+            pass.reason ?: PinnedRailTrace.REASON_DIGITAL
+        )
     }
     PinnedRailHoldStore.put(
         context = context,
@@ -410,17 +409,28 @@ private suspend fun heldOrNothing(
     )
 }
 
-/** Kids ceiling and digital filter, the two passes a pinned rail already had. */
-private suspend fun filtered(metas: List<MetaPreview>, tmdb: TmdbRepository): List<MetaPreview> {
-    if (metas.isEmpty()) return metas
+/** What the two passes left, and which one emptied it when they did. */
+private data class RailPass(val items: List<MetaPreview>, val reason: String? = null)
+
+/**
+ * Kids ceiling and digital filter, the two passes a pinned rail already had.
+ *
+ * One call site, so a held rail and a fresh one are filtered by the same code:
+ * the hold store may carry cards read under other settings, and the ceiling is a
+ * promise about the PROFILE, not about when the rows arrived (spec F3).
+ */
+private suspend fun filtered(metas: List<MetaPreview>, tmdb: TmdbRepository): RailPass {
+    if (metas.isEmpty()) return RailPass(metas, PinnedRailTrace.REASON_EMPTY)
     val ceilinged = tmdb.kidsFilterMetas(metas)
-    return tmdb.filterByHomeAvailabilityById(
+    if (ceilinged.isEmpty()) return RailPass(emptyList(), PinnedRailTrace.REASON_KIDS)
+    val items = tmdb.filterByHomeAvailabilityById(
         items = ceilinged,
         id = { meta -> meta.id },
         type = { meta -> meta.type },
         releasedYear = { meta -> meta.yearOrNull },
         pinnedLeg = true
     )
+    return RailPass(items, if (items.isEmpty()) PinnedRailTrace.REASON_DIGITAL else null)
 }
 
 /**

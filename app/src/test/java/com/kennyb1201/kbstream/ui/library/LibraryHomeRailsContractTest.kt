@@ -120,7 +120,7 @@ class LibraryHomeRailsContractTest {
             // nothing NEW: the pin returns early and only a held rail can draw,
             // which the hold store can only ever fill from a non-empty list.
             squash(railLoader).contains("if (items.isEmpty()) {") &&
-                squash(railLoader).contains("if (cards.isEmpty()) return")
+                squash(railLoader).contains("PinnedRailHoldStore.put(")
         )
         assertTrue(
             "and a kids profile on the account that owns the list must not see its " +

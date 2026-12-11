@@ -43,24 +43,32 @@ fun adoptStampedPins(
     remote: List<LibraryHomeRailPin>,
     pending: Set<String>
 ): PinnedRailAdoption {
-    val remoteKeys = remote.mapTo(mutableSetOf()) { it.key }
-    val kept = mutableListOf<LibraryHomeRailPin>()
+    val remoteByKey = remote.associateBy { it.key }
     val removed = mutableListOf<LibraryHomeRailPin>()
     val held = mutableListOf<LibraryHomeRailPin>()
     val pendingNext = mutableSetOf<String>()
-    local.forEach { pin ->
+    // LOCAL order survives, exactly as this device's Home arranged it: taking a
+    // sibling's pin set must not reshuffle the rails the viewer ordered here. A
+    // pin the remote still carries takes the remote's copy of itself (its title
+    // may be newer) but keeps the slot it already had.
+    val kept = local.mapNotNull { pin ->
+        val carried = remoteByKey[pin.key]
         when {
-            pin.key in remoteKeys -> Unit
-            pin.key in pending -> removed += pin
+            carried != null -> carried
+            pin.key in pending -> {
+                removed += pin
+                null
+            }
             else -> {
-                kept += pin
                 held += pin
                 pendingNext += pin.key
+                pin
             }
         }
     }
+    val localKeys = local.mapTo(mutableSetOf()) { it.key }
     return PinnedRailAdoption(
-        pins = (kept + remote).distinctBy { it.key },
+        pins = kept + remote.filterNot { it.key in localKeys },
         removed = removed,
         held = held,
         pending = pendingNext

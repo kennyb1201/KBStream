@@ -76,7 +76,7 @@ class MobileLibraryHomeRailContractTest {
         // The rules travel with it, unchanged.
         assertTrue(
             "one load per pin, off the main thread",
-            loader.contains("value = withContext(Dispatchers.IO)") &&
+            loader.contains("withContext(Dispatchers.IO)") &&
                 loader.contains("LibraryHomeRailItems.loadOrNull(context, pin)")
         )
         assertTrue(

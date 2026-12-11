@@ -106,12 +106,19 @@ class BingeCatCacheWiringContractTest {
             "rule 2: a parked or recently-failed leg serves the stored rows instead " +
                 "of an empty rail",
             rows.contains("if (bingeCatReadParkMs() > 0L || failedRecently(nowMs))") &&
-                rows.contains("return stored?.rows")
+                rows.contains("return done(\"backoff\", stored?.rows)")
         )
         assertTrue(
             "a page that did not answer abandons the walk and serves the stored one",
             rows.contains("diskCache.writeFailureAtMs(nowMs)") &&
-                rows.contains("return stored?.rows")
+                rows.contains("return done(\"backoff\", stored?.rows)")
+        )
+        assertTrue(
+            "and the outcome is named on every exit, so a paste can tell a cache " +
+                "answer, a backoff and a real walk apart (spec 2026-12-10, F6)",
+            rows.contains("PinnedRailTrace.noteRows(ref, outcome)") &&
+                rows.contains("return done(\"cache\", stored.rows)") &&
+                rows.contains("return done(\"network\", rows)")
         )
         assertTrue(
             "rule 1 again: only a COMPLETE walk replaces the cache - the same " +
