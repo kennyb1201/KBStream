@@ -631,6 +631,11 @@ object Diagnostics {
         // the new backdrop on screen, split into a warm hit and a cold decode. The
         // 2026-12-10 report was "the hero takes forever to switch", and every
         // existing line measured a clock or a decode, not that wait.
+        //
+        // `missed=` is the number of settles SUPERSEDED before their art painted -
+        // a D-pad pause shorter than the resolve, never an error card - and
+        // `resolveP50`/`readyP50`/`drawP50` split the switch by stage, so the next
+        // paste names the stage that owns a slow one (2026-12-11).
         report.begin("hero")
         HeroSwitchTrace.lines().forEach { report.appendLine(it) }
         // What the Detail page's season-row reveal decided, per ask: the neighbour

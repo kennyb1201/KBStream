@@ -316,12 +316,13 @@ class CwLoadBoundsContractTest {
                 "the pass runs over the whole completed history, not a capped selection",
             body.contains("val flavorStartedMs = clockMs()") &&
                 // 2026-12-09 (F3): the pass fans out; the bracket and the width
-                // are the rule these pin, not the sequencing.
-                body.contains(
-                    ".map { rawId -> async { rawId to seriesDetailFor(rawId) } } " +
-                        ".awaitAll() .forEach { (rawId, detail) -> " +
-                        "flavorDetails[rawId] = detail }"
-                ) &&
+                // are the rule these pin, not the sequencing. 2026-12-11 (F3 of
+                // the 6880 report): it fans out over the ids the persisted map
+                // could not answer, and stands aside at each one.
+                body.contains("val flavorStartedMs = clockMs()") &&
+                body.contains("coroutineScope { unresolvedFlavorIds .map { rawId -> async {") &&
+                body.contains("awaitHeroIdle() yieldToWalk() rawId to seriesDetailFor(rawId)?.id") &&
+                body.contains(".awaitAll() .forEach { (rawId, tmdbId) -> flavorTmdbIds[rawId] = tmdbId }") &&
                 body.contains("val flavorMs = clockMs() - flavorStartedMs")
         )
 
@@ -477,6 +478,10 @@ class CwLoadBoundsContractTest {
         listOf(
             "rows=\${walk?.rows ?: 0}",
             "flavors=\${walk?.flavors ?: 0}",
+            // 2026-12-11 (F3): how many of those the persisted map answered -
+            // the pair a paste needs to tell a cache from a slow network.
+            "flavorKnown=\${walk?.flavorKnown ?: 0}",
+            "flavorAsked=\${walk?.flavorAsked ?: 0}",
             "rowsMs=\${walk?.rowsMs ?: 0}",
             "flavorMs=\${walk?.flavorMs ?: 0}",
             "selectMs=\${walk?.selectMs ?: 0}",

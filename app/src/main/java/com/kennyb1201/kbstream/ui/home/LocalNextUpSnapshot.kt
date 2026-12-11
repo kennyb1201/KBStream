@@ -38,7 +38,8 @@ internal object LocalNextUpSnapshot {
 
     private const val PREFS = "kbstream_local_nextup_snapshot"
 
-    private fun key(profileId: String): String = "profile:$profileId"
+    private fun key(profileId: String, kind: String): String =
+        SnapshotScope.keyOf(profileId, kind)
 
     /**
      * The cards last written for [profileId], or empty when there is none.
@@ -50,10 +51,12 @@ internal object LocalNextUpSnapshot {
     suspend fun load(
         context: Context,
         profileId: String,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        /** [SnapshotScope.NEXT_UP] by default: the rail this store was built for. */
+        kind: String = SnapshotScope.NEXT_UP
     ): List<UpNextItem> = withContext(Dispatchers.IO) {
         val blob = runCatching {
-            Prefs.file(context, PREFS).getString(key(profileId), null)
+            Prefs.file(context, PREFS).getString(key(profileId, kind), null)
         }.getOrNull()
         LocalNextUpSnapshotFormat.decode(blob, nowMs).mapNotNull(::cardOf)
     }
@@ -70,16 +73,18 @@ internal object LocalNextUpSnapshot {
         context: Context,
         profileId: String,
         cards: List<UpNextItem>,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        /** [SnapshotScope.NEXT_UP] by default: the rail this store was built for. */
+        kind: String = SnapshotScope.NEXT_UP
     ) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val editor = Prefs.file(context, PREFS).edit()
                 val blob = LocalNextUpSnapshotFormat.encode(cards.map(::columnsOf), nowMs)
                 if (blob.isEmpty()) {
-                    editor.remove(key(profileId))
+                    editor.remove(key(profileId, kind))
                 } else {
-                    editor.putString(key(profileId), blob)
+                    editor.putString(key(profileId, kind), blob)
                 }
                 editor.apply()
             }

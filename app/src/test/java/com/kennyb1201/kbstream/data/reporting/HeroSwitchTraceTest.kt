@@ -111,6 +111,56 @@ class HeroSwitchTraceTest {
         )
     }
 
+    // ── the stage split (2026-12-11, F1 of the 6880 report) ───────────────
+
+    @Test
+    fun `a switch names the stage that owned it`() {
+        HeroSwitchTrace.reset()
+        HeroSwitchTrace.settled("a:movie", ms(1_000))
+        // URL published 300 ms in, bitmap ready 480 ms in, painted 40 ms later.
+        HeroSwitchTrace.ready("a:movie", ms(1_480))
+        HeroSwitchTrace.resolved("a:movie", ms(1_300))
+        HeroSwitchTrace.drawn("a:movie", true, ms(1_520))
+        val line = HeroSwitchTrace.lines().single()
+        assertTrue(
+            "resolve is settle -> URL published: $line",
+            line.contains("resolveP50=300ms")
+        )
+        assertTrue(
+            "ready is settle -> bitmap in the draw's memory entry: $line",
+            line.contains("readyP50=480ms")
+        )
+        assertTrue(
+            "draw is ready -> painted, so the three stages are attributable: $line",
+            line.contains("drawP50=40ms")
+        )
+        assertTrue("and the total is still the number that was there: $line", line.contains("p50=520ms"))
+    }
+
+    @Test
+    fun `a stage with no sample prints no field, so older lines stay comparable`() {
+        HeroSwitchTrace.reset()
+        HeroSwitchTrace.settled("a:movie", ms(1_000))
+        HeroSwitchTrace.drawn("a:movie", true, ms(1_100))
+        assertEquals(
+            listOf("hero.switch n=1 cached=1 p50=100ms p95=100ms max=100ms missed=0"),
+            HeroSwitchTrace.lines()
+        )
+    }
+
+    @Test
+    fun `a stage for another title is not this switch`() {
+        HeroSwitchTrace.reset()
+        HeroSwitchTrace.settled("a:movie", ms(1_000))
+        HeroSwitchTrace.resolved("z:movie", ms(1_200))
+        HeroSwitchTrace.ready("z:movie", ms(1_300))
+        HeroSwitchTrace.drawn("a:movie", true, ms(1_100))
+        assertEquals(
+            listOf("hero.switch n=1 cached=1 p50=100ms p95=100ms max=100ms missed=0"),
+            HeroSwitchTrace.lines()
+        )
+    }
+
     @Test
     fun `the ring keeps the newest samples`() {
         HeroSwitchTrace.reset()

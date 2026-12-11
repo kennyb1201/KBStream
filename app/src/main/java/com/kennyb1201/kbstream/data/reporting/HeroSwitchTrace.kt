@@ -1,7 +1,8 @@
 package com.kennyb1201.kbstream.data.reporting
 
 /**
- * How long the hero took to switch after the viewer stopped walking.
+ * How long the hero took to switch after the viewer stopped walking, split by
+ * stage.
  *
  * The 2026-12-10 report ("hero takes forever to switch on scroll") was the one
  * question three stacked clocks made unanswerable: a 150 ms host debounce, a
@@ -11,12 +12,25 @@ package com.kennyb1201.kbstream.data.reporting
  * crossfades, so a slow fetch and a late publish look identical in every line we
  * had.
  *
- * One pair per switch, on one clock:
+ * One sample per switch, on one clock:
  *  - [settled] - focus stopped and the resolve began (the single settle window
  *    has expired). Taken in the ViewModel, so it is the same instant for both
  *    hosts.
+ *  - [resolved] - the hero's art URL is known and published (the artwork leg
+ *    answered, or the cache short-circuited it).
+ *  - [ready] - the bitmap is in the memory entry the draw reads, so the next
+ *    frame can paint it.
  *  - [drawn] - the hero actually painted that title's art. Taken by the hero's
  *    own image draw, which already knows whether Coil answered from memory.
+ *
+ * The line reports three stage numbers - `resolveP50` (settle -> URL published),
+ * `readyP50` (settle -> bitmap in the memory entry the draw reads) and
+ * `drawP50` (ready -> drawn) - so the next paste names the stage that owns a
+ * slow switch instead of leaving three possible owners to guess between
+ * (2026-12-11, F1 of the 6880 report). Resolve and ready are both measured from
+ * the settle because the resolve publishes its URL only after the bitmap is
+ * ready; draw is what is left, and the cached/uncached total stays unchanged so
+ * yesterday's numbers remain comparable.
  *
  * Cached and uncached are kept apart because they are two different promises:
  * a warm hit must feel instant (the lookahead exists for it), while a cold decode
@@ -24,6 +38,8 @@ package com.kennyb1201.kbstream.data.reporting
  *
  * A settle that never draws is dropped by the next settle and counted as
  * `missed`, so a title whose art never lands cannot be charged to the next switch.
+ * `missed` counts SUPERSEDED settles only: a stop whose art never painted because
+ * the viewer moved on before it could, never an error card.
  */
 object HeroSwitchTrace {
 
@@ -41,8 +57,31 @@ object HeroSwitchTrace {
     private var uncachedCount = 0
     private var uncachedAt = 0
 
+    // Stage spans, in ms from the stage before them. Sampled where the stage
+    // happens rather than at the draw, so a stage that lands without a draw
+    // still counts: a resolve that never painted is exactly the story `missed`
+    // cannot tell.
+    private val resolveMs = IntArray(CAPACITY)
+    private var resolveCount = 0
+    private var resolveAt = 0
+
+    private val readyMs = IntArray(CAPACITY)
+    private var readyCount = 0
+    private var readyAt = 0
+
+    private val drawMs = IntArray(CAPACITY)
+    private var drawCount = 0
+    private var drawAt = 0
+
     private var pendingKey: String? = null
     private var pendingNs = 0L
+
+    /** When the pending switch's art URL was published, 0 before then. */
+    private var resolvedNs = 0L
+
+    /** When the pending switch's bitmap was ready, 0 before then. */
+    private var readyNs = 0L
+
     private var missed = 0
 
     /** Focus stopped on [key] and its resolve began. */
@@ -52,6 +91,26 @@ object HeroSwitchTrace {
         if (pendingKey != null) missed++
         pendingKey = trimmed
         pendingNs = nowNs
+        resolvedNs = 0L
+        readyNs = 0L
+    }
+
+    /** The hero's art URL for [key] was published. Ignored unless it is the pending title. */
+    @Synchronized
+    fun resolved(key: String?, nowNs: Long = System.nanoTime()) {
+        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (trimmed != pendingKey || resolvedNs != 0L || pendingNs == 0L) return
+        resolvedNs = nowNs
+        resolveSpan(spanOf(pendingNs, nowNs))
+    }
+
+    /** The hero's bitmap for [key] is in the memory entry the draw reads. */
+    @Synchronized
+    fun ready(key: String?, nowNs: Long = System.nanoTime()) {
+        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (trimmed != pendingKey || readyNs != 0L || pendingNs == 0L) return
+        readyNs = nowNs
+        readySpan(spanOf(pendingNs, nowNs))
     }
 
     /** The hero painted [key]'s art. Ignored unless it is the pending title. */
@@ -60,8 +119,11 @@ object HeroSwitchTrace {
         val trimmed = key?.trim()?.takeIf { it.isNotEmpty() } ?: return
         if (trimmed != pendingKey) return
         val started = pendingNs
+        val readyAt = readyNs
         pendingKey = null
         pendingNs = 0L
+        resolvedNs = 0L
+        readyNs = 0L
         if (started == 0L) return
         val ms = ((nowNs - started) / 1_000_000L).toInt()
         // Negative or absurd deltas are a clock the sample cannot trust (a warm
@@ -76,6 +138,9 @@ object HeroSwitchTrace {
             uncachedAt = (uncachedAt + 1) % CAPACITY
             if (uncachedCount < CAPACITY) uncachedCount++
         }
+        // The draw span is measured from readiness when it was observed, so the
+        // three stages add up to the switch the viewer waited for.
+        if (readyAt != 0L) drawSpan(spanOf(readyAt, nowNs))
     }
 
     /**
@@ -83,13 +148,15 @@ object HeroSwitchTrace {
      *
      * Two lines, because the budgets are two: the cached lane is the warm's
      * promise (p50 under 250 ms) and the uncached lane is the box's own decode.
+     * The stage split rides the cached line (the lane a paste is judged on).
      */
     @Synchronized
     fun lines(): List<String> {
         val out = ArrayList<String>(2)
         if (cachedCount > 0) {
             out += "hero.switch n=$cachedCount cached=$cachedCount ${shape(cached, cachedCount)}" +
-                " missed=$missed"
+                " missed=$missed" +
+                stageSuffix()
         }
         if (uncachedCount > 0) {
             out += "hero.switch uncached n=$uncachedCount ${shape(uncached, uncachedCount)}"
@@ -97,11 +164,55 @@ object HeroSwitchTrace {
         return out
     }
 
+    private fun resolveSpan(spanMs: Int) {
+        if (spanMs < 0 || spanMs > (STALE_NS / 1_000_000L).toInt()) return
+        resolveMs[resolveAt] = spanMs
+        resolveAt = (resolveAt + 1) % CAPACITY
+        if (resolveCount < CAPACITY) resolveCount++
+    }
+
+    private fun readySpan(spanMs: Int) {
+        if (spanMs < 0 || spanMs > (STALE_NS / 1_000_000L).toInt()) return
+        readyMs[readyAt] = spanMs
+        readyAt = (readyAt + 1) % CAPACITY
+        if (readyCount < CAPACITY) readyCount++
+    }
+
+    private fun drawSpan(spanMs: Int) {
+        if (spanMs < 0 || spanMs > (STALE_NS / 1_000_000L).toInt()) return
+        drawMs[drawAt] = spanMs
+        drawAt = (drawAt + 1) % CAPACITY
+        if (drawCount < CAPACITY) drawCount++
+    }
+
+    private fun spanOf(fromNs: Long, toNs: Long): Int =
+        ((toNs - fromNs) / 1_000_000L).toInt()
+
     private fun shape(buffer: IntArray, count: Int): String {
         val sorted = IntArray(count) { buffer[it] }
         sorted.sort()
         fun pct(p: Int): Int = sorted[((count - 1) * p) / 100]
         return "p50=${pct(50)}ms p95=${pct(95)}ms max=${sorted[count - 1]}ms"
+    }
+
+    private fun p50(buffer: IntArray, count: Int): String {
+        if (count <= 0) return "-"
+        val sorted = IntArray(count) { buffer[it] }
+        sorted.sort()
+        return sorted[((count - 1) * 50) / 100].toString()
+    }
+
+    /**
+     * The stage split, one field per stage that HAS a sample.
+     *
+     * Conditional on purpose: a switch measured without stages (an older test's
+     * hand-driven settle and draw) keeps the line it always had, so yesterday's
+     * numbers stay comparable and only a real resolve adds the split.
+     */
+    private fun stageSuffix(): String = buildString {
+        if (resolveCount > 0) append(" resolveP50=${p50(resolveMs, resolveCount)}ms")
+        if (readyCount > 0) append(" readyP50=${p50(readyMs, readyCount)}ms")
+        if (drawCount > 0) append(" drawP50=${p50(drawMs, drawCount)}ms")
     }
 
     /** Test hook: forget every sample. */
@@ -111,8 +222,16 @@ object HeroSwitchTrace {
         cachedAt = 0
         uncachedCount = 0
         uncachedAt = 0
+        resolveCount = 0
+        resolveAt = 0
+        readyCount = 0
+        readyAt = 0
+        drawCount = 0
+        drawAt = 0
         pendingKey = null
         pendingNs = 0L
+        resolvedNs = 0L
+        readyNs = 0L
         missed = 0
     }
 }

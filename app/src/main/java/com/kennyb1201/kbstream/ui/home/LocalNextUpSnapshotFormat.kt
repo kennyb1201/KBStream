@@ -138,3 +138,29 @@ internal object LocalNextUpSnapshotFormat {
         return out.toString()
     }
 }
+
+/**
+ * Which stored snapshot a surface reads (2026-12-11, F4 of the 6880 report).
+ *
+ * The codec above is one shape of card list, and two rails now need one: the
+ * Continue Watching advance slot (the original, `nextup`) and the Upcoming
+ * rail's local caught-up cards. A second copy of the whole store would be a
+ * second format to keep in step; a second KEY is one string.
+ *
+ * The default kind keeps the original key byte for byte (`profile:<id>`), so a
+ * snapshot written by 0.9.777 still answers the first launch after the update.
+ * Every other kind is namespaced ahead of it, which is why a profile can hold
+ * both without one overwriting the other.
+ */
+internal object SnapshotScope {
+
+    /** The Continue Watching advance slot's cards (the original store). */
+    const val NEXT_UP = "nextup"
+
+    /** The Upcoming rail's local caught-up cards. */
+    const val UPCOMING = "upcoming"
+
+    /** The preferences key that holds [kind]'s snapshot for [profileId]. */
+    fun keyOf(profileId: String, kind: String): String =
+        if (kind == NEXT_UP) "profile:$profileId" else "$kind:profile:$profileId"
+}

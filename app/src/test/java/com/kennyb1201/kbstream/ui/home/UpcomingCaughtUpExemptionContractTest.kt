@@ -76,9 +76,12 @@ class UpcomingCaughtUpExemptionContractTest {
         val flagged = callSites(home, "applyContinueWatchingDismissals(")
             .count { arguments -> arguments.contains("upcoming = true") }
         assertEquals(
-            "exactly the two Upcoming legs (the Simkl caught-up leg and the " +
-                "local + MDBList one) are Upcoming-only lists",
-            2,
+            "exactly the Upcoming-only lists carry the flag: the Simkl caught-up " +
+                "leg, the local + MDBList one, and - since 2026-12-11 (F4) - the " +
+                "carried cards the early publish seeds the rail with, which are " +
+                "Upcoming cards by construction and must still obey a dismissal " +
+                "made since they were built",
+            3,
             flagged
         )
         assertTrue(

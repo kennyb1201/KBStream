@@ -46,15 +46,30 @@ class LocalNextUpFlavorPassTest {
 
     @Test
     fun `the flavor pass fans out instead of running one lookup at a time`() {
+        // 2026-12-11 (F3 of the 6880 report): the pass now iterates the ids the
+        // persisted map could NOT answer, so its width is what the network pays -
+        // and the fan-out itself is unchanged.
         assertTrue(
-            "every id is resolved in its own coroutine",
-            flavorPass.contains("flavorIds") &&
-                flavorPass.contains(".map { rawId -> async { rawId to seriesDetailFor(rawId) } }") &&
+            "every unresolved id is resolved in its own coroutine",
+            flavorPass.contains("unresolvedFlavorIds") &&
+                flavorPass.contains("rawId to seriesDetailFor(rawId)?.id") &&
                 flavorPass.contains(".awaitAll()")
         )
         assertTrue(
             "and no serial loop is left beside it",
-            !flavorPass.contains("flavorIds.forEach { rawId -> flavorDetails[rawId] = seriesDetailFor(rawId) }")
+            !flavorPass.contains("flavorIds.forEach { rawId -> flavorTmdbIds[rawId] = seriesDetailFor(rawId) }")
+        )
+        assertTrue(
+            "a known id is answered from the map, so a restart does not re-pay " +
+                "the whole history (F3)",
+            home.contains("val persistedFlavors = LocalNextUpFlavorMap.load(") &&
+                home.contains("if (known != null && known > 0) {") &&
+                home.contains("flavorTmdbIds[rawId] = known")
+        )
+        assertTrue(
+            "and the pass stands aside for the walk and the hero at its item " +
+                "boundaries (F1/F2, 2026-12-11)",
+            flavorPass.contains("awaitHeroIdle()") && flavorPass.contains("yieldToWalk()")
         )
         assertTrue(
             "the request count is still bounded by the shared TMDB semaphore",

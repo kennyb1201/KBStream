@@ -49,24 +49,34 @@ class LocalNextUpSnapshotWiringContractTest {
 
     @Test
     fun `only an answered walk is written`() {
-        val saveAt = home.indexOf("LocalNextUpSnapshot.save(")
+        // 2026-12-11: there are two save sites now - the walk's own, and the
+        // Upcoming rail's carried set (F4) - so the guard is read where the
+        // walk's answer becomes a save, not at the first occurrence in the file.
+        val guard = home.indexOf("if (freshNextUp != null) {")
+        assertTrue("the walk's answer is not guarded at all", guard >= 0)
+        val saveAt = home.indexOf("LocalNextUpSnapshot.save(", guard)
         assertTrue("the walk's answer is not saved at all", saveAt >= 0)
-
-        val guard = home.lastIndexOf("if (freshNextUp != null) {", saveAt)
         assertTrue(
             "a failed walk must not stamp its emptiness over the cards the " +
                 "viewer still has",
-            guard >= 0 && saveAt - guard < 400
+            saveAt - guard < 400
         )
     }
 
     @Test
     fun `the store is per profile and never reads disk on the main thread`() {
         val store = source(LOCAL_NEXT_UP_SNAPSHOT)
+        // 2026-12-11: the key rule moved into the pure format file so the codec
+        // and the scope are one testable unit; the store delegates to it.
+        val scope = source(LOCAL_NEXT_UP_SNAPSHOT_FORMAT)
 
         assertTrue(
-            "one profile's history-derived cards must never paint another's",
-            store.contains("\"profile:\$profileId\"")
+            "one profile's history-derived cards must never paint another's - and " +
+                "since 2026-12-11 the key also names the surface, so the Upcoming " +
+                "rail's snapshot cannot overwrite this one",
+            store.contains("SnapshotScope.keyOf(profileId, kind)") &&
+                scope.contains("const val NEXT_UP = \"nextup\"") &&
+                scope.contains("\"profile:\$profileId\"")
         )
         assertTrue(
             "both halves dispatch to IO: the pass runs on the main dispatcher, " +
@@ -75,7 +85,7 @@ class LocalNextUpSnapshotWiringContractTest {
         )
         assertTrue(
             "an empty answer clears the stored set instead of storing emptiness",
-            store.contains("editor.remove(key(profileId))")
+            store.contains("editor.remove(key(profileId, kind))")
         )
     }
 
@@ -102,5 +112,7 @@ class LocalNextUpSnapshotWiringContractTest {
             "com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"
         const val LOCAL_NEXT_UP_SNAPSHOT =
             "com/kennyb1201/kbstream/ui/home/LocalNextUpSnapshot.kt"
+        const val LOCAL_NEXT_UP_SNAPSHOT_FORMAT =
+            "com/kennyb1201/kbstream/ui/home/LocalNextUpSnapshotFormat.kt"
     }
 }

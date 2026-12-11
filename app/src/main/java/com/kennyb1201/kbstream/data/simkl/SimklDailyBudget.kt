@@ -94,6 +94,22 @@ internal object SimklDailyBudget {
      */
     const val WRITE_RESERVE_REQUESTS = 20
 
+    /**
+     * How much of the ACCOUNT's day a refetchable read leaves alone (2026-12-11,
+     * F5 of the 6880 report).
+     *
+     * The 6880 paste reads `spent=500/500 … server=0/500` with `reads stop
+     * 400` - this device's own ledger was fine, and it still spent the account
+     * dry, because the remainder belongs to every app on the account and this one
+     * only kept the 20-request write reserve. A hundred is the point where a
+     * Home session stops asking for refetchable data on its own, instead of
+     * learning about it from the 429 that parks the rail: at that point every
+     * surface already has a disk or memory copy, and a stale count is a better
+     * answer than a dark rail. WRITES are unaffected - they keep their own
+     * reserve and stay allowed to the account's last request.
+     */
+    const val READ_STOP_SERVER_REMAINING = 100
+
     /** A clean week never pushes the envelope past this. */
     const val ENVELOPE_CAP = 1200
 
@@ -274,7 +290,16 @@ internal object SimklDailyBudget {
         // that parked the rail for days. What survives from them is the reserve
         // below - the last requests of a day belong to the WRITE legs, because
         // a missing scrobble or completion is what a viewer notices.
-        val reserve = if (essential) 0 else WRITE_RESERVE_REQUESTS.coerceAtMost(remaining)
+        // F5 (2026-12-11): a refetchable read now stops while the ACCOUNT still
+        // has a hundred requests left, not while this device's ledger still has
+        // its write reserve. An essential write keeps the smaller reserve - the
+        // last requests of a day belong to the legs a viewer notices.
+        val reserve =
+            if (essential) {
+                0
+            } else {
+                maxOf(WRITE_RESERVE_REQUESTS, READ_STOP_SERVER_REMAINING).coerceAtMost(remaining)
+            }
         return remaining - expected >= reserve
     }
 
@@ -808,6 +833,16 @@ internal object SimklDailyBudget {
             append(if (serverRemaining >= 0) serverRemaining else "-")
             append("/")
             append(if (serverLimit > 0) serverLimit else "-")
+            // F5 (2026-12-11): how old that figure is. `server=0/500` is two
+            // different facts at 30 seconds and at 9 hours - the first is the
+            // account burning now, the second may predate the Eastern reset this
+            // UTC ledger cannot name. Printed only when a figure has been seen.
+            if (serverAtMs > 0L) {
+                val ageMin = ((now - serverAtMs).coerceAtLeast(0L) / 60_000L)
+                append(" age=")
+                append(ageMin)
+                append("min")
+            }
             append(" ")
             append(breakdownLocked())
             if (observedResetMs > now) {

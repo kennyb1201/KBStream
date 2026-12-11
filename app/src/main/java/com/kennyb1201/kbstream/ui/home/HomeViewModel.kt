@@ -1183,14 +1183,41 @@ class HomeViewModel @Inject constructor(
                             val simkl = loadCaughtUpUpcomingItems()
                             stats.simklMs = SystemClock.elapsedRealtime() - simklStartedAtMs
 
-                            val localStartedAtMs = SystemClock.elapsedRealtime()
-                            val local = loadLocalCaughtUpUpcomingItems()
-                            stats.localMs = SystemClock.elapsedRealtime() - localStartedAtMs
+                            // F4 (2026-12-11): the early publish must not wait for
+                            // the local leg. The 6880 paste is the shape of the
+                            // bug - `local=15508ms` gating an `early=13 at=+15841ms`
+                            // of an 18856ms build, i.e. a two-phase publish whose
+                            // first phase ran after the slowest phase.
+                            //
+                            // What IS known before it runs: this process's own
+                            // caught-up cards from the last build (the TTL cache
+                            // answers in a frame), and this profile's persisted
+                            // set from the last launch. Dismissals and the kids
+                            // gate still apply, exactly as they do to the fresh
+                            // answer - a carried card is a paint-first seed, not a
+                            // verdict.
+                            val upcomingProfileId =
+                                com.kennyb1201.kbstream.data.sync.ProfileManager
+                                    .activeProfile.value?.id
+                                    .orEmpty()
+                            val carriedLocal =
+                                applyContinueWatchingDismissals(
+                                    items =
+                                        localCaughtUpUpcomingCache(upcomingProfileId)
+                                            .ifEmpty {
+                                                LocalNextUpSnapshot.load(
+                                                    getApplication(),
+                                                    upcomingProfileId,
+                                                    kind = SnapshotScope.UPCOMING
+                                                )
+                                            },
+                                    upcoming = true
+                                )
 
                             // The builder is timed from outside so its own
                             // final collapse is inside the measurement; it
                             // reports the [loadSourceAirDates] phase itself.
-                            val candidates = repaired + simkl + local
+                            val candidates = repaired + simkl + carriedLocal
 
                             // TWO-PHASE PUBLISH (2026-12-04). The second source
                             // is the whole cost of this build: the 12:39 paste
@@ -1230,6 +1257,31 @@ class HomeViewModel @Inject constructor(
 
                                     Log.d("UPCOMING_DIAG", earlyLine)
                                     UpcomingDiagTrace.note(earlyLine)
+                                }
+                            }
+
+                            // The local leg now runs BEHIND that publish (F4):
+                            // its answer replaces the carried cards a few seconds
+                            // later, which is the same best-known-first shape the
+                            // seed and the settled publish already use. It is
+                            // still inside this build, so a failed local leg
+                            // republishes the early list rather than dropping it.
+                            val localStartedAtMs = SystemClock.elapsedRealtime()
+                            val local = loadLocalCaughtUpUpcomingItems()
+                            stats.localMs = SystemClock.elapsedRealtime() - localStartedAtMs
+                            if (local.isNotEmpty() && upcomingProfileId.isNotBlank()) {
+                                // Next launch's early publish (F4). Written behind
+                                // the rail: a save can never hold a card, and an
+                                // empty answer clears the set (the store's own
+                                // rule) rather than repainting what the leg just
+                                // dropped.
+                                viewModelScope.launch {
+                                    LocalNextUpSnapshot.save(
+                                        getApplication(),
+                                        upcomingProfileId,
+                                        local,
+                                        kind = SnapshotScope.UPCOMING
+                                    )
                                 }
                             }
 
@@ -2301,7 +2353,17 @@ class HomeViewModel @Inject constructor(
         // (The very first hero after Home opens has no previous state and
         // resolves from cold - the rail-level prefetch warms that.)
 
+        // The hero-identity key every stage of this switch is measured by, so
+        // the trace cannot count one title's URL against another's settle.
+        val switchKey = "$requestedId:$requestedType"
+
         heroResolveJob = viewModelScope.launch {
+            // F1 (6880 report, 2026-12-11): the bulk TMDB passes stand aside
+            // while this resolve runs - the hero shares the box's CPU, decode
+            // threads and API permits with a 23 s CW walk and a 15.5 s Upcoming
+            // leg, and it is the only one of them the viewer is looking at. The
+            // lane is released on every exit path, cancellation included.
+            HeroLane.begin()
             try {
                 // ONE settle clock (2026-12-10, F1). Both callers - HomeHeroHost
                 // and SpotlightHeroFocusDriver - already wait the same 150 ms
@@ -2313,7 +2375,7 @@ class HomeViewModel @Inject constructor(
                 // The start of this job is the settle instant the hero-switch
                 // line measures from: focus stopped, and the resolve that the
                 // viewer is waiting for began.
-                HeroSwitchTrace.settled("$requestedId:$requestedType")
+                HeroSwitchTrace.settled(switchKey)
 
                 // The near-field warms are NOT here any more (spec 2026-11-17,
                 // F1). They fire from the focus handler instead, through
@@ -2456,9 +2518,16 @@ class HomeViewModel @Inject constructor(
                         // lands, and a card merely crossed is never decoded -
                         // this job is cancelled the moment focus moves.
                         awaitHeroArtReady(earlyArt)
+                        // F1 (2026-12-11): the art is decoded and now published,
+                        // so the switch can paint it on the next frame. Both
+                        // stages are timed before the marker wakes the panel, so
+                        // the trace's numbers cover the same work the viewer
+                        // waited for.
+                        HeroSwitchTrace.ready(switchKey)
                         earlyArt?.backdropUrl
                             ?.takeIf { it.isNotBlank() }
                             ?.let { _heroBackdropUrl.value = it }
+                        HeroSwitchTrace.resolved(switchKey)
                         earlyArt?.logoUrl
                             ?.takeIf { it.isNotBlank() }
                             ?.let { _heroLogoUrl.value = it }
@@ -2667,6 +2736,11 @@ Log.d(
                 // item's marker would still name the item the hero is showing,
                 // and its copy would animate as though the art had arrived.
                 _heroSettledKey.value = null
+            } finally {
+                // Every exit path, cancellation included: a focused-then-passed
+                // card must not leave the bulk passes parked behind a lane
+                // nobody is holding.
+                HeroLane.end()
             }
         }
     }
@@ -6311,6 +6385,14 @@ Log.d(
                     .map { candidate ->
                         async {
                             semaphore.withPermit {
+                                // F2 (2026-12-11): the local Upcoming leg is the
+                                // 15.5 s leg of the 6880 paste, and it ran flat
+                                // out beside a Home walk and the hero resolves.
+                                // One stand-aside per candidate, inside the
+                                // permit, so all workers wait instead of one
+                                // queueing behind another's wait.
+                                awaitHeroIdle()
+                                yieldToWalk()
                                 runCatchingCancellable {
                                     buildCaughtUpUpcomingCard(candidate)
                                 }.getOrNull()
@@ -6846,7 +6928,10 @@ Log.d(
             // This pass reads a season list per caught-up show and its answer is
             // one rail that is already published: a date landing a second later
             // is invisible, a step's frame is not. Before the card's own timing
-            // starts, so a stand-aside is never charged to that show.
+            // starts, so a stand-aside is never charged to that show. The hero
+            // holds the same lane (F1, 2026-12-11): it is the one thing on
+            // screen while this runs.
+            awaitHeroIdle()
             yieldToWalk()
             val cardStartedAtMs = SystemClock.elapsedRealtime()
             val repaired = safeSuspend { repairCaughtUpAirDate(item) } ?: item
@@ -7253,11 +7338,12 @@ Log.d(
                 .mapNotNull { item -> upNextIdentifier(item.parentId) }
                 .toSet()
 
-        // Cached details, one per raw flavor, so the candidate pass can tell
-        // that two flavors are one show. The returning pass below resolves the
-        // same ids and reads them warm from this same cache.
-        val flavorDetails =
-            HashMap<String, TmdbDetail?>()
+        // The TMDB id of each raw flavor, so the candidate pass can tell that two
+        // flavors are one show. Only the ID is read downstream (selection and the
+        // furthest-completed key), which is what lets a persisted mapping answer
+        // this stage without a network request (F3, 2026-12-11).
+        val flavorTmdbIds =
+            HashMap<String, Int?>()
         // S2 (spec 2026-11-28): one semaphore-gated lookup per distinct raw id,
         // over the WHOLE completed history - not over the 25-capped selection
         // below. Its width is `flavors`, the multiplier that turns a per-lookup
@@ -7266,6 +7352,26 @@ Log.d(
             completedRows
                 .map { row -> row.parentId.trim().ifBlank { row.id.trim() } }
                 .toSet()
+        // F3 (2026-12-11): a raw id maps to the same show for months, so the
+        // mapping is remembered per profile and the cold build asks only for the
+        // ids this device has never resolved. The 6880 paste paid
+        // `flavors=114 flavorMs=8143` on every launch for a map that had not
+        // changed; the walk's own result cache could not help because it is
+        // keyed on the watched set, which moves with every finished episode.
+        val flavorProfileId =
+            com.kennyb1201.kbstream.data.sync.ProfileManager
+                .activeProfile.value?.id
+                .orEmpty()
+        val persistedFlavors = LocalNextUpFlavorMap.load(getApplication(), flavorProfileId)
+        val unresolvedFlavorIds = ArrayList<String>(flavorIds.size)
+        flavorIds.forEach { rawId ->
+            val known = persistedFlavors[rawId]
+            if (known != null && known > 0) {
+                flavorTmdbIds[rawId] = known
+            } else {
+                unresolvedFlavorIds += rawId
+            }
+        }
         val flavorStartedMs = clockMs()
         // 2026-12-09 (round 6, F3): `flavorMs=17806` on the 11:34 paste is this
         // loop - 101 distinct ids, one detail lookup after another, all of it on
@@ -7275,12 +7381,38 @@ Log.d(
         // permit), the answer is the same because the map is filled by id, and an
         // unchanged input now costs the slowest lookup instead of their sum.
         coroutineScope {
-            flavorIds
-                .map { rawId -> async { rawId to seriesDetailFor(rawId) } }
+            unresolvedFlavorIds
+                .map { rawId ->
+                    async {
+                        // F2 (2026-12-11): one item boundary per flavor, the same
+                        // contract the build below keeps - the viewer moving, or
+                        // a hero resolving, is worth a moment more than the next
+                        // id's detail. Inside the coroutine, so the whole pass
+                        // waits rather than one worker queueing behind another.
+                        awaitHeroIdle()
+                        yieldToWalk()
+                        rawId to seriesDetailFor(rawId)?.id
+                    }
+                }
                 .awaitAll()
-                .forEach { (rawId, detail) -> flavorDetails[rawId] = detail }
+                .forEach { (rawId, tmdbId) -> flavorTmdbIds[rawId] = tmdbId }
         }
         val flavorMs = clockMs() - flavorStartedMs
+        // The mapping this pass proved, written behind the walk (F3): a write is
+        // never allowed to hold a card, and a failed write is a cache miss next
+        // launch, not a bug. Only ids that RESOLVED are stored - a show TMDB could
+        // not answer for is asked again - and the merge keeps the stored entries
+        // for ids this pass did not ask.
+        val resolvedFlavors =
+            flavorTmdbIds.mapNotNull { (rawId, tmdbId) ->
+                tmdbId?.takeIf { it > 0 }?.let { id -> rawId to id }
+            }.toMap()
+        if (resolvedFlavors.isNotEmpty() && flavorProfileId.isNotBlank()) {
+            val mergedFlavors = FlavorMapRules.merge(persistedFlavors, resolvedFlavors)
+            viewModelScope.launch {
+                LocalNextUpFlavorMap.save(getApplication(), flavorProfileId, mergedFlavors)
+            }
+        }
 
         // The furthest episode this device has completed, per show. The build
         // below may not print a target at or before it (see
@@ -7298,8 +7430,7 @@ Log.d(
             val episode = namedEpisodeNumber(row.episode) ?: return@forEach
             val rawId = row.parentId.trim().ifBlank { row.id.trim() }
             val key =
-                flavorDetails[rawId]
-                    ?.id
+                flavorTmdbIds[rawId]
                     ?.takeIf { id -> id > 0 }
                     ?.let { id -> "tmdb:$id" }
                     ?: "raw:$rawId"
@@ -7335,7 +7466,7 @@ Log.d(
                 completedRows = completedRows,
                 representedIdentifiers = representedIds,
                 max = Int.MAX_VALUE,
-                tmdbIdFor = { parentId -> flavorDetails[parentId]?.id }
+                tmdbIdFor = { parentId -> flavorTmdbIds[parentId] }
             )
 
         // No returning pass (spec 2026-11-29, F3): with the cap gone, a show
@@ -7379,6 +7510,7 @@ Log.d(
                                 // than queueing behind one wait - and so a
                                 // stand-aside is never charged to a candidate's
                                 // build time.
+                                awaitHeroIdle()
                                 yieldToWalk()
                                 runCatchingCancellable {
                                     val spans = LocalNextUpBuildSpans()
@@ -7393,8 +7525,7 @@ Log.d(
                                             freshRefetches = freshRefetches,
                                             furthestCompleted =
                                                 furthestCompletedByShow[
-                                                    flavorDetails[parentId]
-                                                        ?.id
+                                                    flavorTmdbIds[parentId]
                                                         ?.takeIf { id -> id > 0 }
                                                         ?.let { id -> "tmdb:$id" }
                                                         ?: "raw:$parentId"
@@ -7421,6 +7552,8 @@ Log.d(
             LocalNextUpWalk(
                 rows = completedRows.size,
                 flavors = flavorIds.size,
+                flavorKnown = flavorIds.size - unresolvedFlavorIds.size,
+                flavorAsked = unresolvedFlavorIds.size,
                 rowsMs = rowsMs,
                 flavorMs = flavorMs,
                 selectMs = selectMs,
@@ -7451,8 +7584,15 @@ Log.d(
     private data class LocalNextUpWalk(
         /** Completed series rows the walk was handed. */
         val rows: Int = 0,
-        /** DISTINCT raw parent ids the S2 flavor loop visited. */
+        /** DISTINCT raw parent ids the S2 flavor stage was asked about. */
         val flavors: Int = 0,
+        /**
+         * Of [flavors], how many the persisted map answered without a lookup
+         * (spec F3, 2026-12-11). `flavorAsked` is what the network paid.
+         */
+        val flavorKnown: Int = 0,
+        /** Of [flavors], how many went to TMDB this build. */
+        val flavorAsked: Int = 0,
         /** S1: the rows read. */
         val rowsMs: Long = 0,
         /** S2: the sequential flavor loop, over the whole history. */
@@ -11713,6 +11853,8 @@ Log.d(
                             "localNextUp enrich=+${localEnrichMs}ms " +
                                 "walk=+${walkMs}ms candidates=$localCandidateCount " +
                                 "rows=${walk?.rows ?: 0} flavors=${walk?.flavors ?: 0} " +
+                                "flavorKnown=${walk?.flavorKnown ?: 0} " +
+                                "flavorAsked=${walk?.flavorAsked ?: 0} " +
                                 "rowsMs=${walk?.rowsMs ?: 0} " +
                                 "flavorMs=${walk?.flavorMs ?: 0} " +
                                 "selectMs=${walk?.selectMs ?: 0} " +

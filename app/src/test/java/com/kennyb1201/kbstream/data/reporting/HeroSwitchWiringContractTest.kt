@@ -73,7 +73,14 @@ class HeroSwitchWiringContractTest {
         val dollar = '\$'
         assertTrue(
             "one end at the settle, filed by title",
-            viewModel.contains("HeroSwitchTrace.settled(\"${dollar}requestedId:${dollar}requestedType\")")
+            viewModel.contains("val switchKey = \"${dollar}requestedId:${dollar}requestedType\"") &&
+                viewModel.contains("HeroSwitchTrace.settled(switchKey)")
+        )
+        assertTrue(
+            "and the two middle stages are measured where they happen (2026-12-11): " +
+                "the URL publish and the ready bitmap, so the line names the stage",
+            viewModel.contains("HeroSwitchTrace.resolved(switchKey)") &&
+                viewModel.contains("HeroSwitchTrace.ready(switchKey)")
         )
         assertTrue(
             "the other end where the hero draws, with Coil's own memory answer for the split",

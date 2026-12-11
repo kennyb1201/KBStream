@@ -628,24 +628,47 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `the gate stops at the server's remaining, not this device's count`() {
-        SimklDailyBudget.observeServerQuota(500, 60)
+        // 2026-12-11 (F5 of the 6880 report): the refetchable read stop moved
+        // from the 20-request write reserve to 100 requests left on the ACCOUNT.
+        // The 6880 paste read `spent=500/500 … server=0/500`: this device's
+        // ledger was honest and the account was still spent dry by every app on
+        // it, so a read that needs a refetch now leaves the last hundred alone.
+        SimklDailyBudget.observeServerQuota(500, 150)
         assertTrue(
-            "60 left is room for a CW read",
+            "150 left is room for a CW read",
             SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
         )
-        SimklDailyBudget.observeServerQuota(500, 20)
+        SimklDailyBudget.observeServerQuota(500, 60)
         assertFalse(
-            "20 left is the write reserve: no refetchable read may take it",
+            "60 left is inside the proactive stop: the rail serves its disk copy",
             SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
         )
         assertTrue(
             "but the write legs still may - a scrobble is what a viewer notices",
             SimklDailyBudget.allows(SimklBudgetLeg.SCROBBLE)
         )
+        SimklDailyBudget.observeServerQuota(500, 20)
+        assertFalse(
+            "20 left is the write reserve: no refetchable read may take it",
+            SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
+        )
         SimklDailyBudget.observeServerQuota(500, 0)
         assertFalse(
             "nothing left is nothing left, for every leg",
             SimklDailyBudget.allows(SimklBudgetLeg.SCROBBLE)
+        )
+    }
+
+    @Test
+    fun `the line says how old the server's remainder is`() {
+        SimklDailyBudget.observeServerQuota(limit = 500, remaining = 40)
+        nowMs += 7 * 60_000L
+        val line = SimklDailyBudget.line(use24Hour = true)
+        assertTrue("the figure is printed: $line", line.contains("server=40/500"))
+        assertTrue(
+            "and so is its age - a zero observed 30 seconds ago and one observed " +
+                "nine hours ago are two different facts about the account: $line",
+            line.contains("age=7min")
         )
     }
 
