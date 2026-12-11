@@ -77,6 +77,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -99,6 +100,7 @@ import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
+import com.kennyb1201.kbstream.data.reporting.GuideGeometryTrace
 import com.kennyb1201.kbstream.data.reporting.GuideTrace
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
@@ -118,11 +120,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-// F12a: 48dp, TiviMate's own row, down from 62. The program cell is 20 + 16 +
-// 8 = 44dp of content with its 4dp padding, so the optional second line
-// (reminder, score) still fits and no row needs a height exception (F5: the
-// score line is why the row does not shrink further).
-private val GRID_ROW_HEIGHT: Dp = 48.dp
+// 56dp since the density pass (2026-12-11, F3): 48dp was TiviMate's own row and
+// the one-line cell it was sized for. The extra 8dp is the second TITLE line,
+// and the optional score/reminder line still fits under it (that line caps the
+// title back to one, see cellTitleMaxLines), so no row needs an exception.
+private val GRID_ROW_HEIGHT: Dp = GRID_ROW_HEIGHT_DP.dp
 
 /**
  * Frames a pending handoff retries the focus request for (F6b).
@@ -1693,6 +1695,11 @@ internal fun GuideGridView(
             }
 
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // F5: the paste names the geometry it was drawn at, once per
+                // process.
+                LaunchedEffect(Unit) {
+                    GuideGeometryTrace.note(::guideGeometryLine)
+                }
                 // The sticky time header: the same shared scroll state as every
                 // row, so its labels cannot drift from the cells under them
                 // (F2e).
@@ -1711,11 +1718,41 @@ internal fun GuideGridView(
                                 // same total width, same shared timeScroll, so a
                                 // :30 label still cannot drift from the cells
                                 // under it.
+                                // The ruler locks to the columns (2026-12-11, F2):
+                                // a mark carries the SAME alternating shade as the
+                                // half-hour column under it, plus a 2dp tick at
+                                // its left edge - so the label, its column and the
+                                // cell edges below share one vertical line.
                                 Box(
+                                    contentAlignment = Alignment.BottomStart,
                                     modifier = Modifier.width(
                                         (GRID_RULER_MARK_MINUTES * GRID_SCALE_DP_PER_MIN).dp
                                     )
+                                        .fillMaxHeight()
+                                        .background(
+                                            if (halfHourStripeEven(
+                                                    window.startUtcMillis +
+                                                        mark.offsetMinutes * 60_000L
+                                                )
+                                            ) {
+                                                KBSurface
+                                            } else {
+                                                KBSurfaceRaised
+                                            }
+                                        )
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.dp)
+                                            .fillMaxHeight()
+                                            .background(
+                                                if (mark.isHalfHour) {
+                                                    KBTextLo.copy(alpha = 0.5f)
+                                                } else {
+                                                    KBTextLo
+                                                }
+                                            )
+                                    )
                                     // Header-clip F1a: the day rides on the hour's
                                     // OWN line - `Sun Nov 8 · 3 PM`, accent for the
                                     // day, plain for the hour. Stacking them needed
@@ -1738,14 +1775,21 @@ internal fun GuideGridView(
                                             }
                                         },
                                         // The hours stay the primary marks: a :30
-                                        // is the same type, dimmed, so the ruler
-                                        // does not read twice as loud.
+                                        // is the same type in the low tone. Weight
+                                        // and colour already rank them - the 0.65
+                                        // dim on top is what made the ruler
+                                        // "really faint" (F2).
                                         color = if (mark.isHalfHour) {
-                                            KBTextLo.copy(alpha = 0.65f)
-                                        } else {
                                             KBTextLo
+                                        } else {
+                                            KBTextHi
                                         },
                                         style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (mark.isHalfHour) {
+                                            FontWeight.Normal
+                                        } else {
+                                            FontWeight.SemiBold
+                                        },
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -1781,8 +1825,9 @@ internal fun GuideGridView(
                     state = rowListState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = 6.dp)
-                    // Density spec F3: rows sit adjacent, no 2dp gap. The 48dp
-                    // row edge is the separator and the focus ring is unchanged.
+                    // Rows sit adjacent: the 1dp bottom inset plus the cell border
+                    // is the separator, in a 56dp row (2026-12-11, F2/F3). The
+                    // focus ring is unchanged.
                 ) {
                     itemsIndexed(items = rows, key = { _, row -> row.channelKey }) { index, row ->
                         val rowRequester = remember(row.channelKey) { FocusRequester() }
@@ -2114,7 +2159,8 @@ private fun ChannelCell(
             val logoSizePx = with(LocalDensity.current) { 20.dp.roundToPx() }
             Box(
                 // F12b: 28dp, not 34 - the logo and the name line have to fit
-                // 44dp of a 48dp row (F4: the group line that used to sit under
+                // 44dp of a 48dp row - a 56dp row now, so it has more room (F4:
+                // the group line that used to sit under
                 // the name is gone, so the second line is only the number or the
                 // loading state).
                 modifier = Modifier
@@ -2156,7 +2202,7 @@ private fun ChannelCell(
                     text = item.channel.displayName.ifBlank { "Live Channel" },
                     color = if (focused || isFocusedRow) KBTextHi else KBTextLo,
                     // F12b: labelMedium, so the name and its number still fit
-                    // the 48dp row without the second line being clipped (F4).
+                    // the row without the second line being clipped (F4).
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (isFocusedRow) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
@@ -2250,9 +2296,9 @@ private fun ProgramRow(
         }
 
         Row(modifier = Modifier.horizontalScroll(timeScroll).height(GRID_ROW_HEIGHT)) {
-            // The scrolled content is the WINDOW's width (F1b): 2880dp for the
-            // six-hour span, and the cells are laid out at their real widths
-            // inside it.
+            // The scrolled content is the WINDOW's width (F1b): 2160dp for the
+            // six-hour span at 6dp a minute, and the cells are laid out at their
+            // real widths inside it.
             Box(
                 modifier = Modifier
                     .width(gridContentWidthDp(window).dp)
@@ -2285,6 +2331,7 @@ private fun ProgramRow(
                                     nowMs >= cell.startUtcMillis && nowMs < cell.endUtcMillis,
                                 nowMs = nowMs,
                                 score = score,
+                                windowStartUtcMillis = window.startUtcMillis,
                                 // The two lines share one slot: a live score wins
                                 // it while the game is on and the reminder marker
                                 // comes back after it goes final. The reminder
@@ -2324,6 +2371,8 @@ private fun ProgramCell(
     isFocused: Boolean,
     isLive: Boolean,
     nowMs: Long,
+    /** The window's left edge, for the internal half-hour ticks (F2). */
+    windowStartUtcMillis: Long,
     /** The game this cell is carrying, if any (F3b); null draws the reminder line. */
     score: GridCellScore? = null,
     reminderSet: Boolean,
@@ -2332,7 +2381,8 @@ private fun ProgramCell(
     onFocus: () -> Unit,
 ) {
     var focused by remember(cell.id) { mutableStateOf(false) }
-    val width = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis).dp
+    val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
+    val width = widthDp.dp
     val fillTarget = if (isLive) liveFillFraction(cell, nowMs) else 0f
     val animatedFill by animateFloatAsState(
         targetValue = fillTarget,
@@ -2340,10 +2390,30 @@ private fun ProgramCell(
         label = "gridCellFill"
     )
 
+    // The half-hour stripe (F2): the fill alternates with the parity of the
+    // half-hour the cell STARTS in, so neighbouring columns differ even where
+    // the border is missed. Focus always lifts to the raised fill - parity must
+    // never make the focused cell the dim one - and the accent ring carries the
+    // focus itself.
+    val evenStripe = halfHourStripeEven(cell.startUtcMillis)
+    // F3b: the second line is the score while a game is on (or reading Final
+    // after it), and the reminder marker otherwise - the two never share it.
+    // Its presence caps the title back to one line (see cellTitleMaxLines).
+    val secondLine = score?.line ?: "REMINDER SET".takeIf { reminderSet }
+    // A program that runs over the half-hour is ONE cell with a divider at each
+    // boundary it crosses (F2), drawn under the text.
+    val boundaryTicks = remember(cell.startUtcMillis, cell.endUtcMillis, windowStartUtcMillis) {
+        halfHourBoundaryTicks(cell.startUtcMillis, cell.endUtcMillis, windowStartUtcMillis)
+    }
+
     Box(
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
+            // The 1dp right/bottom inset is the gutter that makes a cell edge a
+            // LINE rather than two nearly identical surfaces meeting (F2). The
+            // row height absorbs the bottom one; focus draws inside it.
+            .padding(end = 1.dp, bottom = 1.dp)
             .focusRequester(requester)
             .onFocusChanged {
                 focused = it.isFocused
@@ -2354,7 +2424,14 @@ private fun ProgramCell(
             }
             .focusable()
             .clip(KBShapeCard)
-            .background(if (cell.isGap) KBVoid.copy(alpha = 0.35f) else KBSurface)
+            .background(
+                when {
+                    cell.isGap -> KBVoid.copy(alpha = 0.35f)
+                    focused || isFocused -> KBSurfaceRaised
+                    evenStripe -> KBSurface
+                    else -> KBSurfaceRaised
+                }
+            )
             .then(
                 if (isLive && !cell.isGap) {
                     Modifier.background(
@@ -2373,30 +2450,46 @@ private fun ProgramCell(
                 width = if (focused || isFocused) 2.dp else 1.dp,
                 color = when {
                     focused || isFocused -> KBAccent
-                    isLive -> KBAccent.copy(alpha = 0.35f)
-                    else -> KBSurfaceRaised
+                    isLive -> KBAccent.copy(alpha = 0.45f)
+                    // F2: a real edge, not two surfaces meeting. Gaps get it
+                    // too, so a hole in the schedule still shows its column.
+                    else -> KBTextLo.copy(alpha = 0.35f)
                 },
                 shape = KBShapeCard
             )
-            // F12a: 4dp, not 6 - 20 + 16 of text plus 8 of padding is the 44dp
-            // this cell has inside a 48dp row.
-            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Column {
+        // Internal half-hour ticks, behind the text: an hour boundary stronger
+        // than a :30, inside a cell that crosses one.
+        boundaryTicks.forEach { tick ->
+            Box(
+                modifier = Modifier
+                    .offset(x = tick.offsetDp.dp)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(
+                        if (tick.isHour) KBTextLo.copy(alpha = 0.35f)
+                        else KBTextLo.copy(alpha = 0.18f)
+                    )
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // F12a: 4dp, not 6 - the text plus padding has to fit the row.
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
             Text(
                 // A gap-only row names its channel; a hole in a populated row
                 // stays blank, so the name does not read as a programme.
                 text = gridCellTitle(cell, channelName, gapOnlyRow, gapText = ""),
                 color = if (cell.isGap) KBTextLo else KBTextHi,
-                style = MaterialTheme.typography.labelMedium,
+                // F3: two lines where the cell is a half-hour or wider, one
+                // where it is not - one rule, in GuideGridRules.
+                style = MaterialTheme.typography.labelMedium.copy(lineHeight = 15.sp),
                 fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
+                maxLines = cellTitleMaxLines(widthDp, secondLine != null),
                 overflow = TextOverflow.Ellipsis
             )
-            // F3b: the second line is the score while a game is on (or reading
-            // Final after it), and the reminder marker otherwise - the two
-            // never share it.
-            val secondLine = score?.line ?: "REMINDER SET".takeIf { reminderSet }
             if (secondLine != null) {
                 Text(
                     text = secondLine,

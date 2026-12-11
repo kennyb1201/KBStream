@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Both grids draw six hours at eight dp a minute, and nothing can change it.
+ * Both grids draw six hours at six dp a minute, and nothing can change it.
  *
  * Three hours paged too often to see an evening; twelve squeezed the cells into
  * 2dp a minute because the canvas was a fixed 1440dp. The settled design is a
@@ -34,27 +34,27 @@ class GuideGridFixedSpanContractTest {
     // ── T1: the cells keep the three-hour size ────────────────────────────
 
     @Test
-    fun `a half-hour cell and a ruler mark are both 240dp`() {
+    fun `a half-hour cell and a ruler mark are both 180dp`() {
         val start = 1_700_000_000_000L
         assertEquals(
-            "F1c: a 30-minute program is the same 240dp the 3h window drew",
-            240,
+            "F1 (2026-12-11): a 30-minute program is 180dp at 6dp a minute",
+            180,
             cellWidthDp(start, start + 30 * minute)
         )
-        assertEquals(480, cellWidthDp(start, start + 60 * minute))
-        // 2026-11-26: a mark is half an hour of air time now, so an hour of the
-        // ruler is two marks - the same 480dp the hourly-only ruler drew it at.
+        assertEquals(360, cellWidthDp(start, start + 60 * minute))
+        // 2026-11-26: a mark is half an hour of air time, so an hour of the
+        // ruler is two marks; 2026-12-11: each is 180dp.
         assertEquals(
-            "F1c: a mark is 30 minutes at the scale: 240dp",
-            240,
+            "F1: a mark is 30 minutes at the scale: 180dp",
+            180,
             GRID_RULER_MARK_MINUTES * GRID_SCALE_DP_PER_MIN
         )
         assertEquals(
-            "and the hour the marks tile is still 480dp",
+            "and the hour the marks tile is 360dp",
             GuideGrid.MINUTES_PER_HOUR * GRID_SCALE_DP_PER_MIN,
             2 * GRID_RULER_MARK_MINUTES * GRID_SCALE_DP_PER_MIN
         )
-        assertEquals("F1a: the scale is the 3h scale", 8, GRID_SCALE_DP_PER_MIN)
+        assertEquals("F1: the one scale, denser than the 3h window's", 6, GRID_SCALE_DP_PER_MIN)
     }
 
     @Test
@@ -73,15 +73,15 @@ class GuideGridFixedSpanContractTest {
     // ── T2: the canvas is the span's width ────────────────────────────────
 
     @Test
-    fun `the content width is 2880dp at the fixed span`() {
-        assertEquals(2880, contentWidthDp(GRID_SPAN_HOURS))
+    fun `the content width is 2160dp at the fixed span`() {
+        assertEquals(2160, contentWidthDp(GRID_SPAN_HOURS))
         assertEquals(
-            2880,
+            2160,
             gridContentWidthDp(GridWindow.opening(1_700_000_000_000L))
         )
         assertEquals(
             "F1b: a page moves the window, it never changes the width's rule",
-            2880,
+            2160,
             gridContentWidthDp(
                 GridWindow.opening(1_700_000_000_000L).paged(
                     direction = 1,
@@ -246,7 +246,7 @@ class GuideGridFixedSpanContractTest {
             }
         assertTrue(
             "F1a/F2a: their replacements are the two fixed constants",
-            rules.contains("internal const val GRID_SCALE_DP_PER_MIN = 8") &&
+            rules.contains("internal const val GRID_SCALE_DP_PER_MIN = 6") &&
                 rules.contains("internal const val GRID_SPAN_HOURS = 6")
         )
         assertFalse(

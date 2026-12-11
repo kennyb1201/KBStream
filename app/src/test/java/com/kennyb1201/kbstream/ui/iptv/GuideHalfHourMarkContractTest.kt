@@ -51,7 +51,7 @@ class GuideHalfHourMarkContractTest {
             marks.size
         )
         assertEquals(
-            "at 8dp a minute the marks tile the window exactly",
+            "at the shared scale the marks tile the window exactly",
             (0 until 12).map { it * 30 },
             marks.map { it.offsetMinutes }
         )
@@ -161,11 +161,11 @@ class GuideHalfHourMarkContractTest {
     @Test
     fun `every mark is half an hour wide on both surfaces`() {
         assertEquals(
-            "one mark is 30 minutes at 8dp a minute: 240dp",
+            "one mark is 30 minutes at 6dp a minute: 180dp",
             30,
             GRID_RULER_MARK_MINUTES
         )
-        assertEquals(240, GRID_RULER_MARK_MINUTES * GRID_SCALE_DP_PER_MIN)
+        assertEquals(180, GRID_RULER_MARK_MINUTES * GRID_SCALE_DP_PER_MIN)
 
         val tv = read(TV)
         val phone = read(PHONE)
@@ -190,14 +190,22 @@ class GuideHalfHourMarkContractTest {
         val phone = phoneRuler
 
         assertTrue(
-            "TV: the hour keeps labelMedium, the :30 is the same type dimmed",
+            "TV: the hour keeps labelMedium in the high tone, the :30 is the " +
+                "same type in the low tone, not dimmed on top (2026-12-11, F2)",
             tv.contains("style = MaterialTheme.typography.labelMedium") &&
-                tv.contains("KBTextLo.copy(alpha = 0.65f)")
+                tv.contains("if (mark.isHalfHour)") &&
+                tv.contains("KBTextLo") &&
+                tv.contains("KBTextHi")
         )
         assertTrue(
-            "phone: the hour keeps labelSmall, the :30 is dimmed the same way",
+            "phone: the same ranking, at its own type size",
             phone.contains("style = MaterialTheme.typography.labelSmall") &&
-                phone.contains("KBTextLo.copy(alpha = 0.65f)")
+                phone.contains("mark.isHalfHour ->") &&
+                phone.contains("KBTextLo")
+        )
+        assertFalse(
+            "the 0.65 dim that made the ruler faint is gone from both rulers",
+            tv.contains("alpha = 0.65f") || phone.contains("alpha = 0.65f")
         )
         assertTrue(
             "both read the mark's kind rather than parsing its label",

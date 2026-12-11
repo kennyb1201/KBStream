@@ -84,15 +84,15 @@ class GuideGridRulesTest {
     // ── T1: cell width ────────────────────────────────────────────────────
 
     @Test
-    fun `a 30 minute program is 240dp wide at 8dp per minute`() {
+    fun `a 30 minute program is 180dp wide at 6dp per minute`() {
         val start = at(18)
-        assertEquals(240, cellWidthDp(start, start + 30 * minute))
+        assertEquals(180, cellWidthDp(start, start + 30 * minute))
     }
 
     @Test
-    fun `a two hour film is 960dp wide`() {
+    fun `a two hour film is 720dp wide`() {
         val start = at(18)
-        assertEquals(960, cellWidthDp(start, start + 120 * minute))
+        assertEquals(720, cellWidthDp(start, start + 120 * minute))
     }
 
     @Test
@@ -654,20 +654,95 @@ class GuideGridRulesTest {
     }
 
     @Test
-    fun `the scale is eight dp a minute, at any span`() {
-        assertEquals(8, GRID_SCALE_DP_PER_MIN)
+    fun `the scale is six dp a minute, at any span`() {
+        assertEquals(6, GRID_SCALE_DP_PER_MIN)
         val start = at(18)
-        assertEquals(240, cellWidthDp(start, start + 30 * minute))
-        assertEquals(480, cellWidthDp(start, start + 60 * minute))
-        assertEquals(960, cellWidthDp(start, start + 120 * minute))
+        assertEquals(180, cellWidthDp(start, start + 30 * minute))
+        assertEquals(360, cellWidthDp(start, start + 60 * minute))
+        assertEquals(720, cellWidthDp(start, start + 120 * minute))
     }
 
     @Test
-    fun `the canvas is the span's width, 2880dp at six hours`() {
-        assertEquals(2880, contentWidthDp(GRID_SPAN_HOURS))
-        assertEquals(2880, gridContentWidthDp(GridWindow.opening(at(18))))
-        // An hour mark is the same 480dp the three-hour window's was.
-        assertEquals(480, GuideGrid.MINUTES_PER_HOUR * GRID_SCALE_DP_PER_MIN)
+    fun `the canvas is the span's width, 2160dp at six hours`() {
+        assertEquals(2160, contentWidthDp(GRID_SPAN_HOURS))
+        assertEquals(2160, gridContentWidthDp(GridWindow.opening(at(18))))
+        // An hour mark is 360dp at the new scale.
+        assertEquals(360, GuideGrid.MINUTES_PER_HOUR * GRID_SCALE_DP_PER_MIN)
+    }
+
+    // ── Half-hour density: the stripe, the ticks, the title gate (2026-12-11) ──
+
+    @Test
+    fun `the half-hour stripe follows the start half-hour's parity`() {
+        // Built in the zone it is read in, so the assertion does not depend on
+        // the machine's own clock.
+        val zone = java.util.TimeZone.getTimeZone("America/New_York")
+        val cal = java.util.Calendar.getInstance(zone)
+        cal.clear()
+        cal.set(2026, java.util.Calendar.NOVEMBER, 7, 18, 0, 0)
+        val sixPm = cal.timeInMillis
+        // 6:00 PM is an even half-hour; 6:30 PM the odd one beside it.
+        assertTrue(halfHourStripeEven(sixPm, zone))
+        assertFalse(halfHourStripeEven(sixPm + 30 * minute, zone))
+        assertTrue(halfHourStripeEven(sixPm + 60 * minute, zone))
+        // A long cell keeps its START parity: the 6:00 film through to 8:00
+        // draws in the even shade all the way across.
+        assertTrue(halfHourStripeEven(sixPm, zone))
+    }
+
+    @Test
+    fun `a long cell ticks every boundary it crosses and none it lands on`() {
+        val window = GridWindow.opening(at(18))
+        val start = window.startUtcMillis
+
+        // A half-hour cell from :00 to :30 crosses nothing.
+        assertEquals(
+            emptyList<GridBoundaryTick>(),
+            halfHourBoundaryTicks(start, start + 30 * minute, start)
+        )
+        // 6:00-7:00 crosses only the :30 boundary, 180dp in.
+        assertEquals(
+            listOf(GridBoundaryTick(offsetDp = 180, isHour = false)),
+            halfHourBoundaryTicks(start, start + 60 * minute, start)
+        )
+        // A 6:00-7:30 film crosses the :30 and the hour; its own end is a
+        // boundary but not one it crosses.
+        assertEquals(
+            listOf(
+                GridBoundaryTick(offsetDp = 180, isHour = false),
+                GridBoundaryTick(offsetDp = 360, isHour = true)
+            ),
+            halfHourBoundaryTicks(start, start + 90 * minute, start)
+        )
+        // A 6:00-8:30 film crosses :30, the hour, :30, the hour, :30.
+        assertEquals(
+            listOf(180, 360, 540, 720, 900),
+            halfHourBoundaryTicks(start, start + 150 * minute, start).map { it.offsetDp }
+        )
+        // Started mid-half-hour: only boundaries strictly inside the span.
+        assertEquals(
+            listOf(GridBoundaryTick(offsetDp = 180, isHour = true)),
+            halfHourBoundaryTicks(start + 30 * minute, start + 90 * minute, start)
+        )
+    }
+
+    @Test
+    fun `the title gate is two lines at a half-hour and one below it`() {
+        assertEquals(1, cellTitleMaxLines(179, secondLine = false))
+        assertEquals(2, cellTitleMaxLines(180, secondLine = false))
+        assertEquals(2, cellTitleMaxLines(360, secondLine = false))
+        // The score/reminder slot wins the second line, so the title caps.
+        assertEquals(1, cellTitleMaxLines(180, secondLine = true))
+        assertEquals(1, cellTitleMaxLines(360, secondLine = true))
+        // The gate is one half-hour at the shared scale, not a literal.
+        assertEquals(180, TWO_LINE_MIN_WIDTH_DP)
+    }
+
+    @Test
+    fun `the geometry line names the scale, the half-hour and the row`() {
+        assertEquals("grid scale=6 halfDp=180 rowDp=56", guideGeometryLine())
+        // The row grew for the second title line (F3).
+        assertEquals(56, GRID_ROW_HEIGHT_DP)
     }
 
     @Test

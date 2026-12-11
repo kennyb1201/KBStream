@@ -47,6 +47,7 @@ import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.ui.iptv.GridCell
 import com.kennyb1201.kbstream.ui.iptv.GridCellScore
 import com.kennyb1201.kbstream.ui.iptv.GridProgram
+import com.kennyb1201.kbstream.data.reporting.GuideGeometryTrace
 import com.kennyb1201.kbstream.ui.iptv.GridWindow
 import com.kennyb1201.kbstream.ui.iptv.GuideGrid
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
@@ -57,6 +58,10 @@ import com.kennyb1201.kbstream.ui.iptv.GRID_RULER_MARK_MINUTES
 import com.kennyb1201.kbstream.ui.iptv.GRID_SCALE_DP_PER_MIN
 import com.kennyb1201.kbstream.ui.iptv.GRID_SPAN_HOURS
 import com.kennyb1201.kbstream.ui.iptv.autoFollowWindow
+import com.kennyb1201.kbstream.ui.iptv.cellTitleMaxLines
+import com.kennyb1201.kbstream.ui.iptv.guideGeometryLine
+import com.kennyb1201.kbstream.ui.iptv.halfHourBoundaryTicks
+import com.kennyb1201.kbstream.ui.iptv.halfHourStripeEven
 import com.kennyb1201.kbstream.ui.iptv.guideRowGuideState
 import com.kennyb1201.kbstream.ui.iptv.cellWidthDp
 import com.kennyb1201.kbstream.ui.iptv.gridCellHeadline
@@ -273,31 +278,67 @@ internal fun GuideGridMobileView(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        // F5: the paste names the geometry it was drawn at, once per process.
+        LaunchedEffect(Unit) {
+            GuideGeometryTrace.note(::guideGeometryLine)
+        }
         Row(modifier = Modifier.fillMaxWidth().height(26.dp)) {
             Spacer(modifier = Modifier.width(CHANNEL_CELL_WIDTH))
             Box(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                 Row(modifier = Modifier.horizontalScroll(timeScroll).height(26.dp)) {
                     hourMarks(window, rememberUse24HourClock()).forEach { mark ->
                         // The same 30-minute tiling as the TV ruler (2026-11-26):
-                        // hours and :30s both 240dp, so the strip keeps its total
-                        // width and a :30 label cannot drift from the cells under
-                        // it.
+                        // hours and :30s both 180dp at the shared 6dp a minute,
+                        // so the strip keeps its total width and a :30 label
+                        // cannot drift from the cells under it. It locks to the
+                        // columns the same way (2026-12-11, F2): the mark's own
+                        // shade and a 2dp tick at its left edge.
                         Box(
+                            contentAlignment = Alignment.BottomStart,
                             modifier = Modifier.width(
                                 (GRID_RULER_MARK_MINUTES * pxPerMin).dp
                             )
+                                .fillMaxHeight()
+                                .background(
+                                    if (halfHourStripeEven(
+                                            window.startUtcMillis +
+                                                mark.offsetMinutes * 60_000L
+                                        )
+                                    ) {
+                                        KBSurface
+                                    } else {
+                                        KBSurfaceRaised
+                                    }
+                                )
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .fillMaxHeight()
+                                    .background(
+                                        if (mark.isHalfHour) {
+                                            KBTextLo.copy(alpha = 0.5f)
+                                        } else {
+                                            KBTextLo
+                                        }
+                                    )
+                            )
                             Text(
                                 text = mark.dayLabel?.let { "$it · ${mark.label}" } ?: mark.label,
                                 color = when {
                                     // The date keeps the accent; a :30 is the
-                                    // same size, dimmed, so the hours stay the
-                                    // primary marks.
+                                    // same size in the low tone - the 0.65 dim
+                                    // on top is what made the ruler faint.
                                     mark.dayLabel != null -> KBAccent
-                                    mark.isHalfHour -> KBTextLo.copy(alpha = 0.65f)
-                                    else -> KBTextLo
+                                    mark.isHalfHour -> KBTextLo
+                                    else -> KBTextHi
                                 },
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (mark.isHalfHour) {
+                                    FontWeight.Normal
+                                } else {
+                                    FontWeight.SemiBold
+                                },
                                 maxLines = 1
                             )
                         }
@@ -411,6 +452,7 @@ internal fun GuideGridMobileView(
                                                 nowMs < cell.endUtcMillis,
                                             nowMs = nowMs,
                                             score = score,
+                                            windowStartUtcMillis = window.startUtcMillis,
                                             // One slot, two occupants (F3m-c): the
                                             // score wins it while the game is on
                                             // and the reminder marker returns
@@ -557,15 +599,27 @@ private fun MobileProgramCell(
     pxPerMin: Int,
     isLive: Boolean,
     nowMs: Long,
+    /** The window's left edge, for the internal half-hour ticks (F2). */
+    windowStartUtcMillis: Long,
     /** The game this cell is carrying, if any (F3m-c); null draws the reminder. */
     score: GridCellScore? = null,
     reminderSet: Boolean,
     onTap: () -> Unit,
 ) {
     val fill = if (isLive) liveFillFraction(cell, nowMs) else 0f
+    val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis, pxPerMin = pxPerMin)
+    // The same alternating half-hour shade as the TV (F2), from the cell's
+    // START half-hour so a long cell keeps its start parity.
+    val evenStripe = halfHourStripeEven(cell.startUtcMillis)
+    // One slot, two occupants (F3m-c): a score wins the second line, else the
+    // reminder. Its presence caps the title to one line, as on TV.
+    val secondLine = score?.line ?: "REMINDER SET".takeIf { reminderSet }
+    val boundaryTicks = remember(cell.startUtcMillis, cell.endUtcMillis, windowStartUtcMillis) {
+        halfHourBoundaryTicks(cell.startUtcMillis, cell.endUtcMillis, windowStartUtcMillis, pxPerMin)
+    }
     Box(
         modifier = Modifier
-            .width(cellWidthDp(cell.startUtcMillis, cell.endUtcMillis, pxPerMin = pxPerMin).dp)
+            .width(widthDp.dp)
             .fillMaxHeight()
             .padding(end = 1.dp)
             .clip(KBShapeCard)
@@ -574,19 +628,43 @@ private fun MobileProgramCell(
                     KBVoid.copy(alpha = 0.35f)
                 } else if (isLive) {
                     KBAccent.copy(alpha = 0.18f + 0.22f * fill)
-                } else {
+                } else if (evenStripe) {
                     KBSurface
+                } else {
+                    KBSurfaceRaised
                 }
             )
             .border(
                 width = 1.dp,
-                color = if (isLive) KBAccent.copy(alpha = 0.4f) else KBSurfaceRaised,
+                // F2: a real edge instead of two surfaces meeting; a gap keeps
+                // its own border so a hole still shows its column.
+                color = if (isLive) {
+                    KBAccent.copy(alpha = 0.45f)
+                } else {
+                    KBTextLo.copy(alpha = 0.35f)
+                },
                 shape = KBShapeCard
             )
             .clickable { onTap() }
-            .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
-        Column {
+        // Internal half-hour ticks, behind the text (F2).
+        boundaryTicks.forEach { tick ->
+            Box(
+                modifier = Modifier
+                    .offset(x = tick.offsetDp.dp)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(
+                        if (tick.isHour) KBTextLo.copy(alpha = 0.35f)
+                        else KBTextLo.copy(alpha = 0.18f)
+                    )
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        ) {
             Text(
                 // The gap-only name is one line so it reads as a placeholder; a
                 // populated row's hole keeps the two-line "No program data".
@@ -599,13 +677,15 @@ private fun MobileProgramCell(
                 color = if (cell.isGap) KBTextLo else KBTextHi,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = if (cell.isGap && gapOnlyRow) 1 else 2,
+                // F3's width gate, the same rule the TV reads: a cell narrower
+                // than a half-hour keeps one line, and the score slot caps it.
+                maxLines = if (cell.isGap && gapOnlyRow) {
+                    1
+                } else {
+                    cellTitleMaxLines(widthDp, secondLine != null)
+                },
                 overflow = TextOverflow.Ellipsis
             )
-            // F3m-c: the second line is the score while a game is on (or reading
-            // Final after it), and the reminder marker otherwise. The title's two
-            // lines plus this one fit the 58dp row (F3m-d).
-            val secondLine = score?.line ?: "REMINDER SET".takeIf { reminderSet }
             if (secondLine != null) {
                 Text(
                     text = secondLine,

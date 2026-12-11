@@ -139,9 +139,12 @@ class GuideGridHourMarkContractTest {
                 marks.contains("KBTextLo\n")
         )
         assertTrue(
-            "2026-11-26: and a :30 is the same type dimmed, so the hours stay primary",
+            "2026-11-26: and a :30 is subordinate; 2026-12-11: by tone and weight, " +
+                "not by a 0.65 dim on top",
             marks.contains("color = if (mark.isHalfHour) {") &&
-                marks.contains("KBTextLo.copy(alpha = 0.65f)")
+                marks.contains("KBTextLo") &&
+                marks.contains("KBTextHi") &&
+                !marks.contains("alpha = 0.65f")
         )
         assertTrue(
             "F1a: the line itself comes from the rule, so the phone and the TV " +
@@ -172,9 +175,9 @@ class GuideGridHourMarkContractTest {
             grid.contains("height(30.dp)")
         )
         assertTrue(
-            "S4/T3: the rows are still 48dp and the band still 135dp, so six rows " +
-                "still fit - the header did not grow to fix this",
-            grid.contains("private val GRID_ROW_HEIGHT: Dp = 48.dp") &&
+            "T3: the rows keep their own constant (56dp since the density pass, " +
+                "2026-12-11) and the band is still 135dp - the header did not grow",
+            grid.contains("private val GRID_ROW_HEIGHT: Dp = GRID_ROW_HEIGHT_DP.dp") &&
                 grid.contains("private val GRID_BAND_WITH_PREVIEW: Dp = 135.dp")
         )
         assertTrue(

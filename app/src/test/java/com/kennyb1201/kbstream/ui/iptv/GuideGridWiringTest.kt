@@ -156,7 +156,7 @@ class GuideGridWiringTest {
         assertTrue(
             "the sidebar is 220dp and the window/cell geometry is unchanged",
             rules.contains("const val SIDEBAR_WIDTH_DP = 220") &&
-                rules.contains("internal const val GRID_SCALE_DP_PER_MIN = 8") &&
+                rules.contains("internal const val GRID_SCALE_DP_PER_MIN = 6") &&
                 rules.contains("internal const val GRID_SPAN_HOURS = 6")
         )
         // F2k-d: a group change keeps the window, so the axis does not jump.

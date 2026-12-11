@@ -97,8 +97,9 @@ class GuideGridDensityContractTest {
                 !grid.contains("spacedBy(2.dp)")
         )
         assertTrue(
-            "F3a: the row itself is still 48dp, the score line's floor",
-            grid.contains("private val GRID_ROW_HEIGHT: Dp = 48.dp") &&
+            "F3a: the row is one constant - 56dp since the two-line pass " +
+                "(2026-12-11)",
+            grid.contains("private val GRID_ROW_HEIGHT: Dp = GRID_ROW_HEIGHT_DP.dp") &&
                 rows.contains("height(GRID_ROW_HEIGHT)")
         )
         assertTrue(

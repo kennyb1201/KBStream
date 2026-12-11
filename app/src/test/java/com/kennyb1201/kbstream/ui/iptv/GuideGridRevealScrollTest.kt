@@ -19,8 +19,9 @@ import org.junit.Test
  *
  * The cause is one line of geometry: a cell handoff put the target cell's left
  * edge flush with the viewport's left edge, every time, whether or not the cell
- * was already on screen. At 8dp a minute a half-hour cell is 240dp and an hour is
- * 480dp, so a single D-pad step slid the whole 6-hour schedule a quarter to half
+ * was already on screen. At 8dp a minute (the scale at the time) a half-hour cell
+ * was 240dp and an hour 480dp, so a single D-pad step slid the whole 6-hour
+ * schedule a quarter to half
  * a screen under a viewer who asked for one programme sideways. The scroll's
  * animation is also what disposes cells under the focus, which is what the header
  * then takes and the reclaim hands back.

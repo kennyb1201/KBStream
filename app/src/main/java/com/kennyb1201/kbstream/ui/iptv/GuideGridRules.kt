@@ -21,8 +21,8 @@ import java.util.Locale
  * `internal`, Compose-free, and takes primitives, [GridCell]s, or the guide's
  * channel rows, so `GuideGridRulesTest` runs it on the JVM.
  *
- * The geometry constants are the spec's, not tunables invented here: 8dp per
- * minute (a 30-minute program is 240dp), a 56dp floor so a 5-minute short is
+ * The geometry constants are the spec's, not tunables invented here: 6dp per
+ * minute (a 30-minute program is 180dp), a 56dp floor so a 5-minute short is
  * still a target, one fixed 6-hour span on both grids paged 3 hours at a time,
  * 24 programs per channel per window read, and the 80-row page the ViewModel
  * already caps a guide request at.
@@ -127,13 +127,24 @@ internal enum class GuideViewMode(val prefValue: String) {
 
 /**
  * The scale both grids draw at, in dp per minute of air time: a half-hour
- * program is 240dp wide and an hour mark 480dp - the same cells the three-hour
- * window used to have, now with an evening's worth of them on the canvas.
+ * program is 180dp wide and an hour mark 360dp.
+ *
+ * Six, not eight (2026-12-11): at 8dp the TV's 760dp of grid held ~3.2
+ * half-hours, so a press of Play on "what is on in an hour" was a scroll, and
+ * the photo of a working guide beside ours showed ~4.5 columns. At 6dp that is
+ * ~4.2, five ruler labels on screen - and it is the density where the TV's two
+ * title lines (see [cellTitleMaxLines]) still hold a whole episode name. Five
+ * dp would show 5.1 columns but 150dp cells, which truncate most titles to a
+ * fragment.
+ *
+ * One scale for both surfaces, deliberately: the phone's ~284dp of grid goes
+ * from 1.2 to 1.6 half-hours, its row keeps its own height, and the ruler, the
+ * cell widths and the tests cannot drift apart between the two.
  *
  * Fixed, not a function of the span: a wider span scrolls further, it does not
  * squeeze the cells.
  */
-internal const val GRID_SCALE_DP_PER_MIN = 8
+internal const val GRID_SCALE_DP_PER_MIN = 6
 
 /**
  * The span both grids draw, in hours: an evening at a glance at full cell size.
@@ -163,7 +174,7 @@ internal object GuideGrid {
     const val PROGRAMS_PER_HOUR = 16
 
     /**
-     * The narrowest a cell may render. A 5-minute program is 40dp at
+     * The narrowest a cell may render. A 5-minute program is 30dp at
      * [GRID_SCALE_DP_PER_MIN] - too small to read, focus or hit - so it renders
      * here and clips its title; its real start/end still drive focus and the
      * top block.
@@ -306,7 +317,7 @@ internal data class GridWindow(
 
 /**
  * The width of [window]'s scrolled content in dp: [GRID_SCALE_DP_PER_MIN] per
- * minute of it, so the fixed six-hour window is 2880dp and a page of the axis
+ * minute of it, so the fixed six-hour window is 2160dp and a page of the axis
  * never changes the scale under the cells.
  */
 internal fun gridContentWidthDp(window: GridWindow): Int =
@@ -467,7 +478,7 @@ internal fun rowCells(
 
 /**
  * Width of a cell in dp: [GRID_SCALE_DP_PER_MIN] a minute, floored at
- * [GuideGrid.MIN_CELL_WIDTH_DP] - 240dp for half an hour.
+ * [GuideGrid.MIN_CELL_WIDTH_DP] - 180dp for half an hour.
  *
  * [startUtcMillis] and [endUtcMillis] are the cell's CLIPPED span, i.e. the part
  * on screen, because the width has to match the geometry of the axis; the
@@ -484,13 +495,44 @@ internal fun cellWidthDp(
 }
 
 /**
+ * The TV row's height in dp (2026-12-11, F3): 56, not 48.
+ *
+ * The extra 8dp is the second title line. It costs one visible row (~7 under
+ * the top band instead of ~8), which is the row count the photo of a working
+ * guide has, and it is why a whole episode name now fits where it used to be
+ * cut at the first line.
+ */
+internal const val GRID_ROW_HEIGHT_DP = 56
+
+/**
+ * The narrowest cell that may draw TWO title lines: one half-hour cell.
+ *
+ * A narrower cell (< 30 minutes, or a short floored to
+ * [GuideGrid.MIN_CELL_WIDTH_DP]) is one column of a half-hour wide, and two
+ * lines in it are two fragments, not a title - so it keeps one line and clips.
+ * The rule lives here beside the width it reads, so the TV and the phone test
+ * the same arithmetic instead of each comparing to its own literal.
+ */
+internal val TWO_LINE_MIN_WIDTH_DP = GRID_RULER_MARK_MINUTES * GRID_SCALE_DP_PER_MIN
+
+/**
+ * How many lines a cell's title may draw.
+ *
+ * [secondLine] is the score/reminder slot: when it is present that slot wins
+ * the second line (its information is not in the title), so the title goes back
+ * to one line. Otherwise the width decides - see [TWO_LINE_MIN_WIDTH_DP].
+ */
+internal fun cellTitleMaxLines(widthDp: Int, secondLine: Boolean): Int =
+    if (secondLine || widthDp < TWO_LINE_MIN_WIDTH_DP) 1 else 2
+
+/**
  * Where the time axis has to sit to REVEAL a cell, or null when it already
  * shows all of it.
  *
  * One axis is shared by every row, and a cell move used to re-anchor it: the
  * target cell's left edge was put flush with the viewport's left edge on every
  * press, whether or not the cell was already in view. At 8dp a minute a
- * half-hour cell is 240dp and an hour is 480dp, so one D-pad step slid the whole
+ * half-hour cell is 180dp and an hour is 360dp, so one D-pad step slid the whole
  * schedule a quarter to half a screen sideways, and the programmes either side
  * of the one being pressed went with it. A guide is read by position, so the
  * lurch is what "scrolling through the guide cells is a little wonky" means -
@@ -526,7 +568,7 @@ internal fun revealScrollTargetPx(
 }
 
 /**
- * Width of one ruler mark: 30 minutes at [GRID_SCALE_DP_PER_MIN] - 240dp.
+ * Width of one ruler mark: 30 minutes at [GRID_SCALE_DP_PER_MIN] - 180dp.
  *
  * The marks used to be an hour wide, one per hour. A mark at :30 is half an
  * hour, so every mark is now this wide and they tile the window exactly as
@@ -608,6 +650,86 @@ internal fun hourMarks(window: GridWindow, use24Hour: Boolean): List<GridHourMar
     }
     return marks
 }
+
+/**
+ * Whether the half-hour column that [millis] starts in is an EVEN one.
+ *
+ * The cell fill alternates on this (2026-12-11, F2): an even half-hour (the
+ * `:00` of every even hour) draws KBSurface and an odd one KBSurfaceRaised,
+ * so two adjacent programs differ in fill even when the border is missed and a
+ * program starting at `:00` never shares a shade with one starting at `:30`.
+ *
+ * Read from the local clock, not from the epoch: a half-hour column is a
+ * column of the RULER, and the ruler steps local half-hours. The zone is a
+ * parameter so the rule is a pure test, one fixed zone at a time.
+ */
+internal fun halfHourStripeEven(
+    millis: Long,
+    zone: java.util.TimeZone = java.util.TimeZone.getDefault()
+): Boolean {
+    val cal = Calendar.getInstance(zone)
+    cal.timeInMillis = millis
+    val halfHour = cal.get(Calendar.HOUR_OF_DAY) * 2 + if (cal.get(Calendar.MINUTE) >= 30) 1 else 0
+    return halfHour % 2 == 0
+}
+
+/** One `:00`/`:30` boundary a cell spans, as an offset inside that cell. */
+internal data class GridBoundaryTick(
+    /** dp from the cell's left edge to the divider. */
+    val offsetDp: Int,
+    /** A whole hour is stronger than a half hour. */
+    val isHour: Boolean
+)
+
+/**
+ * The half-hour boundaries a cell CROSSES, as offsets inside it (F2).
+ *
+ * A program that runs over the half-hour - a football game, a film - is still
+ * ONE focusable cell, but its span across the columns is visible: one divider
+ * at each boundary strictly inside its clipped span. A cell that starts or ends
+ * ON a boundary gets none there (the boundary is its own edge, already drawn by
+ * the cell's border and the gap).
+ *
+ * Boundaries are the window's own tiling - [windowStartUtcMillis] plus a whole
+ * number of half-hours - the same grid the ruler's marks step, so a divider
+ * cannot land where no mark sits.
+ */
+internal fun halfHourBoundaryTicks(
+    startUtcMillis: Long,
+    endUtcMillis: Long,
+    windowStartUtcMillis: Long,
+    pxPerMin: Int = GRID_SCALE_DP_PER_MIN
+): List<GridBoundaryTick> {
+    if (endUtcMillis <= startUtcMillis) return emptyList()
+    val halfHourMs = GuideGrid.HOUR_MS / 2
+    val hourMs = GuideGrid.HOUR_MS
+    // The first boundary strictly after the cell's start, in the window's grid.
+    val firstAt = windowStartUtcMillis +
+        ((startUtcMillis - windowStartUtcMillis) / halfHourMs + 1) * halfHourMs
+    val out = mutableListOf<GridBoundaryTick>()
+    var at = firstAt
+    while (at < endUtcMillis) {
+        val minutes = ((at - startUtcMillis) / 60_000L).toInt()
+        out += GridBoundaryTick(
+            offsetDp = minutes * pxPerMin,
+            isHour = (at - windowStartUtcMillis) % hourMs == 0L
+        )
+        at += halfHourMs
+    }
+    return out
+}
+
+/**
+ * The one line that proves which grid geometry a build carries (F5).
+ *
+ * A paste that reports the guide's behaviour without its scale cannot be
+ * compared to a paste from a denser build: the same press reads differently at
+ * 6dp and at 8dp. Printed once per process by the grids themselves.
+ */
+internal fun guideGeometryLine(): String =
+    "grid scale=$GRID_SCALE_DP_PER_MIN " +
+        "halfDp=${GRID_RULER_MARK_MINUTES * GRID_SCALE_DP_PER_MIN} " +
+        "rowDp=$GRID_ROW_HEIGHT_DP"
 
 /**
  * `12 AM`, `6 PM`, `3:30 PM` - or `00:00`, `18:00`, `15:30` on a 24-hour clock.

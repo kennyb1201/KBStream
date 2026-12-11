@@ -46,10 +46,10 @@ class GuideGridRound3ContractTest {
     // ── T1: denser rows ────────────────────────────────────────────────────
 
     @Test
-    fun `a row is 48dp and both cells' content still fits inside it`() {
+    fun `a row is 56dp and both cells' content still fits inside it`() {
         assertTrue(
-            "F12a: TiviMate's own 48dp row, not the old 62",
-            grid.contains("private val GRID_ROW_HEIGHT: Dp = 48.dp")
+            "F12a: one row constant, 56dp since the two-line pass (2026-12-11)",
+            grid.contains("private val GRID_ROW_HEIGHT: Dp = GRID_ROW_HEIGHT_DP.dp")
         )
         assertFalse(
             "and the 62dp row is gone rather than sitting beside it",
@@ -95,8 +95,8 @@ class GuideGridRound3ContractTest {
             rules.contains("internal const val GRID_SPAN_HOURS = 6")
         )
         assertTrue(
-            "F1a: and one scale - the 3h scale - that does not depend on the span",
-            rules.contains("internal const val GRID_SCALE_DP_PER_MIN = 8")
+            "F1a: and one scale that does not depend on the span",
+            rules.contains("internal const val GRID_SCALE_DP_PER_MIN = 6")
         )
         assertFalse(
             "F2b: the zoom's default, its levels, its cycle and the width it " +
@@ -115,7 +115,7 @@ class GuideGridRound3ContractTest {
             rules.contains("val span = durationMs")
         )
         assertTrue(
-            "the scrolled content is the window's width - 2880dp at six hours",
+            "the scrolled content is the window's width - 2160dp at six hours",
             grid.contains("gridContentWidthDp(window).dp")
         )
         assertFalse(
