@@ -28,7 +28,11 @@ class GuideCellDensityContractTest {
     private val phoneGrid by lazy { source("com/kennyb1201/kbstream/ui/mobile/GuideGridMobileView.kt") }
 
     /** The TV's ProgramCell only: the band and the strip have their own titles. */
-    private val tvCell by lazy { tvGrid.slice("private fun ProgramCell(", "/** The top band") }
+    // The end marker is the squashed KDoc opener: `/**` then ` * The top band`,
+    // which the helper reads as one line.
+    private val tvCell by lazy {
+        tvGrid.slice("private fun ProgramCell(", "/** * The top band")
+    }
 
     private val phoneCell by lazy {
         phoneGrid.slice("private fun MobileProgramCell(", "private fun MobileGridDetailStrip(")
