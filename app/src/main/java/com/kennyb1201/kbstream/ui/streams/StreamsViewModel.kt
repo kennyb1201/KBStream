@@ -31,6 +31,7 @@ import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
+import com.kennyb1201.kbstream.domain.streamengine.AutoplayDebridWait
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
@@ -192,13 +193,27 @@ class StreamsViewModel @Inject constructor(
     /**
      * The add-ons whose streams the ranker should treat as debrid-served.
      *
-     * Both halves are required. The add-on list alone would promote an add-on
-     * that cannot serve anything (a debrid-first add-on with no account
-     * configured resolves no infoHash at all), and the account alone says
-     * nothing about which add-on's links reach it.
+     * Spec 2026-12-11, F2: no longer gated on THIS profile's TorBox key. A
+     * debrid-first add-on is worth ranking as debrid-served whether its account
+     * lives in KBStream or inside the add-on itself - AIOStreams serving
+     * Real-Debrid, or a TorBox key entered only on another profile, used to make
+     * the whole family invisible here while its rows still arrived. The test is
+     * therefore the add-on, not the key: an install with a debrid-family add-on
+     * gets the family set, and the family rule (see [DebridAddons]) decides
+     * which rows those are. The TorBox key still gates the things it truly
+     * needs: create, pre-mint and the cached badges.
      */
-    private fun debridBackedAddons(): Set<String> =
-        DebridAddons.servedIds(hasDebridServiceConfigured())
+    private fun debridBackedAddons(addons: List<InstalledAddon>): Set<String> =
+        if (addons.any { addon -> DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName) }) {
+            DebridAddons.normalizedIds()
+        } else {
+            emptySet()
+        }
+
+    /** [debridBackedAddons] for the enabled install, for the paths that do not already hold it. */
+    private fun debridBackedAddons(): Set<String> = debridBackedAddons(
+        runCatching { addonManager.getEnabledAddons() }.getOrDefault(emptyList())
+    )
 
     private companion object {
         const val TAG = "KBStream"
@@ -873,12 +888,16 @@ class StreamsViewModel @Inject constructor(
         //
         // Classified from all three names an install holds (id, manifest name,
         // custom name) by [DebridAddons.isDebridCapable], so a decorated or
-        // renamed AIOStreams still keeps the press listening. Waiting only - the
-        // ranker's own debrid rule is untouched.
-        // Gated on the grace as well: the picker's own load waits for every
-        // add-on and has no fast window to earn, so it does not ask.
+        // renamed AIOStreams still keeps the press listening, and since spec
+        // 2026-12-11 (F2) the same family set is what the ranker's debrid tier
+        // reads (see [debridBackedAddons]) - one identity rule for waiting,
+        // ranking and attribution (F3).
+        //
+        // No TorBox-key gate: the add-on is the fact, and its account may live
+        // inside the add-on itself. Still gated on the grace, because the
+        // picker's own load waits for every add-on and has no window to earn.
         val debridCapable: Set<Int> =
-            if (firstResultGraceMs != null && hasDebridServiceConfigured()) {
+            if (firstResultGraceMs != null) {
                 streamAddons.indices.filterTo(mutableSetOf()) { index ->
                     val addon = streamAddons[index]
                     DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)
@@ -886,6 +905,10 @@ class StreamsViewModel @Inject constructor(
             } else {
                 emptySet()
             }
+        // The family set the ranker, the fast window and the attribution read
+        // (F2/F3): empty unless such an add-on is installed, so an install with
+        // none behaves exactly as before.
+        val debridAddons = debridBackedAddons(streamAddons)
 
         // Whether the collection below stopped before every add-on answered.
         // Declared outside the scope so the returned answer can say so.
@@ -991,7 +1014,13 @@ class StreamsViewModel @Inject constructor(
                 // window and names the row whose resolve starts inside it
                 // (spec F1).
                 val goodHead = if (firstResultGraceMs != null && collected.isNotEmpty()) {
-                    goodEnoughHead(collected, streamId, runtimeMinutes, debridOutstandingNow)
+                    goodEnoughHead(
+                        collected,
+                        streamId,
+                        runtimeMinutes,
+                        debridOutstandingNow,
+                        debridAddons
+                    )
                 } else {
                     null
                 }
@@ -1001,7 +1030,7 @@ class StreamsViewModel @Inject constructor(
                     if (goodHead != null) {
                         // F3: name the class of the row that earned the window,
                         // through the same pure rule that earned it.
-                        fastHeadKind = fastHeadClass(collected, goodHead)
+                        fastHeadKind = fastHeadClass(collected, goodHead, debridAddons)
                         // F1: the resolve of the head starts HERE, overlapping
                         // the grace the press was already paying, instead of
                         // after the collection closes. The row is proven cached
@@ -1018,8 +1047,26 @@ class StreamsViewModel @Inject constructor(
                         }
                     }
                 }
+                // Spec 2026-12-11, F1. Round 1 gated only the 1.5 s window, so
+                // the viewer's own Auto-play Wait still closed on an HTTP head
+                // while AIOStreams was out - `reason=wait-expired` with the
+                // debrid add-on still unanswered. While a debrid-capable add-on
+                // is outstanding AND no debrid-class head is in hand, the wait
+                // clock may not close the collection: it runs to the press + one
+                // add-on timeout, which every outstanding add-on is guaranteed
+                // to have answered, failed or timed out by. A debrid head in
+                // hand, no debrid add-on installed, or the last one answering
+                // all drop the hold on the next pass, so the wait setting is
+                // otherwise untouched.
+                val debridHeldOpen =
+                    AutoplayDebridWait.holdOpen(debridOutstandingNow, goodHead != null)
                 val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
-                    graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()
+                    AutoplayDebridWait.graceCloseAtMs(
+                        graceOpenedAtMs = graceOpenedAtMs,
+                        waitMs = firstResultGraceMs,
+                        pressStartedAtMs = loopStartedAtMs,
+                        hold = debridHeldOpen
+                    ) - SystemClock.elapsedRealtime()
                 } else {
                     null
                 }
@@ -1048,11 +1095,10 @@ class StreamsViewModel @Inject constructor(
                     // has now either answered or run out its own 15 s), and a
                     // strong hand had its grace. Either way nobody is still
                     // answering that collection should wait for.
-                    closeReason = if (fastLeftMs != null && fastLeftMs <= 0L) {
-                        "fast-good"
-                    } else {
-                        "wait-expired"
-                    }
+                    closeReason = AutoplayDebridWait.closeReason(
+                        fastExpired = fastLeftMs != null && fastLeftMs <= 0L,
+                        heldOpen = debridHeldOpen
+                    )
                     complete = false
                     break
                 }
@@ -1091,6 +1137,7 @@ class StreamsViewModel @Inject constructor(
             // own load passes no grace at all, and a press that waited for every
             // add-on closed for its own reason (see AutoplayGraceTrace).
             if (firstResultGraceMs != null) {
+                val pickNow = headPick(collected, streamId, runtimeMinutes)
                 AutoplayGraceTrace.note(
                     AutoPlayQuality.graceLine(
                         reason = closeReason,
@@ -1100,7 +1147,27 @@ class StreamsViewModel @Inject constructor(
                         cachedChecked = cachedChecked,
                         fastHead = fastHeadKind,
                         debridOutstanding = debridOutstanding(debridCapable, collected),
-                        pick = headPick(collected, streamId, runtimeMinutes)
+                        pick = pickNow,
+                        // Spec 2026-12-11, F7: the fields that name WHICH
+                        // mechanism fired. Read from the same facts the rules
+                        // read, so a paste cannot disagree with the pick.
+                        waitSetting = firstResultGraceMs / 1000L,
+                        debridCapable = debridCapable.size,
+                        debridAnswered = AutoplayDebridWait.answeredWord(
+                            debridAnswerKinds(debridCapable, collected)
+                        ),
+                        pickAddon = pickAddonWord(pickNow, collected),
+                        pickClass = pickNow?.let { row ->
+                            AutoPlayQuality.fastClass(
+                                stream = row,
+                                addonOf = addonOfCollected(collected),
+                                debridAddons = debridAddons,
+                                cachedHashes = TorBoxClient.knownCached(listOf(row.infoHash))
+                            )
+                        } ?: AutoPlayQuality.CLASS_NONE,
+                        pickWhy = "rank",
+                        ranker = AppPreferences.getUseStreamRanker(getApplication()),
+                        torboxKey = if (hasDebridServiceConfigured()) "profile" else "none"
                     )
                 )
             }
@@ -1197,18 +1264,28 @@ class StreamsViewModel @Inject constructor(
         // reads it to recognize a debrid-backed add-on whose links name no
         // debrid host (see [DebridAddons]). One lambda, two consumers - a second
         // copy would be a second answer to "whose link is this".
-        val addonByStream =
-            results
-                .filterIsInstance<AddonLoadResult.Success>()
-                .flatMap { result ->
-                    result.streams.map { stream -> streamKey(stream) to result.addonName }
+        // Spec 2026-12-11, F3: when the SAME row is offered by both a
+        // debrid-family add-on and a plain one (one torrent listed twice), the
+        // debrid-family answer owns it - best evidence wins, not whichever
+        // answer happened to be written last. Otherwise the first answer keeps
+        // it, so the map is still deterministic.
+        val addonByStream = run {
+            val byKey = HashMap<String, String>()
+            results.filterIsInstance<AddonLoadResult.Success>().forEach { result ->
+                val debrid = DebridAddons.isDebridCapable(result.addonName)
+                result.streams.forEach { stream ->
+                    val key = streamKey(stream)
+                    val existing = byKey[key]
+                    if (existing == null ||
+                        (debrid && !DebridAddons.isDebridCapable(existing))
+                    ) {
+                        byKey[key] = result.addonName
+                    }
                 }
-                .toMap()
+            }
+            byKey
+        }
         val addonOf: (Stream) -> String? = { stream -> addonByStream[streamKey(stream)] }
-        // Empty unless a debrid service is configured: an add-on that is
-        // debrid-first serves nothing without an account, so it must not be
-        // lifted for being one.
-        val debridAddons = debridBackedAddons()
 
         // Off Main on purpose: ranking is the one step here that reads every
         // stream's whole text, repeatedly (see [StreamRanker.rank]), and this
@@ -1231,7 +1308,13 @@ class StreamsViewModel @Inject constructor(
                         allStreams,
                         requestedEpisode,
                         dolbyVisionUseful,
-                        runtimeMinutes
+                        runtimeMinutes,
+                        // F4: what the TorBox memo already holds. A proven-cached
+                        // hash starts now, so it ranks beside a debrid link - not
+                        // under every hoster row, which is how a P2P-only
+                        // AIOStreams config kept losing the head to HTTP. No I/O:
+                        // the memo answers, and an unknown hash stays where it was.
+                        cachedHashes = TorBoxClient.knownCached(allStreams.map { it.infoHash })
                     )
                     prepared.forEach { preparedByStream[it.stream] = it }
                     StreamRanker.rankPrepared(
@@ -1312,7 +1395,28 @@ class StreamsViewModel @Inject constructor(
         // the reorder above, so the survivor is the addon the viewer would have
         // picked from anyway - the one that last worked this title - and before
         // the badges below, so the surviving row keeps them.
-        val deduped = StreamDedup.collapse(bingeOrdered)
+        // Spec 2026-12-11, F5: those two reorders may only move a row WITHIN its
+        // class. The add-on memory and the binge promotion both work on the
+        // answer's own order, so a worked HTTP add-on - or a binge group's HTTP
+        // rows - could lift over every debrid-class row, which is the pick going
+        // back to HTTP with AIOStreams fully collected (mechanism 5). The fence
+        // is a stable partition, so inside each class the order those rules just
+        // decided is untouched; a debrid row that cannot prepare still falls
+        // through to the HTTP rows below it in the walk.
+        val fencedStreams = SourceAddonPreference.fenceByDebridClass(
+            streams = bingeOrdered,
+            addonOf = addonOf,
+            debridAddons = debridAddons,
+            cachedHashes = TorBoxClient.knownCached(bingeOrdered.map { it.infoHash })
+        )
+        if (
+            fencedStreams.size == bingeOrdered.size &&
+            fencedStreams.indices.any { fencedStreams[it] !== bingeOrdered[it] }
+        ) {
+            debugLines.add("  debrid: kept the debrid-class rows above the HTTP rows")
+        }
+
+        val deduped = StreamDedup.collapse(fencedStreams)
 
         // KB-compatible badge packs: attach matched badge chips before the
         // list reaches the UI. The pack compile and every regex match run on
@@ -1553,7 +1657,8 @@ class StreamsViewModel @Inject constructor(
         collected: List<Pair<Int, AddonLoadResult>>,
         streamId: String,
         runtimeMinutes: Int?,
-        debridOutstanding: Int
+        debridOutstanding: Int,
+        debridAddons: Set<String>
     ): Stream? {
         val rows = collectedRows(collected)
         val episode = EpisodeMatch.requestedFrom(streamId)
@@ -1565,7 +1670,7 @@ class StreamsViewModel @Inject constructor(
             cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication()),
             cachedHashes = TorBoxClient.knownCached(rows.map { it.infoHash }),
             addonOf = addonOfCollected(collected),
-            debridAddons = debridBackedAddons(),
+            debridAddons = debridAddons,
             debridOutstanding = debridOutstanding
         )
     }
@@ -1594,11 +1699,12 @@ class StreamsViewModel @Inject constructor(
      */
     private fun fastHeadClass(
         collected: List<Pair<Int, AddonLoadResult>>,
-        head: Stream
+        head: Stream,
+        debridAddons: Set<String>
     ): String = AutoPlayQuality.fastClass(
         stream = head,
         addonOf = addonOfCollected(collected),
-        debridAddons = debridBackedAddons(),
+        debridAddons = debridAddons,
         cachedHashes = TorBoxClient.knownCached(listOf(head.infoHash))
     )
 
@@ -1639,6 +1745,42 @@ class StreamsViewModel @Inject constructor(
             }
         }
         return { stream -> byStream[stream] }
+    }
+
+    /**
+     * One answer word per debrid-capable add-on, for the report's
+     * `debridAnswered` (spec 2026-12-11, F7).
+     *
+     * An add-on with no answer at all is `timeout`: the collection closed while
+     * it was still out, which is the fact the old line could not state - it
+     * printed the COUNT of outstanding add-ons and left the reader to guess
+     * whether they had failed, timed out or simply not been collected.
+     */
+    private fun debridAnswerKinds(
+        debridCapable: Set<Int>,
+        collected: List<Pair<Int, AddonLoadResult>>
+    ): List<String> = debridCapable.map { index ->
+        val answer = collected.firstOrNull { it.first == index }?.second
+        when {
+            answer == null -> AutoplayDebridWait.ANSWER_TIMEOUT
+            answer is AddonLoadResult.Success && answer.streams.isEmpty() ->
+                AutoplayDebridWait.ANSWER_EMPTY
+            answer is AddonLoadResult.Success -> AutoplayDebridWait.ANSWER_ROWS
+            else -> AutoplayDebridWait.ANSWER_FAILED
+        }
+    }
+
+    /**
+     * Which side of the debrid/HTTP line the picked row's add-on is on (F7):
+     * `debrid-family`, `http`, or `unknown` when the row names no add-on.
+     */
+    private fun pickAddonWord(
+        pick: Stream?,
+        collected: List<Pair<Int, AddonLoadResult>>
+    ): String {
+        if (pick == null) return "unknown"
+        val addon = addonOfCollected(collected)(pick) ?: return "unknown"
+        return if (DebridAddons.isDebridCapable(addon)) "debrid-family" else "http"
     }
 
     /** Every row the add-ons collected so far have offered. */

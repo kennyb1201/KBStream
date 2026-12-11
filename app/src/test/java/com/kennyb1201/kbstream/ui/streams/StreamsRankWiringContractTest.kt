@@ -97,17 +97,22 @@ class StreamsRankWiringContractTest {
         // applied to the REORDERED list, so its promotion has the final word
         // before the collapse picks a survivor.
         val binge = fetch.indexOf("BingeGroupResolver.orderedForNextEpisode(")
-        val collapse = fetch.indexOf("StreamDedup.collapse(bingeOrdered)")
+        // Spec 2026-12-11, F5: the debrid-class fence sits between the binge
+        // promotion and the collapse, so the survivor is still the best-placed
+        // row of the class that leads.
+        val fence = fetch.indexOf("SourceAddonPreference.fenceByDebridClass(")
+        val collapse = fetch.indexOf("StreamDedup.collapse(fencedStreams)")
         val badges = fetch.indexOf("badgeSession.apply(")
 
         assertTrue("the addon reorder must still be applied", reorder >= 0)
         assertTrue("the binge continuation must still be applied", binge >= 0)
+        assertTrue("the debrid-class fence must still be applied", fence >= 0)
         assertTrue("the collapse must still be applied", collapse >= 0)
         assertTrue("the badges must still be attached", badges >= 0)
         assertTrue(
-            "the collapse must run AFTER the reorder and the binge promotion, so the " +
-                "surviving row is the one the viewer would have picked from",
-            collapse > reorder && collapse > binge
+            "the collapse must run AFTER the reorder, the binge promotion and the " +
+                "fence, so the surviving row is the one the viewer would have picked from",
+            collapse > reorder && collapse > binge && collapse > fence
         )
         assertTrue(
             "and BEFORE the badges, so the surviving row keeps its badges",
@@ -194,7 +199,7 @@ class StreamsRankWiringContractTest {
     fun `the addon lambda is hoisted once and read by both consumers`() {
         val fetch = functionBody(viewModel, "private suspend fun fetch(")
         val lambda = fetch.indexOf("val addonOf: (Stream) -> String? =")
-        val debridAddons = fetch.indexOf("val debridAddons = debridBackedAddons()")
+        val debridAddons = fetch.indexOf("val debridAddons = debridBackedAddons(streamAddons)")
         val rank = fetch.indexOf("StreamRanker.prepare(")
         val reorder = fetch.indexOf("SourceAddonPreference.ordered(")
 
@@ -203,8 +208,10 @@ class StreamsRankWiringContractTest {
             lambda >= 0 && debridAddons >= 0 && rank >= 0 && reorder >= 0
         )
         assertTrue(
-            "the facts have to be known before the list is ranked",
-            lambda < rank && debridAddons > lambda && debridAddons < rank
+            "the facts have to be known before the list is ranked - and the debrid " +
+                "set is read once for the whole press (spec 2026-12-11), so it is " +
+                "declared before the collection, not beside the lambda",
+            lambda < rank && debridAddons < lambda && debridAddons < rank
         )
         assertTrue(
             "and the memory tier reads the same lambda: a second copy would be a " +
@@ -214,24 +221,26 @@ class StreamsRankWiringContractTest {
     }
 
     @Test
-    fun `a debrid addon is lifted only when a debrid account is configured`() {
+    fun `a debrid addon is lifted because it is installed, not because of this profile's key`() {
         val configured = viewModel
             .substringAfter("private fun hasDebridServiceConfigured()")
-            .substringBefore("private fun debridBackedAddons()")
+            .substringBefore("private fun debridBackedAddons(")
         assertTrue(
-            "the check is the one the TorBox client already makes (a debrid-first " +
-                "addon serves nothing without an account), not a second definition " +
-                "of what debrid means: $configured",
+            "the key check still exists for the things that need it (create, " +
+                "pre-mint, the cached badges): $configured",
             configured.contains("AppPreferences.getTorboxApiKey")
         )
 
         val helper = viewModel
-            .substringAfter("private fun debridBackedAddons()")
+            .substringAfter("private fun debridBackedAddons(")
             .substringBefore("private companion object")
         assertTrue(
-            "a debrid-first addon with no account configured must not be lifted: " +
-                "it can serve nothing, so it is not debrid-served: $helper",
-            helper.contains("DebridAddons.servedIds(hasDebridServiceConfigured())")
+            "spec 2026-12-11, F2: the family add-on is the fact. A key inside " +
+                "AIOStreams, or on another profile, used to make the whole family " +
+                "invisible while its rows still arrived: $helper",
+            helper.contains("DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)") &&
+                helper.contains("DebridAddons.normalizedIds()") &&
+                !helper.contains("servedIds(hasDebridServiceConfigured())")
         )
 
         // Both halves now live in one place, because the player's re-rank reads
@@ -274,17 +283,25 @@ class StreamsRankWiringContractTest {
         val mpv = source("com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt")
         val start = mpv.indexOf("val ranked = StreamRanker.rank(")
         assertTrue("the player must still re-rank the payload it was handed", start >= 0)
-        val call = mpv.substring(start, minOf(mpv.length, start + 1_600))
+        val call = mpv.substring(start, minOf(mpv.length, start + 2_600))
         assertTrue(
             "the runtime, the add-on behind each row and the debrid set: $call",
             call.contains("runtimeMinutes = launchRuntimeMinutes") &&
                 call.contains("addonOf = parsedAddonOf") &&
-                call.contains("debridAddons = DebridAddons.servedIds(")
+                // Spec 2026-12-11, F2/F4: the family set and the cached memo,
+                // the same two facts the resolver ranks with.
+                call.contains("debridAddons = DebridAddons.normalizedIds()") &&
+                call.contains("cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient")
         )
         assertTrue(
             "and the memory reorder the picker applied: $call",
             call.contains("SourceAddonPreference.ordered(") &&
                 call.contains(".outcomes(this, parentId)")
+        )
+        assertTrue(
+            "and the same debrid-class fence, so the player's list cannot lift an " +
+                "HTTP row over a debrid one either (spec F5): $call",
+            call.contains("SourceAddonPreference.fenceByDebridClass(")
         )
     }
 

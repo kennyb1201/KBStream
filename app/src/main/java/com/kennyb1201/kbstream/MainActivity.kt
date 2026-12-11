@@ -96,6 +96,7 @@ import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
+import com.kennyb1201.kbstream.domain.streamengine.PlayedLinkDebridRules
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
@@ -1913,10 +1914,34 @@ fun AppRoot(
         // and the file the viewer actually pressed would never be attempted at
         // all. One resolve round-trip is the price, and it is the request that
         // was made.
-        val cached =
+        val cachedRaw =
             if (pending.isNextEpisodeAdvance) null
             else if (pending.cloudMatch != null) null
             else PlayedLinkCache.get(context, pending.streamKey)
+        // Spec 2026-12-11, F5: an HTTP-only remembered set does not replay while
+        // a debrid-capable add-on is installed. One HTTP play used to replay
+        // HTTP for three hours with AIOStreams never asked - and no
+        // `autoplay.start` line at all, so the paste could not name it. A
+        // remembered set that holds a debrid row replays as before, and an
+        // install with no debrid add-on keeps its replay exactly as it was.
+        val debridInstalled = runCatching {
+            addonManager.getEnabledAddons().any { addon ->
+                DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)
+            }
+        }.getOrDefault(false)
+        val cached = cachedRaw?.takeUnless { cachedPlay ->
+            PlayedLinkDebridRules.shouldResolveFresh(
+                cachedPlay.sources,
+                cachedPlay.addons,
+                debridInstalled
+            )
+        }
+        if (cachedRaw != null && cached == null) {
+            Log.i(
+                TAG,
+                "played-link cache is HTTP-only and a debrid add-on is installed; resolving"
+            )
+        }
         if (cached != null) {
             // The replay answers to the viewer's ceiling too. A link remembered
             // before the ceiling was set (or before it was lowered) would
@@ -1933,6 +1958,38 @@ fun AppRoot(
             )
             if (replay != null) {
                 Log.i(TAG, "played-link cache hit for ${pending.streamKey}; skipping resolve")
+                // The report's own line for a replay: `reason=replay` names the
+                // path, so a paste after a press that never collected anything
+                // can say why (spec 2026-12-11, F7).
+                com.kennyb1201.kbstream.data.reporting.AutoplayGraceTrace.note(
+                    AutoPlayQuality.graceLine(
+                        reason = "replay",
+                        waitedMs = 0L,
+                        answered = 0,
+                        addons = 0,
+                        pick = replay,
+                        pickWhy = "replay",
+                        pickAddon = if (cached.addons.any { name ->
+                                DebridAddons.isDebridCapable(name)
+                            }
+                        ) {
+                            "debrid-family"
+                        } else {
+                            "http"
+                        },
+                        pickClass = if (StreamRanker.isDebridServed(replay)) {
+                            AutoPlayQuality.CLASS_DEBRID
+                        } else {
+                            AutoPlayQuality.CLASS_HTTP
+                        },
+                        ranker = AppPreferences.getUseStreamRanker(context),
+                        torboxKey = if (AppPreferences.getTorboxApiKey(context).isNotBlank()) {
+                            "profile"
+                        } else {
+                            "none"
+                        }
+                    )
+                )
                 // The cache is not the resolve FOR THE BINGE MEMORY either: a
                 // replayed session used to leave `currentBingeGroup` null,
                 // because the only remember() call sat on the resolve branch -

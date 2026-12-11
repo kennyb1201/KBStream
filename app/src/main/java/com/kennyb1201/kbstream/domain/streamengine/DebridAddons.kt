@@ -91,11 +91,15 @@ internal object DebridAddons {
      * set its ranker counterpart would have used. One reader, so a picker and
      * the background resolve cannot disagree about which add-ons are debrid.
      */
-    fun forDevice(context: android.content.Context): Set<String> =
-        servedIds(
-            com.kennyb1201.kbstream.data.settings.AppPreferences
-                .getTorboxApiKey(context).isNotBlank()
-        )
+    fun forDevice(@Suppress("UNUSED_PARAMETER") context: android.content.Context): Set<String> {
+        // Spec 2026-12-11, F2: the family, not this profile's TorBox key. A
+        // picker that handed the ranker an empty set because the key lives
+        // inside AIOStreams (or on another profile) ranked the debrid rows as
+        // plain ones, which is the pick going back to HTTP with the debrid
+        // add-on fully collected. The set only ever matches rows whose add-on
+        // is the family, so an install without one is unaffected.
+        return normalizedIds()
+    }
 
     /**
      * Whether an installed add-on can be one that answers with debrid rows

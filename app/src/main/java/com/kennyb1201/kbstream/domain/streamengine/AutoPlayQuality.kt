@@ -299,8 +299,15 @@ internal object AutoPlayQuality {
         cachedHashes: Set<String>
     ): String {
         if (stream.url.isNullOrBlank() && isCachedHash(stream, cachedHashes)) return CLASS_HASH
+        // Spec 2026-12-11, F6: a completion TAG in the row's text alone does not
+        // make this a debrid row for the WINDOW. A dual-source listing carries
+        // `[TB+]` on a plain hoster link, and that closed the collection 1.5 s
+        // after it arrived with AIOStreams still out - the impossible
+        // `fastHead=debrid debridOutstanding>0` combination. The window asks for
+        // the debrid HOST, a debrid-family add-on, or a proven-cached hash. The
+        // ranker's tier keeps the tag (see StreamRanker.isDebridServed).
         return if (
-            StreamRanker.isDebridServed(stream) ||
+            StreamRanker.isDebridHost(stream) ||
             StreamRanker.isDebridBackedByAddon(addonOf(stream), debridAddons)
         ) {
             CLASS_DEBRID
@@ -349,11 +356,39 @@ internal object AutoPlayQuality {
          * (spec F3). `fastHead=http` beside a number above zero is the bug this
          * shape fixed; it must not appear in a paste after it.
          */
-        debridOutstanding: Int = 0
+        debridOutstanding: Int = 0,
+        /**
+         * The viewer's Auto-play Wait, in seconds (spec 2026-12-11, F7). Read
+         * beside `waited` so "it shut out the debrid add-on" is distinguishable
+         * from "the viewer asked for four seconds".
+         */
+        waitSetting: Long = 0L,
+        /** How many installed add-ons this press classified debrid-capable (F2). */
+        debridCapable: Int = 0,
+        /**
+         * What the debrid-capable add-ons answered, in one word:
+         * `rows`, `empty`, `failed`, `timeout`, `none` or `mixed` (F7). This is
+         * the word that separates "AIOStreams had nothing" from "AIOStreams was
+         * still out when the clock ran out".
+         */
+        debridAnswered: String = AutoplayDebridWait.ANSWER_NONE,
+        /** `debrid-family`, `http` or `unknown` - whose row was picked (F3). */
+        pickAddon: String = "unknown",
+        /** `debrid`, `http`, `hash` or `none` - the pick's own class (F7). */
+        pickClass: String = CLASS_NONE,
+        /** `rank`, `remembered`, `binge`, `memory`, `replay`, `ceiling`, `walk-fallthrough`. */
+        pickWhy: String = "rank",
+        /** Whether the ranker ran for this press (F7): a setting, not a bug. */
+        ranker: Boolean = true,
+        /** `profile`, `other-profile` or `none` - where the TorBox key lives (F2/F7). */
+        torboxKey: String = "none"
     ): String = "autoplay.start reason=$reason waited=${waitedMs}ms " +
         "addons=$answered/$addons cachedChecked=$cachedChecked " +
         "fastHead=$fastHead debridOutstanding=$debridOutstanding " +
-        "pick=${describePick(pick)}"
+        "pick=${describePick(pick)} waitSetting=$waitSetting " +
+        "debridCapable=$debridCapable debridAnswered=$debridAnswered " +
+        "pickAddon=$pickAddon pickClass=$pickClass pickWhy=$pickWhy " +
+        "ranker=${if (ranker) "on" else "off"} torboxKey=$torboxKey"
 
     /** The words [fastClass] and [graceLine] use for a row's class. */
     const val CLASS_DEBRID = "debrid"

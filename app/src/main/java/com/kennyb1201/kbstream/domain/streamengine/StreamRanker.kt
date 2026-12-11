@@ -526,6 +526,8 @@ object StreamRanker {
         val stream: Stream,
         val text: String,
         val debridServed: Boolean,
+        /** A hash row the memo proved cached, so it starts without a wait. */
+        val provenCached: Boolean = false,
         val episodeRank: Int,
         /** Can this app open the URL itself (see [isPlayable]). */
         val playable: Boolean,
@@ -550,6 +552,8 @@ object StreamRanker {
     internal class Prepared internal constructor(
         val stream: Stream,
         val text: String,
+        /** A hash row the TorBox memo already proved the account holds (F4). */
+        val provenCached: Boolean = false,
         val debridByLink: Boolean,
         val episodeRank: Int,
         val playable: Boolean,
@@ -567,13 +571,22 @@ object StreamRanker {
         streams: List<Stream>,
         episode: Pair<Int, Int>? = null,
         dolbyVisionUseful: Boolean = true,
-        runtimeMinutes: Int? = null
+        runtimeMinutes: Int? = null,
+        /**
+         * Hashes the TorBox memo already says the account holds (spec
+         * 2026-12-11, F4). A hash row this proves cached is startable now, so it
+         * ranks beside a debrid-served URL instead of under every hoster link -
+         * while an uncached hash keeps sinking, exactly as before.
+         */
+        cachedHashes: Set<String> = emptySet()
     ): List<Prepared> =
         streams
             .filter { stream -> isPlayable(stream) || !stream.infoHash.isNullOrBlank() }
             .map { stream ->
                 val text = searchableText(stream)
                 Prepared(
+                    provenCached = stream.url.isNullOrBlank() &&
+                        stream.infoHash?.trim()?.lowercase()?.let { it.isNotEmpty() && it in cachedHashes } == true,
                     stream = stream,
                     text = text,
                     debridByLink = isDebridServed(stream, text),
@@ -601,6 +614,7 @@ object StreamRanker {
                     text = item.text,
                     debridServed = item.debridByLink ||
                         isDebridBackedByAddon(addonOf(item.stream), debridAddons),
+                    provenCached = item.provenCached,
                     episodeRank = item.episodeRank,
                     playable = item.playable,
                     knownBad = item.knownBad,
@@ -611,7 +625,34 @@ object StreamRanker {
             .sortedWith(rankOrder)
             .map { it.stream }
 
-    private val rankOrder = compareByDescending<Candidate> { if (it.playable) 1 else 0 }
+    /**
+     * What the head of the list is allowed to be, before anything about labels
+     * (spec 2026-12-11, F4).
+     *
+     * Playability used to be the first key, so every hoster link sat above a
+     * hash row - including a hash the viewer's own TorBox account was already
+     * proven to hold, which starts as fast as any link. A P2P-only AIOStreams
+     * config therefore lost its head to HDHub's 1080p even though the ranker's
+     * own debrid tier is meant to promise the opposite. The class is:
+     *
+     *  2 - a debrid-served link, or a hash proven cached (starts now);
+     *  1 - a plain playable link;
+     *  0 - an uncached/unknown hash, which needs a create and a wait.
+     *
+     * So playable still beats an unproven hash, and a debrid row still beats a
+     * plain link. Only the proven-cached hash moved, and only when the caller
+     * handed the memo's answer in (see [prepare]).
+     */
+    private fun classRank(candidate: Candidate): Int = when {
+        // A proven-cached hash starts now, so it is startable in the same sense a
+        // link is - but a known-bad copy still sinks below an honest one, and a
+        // playable CAM still beats a torrent nobody has proven cached. This is
+        // the old playability key with the memo's answer folded in, nothing more.
+        candidate.playable || candidate.provenCached -> 1
+        else -> 0
+    }
+
+    private val rankOrder = compareByDescending<Candidate> { classRank(it) }
         // Known-bad copies sink as a class, above every question of
         // quality or availability - the only way a cached CAM stays
         // under an honest 480p, which no score bonus can promise.
@@ -628,7 +669,11 @@ object StreamRanker {
         // can call a hoster link instant, but it cannot put someone
         // else's domain in the URL it hands over (see
         // [isDebridServed]).
-        .thenByDescending { if (it.debridServed) 1 else 0 }
+        // Spec 2026-12-11, F4: a debrid-served link and a hash the memo proved
+        // cached both start now, so they lead a plain hoster link inside the
+        // same honest/episode tier. An uncached hash is not here at all - it
+        // sank with classRank above.
+        .thenByDescending { if (it.debridServed || it.provenCached) 1 else 0 }
         // Availability, because it is what the sorted addons sort on
         // first and what the viewer's configuration asked for.
         .thenByDescending { if (it.instant) 1 else 0 }
@@ -660,10 +705,13 @@ object StreamRanker {
         // Normalized names of the addons that are debrid-backed (see
         // [com.kennyb1201.kbstream.domain.streamengine.DebridAddons]). Empty =
         // every entry is judged on its URL and text alone, exactly as before.
-        debridAddons: Set<String> = emptySet()
+        debridAddons: Set<String> = emptySet(),
+        // Hashes the TorBox memo already proved cached (spec F4). Empty keeps
+        // the old order exactly: a hash row sinks under every playable row.
+        cachedHashes: Set<String> = emptySet()
     ): List<Stream> =
         rankPrepared(
-            prepared = prepare(streams, episode, dolbyVisionUseful, runtimeMinutes),
+            prepared = prepare(streams, episode, dolbyVisionUseful, runtimeMinutes, cachedHashes),
             addonOf = addonOf,
             debridAddons = debridAddons
         )
@@ -847,6 +895,19 @@ object StreamRanker {
         isDebridServed(stream, searchableText(stream))
 
     /**
+     * True when the row's link POINTS AT a debrid host - the URL half alone
+     * (spec 2026-12-11, F6).
+     *
+     * The fast-good window may no longer be opened by a completion tag in the
+     * text: a dual-source listing can carry `[TB+]` on a plain hoster link, and
+     * that tag closed the collection 1.5 s after it arrived with AIOStreams still
+     * out. The ranker's tier keeps the tag (it is evidence about the file), the
+     * window asks the one question an add-on cannot fake by writing text.
+     */
+    internal fun isDebridHost(stream: Stream): Boolean =
+        DEBRID_HOST.containsMatchIn(hostOf(stream.url))
+
+    /**
      * True when the addon an entry came from is itself debrid-backed.
      *
      * The URL/tag rule above reads evidence the addon leaves in the entry; this
@@ -861,8 +922,17 @@ object StreamRanker {
      * name is not in [debridAddons] and never will be, so the default path
      * ("caller passed nothing") decides nothing.
      */
-    internal fun isDebridBackedByAddon(addon: String?, debridAddons: Set<String>): Boolean =
-        SourceAddonPreference.normalize(addon) in debridAddons
+    internal fun isDebridBackedByAddon(addon: String?, debridAddons: Set<String>): Boolean {
+        // Spec 2026-12-11, F3: ONE identity rule. Waiting classified an install
+        // by family (id, manifest name, custom name, decoration ignored) while
+        // ranking compared the exact manifest name, so a renamed `AIOStreams` or
+        // an `AIOStreamsInstant` install kept the press listening and then lost
+        // its rows to HTTP in the ranking. Membership of [debridAddons] now says
+        // only "this install has a debrid-backed add-on"; WHICH add-on is asked
+        // of the same family rule waiting uses.
+        if (debridAddons.isEmpty()) return false
+        return DebridAddons.isDebridCapable(addon)
+    }
 
     /**
      * The URL's host, lowercased, or an empty string when it has none.

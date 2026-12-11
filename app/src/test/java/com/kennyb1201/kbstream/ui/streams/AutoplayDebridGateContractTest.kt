@@ -34,8 +34,11 @@ class AutoplayDebridGateContractTest {
             fetch.contains("DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)")
         )
         assertTrue(
-            "no debrid account means nothing debrid-first can serve, so nothing is waited for",
-            fetch.contains("firstResultGraceMs != null && hasDebridServiceConfigured()")
+            "spec 2026-12-11, F2: the family is the fact, not THIS profile's TorBox " +
+                "key - AIOStreams may serve debrid from an account inside itself, and " +
+                "a key on another profile is invisible here",
+            fetch.contains("if (firstResultGraceMs != null) {") &&
+                !fetch.contains("firstResultGraceMs != null && hasDebridServiceConfigured()")
         )
     }
 
@@ -48,7 +51,8 @@ class AutoplayDebridGateContractTest {
         )
         assertTrue(
             "and the pure rule is asked with it, so an HTTP row cannot close the window early",
-            loop.contains("goodEnoughHead(collected, streamId, runtimeMinutes, debridOutstandingNow)")
+            loop.contains("debridOutstandingNow,") &&
+                loop.contains("debridAddons")
         )
     }
 
@@ -61,7 +65,7 @@ class AutoplayDebridGateContractTest {
         )
         assertTrue(
             "and the debrid-backed set is the ranker's own",
-            body.contains("debridAddons = debridBackedAddons()")
+            body.contains("debridAddons = debridAddons")
         )
         assertTrue(
             "the outstanding count travels with the hand",
@@ -79,7 +83,7 @@ class AutoplayDebridGateContractTest {
         val loop = slice("while (collected.size < streamAddons.size) {", "outcomes.close()")
         assertTrue(
             "the class is read through the same pure function the rule decided with",
-            loop.contains("fastHeadKind = fastHeadClass(collected, goodHead)")
+            loop.contains("fastHeadKind = fastHeadClass(collected, goodHead, debridAddons)")
         )
         assertTrue(
             "and the line carries both new words",

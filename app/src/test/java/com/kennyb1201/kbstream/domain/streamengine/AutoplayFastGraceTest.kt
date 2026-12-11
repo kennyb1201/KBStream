@@ -164,7 +164,9 @@ class AutoplayFastGraceTest {
         )
         assertEquals(
             "autoplay.start reason=fast-good waited=1500ms addons=2/4 " +
-                "cachedChecked=0 fastHead=none debridOutstanding=0 pick=1080p/english/url",
+                "cachedChecked=0 fastHead=none debridOutstanding=0 pick=1080p/english/url " +
+                "waitSetting=0 debridCapable=0 debridAnswered=none pickAddon=unknown " +
+                "pickClass=none pickWhy=rank ranker=on torboxKey=none",
             line
         )
     }
@@ -193,7 +195,7 @@ class AutoplayFastGraceTest {
         )
         assertTrue(line.contains("pick=1080p/english/hash"))
         assertTrue("no hash in the report", !line.contains(hash))
-        assertTrue(AutoPlayQuality.graceLine("wait-expired", 1L, 0, 2, null).endsWith("pick=none"))
+        assertTrue(AutoPlayQuality.graceLine("wait-expired", 1L, 0, 2, null).contains("pick=none"))
     }
 
     // ── the pick the line describes is the pick the walk takes ───────────────

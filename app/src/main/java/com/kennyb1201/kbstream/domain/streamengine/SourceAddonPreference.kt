@@ -185,6 +185,42 @@ internal object SourceAddonPreference {
             .map { it.value }
     }
 
+    /**
+     * Keeps every debrid-class row above every HTTP-class row, stable inside
+     * each class (spec 2026-12-11, F5).
+     *
+     * The add-on memory and the binge promotion are both allowed to reorder the
+     * hand, and both work on the answer's own order - so a worked HTTP add-on,
+     * or a binge group whose rows are HTTP, could lift over a debrid-class row
+     * and hand autoplay HTTP with AIOStreams fully collected. This is a stable
+     * partition, not a sort: the order the two rules just decided survives
+     * inside each class, and "debrid above HTTP" becomes true of the final list
+     * the picker shows and autoplay reads.
+     *
+     * A row is debrid-class when the ranker's own evidence says so (a debrid
+     * host, a completion tag), when its add-on is debrid-family, or when its
+     * hash is proven cached - the same three facts [StreamRanker] and
+     * [DebridAddons] use, so this cannot disagree with the tier above it. An
+     * uncached hash is NOT debrid class: it needs a create and a wait.
+     */
+    fun fenceByDebridClass(
+        streams: List<Stream>,
+        addonOf: (Stream) -> String?,
+        debridAddons: Set<String>,
+        cachedHashes: Set<String> = emptySet()
+    ): List<Stream> {
+        if (streams.size < 2) return streams
+        fun isDebridClass(stream: Stream): Boolean {
+            if (StreamRanker.isDebridServed(stream)) return true
+            if (StreamRanker.isDebridBackedByAddon(addonOf(stream), debridAddons)) return true
+            val hash = stream.infoHash?.trim()?.lowercase().orEmpty()
+            return hash.isNotEmpty() && hash in cachedHashes && stream.url.isNullOrBlank()
+        }
+        val (debrid, http) = streams.partition { stream -> isDebridClass(stream) }
+        if (debrid.isEmpty() || http.isEmpty()) return streams
+        return debrid + http
+    }
+
     private fun tierOf(
         addon: String?,
         worked: Set<String>,

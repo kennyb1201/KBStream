@@ -2284,9 +2284,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // reorder at all.
                 runtimeMinutes = launchRuntimeMinutes,
                 addonOf = parsedAddonOf,
-                debridAddons = DebridAddons.servedIds(
-                    AppPreferences.getTorboxApiKey(this).isNotBlank()
-                )
+                // Spec 2026-12-11, F2/F4: the same two facts the resolver now
+                // ranks with. The family set no longer waits for THIS profile's
+                // TorBox key (an account inside AIOStreams is invisible here),
+                // and a hash the memo proves cached ranks beside a debrid link
+                // instead of under every hoster row - so the in-player SOURCES
+                // list cannot disagree with the picker's order.
+                debridAddons = DebridAddons.normalizedIds(),
+                cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
+                    .knownCached(parsedSources.map { it.infoHash })
             )
             // What this title's add-ons last did, in the tier order the picker
             // applied (see SourceAddonPreference): an add-on that opened a file
@@ -2294,11 +2300,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // ranker sank is never promoted by the memory. Recorded under
             // parentId here and under the stream id by the resolver; both
             // resolve to one show key.
-            SourceAddonPreference.ordered(
+            val reordered = SourceAddonPreference.ordered(
                 streams = ranked,
                 addonOf = parsedAddonOf,
                 outcomes = com.kennyb1201.kbstream.data.player.SourceAddonMemory
                     .outcomes(this, parentId)
+            )
+            // The same fence the resolver applies (spec F5): the memory may
+            // reorder inside a class, never lift an HTTP row over a debrid one.
+            SourceAddonPreference.fenceByDebridClass(
+                streams = reordered,
+                addonOf = parsedAddonOf,
+                debridAddons = DebridAddons.normalizedIds(),
+                cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
+                    .knownCached(reordered.map { it.infoHash })
             )
         } else {
             parsedSources

@@ -69,7 +69,10 @@ class StreamsDeepDiveContractTest {
             "what each wait sees is the window's REMAINDER, not a fresh grace - and " +
                 "since 2026-12-10 (F6) the press spends the SHORTER of that window and " +
                 "the fast good-enough one, never a fresh copy of either",
-            loop.contains("graceOpenedAtMs + firstResultGraceMs - SystemClock.elapsedRealtime()") &&
+            // Spec 2026-12-11, F1: the wait clock is now read through the
+            // debrid extension rule, so its close time is one call - but it is
+            // still the SAME clock, and the fast window is still its own.
+            loop.contains("AutoplayDebridWait.graceCloseAtMs(") &&
                 loop.contains("fastOpenedAtMs + FAST_GOOD_GRACE_MS - SystemClock.elapsedRealtime()") &&
                 loop.contains("listOfNotNull(graceLeftMs, fastLeftMs).minOrNull()") &&
                 loop.contains("withTimeoutOrNull(leftMs)")
