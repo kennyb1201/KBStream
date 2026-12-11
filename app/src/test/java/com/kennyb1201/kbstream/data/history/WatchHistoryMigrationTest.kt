@@ -137,6 +137,118 @@ class WatchHistoryMigrationTest {
         )
     }
 
+    /**
+     * The whole chain, from the oldest version that must migrate (6).
+     *
+     * Steps 6→11 have no exported schema, so they are seeded by hand in a v6
+     * shape and the chain is executed against that file. What must survive is
+     * not only the endpoint: the resume row and the watched row are the user's
+     * own data, and a step that drops either is a wipe disguised as a migration.
+     */
+    @Test
+    fun `the chain from v6 keeps the rows`() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        seedV6Database(context)
+
+        val db = helper.runMigrationsAndValidate(
+            DB_NAME,
+            WATCH_HISTORY_DB_VERSION,
+            true,
+            *WatchHistoryDatabase.migrations.toTypedArray()
+        )
+
+        assertEquals("the resume row must survive 6 -> 16", 1, count(db, "watch_history"))
+        assertEquals(
+            "and the watched-status row with it",
+            1,
+            count(db, "watched_status_cache")
+        )
+        db.query("SELECT positionMs, backdropUrl FROM watch_history").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(120_000L, cursor.getLong(0))
+            assertTrue("v8's backdrop column exists and is empty for this row", cursor.isNull(1))
+        }
+        db.query("SELECT isPartiallyWatched FROM watched_status_cache").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("v11's default is 0 for a row that predates it", 0, cursor.getInt(0))
+        }
+        assertTrue("v12's outbox table is created", hasTable(db, "sync_outbox"))
+    }
+
+    /**
+     * Every step, individually, against a real file.
+     *
+     * The chain test proves the endpoint; this proves no single step between 6
+     * and 12 (none of which has a schema file to migrate against) drops a row.
+     * The migrations are applied in the order the database declares them, which
+     * is ascending - the list is the authority for both.
+     */
+    @Test
+    fun `every step from v6 keeps the rows`() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        seedV6Database(context)
+
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(DB_NAME)
+            .callback(object : SupportSQLiteOpenHelper.Callback(V6) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    // The steps are applied by this test, one at a time.
+                }
+            })
+            .build()
+        FrameworkSQLiteOpenHelperFactory().create(configuration).use { openHelper ->
+            openHelper.writableDatabase.use { db ->
+                WatchHistoryDatabase.migrations.forEachIndexed { index, migration ->
+                    migration.migrate(db)
+                    assertEquals(
+                        "step ${index + 1} of the chain dropped the resume row",
+                        1,
+                        count(db, "watch_history")
+                    )
+                    assertEquals(
+                        "step ${index + 1} of the chain dropped the watched row",
+                        1,
+                        count(db, "watched_status_cache")
+                    )
+                }
+                assertTrue("the last step creates the outbox", hasTable(db, "sync_outbox"))
+            }
+        }
+    }
+
+    /** A v6 database: v11's shape minus every column and table added after v6. */
+    private fun seedV6Database(context: Context) {
+        context.deleteDatabase(DB_NAME)
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(DB_NAME)
+            .callback(object : SupportSQLiteOpenHelper.Callback(V6) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    V6_DDL.forEach(db::execSQL)
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    // This helper only ever writes version 6.
+                }
+            })
+            .build()
+        FrameworkSQLiteOpenHelperFactory().create(configuration).use { openHelper ->
+            openHelper.writableDatabase.use { db ->
+                db.execSQL(
+                    "INSERT INTO watch_history " +
+                        "(id, parentId, type, name, positionMs, durationMs, updatedAt, isCompleted) " +
+                        "VALUES ('ep1:show1', 'show1', 'episode', 'Pilot', 120000, 2400000, " +
+                        "1700000000000, 0)"
+                )
+                db.execSQL(
+                    "INSERT INTO watched_status_cache " +
+                        "(key, imdbId, mediaType, isWatched, updatedAt) " +
+                        "VALUES ('series::tt1', 'tt1', 'series', 0, 1700000000000)"
+                )
+            }
+        }
+    }
+
     /** A v11 database with one history row and one watched-status row in it. */
     private fun seedV11Database(context: Context) {
         context.deleteDatabase(DB_NAME)
@@ -189,8 +301,34 @@ class WatchHistoryMigrationTest {
 
     private companion object {
         const val DB_NAME = "watch_history_migration_test"
+        const val V6 = 6
         const val V11 = 11
         const val V13 = 13
+
+        /**
+         * The version 6 shape, hand-built: no schema file exists for it.
+         *
+         * v7 adds `backdropUrl`, v9 adds the parent index, v10 adds the TMDB
+         * cache table, v11 adds `isPartiallyWatched` - so v6 has none of them,
+         * and the steps have to create each.
+         */
+        val V6_DDL = listOf(
+            "CREATE TABLE IF NOT EXISTS `watch_history` (`id` TEXT NOT NULL, " +
+                "`parentId` TEXT NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`episodeTitle` TEXT, `overview` TEXT, `clearLogo` TEXT, " +
+                "`totalEpisodesInSeason` INTEGER, `poster` TEXT, `streamUrl` TEXT, " +
+                "`season` INTEGER, `episode` INTEGER, `episodeStreamId` TEXT, " +
+                "`positionMs` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, " +
+                "`updatedAt` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL, " +
+                "`completedAt` INTEGER, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `watched_status_cache` (`key` TEXT NOT NULL, " +
+                "`imdbId` TEXT NOT NULL, `mediaType` TEXT NOT NULL, " +
+                "`isWatched` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`key`))",
+            "CREATE TABLE IF NOT EXISTS `imdb_resolution_cache` (`key` TEXT NOT NULL, " +
+                "`tmdbId` INTEGER NOT NULL, `mediaType` TEXT NOT NULL, `imdbId` TEXT NOT NULL, " +
+                "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))"
+        )
 
         /**
          * The version 11 schema: every table v12 has EXCEPT sync_outbox, which
