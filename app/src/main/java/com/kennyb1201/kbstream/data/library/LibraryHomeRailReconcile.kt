@@ -14,7 +14,9 @@ import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withPermit
 
@@ -288,10 +290,10 @@ object LibraryHomeRailReconcile {
             // targets are all of them - each is cached and reported by name.
             jobs += job(animeWanted.map { it.name }) { readAnimeLive(context, animeWanted) }
         }
-        kotlinx.coroutines.coroutineScope {
+        coroutineScope {
             val fan = kotlinx.coroutines.sync.Semaphore(SOURCE_FANOUT)
             jobs.map { sourceJob ->
-                kotlinx.coroutines.async {
+                async {
                     fan.withPermit { sourceJob.run() }
                 }
             }.awaitAll()
@@ -327,7 +329,7 @@ object LibraryHomeRailReconcile {
         val started = SystemClock.elapsedRealtime()
         // The hero's switch is the one thing on screen: this pass is housekeeping
         // and stands aside for it, and for a metered walk (F2).
-        val heroWaited = kotlinx.coroutines.coroutineScope {
+        val heroWaited = coroutineScope {
             val began = SystemClock.elapsedRealtime()
             com.kennyb1201.kbstream.ui.home.HeroLane.awaitIdleFor("reconcile")
             SystemClock.elapsedRealtime() - began
@@ -352,11 +354,11 @@ object LibraryHomeRailReconcile {
     ): Map<String, List<LibraryHomeRailLiveList>>? {
         val trakt = traktRepository
         if (!trakt.isConfigured() || !trakt.hasToken()) return null
-        kotlinx.coroutines.coroutineScope {
-            val ownDeferred = kotlinx.coroutines.async {
+        return coroutineScope {
+            val ownDeferred = async {
                 runCatchingCancellable { trakt.userLists() }.getOrNull()
             }
-            val likedDeferred = kotlinx.coroutines.async {
+            val likedDeferred = async {
                 runCatchingCancellable { trakt.likedPublicLists() }.getOrNull()
                     ?.let { answer -> (answer as? PublicListsAnswer.Loaded)?.value }
             }
@@ -397,14 +399,14 @@ object LibraryHomeRailReconcile {
         context: Context
     ): Map<String, List<LibraryHomeRailLiveList>>? {
         if (!MdbListClient.isConfigured(context)) return null
-        kotlinx.coroutines.coroutineScope {
-            val ownDeferred = kotlinx.coroutines.async {
+        return coroutineScope {
+            val ownDeferred = async {
                 // OrNull: a failed MDBList read answers empty from the plain
                 // call, and an empty answer here would be read as "every list is
                 // gone".
                 runCatchingCancellable { MdbListClient.getUserListsOrNull(context) }.getOrNull()
             }
-            val likedDeferred = kotlinx.coroutines.async {
+            val likedDeferred = async {
                 // Only a Loaded answer is a statement about which lists exist:
                 // NotConnected / Failed / Blocked mean this source did not
                 // answer, and the map then leaves its pins alone.
