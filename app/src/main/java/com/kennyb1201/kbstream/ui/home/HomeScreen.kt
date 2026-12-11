@@ -38,6 +38,7 @@ import com.kennyb1201.kbstream.data.reporting.ComposeChurn
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.railCardLandingDistance
+import com.kennyb1201.kbstream.ui.components.rememberHomeRailsListState
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import kotlin.math.abs
 import kotlin.math.max
@@ -4579,13 +4580,20 @@ private fun BuiltinContinueWatchingRail(
      * paint, and a load that publishes cards and never reaches this is a load
      * that never composed. Null for a test or a surface that does not report.
      */
-    onFirstPaint: ((cards: Int, withArt: Int) -> Unit)? = null,
+    /**
+     * The rail's position and Home's state at the moment it reports (spec
+     * 2026-12-11, F1). A provider rather than a value: the rail reads it at the
+     * EVENT, so a scroll never recomposes the rail to report a number, and the
+     * facts are as fresh as the frame they describe.
+     */
+    composeFacts: () -> CwComposeFacts = { CwComposeFacts() },
+    onFirstPaint: ((cards: Int, withArt: Int, facts: CwComposeFacts) -> Unit)? = null,
     /**
      * The rail entered composition, before it painted. The other end of
      * [onFirstPaint]'s distance: see
      * [HomeViewModel.noteContinueWatchingComposed].
      */
-    onComposed: (() -> Unit)? = null
+    onComposed: ((CwComposeFacts) -> Unit)? = null
 ) {
     // Where this rail's scroll position lives. The LazyRow used to keep its
     // state to itself; the landing below has to be able to put the rail back on
@@ -4653,14 +4661,15 @@ private fun BuiltinContinueWatchingRail(
     // say whether the rail was never handed to the screen, or was on screen and
     // could not finish a frame - and those two are fixed in different places.
     LaunchedEffect(Unit) {
-        onComposed?.invoke()
+        onComposed?.invoke(composeFacts())
     }
     LaunchedEffect(headId) {
         if (headId != null && !firstPaintReported) {
             firstPaintReported = true
             onFirstPaint?.invoke(
                 cards.size,
-                cards.count { item -> upNextCardHasArt(item) }
+                cards.count { item -> upNextCardHasArt(item) },
+                composeFacts()
             )
         }
     }
@@ -6007,6 +6016,12 @@ fun HomeScreen(
     var cwFilterDate by remember {
         mutableStateOf(LocalDate.now(ZoneId.systemDefault()))
     }
+    // The per-card decision cache and the version of its three inputs (spec
+    // 2026-12-11, F2). Content-based, so a same-size set of different keys is a
+    // new version and the cache clears.
+    val cwFilterMemo = remember { CwFilterMemo() }
+    val cwFilterVersion =
+        "${hiddenTitleKeys.hashCode()}|${cwShowNames.hashCode()}|$cwFilterDate"
     LaunchedEffect(Unit) {
         while (true) {
             val zone = ZoneId.systemDefault()
@@ -6020,8 +6035,15 @@ fun HomeScreen(
         }
     }
     val cwFilterPass = remember(upNextRaw, hiddenTitleKeys, cwShowNames, cwFilterDate) {
-        upNextRaw.map { item ->
-            item to upNextContinueWatchingDecision(
+        // Spec 2026-12-11, F2: the decision is remembered PER CARD, so a publish
+        // that adds twenty cards decides twenty, not all 134 on the frame the
+        // rail was waiting for. Any change of the three inputs clears the cache,
+        // so a verdict is never served for inputs it was not made under.
+        cwFilterMemo.pass(
+            cards = upNextRaw,
+            version = cwFilterVersion
+        ) { item ->
+            upNextContinueWatchingDecision(
                 item,
                 hiddenTitleKeys,
                 cwShowNames,
@@ -6405,7 +6427,11 @@ fun HomeScreen(
     // this composable is disposed when Detail opens - it is a route in the same
     // activity - so a plain rememberLazyListState came back at the top of the
     // rails on every return, on the most common loop in the app.
-    val railListState = rememberIdleLazyListState(
+    // Spec 2026-12-11, F2: the rails column's own window is bigger than the
+    // per-rail rows' one, so the rails a viewer reaches with one step from the
+    // hero are composed while the device is idle - Continue Watching included
+    // when the arrangement puts it there. See [rememberHomeRailsListState].
+    val railListState = rememberHomeRailsListState(
         initialFirstVisibleItemIndex = viewModel.railScrollIndex,
         initialFirstVisibleItemScrollOffset = viewModel.railScrollOffset
     )
@@ -6416,6 +6442,40 @@ fun HomeScreen(
     // a paste could not measure (2026-11-17). Same "home" label as the phone, so a
     // paste from either reads the same.
     TrackScrollFrames(label = "home", state = railListState)
+    // The CW rail's own position, for the load trace (spec 2026-12-11, F1): its
+    // index in the merged order, the column's length, and whether the viewer is
+    // looking at Home. Read from the list state at the EVENT, never collected in
+    // composition - a scroll must not recompose the rail to report a number.
+    var homeForeground by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { homeForeground = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { homeForeground = false }
+    val homeEntryAtMs = remember { android.os.SystemClock.elapsedRealtime() }
+    val cwEntryIndex = remember(mergedEntries) {
+        mergedEntries.indexOfFirst { entry ->
+            entry is com.kennyb1201.kbstream.ui.kb.HomeEntry.BuiltinRail &&
+                entry.key == com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                    .BUILTIN_CONTINUE_WATCHING
+        }
+    }
+    val cwComposeFacts: () -> CwComposeFacts = {
+        CwComposeFacts(
+            entry = cwEntryIndex,
+            total = mergedEntries.size,
+            firstVisible = railListState.firstVisibleItemIndex,
+            firstVisibleOffset = railListState.firstVisibleItemScrollOffset,
+            visible = railListState.layoutInfo.visibleItemsInfo
+                .any { info -> info.index == cwEntryIndex },
+            foreground = homeForeground,
+            sinceHomeEntryMs =
+                android.os.SystemClock.elapsedRealtime() - homeEntryAtMs
+        )
+    }
+    // The publish line needs the rail's position too, and a publish can land
+    // while the rail is still off-screen: report the facts whenever the merge or
+    // the position changes, and the ViewModel keeps the newest for its lines.
+    LaunchedEffect(cwEntryIndex, mergedEntries.size) {
+        viewModel.noteCwComposeFacts(cwComposeFacts())
+    }
     // ...and the walk (spec 2026-11-18, F1). A D-pad left/right step inside a
     // rail scrolls THAT rail's own LazyRow, so `railListState` above - the
     // vertical column - never flips and the meter above never opened a session.
@@ -7467,11 +7527,16 @@ fun HomeScreen(
                     // Ungated, unlike Up: no head card has a Left target (see
                     // [headLeftHook]).
                     onHeadLeftPressed = headLeftHook,
-                    // The load trace's one paint fact (spec 2026-11-24, F1).
-                    onFirstPaint = { cards, withArt ->
-                        viewModel.noteContinueWatchingFirstPaint(cards, withArt)
+                    // The load trace's paint fact (spec 2026-11-24, F1), with
+                    // the position the 6898 paste could not see (spec
+                    // 2026-12-11, F1).
+                    composeFacts = cwComposeFacts,
+                    onFirstPaint = { cards, withArt, facts ->
+                        viewModel.noteContinueWatchingFirstPaint(cards, withArt, facts)
                     },
-                    onComposed = { viewModel.noteContinueWatchingComposed() }
+                    onComposed = { facts ->
+                        viewModel.noteContinueWatchingComposed(facts)
+                    }
                 )
             } else if (
                 key ==

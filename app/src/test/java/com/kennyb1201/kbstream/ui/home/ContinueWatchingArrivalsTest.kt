@@ -215,7 +215,11 @@ class ContinueWatchingArrivalsTest {
                         dismissalsRun += 1
                         items.filterNot { it.title == "Dismissed Show" }
                     },
-                    publish = { items -> published += items }
+                    // Spec 2026-12-11, F3: the sink now says WHICH leg
+                    // published; the contents are what this test is about, so
+                    // the coalescing window is off here.
+                    publish = { items, _ -> published += items },
+                    coalesceMs = 0L
                 )
 
             arrivals.publishLocal()
@@ -815,7 +819,8 @@ class ContinueWatchingArrivalsTest {
         previousTrackerCards = previousTrackerCards,
         locallyFinished = { items -> items },
         dismiss = { items -> items },
-        publish = { items -> published += items }
+        publish = { items, _ -> published += items },
+        coalesceMs = 0L
     )
 
     private fun titles(items: List<UpNextItem>): List<String> =

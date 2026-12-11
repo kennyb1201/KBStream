@@ -49,6 +49,7 @@ import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
+import com.kennyb1201.kbstream.data.reporting.CwComposeTrace
 import com.kennyb1201.kbstream.data.reporting.CwLoadTrace
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.SpotlightDiagTrace
@@ -579,6 +580,35 @@ class HomeViewModel @Inject constructor(
 
     @Volatile
     private var cwSettledNoted = false
+
+    /**
+     * The rail's position and Home's state at its last report (spec 2026-12-11,
+     * F1), supplied by the screen. Kept so the PUBLISH line can name the entry it
+     * went into, even though the publish happens in this class and the
+     * arrangement lives in the composition.
+     */
+    @Volatile
+    private var cwFacts: CwComposeFacts = CwComposeFacts()
+
+    /** When this build's first publish landed, for `publishToCompose`. */
+    @Volatile
+    private var cwFirstPublishAtMs = -1L
+
+    /** When this build's rail entered composition, for `composeToPaint`. */
+    @Volatile
+    private var cwComposedAtMs = -1L
+
+    /**
+     * Whether ANY build in this process has painted the rail with cards.
+     *
+     * A later pass's clock starts at zero again, so without this a return to
+     * Home (Detail/player back) reports the rail's second paint as a 44-second
+     * `home.cwFirstPaint` - the same misleading number the 6898 paste carried.
+     * The second and later paints are `repaint` instead, and say how long after
+     * the paint that already happened.
+     */
+    @Volatile
+    private var cwEverPainted = false
 
     /**
      * The art-settle watchdog for the current load: fires when the rail is still
@@ -10382,6 +10412,8 @@ Log.d(
         cwFirstPaintNoted = false
         cwComposedNoted = false
         cwSettledNoted = false
+        cwFirstPublishAtMs = -1L
+        cwComposedAtMs = -1L
         cwSettleWatchdog?.cancel()
         cwSettleWatchdog = null
         // The carried-card verdicts and their counts belong to the pass that
@@ -10441,7 +10473,11 @@ Log.d(
         // spec's acceptance asks for ("cwPublish (first enriched publish)
         // within ~2s of the seed"); every later one is a `cwload:` line below.
         val firstPublish = cwFirstPublishArt < 0
-        if (firstPublish) cwFirstPublishArt = withArt
+        val publishedAtMs = android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
+        if (firstPublish) {
+            cwFirstPublishArt = withArt
+            cwFirstPublishAtMs = publishedAtMs
+        }
         // The spec's own label, on the pinned `home.*` line as well: the paste's
         // headline for one load is `home.cwPublish` / `home.cwFirstPaint` /
         // `home.cwArtSettled`, and the `cwload:` lines below carry the per-build
@@ -10455,8 +10491,12 @@ Log.d(
         PerfTrace.recordCount("home.cwCards", items.size.toLong())
         CwLoadTrace.note(
             buildId,
-            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+            publishedAtMs,
+            // [source] is the leg that caused this publish now (spec 2026-12-11,
+            // F3): `publish`, `advance`, `feed:TRAKT`, `local` - so a late
+            // +72s/+82s publish names its feed instead of needing inference.
             "$source cards=${items.size} art=$withArt" +
+                cwPositionSuffix(cwFacts) +
                 if (change.isBlank()) "" else " changed=$change"
         )
         if (items.isNotEmpty() && withArt >= items.size) {
@@ -10526,19 +10566,41 @@ Log.d(
      * Recorded once per load, from the rail's own entry into composition, so it
      * cannot be confused with a later recomposition of the same rail.
      */
-    fun noteContinueWatchingComposed() {
+    fun noteContinueWatchingComposed(facts: CwComposeFacts = cwFacts) {
         val buildId = cwBuildId
         if (buildId == 0L || cwComposedNoted) return
         cwComposedNoted = true
-        PerfTrace.record(
-            "home.cwComposed",
-            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
-        )
-        CwLoadTrace.note(
+        cwFacts = facts
+        val atMs = android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
+        cwComposedAtMs = atMs
+        PerfTrace.record("home.cwComposed", atMs)
+        // The line the 6898 paste could not produce (spec 2026-12-11, F1): where
+        // this rail sat when it composed, so "below the window" and "starved of
+        // frames" are different words in the record.
+        CwLoadTrace.note(buildId, atMs, "railComposed cards=${_upNext.value.size}")
+        CwComposeTrace.note(
             buildId,
-            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
-            "railComposed cards=${_upNext.value.size}"
+            atMs,
+            cwComposeLine(
+                event = "compose",
+                facts = facts,
+                cards = _upNext.value.size,
+                publishToComposeMs =
+                    if (cwFirstPublishAtMs < 0L) -1L else atMs - cwFirstPublishAtMs
+            )
         )
+    }
+
+    /**
+     * The screen's newest position facts, for the publish line (spec
+     * 2026-12-11, F1).
+     *
+     * The publish happens here and the rail's index lives in the composition, so
+     * the screen hands over what it knows whenever the merge or the viewport
+     * changes. Nothing composes on it: it is only read when a line is built.
+     */
+    fun noteCwComposeFacts(facts: CwComposeFacts) {
+        cwFacts = facts
     }
 
     /**
@@ -10550,18 +10612,53 @@ Log.d(
      *
      * @see noteContinueWatchingComposed for the other end of that distance.
      */
-    fun noteContinueWatchingFirstPaint(cardCount: Int, withArt: Int) {
+    fun noteContinueWatchingFirstPaint(
+        cardCount: Int,
+        withArt: Int,
+        facts: CwComposeFacts = cwFacts
+    ) {
         val buildId = cwBuildId
         if (buildId == 0L || cwFirstPaintNoted || cardCount == 0) return
         cwFirstPaintNoted = true
-        PerfTrace.record(
-            "home.cwFirstPaint",
-            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
-        )
-        CwLoadTrace.note(
+        cwFacts = facts
+        val atMs = android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
+        // A paint after an earlier build already painted this rail is a REPAINT
+        // (spec 2026-12-11, F2): the pass's clock restarted at zero, so reporting
+        // it as `home.cwFirstPaint` would put back the very 44-second number the
+        // 6898 paste was read as. `home.cwFirstPaint` therefore means "this
+        // process's first draw of the rail", once, and every later entry to Home
+        // is its own line.
+        if (cwEverPainted) {
+            PerfTrace.record("home.cwRepaint", atMs)
+            CwLoadTrace.note(buildId, atMs, "repaint cards=$cardCount art=$withArt")
+            CwComposeTrace.note(
+                buildId,
+                atMs,
+                cwComposeLine(
+                    event = "repaint",
+                    facts = facts,
+                    cards = cardCount,
+                    composeToPaintMs =
+                        if (cwComposedAtMs < 0L) -1L else atMs - cwComposedAtMs
+                )
+            )
+            return
+        }
+        cwEverPainted = true
+        PerfTrace.record("home.cwFirstPaint", atMs)
+        CwLoadTrace.note(buildId, atMs, "firstPaint cards=$cardCount art=$withArt")
+        CwComposeTrace.note(
             buildId,
-            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
-            "firstPaint cards=$cardCount art=$withArt"
+            atMs,
+            cwComposeLine(
+                event = "paint",
+                facts = facts,
+                cards = cardCount,
+                publishToComposeMs =
+                    if (cwFirstPublishAtMs < 0L) -1L else atMs - cwFirstPublishAtMs,
+                composeToPaintMs =
+                    if (cwComposedAtMs < 0L) -1L else atMs - cwComposedAtMs
+            )
         )
     }
 
@@ -10644,7 +10741,9 @@ Log.d(
      */
     private fun publishUpNext(
         items: List<UpNextItem>,
-        passProfileId: String?
+        passProfileId: String?,
+        /** The leg that caused this publish, for the `cwload:` line (F3). */
+        source: String = "publish"
     ) {
         // Identical-publish suppression on the DRAWN card (spec 2026-12-08, F2).
         //
@@ -10675,7 +10774,7 @@ Log.d(
         // a publish with art from one without.
         noteCwPublished(
             items,
-            source = "publish",
+            source = source,
             // Every publish names what changed it (spec 2026-12-08): a late one
             // (+40 s, +68 s) is then readable from the paste instead of being an
             // unexplained second publish of the same rail.
@@ -10902,6 +11001,25 @@ Log.d(
                     // same locally-finished filter, merge and dismissals the
                     // single merged publish used, so the contents are the
                     // merged publish's contents - only the timing moved.
+                    // The tracker feeds' last-good cards (spec 2026-12-11, F3):
+                    // the rail's OWN cards always win, and disk is read only for
+                    // a slot this process carries nothing for. That is what makes
+                    // a cold pass paint near-final contents instead of growing
+                    // 49 -> 108 -> 134 by each tracker's arrival.
+                    val seedProfile = passProfileId ?: "legacy"
+                    val feedSeeds =
+                        TrackerUpNextSeed.feedsNeedingSeed(seedCards)
+                            .mapNotNull { feed ->
+                                val cards = runCatchingCancellable {
+                                    TrackerUpNextSeed.load(getApplication(), seedProfile, feed)
+                                }.getOrNull().orEmpty()
+                                if (cards.isEmpty()) null else feed to cards
+                            }
+                            .toMap()
+                    // Every leg launches at the top of the pass (F3), so this is
+                    // the offset each `cwFeed:` line reports.
+                    val trackerLaunchedAtMs =
+                        android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
                     val arrivals =
                         ContinueWatchingArrivals(
                             localCards = emptyList(),
@@ -10909,10 +11027,33 @@ Log.d(
                             previousTrackerCards = seedCards + snapshotAdvance,
                             locallyFinished = ::withoutLocallyFinishedTrackerCards,
                             dismiss = { items -> applyContinueWatchingDismissals(items) },
-                            publish = { items ->
+                            publish = { items, source ->
                                 if (isLatestUpNextRequest(requestVersion)) {
-                                    publishUpNext(items, passProfileId)
+                                    publishUpNext(items, passProfileId, source)
                                 }
+                            },
+                            feedSeeds = feedSeeds,
+                            launchedAtMs = trackerLaunchedAtMs.let { at ->
+                                TrackerFeed.entries.associateWith { at }
+                            },
+                            trace = { line ->
+                                CwComposeTrace.note(
+                                    cwBuildId,
+                                    android.os.SystemClock.elapsedRealtime() -
+                                        cwBuildStartedAtMs,
+                                    line
+                                )
+                            },
+                            saveFeed = { feed, cards ->
+                                TrackerUpNextSeed.save(
+                                    getApplication(),
+                                    seedProfile,
+                                    feed,
+                                    cards
+                                )
+                            },
+                            nowMs = {
+                                android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
                             }
                         )
 
@@ -11707,6 +11848,23 @@ Log.d(
                             cwClockMs(),
                             localProgress.summaryLine(rows = history.size)
                         )
+                        // The 6880 spec's per-build season budget, as its own
+                        // line and its own perf label (spec 2026-12-11, F4):
+                        // `net` was buried in the summary text, so "over budget"
+                        // could not be read without picking it out.
+                        run {
+                            val net = localProgress.netLookups()
+                            PerfTrace.recordCount("home.cwSeasonNet", net.toLong())
+                            CwComposeTrace.note(
+                                cwBuildId,
+                                cwClockMs(),
+                                cwSeasonLine(
+                                    net = net,
+                                    cards = localProgress.landedCount(),
+                                    buildMs = walk?.buildMs ?: 0L
+                                )
+                            )
+                        }
 
                         // A series with watched episodes but no in-progress row
                         // still has unwatched aired episodes, so it belongs on the

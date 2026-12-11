@@ -70,7 +70,28 @@ internal class ContinueWatchingArrivals(
     previousTrackerCards: List<UpNextItem>,
     private val locallyFinished: (List<UpNextItem>) -> List<UpNextItem>,
     private val dismiss: suspend (List<UpNextItem>) -> List<UpNextItem>,
-    private val publish: suspend (List<UpNextItem>) -> Unit
+    /**
+     * The sink, told WHAT caused the publish (spec 2026-12-11, F3): `local`,
+     * `advance`, or `feed:TRAKT`. The 6898 paste published 108 cards at +72 s
+     * and 134 at +82 s and nothing in it named the leg behind either.
+     */
+    private val publish: suspend (List<UpNextItem>, String) -> Unit,
+    /**
+     * The last-good cards of each feed from an earlier process, keyed by feed
+     * (spec 2026-12-11, F3): a cold pass paints near-final contents instead of
+     * 49 -> 108 -> 134 as each tracker answers. Only used for a slot the rail
+     * itself has nothing for - a warm pass's own cards win.
+     */
+    feedSeeds: Map<TrackerFeed, List<UpNextItem>> = emptyMap(),
+    /** When each feed's read was launched this pass, for the `cwFeed:` line. */
+    private val launchedAtMs: Map<TrackerFeed, Long> = emptyMap(),
+    /** One line per feed arrival, built here because only this class knows it. */
+    private val trace: (String) -> Unit = {},
+    /** Writes [feed]'s cards back as the next pass's seed (spec 2026-12-11, F3). */
+    private val saveFeed: suspend (TrackerFeed, List<UpNextItem>) -> Unit = { _, _ -> },
+    /** How long arrivals are gathered before one publish. */
+    private val coalesceMs: Long = CW_FEED_COALESCE_MS,
+    private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) {
 
     /**
@@ -158,11 +179,38 @@ internal class ContinueWatchingArrivals(
         }
         seededLocalAdvanceCount = localAdvance.size
         provisionalAdvanceCount = localAdvance.size
+        // The last process's answers, for the slots this rail has nothing for
+        // (spec 2026-12-11, F3): a cold start used to publish the local cards
+        // alone and then grow by each tracker's arrival - 49, then 108, then
+        // 134 in the 6898 paste - because no tracker card survived the process.
+        feedSeeds.forEach { (feed, cards) ->
+            if (feeds[feed].isNullOrEmpty() && cards.isNotEmpty()) {
+                feeds[feed] = cards
+            }
+        }
     }
+
+    /**
+     * Arrival counter for the coalescing window (spec 2026-12-11, F3): only the
+     * newest arrival inside one window publishes, so three feeds answering in
+     * the same frame cause one publish, not three.
+     */
+    private val arrivalSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** What the last publish drew, for every arrival line's `changed=` counts. */
+    private var lastPublished: List<UpNextItem> = emptyList()
 
     /** Publishes the local cards plus whatever trackers already answered. */
     suspend fun publishLocal() {
-        arrivals.withLock { publish(snapshot()) }
+        arrivals.withLock { publishNow("local") }
+    }
+
+    /** One publish, and the bookkeeping every line needs. Held under the lock. */
+    private suspend fun publishNow(source: String): List<UpNextItem> {
+        val result = snapshot()
+        publish(result, source)
+        lastPublished = result
+        return result
     }
 
     /**
@@ -178,7 +226,7 @@ internal class ContinueWatchingArrivals(
     suspend fun publishLocalCards(cards: List<UpNextItem>) {
         arrivals.withLock {
             localCards = cards
-            publish(snapshot())
+            publishNow("local")
         }
     }
 
@@ -198,7 +246,7 @@ internal class ContinueWatchingArrivals(
             // answer the gate was waiting for, so the mark is cleared here even
             // if a carried card somehow reaches this call already wearing it.
             localAdvance = items.map { card -> card.copy(advanceProvisional = false) }
-            publish(snapshot())
+            publishNow("advance")
         }
     }
 
@@ -212,10 +260,35 @@ internal class ContinueWatchingArrivals(
         feed: TrackerFeed,
         items: List<UpNextItem>
     ) {
+        // The slot is taken immediately; only the publish waits (spec
+        // 2026-12-11, F3). Two or three feeds answering in the same frame then
+        // publish once, with the combined contents - an arrival is never
+        // dropped, only folded into the publish that carries it.
+        val seq = arrivalSeq.incrementAndGet()
+        arrivals.withLock { feeds[feed] = items }
+        if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
         arrivals.withLock {
-            feeds[feed] = items
-            publish(snapshot())
+            // A newer arrival inside the window owns the publish that follows.
+            // Not an early return: the seed write below must happen for EVERY
+            // answer, including one whose publish a sibling arrival folded in.
+            if (seq != arrivalSeq.get()) return@withLock
+            val previous = lastPublished
+            val result = publishNow("feed:${feed.name}")
+            trace(
+                cwFeedLine(
+                    feed = feed.name,
+                    launchedAtMs = launchedAtMs[feed] ?: -1L,
+                    arrivedAtMs = nowMs(),
+                    cards = items.size,
+                    publishCards = result.size,
+                    change = CwCardFingerprint.change(previous, result)
+                )
+            )
         }
+        // After the publish, never before it: the paint does not wait for a
+        // disk write, and a failed write only costs the next cold start its
+        // seed.
+        saveFeed(feed, items)
     }
 
     private suspend fun snapshot(): List<UpNextItem> {

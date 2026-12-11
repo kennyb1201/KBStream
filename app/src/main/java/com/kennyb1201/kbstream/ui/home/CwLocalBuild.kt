@@ -564,6 +564,19 @@ internal class CwLocalProgress(
     fun landedCount(): Int = synchronized(lock) { landed }
 
     /**
+     * The row lookups that went to the NETWORK this build (spec 2026-12-11, F4).
+     *
+     * The 6880 season budget is stated as a per-build net ceiling
+     * ([CW_SEASON_NET_BUDGET]), and the number was already in this class's
+     * summary - but only inside a free-text line, so "is this build over budget"
+     * needed a reader to pick it out. Exposed so the pass can report the verdict
+     * as its own line.
+     */
+    fun netLookups(): Int = synchronized(lock) {
+        timings.count { timing -> timing.lookupSource == "net" }
+    }
+
+    /**
      * The ONE `cwload:` line this pass adds (spec 2026-11-26, CW load F5b).
      *
      * Its whole job is to say why the first enriched publish is late, from

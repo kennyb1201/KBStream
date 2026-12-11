@@ -403,6 +403,17 @@ object Diagnostics {
         // the publish beside it; these records carry their own build id for
         // exactly that. Absent until Home has loaded a rail.
         CwLoadTrace.lines().forEach { report.appendLine("cwload: $it") }
+        // The CW rail's position and churn (spec 2026-12-11, F1/F3), one line per
+        // event, protected: a paste with the clipboard trim must still carry
+        // them. `cwCompose:` says where the rail sat when a load published,
+        // composed and painted - the 44-second gap in the 6898 paste was between
+        // two of those and nothing in the report could name it. `cwFeed:` names
+        // the tracker leg behind every late publish, and `cwSeason:` the
+        // build's net lookups against their budget.
+        if (CwComposeTrace.lines().isNotEmpty()) {
+            report.begin("cw-compose", protected = true)
+            CwComposeTrace.lines().forEach { report.appendLine(it) }
+        }
         // What the Continue Watching / Upcoming evaluation last decided, per show
         // and per leg: which shows the CW leg skipped and why (watched vs aired),
         // which it kept, and what the caught-up blob said when leg (c) read it

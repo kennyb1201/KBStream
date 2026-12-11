@@ -173,29 +173,33 @@ class CwLoadBoundsContractTest {
             // The call names what changed it since spec 2026-12-08, so the
             // pin is the publish and its source rather than the one-line call.
             squash(viewModel).contains("noteCwPublished(") &&
-                squash(viewModel).contains("source = \"publish\"") &&
+                // Since spec 2026-12-11 (F3) the source is the leg that caused
+                // the publish, not a constant: the default is `publish`.
+                squash(viewModel).contains("private fun publishUpNext(") &&
+                squash(viewModel).contains("source: String = \"publish\"") &&
                 squash(viewModel).contains("fun noteContinueWatchingFirstPaint(") &&
                 squash(viewModel).contains("\"artTimeout cards=\$cards art=\$withArt late=\$late\"")
         )
         assertTrue(
             "and the rail reports the paint it actually reached, with its art count",
             squash(home).contains(
-                "onFirstPaint?.invoke( cards.size, cards.count { item -> upNextCardHasArt(item) } )"
+                "onFirstPaint?.invoke( cards.size, cards.count { item -> upNextCardHasArt(item) }, composeFacts() )"
             )
         )
         assertTrue(
-            "the paint must reach the ViewModel above the rail",
+            "the paint must reach the ViewModel above the rail, with the rail's position " +
+                "since spec 2026-12-11 (F1)",
             squash(home).contains(
-                "onFirstPaint = { cards, withArt -> " +
-                    "viewModel.noteContinueWatchingFirstPaint(cards, withArt) }"
+                "onFirstPaint = { cards, withArt, facts -> " +
+                    "viewModel.noteContinueWatchingFirstPaint(cards, withArt, facts) }"
             )
         )
         assertTrue(
             "and the rail reports entering composition too, so `firstPaint` can be " +
                 "read as starvation or as a gate - the 0.9.654 paste's 100s is one " +
                 "or the other and nothing else on the line says which",
-            squash(home).contains("onComposed = { viewModel.noteContinueWatchingComposed() }") &&
-                squash(viewModel).contains("fun noteContinueWatchingComposed()") &&
+            squash(home).contains("onComposed = { facts -> viewModel.noteContinueWatchingComposed(facts) }") &&
+                squash(viewModel).contains("fun noteContinueWatchingComposed(facts: CwComposeFacts") &&
                 squash(viewModel).contains("\"railComposed cards=\${_upNext.value.size}\"")
         )
         assertTrue(

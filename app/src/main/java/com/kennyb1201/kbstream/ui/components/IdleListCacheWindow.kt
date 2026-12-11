@@ -59,6 +59,40 @@ fun rememberIdleLazyListState(
     initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset
 )
 
+/**
+ * The window Home's RAILS column pre-composes (spec 2026-12-11, F2).
+ *
+ * [IdleListCacheWindow]'s half-viewport is enough for a walk into the next row,
+ * but Home's first screenful is the hero plus only a rail or two: Continue
+ * Watching can sit one item below the viewport on a cold start and then wait
+ * for a scroll to compose at all. Build 6898's paste is that shape - published
+ * 48 cards at +3.8 s, composed at +44 s - and the viewer's own walk down the
+ * column is what finally handed the rail to Compose.
+ *
+ * Two viewports ahead and one behind composes the rails a viewer reaches with
+ * one step from the top, while the frame budget is idle. It never forces a rail
+ * far below the fold, and it never reorders anything: a rail the arrangement put
+ * below the window still composes when it is reached, and the trace says
+ * `belowFold=true` for it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+object HomeRailsCacheWindow : LazyLayoutCacheWindow {
+    override fun Density.calculateAheadWindow(viewport: Int): Int = viewport * 2
+    override fun Density.calculateBehindWindow(viewport: Int): Int = viewport
+}
+
+/** Home's rails column state: [HomeRailsCacheWindow] in one place. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+fun rememberHomeRailsListState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0
+): LazyListState = rememberLazyListState(
+    cacheWindow = HomeRailsCacheWindow,
+    initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+    initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset
+)
+
 /** A grid state that carries [IdleListCacheWindow]; see [rememberIdleLazyListState]. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
