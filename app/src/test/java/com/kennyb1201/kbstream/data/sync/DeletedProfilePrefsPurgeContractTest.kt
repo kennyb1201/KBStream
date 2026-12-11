@@ -218,7 +218,9 @@ class DeletedProfilePrefsPurgeContractTest {
     fun `a retired row is refused by the applier, not applied as data`() {
         val payloads = readSource(PAYLOADS)
         val body = functionBody("suspend fun applyForProfile(", payloads)
-        val retired = body.indexOf("if (PrefsRowTombstones.isRetired(payload)) return")
+        // F1 (release blocker spec 2026-12-11) opens a SECRET envelope before this
+        // test runs, so the tombstone check reads the OPENED payload.
+        val retired = body.indexOf("if (PrefsRowTombstones.isRetired(opened)) return")
         // The key dispatch moved into its own function with the F5 apply gate
         // (release blocker spec 2026-12-11), so the ordering this pins is
         // "retired is refused before the dispatch is reached" rather than a
@@ -231,7 +233,7 @@ class DeletedProfilePrefsPurgeContractTest {
                 "an empty value",
             retired < dispatch
         )
-        val keyed = functionBody("private fun applyForKey(", payloads)
+        val keyed = functionBody("suspend fun applyForKey(", payloads)
         assertTrue(
             "F1: every key is dispatched in one place",
             keyed.contains("when (prefKey) {")

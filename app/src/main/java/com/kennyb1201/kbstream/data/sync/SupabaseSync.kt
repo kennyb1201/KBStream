@@ -4688,7 +4688,10 @@ object SupabaseSync {
         }.onFailure { e ->
             if (e is CancellationException) throw e
             Log.w(TAG, "key ring write failed: ${Redaction.text(e.message)}")
-            recordSyncError("Secret keys", e)
+            recordSyncError(
+                "Secret keys",
+                e as? Exception ?: RuntimeException(e.javaClass.simpleName)
+            )
         }.isSuccess
     }
 

@@ -1888,7 +1888,7 @@ object PrefsPayloadBuilder {
      * [scopedPrefs] hands its [buildAll] builder. Only the SIGNED-OUT delete purge
      * reads this (see [localPrefKeysForProfile]).
      */
-    private val STORE_KEYS: List<Pair<String, List<String>>> = listOf(
+    internal val STORE_KEYS: List<Pair<String, List<String>>> = listOf(
         KEY_DISPLAY_PREFS to listOf(DISPLAY_PREFS_STORE),
         KEY_ADDONS to listOf("kbstream_addons"),
         KEY_LIBRARY_HOME_RAILS to
@@ -2232,7 +2232,10 @@ object PrefsPayloadApplier {
      * Split out of [applyForProfile] so the gate cannot be bypassed by a new key
      * being added here with its own early returns.
      */
-    private fun applyForKey(
+    // Suspend since F1 (release blocker spec 2026-12-11): the addons handler
+    // serializes through AddonManager's apply mutex, and the entry point that
+    // dispatches here (applyForProfile) is already a suspend function.
+    private suspend fun applyForKey(
         context: Context,
         profileId: String?,
         prefKey: String,
@@ -2313,8 +2316,9 @@ object PrefsPayloadApplier {
             prefKey,
             deletedAtMs
         )
-        val exclusive = STORE_KEYS.firstOrNull { it.first == prefKey }?.second.orEmpty()
-            .filter { store -> STORE_KEYS.count { pair -> store in pair.second } == 1 }
+        val storeKeys = PrefsPayloadBuilder.STORE_KEYS
+        val exclusive = storeKeys.firstOrNull { it.first == prefKey }?.second.orEmpty()
+            .filter { store -> storeKeys.count { pair -> store in pair.second } == 1 }
         exclusive.forEach { store ->
             runCatching {
                 profilePrefs(context, store, profileId).edit().clear().apply()

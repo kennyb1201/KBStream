@@ -12,6 +12,7 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
@@ -99,7 +100,7 @@ object BackupManager {
      * no profiles these resolve to the legacy/global names unchanged.
      */
     private fun scopedPrefs(context: Context, baseName: String) =
-        Prefs.file(context, ProfileManager.prefsName(context, baseName))
+        Prefs.file(context, ProfileStorage.prefsName(context, baseName))
 
     /** Serializes current state. Returns a summary. */
     suspend fun export(context: Context, uri: Uri, passphrase: String): String =

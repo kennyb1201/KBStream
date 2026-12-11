@@ -105,7 +105,7 @@ internal object SetupTransfer {
      * invalidate the old one by replacement, which is the only way a dead code
      * comes back to life - it never does.
      */
-    fun begin(context: Context, nowMs: Long = System.currentTimeMillis()): Session {
+    fun begin(context: Context, nowMs: Long = System.currentTimeMillis()): SetupSession {
         val app = context.applicationContext
         val deviceId = deviceId(app)
         synchronized(pendingLock) {
