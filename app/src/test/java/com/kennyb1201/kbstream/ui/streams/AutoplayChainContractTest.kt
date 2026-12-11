@@ -103,7 +103,11 @@ class AutoplayChainContractTest {
         )
         assertTrue(
             "the tabs are picker work too",
-            viewModel.contains("val addonGroupList = if (!badgesAwaited) {")
+            // The build stays the one off-Main pass (the test above pins its
+            // marker); the autoplay branch returns early and the publication
+            // below is what actually withholds them.
+            viewModel.contains("if (!badgesAwaited) {") &&
+                viewModel.contains("if (badgesAwaited) publishGroups(addonGroupList)")
         )
         assertTrue(
             "and an unbadged answer cannot stand as the target's finished load",

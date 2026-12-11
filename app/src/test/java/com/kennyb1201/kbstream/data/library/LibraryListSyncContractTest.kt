@@ -764,7 +764,7 @@ class LibraryListSyncContractTest {
         // A source that did not answer is absent, never empty.
         assertContains(
             runOnce,
-            "if (wanted.isEmpty()) return false",
+            "if (wantedNow.isEmpty()) return false",
             "a profile switch during the wait is re-read, not assumed"
         )
         assertContains(
@@ -772,10 +772,17 @@ class LibraryListSyncContractTest {
             "runCatchingCancellable { bingecat.snapshot() }.getOrNull()",
             "a failed BingeCat read is null, not an empty list"
         )
+        // A reused snapshot is answered by its own freshness TTL; a FRESH one
+        // must have been fetched inside this pass (spec 2026-12-11, F5).
         assertContains(
             launch,
-            "snapshot.refreshedAtMs >= readAt",
+            "if (!reusable && snapshot.refreshedAtMs < readAt) return null",
             "and only a snapshot this pass fetched may prune"
+        )
+        assertContains(
+            launch,
+            "railSourceMode(cachedSnapshot.refreshedAtMs, readAt) == \"hit\"",
+            "while the reused one is the pass's own TTL hit"
         )
         assertContains(
             launch,
