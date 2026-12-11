@@ -24,8 +24,9 @@ class PlayBundleGateContractTest {
     @Test
     fun `the bundle carries a symbol table`() {
         assertTrue(
-            "native crash reports in Play Console need symbols in the AAB",
-            gradle.contains("nativeDebugSymbolLevel = \"SYMBOL_TABLE\"")
+            "native crash reports in Play Console need symbols in the AAB; AGP's " +
+                "DSL is buildTypes.release.ndk.debugSymbolLevel",
+            gradle.contains("debugSymbolLevel = \"symbol_table\"")
         )
     }
 

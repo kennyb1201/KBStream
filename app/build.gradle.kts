@@ -464,8 +464,18 @@ android {
             // debug APK with a filter and finding only that ABI's lib/ dir in
             // it. Debug is deliberately left unfiltered so an x86_64 emulator
             // can still run the app.
+            //
+            // debugSymbolLevel: Play Console's own native crash reports are
+            // built from the symbols the AAB carries, and this app's crashes
+            // are mostly native (MPV, FFmpeg, libass, libdovi). Without this,
+            // Play shows addresses where Sentry shows frames - the Sentry
+            // upload on a tag is not a substitute, because Play vitals never
+            // see that upload. "symbol_table", not "full" (decision
+            // 2026-12-11, docs/play_listing.md): function-level frames for a
+            // small size cost; CI prints the AAB size so the cost is measured.
             ndk {
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                debugSymbolLevel = "symbol_table"
                 // Belt and braces for the profile CAPTURE, which runs on an
                 // x86_64 emulator: the variant the generator installs is built
                 // from this block. The plugin may override the filter for its
@@ -495,19 +505,6 @@ android {
                 abiFilters.clear()
             }
         }
-    }
-
-    // Play Console's own native crash reports are built from the symbols the
-    // AAB carries, and this app's crashes are mostly native: MPV, FFmpeg,
-    // libass, libdovi. Without this block Play shows addresses where Sentry
-    // shows frames - the Sentry upload on a tag is not a substitute, because
-    // Play vitals never see that upload.
-    //
-    // SYMBOL_TABLE, not FULL (decision 2026-12-11, docs/play_listing.md):
-    // function-level frames for a small size cost. FULL is a later, measured
-    // decision, not a default.
-    bundle {
-        nativeDebugSymbolLevel = "SYMBOL_TABLE"
     }
 
     // Sentry: upload the R8 mapping on release builds so crash reports
