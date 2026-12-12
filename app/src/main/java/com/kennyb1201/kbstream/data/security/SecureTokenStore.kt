@@ -156,6 +156,21 @@ object SecureTokenStore {
     private val cache = ConcurrentHashMap<String, Open>()
 
     /**
+     * The in-memory store of a device with no usable keyset, kept so the SAME
+     * instance answers every open.
+     *
+     * It used to be created per call, which made the degradation worse than the
+     * words "session only" promise: a caller that wrote a value and a caller
+     * that read it back got two different empty maps, so a parent PIN written
+     * while the keystore was broken could not be verified even within the one
+     * session it was supposed to survive. Pinned by the release-variant PIN
+     * tests.
+     */
+    private class OpenSession(val prefs: SessionOnlyPrefs, val owner: Context)
+
+    private val sessions = ConcurrentHashMap<String, OpenSession>()
+
+    /**
      * False once a keyset could not be built on this device. Process-wide: the
      * keystore does not come back within a run, and paying for it on every
      * store would slow down exactly the devices that are already broken.
@@ -201,6 +216,7 @@ object SecureTokenStore {
     ): SharedPreferences {
         val appContext = context.applicationContext
         cache[name]?.let { if (it.owner === appContext) return it.prefs }
+        sessions[name]?.let { if (it.owner === appContext) return it.prefs }
         return synchronized(cache) {
             val existing = cache[name]
             if (existing != null && existing.owner === appContext) {
@@ -208,10 +224,14 @@ object SecureTokenStore {
             } else {
                 existing?.prefs?.close()
                 open(appContext, name, legacyPlaintext).also { store ->
-                    // Only a persisted store can be cached: the session-only one
-                    // must be returned again (the next call would otherwise get a
-                    // DataStorePrefs over a file we deliberately did not write).
-                    if (store is DataStorePrefs) cache[name] = Open(store, appContext)
+                    // Each kind keeps its own map: a persisted store is closed
+                    // and reopened for a new owner, while the session-only one
+                    // has nothing to reopen and must simply be the same object.
+                    when (store) {
+                        is DataStorePrefs -> cache[name] = Open(store, appContext)
+                        is SessionOnlyPrefs ->
+                            sessions[name] = OpenSession(store, appContext)
+                    }
                 }
             }
         }
@@ -608,6 +628,7 @@ object SecureTokenStore {
 
     private fun evict(name: String) {
         cache.remove(name)?.prefs?.close()
+        sessions.remove(name)
         modes.remove(name)
     }
 
