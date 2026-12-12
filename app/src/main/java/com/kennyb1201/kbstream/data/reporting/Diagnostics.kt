@@ -182,12 +182,8 @@ object Diagnostics {
         // point at instead of every poller at once.
         report.appendLine(PollerRegistry.line())
         report.appendLine(syncLine(app))
-        // The MDBList key's day (counts only, never key material), directly
-        // after sync: that is where a capture's reader looks for it, and the
-        // tracker section once grew in front of it and pushed it out. The
-        // token-store line below arrived later and belongs under this one for
-        // the same reason - a line that reads the budget must not be the third
-        // thing in the section.
+        // The MDBList key's day, directly after sync: that is where a capture's
+        // reader looks for it (counts only, never key material).
         report.appendLine(MdbListClient.localBudgetLine(app))
         // F9 (release blocker spec 2026-12-11): which encryption the stored
         // sign-ins got. No values, no store names - "plain:2" is enough to say

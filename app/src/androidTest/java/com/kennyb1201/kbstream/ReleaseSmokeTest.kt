@@ -1,0 +1,76 @@
+package com.kennyb1201.kbstream
+
+import android.app.Activity
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The minified launch gate (release blocker spec 2026-12-11, F4).
+ *
+ * Nothing in this repo ever installed a built APK: unit tests run on the JVM and
+ * the only device runs are the benchmark and the profile capture. R8 with Moshi,
+ * Hilt and sentry-native is where a release-only crash hides, so the first place
+ * it was found would have been Play pre-launch.
+ *
+ * The suite is deliberately small and offline: the assertions are that the app
+ * comes up and stays up, not that any network leg answered. A box with no
+ * connectivity has to reach a screen anyway, and that is the property a release
+ * build can lose silently.
+ *
+ * Run against a build type with `-Pandroid.testInstrumentationRunnerArguments`
+ * unset; CI runs it on an emulator (see .github/workflows/android-smoke.yml),
+ * which starts non-blocking and is flipped to blocking once it is green.
+ */
+@RunWith(AndroidJUnit4::class)
+class ReleaseSmokeTest {
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun `the app launches and stays up`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertFalse("the activity finished during launch", activity.isFinishing)
+                assertFalse("the activity was destroyed during launch", activity.isDestroyed)
+                assertTrue(
+                    "no content view was set, so nothing was composed",
+                    activity.window.decorView.childCount > 0
+                )
+            }
+            // The process has to survive the first frames, not only onCreate:
+            // a Hilt or R8 failure usually lands in the first recomposition.
+            Thread.sleep(LAUNCH_SETTLE_MS)
+            scenario.onActivity { activity: Activity ->
+                assertFalse("the activity finished after its first frames", activity.isFinishing)
+            }
+        }
+    }
+
+    @Test
+    fun `a relaunch after a clean finish comes back up`() {
+        // The process-death stand-in the spec asks for: finish, relaunch, and
+        // require the same screen rather than a crash on restored state.
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.finish() }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertFalse("the relaunch finished during launch", activity.isFinishing)
+                assertTrue(
+                    "the relaunched activity set no content",
+                    activity.window.decorView.childCount > 0
+                )
+            }
+        }
+    }
+
+    private companion object {
+        /** Long enough for the first composition, short enough for a CI job. */
+        const val LAUNCH_SETTLE_MS = 4_000L
+    }
+}

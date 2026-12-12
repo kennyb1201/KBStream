@@ -1,0 +1,71 @@
+# Instrumented smoke gate (release blocker spec 2026-12-11, F4 + F7.2).
+#
+# Nothing in this repo ever installed a built APK: the unit tests run on the JVM
+# and the only device runs are the benchmark and the profile capture. R8 plus
+# Moshi, Hilt and sentry-native is where a release-only crash hides, and Play
+# pre-launch used to be the first instrumented run.
+#
+# This starts NON-BLOCKING on purpose: the suite is new, no runner existed
+# before it, and a red gate on day one would stop the release train for a test
+# bug rather than a product bug. Flip `continue-on-error` to false (and make the
+# job a required check) once two consecutive runs are green on a tag.
+#
+# The 16 KB page-size leg is not here yet: the GitHub runner is x86_64 and its
+# API 35 images boot with 4 KB pages, so a real 16 KB boot needs an arm64 image
+# or a device. That half of F7 stays open and is stated as open in docs/.
+name: Android smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+concurrency:
+  group: android-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Release smoke on API 35 emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the instrumented smoke suite
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest --stacktrace \
+              -Pandroid.testInstrumentationRunnerArguments.notAnnotation=androidx.test.filters.FlakyTest
+
+      - name: Upload the test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-reports
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+          if-no-files-found: ignore

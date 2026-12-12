@@ -332,6 +332,10 @@ android {
         // behavior changes (edge-to-edge enforcement, predictive back, tablet
         // orientation locks) still need a device pass.
         targetSdk = 36
+        // Instrumentation: the release smoke suite in app/src/androidTest has
+        // never had a runner to launch under, so nothing ever installed a built
+        // APK (release blocker spec 2026-12-11, F4).
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = ciVersionCode
         versionName = ciVersionName
 
@@ -1064,6 +1068,9 @@ dependencies {
     // from compileSdk (37), so it needs a release that ships an android-all jar
     // for 35 - 4.14 was the floor for that, and 4.17 is the current line.
     testImplementation(libs.robolectric)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.androidx.test.core.ktx)
     // TestNavHostController (spec 2026-11-30, production-chip Back): the
