@@ -41,6 +41,14 @@ class ParentPinTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Before
+    fun allowThePlainTokenStore() {
+        // The suite also runs on the release variant, where MainApplication
+        // turns the plaintext fallback off before any test runs. These cases
+        // need a store that survives the call, not the release rule.
+        com.kennyb1201.kbstream.data.security.SecureTokenStore
+            .allowPlaintextFallback = true
+    }
+
     fun setUp() {
         // The guard is an object with a Context it does not own (MainActivity
         // hands it one at launch), so the test plays that part.

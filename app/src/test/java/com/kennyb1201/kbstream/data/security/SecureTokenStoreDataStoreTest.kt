@@ -6,6 +6,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +34,20 @@ import org.robolectric.annotation.Config
 class SecureTokenStoreDataStoreTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    /**
+     * The plaintext fallback ON for this class only.
+     *
+     * It is not a weakening of the release rule: `MainApplication` turns the
+     * fallback off for a shipped build, and `ReleasePrivacyContractTest` pins
+     * that line. But the suite runs on BOTH variants, and on the release one the
+     * flag is already false by the time these cases run - so every case here
+     * measured the memory-only store instead of the plain one it describes.
+     */
+    @Before
+    fun allowThePlainStore() {
+        SecureTokenStore.allowPlaintextFallback = true
+    }
 
     /** The files this store owns for [name], whichever mode it opened in. */
     private fun secureFiles(name: String): List<File> =
