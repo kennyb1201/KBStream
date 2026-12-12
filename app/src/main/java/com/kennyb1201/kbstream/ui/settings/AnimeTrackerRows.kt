@@ -20,6 +20,7 @@ import com.kennyb1201.kbstream.data.mal.MalApiClient
 import com.kennyb1201.kbstream.data.mal.MalAuth
 import com.kennyb1201.kbstream.data.mal.MalConnectionState
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import kotlinx.coroutines.delay
 
@@ -148,6 +149,18 @@ internal fun AnimeTrackerRows(
                         TasteRatingTracker.ANILIST
                     )
                     null
+                }
+            },
+            // TV only: the phone approves and catches `kbstream://oauth/anilist`;
+            // this device learns about the session on a sync round, and the periodic
+            // one can be minutes away. Field report 2026-12-12.
+            onCheckPhone = if (phone) {
+                null
+            } else {
+                {
+                    SupabaseSync.syncNow(context)
+                    kotlinx.coroutines.delay(3_000)
+                    aniListRevision++
                 }
             },
             onDisconnect = {

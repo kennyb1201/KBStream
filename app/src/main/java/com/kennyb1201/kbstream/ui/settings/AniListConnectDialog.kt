@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.data.anime.AniListAuth
 import com.kennyb1201.kbstream.data.anime.AniListConnectionState
 import com.kennyb1201.kbstream.data.anime.AniListLinks
 import com.kennyb1201.kbstream.ui.components.KBQrCode
@@ -69,6 +70,14 @@ internal fun AniListConnectDialog(
     missingClientSecret: Boolean = false,
     onDismiss: () -> Unit,
     onConnect: suspend (token: String) -> String?,
+    /**
+     * TV ONLY: one pull, so a session the PHONE approved shows up here without
+     * waiting for the periodic round (field report 2026-12-12: "on TV, Authorize
+     * opens the KBStream phone app instead of completing on TV" - the phone
+     * catching `kbstream://oauth/anilist` is how that flow works, and this device
+     * only learns about it on a sync).
+     */
+    onCheckPhone: (suspend () -> Unit)? = null,
     onDisconnect: () -> Unit,
     onSaveUsername: (String?) -> Unit
 ) {
@@ -76,6 +85,10 @@ internal fun AniListConnectDialog(
     var username by remember { mutableStateOf(currentUsername.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // TV only: the state of the "CHECK FOR APPROVAL" press, kept apart from
+    // [error] because it is news, not a failure.
+    var checking by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
 
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -172,6 +185,60 @@ internal fun AniListConnectDialog(
                                 if (!phone) {
                                     KBQrCode(url = authorizeUrl)
                                 }
+                            }
+                        }
+                        if (!phone && onCheckPhone != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AnimeDialogButton(
+                                    phone = phone,
+                                    onClick = {
+                                        if (checking) return@AnimeDialogButton
+                                        checking = true
+                                        status = null
+                                        scope.launch {
+                                            onCheckPhone()
+                                            checking = false
+                                            if (AniListAuth.connectionState(context) ==
+                                                AniListConnectionState.Connected
+                                            ) {
+                                                onDismiss()
+                                            } else {
+                                                status = "Not approved yet. Approve on the " +
+                                                    "phone, then press again."
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (checking) "CHECKING…" else "CHECK FOR APPROVAL",
+                                        color = KBTextHi,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "A TV has no browser to catch the approval, so " +
+                                        "the phone finishes it and this pulls the session over.",
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            status?.let { line ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = line,
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
