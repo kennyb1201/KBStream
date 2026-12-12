@@ -56,11 +56,12 @@ jobs:
           disable-animations: true
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          # Benchmark variant, not debug: testBuildType is "benchmark" in
-          # app/build.gradle.kts, so this installs the same R8 output the release
-          # ships (signed with the debug key) and proves the minified launch.
+          # RELEASE, not debug: -Pkbstream.smokeSigning builds the real minified,
+          # shrunk release output, signed with the debug key (and with every ABI,
+          # because this runner is x86_64) so it can be installed here. No other
+          # job passes the property, so the published APK is unchanged.
           script: |
-            ./gradlew :app:connectedBenchmarkAndroidTest --stacktrace
+            ./gradlew :app:connectedReleaseAndroidTest -Pkbstream.smokeSigning --stacktrace
 
       - name: Upload the test reports
         if: always()

@@ -265,6 +265,12 @@ val releaseSigningConfigured =
 // property, so a released APK still ships exactly the two ABIs it always has.
 val captureAbi = providers.gradleProperty("kbstream.captureAbi").orNull
 
+/**
+ * True only for the instrumented smoke job (F4): it builds the real release
+ * output and signs it with the debug key so an emulator can install it.
+ */
+val smokeSigning = providers.gradleProperty("kbstream.smokeSigning").isPresent
+
 // Release version stamping (set by CI; local builds fall back to dev values).
 // VERSION_CODE=github.run_number makes every CI build strictly higher than the
 // last, so `adb install -r` upgrades cleanly and bug reports identify builds.
@@ -455,7 +461,19 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            // The instrumented smoke gate (release blocker spec 2026-12-11, F4)
+            // installs RELEASE, not debug: R8 with Moshi, Hilt and sentry-native
+            // is where a release-only crash hides. A CI-signed release cannot be
+            // installed by an emulator job without the keystore, so that one job
+            // passes -Pkbstream.smokeSigning: the same minified, shrunk output,
+            // signed with the debug key (and carrying every ABI, because the
+            // runner is x86_64). Nothing else passes the property, so the
+            // published APK is untouched.
+            signingConfig = if (smokeSigning) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release")
+            }
             // Release ships to ARM televisions. The merged native set carries
             // FOUR ABIs - libmpv's FFmpeg stack and sentry-native each bring
             // their own - of which two are real targets: arm64-v8a on newer
@@ -479,6 +497,9 @@ android {
             // small size cost; CI prints the AAB size so the cost is measured.
             ndk {
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                // The smoke job installs on an emulator, which needs the ABI the
+                // host runs. Only the smoke property takes the filter off.
+                if (smokeSigning) abiFilters.clear()
                 debugSymbolLevel = "symbol_table"
                 // Belt and braces for the profile CAPTURE, which runs on an
                 // x86_64 emulator: the variant the generator installs is built
@@ -510,18 +531,6 @@ android {
             }
         }
     }
-
-    // The instrumented smoke suite runs against the MINIFIED build (release
-    // blocker spec 2026-12-11, F4), not debug: R8 with Moshi, Hilt and
-    // sentry-native is the place a release-only crash hides, and a debug install
-    // proves nothing about it.
-    //
-    // `benchmark`, not `release`: the benchmark build type is a copy of release
-    // (initWith: same minify, same shrink, not debuggable) signed with the debug
-    // key, so the emulator job can install it without the CI keystore - the
-    // same reason the macrobenchmark module uses it. The R8 output is what the
-    // release build produces; only the signature differs.
-    testBuildType = "benchmark"
 
     // Sentry: upload the R8 mapping on release builds so crash reports
     // arrive with real class/method names instead of obfuscated ones
