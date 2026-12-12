@@ -138,6 +138,13 @@ internal object DebridAddons {
             val key = SourceAddonPreference.normalize(identity)
             if (key in FAMILY_TOKENS) return@any true
             if (FAMILY_TOKENS.any { family -> key.startsWith(family) }) return@any true
+            // AIOSInstant is the P2P hash feeder that sits beside AIOStreams on
+            // the reported install. It matched nothing before - `aiosinstant`
+            // neither equals nor starts with `aiostreams` - so its rows were the
+            // ones a paste called `addon=http` even when the row was a hash the
+            // viewer's TorBox served (6918, R2/R6). The `aios` prefix names it
+            // without touching the AIOStreams spelling.
+            if (key.startsWith(ASIDE_TOKEN)) return@any true
             // ... and the words the decoration leaves: "ElfHosted | AIOStreams"
             // does not start with the family, but one of its tokens is it.
             val tokens = identity
@@ -149,6 +156,15 @@ internal object DebridAddons {
 
     /** The family names in the spelling [isDebridCapable] compares against. */
     private val FAMILY_TOKENS: Set<String> = normalizedIds()
+
+    /**
+     * The prefix AIOSInstant is spelled with, as `aios-instant` or `aiosinstant`.
+     *
+     * Kept separate from [FAMILY_TOKENS] on purpose: the wait and the report
+     * name this add-on, but it is not AIOStreams itself, so a rule that asks for
+     * the primary add-on by name does not get this one for free.
+     */
+    private const val ASIDE_TOKEN = "aios"
 
     /** Where one identity's words begin and end: everything not a letter or digit. */
     private val TOKEN_BOUNDARY = Regex("[^a-z0-9]+")

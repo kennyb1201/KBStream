@@ -100,6 +100,20 @@ class DebridAddonsTest {
     }
 
     @Test
+    fun `the AIOSInstant feeder beside AIOStreams is named, not invisible`() {
+        // The reported install runs AIOSInstant next to AIOStreams. It matched
+        // no family word, so its rows read as plain HTTP even when the hash was
+        // proven cached, and the wait never counted it (6918, R2/R6).
+        assertTrue(DebridAddons.isDebridCapable("AIOSInstant"))
+        assertTrue(DebridAddons.isDebridCapable("AIOS Instant"))
+        assertTrue(DebridAddons.isDebridCapable("aios-instant"))
+        assertTrue(
+            "and the AIOStreams family still matches on its own spelling",
+            DebridAddons.isDebridCapable("aiostreams")
+        )
+    }
+
+    @Test
     fun `a non-debrid stream add-on does not keep the press listening`() {
         for (identity in listOf("HDHub", "Penguplay", "FlixStreams", "Torrentio", "", "   ")) {
             assertTrue(
