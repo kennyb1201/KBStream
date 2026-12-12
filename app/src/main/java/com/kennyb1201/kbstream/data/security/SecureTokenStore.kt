@@ -106,8 +106,16 @@ object SecureTokenStore {
      */
     private const val MASTER_KEY_ALIAS = "kbstream_secure_prefs_v1"
 
-    /** Where Tink keeps the keyset, wrapped by that AndroidKeyStore key. */
+    /**
+     * Where Tink keeps the keyset, wrapped by that AndroidKeyStore key.
+     *
+     * Two names, and they are not interchangeable: [KEYSET_NAME] is the key
+     * inside the preferences file, [KEYSET_PREFS] is the file. The master key URI
+     * is a THIRD argument, and only to `withMasterKeyUri` - see [buildAead].
+     */
     private const val KEYSET_NAME = "kbstream_secure_keyset"
+
+    private const val KEYSET_PREFS = "kbstream_secure_keyset_prefs"
 
     /** The keyset's AndroidKeyStore URI. */
     private const val MASTER_KEY_URI = "android-keystore://$MASTER_KEY_ALIAS"
@@ -478,7 +486,10 @@ object SecureTokenStore {
         val aead = runCatching { aead(context) }.getOrElse { e ->
             // simpleName of the CAUSE is the actionable half: the wrapper this
             // throws is always IllegalStateException.
-            keyFailure = (e.cause ?: e).javaClass.simpleName
+            val fault = e.cause ?: e
+            val words = fault.message?.take(60)?.trim()
+            keyFailure =
+                fault.javaClass.simpleName + if (words.isNullOrEmpty()) "" else ":$words"
             Log.w(
                 TAG,
                 "no usable keyset for '$name' (${e.javaClass.simpleName}: " +
@@ -526,8 +537,21 @@ object SecureTokenStore {
         }
     }
 
+    /**
+     * The keyset, wrapped by the AndroidKeyStore master key.
+     *
+     * `withSharedPref` takes (context, keyset name, PREFERENCES FILE name). The
+     * code here used to pass [MASTER_KEY_URI] as that third argument, so Android
+     * was asked for a preferences file called
+     * `android-keystore://kbstream_secure_prefs_v1` - which it refuses with
+     * `IllegalArgumentException`, and the master key URI was never set at all.
+     * Every store on every device therefore fell back, and the field reports of
+     * 2026-12-12 (TCL and the sync phone, `plain:11/IllegalArgumentException`)
+     * were this one wrong argument, not a broken keystore.
+     */
     private fun buildAead(context: Context): Aead = AndroidKeysetManager.Builder()
-        .withSharedPref(context, KEYSET_NAME, MASTER_KEY_URI)
+        .withSharedPref(context, KEYSET_NAME, KEYSET_PREFS)
+        .withMasterKeyUri(MASTER_KEY_URI)
         .withKeyTemplate(AesGcmKeyManager.aes256GcmTemplate())
         .build()
         .keysetHandle

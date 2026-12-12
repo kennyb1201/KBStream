@@ -159,8 +159,35 @@ class ReleasePrivacyContractTest {
         )
         assertTrue(
             "the reason is the exception class, not the word fallback",
-            store.contains("keyFailure = (e.cause ?: e).javaClass.simpleName") &&
+            store.contains("fault.javaClass.simpleName + if (words.isNullOrEmpty())") &&
                 store.contains("\"token store fallback: \${keyFailureWord()}\"")
+        )
+    }
+
+    /**
+     * The 2026-12-12 field report named `IllegalArgumentException` on two
+     * devices. Tink's `withSharedPref` takes a preferences FILE name as its third
+     * argument; the code passed the master key URI there and never called
+     * `withMasterKeyUri` at all, so no keyset could ever be built. This pins the
+     * three arguments apart, because reading them as one is what cost a release.
+     */
+    @Test
+    fun theKeysetNamesItsFileAndItsMasterKeySeparately() {
+        assertTrue(
+            "withSharedPref must take a preferences file name, not the key URI",
+            store.contains(".withSharedPref(context, KEYSET_NAME, KEYSET_PREFS)") &&
+                !store.contains(".withSharedPref(context, KEYSET_NAME, MASTER_KEY_URI)")
+        )
+        assertTrue(
+            "the master key URI goes to withMasterKeyUri",
+            store.contains(".withMasterKeyUri(MASTER_KEY_URI)")
+        )
+        assertTrue(
+            "the two names are distinct constants",
+            store.contains("private const val KEYSET_NAME = \"kbstream_secure_keyset\"") &&
+                store.contains(
+                    "private const val KEYSET_PREFS = \"kbstream_secure_keyset_prefs\""
+                )
         )
     }
 
