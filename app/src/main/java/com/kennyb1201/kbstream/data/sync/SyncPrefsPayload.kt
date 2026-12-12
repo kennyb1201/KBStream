@@ -2206,19 +2206,52 @@ object PrefsPayloadApplier {
      * stamp is still recorded so a realtime row older than the restore cannot
      * overwrite it afterwards.
      *
-     * Auth keys, API keys and the profiles blob are NOT here: the caller filters
-     * them out (tracker grants never travel, and PIN hashes are re-set on the
-     * new device).
+     * The tracker grants are NOT here: a backup never carries them.
+     *
+     * 2026-12-12: a backup DOES carry the profiles blob and the API keys now, so
+     * the profiles are applied FIRST and the active profile is read after them.
+     * On a fresh device the list does not exist when the restore starts, and
+     * every profile-scoped section would otherwise land in the legacy store -
+     * restored profiles that read blank keys, which is the stranding the change
+     * exists to stop.
      */
     suspend fun applyRestore(
         context: Context,
         sections: List<Pair<String, JsonObject>>
     ) {
         if (sections.isEmpty()) return
-        val profileId = ProfileStorage.activeProfileId(context)
-        val stampScope = PrefsApplyStamps.scopeOf(profileId)
+        val ordered = sections.sortedBy {
+            if (it.first == PrefsPayloadBuilder.KEY_PROFILES) 0 else 1
+        }
         prefsApplyMutex.withLock {
-            sections.forEach { (prefKey, payload) ->
+            // The profiles land before anything profile-scoped, and the active id
+            // is read after them, so a section that belongs to the restored
+            // profile is written into that profile's store.
+            val profilesSection = ordered.firstOrNull {
+                it.first == PrefsPayloadBuilder.KEY_PROFILES
+            }
+            if (profilesSection != null) {
+                applyForKey(
+                    context = context,
+                    profileId = ProfileStorage.activeProfileId(context),
+                    prefKey = PrefsPayloadBuilder.KEY_PROFILES,
+                    payload = profilesSection.second,
+                    live = true
+                )
+            }
+            val profileId = ProfileStorage.activeProfileId(context)
+            val stampScope = PrefsApplyStamps.scopeOf(profileId)
+            ordered.forEach { (prefKey, payload) ->
+                if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) {
+                    PrefsApplyStamps.recordApplied(
+                        context,
+                        stampScope,
+                        prefKey,
+                        (payloadUpdatedAt(payload) ?: 0L)
+                            .coerceAtLeast(System.currentTimeMillis())
+                    )
+                    return@forEach
+                }
                 applyForKey(context, profileId, prefKey, payload, live = true)
                 PrefsApplyStamps.recordApplied(
                     context,

@@ -62,8 +62,10 @@ class BackupManagerWiringContractTest {
             backup.contains("key !in BackupDocument.EXCLUDED_SECTIONS")
         )
         assertTrue(
-            "and the summary names API keys and PINs as not carried",
-            backup.contains("API keys and PINs are not in it")
+            "the tracker grants are the only credentials left out, and the summary " +
+                "says what did come with the file",
+            backup.contains("Your API keys and profiles came with it") &&
+                backup.contains("This backup carries no API keys or profile list")
         )
         val reconnects = setupReconnects()
         listOf("Supabase", "Trakt", "Simkl", "BingeCat", "MDBList", "TorBox").forEach { need ->
@@ -218,6 +220,36 @@ class BackupManagerWiringContractTest {
         assertTrue(
             "and the export builds them with the same builders",
             backup.contains("PrefsPayloadBuilder.buildAll(context)")
+        )
+    }
+
+    // ── 2026-12-12: profiles and API keys travel with the file ─────────────
+
+    @Test
+    fun `the profiles and the api keys are carried, and the profiles land first`() {
+        assertFalse(
+            "a device restore needs the profile list: it is no longer excluded",
+            "profiles" in BackupDocument.EXCLUDED_SECTIONS
+        )
+        assertFalse(
+            "and the API keys are masked in Settings, so the file must carry them",
+            "api_keys" in BackupDocument.EXCLUDED_SECTIONS
+        )
+        assertTrue(
+            "the document no longer claims to leave the API keys and PINs behind",
+            !backup.contains("put(\"API keys\")") &&
+                !backup.contains("put(\"profile PINs\")")
+        )
+        val restore = prefs.substringAfter("suspend fun applyRestore(")
+            .substringBefore("_revision.value += 1")
+        assertTrue(
+            "the restore sorts the profiles section to the front",
+            restore.contains("if (it.first == PrefsPayloadBuilder.KEY_PROFILES) 0 else 1")
+        )
+        assertTrue(
+            "and reads the active profile only after that section is applied",
+            restore.indexOf("profilesSection") in
+                0 until restore.indexOf("val profileId = ProfileStorage.activeProfileId")
         )
     }
 

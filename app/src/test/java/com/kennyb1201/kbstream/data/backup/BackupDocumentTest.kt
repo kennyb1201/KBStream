@@ -118,6 +118,24 @@ class BackupDocumentTest {
     }
 
     @Test
+    fun `the profile list and the api keys are carried, not refused`() {
+        // 2026-12-12: a backup that left these out could not set up a device -
+        // the profile list was missing and the API keys are masked in Settings,
+        // so they could not be copied across by hand either.
+        val sections = JSONArray().apply {
+            put(JSONObject().put("key", "profiles").put("payload", JSONObject()))
+            put(JSONObject().put("key", "api_keys").put("payload", JSONObject()))
+        }
+        val parsed = BackupDocument.parse(document(sections = sections))
+        assertEquals(listOf("profiles", "api_keys"), parsed.sections.map { it.first })
+        assertTrue(
+            "and neither is still named as an excluded section",
+            "profiles" !in BackupDocument.EXCLUDED_SECTIONS &&
+                "api_keys" !in BackupDocument.EXCLUDED_SECTIONS
+        )
+    }
+
+    @Test
     fun `a profile mismatch names both sides, and the same profile is silent`() {
         val parsed = BackupDocument.parse(
             document(

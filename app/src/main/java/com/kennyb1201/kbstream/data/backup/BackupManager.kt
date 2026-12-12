@@ -173,10 +173,12 @@ object BackupManager {
                     if (profile.kidsMaxAge != null) put("kidsMaxAge", profile.kidsMaxAge)
                 })
             }
+            // 2026-12-12: profiles and API keys are CARRIED now (see
+            // BackupDocument.EXCLUDED_SECTIONS) - a restore that stranded them
+            // stranded the device, because the fields are masked and cannot be
+            // copied off the old one. The tracker sessions still are not.
             put("excluded", JSONArray().apply {
                 put("tracker sessions")
-                put("API keys")
-                put("profile PINs")
                 put("the Supabase account")
             })
             put("sections", JSONArray().apply {
@@ -314,10 +316,15 @@ object BackupManager {
             counts = counts,
             household = parsed.scope == BackupDocument.SCOPE_HOUSEHOLD
         )
-        val notCarried = if (parsed.version < BackupDocument.VERSION) {
-            " This is an older backup: tracker sessions, API keys and PINs are not in it."
-        } else {
-            " API keys and PINs are not in it; re-enter or re-set them here."
+        val carried = parsed.sections.map { it.first }.toSet()
+        val notCarried = when {
+            // A v2 file from before 2026-12-12 has no profiles or keys in it, and
+            // the version number alone cannot tell the two apart.
+            parsed.version < BackupDocument.VERSION ||
+                "api_keys" !in carried || "profiles" !in carried ->
+                " This backup carries no API keys or profile list: re-enter them here."
+            else -> " Your API keys and profiles came with it; tracker logins and the " +
+                "Supabase account did not."
         }
         return sentence + notCarried
     }

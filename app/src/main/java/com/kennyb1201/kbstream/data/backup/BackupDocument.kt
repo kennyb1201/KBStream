@@ -28,10 +28,20 @@ internal object BackupDocument {
 
     /**
      * Sections a backup must NEVER carry, and an imported file must never
-     * contain: tracker grants and API keys are account credentials, and the
-     * profiles blob carries PIN hashes. A file with one of these is refused
-     * rather than silently stripped - a document claiming to carry secrets is
-     * not one this build wrote.
+     * contain: the tracker grants are account credentials that arrive by an
+     * OAuth round trip on the device that will use them. A file with one of
+     * these is refused rather than silently stripped - a document claiming to
+     * carry secrets this build never writes is not one this build wrote.
+     *
+     * `api_keys` and `profiles` LEFT this set on 2026-12-12. They used to be
+     * excluded as credentials, and the result was a backup that could not
+     * restore a device: the profile list was missing, and the API keys were
+     * masked in Settings, so there was no way to carry them across by hand -
+     * the field report was "backup export says no profile included". A backup is
+     * the user's own file (encrypted unless they explicitly chose otherwise),
+     * so it carries both. The profile BLOB carries PIN hashes with it; that is
+     * the point of restoring the profile, and the plaintext-export warning names
+     * it.
      */
     val EXCLUDED_SECTIONS = setOf(
         "simkl_auth",
@@ -40,9 +50,7 @@ internal object BackupDocument {
         "bingecat_auth",
         "kitsu_auth",
         "mal_auth",
-        "anilist_auth",
-        "api_keys",
-        "profiles"
+        "anilist_auth"
     )
 
     /** The identity block the document carries. */

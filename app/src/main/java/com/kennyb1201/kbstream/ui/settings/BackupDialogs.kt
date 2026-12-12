@@ -63,9 +63,12 @@ fun BackupExportDialog(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "This file contains your add-on URLs, which may include " +
-                            "passwords. Anyone with this file has your setup. Treat it " +
-                            "like a password.",
+                        // 2026-12-12: the file carries the profiles (with their
+                        // PIN hashes) and the API keys now, so the warning names
+                        // them as well as the add-on URLs.
+                        text = "This file contains your profiles, your API keys and " +
+                            "your add-on URLs, which may include passwords. Anyone " +
+                            "with this file has your setup. Treat it like a password.",
                         color = KBDanger,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 8.dp)
