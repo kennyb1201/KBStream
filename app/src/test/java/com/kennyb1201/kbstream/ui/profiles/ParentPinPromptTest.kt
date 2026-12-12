@@ -45,6 +45,7 @@ class ParentPinPromptTest {
             .allowPlaintextFallback = true
     }
 
+    @Before
     fun setUp() {
         KidsTimeGuard.appContext = ApplicationProvider.getApplicationContext<Context>()
         KidsTimeGuard.setParentPin(null)

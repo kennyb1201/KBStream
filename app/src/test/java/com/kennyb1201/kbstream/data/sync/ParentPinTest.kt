@@ -49,6 +49,7 @@ class ParentPinTest {
             .allowPlaintextFallback = true
     }
 
+    @Before
     fun setUp() {
         // The guard is an object with a Context it does not own (MainActivity
         // hands it one at launch), so the test plays that part.
