@@ -62,6 +62,12 @@ class AniListCodeGrantWiringContractTest {
             "and the redirect URI the code was issued for",
             body.contains("put(\"redirect_uri\", ANILIST_REDIRECT_URI)")
         )
+        assertTrue(
+            "and the id this build was compiled with, so the function can refuse a " +
+                "build that is not the backend's app instead of letting AniList answer " +
+                "invalid_client (field, 2026-12-12)",
+            body.contains("put(\"client_id\", AniListConfig.clientId)")
+        )
         assertFalse(
             "no form body, so no client secret can be built here",
             body.contains("client_secret") || body.contains("codeExchangeForm")
@@ -94,6 +100,19 @@ class AniListCodeGrantWiringContractTest {
         assertTrue(
             "a failure answers a status and a sentence, never the upstream body",
             function.contains("AniList refused the exchange")
+        )
+        assertTrue(
+            "a build whose id is not this backend's is named with BOTH ids, before any " +
+                "token request is made - the 2026-12-12 field failure was a retired client " +
+                "id baked into one APK, and nothing in the paste said which",
+            function.contains("buildClientId !== clientId") &&
+                function.contains("Both must be the same app.")
+        )
+        assertTrue(
+            "and invalid_client is answered as what it is: an id and secret that are not " +
+                "a registered pair",
+            function.contains("if (code === \"invalid_client\")") &&
+                function.contains("not a matching ")
         )
     }
 

@@ -191,6 +191,17 @@ object Diagnostics {
         report.appendLine(
             "tokenStore=" + com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
         )
+        // AniList's client id as THIS BUILD carries it (2026-12-12). It is public -
+        // it is in every authorize URL the app prints and encodes into a QR - and
+        // the field failure it answers was a build compiled with a retired id:
+        // anilist.co refused the authorize page with `invalid_client`, and no paste
+        // said which id the APK was asking as. The backend's own line lives in the
+        // exchange function; this is the other half of that comparison.
+        report.appendLine(
+            "anilist client=" + com.kennyb1201.kbstream.data.anime.AniListConfig.clientId.ifBlank {
+                "none"
+            }
+        )
         // The tracker sessions' half of the sync section: which auth rows this
         // device published on its last push, and what it did with each pulled
         // one. The blobs are skipped silently when a profile never connected a

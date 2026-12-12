@@ -22,7 +22,7 @@ secret named in the table, and (locally) `local.properties`.
 | `MAL_CLIENT_ID` | `MAL_CLIENT_ID` | Public client id, PKCE | New MAL connects fail. |
 | `BINGECAT_CLIENT_ID` | `BINGECAT_CLIENT_ID` | Public client id, device flow | New BingeCat connects fail. |
 | `KITSU_CLIENT_ID` | `KITSU_CLIENT_ID` | Optional public client id | Nothing: Kitsu's password grant works without one. |
-| `ANILIST_CLIENT_ID` | `ANILIST_CLIENT_ID` | Public client id | New AniList connects fail. |
+| `ANILIST_CLIENT_ID` | `ANILIST_CLIENT_ID` | Public client id | New AniList connects fail. The id is COMPILED IN, so an APK built before the secret changed keeps the old id: the authorize page answers `{"error":"invalid_client"}` and no rebuild of the function helps. Build and tag again, then install that build (field, 2026-12-12). The paste's `anilist client=` line names the id a build carries. |
 | `ANILIST_CLIENT_SECRET` | *(none - the function's secret, not the build's)* | **Secret**, held by the `anilist-exchange` function | Every AniList connect fails until the function secret is updated. No app update is needed, and nothing to rotate in the build or in Actions. Set it in the Supabase dashboard (supabase/functions/anilist-exchange/README.md). |
 | `SENTRY_DSN` | `SENTRY_DSN` | Public ingest endpoint | Crash reports and traces stop arriving. Nothing user-facing changes. |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Public project endpoint and anon key | Sign-in and sync stop. Row level security, not the key, is what protects data (see `supabase_rls_verify.sql`). |

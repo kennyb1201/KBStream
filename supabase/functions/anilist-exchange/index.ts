@@ -43,7 +43,12 @@ Deno.serve(async (req: Request) => {
     return fail("This build has no AniList backend configured.", 503);
   }
 
-  let payload: { code?: string; code_verifier?: string; redirect_uri?: string };
+  let payload: {
+    code?: string;
+    code_verifier?: string;
+    redirect_uri?: string;
+    client_id?: string;
+  };
   try {
     payload = await req.json();
   } catch {
@@ -52,6 +57,21 @@ Deno.serve(async (req: Request) => {
 
   const code = (payload.code ?? "").trim();
   if (!code || code.length > 2048) return fail("A code is required.", 400);
+
+  // The id the BUILD was compiled with. Both sides must name the same AniList
+  // app: a build carrying a retired id, or a build newer than this backend's
+  // secret, otherwise reaches AniList as a pair that was never registered and
+  // comes back as the opaque `invalid_client` (field, 2026-12-12). Naming both ids
+  // here is safe - a client id is public, it is in every authorize URL - and it
+  // turns that answer into one sentence the owner can act on.
+  const buildClientId = (payload.client_id ?? "").trim();
+  if (buildClientId && buildClientId !== clientId) {
+    return fail(
+      `This build asks AniList as client ${buildClientId}, but this backend holds ` +
+        `client ${clientId}. Both must be the same app.`,
+      409,
+    );
+  }
 
   const form = new URLSearchParams();
   form.set("grant_type", "authorization_code");
@@ -76,7 +96,22 @@ Deno.serve(async (req: Request) => {
 
   const text = await upstream.text();
   if (!upstream.ok) {
-    // The status only. `text` may quote the form we sent, which holds the secret.
+    // The status, and AniList's own error code - never the body, which may quote
+    // the form we sent and holds the secret.
+    let code = "";
+    try {
+      const parsed = JSON.parse(text);
+      code = typeof parsed?.error === "string" ? parsed.error : "";
+    } catch {
+      // Not JSON: the status alone is all this function may say.
+    }
+    if (code === "invalid_client") {
+      return fail(
+        "AniList says this backend's client id and secret are not a matching " +
+          "pair. Set both function secrets from the same AniList app.",
+        400,
+      );
+    }
     return fail(`AniList refused the exchange (${upstream.status}).`, 400);
   }
 

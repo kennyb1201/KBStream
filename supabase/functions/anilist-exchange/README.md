@@ -30,7 +30,10 @@ never the upstream body (it can quote the request, which holds the secret).
    viewer as "AniList would not accept the code".
 5. **Project Settings → Edge Functions → Secrets** (older dashboards:
    **Functions → Secrets**) → add two:
-   - `ANILIST_CLIENT_ID` - the app's client id (the same value the build gets).
+   - `ANILIST_CLIENT_ID` - the app's client id (the same value the build gets). It
+     must be the SAME AniList app as the secret beside it: a new client with an old
+     id, or the other way round, is the `invalid_client` field report of 2026-12-12.
+     The function now refuses a build whose id differs and names both ids.
    - `ANILIST_CLIENT_SECRET` - the client secret **after** you rotate it at
      AniList (the old one shipped inside published APKs, so treat it as public).
 6. Back on the function page, open **Logs** after the first connect. A healthy

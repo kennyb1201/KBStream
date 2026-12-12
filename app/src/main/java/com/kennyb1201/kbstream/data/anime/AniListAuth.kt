@@ -204,6 +204,12 @@ internal object AniListAuth {
                 JSONObject()
                     .put("code", code)
                     .put("redirect_uri", ANILIST_REDIRECT_URI)
+                    // The client id this BUILD was compiled with. It is public - it
+                    // is in every authorize URL the app prints - and it lets the
+                    // function refuse a build whose id is not the one the backend
+                    // holds, instead of AniList answering `invalid_client` to a
+                    // pair that was never going to match (field, 2026-12-12).
+                    .put("client_id", AniListConfig.clientId)
                     .toString()
 
             val request =
