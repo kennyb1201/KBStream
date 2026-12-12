@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.kennyb1201.kbstream.data.db.HistoryDbRescue
 import com.kennyb1201.kbstream.data.db.RoomBusyTimeout
 import com.kennyb1201.kbstream.data.db.retryOnDatabaseSwap
 import com.kennyb1201.kbstream.data.db.withDatabaseSwapRetry
@@ -217,7 +218,10 @@ abstract class WatchHistoryDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): WatchHistoryDatabase =
             instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
+                instance ?: rescueThenBuild(
+                    context,
+                    "kbstream_watch_history"
+                ) { Room.databaseBuilder(
                     context.applicationContext,
                     WatchHistoryDatabase::class.java,
                     "kbstream_watch_history"
@@ -246,7 +250,7 @@ abstract class WatchHistoryDatabase : RoomDatabase() {
                     .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(RoomBusyTimeout)
                     .build()
-                    .also { instance = it }
+                }.also { instance = it }
             }
 
         /**
@@ -314,10 +318,29 @@ abstract class WatchHistoryDatabase : RoomDatabase() {
                     .dbName(profileId, "kbstream_watch_history")
             )
 
+        /**
+         * F8.3 + F9 (release blocker spec 2026-12-12): the rescue steps that
+         * must run BEFORE either builder, on every path that opens a history
+         * file - the global one, the active profile's, and the one-shot handles.
+         *
+         * A copy kept for a downgrade, a file moved aside because Room cannot
+         * read it, and a copy put back after an older build wiped the file are
+         * all decided from the file's header, so nothing has to open the
+         * database to find out. See [HistoryDbRescue].
+         */
+        private inline fun rescueThenBuild(
+            context: Context,
+            dbName: String,
+            build: () -> WatchHistoryDatabase
+        ): WatchHistoryDatabase {
+            HistoryDbRescue.prepare(context.applicationContext, dbName, WATCH_HISTORY_DB_VERSION)
+            return build()
+        }
+
         private fun buildScoped(
             context: Context,
             dbName: String
-        ): WatchHistoryDatabase =
+        ): WatchHistoryDatabase = rescueThenBuild(context, dbName) {
             Room.databaseBuilder(
                 context.applicationContext,
                 WatchHistoryDatabase::class.java,
@@ -331,6 +354,7 @@ abstract class WatchHistoryDatabase : RoomDatabase() {
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .addCallback(RoomBusyTimeout)
                 .build()
+        }
 
         /**
          * Runs [block] against the image-override table of the file

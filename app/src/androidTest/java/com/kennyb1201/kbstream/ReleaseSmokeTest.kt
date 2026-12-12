@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
  *
  * Run against a build type with `-Pandroid.testInstrumentationRunnerArguments`
  * unset; CI runs it on an emulator (see .github/workflows/android-smoke.yml),
- * which starts non-blocking and is flipped to blocking once it is green.
+ * and that job has been BLOCKING since 2026-12-12: a red run here stops a tag.
  */
 @RunWith(AndroidJUnit4::class)
 class ReleaseSmokeTest {
@@ -63,6 +63,27 @@ class ReleaseSmokeTest {
                 assertFalse("the relaunch finished during launch", activity.isFinishing)
                 assertTrue(
                     "the relaunched activity set no content",
+                    activity.window.decorView.childCount > 0
+                )
+            }
+        }
+    }
+
+    /**
+     * Past launch: the second entry into the app a viewer actually performs.
+     *
+     * A launch-only gate cannot see the class of release failure that needs a
+     * window to be torn down first - a ViewModel, Hilt binding or captured
+     * context that only breaks on recreate. Nothing here needs network.
+     */
+    @Test
+    fun `a recreate does not take the screen down`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertFalse("the activity finished on recreate", activity.isFinishing)
+                assertTrue(
+                    "the recreated activity set no content",
                     activity.window.decorView.childCount > 0
                 )
             }
