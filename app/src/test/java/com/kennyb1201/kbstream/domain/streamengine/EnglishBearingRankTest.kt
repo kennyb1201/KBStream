@@ -166,9 +166,13 @@ class EnglishBearingRankTest {
         val dual = stream("Some Film 2024 1080p WEB-DL Dual Audio", url = "https://host/b.mkv")
         assertFalse(StreamRanker.explain(plain).contains("known-bad"))
         assertFalse(StreamRanker.explain(dual).contains("known-bad"))
+        // Both are still honest (neither is known-bad). Since 6918 F3 they are
+        // not the same language tier: a dual-audio row counts as English-bearing
+        // (dub) and a row that says nothing counts as silent, so the dub heads
+        // the list. The score rules decide only inside a tier.
         assertEquals(
-            "both are honest, so the existing score rules decide - and here they tie",
-            listOf(plain, dual),
+            "the English-bearing dual is the better tier, not a tie",
+            listOf(dual, plain),
             order(plain, dual)
         )
     }

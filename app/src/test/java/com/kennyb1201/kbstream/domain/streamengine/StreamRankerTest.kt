@@ -1047,11 +1047,14 @@ class StreamRankerTest {
         val big = stream("Some Film 2024 1080p WEB-DL", url = "https://host/b.mkv")
 
         assertTrue(
-            "language only whispers: a 720p EN cannot leapfrog a 1080p with no" +
-                " language tag",
+            "the SCORE still puts resolution first: a 720p EN cannot leapfrog a" +
+                " 1080p with no language tag by its label alone",
             scoreOf(big) > scoreOf(small)
         )
-        assertEquals(listOf(big, small), order(small, big))
+        // The list order changed with 6918 F3: language is a tier above the
+        // score, so the English row heads it even at 720p. The score keeps the
+        // old promise; the tier is the deliberate override.
+        assertEquals(listOf(small, big), order(small, big))
     }
 
     @Test
