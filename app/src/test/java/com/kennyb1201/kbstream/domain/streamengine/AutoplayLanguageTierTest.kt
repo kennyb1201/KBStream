@@ -54,8 +54,8 @@ class AutoplayLanguageTierTest {
             tier("Show.S01E09.1080p.WEB-DL.x264") == StreamRanker.LANG_SILENT
         )
         assertTrue(
-            "an EN tag is plain English",
-            tier("Show.S01E09.1080p.EN.WEB-DL") == StreamRanker.LANG_ENGLISH
+            "an ENG tag is plain English (a bare `en` only counts inside a list tag)",
+            tier("Show.S01E09.1080p.ENG.WEB-DL") == StreamRanker.LANG_ENGLISH
         )
     }
 
@@ -69,7 +69,7 @@ class AutoplayLanguageTierTest {
             "a cached hash that plainly says English is the press-1 shape: " +
                 "it may start fast",
             AutoPlayQuality.headReleasesHold(
-                head = row("Show.S01E09.1080p.EN", hash = hash, url = null),
+                head = row("Show.S01E09.1080p.ENG", hash = hash, url = null),
                 addonOf = { aiostreams },
                 debridAddons = addons,
                 cachedHashes = cached
@@ -96,7 +96,7 @@ class AutoplayLanguageTierTest {
         assertFalse(
             "a plain HTTP row is not debrid class, whatever language it names",
             AutoPlayQuality.headReleasesHold(
-                head = row("Show.S01E09.1080p.EN"),
+                head = row("Show.S01E09.1080p.ENG"),
                 addonOf = { "http-addon" },
                 debridAddons = addons,
                 cachedHashes = cached
@@ -106,7 +106,7 @@ class AutoplayLanguageTierTest {
 
     @Test
     fun `the word a paste reads matches the tier`() {
-        assertTrue(AutoPlayQuality.languageWord(row("Show 1080p EN")) == "english")
+        assertTrue(AutoPlayQuality.languageWord(row("Show 1080p ENG")) == "english")
         assertTrue(AutoPlayQuality.languageWord(row("[ENG-Dubbing PL] 1080p")) == "dub")
         assertTrue(AutoPlayQuality.languageWord(row("Show 1080p")) == "silent")
         assertTrue(AutoPlayQuality.languageWord(row("[Dubbin…] 1080p")) == "foreign")
