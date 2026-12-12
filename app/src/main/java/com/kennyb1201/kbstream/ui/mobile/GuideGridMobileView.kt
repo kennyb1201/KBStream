@@ -292,7 +292,9 @@ internal fun GuideGridMobileView(
                         // so the strip keeps its total width and a :30 label
                         // cannot drift from the cells under it. It locks to the
                         // columns the same way (2026-12-11, F2): the mark's own
-                        // shade and a 2dp tick at its left edge.
+                        // shade. The 2dp tick at its left edge is gone here too
+                        // (2026-12-12) - one ruler, one look; the ticks inside
+                        // the cells stay.
                         Box(
                             contentAlignment = Alignment.BottomStart,
                             modifier = Modifier.width(
@@ -311,18 +313,6 @@ internal fun GuideGridMobileView(
                                     }
                                 )
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .fillMaxHeight()
-                                    .background(
-                                        if (mark.isHalfHour) {
-                                            KBTextLo.copy(alpha = 0.5f)
-                                        } else {
-                                            KBTextLo
-                                        }
-                                    )
-                            )
                             Text(
                                 text = mark.dayLabel?.let { "$it · ${mark.label}" } ?: mark.label,
                                 color = when {

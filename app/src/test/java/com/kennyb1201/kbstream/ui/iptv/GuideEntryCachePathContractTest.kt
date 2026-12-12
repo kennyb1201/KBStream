@@ -114,9 +114,11 @@ class GuideEntryCachePathContractTest {
     @Test
     fun `entry focus lands in the grid, and viewer input cancels the grab`() {
         assertTrue(
-            "the landing never depends on the sidebar being visible",
-            grid.contains("val home = \"channel\"") &&
-                !grid.contains("val home = if (sidebarVisible) \"sidebar\" else \"channel\"")
+            "F2 2026-12-12: the landing is the selected group's sidebar row, and a " +
+                "hidden sidebar or an empty group list falls back to the channel column",
+            grid.contains("var home = if (groupKey != null) \"sidebar\" else \"channel\"") &&
+                grid.contains("val sidebarTarget = if (sidebarVisible)") &&
+                grid.contains("channelRequesters[firstRow.channelKey]")
         )
         assertTrue(
             "a press before the grab lands owns focus",
@@ -125,7 +127,7 @@ class GuideEntryCachePathContractTest {
         )
         assertTrue(
             "the landing closes the interactive leg",
-            grid.contains("GuideEntryTrace.markFocusLanded(\"channel\")")
+            grid.contains("GuideEntryTrace.markFocusLanded(if (groupKey != null) \"sidebar\" else \"channel\")")
         )
         assertTrue(
             "and the line still says whether the sidebar was showing",

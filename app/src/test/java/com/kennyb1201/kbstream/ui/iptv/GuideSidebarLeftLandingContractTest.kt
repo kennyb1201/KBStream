@@ -187,18 +187,20 @@ class GuideSidebarLeftLandingContractTest {
     }
 
     @Test
-    fun `the entry grab lands in the grid, and the sidebar's own rules are unchanged`() {
-        // Spec 2026-12-10, F6 superseded the entry grab's home rule: it used to
-        // land on the sidebar row because the sidebar starts visible, and now it
-        // lands the channel column - the sidebar is reached by a deliberate LEFT,
-        // which is the path this file pins above.
+    fun `the entry grab lands on the group sidebar, and the sidebar's own rules are unchanged`() {
+        // F6 (spec 2026-12-10) landed the channel column. REVERSED 2026-12-12 by
+        // Kenny: entry lands the SELECTED GROUP row, because RIGHT from there is
+        // the collapse he expects. The LEFT path this file pins above is
+        // unchanged, and so is the rest of the sidebar's walk rules.
         assertTrue(
-            "entry lands the channel column",
-            grid.contains("val home = \"channel\"")
+            "entry lands the selected group's sidebar row",
+            grid.contains("var home = if (groupKey != null) \"sidebar\" else \"channel\"") &&
+                grid.contains("sidebarRequesters[groupKey]")
         )
-        assertFalse(
-            "and never lets sidebar visibility choose the home",
-            grid.contains("val home = if (sidebarVisible) \"sidebar\" else \"channel\"")
+        assertTrue(
+            "and a hidden sidebar or no groups keeps the channel landing",
+            grid.contains("val sidebarTarget = if (sidebarVisible)") &&
+                grid.contains("channelRequesters[firstRow.channelKey]")
         )
         assertTrue(
             "and RIGHT out of the sidebar still hides it and lands in the grid",

@@ -103,24 +103,27 @@ class GuideGridEntryFocusContractTest {
     // ── T2: entry with rows still loading lands in the grid ──────────────────
 
     @Test
-    fun `an entry with rows still loading lands on the first row channel column`() {
-        // Spec 2026-12-10, F6 superseded this file's original landing: the grab
-        // used to land the sidebar row because the sidebar starts visible, so
-        // opening the guide put the viewer on "All" in the groups list. The
-        // home is now the grid's own channel column, and the sidebar's retry
-        // machinery belongs to the deliberate LEFT handoff (pinned in
-        // GuideSidebarLeftLandingContractTest).
+    fun `an entry lands on the selected group's sidebar row`() {
+        // F6 (spec 2026-12-10) landed the channel column and this test pinned
+        // that. REVERSED 2026-12-12: Kenny wants entry on the group sidebar,
+        // because RIGHT from the sidebar is what collapses the groups bar.
         assertTrue(
-            "F6: entry lands the channel column, never the sidebar",
-            grab.contains("val home = \"channel\"")
-        )
-        assertFalse(
-            "F6: sidebar visibility does not choose the home",
-            grab.contains("val home = if (sidebarVisible) \"sidebar\" else \"channel\"")
+            "F2 2026-12-12: entry lands the SELECTED GROUP row",
+            grab.contains("val sidebarTarget = if (sidebarVisible)") &&
+                grab.contains("groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))")
         )
         assertTrue(
-            "F6: and the landing is the first row's own channel requester",
-            grab.contains("channelRequesters[firstRow.channelKey]")
+            "F2: the home follows the target - sidebar when there is a group row",
+            grab.contains("var home = if (groupKey != null) \"sidebar\" else \"channel\"")
+        )
+        assertTrue(
+            "F2: and the landing is that group's own requester",
+            grab.contains("sidebarRequesters[groupKey]")
+        )
+        assertTrue(
+            "F2: a hidden sidebar or no groups keeps the channel landing",
+            grab.contains("channelRequesters[firstRow.channelKey]") &&
+                grab.contains("val sidebarTarget = if (sidebarVisible)")
         )
         assertTrue(
             "F1c: eight frames of awaitFrame + requestFocus, checking the result - the " +
@@ -132,7 +135,11 @@ class GuideGridEntryFocusContractTest {
         )
         assertTrue(
             "and the landing is recorded as the grid's focus home, so the next arrow moves",
-            grab.contains("focusedRow = 0") && grab.contains("focusHome = GridFocusHome.CHANNEL")
+            grab.contains("focusedRow = 0") &&
+                grab.contains(
+                    "focusHome = if (groupKey != null) GridFocusHome.SIDEBAR " +
+                        "else GridFocusHome.CHANNEL"
+                )
         )
         assertTrue(
             "F1c: one GUIDE line either way - a still-dead entry must be readable in " +
@@ -142,23 +149,56 @@ class GuideGridEntryFocusContractTest {
         )
         assertTrue(
             "F7: the landing closes the interactive leg beside the window read",
-            grab.contains("GuideEntryTrace.markFocusLanded(\"channel\")")
+            grab.contains(
+                "GuideEntryTrace.markFocusLanded(if (groupKey != null) \"sidebar\" " +
+                    "else \"channel\")"
+            )
         )
     }
 
-    // ── T3: the target is always the first row's channel cell ────────────────
+    // ── F2 2026-12-12: the sidebar landing and its fallback ────────────────
+
+    @Test
+    fun `a sidebar row that never attaches falls back to the channel column`() {
+        assertTrue(
+            "F2: an entry still lands when the group row has no requester yet",
+            grab.contains("grid entry-focus sidebar row never attached group=\$groupKey") &&
+                grab.contains("groupKey = null") &&
+                grab.contains("channelRequesters[firstRow.channelKey]")
+        )
+        assertTrue(
+            "F2: and the fallback names itself in the landed line",
+            grab.contains("(sidebar fallback)")
+        )
+        assertTrue(
+            "F1c: a focusless entry is still a failure and still says so",
+            grab.contains("\"grid entry-focus exhausted home=\$home attempts=\$attempts\"")
+        )
+    }
+
+    @Test
+    fun `a press still wins over the sidebar landing`() {
+        assertTrue(
+            "F6: viewer input owns the landing - the grab stands down",
+            grab.contains("pressOwnsLanding") &&
+                grab.contains("grid entry-focus stood-down \$guard") &&
+                grab.contains("pressOwnsLanding -> \"viewerPress\"")
+        )
+    }
+
+    // ── T3: the target names the home it lands on ────────────────────────────
 
     @Test
     fun `the entry target is the first row's channel, sidebar or not`() {
-        val channelBranch = grab.slice("val target = ", "var attempts = 0")
+        val channelBranch = grab.slice("var target = ", "var attempts = 0")
         assertTrue(
             "F1b: the first row's channel cell",
             channelBranch.contains("\"channel row=0 key=\${firstRow.channelKey}\"") &&
                 grab.contains("channelRequesters[firstRow.channelKey]")
         )
-        assertFalse(
-            "F6: and there is no sidebar branch left to take",
-            channelBranch.contains("sidebar")
+        assertTrue(
+            "F2 2026-12-12: the sidebar branch names the group it landed on",
+            channelBranch.contains("\"sidebar group=\$groupKey\"")
         )
         assertTrue(
             "F1b: ...and it is the first row of the rows that actually arrived, not " +

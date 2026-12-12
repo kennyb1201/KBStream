@@ -149,14 +149,16 @@ class GuideCellDensityContractTest {
     }
 
     @Test
-    fun `the ruler locks to the columns with a shade and a tick`() {
+    fun `the ruler locks to the columns with a shade and no tick`() {
+        // F1 (2026-12-12): Kenny wants the ticks out of the top ruler. The shade
+        // is what still locks the mark to its column, on both surfaces.
         listOf("tv" to tvGrid, "phone" to phoneGrid).forEach { (surface, source) ->
             assertTrue(
                 "$surface: the mark carries the half-hour shade",
                 source.contains("halfHourStripeEven(")
             )
-            assertTrue(
-                "$surface: and a 2dp tick at its left edge",
+            assertFalse(
+                "$surface: and no 2dp tick at its left edge - one ruler, one look",
                 source.contains(".width(2.dp)") && source.contains("KBTextLo.copy(alpha = 0.5f)")
             )
         }

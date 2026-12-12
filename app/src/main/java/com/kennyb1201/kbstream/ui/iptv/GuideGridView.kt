@@ -1099,6 +1099,43 @@ internal fun GuideGridView(
         GuideTrace.note(guideLine)
     }
 
+    /**
+     * F3 (2026-12-12, Kenny): make the time axis current at the moments it must
+     * be - guide entry and the sidebar->grid Right.
+     *
+     * The field report: moving up and down the channel list showed the right
+     * programmes, but Right into the grid opened on 12 PM at 14:04. The window is
+     * opened once (`remember { GridWindow.opening(nowMs) }`), and
+     * [hourRolloverWindow] only rolls a window exactly ONE hour behind - a guide
+     * composed at noon and entered two hours later is "a viewer who has been away"
+     * by that rule and is deliberately left alone. So the axis stayed at noon and
+     * the first visible cell was a cell an hour past its end.
+     *
+     * A viewer who paged keeps their window ([pagedByViewer]); this only moves an
+     * axis the clock has left, and never forward past the hour that is live now.
+     * It is not run on every press - entry and the collapse are the moments that
+     * have to be current.
+     */
+    fun refreshAxisOnEntry(why: String) {
+        if (pagedByViewer) {
+            GuideTrace.note("grid axis kept why=$why paged=true window=${window.startUtcMillis}")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val opening = GridWindow.opening(now)
+        if (opening.startUtcMillis > window.startUtcMillis) {
+            window = opening
+            // The left edge of the axis is now the live hour, so the first cell is
+            // the live one. The scroll is what made the visible cell disagree with
+            // the window even when the window itself was right.
+            scope.launch { timeScroll.scrollTo(0) }
+        }
+        GuideTrace.note(
+            "grid axis why=$why now=$now window=${window.startUtcMillis} " +
+                "scroll=${timeScroll.value} cell=${focusedCellId}"
+        )
+    }
+
     // ENTRY-FOCUS F1b/F1c: the grab itself - the list's entry loop, for the
     // grid. Keyed on (armed, rows) because the rows do not exist when the grid
     // first composes on a straight entry: the window request fills them a
@@ -1133,18 +1170,42 @@ internal fun GuideGridView(
             return@LaunchedEffect
         }
 
-        // F6 (spec 2026-12-10): entry lands in the GRID, never in the sidebar.
-        // The rule used to be `home = if (sidebarVisible) "sidebar" else ...`,
-        // and the sidebar starts visible - so opening the guide put the viewer
-        // on "All" in the groups list, and Down-from-header repeated it. That
-        // is the landing this changes: the sidebar is reached by a deliberate
-        // LEFT from the channel column (the existing walk rules), and the
-        // header's own return table is untouched.
-        val home = "channel"
-        val firstRow = rows.first()
-        val target = "channel row=0 key=${firstRow.channelKey}"
+        // F6 (spec 2026-12-10) made entry land in the GRID, never in the
+        // sidebar. REVERSED 2026-12-12 by Kenny: "I don't like how it starts me in
+        // the channel list because then when I hit right it doesn't collapse the
+        // groups bar like it's supposed to, so on entry should be on the group
+        // sidebar." So entry lands on the SELECTED GROUP row. Right from there is
+        // the existing onSidebarKey(DirectionRight) -> enterGrid path, which
+        // collapses the sidebar - the interaction he expects. Do not "fix" this
+        // back to `channel`: the sidebar is no longer reached only by a LEFT.
+        //
+        // F3 (2026-12-12): entry is the first of the two moments the axis has to be
+        // current - the reporter's guide was composed two hours before he pressed
+        // Right, and the first cell was still noon.
+        refreshAxisOnEntry("guide-entry")
 
-        fun requesterFor(): FocusRequester? = channelRequesters[firstRow.channelKey]
+        // A hidden sidebar or an empty group list has no row to hold focus, so
+        // those entries keep the F6 landing on the channel column. Down-from-header
+        // keeps its own return rule; this is guide entry only.
+        val sidebarTarget = if (sidebarVisible) {
+            groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))
+        } else {
+            null
+        }
+        val firstRow = rows.first()
+        var groupKey = sidebarTarget
+        var home = if (groupKey != null) "sidebar" else "channel"
+        var target = if (groupKey != null) {
+            "sidebar group=$groupKey"
+        } else {
+            "channel row=0 key=${firstRow.channelKey}"
+        }
+
+        fun requesterFor(): FocusRequester? = if (groupKey != null) {
+            sidebarRequesters[groupKey]
+        } else {
+            channelRequesters[firstRow.channelKey]
+        }
 
         var attempts = 0
         var landed = false
@@ -1160,10 +1221,35 @@ internal fun GuideGridView(
             attempts++
         }
 
+        // The sidebar row can exist in `groups` while its requester has not
+        // attached yet (the list composes after the first frame). Entry still has
+        // to land somewhere: fall back to the channel column, exactly the F6
+        // landing, rather than ending focusless.
+        if (!landed && groupKey != null) {
+            GuideTrace.note("grid entry-focus sidebar row never attached group=$groupKey")
+            groupKey = null
+            home = "channel"
+            target = "channel row=0 key=${firstRow.channelKey} (sidebar fallback)"
+            var channelAttempts = 0
+            while (channelAttempts < ENTRY_FOCUS_ATTEMPTS) {
+                val requester = requesterFor()
+                if (requester != null &&
+                    runCatching { requester.requestFocus() }.getOrDefault(false)
+                ) {
+                    landed = true
+                    attempts += channelAttempts
+                    break
+                }
+                awaitFrame()
+                channelAttempts++
+            }
+            if (!landed) attempts += channelAttempts
+        }
+
         if (landed) {
             focusedRow = 0
             focusedCellId = null
-            focusHome = GridFocusHome.CHANNEL
+            focusHome = if (groupKey != null) GridFocusHome.SIDEBAR else GridFocusHome.CHANNEL
             pendingSidebarFocus = false
             val guideLine = "grid entry-focus landed=$target attempts=$attempts " +
                 "sidebar=$sidebarVisible"
@@ -1171,7 +1257,7 @@ internal fun GuideGridView(
             GuideTrace.note(guideLine)
             // F7: the other half of `guide.entry interactive` - head rows are
             // marked by the window read; whoever lands second closes the line.
-            GuideEntryTrace.markFocusLanded("channel")
+            GuideEntryTrace.markFocusLanded(if (groupKey != null) "sidebar" else "channel")
         } else {
             // F1c: a still-dead entry has to be readable in COPY DIAGNOSTICS,
             // not silent - which is what the field report was.
@@ -1299,6 +1385,9 @@ internal fun GuideGridView(
     fun enterGrid(rowIndex: Int) {
         ownLandingForPress()
         val row = rows.getOrNull(rowIndex) ?: return
+        // F3: collapsing the sidebar with RIGHT is the other moment the axis has
+        // to be live - the same stale window that made entry open on 12 PM.
+        refreshAxisOnEntry("sidebar-right")
         val requester = channelRequesters[row.channelKey]
         val direct = requester != null &&
             runCatching { requester.requestFocus() }.getOrDefault(false)
@@ -1720,9 +1809,13 @@ internal fun GuideGridView(
                                 // under it.
                                 // The ruler locks to the columns (2026-12-11, F2):
                                 // a mark carries the SAME alternating shade as the
-                                // half-hour column under it, plus a 2dp tick at
-                                // its left edge - so the label, its column and the
-                                // cell edges below share one vertical line.
+                                // half-hour column under it, so the label, its
+                                // column and the cell edges below share one
+                                // vertical line.
+                                // The 2dp tick at the mark's left edge is gone
+                                // (2026-12-12): Kenny does not want the ticks in
+                                // the header. The shade alone carries the lock.
+                                // The half-hour ticks INSIDE the cells stay.
                                 Box(
                                     contentAlignment = Alignment.BottomStart,
                                     modifier = Modifier.width(
@@ -1741,18 +1834,6 @@ internal fun GuideGridView(
                                             }
                                         )
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.dp)
-                                            .fillMaxHeight()
-                                            .background(
-                                                if (mark.isHalfHour) {
-                                                    KBTextLo.copy(alpha = 0.5f)
-                                                } else {
-                                                    KBTextLo
-                                                }
-                                            )
-                                    )
                                     // Header-clip F1a: the day rides on the hour's
                                     // OWN line - `Sun Nov 8 · 3 PM`, accent for the
                                     // day, plain for the hour. Stacking them needed
