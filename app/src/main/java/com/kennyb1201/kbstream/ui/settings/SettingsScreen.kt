@@ -6155,10 +6155,20 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
         val tokenStore = com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
         SyncStatRow("TOKEN STORE", tokenStore)
         if (com.kennyb1201.kbstream.data.security.SecureTokenStore.isFallingBack()) {
+            // The two fallbacks are not the same promise any more (2026-12-12):
+            // the plain file keeps the sign-in across a restart, memory only does
+            // not, and the row above says which one and why.
+            val plain = !tokenStore.startsWith("session-only")
             Text(
-                text = "This device couldn't encrypt stored sign-ins. Trackers stay " +
-                    "signed in for this session and need reconnecting after the app " +
-                    "restarts.",
+                text = if (plain) {
+                    "This device couldn't build the token key, so sign-ins are kept " +
+                        "in the app's private storage and encryption is retried on " +
+                        "each start."
+                } else {
+                    "This device couldn't build the token key. Trackers stay signed " +
+                        "in for this session and need reconnecting after the app " +
+                        "restarts."
+                },
                 color = KBDanger,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 4.dp)

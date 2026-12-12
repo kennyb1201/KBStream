@@ -706,13 +706,13 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
      * names.
      */
     private fun initCrashReporting() {
-        // F9 (release blocker spec 2026-12-11): a shipped build may not fall
-        // back to a plaintext token store. Debug builds and unit tests keep the
-        // fallback, which is what they rely on to survive a process.
-        if (!BuildConfig.DEBUG) {
-            com.kennyb1201.kbstream.data.security.SecureTokenStore
-                .allowPlaintextFallback = false
-        }
+        // Field report 2026-12-12 (TCL, Android 12, armeabi-v7a): the Tink keyset
+        // could not be built at all, this line made every store session-only, and
+        // the app signed the viewer out on every restart. A release build no
+        // longer refuses the plain fallback; SecureTokenStore retries the
+        // keystore on each launch, persists to its private file meanwhile, and
+        // reports the mode and the exception class that caused it.
+        // (Nothing to set here: the store's own default is the one release uses.)
         // Refuses for a build with no DSN baked in, for any JVM unit test even
         // when one is, and when the viewer has switched crash reports off (F5) - 
         // see CrashReporter.shouldInitCrashReporting.

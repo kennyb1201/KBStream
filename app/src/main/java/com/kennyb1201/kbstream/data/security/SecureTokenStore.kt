@@ -257,11 +257,15 @@ object SecureTokenStore {
         if (counts.isEmpty()) return "unknown"
         val session = counts[StoreMode.SESSION_ONLY] ?: 0
         val plain = counts[StoreMode.PLAIN] ?: 0
-        return when {
+        val count = when {
             session > 0 -> "session-only:$session"
             plain > 0 -> "plain:$plain"
-            else -> "encrypted"
+            else -> return "encrypted"
         }
+        // The reason rides along: without it the line says a store fell back but
+        // not why, and 2026-12-12 was a whole field report spent on that gap.
+        val why = keyFailure ?: return count
+        return "$count/$why"
     }
 
     /**
@@ -333,15 +337,18 @@ object SecureTokenStore {
     /**
      * Opens [name] in the strongest form this device allows.
      *
-     * Three outcomes, in order of preference, and the difference between the
-     * last two is the whole point of F9:
+     * Three outcomes:
      *
      *  - encrypted: the normal path;
-     *  - session only: no keyset, and this build may not write a credential to
-     *    disk in the clear. The values live in memory and a restart asks the
-     *    viewer to reconnect - named, logged and warned about, never silent;
-     *  - plain: no keyset and the build is allowed to fall back (debug builds
-     *    and unit tests, which depend on the file surviving a process).
+     *  - plain: no keyset on this device. The session persists in the app's
+     *    private directory and encryption is retried on every launch, so the
+     *    first launch that gets a keyset adopts the file and deletes it;
+     *  - session only: no keyset AND the caller refused the file
+     *    (`allowPlaintextFallback = false`). The values live in memory only and a
+     *    restart asks the viewer to reconnect - logged and reported, never silent.
+     *
+     * Whichever it is, the mode and the reason are recorded, so diagnostics say
+     * `plain:11/KeyStoreException` rather than just naming a fallback.
      */
     private fun open(context: Context, name: String, legacyPlaintext: Boolean): SharedPreferences {
         val encryptedStore = encrypted(context, name)
@@ -352,41 +359,75 @@ object SecureTokenStore {
             recoverPlaintextStore(context, name, encryptedStore)
             return encryptedStore
         }
-        // A keystore that worked earlier in this store's life and does not now
-        // (a re-flashed box, a restored backup, a key deleted by the platform)
-        // is NOT a device that never had one: writing the token in the clear
-        // here would be a quiet downgrade of a secret that was already protected.
-        val everWorked = encryptionEverWorked(context)
-        if (everWorked || !allowPlaintextFallback) {
+        /*
+         * The keystore answered nothing, so the fallback decides whether the
+         * viewer stays signed in after a restart. Field report 2026-12-12 (TCL,
+         * Android 12, armeabi-v7a): every store came out session-only and every
+         * restart signed the box out - an app that forgets a sign-in on each
+         * launch is worse for its owner than a token in the app's private
+         * directory, which is where Android put the file the DataStore move
+         * replaced anyway.
+         *
+         * So a broken keystore persists to the plain file and nothing else. The
+         * encryption is retried on every launch, and the first launch that gets
+         * a keyset adopts this file and deletes it (recoverPlaintextStore), so
+         * the downgrade repairs itself. The mode is reported, never silent, and
+         * `allowPlaintextFallback = false` still exists as the switch a caller
+         * uses to refuse the file outright - the PIN and token tests use it.
+         */
+        if (!allowPlaintextFallback) {
             modes[name] = StoreMode.SESSION_ONLY
             Log.e(
                 TAG,
-                "token store '$name' cannot be encrypted on this device " +
-                    "(earlier=$everWorked) - keeping it in memory only, " +
-                    "sign-in will be needed again after a restart"
+                "token store '$name' cannot be encrypted and the fallback is off " +
+                    "(${keyFailureWord()}) - keeping it in memory only"
             )
             reportFallback(name, "session-only")
             return SessionOnlyPrefs()
         }
         modes[name] = StoreMode.PLAIN
-        Log.w(TAG, "token store '$name' is using the plaintext fallback (debug/test build)")
+        Log.w(
+            TAG,
+            "token store '$name' has no keyset (${keyFailureWord()}) - " +
+                "persisting to the plain file, retried for encryption next launch"
+        )
+        reportFallback(name, "plain")
         val store = plain(context, name)
         adopt(context, name, store, legacyPlaintext)
         return store
     }
 
     /**
+     * Why the last keyset attempt failed: the exception class, not the word
+     * "fallback". A report that says "token store fallback" cannot be acted on;
+     * `KeyStoreException` and `InvalidProtocolBufferException` point at two
+     * different faults (a provider that refuses to make a key, and a keyset left
+     * half-written on disk).
+     */
+    @Volatile
+    private var keyFailure: String? = null
+
+    /** The failure as one short word for the log and the diagnostics line. */
+    private fun keyFailureWord(): String = keyFailure ?: "no attempt"
+
+    /**
      * Once per process per store: lets Kenny see how common the fallback is
      * without a store name leaving the device in a form that identifies anyone.
      */
     private fun reportFallback(name: String, mode: String) {
+        // A process opens 11 stores on a phone; eleven copies of one fault is
+        // noise, not evidence. The first one carries the reason and the rest are
+        // counted by [healthWord].
+        if (!fallbackReported.compareAndSet(false, true)) return
         runCatching {
             com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
-                IllegalStateException("token store fallback"),
-                mapOf("store" to name, "tokenStore" to mode, "plaintext" to "false")
+                IllegalStateException("token store fallback: ${keyFailureWord()}"),
+                mapOf("store" to name, "tokenStore" to mode, "reason" to keyFailureWord())
             )
         }
     }
+
+    private val fallbackReported = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** The plaintext fallback file for [name], if a previous launch left one. */
     private fun recoverPlaintextStore(
@@ -426,7 +467,8 @@ object SecureTokenStore {
         }
     }
 
-    private fun encryptionEverWorked(context: Context): Boolean = runCatching {
+    /** Kept for tests: whether a keyset was ever built on this device. */
+    internal fun encryptionEverWorked(context: Context): Boolean = runCatching {
         Prefs.file(context, MIGRATION_PREFS).getBoolean(KEY_ENCRYPTION_WORKED, false)
     }.getOrDefault(false)
 
@@ -434,10 +476,13 @@ object SecureTokenStore {
     private fun encrypted(context: Context, name: String): DataStorePrefs? {
         if (!encryptionAvailable) return null
         val aead = runCatching { aead(context) }.getOrElse { e ->
+            // simpleName of the CAUSE is the actionable half: the wrapper this
+            // throws is always IllegalStateException.
+            keyFailure = (e.cause ?: e).javaClass.simpleName
             Log.w(
                 TAG,
-                "no usable keyset for '$name' (${e.javaClass.simpleName}: ${e.message}) " +
-                    "- using the plain store"
+                "no usable keyset for '$name' (${e.javaClass.simpleName}: " +
+                    "${e.message?.take(160)}) - the plain file keeps the session"
             )
             encryptionAvailable = false
             return null
@@ -466,13 +511,27 @@ object SecureTokenStore {
     /** AES-GCM under a keyset that lives in the AndroidKeyStore. */
     private fun aead(context: Context): Aead {
         AeadConfig.register()
-        return AndroidKeysetManager.Builder()
-            .withSharedPref(context, KEYSET_NAME, MASTER_KEY_URI)
-            .withKeyTemplate(AesGcmKeyManager.aes256GcmTemplate())
-            .build()
-            .keysetHandle
-            .getPrimitive(Aead::class.java)
+        return runCatching { buildAead(context) }.getOrElse { first ->
+            // Some providers fail the first keystore call of a launch on an
+            // older device and answer the second (a transient provider error,
+            // not a missing key). One retry, then the fault is named.
+            runCatching { buildAead(context) }.getOrElse { second ->
+                throw IllegalStateException(
+                    "keyset unavailable: ${first.javaClass.simpleName}: " +
+                        "${first.message?.take(80)}; retry: " +
+                        "${second.javaClass.simpleName}: ${second.message?.take(80)}",
+                    second
+                )
+            }
+        }
     }
+
+    private fun buildAead(context: Context): Aead = AndroidKeysetManager.Builder()
+        .withSharedPref(context, KEYSET_NAME, MASTER_KEY_URI)
+        .withKeyTemplate(AesGcmKeyManager.aes256GcmTemplate())
+        .build()
+        .keysetHandle
+        .getPrimitive(Aead::class.java)
 
     // ── One-time adoption ────────────────────────────────────────────
 

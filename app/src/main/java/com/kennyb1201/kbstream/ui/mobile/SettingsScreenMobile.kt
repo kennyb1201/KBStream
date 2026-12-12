@@ -4901,9 +4901,19 @@ private fun SyncPaneMobile() {
             com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
         )
         if (com.kennyb1201.kbstream.data.security.SecureTokenStore.isFallingBack()) {
+            // Plain keeps the sign-in across a restart; memory only does not.
+            val plain = !com.kennyb1201.kbstream.data.security.SecureTokenStore
+                .healthWord()
+                .startsWith("session-only")
             SettingsCaptionMobile(
-                "This device couldn't encrypt stored sign-ins. Trackers stay signed " +
-                    "in for this session and need reconnecting after the app restarts."
+                if (plain) {
+                    "This device couldn't build the token key, so sign-ins are kept " +
+                        "in the app's private storage and encryption is retried on " +
+                        "each start."
+                } else {
+                    "This device couldn't build the token key. Trackers stay signed " +
+                        "in for this session and need reconnecting after the app restarts."
+                }
             )
         }
 

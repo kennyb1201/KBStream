@@ -121,26 +121,67 @@ class ReleasePrivacyContractTest {
 
     // ── F9: the fallback is visible and bounded ─────────────────────
 
+    /**
+     * REWRITTEN 2026-12-12 for the field report from a TCL box on Android 12.
+     *
+     * This case used to demand that a release build never writes a credential
+     * in the clear (`allowPlaintextFallback = false`) and that a keystore which
+     * had worked once must never downgrade. On that device the Tink keyset could
+     * not be built at all, so every store went session-only and every restart
+     * signed the viewer out, with the integrations disconnected. The rule was the
+     * bug. What is pinned now is the shape that keeps a session AND says why:
+     * persist to the app-private plain file, retry encryption every launch, adopt
+     * the file once a keyset exists, and report the exception class.
+     */
     @Test
-    fun aReleaseBuildNeverWritesACredentialInTheClear() {
-        assertTrue(
-            "the release gate is gone",
-            app.contains("if (!BuildConfig.DEBUG)") &&
-                app.contains("SecureTokenStore") &&
-                app.contains("allowPlaintextFallback = false")
-        )
+    fun aBrokenKeystoreStillKeepsTheSession() {
         val start = store.indexOf("private fun open(")
         assertTrue("open() is gone", start > 0)
         val end = store.indexOf("private fun reportFallback(", start)
         val body = store.substring(start, end)
-        assertTrue("the session-only path is gone", body.contains("return SessionOnlyPrefs()"))
         assertTrue(
-            "a keystore that worked before must not silently downgrade",
-            body.contains("everWorked || !allowPlaintextFallback")
+            "a broken keystore must persist the session to the plain file",
+            body.contains("modes[name] = StoreMode.PLAIN") &&
+                body.contains("reportFallback(name, \"plain\")")
         )
         assertTrue(
-            "the fallback is reported, not only logged",
-            body.contains("reportFallback(name, \"session-only\")")
+            "the old downgrade gate is gone",
+            !body.contains("everWorked ||")
+        )
+        assertTrue(
+            "the fallback is still the switch a caller can refuse",
+            body.contains("if (!allowPlaintextFallback)") &&
+                body.contains("return SessionOnlyPrefs()")
+        )
+        assertTrue(
+            "the plain file is adopted back once a keyset exists",
+            body.contains("recoverPlaintextStore(context, name, encryptedStore)")
+        )
+        assertTrue(
+            "the reason is the exception class, not the word fallback",
+            store.contains("keyFailure = (e.cause ?: e).javaClass.simpleName") &&
+                store.contains("\"token store fallback: \${keyFailureWord()}\"")
+        )
+    }
+
+    @Test
+    fun aBrokenKeysetIsRetriedAndNamedInThePaste() {
+        assertTrue(
+            "one retry before the fault is reported",
+            store.contains("runCatching { buildAead(context) }.getOrElse { second ->")
+        )
+        assertTrue(
+            "diagnostics name the failure class beside the count",
+            store.contains("val why = keyFailure ?: return count") &&
+                store.contains("return \"\$count/\$why\"")
+        )
+    }
+
+    @Test
+    fun aReleaseBuildDoesNotSwitchTheFallbackOff() {
+        assertTrue(
+            "the release gate is back",
+            !app.contains("allowPlaintextFallback = false")
         )
     }
 

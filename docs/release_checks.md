@@ -121,11 +121,22 @@ verified ______ ; listing updated ______.
 
 ## F9 — Token store fallback
 
+**Changed 2026-12-12** after the TCL field report (Android 12, armeabi-v7a): the
+Tink keyset could not be built, and the old rule (a release build never writes a
+credential in the clear) turned that into `tokenStore=session-only:11` with a
+sign-out on every restart. A broken keystore now persists to the app's private
+plain file and retries encryption on each start; the first start that gets a
+keyset adopts that file and deletes it. Memory-only remains for the case where a
+caller refuses the file (`allowPlaintextFallback = false`, used by tests).
+
 No action is required on a healthy device: the row reads `TOKEN STORE encrypted`.
 To see the other state, run a debug build with a damaged keystore (or read the
-diagnostics paste of a device that reports it) and confirm the warning appears,
-the paste reads `tokenStore=session-only:N`, and signing in again after a
-restart is required.
+diagnostics paste of a device that reports it) and confirm:
 
-Record: healthy device reads `encrypted` on ______ ; fallback warning seen on
-______.
+- the row reads `plain:N/<ExceptionClass>` (for example `plain:11/KeyStoreException`);
+- the settings warning says sign-ins are kept in private storage;
+- **sign in once, force-stop the app, reopen: still signed in, integrations
+  connected.** That last check is the one this section exists for.
+
+Record: healthy device reads `encrypted` on ______ ; fallback seen on ______ and
+the restart kept the session ______.
