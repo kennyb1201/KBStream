@@ -76,9 +76,14 @@ jobs:
             run=$(gh run list --workflow build.yml --branch main --status success \
               --limit 1 --json databaseId --jq '.[0].databaseId')
           fi
-          echo "libass from build run $run"
+          echo "natives from build run $run"
+          # Both artifacts upload the whole jniLibs directory, so the second one
+          # carries files the first already put down. Extract each to its own
+          # directory and copy without overwriting.
+          rm -rf /tmp/natives
           for lib in libass-jni libdovi-jni; do
-            gh run download "$run" -n "$lib" -D app/src/main/jniLibs
+            gh run download "$run" -n "$lib" -D "/tmp/natives/$lib"
+            cp -rn "/tmp/natives/$lib/." app/src/main/jniLibs/
           done
           ls app/src/main/jniLibs/*/libassjni.so app/src/main/jniLibs/*/libdovi.so
 
