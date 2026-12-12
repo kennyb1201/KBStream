@@ -154,9 +154,19 @@ class GuideGapRowNameContractTest {
             "the cell asks the rule with the phone's own gap text",
             mobile.contains("gapText = \"No program data\""),
         )
+        // The cell writes the branch across three lines, so the placeholder
+        // line count and the ordinary rule are read from the block itself.
+        val gapTitle = mobile
+            .substringAfter("maxLines = if (cell.isGap && gapOnlyRow) {")
+            .substringBefore("}")
         assertTrue(
             "and the name is one line, so it reads as a placeholder",
-            mobile.contains("maxLines = if (cell.isGap && gapOnlyRow) 1 else 2"),
+            gapTitle.trim().toIntOrNull() == 1
+        )
+        assertTrue(
+            "while every other cell reads the width gate",
+            mobile.substringAfter("maxLines = if (cell.isGap && gapOnlyRow) {")
+                .contains("cellTitleMaxLines(widthDp, secondLine != null)")
         )
     }
 
