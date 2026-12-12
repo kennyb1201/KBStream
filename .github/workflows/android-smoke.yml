@@ -11,6 +11,10 @@
 # from v0.9.838 through v0.9.845 - far past two. A release-only crash that this
 # job would catch must stop the train, not be reported beside it.
 #
+# It then failed on every tag from v0.9.846, not on a test: the job never fetched
+# the MPV engine AAR, and app/build.gradle.kts refuses to configure without it.
+# The fetch step is below the checkout now (2026-12-12).
+#
 # `continue-on-error` is gone rather than set to false, so the job's own status
 # is the gate. Mark it a required check in the branch protection settings for it
 # to block a merge as well as a tag build.
@@ -43,6 +47,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      # The MPV engine is a file dependency in app/libs/, not a Maven one, and
+      # app/build.gradle.kts FAILS CONFIGURATION when it is absent. This job never
+      # fetched it, so every smoke run died in 90 seconds before the emulator
+      # started (Android smoke #76 on v0.9.850: "The MPV engine AAR is missing at
+      # app/libs/mpv-android-lib-libdovi.aar"). Same script and same pinned
+      # sha256 the main build uses.
+      - name: Fetch the MPV engine AAR
+        run: bash scripts/fetch_mpv_aar.sh
 
       - name: Enable KVM
         run: |
