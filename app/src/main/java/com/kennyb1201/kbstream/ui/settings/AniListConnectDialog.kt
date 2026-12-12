@@ -104,9 +104,9 @@ internal fun AniListConnectDialog(
                 Spacer(modifier = Modifier.height(10.dp))
                 when {
                     authorizeUrl == null && missingClientSecret -> Text(
-                        text = "This build has no AniList app secret, so connecting is " +
-                            "unavailable here - the code exchange needs it. The " +
-                            "public-profile read below still works.",
+                        text = "This build has no AniList sign-in backend, so connecting " +
+                            "is unavailable here - the code exchange runs on the server " +
+                            "side. The public-profile read below still works.",
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelMedium
                     )

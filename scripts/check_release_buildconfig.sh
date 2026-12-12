@@ -27,7 +27,7 @@ MUST_BE_BLANK=("MDBLIST_API_KEY" "INNERTUBE_API_KEY")
 # recorded exception (Kenny's 2026-11-14 decision, and the allowlist entry in
 # SimklClientConfigTest). When the AniList exchange moves to a server-side
 # function (spec F3) this list becomes empty and the gate then keeps it that way.
-ALLOWED_SECRET_FIELDS=("ANILIST_CLIENT_SECRET")
+ALLOWED_SECRET_FIELDS=()
 
 if [ ! -f "$BUILD_CONFIG" ]; then
   echo "::error::no release BuildConfig at $BUILD_CONFIG - did assembleRelease run?"

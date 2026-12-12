@@ -184,7 +184,10 @@ streams and hosts nothing.
 - [ ] Full description pasted without markdown (Play renders plain text)
 - [ ] `What's new` matches the release being uploaded
 - [ ] **Account deletion URL** set in the listing (Play Console → App content →
-      Data deletion): the published address of `docs/delete-account.html`. Play
+      Data deletion). The address to use, once Pages is on:
+      `https://kennyb1201.github.io/KBStream/delete-account.html`. Pages taps:
+      repo → Settings → Pages → Source: *Deploy from a branch* → Branch: `main`
+      → Folder: `/docs` → Save, then wait for "Your site is live at …". Play
       requires a web deletion path wherever account creation is offered.
 - [ ] **Data safety form** matches `PRIVACY.md` line by line (release blocker
       spec 2026-12-11, F7). The answers the policy now requires:

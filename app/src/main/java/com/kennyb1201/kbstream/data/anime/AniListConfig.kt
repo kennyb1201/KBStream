@@ -33,12 +33,22 @@ internal object AniListConfig {
     val clientId: String get() = BuildConfig.ANILIST_CLIENT_ID
 
     /**
-     * The app's client secret, or blank.
+     * The `anilist-exchange` function's URL, or blank when this build has no
+     * Supabase project configured.
      *
-     * Only [AniListAuth]'s exchange reads this. Nothing else in the app may
-     * carry it, log it or publish it.
+     * The client secret that used to live here is gone from the APK (owner-steps
+     * walkthrough, 2026-12-12). It is a function secret now, read by
+     * supabase/functions/anilist-exchange and by nothing else, so an unpacked
+     * build yields no credential for AniList.
      */
-    val clientSecret: String get() = BuildConfig.ANILIST_CLIENT_SECRET
+    val exchangeUrl: String
+        get() = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+            .takeIf { it.isNotEmpty() }
+            ?.plus("/functions/v1/anilist-exchange")
+            .orEmpty()
+
+    /** The project's public key, which a Supabase function requires. */
+    val backendKey: String get() = BuildConfig.SUPABASE_ANON_KEY
 
     /**
      * Whether the app is registered at all. The IDENTITY half: a build with an id
@@ -48,10 +58,10 @@ internal object AniListConfig {
     val isConfigured: Boolean get() = clientId.isNotBlank()
 
     /** True when this build can complete an exchange - id AND secret. */
-    val canConnect: Boolean get() = clientId.isNotBlank() && clientSecret.isNotBlank()
+    val canConnect: Boolean get() = clientId.isNotBlank() && exchangeUrl.isNotBlank()
 
     /** True for the inert-row case: an app id with no secret beside it. */
-    val missingClientSecret: Boolean get() = clientId.isNotBlank() && clientSecret.isBlank()
+    val missingClientSecret: Boolean get() = clientId.isNotBlank() && exchangeUrl.isBlank()
 
     /**
      * The authorize URL a flow THIS device will finish, or null when this build

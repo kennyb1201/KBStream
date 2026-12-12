@@ -73,7 +73,6 @@ jobs:
       # SimklClientConfigTest's single cited allowlist entry; see the comment above
       # aniListClientId in app/build.gradle.kts.
       ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
-      ANILIST_CLIENT_SECRET: ${{ secrets.ANILIST_CLIENT_SECRET }}
       SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
       # Authenticates the Sentry Gradle plugin's R8-mapping upload so release
       # crash traces arrive deobfuscated (real class/method names).

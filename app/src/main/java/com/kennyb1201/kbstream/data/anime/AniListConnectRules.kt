@@ -129,26 +129,6 @@ internal object AniListConnectRules {
         return ANILIST_AUTHORIZE_URL + "?" + fields.joinToString("&")
     }
 
-    /**
-     * The form body of the one request that carries the secret.
-     *
-     * `client_secret` travels here and nowhere else: not in a URL, not in a log
-     * line, not in a diagnostic paste, not in a sync payload.
-     */
-    fun codeExchangeForm(
-        clientId: String,
-        clientSecret: String,
-        code: String,
-        redirectUri: String = ANILIST_REDIRECT_URI
-    ): String =
-        listOf(
-            "grant_type" to "authorization_code",
-            "client_id" to clientId,
-            "client_secret" to clientSecret,
-            "redirect_uri" to redirectUri,
-            "code" to code
-        ).joinToString("&") { (key, value) -> "$key=" + formEncode(value) }
-
     /** A random `state`, echoed back and compared here. Hex, like MAL's. */
     fun state(random: Random = Random.Default): String {
         val alphabet = "0123456789abcdef"

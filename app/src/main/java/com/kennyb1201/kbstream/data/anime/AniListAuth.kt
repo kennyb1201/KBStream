@@ -48,10 +48,10 @@ internal object AniListAuth {
 
     private const val TIMEOUT_MS = 12_000L
 
-    private const val FORM = "application/x-www-form-urlencoded"
+    private const val JSON = "application/json"
 
     private const val NOT_CONFIGURED_MESSAGE =
-        "This build cannot connect AniList: it needs the app id and the app secret."
+        "This build cannot connect AniList: it needs the app id and the sign-in backend."
 
     private val httpClient = BaseHttpClient.derived {
         callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -185,24 +185,38 @@ internal object AniListAuth {
         return ConnectResult.Connected
     }
 
-    /** The one POST that carries the secret. Null fields never reach a log line. */
+    /**
+     * The one POST that exchanges the code, through the app's own backend
+     * (owner-steps walkthrough, 2026-12-12).
+     *
+     * The client secret is NOT in this build any more: it lives in the
+     * `anilist-exchange` function's secrets (supabase/functions/anilist-exchange),
+     * so an unpacked APK no longer yields it. This request carries the code and
+     * the redirect URI, and the function answers with the token alone. Nothing
+     * here can log a secret, because nothing here holds one.
+     */
     private suspend fun exchange(code: String): Exchange =
         withContext(Dispatchers.IO) {
-            val secret = AniListConfig.clientSecret
-            if (secret.isBlank()) return@withContext Exchange.Failed(NOT_CONFIGURED_MESSAGE)
+            val url = AniListConfig.exchangeUrl
+            if (url.isBlank()) return@withContext Exchange.Failed(NOT_CONFIGURED_MESSAGE)
 
-            val form = AniListConnectRules.codeExchangeForm(
-                clientId = AniListConfig.clientId,
-                clientSecret = secret,
-                code = code
-            )
+            val json =
+                JSONObject()
+                    .put("code", code)
+                    .put("redirect_uri", ANILIST_REDIRECT_URI)
+                    .toString()
 
             val request =
                 Request.Builder()
-                    .url(ANILIST_TOKEN_URL)
+                    .url(url)
                     .header("User-Agent", AniListClient.USER_AGENT)
                     .header("Accept", "application/json")
-                    .post(form.toRequestBody(FORM.toMediaType()))
+                    // Supabase functions require the project's public key. It is
+                    // the same value compiled into every build and carries no
+                    // privilege of its own.
+                    .header("apikey", AniListConfig.backendKey)
+                    .header("Authorization", "Bearer " + AniListConfig.backendKey)
+                    .post(json.toRequestBody(JSON.toMediaType()))
                     .build()
 
             runCatching {
@@ -224,7 +238,7 @@ internal object AniListAuth {
                     }
                 }
             }.getOrElse { error ->
-                Log.w(TAG, "AniList token request failed: ${error.javaClass.simpleName}")
+                Log.w(TAG, "AniList exchange call failed: ${error.javaClass.simpleName}")
                 Exchange.Failed(
                     "Could not reach AniList to exchange the code. Check the connection " +
                         "and try again."

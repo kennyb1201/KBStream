@@ -45,12 +45,15 @@ Decided option: **backend exchange via a Supabase Edge Function holding the
 client secret** (Kenny, 2026-12-11). The app sends the auth code + PKCE verifier
 and receives tokens from the function.
 
-1. Deploy `supabase/functions/anilist-exchange` (see its README) with
-   `ANILIST_CLIENT_ID` and `ANILIST_CLIENT_SECRET` set as function secrets.
-2. Remove `ANILIST_CLIENT_SECRET` from the GitHub Actions env and from
-   `app/build.gradle.kts`'s BuildConfig, then drop the allowlist entry in
-   `scripts/check_release_buildconfig.sh` and the cited exception in
-   `SimklClientConfigTest`.
+1. Deploy `supabase/functions/anilist-exchange` (see its README: phone-only
+   steps, dashboard, no CLI) with `ANILIST_CLIENT_ID` and
+   `ANILIST_CLIENT_SECRET` set as function secrets, and JWT verification off.
+2. **Done 2026-12-12.** `ANILIST_CLIENT_SECRET` is out of the GitHub Actions
+   env, out of `app/build.gradle.kts`'s BuildConfig, out of the
+   `scripts/check_release_buildconfig.sh` allowlist (now empty) and out of
+   `SimklClientConfigTest`'s cited exception. The app posts the code to
+   `<SUPABASE_URL>/functions/v1/anilist-exchange`; `AniListConfig.canConnect`
+   now asks for a client id and a backend, not a secret.
 3. Rotate the client secret at AniList (the shipped one is burned by definition),
    then connect from a fresh install and confirm the row reads "connected as …".
 4. Verify the registered redirect URI on AniList's app page matches the app's
@@ -60,9 +63,9 @@ and receives tokens from the function.
    AniList may revoke API access and KBStream then degrades to no-AniList without
    crashing or losing local data.
 
-Record: function deployed ______ ; secret removed from build ______ ; rotated
-______ ; fresh-install connect verified ______ ; redirect verified ______ ;
-terms = answer/acceptance, dated ______.
+Record: function deployed ______ ; secret removed from build **yes, 2026-12-12** ;
+rotated ______ ; fresh-install connect verified ______ ; redirect verified
+______ ; terms = answer/acceptance, dated ______.
 
 ## F4 — Bundled keys and fail-soft
 
@@ -101,13 +104,20 @@ ______ ; opt-out honoured ______.
 3. Repeat with a wrong password: pass means nothing is deleted and the account
    still signs in.
 4. Publish `docs/delete-account.html` (GitHub Pages → main → /docs, or any static
-   host), fill `docs/delete-account-config.js` with the project URL and anon key,
-   and delete a second throwaway account from the page alone.
+   host) and fill `docs/delete-account-config.js` with the project URL and anon
+   key, then delete a second throwaway account from the page alone.
+   **Config filled 2026-12-12** with
+   `https://dnmmepgtpelnznudfnbu.supabase.co` and the publishable key
+   (   `sb_publishable_…`), contact email left empty on purpose. Pages is not on
+   yet. The taps to turn it on: repo → Settings → Pages → Source: *Deploy from
+   a branch* → Branch: `main` → Folder: `/docs` → Save. The page will be at
+   `https://kennyb1201.github.io/KBStream/delete-account.html`, and that is the
+   address for the Play listing and for `PRIVACY.md`.
 5. Put the page's URL in the Play listing (see `docs/play_listing.md`).
 
-Record: function applied ______ ; in-app delete verified ______ ; wrong password
-verified ______ ; page published at ______ ; page delete verified ______ ;
-listing updated ______.
+Record: function applied **yes, verified live** ; in-app delete verified
+**yes** ; wrong password verified ______ ; page published at ______ ; page delete
+verified ______ ; listing updated ______.
 
 ## F9 — Token store fallback
 

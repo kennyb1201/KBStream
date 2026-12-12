@@ -181,26 +181,18 @@ class AniListConnectRulesTest {
         assertEquals(AniListPastedValue.Missing, AniListConnectRules.pastedValue(null))
     }
 
-    // ── the exchange (F1: the secret's one place) ─────────────────────────
+    // ── the exchange (F1: the function's one place, not the app's) ────────
 
     @Test
-    fun `the exchange form is the one place the secret appears`() {
-        val form = AniListConnectRules.codeExchangeForm(
-            clientId = "1234",
-            clientSecret = "s3cr3t value",
-            code = "the-code"
-        )
-        assertTrue(form.contains("grant_type=authorization_code"))
-        assertTrue(form.contains("client_id=1234"))
-        assertTrue(form.contains("client_secret=s3cr3t%20value"))
-        assertTrue(form.contains("code=the-code"))
+    fun `the app builds no token request at all`() {
+        // The form that used to carry `client_secret` is gone with the secret:
+        // the exchange posts the code to the anilist-exchange function, and the
+        // function is what talks to AniList's token endpoint
+        // (supabase/functions/anilist-exchange).
         assertTrue(
-            "the redirect must be the same one the authorize URL named",
-            form.contains("redirect_uri=kbstream%3A%2F%2Foauth%2Fanilist")
+            "the authorize URL is the only AniList URL these rules build",
+            AniListConnectRules.authorizeUrl("1234").orEmpty().startsWith("https://anilist.co/")
         )
-        listOf("code_challenge", "code_verifier", "code_challenge_method").forEach { pkce ->
-            assertFalse("AniList's code grant rejects PKCE ($pkce)", form.contains(pkce))
-        }
     }
 
     @Test

@@ -28,61 +28,82 @@ class AniListCodeGrantWiringContractTest {
     private val dialog by lazy { source(ANILIST_DIALOG) }
     private val manifest by lazy { source(MANIFEST) }
 
-    // ── F1: one secret, one place ─────────────────────────────────────────
+    // ── F1: no secret in the build (owner-steps walkthrough, 2026-12-12) ──
 
     @Test
-    fun `the secret is read by the exchange and by nothing else`() {
+    fun `no build source carries the AniList secret`() {
+        val secretField = "clientSecret"
+        val buildField = "ANILIST_CLIENT_" + "SECRET"
         val readers = mainSources()
-            .filter { file -> file.readText().contains("clientSecret") }
+            .filter { file ->
+                val text = file.readText()
+                text.contains(secretField) || text.contains(buildField)
+            }
             .map { it.name }
             .sorted()
         assertEquals(
-            "a second reader is how a build secret ends up in a log line, a " +
-                "diagnostic paste or a sync payload: the build value, the exchange " +
-                "that reads it, and the form builder that places it",
-            listOf("AniListAuth.kt", "AniListConfig.kt", "AniListConnectRules.kt"),
+            "the secret is a function secret now " +
+                "(supabase/functions/anilist-exchange). A reader in the app is how it " +
+                "gets back into an APK, a log line or a diagnostic paste",
+            emptyList<String>(),
             readers
         )
-        val rules = source(ANILIST_RULES)
-        assertTrue(
-            "the form builder places it in the body, and that is the only placement",
-            rules.contains("\"client_secret\" to clientSecret")
-        )
-        assertFalse(
-            "the flow's rules never log, so the secret cannot reach a log line from here",
-            rules.contains("Log.")
-        )
+    }
 
+    @Test
+    fun `the exchange calls the function and holds no credential`() {
         val body = functionBody(auth, "private suspend fun exchange(code: String): Exchange =")
         assertTrue(
-            "the store lives in AniListConfig, and the exchange is its one consumer",
-            body.contains("val secret = AniListConfig.clientSecret")
+            "the URL comes from the config object, which builds it from SUPABASE_URL",
+            body.contains("val url = AniListConfig.exchangeUrl")
         )
+        assertTrue("the body carries the code", body.contains("put(\"code\", code)"))
         assertTrue(
-            "the form body is the only place it is ever placed",
-            body.contains("clientSecret = secret")
+            "and the redirect URI the code was issued for",
+            body.contains("put(\"redirect_uri\", ANILIST_REDIRECT_URI)")
         )
         assertFalse(
-            "the form (which contains the secret) must never be logged",
-            body.contains("Log.w(TAG, form") || body.contains("Log.i(TAG, form")
+            "no form body, so no client secret can be built here",
+            body.contains("client_secret") || body.contains("codeExchangeForm")
         )
-        assertEquals(
-            "and the BuildConfig field itself is behind the config object",
-            0,
-            mainSources().count { file ->
-                file.name != "AniListConfig.kt" &&
-                    file.readText().contains("BuildConfig.ANILIST_CLIENT_SECRET")
-            }
+        assertFalse(
+            "and nothing from this request may be logged: it holds the code",
+            body.contains("Log.w(TAG, json") || body.contains("Log.i(TAG, json")
+        )
+    }
+
+    @Test
+    fun `the function reads the secret from its own environment`() {
+        val function = repoFile("supabase/functions/anilist-exchange/index.ts").readText()
+        assertTrue(
+            "the secret is a function secret, not a constant in the file",
+            function.contains("ANILIST_CLIENT_SECRET")
+        )
+        assertTrue(
+            "it reaches the token request body and nothing else",
+            function.contains("form.set(\"client_secret\", clientSecret)")
+        )
+        assertFalse(
+            "it is never logged",
+            function.contains("console.log") || function.contains("console.error")
+        )
+        assertFalse(
+            "and never returned: the answer names only the token fields",
+            function.contains("client_secret:")
+        )
+        assertTrue(
+            "a failure answers a status and a sentence, never the upstream body",
+            function.contains("AniList refused the exchange")
         )
     }
 
     @Test
     fun `an unconfigured build can neither show nor run the connect`() {
         assertTrue(
-            "the exchange needs id AND secret",
+            "the exchange needs the id AND a backend to call",
             config.contains(
                 "val canConnect: Boolean get() = clientId.isNotBlank() && " +
-                    "clientSecret.isNotBlank()"
+                    "exchangeUrl.isNotBlank()"
             )
         )
         val authorize = functionBody(config, "fun authorizeUrl(state: String? = null): String? {")
@@ -91,7 +112,7 @@ class AniListCodeGrantWiringContractTest {
             authorize.contains("if (!canConnect) return null")
         )
         assertTrue(
-            "and the inert row names the missing secret rather than the id",
+            "and the inert row names the missing backend rather than the id",
             config.contains("val missingClientSecret: Boolean get() =")
         )
     }
@@ -246,8 +267,8 @@ class AniListCodeGrantWiringContractTest {
             dialog.contains("AniList token")
         )
         assertTrue(
-            "the inert build names the secret it lacks",
-            dialog.contains("This build has no AniList app secret")
+            "the inert build names the backend it lacks, not a secret in this APK",
+            dialog.contains("This build has no AniList sign-in backend")
         )
         assertTrue(
             "and the no-id sentence stays for the other build problem",
@@ -266,6 +287,14 @@ class AniListCodeGrantWiringContractTest {
         val file = File(findSourceRoot(), path)
         assertTrue("source missing: $file", file.isFile)
         return file.readText()
+    }
+
+    /** A file outside the app sources, by its path from the repo root. */
+    private fun repoFile(path: String): File {
+        val root = findSourceRoot().parentFile.parentFile.parentFile.parentFile
+        val file = File(root, path)
+        assertTrue("repo file missing: $file", file.isFile)
+        return file
     }
 
     private fun findSourceRoot(): File {

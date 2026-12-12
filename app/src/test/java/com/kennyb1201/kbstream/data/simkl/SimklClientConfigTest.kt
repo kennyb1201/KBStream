@@ -50,19 +50,15 @@ class SimklClientConfigTest {
      * Supabase URL and publishable key, the Sentry DSN) are public-by-design
      * identifiers, not secrets, and none of them is named `*SECRET*`.
      *
-     * ONE NAMED EXCEPTION, and it is the only one: `ANILIST_CLIENT_SECRET`.
-     * AniList removed the implicit grant this app's AniList connect was built on
-     * (its authorize endpoint answers `unsupported_grant_type` for
-     * `response_type=token`, verified live by two independent apps in 2026-06),
-     * so the connect is now the Authorization Code grant, whose token exchange
-     * requires the app's secret. KBStream has no backend to hold it. Kenny
-     * decided on 2026-11-14 ("Bundle the secret - spec the code grant switch") to
-     * ship it, knowing it is recoverable from any published APK - the same
-     * conclusion TMSync's docs reach for the same reason.
+     * NO EXCEPTION ANY MORE. `ANILIST_CLIENT_SECRET` was the one shipped
+     * secret, because AniList removed the implicit grant and the code grant's
+     * token exchange needs the app's secret. It shipped from 2026-11-14 and was
+     * recoverable from any published APK. Since 2026-12-12 the exchange runs in
+     * the `anilist-exchange` Supabase function, the secret is a function secret,
+     * and nothing `*SECRET*` is compiled in at all.
      *
-     * The allowlist is a NAME, not a category: any second `*SECRET*` field fails
-     * this test exactly as before, and the exception cannot quietly grow into the
-     * Simkl, Trakt, MAL, Kitsu or BingeCat configs it was written for.
+     * The allowlist is a NAME, not a category, and it is now empty: any
+     * `*SECRET*` field fails this test.
      */
     @Test
     fun `no secret is compiled into BuildConfig`() {
@@ -96,6 +92,6 @@ class SimklClientConfigTest {
 
     private companion object {
         /** One entry, AniList's, and the decision behind it is cited above. */
-        val ALLOWED_SHIPPED_SECRETS = setOf("ANILIST_CLIENT_SECRET")
+        val ALLOWED_SHIPPED_SECRETS = emptySet<String>()
     }
 }
