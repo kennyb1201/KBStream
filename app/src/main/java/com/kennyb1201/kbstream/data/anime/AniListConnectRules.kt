@@ -8,8 +8,8 @@ import kotlin.random.Random
  * THE FLOW THIS REPLACES IS DEAD AT ANILIST'S END. Until 2026-11-14 the connect
  * was the IMPLICIT grant: `response_type=token`, the redirect registered as
  * AniList's own auth-pin page, and a token the viewer copied into the app. That
- * kept `ANILIST_CLIENT_SECRET` out of the APK - the rule every other tracker
- * follows - but AniList has since removed the implicit grant: its authorize
+ * kept the app secret out of the APK - the rule every other tracker follows -
+ * but AniList has since removed the implicit grant: its authorize
  * endpoint now answers `{"error":"unsupported_grant_type"}` for
  * `response_type=token` (verified live by two independent apps in 2026-06). The
  * pin page and the paste-a-token flow were built entirely on that grant, so no
