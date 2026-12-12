@@ -228,8 +228,12 @@ class KitsuConnectContractTest {
         // carry no secret, and SimklClientConfigTest's allowlist names exactly
         // this one field (see AniListConnectRules and the comment above
         // aniListClientId in app/build.gradle.kts).
-        assertTrue(
-            "AniList's exchange is the only provider that carries a secret field",
+        // Amended 2026-12-12: the incarnation above is gone. AniList's app
+        // secret is a Supabase function secret now (supabase/functions/
+        // anilist-exchange), so NO provider ships a secret field in the build -
+        // see AniListCodeGrantWiringContractTest's reader walk for the reason.
+        assertFalse(
+            "no provider carries a secret field in the build any more",
             buildGradle.contains("buildConfigField(\"String\", \"ANILIST_CLIENT_SECRET\"")
         )
         assertTrue(buildGradle.contains("\"ANILIST_CLIENT_ID\""))

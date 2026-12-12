@@ -61,10 +61,12 @@ class TvdbOrderWiringContractTest {
         val shippedSecrets = Regex(
             "buildConfigField\\(\\s*\"String\",\\s*\"([A-Z_]*SECRET[A-Z_]*)\""
         ).findAll(gradle).map { it.groupValues[1] }.toSet()
+        // 2026-12-12: AniList's exception is gone with the code grant's move to
+        // a Supabase function, so the rule is simply "no secret field at all".
         assertEquals(
-            "a *SECRET* BuildConfig field must never exist beyond AniList's cited " +
-                "exception (SimklClientConfigTest's rule): $shippedSecrets",
-            setOf("ANILIST_CLIENT_SECRET"),
+            "no *SECRET* BuildConfig field may exist (SimklClientConfigTest's rule): " +
+                shippedSecrets,
+            emptySet<String>(),
             shippedSecrets
         )
         assertTrue(
