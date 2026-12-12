@@ -2620,15 +2620,39 @@ class WatchedStatusRepository(
         val parents =
             (idForms + normalizedId).distinct()
 
-        // 1. Local: the completed marker rows for the cleared episodes go.
+        // 1. Local: every row the cleared episodes own goes - the completed
+        // marker AND the resume row, because a resume row a few minutes shy of
+        // the end re-reads as watched the moment anything looks at progress.
+        //
+        // The rows are captured first and their ids published as tombstones
+        // BEFORE the delete, the same pair whole-show unmark runs (spec
+        // 2026-12-11, CW unmark F1). The old path deleted by query with no
+        // tombstone, so the cloud copy of episodes 2-4 came back on the next
+        // pull and the show stayed finished - the field case, where a
+        // force-stop did not help because the rows were never really gone.
         runCatchingCancellable {
+            val removedIds = ArrayList<String>()
             wanted.forEach { episode ->
-                historyDao.deleteCompletedForParentsSeasonEpisode(
-                    parentIds = parents,
-                    season = season,
-                    episode = episode
-                )
+                removedIds += historyDao
+                    .getForParentsSeasonEpisode(
+                        parentIds = parents,
+                        season = season,
+                        episode = episode
+                    )
+                    .map { row -> row.id }
             }
+            val distinctRemovedIds = removedIds.distinct()
+            if (distinctRemovedIds.isNotEmpty()) {
+                // Publish first, delete after: the tombstone is the durable
+                // half, so a failed delete is repaired by the next pull.
+                com.kennyb1201.kbstream.data.sync.SupabaseSync
+                    .deleteHistoryRows(distinctRemovedIds)
+                historyDao.deleteByIds(distinctRemovedIds)
+            }
+            Log.i(
+                "WATCHED_REPO",
+                "episode unmark: ended ${distinctRemovedIds.size} local row(s) s=$season eps=$wanted"
+            )
         }.onFailure { e ->
             Log.e(
                 "WATCHED_REPO",

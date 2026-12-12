@@ -727,6 +727,27 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
         episode: Int
     )
 
+    /**
+     * Every row one episode of this show has, completed or in progress.
+     *
+     * Read before an unmark so the rows that go can be named in a tombstone: a
+     * delete without one is undone by the next pull, which is the field case
+     * (spec 2026-12-11, CW unmark F1).
+     */
+    @Query(
+        """
+        SELECT * FROM watch_history
+        WHERE parentId IN (:parentIds)
+          AND season = :season
+          AND episode = :episode
+        """
+    )
+    suspend fun getForParentsSeasonEpisode(
+        parentIds: List<String>,
+        season: Int,
+        episode: Int
+    ): List<WatchHistoryEntity>
+
     /** Flavor-tolerant form of [deleteCompletedForParent]. */
     @Query(
         """
