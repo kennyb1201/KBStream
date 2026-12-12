@@ -167,7 +167,8 @@ class AutoplayFastGraceTest {
             // pick (the pick is ranked/deduped afterwards and has its own
             // `autoplay.pick` line), and the clock that closed it.
             "autoplay.start reason=fast-good closeClock=none waited=1500ms addons=2/4 " +
-                "cachedChecked=0 fastHead=none debridOutstanding=0 head=1080p/english/url " +
+                "cachedChecked=0 fastHead=none debridOutstanding=0 outstanding=none " +
+                "head=1080p/english/url " +
                 "waitSetting=0 debridCapable=0 debridAnswered=none headAddon=unknown " +
                 "headClass=none headLang=english ranker=on torboxKey=none",
             line

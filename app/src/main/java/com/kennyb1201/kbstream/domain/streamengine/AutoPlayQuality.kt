@@ -391,8 +391,12 @@ internal object AutoPlayQuality {
         /** `debrid-family`, `http` or `unknown` - whose row the HEAD is (F3). */
         headAddon: String = "unknown",
         /** `debrid`, `http`, `hash` or `none` - the head's own class (F7). */
-        headClass: String = CLASS_NONE,
-
+                headClass: String = CLASS_NONE,
+        /**
+         * The outstanding debrid-capable add-ons by family, or `none` (6918,
+         * F6). A count alone cannot say which add-on the press waited for.
+         */
+        outstanding: String = "none",
         /**
          * Which deadline closed the collection (spec F1): `fast`, `wait`,
          * `debrid-deadline`, or `none` for a wait-all.
@@ -406,6 +410,9 @@ internal object AutoPlayQuality {
         "waited=${waitedMs}ms " +
         "addons=$answered/$addons cachedChecked=$cachedChecked " +
         "fastHead=$fastHead debridOutstanding=$debridOutstanding " +
+        // 6918, F6: the add-on still out, by family, so a paste says which one
+        // the press was waiting for.
+        "outstanding=$outstanding " +
         "head=${describePick(head)} waitSetting=$waitSetting " +
         "debridCapable=$debridCapable debridAnswered=$debridAnswered " +
         "headAddon=$headAddon headClass=$headClass " +

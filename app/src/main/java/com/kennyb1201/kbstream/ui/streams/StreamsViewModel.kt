@@ -1210,6 +1210,8 @@ class StreamsViewModel @Inject constructor(
                         cachedChecked = cachedChecked,
                         fastHead = fastHeadKind,
                         debridOutstanding = debridOutstanding(debridCapable, collected),
+                        // 6918 F6: which add-on was still out, by family.
+                        outstanding = debridOutstandingNames(debridCapable, collected, streamAddons),
                         // The HEAD, not the pick (spec 2026-12-11, F2): this
                         // is the row the answer-order hand would start, and it
                         // is not the row the walk plays - the ranked, deduped
@@ -1842,6 +1844,31 @@ class StreamsViewModel @Inject constructor(
      * (no debrid account, or none installed) is always zero, which is what lets
      * an HTTP row fast-close as it did before F6.
      */
+    /**
+     * The outstanding debrid-capable add-ons, named by family (6918, F6).
+     *
+     * `debridOutstanding=1` beside `debridAnswered=mixed` cannot say WHICH add-on
+     * never answered, so every round of this bug was argued from counts. This is
+     * the same set as [debridOutstanding], as words: `none` when everything
+     * answered, otherwise `aiostreams`, `aios-instant`, `comet` or
+     * `debrid-family`, comma-joined.
+     */
+    private fun debridOutstandingNames(
+        debridCapable: Set<Int>,
+        collected: List<Pair<Int, AddonLoadResult>>,
+        streamAddons: List<com.kennyb1201.kbstream.data.addon.InstalledAddon>
+    ): String {
+        if (debridCapable.isEmpty()) return "none"
+        val names = debridCapable
+            .filter { index -> collected.none { answer -> answer.first == index } }
+            .map { index ->
+                val addon = streamAddons.getOrNull(index)
+                DebridAddons.familyWord(addon?.name ?: addon?.id)
+            }
+            .distinct()
+        return if (names.isEmpty()) "none" else names.joinToString(",")
+    }
+
     private fun debridOutstanding(
         debridCapable: Set<Int>,
         collected: List<Pair<Int, AddonLoadResult>>
