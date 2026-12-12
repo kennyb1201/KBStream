@@ -57,13 +57,13 @@ jobs:
       - name: Fetch the MPV engine AAR
         run: bash scripts/fetch_mpv_aar.sh
 
-      # The release build refuses to configure without the libass JNI libraries
-      # (`preReleaseBuild`: "missing native libraries the release APK must not
-      # ship without"). They are a cross-compile of tens of minutes and are
-      # gitignored, so this job takes the artifact the main build already produced
-      # for the same commit, and falls back to the newest green build when this
-      # one has not finished yet.
-      - name: Fetch the libass JNI libraries
+      # The release build refuses to configure without its native libraries
+      # (`preReleaseBuild` names each missing one: libassjni.so for ASS typesetting,
+      # libdovi.so for the Dolby Vision RPU rewrite). They are cross-compiles of
+      # tens of minutes and are gitignored, so this job takes the artifacts the
+      # main build already produced for the same commit, and falls back to the
+      # newest green build when this one has not finished yet.
+      - name: Fetch the native libraries
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -77,8 +77,10 @@ jobs:
               --limit 1 --json databaseId --jq '.[0].databaseId')
           fi
           echo "libass from build run $run"
-          gh run download "$run" -n libass-jni -D app/src/main/jniLibs
-          ls app/src/main/jniLibs/*/libassjni.so
+          for lib in libass-jni libdovi-jni; do
+            gh run download "$run" -n "$lib" -D app/src/main/jniLibs
+          done
+          ls app/src/main/jniLibs/*/libassjni.so app/src/main/jniLibs/*/libdovi.so
 
       - name: Enable KVM
         run: |
