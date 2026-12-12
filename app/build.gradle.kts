@@ -615,6 +615,17 @@ android {
         // them at app/build/reports/lint-results-release.{html,xml}).
     }
 
+    // Which variant the INSTRUMENTED tests build against. AGP defaults this to
+    // `debug`, where only `connectedDebugAndroidTest` exists - so the smoke job's
+    // `connectedReleaseAndroidTest` failed as "Task not found" (Android smoke
+    // #76-#77, 2026-12-12), and the minified-release scenario the job exists for
+    // (R8 plus Moshi, Hilt and sentry-native) had never run on a device.
+    //
+    // Only the smoke invocation asks for release, with the same
+    // -Pkbstream.smokeSigning that signs it with the debug key; every other build
+    // keeps the debug androidTest that the benchmark and profile jobs use.
+    testBuildType = if (smokeSigning) "release" else "debug"
+
     testOptions {
         // Unit tests build real media3 Formats (the audio track label reads
         // Format.language / codecs / sampleMimeType), and Format's constructor
