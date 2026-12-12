@@ -40,6 +40,12 @@ class SecureTokenStoreDataStoreTest {
             ?.filter { it.name.startsWith("$name.") }
             .orEmpty()
 
+    /** What the store actually did, so a failure says why (mode + files). */
+    private fun state(name: String): String =
+        "mode=" + SecureTokenStore.mode(name) +
+            " files=" + secureFiles(name).map { it.name } +
+            " all=" + File(context.filesDir, "secure").listFiles()?.map { it.name }
+
     private fun legacyFile(name: String): File =
         File(context.filesDir.parentFile, "shared_prefs/$name.xml")
 
@@ -57,7 +63,10 @@ class SecureTokenStoreDataStoreTest {
 
         assertEquals("abc", store.getString("access_token", null))
         assertEquals(1234L, store.getLong("expires_at", 0L))
-        assertFalse("the plaintext file must not survive", legacyFile(name).exists())
+        assertFalse(
+            "the plaintext file must not survive; " + state(name),
+            legacyFile(name).exists()
+        )
     }
 
     @Test
@@ -69,7 +78,10 @@ class SecureTokenStoreDataStoreTest {
             "t",
             SecureTokenStore.prefs(context, name).getString("token", null)
         )
-        assertTrue("the value is on disk, not only in memory", secureFiles(name).isNotEmpty())
+        assertTrue(
+            "the value is on disk, not only in memory; " + state(name),
+            secureFiles(name).isNotEmpty()
+        )
         assertTrue(SecureTokenStore.discard(context, name))
     }
 
@@ -78,11 +90,11 @@ class SecureTokenStoreDataStoreTest {
         val profileId = "gone-profile"
         val name = "$profileId.simkl_auth"
         SecureTokenStore.prefs(context, name).edit().putString("token", "t").commit()
-        assertTrue("fixture: a file to delete", secureFiles(name).isNotEmpty())
+        assertTrue("fixture: a file to delete; " + state(name), secureFiles(name).isNotEmpty())
 
         SecureTokenStore.discardProfile(context, profileId)
 
-        assertTrue("nothing left on disk", secureFiles(name).isEmpty())
+        assertTrue("nothing left on disk; " + state(name), secureFiles(name).isEmpty())
         assertFalse("and nothing left to discard", SecureTokenStore.discard(context, name))
     }
 }
