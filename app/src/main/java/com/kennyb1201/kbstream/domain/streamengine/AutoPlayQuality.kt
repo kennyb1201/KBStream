@@ -392,12 +392,7 @@ internal object AutoPlayQuality {
         headAddon: String = "unknown",
         /** `debrid`, `http`, `hash` or `none` - the head's own class (F7). */
         headClass: String = CLASS_NONE,
-        /**
-         * The head's language tier, one of `english`, `dub`, `silent`, `foreign`
-         * or `none` (6918, F6). The paste could only argue language from the
-         * played file; this names the row the rule actually saw.
-         */
-        headLang: String = "none",
+
         /**
          * Which deadline closed the collection (spec F1): `fast`, `wait`,
          * `debrid-deadline`, or `none` for a wait-all.
@@ -413,7 +408,11 @@ internal object AutoPlayQuality {
         "fastHead=$fastHead debridOutstanding=$debridOutstanding " +
         "head=${describePick(head)} waitSetting=$waitSetting " +
         "debridCapable=$debridCapable debridAnswered=$debridAnswered " +
-        "headAddon=$headAddon headClass=$headClass headLang=$headLang " +
+        "headAddon=$headAddon headClass=$headClass " +
+        // 6918, F6: the head's language tier (english/dub/silent/foreign/none),
+        // read from the same row the line describes. The paste could only argue
+        // language from the played file; this names what the rule saw.
+        "headLang=${head?.let { languageWord(it) } ?: "none"} " +
         "ranker=${if (ranker) "on" else "off"} torboxKey=$torboxKey"
 
     /** The words [fastClass] and [graceLine] use for a row's class. */

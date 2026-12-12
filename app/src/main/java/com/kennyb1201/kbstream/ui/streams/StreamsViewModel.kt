@@ -1233,10 +1233,6 @@ class StreamsViewModel @Inject constructor(
                                 cachedHashes = TorBoxClient.knownCached(listOf(row.infoHash))
                             )
                         } ?: AutoPlayQuality.CLASS_NONE,
-                        // 6918 F6: the tier the head rule read, so a paste can
-                        // say "the head was a dub while AIOStreams was out".
-                        headLang = pickNow?.let { row -> AutoPlayQuality.languageWord(row) }
-                            ?: "none",
                         closeClock = closeClock,
                         ranker = AppPreferences.getUseStreamRanker(getApplication()),
                         torboxKey = if (hasDebridServiceConfigured()) "profile" else "none"
