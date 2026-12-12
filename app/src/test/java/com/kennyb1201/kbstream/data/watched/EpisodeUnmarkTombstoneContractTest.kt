@@ -18,9 +18,25 @@ import org.junit.Test
  */
 class EpisodeUnmarkTombstoneContractTest {
 
+    /**
+     * Reads a source file from whichever directory the test runs in (Gradle uses
+     * the module, the local harness the repo root), the same walk the held-pin
+     * wiring pin uses.
+     */
+    private fun readSource(relative: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            val candidate = File(dir, relative)
+            if (candidate.isFile) return candidate.readText()
+            dir = dir.parentFile
+        }
+        throw AssertionError("source missing: $relative")
+    }
+
     private fun repositorySource(): String =
-        File("app/src/main/java/com/kennyb1201/kbstream/data/watched/WatchedStatusRepository.kt")
-            .readText()
+        readSource(
+            "app/src/main/java/com/kennyb1201/kbstream/data/watched/WatchedStatusRepository.kt"
+        )
 
     /** The body of the episode unmark, up to the tracker fan-out. */
     private fun unmarkBody(): String {
@@ -61,8 +77,9 @@ class EpisodeUnmarkTombstoneContractTest {
     @Test
     fun `the dao holds the season and episode capture the unmark reads`() {
         val dao =
-            File("app/src/main/java/com/kennyb1201/kbstream/data/history/WatchHistoryDao.kt")
-                .readText()
+            readSource(
+                "app/src/main/java/com/kennyb1201/kbstream/data/history/WatchHistoryDao.kt"
+            )
         val start = dao.indexOf("suspend fun getForParentsSeasonEpisode(")
         assertTrue("the capture query exists", start >= 0)
         val query = dao.substring(
