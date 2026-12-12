@@ -151,7 +151,15 @@ object StreamRanker {
                 // is the standard scene tag), then the rest of the tag set.
                 """|rus|rudub|ukr|pol|cze|slo|svk|ger|deu|fre|fra|ita|spa|esp|dut|nld""" +
                 """|tur|jpn|kor|bul|srp|hrv|heb|fas|farsi""" +
-                """|dubbed|dublado|latino|castellano|vostfr|truefrench)\b"""
+                // `dubbin\w*` covers the pasted row's `[Dubbin…` (a truncated
+                // "Dubbing"), and `dubbing` the untruncated spelling; `lektor`
+                // is the Polish/Czech voice-over tag. `pl` is listed as a bare
+                // token (word-bounded, so only a standalone `pl` matches) - the
+                // paste's `[ENG-Dubbing PL]` carries it as a tag, and a title
+                // that spells "Pl" alone is a word this rule already treats as
+                // a release tag everywhere else.
+                """|dubbin\w*|dubbing|lektor|pl|dubbed|dublado|latino|castellano""" +
+                """|vostfr|truefrench)\b"""
         )
 
     /**
@@ -373,9 +381,36 @@ object StreamRanker {
      */
     internal fun languageClass(stream: Stream): Int {
         val text = searchableText(stream)
-        if (!declaresEnglishAudio(text)) return 0
-        return if (isEnglishBearingDub(text)) 1 else 2
+        val english = declaresEnglishAudio(text)
+        val foreign = FOREIGN_DUB_RELEASE.containsMatchIn(text)
+        return when {
+            english && !foreign -> LANG_ENGLISH
+            english -> LANG_DUB
+            foreign -> LANG_FOREIGN
+            else -> LANG_SILENT
+        }
     }
+
+    /**
+     * Declares English and nothing foreign: the only tier a fast head may carry.
+     */
+    const val LANG_ENGLISH = 3
+
+    /**
+     * Declares English *and* a foreign marker - a dual-audio or dubbing tag.
+     *
+     * Not a promise of English: `[ENG-Dubbing PL]` names its own dub. The old
+     * model put this at 1 and gave it the same value as a silent row, so no rule
+     * downstream could fence "English-bearing" against "says nothing" (6918,
+     * F2).
+     */
+    const val LANG_DUB = 2
+
+    /** Says nothing about audio. Neutral, and never a better tier than a dub. */
+    const val LANG_SILENT = 1
+
+    /** Names a foreign language and does not declare English: sunk with known-bad. */
+    const val LANG_FOREIGN = 0
 
     /**
      * A source that starts playing now instead of hunting for peers: the addon

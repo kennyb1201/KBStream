@@ -1048,7 +1048,14 @@ class StreamsViewModel @Inject constructor(
                 } else {
                     null
                 }
-                val fastNow = goodHead != null
+                // 6918 F1: a head releases BOTH clocks only when it is proven
+                // debrid class and plainly English. A dub or silent head is held
+                // as the fallback while a debrid-capable add-on is still out, so
+                // the fast window cannot close the collection over an add-on the
+                // ranker would have put first.
+                val headReleases = goodHead != null &&
+                    headReleasesHold(goodHead, collected, debridAddons)
+                val fastNow = headReleases
                 if (fastNow && fastOpenedAtMs == 0L) {
                     fastOpenedAtMs = SystemClock.elapsedRealtime()
                     if (goodHead != null) {
@@ -1083,7 +1090,7 @@ class StreamsViewModel @Inject constructor(
                 // all drop the hold on the next pass, so the wait setting is
                 // otherwise untouched.
                 val debridHeldOpen =
-                    AutoplayDebridWait.holdOpen(debridOutstandingNow, goodHead != null)
+                    AutoplayDebridWait.holdOpen(debridOutstandingNow, headReleases)
                 val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
                     AutoplayDebridWait.graceCloseAtMs(
                         graceOpenedAtMs = graceOpenedAtMs,
@@ -1774,6 +1781,24 @@ class StreamsViewModel @Inject constructor(
             debridOutstanding = debridOutstanding
         )
     }
+
+    /**
+     * Whether a good-enough [head] may release the debrid hold (6918, F1).
+     *
+     * Same evidence as [goodEnoughHead]: the row's add-on from the collected
+     * list and TorBox's no-I/O cached verdict. Kept here so the loop asks one
+     * question instead of rebuilding the inputs twice.
+     */
+    private fun headReleasesHold(
+        head: Stream,
+        collected: List<Pair<Int, AddonLoadResult>>,
+        debridAddons: Set<String>
+    ): Boolean = AutoPlayQuality.headReleasesHold(
+        head = head,
+        addonOf = addonOfCollected(collected),
+        debridAddons = debridAddons,
+        cachedHashes = TorBoxClient.knownCached(listOf(head.infoHash))
+    )
 
     /** The row this press would start, for the grace's report line. */
     private fun headPick(

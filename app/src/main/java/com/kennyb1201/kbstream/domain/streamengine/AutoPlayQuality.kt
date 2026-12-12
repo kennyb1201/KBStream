@@ -265,7 +265,11 @@ internal object AutoPlayQuality {
         return rows.firstOrNull { stream ->
             if (!qualifiesForEpisode(stream, season, episode, runtimeMinutes)) return@firstOrNull false
             if (StreamRanker.isKnownBadStream(stream)) return@firstOrNull false
-            if (StreamRanker.languageClass(stream) < 1) return@firstOrNull false
+            // A silent row is not good enough (it never was): the tier is
+            // English-bearing or dub, and a foreign-declaring row is out.
+            if (StreamRanker.languageClass(stream) < StreamRanker.LANG_DUB) {
+                return@firstOrNull false
+            }
             val rank = StreamRanker.resolutionRank(stream)
             if (rank < floor || rank > limit) return@firstOrNull false
             if (!startableNow(stream, cachedHashes)) return@firstOrNull false
@@ -425,14 +429,43 @@ internal object AutoPlayQuality {
             1 -> "480p"
             else -> "unlabeled"
         }
-        val language = when (StreamRanker.languageClass(stream)) {
-            2 -> "english"
-            1 -> "dub"
-            else -> "silent"
-        }
+        val language = languageWord(stream)
         val kind = if (stream.url.isNullOrBlank()) "hash" else "url"
         return "$resolution/$language/$kind"
     }
+
+    /**
+     * The one word a diagnostics line may use for a row's language tier (F2/F6).
+     *
+     * Four tiers, four words: the old model printed `silent` for both a silent
+     * row and a foreign-declaring one, which is exactly the distinction a paste
+     * needs to answer "why did it play a Polish dub".
+     */
+    fun languageWord(stream: Stream): String = when (StreamRanker.languageClass(stream)) {
+        StreamRanker.LANG_ENGLISH -> "english"
+        StreamRanker.LANG_DUB -> "dub"
+        StreamRanker.LANG_SILENT -> "silent"
+        else -> "foreign"
+    }
+
+    /**
+     * Whether [head] may release the debrid hold - both clocks (6918, F1).
+     *
+     * Round 2 held only the WAIT clock, so the fast window still closed the
+     * collection 1.5 s after any good-enough head; on the paste that was a Comet
+     * dub while AIOStreams main was still out, and the press played a silent
+     * foreign file. A head releases the hold only when it is proven debrid class
+     * (a cached hash or a debrid-served row) AND its language tier is plain
+     * English - a dub or a silent head waits like any other.
+     */
+    fun headReleasesHold(
+        head: Stream,
+        addonOf: (Stream) -> String? = { null },
+        debridAddons: Set<String> = emptySet(),
+        cachedHashes: Set<String> = emptySet()
+    ): Boolean =
+        fastClass(head, addonOf, debridAddons, cachedHashes) != CLASS_HTTP &&
+            StreamRanker.languageClass(head) == StreamRanker.LANG_ENGLISH
 
     /** The rank a good-enough head has to declare at least: 1080p (see [goodEnoughHead]). */
     private const val GOOD_ENOUGH_RANK = 3

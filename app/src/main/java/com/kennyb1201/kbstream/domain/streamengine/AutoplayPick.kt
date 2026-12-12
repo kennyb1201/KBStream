@@ -247,11 +247,9 @@ internal object AutoplayPick {
             1 -> "480p"
             else -> "unlabeled"
         }
-        val language = when (StreamRanker.languageClass(stream)) {
-            2 -> "english"
-            1 -> "dub"
-            else -> "silent"
-        }
+        // One word per tier, from the same rule the pick uses (6918, F2/F6):
+        // a foreign-declaring row must not print "silent".
+        val language = AutoPlayQuality.languageWord(stream)
         return "$resolution/$language/${if (stream.url.isNullOrBlank()) "hash" else "url"}"
     }
 
