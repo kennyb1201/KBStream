@@ -230,6 +230,9 @@ internal object AutoplayPick {
         } ?: AutoPlayQuality.CLASS_NONE
         com.kennyb1201.kbstream.data.reporting.AutoplayPickTrace.note(
             "autoplay.pick pick=${describe(picked)} addon=$addonWord class=$classWord " +
+                // 6918, F6: the tier the pick carries and the signal that set it.
+                "lang=${picked?.let { AutoPlayQuality.languageWord(it) } ?: "none"} " +
+                "evidence=${picked?.let { StreamRanker.languageEvidence(it) } ?: "none"} " +
                 "why=$why index=${if (index < 0) "none" else "${index + 1}"}/${rows.size}"
         )
     }

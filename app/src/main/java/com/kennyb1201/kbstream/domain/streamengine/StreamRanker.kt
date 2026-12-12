@@ -392,6 +392,24 @@ object StreamRanker {
     }
 
     /**
+     * Which signal classified a row's language (6918, F6): `eng`, `dual`,
+     * `dub-marker` or `silent`.
+     *
+     * The tier alone says what the rule decided; this says why, so a paste can
+     * answer "you called that English" with the tag that did it.
+     */
+    internal fun languageEvidence(stream: Stream): String {
+        val text = searchableText(stream)
+        return when {
+            DUAL_AUDIO_DECLARATION.containsMatchIn(text) -> "dual"
+            ENGLISH_DECLARATION.containsMatchIn(text) ||
+                ENGLISH_LIST_TAG.containsMatchIn(text) -> "eng"
+            FOREIGN_DUB_RELEASE.containsMatchIn(text) -> "dub-marker"
+            else -> "silent"
+        }
+    }
+
+    /**
      * Declares English and nothing foreign: the only tier a fast head may carry.
      */
     const val LANG_ENGLISH = 3
