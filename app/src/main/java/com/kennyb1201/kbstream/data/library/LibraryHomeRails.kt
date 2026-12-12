@@ -376,7 +376,27 @@ object LibraryHomeRails {
      * revert the pin the viewer just made (the ordering the browse chips and
      * the rail order both learned the hard way).
      */
-    fun write(context: Context, rails: List<LibraryHomeRailPin>) {
+    fun write(context: Context, rails: List<LibraryHomeRailPin>) =
+        writeInternal(context, rails, keepHolds = false)
+
+    /**
+     * Writes the pin set WITHOUT spending the holds it names.
+     *
+     * The F4 self-heal republishes the set a pull kept, and its whole point is
+     * the held pin still being in that set. [write] reads the same shape as a
+     * viewer re-pinning the rail and drops the hold (spec 2026-12-11, F4), so a
+     * held removal went away the moment it was written back - and the next
+     * blob that omitted the pin was held from scratch, forever. Only the
+     * applier's republish may use this.
+     */
+    internal fun republish(context: Context, rails: List<LibraryHomeRailPin>) =
+        writeInternal(context, rails, keepHolds = true)
+
+    private fun writeInternal(
+        context: Context,
+        rails: List<LibraryHomeRailPin>,
+        keepHolds: Boolean
+    ) {
         // A hold outlives a failed read, never an unpin: the pin set this write
         // stores is the whole promise, so holds for pins it no longer names go
         // at the same moment (spec F3).
@@ -386,10 +406,12 @@ object LibraryHomeRails {
         // newer statement (spec 2026-12-11, F4), so the hold is spent here
         // instead of letting the next stale blob remove the pin the viewer just
         // put back.
-        val pending = PinnedRailStateStore.pendingSyncRemovals(context)
-        val rePinned = rails.map { it.key }.filter { it in pending }.toSet()
-        if (rePinned.isNotEmpty()) {
-            PinnedRailStateStore.putPendingSyncRemovals(context, pending - rePinned)
+        if (!keepHolds) {
+            val pending = PinnedRailStateStore.pendingSyncRemovals(context)
+            val rePinned = rails.map { it.key }.filter { it in pending }.toSet()
+            if (rePinned.isNotEmpty()) {
+                PinnedRailStateStore.putPendingSyncRemovals(context, pending - rePinned)
+            }
         }
         prefs(context).edit()
             .putString(KEY_BLOB, encode(rails))
