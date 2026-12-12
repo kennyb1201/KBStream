@@ -95,7 +95,7 @@ fun SyncSection() {
     when (val state = authState) {
         is SupabaseSync.AuthState.SignedIn -> {
             Text(
-                text = "Signed in as ${state.email}",
+                text = "Signed in as " + state.email.ifBlank { "your account" },
                 color = KBTextHi
             )
             Text(

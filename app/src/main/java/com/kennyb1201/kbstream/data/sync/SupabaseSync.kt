@@ -456,7 +456,18 @@ object SupabaseSync {
                         // NEXT cold start trips Supabase's refresh-token
                         // reuse detection, which revokes the whole session
                         // family — the "signed out after updating" report.
-                        persistSession(context, savedEmail.orEmpty())
+                        // Field report 2026-12-12 (TCL): the Sync screen showed
+                        // "Signed in as" with nothing after it. The saved email
+                        // was empty on that device, and an empty one was written
+                        // back on every launch. The refreshed session knows the
+                        // address, so recover it here instead of keeping a blank.
+                        val liveEmail = runCatching {
+                            c.auth.currentUserOrNull()?.email
+                        }.getOrNull()
+                        val email = savedEmail?.takeIf { it.isNotBlank() }
+                            ?: liveEmail?.takeIf { it.isNotBlank() }
+                            ?: ""
+                        persistSession(context, email)
                         // F1: a restored session has no password in hand, so the
                         // data key comes from this device's own encrypted store.
                         // A device that never had one stays LOCKED (it reads no
@@ -466,15 +477,15 @@ object SupabaseSync {
                             context,
                             currentUserId().orEmpty()
                         )
-                        _authState.value = AuthState.SignedIn(savedEmail.orEmpty())
+                        _authState.value = AuthState.SignedIn(email)
                         _syncEnabled.value = true
-                        rememberDeferredDeleteAccount(context, savedEmail.orEmpty())
+                        rememberDeferredDeleteAccount(context, email)
                         startRealtime()
                         startPeriodicFlush()
                         ensureBackgroundPull(context)
                         // Replay this account's signed-out deletes BEFORE the
                         // pull, so the pull cannot restore a row they delete.
-                        replayDeferredDeletes(context, savedEmail.orEmpty())
+                        replayDeferredDeletes(context, email)
                         pullAll(context)
 
                         restoreAttempts = 0
