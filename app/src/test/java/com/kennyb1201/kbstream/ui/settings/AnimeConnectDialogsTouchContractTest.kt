@@ -138,12 +138,15 @@ class AnimeConnectDialogsTouchContractTest {
         )
         listOf(KITSU to kitsu, ANILIST to aniList).forEach { (name, dialog) ->
             val guard = dialog.indexOf("if (busy) return@AnimeDialogButton")
-            val call = dialog.indexOf("scope.launch {")
             assertTrue("$name must guard a second tap", guard >= 0)
+            // The CONNECT button's own launch, not the first coroutine in the file:
+            // AniList's TV CHECK FOR APPROVAL button launches one above it (2026-12-12,
+            // the phone completes the approval), and that is a different handler.
+            val call = dialog.indexOf("scope.launch {", guard)
             assertTrue(
                 "$name must guard BEFORE the connect it launches, or a double " +
                     "tap fires two connects",
-                guard < call
+                call > guard
             )
             assertTrue(
                 "$name says it is busy while the connect runs",

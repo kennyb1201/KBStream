@@ -125,9 +125,10 @@ class AnimeConnectDialogButtonWrapContractTest {
 
     @Test
     fun `every other button label in both dialogs is still guarded against wrapping`() {
-        // Three labels each now - DISCONNECT, CONNECT/CONNECTING, CANCEL - because
-        // the username row's two moved into the shared composable.
-        assertEquals(3, countOf(aniList, "softWrap = false"))
+        // AniList has FOUR now: the TV's CHECK FOR APPROVAL / CHECKING… button
+        // joined DISCONNECT, CONNECT/CONNECTING and CANCEL when the phone finishes
+        // the approval. Kitsu still has three.
+        assertEquals(4, countOf(aniList, "softWrap = false"))
         assertEquals(3, countOf(kitsu, "softWrap = false"))
         // The row's own labels are guarded once, where they are written.
         assertEquals(1, countOf(row, "softWrap = false"))
