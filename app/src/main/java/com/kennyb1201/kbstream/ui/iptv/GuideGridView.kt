@@ -1100,6 +1100,29 @@ internal fun GuideGridView(
     }
 
     /**
+     * The sidebar is away whenever focus is in the grid (F1a/F-E).
+     *
+     * Field report 2026-12-12 on v0.9.862: on the FIRST entry, RIGHT from All or
+     * Recent moved focus into the grid and the sidebar stayed. Only [enterGrid]
+     * ever asked for the hide, and it is the arm a press reaches only when focus
+     * sits on a SIDEBAR row. When the entry grab had to fall back to the channel
+     * column (the group row's requester was not attached yet), the press arrived
+     * in the channel column instead: `onChannelKey` moved focus into a cell and
+     * no one asked for the hide, so the sidebar stayed under a grid that already
+     * had focus. Every later entry worked because the grab had landed the row.
+     *
+     * So the hide belongs to the MOVE INTO THE GRID, not to one of the arms that
+     * makes it: every path that puts focus in the channel column or a cell asks,
+     * and asking twice in one press is free because the second call sees the
+     * sidebar already gone. One trace line per ask names the path.
+     */
+    fun collapseSidebarForGrid(why: String) {
+        if (!sidebarVisible) return
+        onSidebarVisibleChange(false)
+        GuideTrace.note("grid collapse why=$why sidebarHidden=true")
+    }
+
+    /**
      * F3 (2026-12-12, Kenny): make the time axis current at the moments it must
      * be - guide entry and the sidebar->grid Right.
      *
@@ -1227,6 +1250,9 @@ internal fun GuideGridView(
         // landing, rather than ending focusless.
         if (!landed && groupKey != null) {
             GuideTrace.note("grid entry-focus sidebar row never attached group=$groupKey")
+            // The fallback lands the channel column, which is INSIDE the grid, so
+            // the sidebar has no reason to stay on screen from here (2026-12-12).
+            collapseSidebarForGrid("entry-sidebar-fallback")
             groupKey = null
             home = "channel"
             target = "channel row=0 key=${firstRow.channelKey} (sidebar fallback)"
@@ -1302,6 +1328,7 @@ internal fun GuideGridView(
      */
     fun handoffFocus(rowIndex: Int, cell: GridCell?, direction: String) {
         ownLandingForPress()
+        collapseSidebarForGrid("handoff:$direction")
         val row = rows.getOrNull(rowIndex)
         if (row == null) {
             val guideLine = "grid handoff $direction row=$rowIndex dropped=no-row"
@@ -1384,6 +1411,11 @@ internal fun GuideGridView(
      */
     fun enterGrid(rowIndex: Int) {
         ownLandingForPress()
+        // F2b: the hide rides with the request, never after it - the channel
+        // column lives outside the sidebar, so focus has a home either way. It is
+        // asked BEFORE the row lookup: a row index that no longer exists must
+        // not leave the sidebar on screen over a grid that takes the press.
+        collapseSidebarForGrid("sidebar-right")
         val row = rows.getOrNull(rowIndex) ?: return
         // F3: collapsing the sidebar with RIGHT is the other moment the axis has
         // to be live - the same stale window that made entry open on 12 PM.
@@ -1396,9 +1428,6 @@ internal fun GuideGridView(
             focusedCellId = null
             focusHome = GridFocusHome.CHANNEL
         }
-        // F2b: the hide rides with the request, never after it - the channel
-        // column lives outside the sidebar, so focus has a home either way.
-        onSidebarVisibleChange(false)
         if (!direct) {
             pendingFocus = GridPendingFocus(rowIndex, cellId = null, channelFocus = true)
         }
@@ -1615,6 +1644,11 @@ internal fun GuideGridView(
             true
         }
         Key.DirectionRight -> {
+            // 2026-12-12: entering from the channel column hides the sidebar as
+            // well. It is normally hidden already (the move that brought the
+            // viewer here asked), and the field's first-entry case is exactly the
+            // one where it was not.
+            collapseSidebarForGrid("channel-right")
             val row = rows.getOrNull(rowIndex) ?: return true
             // F3 (2026-11-12): a row with NO programs still ENTERS the grid. It
             // used to return here, so RIGHT on an empty channel's name was a

@@ -186,6 +186,41 @@ class GuideGridEntryFocusContractTest {
         )
     }
 
+    // ── F2b 2026-12-12: every move into the grid collapses the sidebar ──────
+
+    @Test
+    fun `every path that puts focus in the grid asks for the collapse`() {
+        // The field's first-entry case: RIGHT from All or Recent moved focus into
+        // the grid and the sidebar stayed, because the press arrived in the
+        // channel column (the entry grab had fallen back there) and only the
+        // sidebar row's own arm ever asked for the hide.
+        assertTrue(
+            "one helper, and it is a no-op once the sidebar is gone",
+            grid.contains("fun collapseSidebarForGrid(why: String)") &&
+                grid.contains("if (!sidebarVisible) return")
+        )
+        assertTrue(
+            "the sidebar -> grid handoff asks, BEFORE it looks the row up",
+            grid.slice("fun enterGrid(rowIndex: Int)", "fun activateCell(")
+                .let { it.indexOf("collapseSidebarForGrid(\"sidebar-right\")") in
+                    0 until it.indexOf("rows.getOrNull(rowIndex) ?: return") }
+        )
+        assertTrue(
+            "RIGHT out of the channel column asks too - the path the field hit",
+            grid.slice("fun onChannelKey(rowIndex: Int, key: Key)", "fun onSidebarKey(")
+                .contains("collapseSidebarForGrid(\"channel-right\")")
+        )
+        assertTrue(
+            "and so does any in-grid move",
+            grid.slice("fun handoffFocus(", "val requester = if (landing == null)")
+                .contains("collapseSidebarForGrid(\"handoff:\$direction\")")
+        )
+        assertTrue(
+            "including the entry grab's own fallback to the channel column",
+            grab.contains("collapseSidebarForGrid(\"entry-sidebar-fallback\")")
+        )
+    }
+
     // ── T3: the target names the home it lands on ────────────────────────────
 
     @Test
