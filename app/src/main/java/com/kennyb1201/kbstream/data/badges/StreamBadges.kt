@@ -357,6 +357,29 @@ object StreamBadgeEngine {
     // Matching
     // ------------------------------------------------------------------
 
+    /**
+     * One row's pack badges, resolved against the compiled pack (spec
+     * 2026-12-11, overlay badges, F1).
+     *
+     * The player overlay's catch-up entry point: the press-of-Play resolve
+     * does not await the pack, so the row that starts playing can carry only
+     * the built-in Cached chip. This answers the played row alone, through the
+     * SAME session, compile cache, prefilter, memo and budget the whole-list
+     * pass uses - one row is milliseconds, and nothing here runs on Main.
+     *
+     * The pack replaces a badge list wholesale, so the incoming row's Cached
+     * chip is re-attached afterwards (see [OverlayBadgeRules.mergeWithCached]):
+     * pack chips first, one Cached last, exactly the order the picker shows.
+     * With no pack loaded the incoming list is returned untouched.
+     */
+    suspend fun badgesFor(context: Context, stream: Stream): List<StreamBadge> =
+        withContext(Dispatchers.Default) {
+            val badgeSession = session(context)
+            if (badgeSession.filterCount() == 0) return@withContext stream.badges
+            val pack = badgeSession.apply(listOf(stream)).firstOrNull()?.badges.orEmpty()
+            OverlayBadgeRules.mergeWithCached(pack, stream.badges)
+        }
+
     // The match itself lives in [BadgeSession]: one resolve per row, the
     // group union built from those results, and a bounded matcher budget.
     // Its output semantics are the pre-fix ones (see BadgeSession.apply).

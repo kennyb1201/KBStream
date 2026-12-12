@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamDrm
+import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -78,7 +79,27 @@ internal object PlayedLinkCache {
          * "same length as the list", and a list rebuilt from a cache with one
          * undescribed row is exactly where that rule breaks.
          */
-        val addon: String? = null
+        val addon: String? = null,
+        /**
+         * The chips this row carried (spec 2026-12-11, overlay badges, F0).
+         *
+         * A replay used to rebuild every row with `badges = emptyList()`, so a
+         * launch served from here could never show a chip - not even the Cached
+         * one it had. The list is small and bounded (a handful of chips per
+         * row), and absent reads as none, so older entries still parse.
+         */
+        val badges: List<CachedBadge> = emptyList()
+    )
+
+    /** One stored badge chip: the same six fields [StreamBadge] carries. */
+    @Serializable
+    private data class CachedBadge(
+        val name: String,
+        val imageURL: String = "",
+        val tagColor: String = "",
+        val tagStyle: String = "",
+        val textColor: String = "",
+        val borderColor: String = ""
     )
 
     @Serializable
@@ -214,7 +235,17 @@ internal object PlayedLinkCache {
         headers = requestHeaders,
         drmLicenseUrl = drm?.licenseUrl,
         drmHeaders = drm?.headers.orEmpty(),
-        addon = addon
+        addon = addon,
+        badges = badges.map { badge ->
+            CachedBadge(
+                name = badge.name,
+                imageURL = badge.imageURL,
+                tagColor = badge.tagColor,
+                tagStyle = badge.tagStyle,
+                textColor = badge.textColor,
+                borderColor = badge.borderColor
+            )
+        }
     )
 
     /**
@@ -234,7 +265,19 @@ internal object PlayedLinkCache {
             behaviorHints = null,
             drm = drmLicenseUrl?.let { StreamDrm(licenseUrl = it, headers = drmHeaders) },
             headers = headers.takeIf { it.isNotEmpty() },
-            badges = emptyList()
+            // The chips the row had (spec 2026-12-11, overlay badges, F0): a
+            // replay used to strip them here, which the overlay catch-up would
+            // have had to repeat for every served link.
+            badges = badges.map { badge ->
+                StreamBadge(
+                    name = badge.name,
+                    imageURL = badge.imageURL,
+                    tagColor = badge.tagColor,
+                    tagStyle = badge.tagStyle,
+                    textColor = badge.textColor,
+                    borderColor = badge.borderColor
+                )
+            }
         )
     }
 

@@ -50,6 +50,7 @@ import javax.inject.Inject
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.SubtitleEntry
 import com.kennyb1201.kbstream.data.badges.StreamBadge
+import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
@@ -576,6 +577,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** The playing source's badge chips, for the row the main player shows. */
     private var currentBadges: List<StreamBadge> = emptyList()
+
+    /**
+     * The overlay's badge catch-up (spec 2026-12-11, overlay badges, F2) - the
+     * same helper the Exo engine uses, so the two overlays cannot drift. Lazy
+     * because it reads `lifecycleScope`.
+     */
+    private val overlayBadges by lazy {
+        PlayerBadgeCatchUp(
+            scope = lifecycleScope,
+            resolve = { stream -> StreamBadgeEngine.badgesFor(applicationContext, stream) },
+            currentUrl = { currentUrl }
+        )
+    }
 
     /**
      * Stremio bingeGroup of the active stream (behaviorHints.bingeGroup).
@@ -2181,6 +2195,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentSourceLabel = stream.sourceLabel()
         currentBadges = stream.badges
         currentBingeGroup = stream.bingeGroup
+        // The adoption before any player exists: the session's first source (or
+        // the pinned candidate it opens instead) gets the same catch-up.
+        overlayBadges.sourceChanged(stream) { resolved ->
+            currentBadges = resolved
+            chrome?.refreshBadges()
+        }
         resolveAddonIdentity(currentSourceLabel)
     }
 
@@ -2326,6 +2346,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentSourceLabel = playingSource?.sourceLabel()
         currentBadges = playingSource?.badges.orEmpty()
         currentBingeGroup = playingSource?.bingeGroup
+        // The launch's own row: an autoplay pick can arrive with only Cached,
+        // so the overlay catches up after the source is on screen (spec
+        // 2026-12-11, overlay badges, F2). The chrome may not be inflated yet;
+        // [PlayerChrome.refreshBadges] is null-safe and its setup paint binds
+        // the row again either way.
+        playingSource?.let { source ->
+            overlayBadges.sourceChanged(source) { resolved ->
+                currentBadges = resolved
+                chrome?.refreshBadges()
+            }
+        }
         resolveAddonIdentity(currentSourceLabel)
 
         // The cast band's members, the same payload the main player renders.
@@ -4794,6 +4825,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 "label=$currentSourceLabel"
         )
         currentBadges = stream.badges
+        // A switch or auto-recovery is the same catch-up as a launch: the new
+        // source's chips replace the old, Cached follows that row (spec
+        // 2026-12-11, overlay badges, F2).
+        overlayBadges.sourceChanged(stream) { resolved ->
+            currentBadges = resolved
+            chrome?.refreshBadges()
+        }
         // The switched source brings its OWN binge identity: left behind, the
         // next-episode handoff would carry the previous provider's group and
         // chase a continuity the viewer had just abandoned.

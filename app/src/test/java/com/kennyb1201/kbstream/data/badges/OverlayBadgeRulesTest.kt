@@ -1,0 +1,77 @@
+package com.kennyb1201.kbstream.data.badges
+
+import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The overlay catch-up's decisions (spec 2026-12-11, overlay badges, F1/F2).
+ *
+ * The engine's pack pass is covered by [BadgeSessionTest]; this is the half the
+ * catch-up adds: when to resolve at all, how the pack result and the Cached chip
+ * are put together, and whether a late result may still paint.
+ */
+class OverlayBadgeRulesTest {
+
+    private val fourK = StreamBadge(name = "4K", imageURL = "https://packs/4k.png")
+    private val hdr = StreamBadge(name = "HDR", imageURL = "https://packs/hdr.png")
+    private val cached = StreamBadge(
+        name = TorBoxCachedBadges.BADGE_NAME,
+        tagStyle = "filled",
+        tagColor = "#1E7F4F"
+    )
+
+    @Test
+    fun `a cached-only row needs the catch-up`() {
+        assertTrue(OverlayBadgeRules.hasPackBadges(listOf(fourK)))
+        assertFalse(OverlayBadgeRules.hasPackBadges(listOf(cached)))
+        assertFalse(OverlayBadgeRules.hasPackBadges(emptyList()))
+        assertTrue("the chip is matched by name, whatever its case", OverlayBadgeRules.isCached(
+            cached.copy(name = "cached")
+        ))
+    }
+
+    @Test
+    fun `pack badges come first and the incoming cached chip is kept once`() {
+        val merged = OverlayBadgeRules.mergeWithCached(listOf(fourK, hdr), listOf(cached))
+
+        assertEquals(listOf(fourK, hdr, cached), merged)
+        assertEquals(1, merged.count(OverlayBadgeRules::isCached))
+    }
+
+    @Test
+    fun `a pack result that already carries cached is not duplicated`() {
+        val merged = OverlayBadgeRules.mergeWithCached(listOf(fourK, cached), listOf(cached))
+
+        assertEquals(listOf(fourK, cached), merged)
+        assertEquals(1, merged.count(OverlayBadgeRules::isCached))
+    }
+
+    @Test
+    fun `no pack match keeps the cached chip and adds nothing`() {
+        val incoming = listOf(cached)
+
+        assertEquals(incoming, OverlayBadgeRules.mergeWithCached(emptyList(), incoming))
+    }
+
+    @Test
+    fun `a row with no chips stays empty`() {
+        assertEquals(emptyList<StreamBadge>(), OverlayBadgeRules.mergeWithCached(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `only the same generation and the same url may paint`() {
+        assertTrue(OverlayBadgeRules.stillCurrent(2, 2, "https://a", "https://a"))
+        assertFalse(
+            "a source switch bumps the generation",
+            OverlayBadgeRules.stillCurrent(1, 2, "https://a", "https://a")
+        )
+        assertFalse(
+            "and a stale url is stale even without a bump",
+            OverlayBadgeRules.stillCurrent(2, 2, "https://a", "https://b")
+        )
+        assertFalse(OverlayBadgeRules.stillCurrent(0, 0, "https://a", null))
+    }
+}

@@ -740,6 +740,19 @@ class PlayerChrome(
     }
 
     /**
+     * Re-binds ONLY the badge row from the host's current facts (spec
+     * 2026-12-11, overlay badges, F2).
+     *
+     * The overlay's catch-up lands after the source was adopted, so the row can
+     * be up already. Re-painting through [refreshTitle] would re-issue a logo
+     * request as a side effect; this touches the chips alone, in place, with no
+     * animation and no focus change.
+     */
+    fun refreshBadges() {
+        badgeRow?.let { PickerAdapter.bindBadgeRow(it, host.chromeTitleInfo().badges) }
+    }
+
+    /**
      * Re-binds the cast band from the host's current facts, and NOTHING else
      * (spec 2026-11-30, F1.3).
      *

@@ -77,6 +77,7 @@ import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.badges.StreamBadge
+import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
@@ -1670,6 +1671,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var currentAudioUrl: String? = null
     private var currentSourceLabel = "Source 1"
     private var currentBadges: List<StreamBadge> = emptyList()
+
+    /**
+     * The overlay's badge catch-up (spec 2026-12-11, overlay badges, F2).
+     *
+     * The press-of-Play resolve does not await the badge pack, so the row this
+     * session starts can carry only the Cached chip. This answers the played
+     * row alone and repaints the badge row when it lands. Lazy because it reads
+     * `lifecycleScope`, which exists once this activity's lifecycle does.
+     */
+    private val overlayBadges by lazy {
+        PlayerBadgeCatchUp(
+            scope = lifecycleScope,
+            resolve = { stream -> StreamBadgeEngine.badgesFor(applicationContext, stream) },
+            currentUrl = { currentUrl }
+        )
+    }
 
     // Source identity for the info panel: addon display name + logo URL are
     // resolved once from the installed-addons registry by matching the active
@@ -5105,6 +5122,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             currentSourceLabel = first.displayLabel()
             currentBadges = first.badges
             currentBingeGroup = first.bingeGroup
+            // The overlay's catch-up for this launch (spec 2026-12-11, overlay
+            // badges, F2): an autoplay pick arrived through the badges-unawaited
+            // resolve, so its row can carry only Cached. Fires and forgets; the
+            // row repaints if and when the pack answers.
+            overlayBadges.sourceChanged(first) { resolved ->
+                currentBadges = resolved
+                renderSourceBadges()
+            }
         }
         resolveAddonIdentity(currentSourceLabel)
             ?: sources.firstOrNull()?.displayLabel()
@@ -18966,6 +18991,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentSourceLabel = stream.displayLabel()
         currentBadges = stream.badges
         currentBingeGroup = stream.bingeGroup
+        // A switch or auto-recovery is the same catch-up as a launch: the new
+        // source's chips replace the old, Cached follows that row (spec
+        // 2026-12-11, overlay badges, F2).
+        overlayBadges.sourceChanged(stream) { resolved ->
+            currentBadges = resolved
+            renderSourceBadges()
+        }
         resolveAddonIdentity(currentSourceLabel)
         // Into the session trace: a source switch is one of the events a binge
         // report has to explain ("the same episode played from a different
@@ -19632,6 +19664,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentSourceLabel = stream.displayLabel()
         currentBadges = stream.badges
         currentBingeGroup = stream.bingeGroup
+        // The adoption before any player exists: the session's first source (or
+        // the pinned candidate it opens instead) gets the same catch-up.
+        overlayBadges.sourceChanged(stream) { resolved ->
+            currentBadges = resolved
+            renderSourceBadges()
+        }
         resolveAddonIdentity(currentSourceLabel)
         currentSourceIndex = sources.indexOfFirst { it.url == url }
     }

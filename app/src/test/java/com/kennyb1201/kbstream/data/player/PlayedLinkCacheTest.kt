@@ -115,6 +115,24 @@ class PlayedLinkCacheTest {
     }
 
     @Test
+    fun `a remembered link keeps the badge chips it played with`() {
+        val badge = com.kennyb1201.kbstream.data.badges.StreamBadge(
+            name = "4K",
+            imageURL = "https://packs/4k.png",
+            tagColor = "#111111"
+        )
+        val played = stream("https://cdn.example/head.mp4").copy(badges = listOf(badge))
+
+        PlayedLinkCache.remember(context, "tt-badges", played, listOf(played))
+
+        val cached = PlayedLinkCache.get(context, "tt-badges")
+        assertNotNull("the entry must be a hit", cached)
+        // A replay used to rebuild every row with `badges = emptyList()`, so a
+        // launch served from here could not draw a single chip.
+        assertEquals(listOf(badge), cached!!.played.badges)
+    }
+
+    @Test
     fun `an unknown key is a miss`() {
         assertNull(PlayedLinkCache.get(context, "never-stored"))
     }
