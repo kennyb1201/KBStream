@@ -18,6 +18,12 @@ import org.junit.runner.RunWith
  * Hilt and sentry-native is where a release-only crash hides, so the first place
  * it was found would have been Play pre-launch.
  *
+ * NO backticked names in this file: the smoke APK is minified with R8, and R8
+ * refuses a method name with a space before DEX version 040 - "Space characters
+ * in SimpleName 'the app launches and stays up' are not allowed prior to DEX
+ * version 040" (Android smoke, v0.9.856). JVM unit tests keep theirs; this file
+ * cannot.
+ *
  * The suite is deliberately small and offline: the assertions are that the app
  * comes up and stays up, not that any network leg answered. A box with no
  * connectivity has to reach a screen anyway, and that is the property a release
@@ -33,7 +39,7 @@ class ReleaseSmokeTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun `the app launches and stays up`() {
+    fun theAppLaunchesAndStaysUp() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 assertFalse("the activity finished during launch", activity.isFinishing)
@@ -53,7 +59,7 @@ class ReleaseSmokeTest {
     }
 
     @Test
-    fun `a relaunch after a clean finish comes back up`() {
+    fun aRelaunchAfterACleanFinishComesBackUp() {
         // The process-death stand-in the spec asks for: finish, relaunch, and
         // require the same screen rather than a crash on restored state.
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -78,7 +84,7 @@ class ReleaseSmokeTest {
      * context that only breaks on recreate. Nothing here needs network.
      */
     @Test
-    fun `a recreate does not take the screen down`() {
+    fun aRecreateDoesNotTakeTheScreenDown() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.recreate()
             scenario.onActivity { activity ->
