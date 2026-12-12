@@ -571,7 +571,9 @@ object StreamRanker {
         /** The addon's own text claims the copy is ready (see [INSTANT_HINT]). */
         val instant: Boolean,
         /** The whole score, see [score]. */
-        val score: Int
+        val score: Int,
+        /** The language tier, see [languageClass] (6918, F3). */
+        val language: Int = LANG_SILENT
     )
 
     /**
@@ -654,7 +656,8 @@ object StreamRanker {
                     playable = item.playable,
                     knownBad = item.knownBad,
                     instant = item.instant,
-                    score = item.score
+                    score = item.score,
+                    language = languageClass(item.stream)
                 )
             }
             .sortedWith(rankOrder)
@@ -708,6 +711,13 @@ object StreamRanker {
         // cached both start now, so they lead a plain hoster link inside the
         // same honest/episode tier. An uncached hash is not here at all - it
         // sank with classRank above.
+        // 6918, F3: the language tier outranks the debrid class, so a silent
+        // debrid row never heads an English HTTP row - the paste played a silent
+        // foreign file over English rows that were already in hand. Tier order:
+        // playability/known-bad/episode, then language, then debrid class, then
+        // availability, then score. Inside one language tier the debrid class
+        // still decides, which is what the fence below promises.
+        .thenByDescending { it.language }
         .thenByDescending { if (it.debridServed || it.provenCached) 1 else 0 }
         // Availability, because it is what the sorted addons sort on
         // first and what the viewer's configuration asked for.

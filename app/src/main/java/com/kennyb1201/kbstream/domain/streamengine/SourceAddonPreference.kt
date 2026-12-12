@@ -216,9 +216,16 @@ internal object SourceAddonPreference {
             val hash = stream.infoHash?.trim()?.lowercase().orEmpty()
             return hash.isNotEmpty() && hash in cachedHashes && stream.url.isNullOrBlank()
         }
-        val (debrid, http) = streams.partition { stream -> isDebridClass(stream) }
-        if (debrid.isEmpty() || http.isEmpty()) return streams
-        return debrid + http
+        // 6918, F3: the fence is by (language tier, debrid class) cell, not by
+        // debrid class alone. Memory and binge reorders move a row only inside
+        // its cell, so a silent debrid row still cannot be handed above an
+        // English HTTP row - the paste's silent binge pick came from exactly
+        // that crossing. A stable sort keeps the order the two rules decided
+        // inside each cell.
+        return streams.sortedWith(
+            compareByDescending<Stream> { stream -> StreamRanker.languageClass(stream) }
+                .thenByDescending { stream -> if (isDebridClass(stream)) 1 else 0 }
+        )
     }
 
     private fun tierOf(

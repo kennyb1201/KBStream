@@ -336,13 +336,21 @@ object EpisodeMatch {
         runtimeMinutes: Int?,
         preferBinge: (Stream) -> Boolean
     ): Stream? {
+        // 6918, F4: continuity is a tie-break, not a trump. The list arrives
+        // ranked (language tier above debrid class above score), so its head
+        // names the best cell; a binge row may only win INSIDE that cell. On the
+        // paste the binge row sat at 42/53, silent HTTP, and took the press
+        // ahead of English rows above it.
+        val bestTier = candidates.firstOrNull()?.let { StreamRanker.languageClass(it) }
+        fun inBestCell(stream: Stream) = StreamRanker.languageClass(stream) == bestTier
+
         var matched: Stream? = null
         var undeclared: Stream? = null
         var undeclaredPreferred: Stream? = null
         var otherSeason: Stream? = null
         var otherSeasonPreferred: Stream? = null
         for (stream in candidates) {
-            val preferred = preferBinge(stream)
+            val preferred = preferBinge(stream) && inBestCell(stream)
             when (verdict(stream, season, episode)) {
                 Verdict.MATCHES -> {
                     if (preferred) return stream
