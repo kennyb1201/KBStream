@@ -2018,6 +2018,23 @@ internal object ApiKeySyncRules {
      */
     fun remoteKeyWins(remoteEditedAt: Long, localEditedAt: Long): Boolean =
         remoteEditedAt >= localEditedAt
+
+    /**
+     * Whether a key may travel in the blob at all (2026-12-12).
+     *
+     * It may not when it holds nothing. The field report: on the Dad profile -
+     * ring unlocked, `secretBlobs enc=24`, sync clean - the OMDb, Anime Skip,
+     * OpenSubtitles and Fanart keys read as missing while the account copy held
+     * them. A BLANK is not an opinion about a credential, and both halves of the
+     * blob used to treat it as one: [PrefsPayloadBuilder.buildApiKeys] published
+     * a blank for any key that had an edit stamp (a key never pasted on this
+     * device, or one whose local slot was empty for any reason), and
+     * [PrefsPayloadBuilder]'s applier wrote that blank over the account's value
+     * and stamped it, which then also blocked the good value from ever coming
+     * back. An empty value therefore neither publishes nor applies; a key is
+     * cleared on the device that clears it, and the sibling keeps its copy.
+     */
+    fun valueTravels(value: String): Boolean = value.isNotBlank()
 }
 
 /**

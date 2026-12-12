@@ -54,6 +54,15 @@ class ApiKeySyncRulesTest {
     }
 
     @Test
+    fun `a blank value is not an opinion about a credential`() {
+        // 2026-12-12, the Dad profile: four keys read as missing while the cloud
+        // copy held them, because a blank one both published and applied.
+        assertFalse(ApiKeySyncRules.valueTravels(""))
+        assertFalse(ApiKeySyncRules.valueTravels("   "))
+        assertTrue(ApiKeySyncRules.valueTravels("0e1f2a3b"))
+    }
+
+    @Test
     fun `the blob stamp is the newest key edit, or zero for none`() {
         assertEquals(9L, ApiKeySyncRules.latestStamp(listOf(3L, 9L, 4L)))
         assertEquals(0L, ApiKeySyncRules.latestStamp(emptyList()))

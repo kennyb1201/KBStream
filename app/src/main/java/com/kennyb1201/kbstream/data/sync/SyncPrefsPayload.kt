@@ -1478,6 +1478,12 @@ object PrefsPayloadBuilder {
                 stamp = now
             }
             if (stamp == 0L) return@forEach
+            // A blank never travels (2026-12-12, the Dad-profile report): an
+            // empty value is not an opinion about a credential. It used to be
+            // published for any stamped key, and the applier wrote it over the
+            // account's copy - which is how four keys read as missing while the
+            // cloud held them.
+            if (!ApiKeySyncRules.valueTravels(value)) return@forEach
             stamps[key] = stamp
             values[key] = value
         }
@@ -3922,6 +3928,11 @@ object PrefsPayloadApplier {
             if (!ApiKeySyncRules.remoteKeyWins(remoteEditedAt, localEditedAt)) return@forEach
             val value = (keys?.get(name) as? kotlinx.serialization.json.JsonPrimitive)
                 ?.content.orEmpty()
+            // A blank in the account copy is not a clear (2026-12-12): writing it
+            // here blanked a key this profile did hold and stamped the blank with
+            // the remote time, so the good value could not be published back
+            // either. Skip it and leave both the value and the stamp alone.
+            if (!ApiKeySyncRules.valueTravels(value)) return@forEach
             com.kennyb1201.kbstream.data.settings.AppPreferences
                 .adoptApiKeyFromSync(context, name, value, remoteEditedAt, profileId)
             adopted = true

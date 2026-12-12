@@ -3466,7 +3466,19 @@ object SupabaseSync {
             // [ApiKeySyncRules]).
             if (key == PrefsPayloadBuilder.KEY_API_KEYS &&
                 !ApiKeySyncRules.shouldPublish(
-                    PrefsPayloadBuilder.apiKeysEditedAt(context),
+                    // The PAYLOAD's own stamp, not a second walk of the stores
+                    // (2026-12-12). [PrefsPayloadBuilder.buildApiKeys] stamps a
+                    // key that holds a value but has no edit stamp - the device
+                    // that pasted it before this blob existed - and that stamp is
+                    // what the blob carries. Re-read here, the stamp was not yet
+                    // written when the gate was written against the stores, so
+                    // such a device could compute 0 and publish nothing: the
+                    // "keys entered before the blob existed" half of the Dad
+                    // report. Reading the payload also keeps a key this device
+                    // cannot see (an allowlist entry it does not know) from
+                    // opening the gate on its own.
+                    (payload["updatedAt"] as? kotlinx.serialization.json.JsonPrimitive)
+                        ?.content?.toLongOrNull() ?: 0L,
                     com.kennyb1201.kbstream.data.settings.AppPreferences
                         .apiKeysCloudAt(context)
                 )
