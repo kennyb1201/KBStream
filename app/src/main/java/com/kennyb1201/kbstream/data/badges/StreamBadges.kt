@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.badges
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Immutable
+import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.squareup.moshi.JsonClass
 import kotlinx.coroutines.Dispatchers
