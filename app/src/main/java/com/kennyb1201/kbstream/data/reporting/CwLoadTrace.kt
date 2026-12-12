@@ -73,4 +73,43 @@ internal object CwLoadTrace {
 
     /** The recorded loads, oldest first. */
     fun lines(): List<String> = synchronized(lines) { lines.toList() }
+
+    //
+    // `cw.skip` (spec 2026-12-11, CW unmark F5).
+    //
+    // The 22:43 paste from the unmark report carried NO line about the show that
+    // was missing: no `cw.filter`, no `cwload` stage, nothing. Four mechanisms - a
+    // local history row, a tracker leg still tallying the cleared episodes, a
+    // suppression mark, or a wrong episode total - were indistinguishable from a
+    // paste, and only logcat could have told them apart. One line per show kept
+    // out of the rail names which one it was: ids and counts only.
+    //
+    // Kept beside the load lines but emitted with their own prefix, so a reader
+    // scanning for "why is this show not here" does not have to know the load's
+    // build ids.
+
+    private val skips = ArrayDeque<String>()
+
+    /**
+     * `show=<id> furthest=<SxE> watched=<n> aired=<n> reason=<why>`, one per show
+     * the admission pass kept out of the rail.
+     *
+     * Safe from any thread, and capped like the load lines: the newest reasons
+     * are the ones a paste is read for.
+     */
+    fun noteSkip(what: String) {
+        synchronized(skips) {
+            skips.addLast(what)
+            while (skips.size > MAX_LINES) skips.removeFirst()
+        }
+    }
+
+    /** The recorded skips, oldest first. */
+    fun skipLines(): List<String> = synchronized(skips) { skips.toList() }
+
+    /** Test hook: the buffer is process-wide. */
+    @Synchronized
+    internal fun resetSkips() {
+        skips.clear()
+    }
 }

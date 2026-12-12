@@ -427,6 +427,11 @@ object Diagnostics {
         // the publish beside it; these records carry their own build id for
         // exactly that. Absent until Home has loaded a rail.
         CwLoadTrace.lines().forEach { report.appendLine("cwload: $it") }
+        // ...and why a show the viewer expected is NOT there (spec 2026-12-11, CW
+        // unmark F5): show id, furthest local watched, the tallies behind the
+        // verdict and the reason word. The unmark field paste had no line about
+        // the missing show at all, so four different causes looked identical.
+        CwLoadTrace.skipLines().forEach { report.appendLine("cw.skip: $it") }
         // The CW rail's position and churn (spec 2026-12-11, F1/F3), one line per
         // event, protected: a paste with the clipboard trim must still carry
         // them. `cwCompose:` says where the rail sat when a load published,

@@ -11055,10 +11055,35 @@ Log.d(
                             items
                         } else {
                             items.filterNot { item ->
-                                trackerCardLocallyFinished(
+                                val dropped = trackerCardLocallyFinished(
                                     item,
                                     locallyFinishedShows
                                 )
+                                if (dropped) {
+                                    // F5 (2026-12-11): the reason this show is not
+                                    // on the rail, in one line a paste carries.
+                                    // The unmark report had none and four causes
+                                    // were indistinguishable.
+                                    val show = upNextGroupingKeys(item)
+                                        .firstNotNullOfOrNull { key ->
+                                            locallyFinishedShows[key]
+                                        }
+                                    val furthest = show?.furthestWatched
+                                    val cardEpisode = item.season?.let { season ->
+                                        item.episode?.let { episode -> "S${season}E$episode" }
+                                    } ?: "unknown"
+                                    CwLoadTrace.noteSkip(
+                                        "show=${upNextGroupingKeys(item).firstOrNull() ?: "unknown"} " +
+                                            "furthest=" + (
+                                                furthest?.let { (s, e) -> "S${s}E$e" }
+                                                    ?: "unknown"
+                                            ) +
+                                            " card=$cardEpisode " +
+                                            "keys=${show?.keys?.size ?: 0} " +
+                                            "reason=tracker-card-locally-finished"
+                                    )
+                                }
+                                dropped
                             }
                         }
 
