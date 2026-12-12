@@ -216,11 +216,9 @@ internal object AutoplayPick {
     ) {
         val index = if (picked == null) -1 else rows.indexOfFirst { it === picked }
         val addon = picked?.let(addonOf)
-        val addonWord = when {
-            addon == null -> "unknown"
-            DebridAddons.isDebridCapable(addon) -> "debrid-family"
-            else -> "http"
-        }
+        // 6918 F5/R6: the word names the add-on's family, so a hash row that
+        // only plays through TorBox is not reported as `http`.
+        val addonWord = DebridAddons.familyWord(addon)
         val classWord = picked?.let { row ->
             AutoPlayQuality.fastClass(
                 stream = row,

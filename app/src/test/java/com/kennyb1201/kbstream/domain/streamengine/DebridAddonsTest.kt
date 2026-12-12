@@ -135,4 +135,17 @@ class DebridAddonsTest {
             DebridAddons.KNOWN_DEBRID_ADDON_IDS
         )
     }
+
+    @Test
+    fun `the report word names the family, never a plain http for a hash row`() {
+        // 6918 F5/R6: a hash row only plays through the viewer's TorBox, so
+        // calling its add-on `http` described a helper the row never uses.
+        assertEquals("aiostreams", DebridAddons.familyWord("AIOStreams | ElfHosted"))
+        assertEquals("aios-instant", DebridAddons.familyWord("AIOSInstant"))
+        assertEquals("comet", DebridAddons.familyWord("Comet"))
+        assertEquals("debrid-family", DebridAddons.familyWord("MediaFusion"))
+        assertEquals("http", DebridAddons.familyWord("HDHub"))
+        assertEquals("unknown", DebridAddons.familyWord(null))
+        assertEquals("unknown", DebridAddons.familyWord("  "))
+    }
 }

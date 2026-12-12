@@ -154,6 +154,28 @@ internal object DebridAddons {
             tokens.any { it in FAMILY_TOKENS }
         }
 
+    /**
+     * The one word a report uses for an add-on's family (6918, F5/R6).
+     *
+     * A paste must not call a hash row `addon=http`: the row only plays through
+     * the viewer's TorBox, so "http" describes a helper the row never uses. The
+     * words are the ones the spec names - `aiostreams`, `aios-instant`, `comet`,
+     * any other family add-on, `http` for a plain hoster add-on, and `unknown`
+     * when the add-on is not known at all (never a stream label: that is how the
+     * memory keys filled with display names, see F5).
+     */
+    fun familyWord(identity: String?): String {
+        if (identity.isNullOrBlank()) return "unknown"
+        val key = SourceAddonPreference.normalize(identity)
+        return when {
+            key.startsWith("aiostreams") -> "aiostreams"
+            key.startsWith(ASIDE_TOKEN) -> "aios-instant"
+            key.startsWith("comet") -> "comet"
+            isDebridCapable(identity) -> "debrid-family"
+            else -> "http"
+        }
+    }
+
     /** The family names in the spelling [isDebridCapable] compares against. */
     private val FAMILY_TOKENS: Set<String> = normalizedIds()
 

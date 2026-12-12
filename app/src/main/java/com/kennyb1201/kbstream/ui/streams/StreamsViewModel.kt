@@ -1910,7 +1910,9 @@ class StreamsViewModel @Inject constructor(
     ): String {
         if (pick == null) return "unknown"
         val addon = addonOfCollected(collected)(pick) ?: return "unknown"
-        return if (DebridAddons.isDebridCapable(addon)) "debrid-family" else "http"
+        // 6918 F5: one classifier for the family word, shared with the pick line,
+        // so a hash row never prints `addon=http`.
+        return DebridAddons.familyWord(addon)
     }
 
     /** Every row the add-ons collected so far have offered. */
