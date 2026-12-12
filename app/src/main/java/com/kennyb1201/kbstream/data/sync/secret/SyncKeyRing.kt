@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.security.SecureTokenStore
 import java.util.Base64
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The account's data key (DEK), in memory and nowhere else (release blocker
@@ -54,9 +57,21 @@ internal object SyncKeyRing {
     @Volatile
     private var accountId: String? = null
 
+    // Observable as well as readable. The field check (2026-12-12) needed a
+    // SCREEN to react to LOCKED: a device that restored its session but lost the
+    // DEK sat on an empty app with no explanation. A plain @Volatile var cannot
+    // wake a composable; this flow is the same value.
+    private val _state = MutableStateFlow(State.LOCKED)
+
+    /** The ring state, for a screen that must prompt when it is not UNLOCKED. */
+    val stateFlow: StateFlow<State> = _state.asStateFlow()
+
     @Volatile
     var state: State = State.LOCKED
-        private set
+        private set(value) {
+            field = value
+            _state.value = value
+        }
 
     /** True when SECRET blobs may be read and published for [account]. */
     fun isUnlockedFor(account: String?): Boolean =

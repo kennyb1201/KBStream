@@ -3285,6 +3285,13 @@ fun AppRoot(
             )
         }
     ) {
+    // The screen a signed-in device with no data key needs: an empty app with no
+    // explanation was the Fire Stick report (2026-12-12). Both states are drawn
+    // ABOVE whatever screen is showing, because the one that matters most has no
+    // profiles to draw a picker from (see SyncRingUnlockPrompt).
+    com.kennyb1201.kbstream.ui.sync.SyncRingUnlockPrompt()
+    com.kennyb1201.kbstream.ui.sync.SyncRingReconnectNotice()
+
     // A migrated destination's arm renders nothing: the NavHost below IS that
     // destination, and drawing the arm under it too would compose the screen
     // twice - two focus claimants and two BackHandlers for one screen. Each

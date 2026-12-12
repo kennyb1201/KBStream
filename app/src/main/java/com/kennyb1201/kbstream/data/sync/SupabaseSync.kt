@@ -4775,6 +4775,34 @@ object SupabaseSync {
     }
 
     /**
+     * Unlock the data key from a password typed on a SCREEN, then sync.
+     *
+     * Field report 2026-12-12 (Fire Stick): a downgrade wiped the device's token
+     * store, and the re-upgrade restored the session but not the DEK. The app then
+     * showed `profiles: 0` and `ring=locked` on an empty screen with nothing to do
+     * about it; signing out and in again with the password was the only way back,
+     * and it restored everything. This is that path without the sign-out: the
+     * same [unlockSecretKeyRing] the sign-in uses, followed by one pull/push pass
+     * so the restored rows land before the screen is read again.
+     *
+     * Returns true only when the ring is unlocked. A false is a wrong password (or
+     * a ring row this device cannot open), never a data problem.
+     */
+    suspend fun unlockRingWithPassword(context: Context, password: String): Boolean {
+        if (!isSignedIn() || password.isBlank()) return false
+        val opened = unlockSecretKeyRing(context, password)
+        if (!opened) return false
+        runCatching {
+            pullAllNow(context)
+            pushAllNow(context)
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Log.w(TAG, "post-unlock sync failed: ${Redaction.text(e.message)}")
+        }
+        return true
+    }
+
+    /**
      * Writes the `sync_keys` row synchronously, unlike a prefs row.
      *
      * Deliberately not queued: the callers install the DEK only after this
