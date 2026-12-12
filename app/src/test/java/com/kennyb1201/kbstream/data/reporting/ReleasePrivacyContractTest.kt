@@ -194,7 +194,7 @@ class ReleasePrivacyContractTest {
             diagnostics.contains("\"tokenStore=\" +")
         )
         listOf("TV" to tv, "phone" to phone).forEach { (name, text) ->
-            assertTrue("$name: the warning is gone", text.contains("couldn't encrypt stored sign-ins"))
+            assertTrue("$name: the warning is gone", text.contains("couldn't build the token key"))
             assertTrue("$name: the health row is gone", text.contains("SecureTokenStore.healthWord()"))
         }
     }
@@ -212,7 +212,9 @@ class ReleasePrivacyContractTest {
         assertTrue(
             "it runs only when encryption is available again",
             store.indexOf("recoverPlaintextStore(context, name, encryptedStore)") in
-                store.indexOf("if (encryptedStore != null)")..store.indexOf("val everWorked")
+                store.indexOf("if (encryptedStore != null)")..store.indexOf(
+                    "if (!allowPlaintextFallback)"
+                )
         )
     }
 }
