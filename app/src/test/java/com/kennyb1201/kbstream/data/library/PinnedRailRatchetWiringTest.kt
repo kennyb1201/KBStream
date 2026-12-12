@@ -62,8 +62,9 @@ class PinnedRailRatchetWiringTest {
             sync.contains("adoption.held.isNotEmpty()")
         )
         assertTrue(
-            "by writing the adopted set back through the publish path",
-            sync.contains("LibraryHomeRails\n                    .write(context, adopted)")
+            "by REPUBLISHING the adopted set - write() would read the kept pin as " +
+                "a re-pin and spend the very hold the republish exists for",
+            sync.contains("LibraryHomeRails\n                    .republish(context, adopted)")
         )
         assertTrue(
             "and only for the profile on screen, whose store the builder reads",
