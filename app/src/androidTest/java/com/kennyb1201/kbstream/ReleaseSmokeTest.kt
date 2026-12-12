@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream
 
 import android.app.Activity
+import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,7 +40,7 @@ class ReleaseSmokeTest {
                 assertFalse("the activity was destroyed during launch", activity.isDestroyed)
                 assertTrue(
                     "no content view was set, so nothing was composed",
-                    activity.window.decorView.childCount > 0
+                    activity.contentChildCount() > 0
                 )
             }
             // The process has to survive the first frames, not only onCreate:
@@ -63,7 +64,7 @@ class ReleaseSmokeTest {
                 assertFalse("the relaunch finished during launch", activity.isFinishing)
                 assertTrue(
                     "the relaunched activity set no content",
-                    activity.window.decorView.childCount > 0
+                    activity.contentChildCount() > 0
                 )
             }
         }
@@ -84,11 +85,20 @@ class ReleaseSmokeTest {
                 assertFalse("the activity finished on recreate", activity.isFinishing)
                 assertTrue(
                     "the recreated activity set no content",
-                    activity.window.decorView.childCount > 0
+                    activity.contentChildCount() > 0
                 )
             }
         }
     }
+
+    /**
+     * Children of the decor view. `Window.getDecorView()` is typed `View`, and
+     * `childCount` is a `ViewGroup` property - the three assertions above did not
+     * compile against the release variant until this helper existed, which is
+     * why `compileReleaseAndroidTestKotlin` had never run.
+     */
+    private fun Activity.contentChildCount(): Int =
+        (window.decorView as? ViewGroup)?.childCount ?: 0
 
     private companion object {
         /** Long enough for the first composition, short enough for a CI job. */
