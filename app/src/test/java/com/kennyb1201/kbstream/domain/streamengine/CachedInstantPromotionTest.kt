@@ -118,8 +118,10 @@ class CachedInstantPromotionTest {
         val cam = row("Movie 1080p CAM")
         assertTrue(CachedInstantPromotion.tierOf(plain) != CachedInstantPromotion.tierOf(english))
         assertTrue(CachedInstantPromotion.tierOf(plain) != CachedInstantPromotion.tierOf(cam))
+        // A row that says nothing about audio is the SILENT tier. It used to
+        // share 0 with a foreign-declaring row (6918, F2).
         assertEquals(
-            listOf(3, 0, 0),
+            listOf(3, StreamRanker.LANG_SILENT, 0),
             CachedInstantPromotion.tierOf(plain)
         )
     }
