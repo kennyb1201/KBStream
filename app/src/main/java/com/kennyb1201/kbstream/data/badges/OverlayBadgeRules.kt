@@ -1,6 +1,5 @@
 package com.kennyb1201.kbstream.data.badges
 
-import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
 
 /**
