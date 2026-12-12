@@ -178,7 +178,9 @@ class ProfileReadSafetyContractTest {
         assertTrue(
             "a cloud payload is a complete list, so it may replace an unreadable " +
                 "blob - that is how the state comes back",
-            apply.contains("saveProfiles(context, merged, cloudRepair = true)")
+            // stampEdits = false arrived with the per-id LWW work and belongs
+            // to the same repair: the stamps are handled before the write.
+            apply.contains("saveProfiles(context, merged, cloudRepair = true, stampEdits = false)")
         )
         assertFalse(
             "and it does not enter a profile the viewer did not pick: the old " +

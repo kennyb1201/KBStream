@@ -76,8 +76,8 @@ class ProfileStateSharingContractTest {
         )
         assertTrue(
             "a blob from a build that predates this keeps this device's own hash " +
-                "instead of clearing it",
-            apply.contains("if (remote.pinHash == null && !localPin.isNullOrBlank())")
+                "instead of clearing it: the choice moved into ProfileMergeRules",
+            apply.contains("pinHash = ProfileMergeRules.pinFor(")
         )
         assertFalse(
             "the old 'device secret, never synced' claim must not still be in the blob's prose",

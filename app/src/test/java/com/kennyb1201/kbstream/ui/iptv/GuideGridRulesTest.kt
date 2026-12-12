@@ -714,9 +714,11 @@ class GuideGridRulesTest {
             ),
             halfHourBoundaryTicks(start, start + 90 * minute, start)
         )
-        // A 6:00-8:30 film crosses :30, the hour, :30, the hour, :30.
+        // A 6:00-8:30 film crosses :30, the hour, :30 and the hour - and its
+        // own end at 8:30 is a boundary it LANDS on, not one it crosses, which
+        // is the same rule the 7:30 case above asserts.
         assertEquals(
-            listOf(180, 360, 540, 720, 900),
+            listOf(180, 360, 540, 720),
             halfHourBoundaryTicks(start, start + 150 * minute, start).map { it.offsetDp }
         )
         // Started mid-half-hour: only boundaries strictly inside the span.

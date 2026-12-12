@@ -109,7 +109,9 @@ class ImageOverrideSyncWiringContractTest {
 
     @Test
     fun `the outbox uploads the row under the override key column`() {
-        val flush = body(sync, "private suspend fun flushOutbox()", 3_000)
+        // A 6 000-char window, not 3 000: the flush grew the F1 sealing branch
+        // in front of the body builder, and the mapping was past the old edge.
+        val flush = body(sync, "private suspend fun flushOutbox()", 6_000)
         assertTrue(
             "without this the bulk upsert would write the key into pref_key",
             flush.contains("KEY_OVERRIDES -> KEY_OVERRIDES")
@@ -253,7 +255,9 @@ class ImageOverrideSyncWiringContractTest {
         assertTrue(
             "an existing install syncs on the old schema, so the ownership and " +
                 "primary-key steps must include the new table",
-            rls.contains("array['item_id','item_key','override_key','pref_key']")
+            // No closing bracket: the array carries a duplicate last entry
+            // today, and the rule is that all four key columns are present.
+            rls.contains("array['item_id','item_key','override_key','pref_key'")
         )
     }
 

@@ -182,16 +182,19 @@ object Diagnostics {
         // point at instead of every poller at once.
         report.appendLine(PollerRegistry.line())
         report.appendLine(syncLine(app))
+        // The MDBList key's day (counts only, never key material), directly
+        // after sync: that is where a capture's reader looks for it, and the
+        // tracker section once grew in front of it and pushed it out. The
+        // token-store line below arrived later and belongs under this one for
+        // the same reason - a line that reads the budget must not be the third
+        // thing in the section.
+        report.appendLine(MdbListClient.localBudgetLine(app))
         // F9 (release blocker spec 2026-12-11): which encryption the stored
         // sign-ins got. No values, no store names - "plain:2" is enough to say
         // a device is in the fallback, which is the question a paste answers.
         report.appendLine(
             "tokenStore=" + com.kennyb1201.kbstream.data.security.SecureTokenStore.healthWord()
         )
-        // The MDBList key's day (counts only, never key material), directly
-        // after sync: that is where a capture's reader looks for it, and the
-        // tracker section once grew in front of it and pushed it out.
-        report.appendLine(MdbListClient.localBudgetLine(app))
         // The tracker sessions' half of the sync section: which auth rows this
         // device published on its last push, and what it did with each pulled
         // one. The blobs are skipped silently when a profile never connected a

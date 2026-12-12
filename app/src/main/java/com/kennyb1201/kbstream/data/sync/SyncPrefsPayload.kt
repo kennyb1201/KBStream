@@ -2492,6 +2492,22 @@ object PrefsPayloadApplier {
             runCatching {
                 com.kennyb1201.kbstream.data.library.LibraryHomeRails
                     .write(context, adopted)
+                // The republish is not an unpin, but write() cannot tell: it
+                // drops the holds of pins the set no longer names, which is
+                // right for a viewer's edit and wrong here - these holds are
+                // the reason for the republish. Without putting them back the
+                // next blob that omits the pin is held from scratch every
+                // time, and a deliberate unpin on the sibling never lands.
+                if (adoption.held.isNotEmpty()) {
+                    com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                        .putPendingSyncRemovals(
+                            context,
+                            com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                                .pendingSyncRemovals(context, profileId) +
+                                adoption.held.map { it.key }.toSet(),
+                            profileId
+                        )
+                }
             }.onFailure {
                 android.util.Log.w(TAG, "held pin republish failed: ${it.message}")
             }

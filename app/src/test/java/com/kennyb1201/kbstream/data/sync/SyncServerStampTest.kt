@@ -36,7 +36,7 @@ class SyncServerStampTest {
     fun `the flush never sends updated_at`() {
         val source = repoFile("app/src/main/java/com/kennyb1201/kbstream/data/sync/SupabaseSync.kt")
             .readText()
-        val start = source.indexOf("val bodies = chunk.map")
+        val start = source.indexOf("val bodies = ArrayList<JsonObject>(")
         assertTrue("flush body builder not found", start >= 0)
         val stop = source.indexOf("c.from(table).upsert", start)
         assertTrue("upsert after the body builder not found", stop > start)
