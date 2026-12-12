@@ -122,7 +122,11 @@ class CredentialSyncWiringContractTest {
                 "account's, must publish nothing: $push",
             push.contains("key == PrefsPayloadBuilder.KEY_API_KEYS") &&
                 push.contains("ApiKeySyncRules.shouldPublish(") &&
-                push.contains("PrefsPayloadBuilder.apiKeysEditedAt(context)")
+                // 2026-12-12: the gate reads the PAYLOAD's own stamp, not a second
+                // walk of the stores - a key pasted before the blob existed has
+                // its stamp there and nowhere else at gate time.
+                push.contains("payload[\"updatedAt\"]") &&
+                push.contains("apiKeysCloudAt(context)")
         )
     }
 

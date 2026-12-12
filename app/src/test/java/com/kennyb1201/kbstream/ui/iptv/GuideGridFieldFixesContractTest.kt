@@ -35,7 +35,9 @@ class GuideGridFieldFixesContractTest {
 
     private val channelLeft = grid.slice(
         "Key.DirectionLeft -> {\n            // F1b",
-        "Key.DirectionRight -> {\n            val row = rows.getOrNull(rowIndex)"
+        // The arm after it, not its first statement: 2026-12-12 put the
+        // sidebar collapse at the top of that arm.
+        "Key.DirectionRight -> {"
     )
 
     private val cellLeft = grid.slice(
@@ -45,7 +47,12 @@ class GuideGridFieldFixesContractTest {
 
     private val sidebarReturn = grid.slice("LaunchedEffect(pendingSidebarFocus", "// F1e:")
 
-    private val headerReturn = grid.slice("LaunchedEffect(returnFocusSignal,", "fun handoffFocus(")
+    // Ends at the shared collapse helper (2026-12-12), which lives after the
+    // effect: the return itself still must not touch the sidebar.
+    private val headerReturn = grid.slice(
+        "LaunchedEffect(returnFocusSignal,",
+        "fun collapseSidebarForGrid("
+    )
 
     // ── T1: RIGHT from a group enters the grid and hides the sidebar ───────
 
@@ -57,7 +64,7 @@ class GuideGridFieldFixesContractTest {
         )
         assertTrue(
             "the hide is part of the handoff, so the grid reclaims the 220dp",
-            enterGrid.contains("onSidebarVisibleChange(false)")
+            enterGrid.contains("collapseSidebarForGrid(")
         )
         assertTrue(
             "and the channel column's requester is asked DIRECTLY first: the row is on " +

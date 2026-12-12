@@ -204,8 +204,10 @@ class GuideSidebarLeftLandingContractTest {
         )
         assertTrue(
             "and RIGHT out of the sidebar still hides it and lands in the grid",
+            // 2026-12-12: the hide is the shared `collapseSidebarForGrid`, so
+            // every move into the grid collapses rather than one arm of it.
             grid.slice("fun enterGrid(rowIndex: Int) {", "fun activateCell(")
-                .contains("onSidebarVisibleChange(false)")
+                .contains("collapseSidebarForGrid(")
         )
     }
 

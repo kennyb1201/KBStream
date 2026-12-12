@@ -187,13 +187,16 @@ class GuideTraceDiagnosticsContractTest {
             )
         )
         assertTrue(
-            "the hide is still the call it was, before the line rather than after it",
-            enter.indexOf("onSidebarVisibleChange(false)") in 0 until
+            "the hide is still issued before the line rather than after it",
+            enter.indexOf("collapseSidebarForGrid(") in 0 until
                 enter.indexOf("grid collapse sidebar->channel")
         )
         assertTrue(
+            // 2026-12-12: every move into the grid goes through this helper, so
+            // the hide is asserted where it lives.
             "and the collapsed sidebar still hides through the same callback",
-            enter.contains("onSidebarVisibleChange(false)")
+            enter.contains("collapseSidebarForGrid(") &&
+                grid.contains("onSidebarVisibleChange(false)")
         )
     }
 
