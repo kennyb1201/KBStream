@@ -1752,6 +1752,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // already trouble. Bounded, so a title whose whole list is dead
             // still ends on the card (see shouldAdvancePastOpenFailure).
             openFailureSourcesTried += 1
+            // 6918 F3: the domain this row came from has now refused once more.
+            // Two refusals end it for the rest of the session, so the next walk
+            // does not spend an attempt on the same CDN family.
+            val failedHost = com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl)
+            val hostFails = MpvHostTally.noteFailure(mpvHostFails, failedHost)
             val advance =
                 PlaybackRecoveryRules.shouldAdvancePastOpenFailure(
                     sourcesTried = openFailureSourcesTried,
@@ -1770,7 +1775,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.note(
                     com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.describe(
                         cause = "MPV open failed",
-                        detail = "trying the next source " +
+                        detail = "host=${failedHost ?: "-"} result=fail " +
+                            "hostFails=$hostFails skipped=$mpvHostSkipped " +
+                            "trying the next source " +
                             "($openFailureSourcesTried of " +
                             "${PlaybackRecoveryRules.MAX_MPV_OPEN_FAILURE_SOURCES})"
                     )
@@ -8303,6 +8310,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      *    exhausted tab answers null and the caller surfaces the picker (see
      *    [tryNextSource]).
      */
+    /**
+     * Open failures per CDN domain this session has seen (6918, F3).
+     *
+     * The paste spent all three attempts on one tb-cdn family. A domain that
+     * refused twice ends for the session, and its remaining rows are skipped
+     * without spending the budget.
+     */
+    private val mpvHostFails = HashMap<String, Int>()
+
+    /** Rows skipped because their domain had already ended (diagnostics only). */
+    private var mpvHostSkipped = 0
+
     private fun nextSourceOrNull(tab: String?): Stream? {
         val current = currentUrl
         val index = sources.indexOfFirst { it.url == current }
@@ -8340,7 +8359,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             ) ?: return null
             val stream = sources.getOrNull(candidateIndex) ?: return null
             val url = stream.url
-            if (!url.isNullOrBlank() && url != current) return stream
+            if (!url.isNullOrBlank() && url != current) {
+                // 6918 F3: a host family that already refused twice is not
+                // worth another attempt, and skipping it here means it does not
+                // spend the open-failure budget either.
+                if (MpvHostTally.isEnded(mpvHostFails, com.kennyb1201.kbstream.data.addon.hostOfUrl(url))) {
+                    mpvHostSkipped += 1
+                    from = candidateIndex + 1
+                    continue
+                }
+                return stream
+            }
             from = candidateIndex + 1
         }
     }

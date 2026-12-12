@@ -8886,7 +8886,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     "Container parse failure survived the raw-extractor probe " +
                         "(code=${error.errorCodeName}) \u2014 handing over to the MPV backup engine"
                 )
-                if (!handOffToMpv(MpvPlayerActivity.FALLBACK_REASON_CONTAINER)) {
+                if (!handOffToMpv(MpvPlayerActivity.FALLBACK_REASON_CONTAINER, errorCode = error.errorCode)) {
                     retryExhausted = true
                     updateUIError()
                 }
@@ -17719,7 +17719,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * its headers, the separate audio track, the playhead, and the canonical
      * parent id the watch-history row is keyed by.
      */
-    private fun handOffToMpv(reason: String, manual: Boolean = false): Boolean {
+    private fun handOffToMpv(
+        reason: String,
+        manual: Boolean = false,
+        /** 
+         * The failing error's code, when the handoff has one (6918, F1).
+         *
+         * `reason=container` alone was not enough to answer "why did Exo refuse
+         * this file": container-unsupported, container-malformed and a probe
+         * that survived differ in what they say about the LINK. A manual switch
+         * has no error, so this stays null there.
+         */
+        errorCode: Int? = null
+    ): Boolean {
         if (mpvHandoffStarted) return false
         if (isLiveChannel || drmLicenseUrl != null) return false
         // Engines changing mid-episode is invisible in every other line: the
@@ -17727,6 +17739,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // I15), and it is read first when a report says "it played twice".
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
             "handoff: exoPlayer -> mpv reason=$reason manual=$manual " +
+                "code=${errorCode ?: "none"} host=${hostOf(currentUrl) ?: "-"} " +
                 "s=${season ?: "-"} e=${episode ?: "-"}"
         )
         if (currentUrl.isBlank()) return false
