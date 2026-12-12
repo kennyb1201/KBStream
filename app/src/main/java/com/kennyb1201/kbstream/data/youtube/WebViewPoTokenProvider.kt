@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.youtube
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -484,6 +485,19 @@ internal class WebViewPoTokenMinter(
     /** Destroying a WebView has to happen on the main thread; pressure can call in anywhere. */
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** When the warm page was created, for the lifecycle line's resident time. */
+    private var warmPageCreatedAtMs: Long = 0L
+
+    /**
+     * The idle expiry (ANDROID-1Z, F2).
+     *
+     * A page nobody has used for a minute is not warming anything; it is rent -
+     * and on a 1.6 GB Stick that rent is a Chromium renderer holding a YouTube
+     * document with JS timers and a video element. Cancelled and rescheduled on
+     * every use, so the clock starts at the last mint or warm, not the first.
+     */
+    private val idleExpiry = Runnable { expireWarmPage() }
+
     companion object {
         private const val TAG = "PoTokenMinter"
 
@@ -516,6 +530,36 @@ internal class WebViewPoTokenMinter(
          */
         internal const val WARM_PAGE_VIDEO_ID = "dQw4w9WgXcQ"
 
+        /** How long an unused warm page may stay resident (ANDROID-1Z, F2). */
+        internal const val WARM_IDLE_TTL_MS = 60_000L
+
+        /**
+         * The heap headroom below which [warm] refuses to create a page
+         * (ANDROID-1Z, F4), as a fraction of `maxMemory`.
+         *
+         * The ANR's box had 23 MiB free of 384 MiB - 6% - with the GC already
+         * thrashing. A speculative pre-warm must not be what pushes a process in
+         * that state over. No GC hint is forced to read this: the numbers are
+         * read as they are, and the verdict is about the heap that exists.
+         */
+        internal const val WARM_MIN_FREE_FRACTION = 0.15
+
+        /**
+         * Whether the live heap leaves enough room for a speculative page.
+         *
+         * `free/max` is the honest read: `totalMemory` grows toward `maxMemory`
+         * only while the heap is being used, so `free` on its own can look large
+         * on a small heap and small on a large one.
+         */
+        internal fun heapAllowsWarm(
+            freeBytes: Long,
+            maxBytes: Long,
+            fraction: Double = WARM_MIN_FREE_FRACTION
+        ): Boolean {
+            if (maxBytes <= 0L) return true
+            return freeBytes.toDouble() / maxBytes.toDouble() >= fraction
+        }
+
         /**
          * The cookie that makes the page's BotGuard mint for the visitor the
          * watch config carries. Without it the page is a fresh cookie jar, i.e.
@@ -542,7 +586,11 @@ internal class WebViewPoTokenMinter(
             // mint is a navigation rather than a process start.
             warmPage?.let { page ->
                 val minted = try {
-                    mintOn(page, videoId, visitorData)
+                    // ANDROID-1Z, F1: the document does not outlive the mint that
+                    // loaded it. Parked on the success and the null-result path,
+                    // not only on cancellation, so an offscreen WebView is never
+                    // left sitting on a live YouTube player between mints.
+                    mintOn(page, videoId, visitorData).also { parkPage(page) }
                 } catch (e: CancellationException) {
                     // A cancelled mint (the resolve that asked gave up) used to
                     // leave the warm page loaded on the embed: an offscreen
@@ -558,6 +606,7 @@ internal class WebViewPoTokenMinter(
                     dropWarmPage(page)
                     null
                 }
+                noteUse()
                 return@withContext minted?.copy(warm = true)
             }
 
@@ -582,9 +631,29 @@ internal class WebViewPoTokenMinter(
                 Log.w(TAG, "No usable WebView on this device; PO tokens unavailable")
                 return@withContext null
             }
-            val page = warmPage ?: (createPage() ?: return@withContext null).also { warmPage = it }
+            // ANDROID-1Z, F4: a speculative warm-up yields to a heap that is
+            // already thrashing. A live mint still creates and destroys as it
+            // always did - the viewer asked for that trailer.
+            val heap = Runtime.getRuntime()
+            val free = heap.totalMemory() - heap.freeMemory()
+            val max = heap.maxMemory()
+            // Only a NEW page yields: reusing the warm one costs no renderer.
+            if (warmPage == null && !heapAllowsWarm(free, max)) {
+                val percent = if (max > 0L) (free * 100 / max) else -1L
+                PoTokenTrace.recordWarmPage("skipped-pressure", detail = "free=${percent}%")
+                Log.i(TAG, "PO token pre-warm skipped: heap headroom ${percent}%")
+                return@withContext null
+            }
+
+            val page = warmPage ?: (createPage() ?: return@withContext null).also {
+                warmPage = it
+                warmPageCreatedAtMs = SystemClock.elapsedRealtime()
+                PoTokenTrace.recordWarmPage("created")
+            }
             val minted = try {
+                // F1, the same arm the mint path just gained.
                 mintOn(page, videoId ?: WARM_PAGE_VIDEO_ID, visitorData)
+                    .also { parkPage(page) }
             } catch (e: CancellationException) {
                 // m16: the same arm [mintOn]'s caller already had, which this one
                 // was missing. A cancelled pre-warm used to rethrow with the
@@ -600,17 +669,44 @@ internal class WebViewPoTokenMinter(
                 dropWarmPage(page)
                 null
             }
+            noteUse()
             return@withContext minted?.copy(warm = true)
         }
 
     override fun releaseWarm() {
         val page = warmPage ?: return
         warmPage = null
+        mainHandler.removeCallbacks(idleExpiry)
+        PoTokenTrace.recordWarmPage("released", residentMs())
         mainHandler.post { destroy(page) }
+    }
+
+    /**
+     * Starts the idle clock (ANDROID-1Z, F2): one expiry scheduled for the last
+     * use, never a page of timers.
+     */
+    private fun noteUse() {
+        mainHandler.removeCallbacks(idleExpiry)
+        mainHandler.postDelayed(idleExpiry, WARM_IDLE_TTL_MS)
+    }
+
+    /** How long the resident page has been alive, for the lifecycle line. */
+    private fun residentMs(): Long {
+        if (warmPageCreatedAtMs <= 0L) return -1L
+        return SystemClock.elapsedRealtime() - warmPageCreatedAtMs
+    }
+
+    /** The page went unused past [WARM_IDLE_TTL_MS]: release it as a trim would. */
+    private fun expireWarmPage() {
+        val page = warmPage ?: return
+        warmPage = null
+        PoTokenTrace.recordWarmPage("expired", residentMs())
+        destroy(page)
     }
 
     private fun dropWarmPage(page: WarmPage) {
         if (warmPage === page) warmPage = null
+        mainHandler.removeCallbacks(idleExpiry)
         destroy(page)
     }
 
@@ -679,6 +775,7 @@ internal class WebViewPoTokenMinter(
     private fun parkPage(page: WarmPage) {
         runCatching { page.view.stopLoading() }
         runCatching { page.view.loadUrl("about:blank") }
+        PoTokenTrace.recordWarmPage("parked", residentMs())
     }
 
     private suspend fun mintOn(

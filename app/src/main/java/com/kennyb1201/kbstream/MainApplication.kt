@@ -1203,15 +1203,28 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                     trimImageMemoryCache(this, ImageCacheTrim.SCROLL_FRACTION)
                 ImageCacheRelease.NONE -> Unit
             }
-            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-                MemoryPressure.releaseBrowsingCaches()
-                // The trailer pre-warm's WebView is the reclaimable half of the
-                // PO-token layer: a cached token is a string, a live page is a
-                // renderer. Dropping the page here and re-warming on the next
-                // trigger is the whole resource rule (see PoTokens.releaseWarm).
+            // ANDROID-1Z (F3): the warm page goes at RUNNING_LOW, not only at
+            // CRITICAL. A cached token is a string; a warm page is a renderer
+            // holding a live YouTube document. On the ANR's box CRITICAL arrived
+            // with 23 MiB free and the GC already thrashing - and the trim
+            // callback itself needs the main thread Chromium was occupying. LOW
+            // is the first level that is a hint about THIS process, so it is the
+            // one that gives up the speculative half.
+            //
+            // The image-cache rules above are untouched on purpose: that cache is
+            // what the rail on screen is drawn from, and dropping it at LOW is
+            // the mid-scroll wipe the earlier scrolling specs removed.
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
                 runCatching {
+                    com.kennyb1201.kbstream.data.youtube.PoTokenTrace.recordWarmPage(
+                        "released",
+                        detail = "trim=${trimLevelName(level)}"
+                    )
                     com.kennyb1201.kbstream.data.youtube.PoTokens.releaseWarm()
                 }
+            }
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+                MemoryPressure.releaseBrowsingCaches()
             }
         }
     }

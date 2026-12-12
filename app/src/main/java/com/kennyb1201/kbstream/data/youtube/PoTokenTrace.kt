@@ -52,6 +52,16 @@ object PoTokenTrace {
     private var warmLine: String? = null
 
     /**
+     * The last thing that happened to the warm PAGE (ANDROID-1Z, F5).
+     *
+     * `pot.warm` says whether a page is holding tokens. It cannot say whether a
+     * WebView with a live YouTube document was resident while the app was idle on
+     * Home - which is the question the ANR paste could not answer. One line, one
+     * shape: `pot.page: event=parked residentMs=1200s document=blank`.
+     */
+    private var warmPageLine: String? = null
+
+    /**
      * How long the last resolve actually blocked on minting (0.9.408).
      *
      * `pot.gvs: state=minted latency=7241ms` cannot be read on its own. The
@@ -210,6 +220,23 @@ object PoTokenTrace {
         warmLine = buildString {
             append("pot.warm: state=$state")
             if (playerToken != null) append(" playerToken=${if (playerToken) "yes" else "no"}")
+        }
+    }
+
+    /**
+     * Records one warm-page lifecycle event (ANDROID-1Z, F5): `created`,
+     * `parked`, `expired`, `released` or `skipped-pressure`.
+     *
+     * [residentMs] is how long the page had been alive when it ended, [detail] a
+     * short non-secret word (the trim level, the headroom percent). No URLs, no
+     * tokens, no visitor data: this line is copied into a chat.
+     */
+    @Synchronized
+    fun recordWarmPage(event: String, residentMs: Long? = null, detail: String? = null) {
+        warmPageLine = buildString {
+            append("pot.page: event=$event")
+            if (residentMs != null && residentMs >= 0) append(" residentMs=$residentMs")
+            if (detail != null) append(" detail=$detail")
         }
     }
 
@@ -524,6 +551,7 @@ object PoTokenTrace {
         resolveLine?.let { add(it) }
         sourceLine?.let { add(it) }
         add(warmLine ?: "pot.warm: state=$WARM_COLD")
+        warmPageLine?.let { add(it) }
         eventLine?.let { add(it) }
         mintLine?.let { add(it) }
         deathLine?.let { add(it) }
@@ -550,6 +578,7 @@ object PoTokenTrace {
         resolveLine = null
         sourceLine = null
         warmLine = null
+        warmPageLine = null
         mintLine = null
         eventLine = null
         deathLine = null
