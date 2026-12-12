@@ -57,6 +57,29 @@ jobs:
       - name: Fetch the MPV engine AAR
         run: bash scripts/fetch_mpv_aar.sh
 
+      # The release build refuses to configure without the libass JNI libraries
+      # (`preReleaseBuild`: "missing native libraries the release APK must not
+      # ship without"). They are a cross-compile of tens of minutes and are
+      # gitignored, so this job takes the artifact the main build already produced
+      # for the same commit, and falls back to the newest green build when this
+      # one has not finished yet.
+      - name: Fetch the libass JNI libraries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sha="${{ github.sha }}"
+          run=$(gh run list --workflow build.yml --branch main --status success \
+            --limit 30 --json databaseId,headSha --jq \
+            ".[] | select(.headSha == \"$sha\") | .databaseId" | head -1)
+          if [ -z "$run" ]; then
+            run=$(gh run list --workflow build.yml --branch main --status success \
+              --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          echo "libass from build run $run"
+          gh run download "$run" -n libass-jni -D app/src/main/jniLibs
+          ls app/src/main/jniLibs/*/libassjni.so
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
