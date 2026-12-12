@@ -2163,7 +2163,7 @@ object PrefsPayloadApplier {
             if (RealtimePrefRules.isStale(
                     incomingStamp,
                     PrefsApplyStamps.applied(context, stampScope, prefKey)
-                )
+                ) && !confirmsHeldPinRemoval(context, profileId, prefKey)
             ) {
                 return
             }
@@ -2225,6 +2225,27 @@ object PrefsPayloadApplier {
             _revision.value += 1
         }
     }
+
+    /**
+     * Whether this key must be re-read at its own stamp to confirm a held pin
+     * removal (spec 2026-12-10 F5, 6918 chain).
+     *
+     * The stamp gate treats `incoming <= applied` as a replay and drops it. That
+     * is right for a realtime row, but it also swallowed the ONE pull a held rail
+     * removal is waiting for: a sibling published the smaller set once, the first
+     * adoption held the removal, and the next pull of that same blob was thrown
+     * away as stale - so the pin could never drop, and the hold became a pin that
+     * never syncs again. A pending hold on this key is the proof that the blob was
+     * already read once and is waiting to be read again.
+     */
+    private fun confirmsHeldPinRemoval(
+        context: Context,
+        profileId: String?,
+        prefKey: String
+    ): Boolean =
+        prefKey == PrefsPayloadBuilder.KEY_LIBRARY_HOME_RAILS &&
+            com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                .pendingSyncRemovals(context, profileId).isNotEmpty()
 
     /**
      * Every key's handler, run under the per-key apply gate above.
