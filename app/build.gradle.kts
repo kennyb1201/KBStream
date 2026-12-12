@@ -511,6 +511,18 @@ android {
         }
     }
 
+    // The instrumented smoke suite runs against the MINIFIED build (release
+    // blocker spec 2026-12-11, F4), not debug: R8 with Moshi, Hilt and
+    // sentry-native is the place a release-only crash hides, and a debug install
+    // proves nothing about it.
+    //
+    // `benchmark`, not `release`: the benchmark build type is a copy of release
+    // (initWith: same minify, same shrink, not debuggable) signed with the debug
+    // key, so the emulator job can install it without the CI keystore - the
+    // same reason the macrobenchmark module uses it. The R8 output is what the
+    // release build produces; only the signature differs.
+    testBuildType = "benchmark"
+
     // Sentry: upload the R8 mapping on release builds so crash reports
     // arrive with real class/method names instead of obfuscated ones
     // (MainActivity.i). Auth comes from SENTRY_AUTH_TOKEN (CI secret) or

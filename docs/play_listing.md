@@ -143,6 +143,13 @@ Cost: native stack traces are usable but not line-level; `FULL` is a later,
 measured decision. CI fails a tag whose AAB carries no symbols for either
 shipped ABI, and prints the AAB size in the same step.
 
+**Instrumented smoke gate.** `.github/workflows/android-smoke.yml` runs
+`app/src/androidTest` against the benchmark build type (a copy of release: same
+R8, same shrink, debug-signed) on an API 35 emulator, so a minified APK is
+installed on every push. It starts non-blocking; flip `continue-on-error` off
+after two green tag runs. The 16 KB page-size boot is **open**: GitHub's runners
+are x86_64 and boot 4 KB pages, so it needs an arm64 image or a device.
+
 **Version code record.** `docs/play_version_code.txt` holds the last code
 uploaded to Play (0 until the first upload). CI refuses a run whose code is not
 above it. After each successful Play upload, write the new code into that file
