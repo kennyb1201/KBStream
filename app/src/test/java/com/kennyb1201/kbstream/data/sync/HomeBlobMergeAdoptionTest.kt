@@ -507,8 +507,18 @@ class HomeBlobMergeAdoptionTest {
         apply(PrefsPayloadBuilder.KEY_LIBRARY_HOME_RAILS, payload)
 
         // The same omission on the next pull IS the unpin (no tombstone records
-        // pin events), so it propagates after one confirmation.
-        assertEquals(listOf(traktPin), LibraryHomeRails.pins(context))
+        // pin events), so it propagates after one confirmation. The message
+        // names the hold set and the applier's own line, which is the only way
+        // to tell a lost hold from a hold the adoption did not read.
+        assertEquals(
+            "the second pull must apply the held removal: pending=" +
+                com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                    .pendingSyncRemovals(context) +
+                " last=" + com.kennyb1201.kbstream.data.library.PinnedRailStateStore
+                    .lastSync(context),
+            listOf(traktPin),
+            LibraryHomeRails.pins(context)
+        )
     }
 
     @Test
