@@ -1920,6 +1920,36 @@ class WatchedStatusRepository(
         )
 
     /**
+     * When the viewer last explicitly UNMARKED one of [forms], or null.
+     *
+     * The removed-stamp map is the durable half of an unmark: it survives a
+     * restart and a force-stop, and it is the one record a tracker leg's stale
+     * "finished" tally cannot overwrite (spec 2026-12-11, CW unmark F3). Read by
+     * the Continue Watching admission, so an explicit unmark wins over a leg
+     * that still counts the cleared episodes as watched.
+     */
+    fun explicitlyUnmarkedAt(
+        forms: Collection<String>,
+        type: String
+    ): Long? {
+        if (forms.isEmpty()) return null
+        val removed =
+            readOverrideStamps(KEY_OVERRIDE_REMOVED)
+        if (removed.isEmpty()) return null
+        return forms
+            .mapNotNull { form ->
+                removed
+                    .entries
+                    .firstOrNull { entry ->
+                        entry.key ==
+                            cacheKey(form.trim(), type)
+                    }
+                    ?.value
+            }
+            .maxOrNull()
+    }
+
+    /**
      * Long-press "Mark as Watched": writes a persistent local override so
      * the poster badge shows immediately and survives restarts/remote
      * refreshes. Key format matches the rest of the watched pipeline

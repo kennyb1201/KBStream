@@ -5921,6 +5921,20 @@ Log.d(
                             ?.let { tmdb -> "tmdb:$tmdb" }
                     )
 
+                // 6918 CW unmark F3: an explicit unmark is the viewer's latest
+                // word, so a leg that still counts the cleared episodes as
+                // watched cannot drop the card. Field case: episodes 2-4 were
+                // unmarked and the show stayed out of Continue Watching because
+                // this verdict - read off the stale trackers - still said
+                // "nothing aired is left".
+                val unmarkedAt =
+                    try {
+                        watchedStatusRepository.explicitlyUnmarkedAt(idForms, mediaType)
+                    } catch (_: Exception) {
+                        null
+                    }
+                if (unmarkedAt != null) return@forEach
+
                 val caughtUp =
                     idForms.any { form ->
                         try {
