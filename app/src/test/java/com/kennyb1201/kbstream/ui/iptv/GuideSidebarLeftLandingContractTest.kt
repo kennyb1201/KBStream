@@ -187,6 +187,27 @@ class GuideSidebarLeftLandingContractTest {
     }
 
     @Test
+    fun `a RIGHT on the sidebar while the rows are still arriving is honoured`() {
+        // Field 2026-12-12 (v0.9.870): on the FIRST entry, RIGHT from All or Recent
+        // moved nothing and the sidebar stayed. The arm answered false while the
+        // rows were still loading, so the press went nowhere. It is remembered now.
+        assertTrue(
+            "the empty-rows RIGHT is remembered instead of dropped",
+            grid.contains("pendingGridEntry = true")
+        )
+        assertTrue(
+            "and honoured on the first rows that arrive",
+            grid.contains("LaunchedEffect(pendingGridEntry, rows)") &&
+                grid.contains("grid sidebar-right deferred->entered rows=")
+        )
+        assertTrue(
+            "the paste names which Right ran",
+            grid.contains("grid sidebar-right rows=\${rows.size} enter=true") &&
+                grid.contains("grid sidebar-right deferred rows=0")
+        )
+    }
+
+    @Test
     fun `the entry grab lands on the group sidebar, and the sidebar's own rules are unchanged`() {
         // F6 (spec 2026-12-10) landed the channel column. REVERSED 2026-12-12 by
         // Kenny: entry lands the SELECTED GROUP row, because RIGHT from there is

@@ -1159,6 +1159,15 @@ internal fun GuideGridView(
         )
     }
 
+    /**
+     * A RIGHT pressed on the group sidebar while the guide had no rows yet.
+     *
+     * Declared here, honoured by the effect below [enterGrid] - the first rows that
+     * arrive enter the grid and the sidebar goes away with the move. Cleared either
+     * way, so a deferred press can never fire twice.
+     */
+    var pendingGridEntry by remember { mutableStateOf(false) }
+
     // ENTRY-FOCUS F1b/F1c: the grab itself - the list's entry loop, for the
     // grid. Keyed on (armed, rows) because the rows do not exist when the grid
     // first composes on a straight entry: the window request fills them a
@@ -1447,6 +1456,14 @@ internal fun GuideGridView(
         GuideTrace.note(
             "grid collapse sidebar->channel row=$rowIndex landed=$direct sidebarHidden=true"
         )
+    }
+
+    /** The deferred entry: see [pendingGridEntry]. */
+    LaunchedEffect(pendingGridEntry, rows) {
+        if (!pendingGridEntry || rows.isEmpty()) return@LaunchedEffect
+        pendingGridEntry = false
+        GuideTrace.note("grid sidebar-right deferred->entered rows=${rows.size}")
+        enterGrid(focusedRow.coerceIn(0, rows.lastIndex))
     }
 
     fun activateCell(item: IptvChannelWithEpg, cell: GridCell) {
@@ -1739,8 +1756,19 @@ internal fun GuideGridView(
             // `return false` here would not compile (it did not - the first CI
             // run after this landed said so).
             if (rows.isEmpty()) {
-                false
+                // Field 2026-12-12 (v0.9.870): on the FIRST entry, RIGHT from All
+                // or Recent did nothing at all. This arm answered `false` while the
+                // rows were still arriving, so the press fell through to whatever
+                // else could take it and the sidebar stayed exactly as it was. The
+                // press is the viewer's answer to "go into the grid": remember it
+                // and honour it on the first rows that arrive, instead of dropping
+                // it. The deferred entry is what collapses the sidebar, so nothing
+                // hides under a grid that has no content yet.
+                pendingGridEntry = true
+                GuideTrace.note("grid sidebar-right deferred rows=0")
+                true
             } else {
+                GuideTrace.note("grid sidebar-right rows=${rows.size} enter=true")
                 enterGrid(focusedRow.coerceIn(0, rows.lastIndex))
                 true
             }
