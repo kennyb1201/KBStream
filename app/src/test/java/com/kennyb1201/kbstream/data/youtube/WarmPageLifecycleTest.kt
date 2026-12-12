@@ -19,9 +19,24 @@ import org.junit.Test
  */
 class WarmPageLifecycleTest {
 
+    /**
+     * Reads a source file from whichever directory the test runs in (Gradle uses
+     * the module, the local harness the repo root).
+     */
+    private fun readSource(relative: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            val candidate = File(dir, relative)
+            if (candidate.isFile) return candidate.readText()
+            dir = dir.parentFile
+        }
+        throw AssertionError("source missing: $relative")
+    }
+
     private fun minterSource(): String =
-        File("app/src/main/java/com/kennyb1201/kbstream/data/youtube/WebViewPoTokenProvider.kt")
-            .readText()
+        readSource(
+            "app/src/main/java/com/kennyb1201/kbstream/data/youtube/WebViewPoTokenProvider.kt"
+        )
 
     @Test
     fun `the anr's own heap refuses a speculative page`() {
@@ -77,7 +92,7 @@ class WarmPageLifecycleTest {
 
     @Test
     fun `the trim release happens at running low`() {
-        val app = File("app/src/main/java/com/kennyb1201/kbstream/MainApplication.kt").readText()
+        val app = readSource("app/src/main/java/com/kennyb1201/kbstream/MainApplication.kt")
         val index = app.indexOf("PoTokens.releaseWarm()")
         assertTrue("the release is still called", index > 0)
         val guardStart = app.lastIndexOf("TRIM_MEMORY_RUNNING_LOW", index)

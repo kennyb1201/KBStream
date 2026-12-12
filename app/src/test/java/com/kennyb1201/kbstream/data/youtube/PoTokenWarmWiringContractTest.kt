@@ -91,11 +91,13 @@ class PoTokenWarmWiringContractTest {
             application.contains("PoTokens.releaseWarm()")
         )
         assertTrue(
-            "at critical pressure - the same branch that gives back the browsing caches",
+            "at running LOW - the first level that is a hint about THIS process; " +
+                "CRITICAL arrives too late when the trim callback needs the main " +
+                "thread Chromium is holding (ANDROID-1Z F3)",
             slice(
                 application,
-                "if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)",
-                "}\n        }\n    }"
+                "if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)",
+                "if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)"
             ).contains("PoTokens.releaseWarm()")
         )
         assertFalse(
