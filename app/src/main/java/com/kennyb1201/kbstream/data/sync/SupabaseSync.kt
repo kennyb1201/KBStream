@@ -3532,6 +3532,26 @@ object SupabaseSync {
             enqueuePrefs(context, key, payload, pid)
             published += key
         }
+        // Sibling profiles' tracker sessions (field 2026-12-13: Dad's keys
+        // missing on the Fire Stick even after a password unlock and Sync Now).
+        // [PrefsPayloadBuilder.buildAll] reads the ACTIVE profile's stores only,
+        // so the sessions a device holds for its other profiles - Dad's Trakt and
+        // AniList logins on the phone, in the report - were never enqueued by
+        // ANY bulk push and no row for them existed in the cloud. The Stick's
+        // Dad profile then had nothing to pull, whatever the pull did with it.
+        // Published here, scoped to their own profile, under the same
+        // never-publish-a-blank gates; a locked ring drops each row in
+        // [enqueuePrefs] and says so in the `sync secrets:` line.
+        ProfileManager.profiles.value
+            .map { profile -> profile.id }
+            .filter { sibling -> sibling != pid }
+            .forEach { sibling ->
+                PrefsPayloadBuilder.buildSiblingTrackerSessions(context, sibling)
+                    .forEach { (key, payload) ->
+                        enqueuePrefs(context, key, payload, sibling)
+                        published += key
+                    }
+            }
         _lastPushedPrefKeys.value = published.joinToString(",")
         flushOutbox()
         return true

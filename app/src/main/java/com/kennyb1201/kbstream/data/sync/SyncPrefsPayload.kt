@@ -734,13 +734,52 @@ object PrefsPayloadBuilder {
     )
 
     /**
+     * The tracker sessions this device holds for a profile that is NOT active,
+     * as `(prefKey, blob)` pairs ready to enqueue under that profile's scope.
+     *
+     * Field 2026-12-13 (Dad's keys missing on the Fire Stick, again): a bulk
+     * push builds [buildAll] from the ACTIVE profile's stores, so the sessions
+     * a device holds for its OTHER profiles were never published at all. The
+     * phone had Dad's tracker logins saved; no row for them ever went up, so
+     * the Stick's Dad profile had nothing to pull, and no pull-side fix could
+     * have helped. Each pair is gated by the same `has…ToPublish` rules as the
+     * active profile's rows, so an untouched sibling still says nothing and a
+     * blank cannot erase a live session.
+     */
+    fun buildSiblingTrackerSessions(
+        context: Context,
+        profileId: String
+    ): List<Pair<String, JsonObject>> {
+        val pairs = mutableListOf<Pair<String, JsonObject>>()
+        if (hasSimklAuthToPublish(context, profileId)) {
+            pairs += KEY_SIMKL_AUTH to buildSimklAuth(context, profileId)
+        }
+        if (hasTraktAuthToPublish(context, profileId)) {
+            pairs += KEY_TRAKT_AUTH to buildTraktAuth(context, profileId)
+        }
+        if (hasBingeCatAuthToPublish(context, profileId)) {
+            pairs += KEY_BINGECAT_AUTH to buildBingeCatAuth(context, profileId)
+        }
+        if (hasKitsuAuthToPublish(context, profileId)) {
+            pairs += KEY_KITSU_AUTH to buildKitsuAuth(context, profileId)
+        }
+        if (hasMalAuthToPublish(context, profileId)) {
+            pairs += KEY_MAL_AUTH to buildMalAuth(context, profileId)
+        }
+        if (hasAnilistAuthToPublish(context, profileId)) {
+            pairs += KEY_ANILIST_AUTH to buildAnilistAuth(context, profileId)
+        }
+        return pairs
+    }
+
+    /**
      * True when this device has something to say about the Simkl session: a
      * token to share, or a deliberate disconnect to propagate. Everything else
      * (the common "never connected Simkl here" case) must stay out of the
      * cloud — see [SimklAuthRules].
      */
-    fun hasSimklAuthToPublish(context: Context): Boolean {
-        val prefs = simklAuthPrefs(context)
+    fun hasSimklAuthToPublish(context: Context, profileId: String? = null): Boolean {
+        val prefs = simklAuthPrefs(context, profileId)
         val token = prefs.getString(SIMKL_ACCESS_TOKEN_KEY, null)
         val refresh = prefs.getString(SIMKL_REFRESH_TOKEN_KEY, null)
         val signedOut = token.isNullOrBlank() &&
@@ -753,8 +792,8 @@ object PrefsPayloadBuilder {
      * token to share, or a deliberate disconnect to propagate. A profile that
      * never connected Trakt publishes nothing - see [TraktAuthRules].
      */
-    fun hasTraktAuthToPublish(context: Context): Boolean {
-        val store = traktAuthStore(context)
+    fun hasTraktAuthToPublish(context: Context, profileId: String? = null): Boolean {
+        val store = traktAuthStore(context, profileId)
         return TraktAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())
     }
 
@@ -774,8 +813,8 @@ object PrefsPayloadBuilder {
      * publish): a refused or expired pair must never reach the cloud row, and an
      * `updatedAt` is exactly what makes one look newest.
      */
-    fun buildBingeCatAuth(context: Context): JsonObject {
-        val store = bingecatAuthStore(context)
+    fun buildBingeCatAuth(context: Context, profileId: String? = null): JsonObject {
+        val store = bingecatAuthStore(context, profileId)
         val session = store.read()
         // Tombstone only for a DELIBERATE disconnect: an empty store with no
         // marker is "this profile never connected BingeCat", which must not
@@ -810,8 +849,8 @@ object PrefsPayloadBuilder {
      * device refreshing it - see [BingeCatAuthRules.shouldPublish] for why those
      * two shapes must stay out of the account's row (spec 2026-11-27, F1).
      */
-    fun hasBingeCatAuthToPublish(context: Context): Boolean {
-        val store = bingecatAuthStore(context)
+    fun hasBingeCatAuthToPublish(context: Context, profileId: String? = null): Boolean {
+        val store = bingecatAuthStore(context, profileId)
         val session = store.read()
         return BingeCatAuthRules.shouldPublish(
             accessToken = session?.accessToken,
@@ -827,20 +866,20 @@ object PrefsPayloadBuilder {
      * token to share, or a deliberate disconnect to propagate. A profile that
      * never connected Kitsu publishes nothing - see [KitsuAuthRules].
      */
-    fun hasKitsuAuthToPublish(context: Context): Boolean {
-        val store = kitsuAuthStore(context)
+    fun hasKitsuAuthToPublish(context: Context, profileId: String? = null): Boolean {
+        val store = kitsuAuthStore(context, profileId)
         return KitsuAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())
     }
 
     /** The MAL session's half of the same gate - see [MalAuthRules]. */
-    fun hasMalAuthToPublish(context: Context): Boolean {
-        val store = malAuthStore(context)
+    fun hasMalAuthToPublish(context: Context, profileId: String? = null): Boolean {
+        val store = malAuthStore(context, profileId)
         return MalAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())
     }
 
     /** The AniList session's half of the same gate - see [AniListAuthRules]. */
-    fun hasAnilistAuthToPublish(context: Context): Boolean {
-        val store = anilistAuthStore(context)
+    fun hasAnilistAuthToPublish(context: Context, profileId: String? = null): Boolean {
+        val store = anilistAuthStore(context, profileId)
         return AniListAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())
     }
 
@@ -852,8 +891,8 @@ object PrefsPayloadBuilder {
      * access token alone would strand the sibling at its next expiry. The
      * password is not here and never was: the grant used it once, in memory.
      */
-    fun buildKitsuAuth(context: Context): JsonObject {
-        val store = kitsuAuthStore(context)
+    fun buildKitsuAuth(context: Context, profileId: String? = null): JsonObject {
+        val store = kitsuAuthStore(context, profileId)
         val session = store.read()
         // Tombstone only for a DELIBERATE disconnect: an empty store with no
         // marker is "this profile never connected Kitsu", which must not erase
@@ -880,8 +919,8 @@ object PrefsPayloadBuilder {
      * this device's in-flight browser flow, not the session, and the store's own
      * `markSignedOut()` already removes them.
      */
-    fun buildMalAuth(context: Context): JsonObject {
-        val store = malAuthStore(context)
+    fun buildMalAuth(context: Context, profileId: String? = null): JsonObject {
+        val store = malAuthStore(context, profileId)
         val session = store.read()
         val signedOut = session == null && store.isSignedOut()
         return buildJsonObject {
@@ -899,8 +938,8 @@ object PrefsPayloadBuilder {
      * The profile's AniList session, with NO refresh field because AniList
      * issues no refresh token (see [AniListAuthRules]).
      */
-    fun buildAnilistAuth(context: Context): JsonObject {
-        val store = anilistAuthStore(context)
+    fun buildAnilistAuth(context: Context, profileId: String? = null): JsonObject {
+        val store = anilistAuthStore(context, profileId)
         val session = store.read()
         val signedOut = session == null && store.signedOut()
         return buildJsonObject {
@@ -1333,8 +1372,8 @@ object PrefsPayloadBuilder {
             put("installed_addons_json", addonsJson)
         }
 
-    fun buildSimklAuth(context: Context): JsonObject {
-        val prefs = simklAuthPrefs(context)
+    fun buildSimklAuth(context: Context, profileId: String? = null): JsonObject {
+        val prefs = simklAuthPrefs(context, profileId)
         val token = prefs.getString(SIMKL_ACCESS_TOKEN_KEY, null)
         val refresh = prefs.getString(SIMKL_REFRESH_TOKEN_KEY, null)
         // AUTH V2 (spec 2026-11-16, F3): a V2 session is per DEVICE - two devices
@@ -1423,8 +1462,8 @@ object PrefsPayloadBuilder {
      * refresh tokens are single-use and rotate on every refresh. [updatedAt]
      * stays for older builds; the session fields are the contract.
      */
-    fun buildTraktAuth(context: Context): JsonObject {
-        val store = traktAuthStore(context)
+    fun buildTraktAuth(context: Context, profileId: String? = null): JsonObject {
+        val store = traktAuthStore(context, profileId)
         val session = store.read()
         // Tombstone only for a DELIBERATE disconnect: a blank session with no
         // marker is "this profile never connected Trakt", which must not
