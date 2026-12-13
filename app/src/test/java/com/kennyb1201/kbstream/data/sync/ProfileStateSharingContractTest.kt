@@ -138,10 +138,20 @@ class ProfileStateSharingContractTest {
 
     @Test
     fun `the MDBList ledger is the profile's, and it is shared too`() {
+        // F0 (2026-12-13): the name is derived in ONE place now, because the
+        // interceptor and two of the readers had drifted onto different keys
+        // (see `MdbListBudgetTag` and `MdbListClient.budgetBucket`). The rule
+        // itself - profile scoped, device as the fallback - lives in the pure
+        // object so it is unit tested, not only read out of this line.
+        val budgetTag = squash(source("com/kennyb1201/kbstream/data/mdblist/MdbListBudgetTag.kt"))
         assertTrue(
             "the bucket is scoped to the active profile, not to the device",
-            mdbList.contains("private fun profileScopedTag(keyTag: String): String = " +
-                "(activeProfileId() ?: DEVICE_SCOPE) + \"|\" + keyTag")
+            mdbList.contains(
+                "private fun profileScopedTag(keyTag: String): String = " +
+                    "MdbListBudgetTag.tag(activeProfileId(), keyTag)"
+            ) &&
+                budgetTag.contains("val scope = profileId?.takeIf { it.isNotBlank() } ?: DEVICE") &&
+                budgetTag.contains("return scope + \"|\" + keyTag")
         )
         assertTrue(
             "a rollover starts from the higher of this device's count and a sibling's",
