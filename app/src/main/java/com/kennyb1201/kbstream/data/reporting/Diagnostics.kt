@@ -1251,7 +1251,8 @@ object Diagnostics {
             append(
                 com.kennyb1201.kbstream.data.sync.secret.syncSecretsLine(
                     com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.counts(),
-                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateWord()
+                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateWord(),
+                    com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.lockedSkipCount()
                 )
             )
             SupabaseSync.parkedOutboxRows().takeIf { it.isNotEmpty() }?.let { parked ->

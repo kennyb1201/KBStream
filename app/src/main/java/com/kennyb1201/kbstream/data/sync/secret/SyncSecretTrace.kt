@@ -88,14 +88,23 @@ internal object SyncSecretTrace {
 }
 
 /**
- * `sync secrets: secretBlobs=plain:N,enc:M ring=... pushed=... failed=...`
+ * `sync secrets: secretBlobs=plain:N,enc:M ring=... pushed=... failed=... skipped=N`
  *
  * `plain` is what the field check must see reach 0; `enc` is what proves the
  * reader is decrypting rather than skipping; `ring` separates "converged"
  * from "this device never had a key".
+ *
+ * `skipped` is the count the locked branch adds, and it was invisible until
+ * 2026-12-13: Dad's Fire Stick held the account's tracker keys in the cloud and
+ * applied none of them, and the paste read `failed=0` because a skip is not a
+ * failure. A non-zero `skipped` with `enc=0` says "this device has no data key";
+ * `failed` says "it has one and the ciphertext did not open" - different causes,
+ * different fixes, and only one of them is a password prompt.
  */
 internal fun syncSecretsLine(
     counts: SyncSecretTrace.Counts,
-    ringState: String
+    ringState: String,
+    skippedLocked: Int
 ): String = "sync secrets: secretBlobs=plain=${counts.plain},enc=${counts.enc} " +
-    "ring=$ringState pushed=${counts.pushed} failed=${counts.failed}"
+    "ring=$ringState pushed=${counts.pushed} failed=${counts.failed} " +
+    "skipped=$skippedLocked"
