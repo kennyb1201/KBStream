@@ -36,12 +36,29 @@ internal fun mdbListBudgetLine(
     count: Int,
     limitedUntilMs: Long,
     nowMs: Long,
-    use24Hour: Boolean
+    use24Hour: Boolean,
+    /**
+     * This device's own spend, when the caller knows it. Negative means "not
+     * read", and then the line prints the effective count alone.
+     *
+     * F0 (2026-12-13): the one number could not say whether it was this
+     * device's spend or a sibling's published figure, and the readers printed
+     * a bucket nobody counted into at all.
+     */
+    ownCount: Int = -1,
+    /** What a sibling device last published for this key, today only. */
+    sharedCount: Int = 0
 ): String = buildString {
     append("mdblist: budget=")
     append(count.coerceAtLeast(0))
     append("/")
     append(MDBLIST_DAILY_LIMIT)
+    if (ownCount >= 0) {
+        append(" own=")
+        append(ownCount.coerceAtLeast(0))
+        append(" shared=")
+        append(sharedCount.coerceAtLeast(0))
+    }
     append(" (reads stop ")
     append(MDBLIST_READ_BUDGET)
     append(", writes stop ")

@@ -389,16 +389,34 @@ object MdbListClient {
      * and the profile blob carries the count so the devices share it (see
      * [spendForActiveProfile] / [applySharedSpend]).
      */
-    private fun budgetFor(request: Request): Pair<String, KeyBudget> {
-        val tag = profileScopedTag(keyTag(request.url.queryParameter("apikey").orEmpty()))
+    private fun budgetFor(request: Request): Pair<String, KeyBudget> =
+        budgetBucket(keyTag(request.url.queryParameter("apikey").orEmpty()))
+
+    /**
+     * The ONE ledger lookup, and why it has to be one.
+     *
+     * F0 (2026-12-13): the interceptor counted into `profileId|keyHash` while
+     * `isLocalBudgetSpent` and `localBudgetLine` read the bare `keyHash` - a
+     * bucket nothing ever counted into. So every paste read `budget=0/1000`,
+     * which is an EMPTY bucket and not an exhausted key, and the two readers
+     * that gate a write and describe the day answered from it. `localPauseMs`
+     * had already learned this lesson and said so in its own comment; the other
+     * two never did.
+     *
+     * Every reader now goes through this function, so a fifth reader cannot
+     * pick a different tag: the bucket is derived in one place from the request
+     * key AND the active profile.
+     */
+    private fun budgetBucket(keyTagValue: String): Pair<String, KeyBudget> {
+        val tag = profileScopedTag(keyTagValue)
         return tag to budgets.getOrPut(tag) { KeyBudget() }
     }
 
     /** `profile|keyHash`, so one profile's spend can never be another's. */
     private fun profileScopedTag(keyTag: String): String =
-        (activeProfileId() ?: DEVICE_SCOPE) + "|" + keyTag
+        MdbListBudgetTag.tag(activeProfileId(), keyTag)
 
-    private fun profileOfTag(tag: String): String = tag.substringBefore('|')
+    private fun profileOfTag(tag: String): String = MdbListBudgetTag.profileOf(tag)
 
     private fun activeProfileId(): String? = runCatching {
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
@@ -865,7 +883,7 @@ object MdbListClient {
         val key = apiKey(context)
         if (key.isBlank()) return 0L
         // Same scoping the ledger itself uses, or this would always miss.
-        val budget = budgets[profileScopedTag(keyTag(key))] ?: return 0L
+        val budget = budgetBucket(keyTag(key)).second
         return (budget.limitedUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
     }
 
@@ -880,8 +898,7 @@ object MdbListClient {
     fun isLocalBudgetSpent(context: Context): Boolean {
         val key = apiKey(context)
         if (key.isBlank()) return false
-        val tag = keyTag(key)
-        val budget = budgets.getOrPut(tag) { KeyBudget() }
+        val (tag, budget) = budgetBucket(keyTag(key))
         ensureBudget(budget, tag)
         if (budget.limitedUntilMs > System.currentTimeMillis()) return true
         return budget.count.get() >= TOTAL_CEILING
@@ -2741,11 +2758,26 @@ object MdbListClient {
     fun localBudgetLine(context: Context): String {
         val key = apiKey(context)
         if (key.isBlank()) return "mdblist: not configured"
-        val tag = keyTag(key)
-        val budget = budgets.getOrPut(tag) { KeyBudget() }
+        // F0: the same bucket the interceptor counts into. Reading the bare
+        // keyTag here is what printed `budget=0/1000` all day while 900 of the
+        // allowance was already spent.
+        val (tag, budget) = budgetBucket(keyTag(key))
         ensureBudget(budget, tag)
+        val today = utcDay(System.currentTimeMillis())
+        val prefs = budgetPrefs(context)
+        // This device's OWN count, kept beside the bucket's effective one:
+        // `budget.count` is the higher of own and the sibling figure (see
+        // ensureBudget), so one number could not say which of the two it was.
+        val own =
+            if (prefs.getString(budgetDayKey(tag), "") == today) {
+                prefs.getInt(budgetCountKey(tag), 0).coerceAtLeast(0)
+            } else {
+                0
+            }
         return mdbListBudgetLine(
             count = budget.count.get(),
+            ownCount = own,
+            sharedCount = sharedSpend(context, profileOfTag(tag), today),
             limitedUntilMs = budget.limitedUntilMs,
             nowMs = System.currentTimeMillis(),
             use24Hour = AppPreferences.getUse24HourClock(context)
