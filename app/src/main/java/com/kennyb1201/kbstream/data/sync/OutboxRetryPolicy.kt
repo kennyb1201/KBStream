@@ -84,10 +84,15 @@ internal object OutboxRetryPolicy {
                     error is java.io.IOException -> OFFLINE
                     else -> UNKNOWN
                 }
-                // The reason code a paste reads: `rejected:403`, `offline:java.io.IOException`.
-                val detail = code
-                    ?: error?.let { it::class.java.simpleName }
-                    ?: "no-message"
+                // The reason code a paste reads: `rejected:403`, `offline:transport`.
+                //
+                // Never the exception's CLASS NAME: an R8 release build
+                // renames it, and the 2026-12-13 paste carried
+                // `reason=rejected:cx8` - a parked watch row whose cause no
+                // reader could name, which is how a permanently parked row
+                // stays invisible. The message is what survives minification,
+                // and it is reduced to a short, safe fragment here.
+                val detail = code ?: messageDetail(message)
                 return failure to "${failure.token}:$detail"
             }
         }
@@ -101,7 +106,14 @@ internal object OutboxRetryPolicy {
         val attempts: Int = 0,
         val nextAttemptAtMs: Long = 0L,
         val quarantined: Boolean = false,
-        val reason: String = ""
+        val reason: String = "",
+        /**
+         * The app build that wrote this state (see [requeuedOnNewBuild]).
+         *
+         * Zero for every row persisted by a build before this field existed,
+         * which is exactly the case a requeue is for.
+         */
+        val build: Int = 0
     ) {
         /** Only an un-parked row is offered to the network. */
         val uploadable: Boolean get() = !quarantined
@@ -115,14 +127,56 @@ internal object OutboxRetryPolicy {
      * write is not a dead one, so parking it would lose a legitimate write. The
      * cap keeps even that row to at most one attempt every 15 minutes.
      */
-    fun onFailure(previous: RowState?, nowMs: Long, failure: Failure, reason: String): RowState {
+        fun onFailure(
+        previous: RowState?,
+        nowMs: Long,
+        failure: Failure,
+        reason: String,
+        /** The build that observed the failure, stamped into the parked state. */
+        build: Int = 0
+    ): RowState {
         val attempts = (previous?.attempts ?: 0) + 1
+
         if (failure.permanent && attempts >= PERMANENT_ATTEMPTS) {
-            return RowState(attempts = attempts, nextAttemptAtMs = 0L, quarantined = true, reason = reason)
+            return RowState(
+                attempts = attempts,
+                nextAttemptAtMs = 0L,
+                quarantined = true,
+                reason = reason,
+                build = build
+            )
         }
         val wait = BACKOFF_MS[(attempts - 1).coerceIn(0, BACKOFF_MS.lastIndex)]
-        return RowState(attempts = attempts, nextAttemptAtMs = nowMs + wait, quarantined = false, reason = reason)
+        return RowState(
+            attempts = attempts,
+            nextAttemptAtMs = nowMs + wait,
+            quarantined = false,
+            reason = reason,
+            build = build
+        )
     }
+
+    /**
+     * [state] with its quarantine lifted when a NEW build reads it.
+     *
+     * A permanent refusal parks a row after two strikes, which is right for a
+     * row the server will never take - and wrong for a row the OLD BUILD could
+     * not send. The 2026-12-13 paste parked a watch row as `rejected:cx8`: the
+     * reason was a minified class name, so the classifier had not read a status
+     * code at all, and the row then sat on one device forever. A new build gets
+     * to try it once more, from a clean count, because the code that judged it is
+     * not the code that is running now.
+     *
+     * Deliberately per BUILD, not per launch: a row that this build parks stays
+     * parked until the next version, so a genuinely refused row is still not
+     * retried two hundred times.
+     */
+    fun requeuedOnNewBuild(state: RowState, currentBuild: Int): RowState =
+        if (state.quarantined && state.build != currentBuild) {
+            state.copy(attempts = 0, nextAttemptAtMs = 0L, quarantined = false, build = currentBuild)
+        } else {
+            state
+        }
 
     /** Whether [state] may be offered to the network at [nowMs]. */
     fun isDue(state: RowState?, nowMs: Long): Boolean =
@@ -172,7 +226,8 @@ internal object OutboxRetryPolicy {
                     state.attempts.toString(),
                     state.nextAttemptAtMs.toString(),
                     if (state.quarantined) "1" else "0",
-                    state.reason
+                    state.reason,
+                    state.build.toString()
                 ).joinToString(FIELD)
             }
 
@@ -182,16 +237,56 @@ internal object OutboxRetryPolicy {
         raw.lineSequence().forEach { line ->
             val parts = line.split(FIELD)
             if (parts.size < 5) return@forEach
+            // Two shapes: the five-field line an older build wrote, and the
+            // six-field one with the build stamped on the end. A legacy row
+            // reads back with build 0, which is what a requeue keys on.
+            val tagged = parts.size >= 6
             val state = RowState(
                 attempts = parts[1].toIntOrNull() ?: return@forEach,
                 nextAttemptAtMs = parts[2].toLongOrNull() ?: return@forEach,
                 quarantined = parts[3] == "1",
-                reason = parts.drop(4).joinToString(FIELD)
+                reason = if (tagged) {
+                    parts.drop(4).dropLast(1).joinToString(FIELD)
+                } else {
+                    parts.drop(4).joinToString(FIELD)
+                },
+                build = if (tagged) parts.last().toIntOrNull() ?: 0 else 0
             )
             out[parts[0]] = state
         }
         return out
     }
+
+    /**
+     * A short, build-stable fragment of a failure message for [Failure.of].
+     *
+     * Three rules, and they are all about a line that is pasted into issue
+     * threads: a URL is reduced to [TRANSPORT] rather than quoted (a signed URL
+     * is a credential), anything outside a tiny alphabet goes, and the result is
+     * capped. A message with nothing usable answers [NO_MESSAGE], which is still
+     * better than a class name that means nothing.
+     */
+    fun messageDetail(message: String): String {
+        if (message.isBlank()) return NO_MESSAGE
+        val lowered = message.lowercase()
+        if (lowered.contains("http://") || lowered.contains("https://")) return TRANSPORT
+        val cleaned = message
+            .replace(Regex("[^A-Za-z0-9 _.:-]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(MAX_DETAIL_CHARS)
+            .trim()
+        return cleaned.ifBlank { NO_MESSAGE }
+    }
+
+    /** The token a message that quoted a URL is reduced to. */
+    const val TRANSPORT = "transport"
+
+    /** The token a failure with no readable message carries. */
+    const val NO_MESSAGE = "no-message"
+
+    /** Long enough to name a cause, short enough for one line. */
+    private const val MAX_DETAIL_CHARS = 48
 
     private val HTTP_CODE = Regex("\\b([45]\\d\\d)\\b")
 

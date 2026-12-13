@@ -986,7 +986,24 @@ object SupabaseSync {
         outboxRetryLoaded = true
         runCatching {
             val raw = syncPrefs(context).getString(OutboxRetryPolicy.PREFS_RETRY_STATES, null)
-            outboxRetry.putAll(OutboxRetryPolicy.decode(raw))
+            val stored = OutboxRetryPolicy.decode(raw)
+            // A row parked by an OLDER build gets one fresh try on this one (see
+            // `requeuedOnNewBuild`): the 2026-12-13 paste's `rejected:cx8` was a
+            // minified class name, so that row was parked on a reason nobody
+            // could read, and it would otherwise sit on this device forever.
+            var requeued = 0
+            stored.forEach { (rowId, state) ->
+                val lifted = OutboxRetryPolicy.requeuedOnNewBuild(state, BuildConfig.VERSION_CODE)
+                if (lifted !== state) requeued += 1
+                outboxRetry[rowId] = lifted
+            }
+            if (requeued > 0) {
+                Log.i(
+                    TAG,
+                    "outbox: $requeued row(s) parked by another build requeued for a fresh attempt"
+                )
+                persistOutboxRetry(context)
+            }
         }
     }
 
@@ -2151,7 +2168,8 @@ object SupabaseSync {
                             previous = outboxRetry[rowId],
                             nowMs = failedAtMs,
                             failure = failure,
-                            reason = reason
+                            reason = reason,
+                            build = BuildConfig.VERSION_CODE
                         )
                         outboxRetry[rowId] = state
                         if (state.quarantined && outboxParkedLogged.add(rowId)) {
