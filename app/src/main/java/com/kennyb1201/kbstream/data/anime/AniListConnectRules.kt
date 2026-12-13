@@ -227,6 +227,18 @@ internal object AniListConnectRules {
             .filter { it.isNotEmpty() && it != "null" }
             .distinct()
             .joinToString(": ")
+        // `invalid_client` on a TV reconnect (field 2026-12-12) is not the secret
+        // any more: it is a code that was ALREADY spent, or a build whose client id
+        // the connect service does not hold. AniList's own sentence names neither,
+        // and the raw word sent Kenny to the wrong place twice, so say both.
+        if (error.equals("invalid_client", ignoreCase = true) ||
+            detail.contains("invalid_client", ignoreCase = true)
+        ) {
+            return "AniList refused this app's client id (invalid_client). " +
+                "A code can be used once: if the phone approved it, the phone holds " +
+                "the session and the TV takes it from the sync. Otherwise this " +
+                "build's AniList client id is not the one the connect service holds."
+        }
         return if (detail.isNotEmpty()) {
             "AniList refused the connect ($detail)."
         } else {

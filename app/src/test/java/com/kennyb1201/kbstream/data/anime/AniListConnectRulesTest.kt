@@ -206,10 +206,30 @@ class AniListConnectRulesTest {
     @Test
     fun `a refused exchange says what AniList said`() {
         val body =
+            """{"error":"invalid_grant","message":"The code has expired","hint":"Start again"}"""
+        val message = AniListConnectRules.exchangeFailure(body, 400)
+        assertTrue(message.contains("invalid_grant"))
+        assertTrue(message.contains("The code has expired"))
+        assertTrue(
+            "nothing from the request may appear here - the secret is in it",
+            !message.contains("client_secret=")
+        )
+    }
+
+    @Test
+    fun `invalid_client names the two causes a viewer can act on`() {
+        // Field 2026-12-12: a TV reconnect answered invalid_client while the phone
+        // worked. The code was already spent by the phone that approved it, or the
+        // build's client id is not the one the connect service holds - AniList's
+        // own sentence names neither, and "Check the client secret" sent Kenny to
+        // a secret the APK no longer holds.
+        val body =
             """{"error":"invalid_client","message":"The client credentials are invalid","hint":"Check the client secret"}"""
         val message = AniListConnectRules.exchangeFailure(body, 400)
         assertTrue(message.contains("invalid_client"))
-        assertTrue(message.contains("Check the client secret"))
+        assertTrue("the single-use code", message.contains("used once"))
+        assertTrue("and the phone that approved it", message.contains("the TV takes it"))
+        assertTrue("or this build's id", message.contains("client id is not the one"))
         assertTrue(
             "nothing from the request may appear here - the secret is in it",
             !message.contains("client_secret=")
