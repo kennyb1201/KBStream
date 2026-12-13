@@ -555,7 +555,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         val usable = present && !store.needsReconnect()
         val reconnect = needsReconnect()
         BingeCatTrace.recordSession(usable)
-        BingeCatTrace.recordPair(present, reconnect)
+        BingeCatTrace.recordPair(present, reconnect, store.refusedSinceMs())
         BingeCatTrace.recordNeedsReconnect(reconnect)
         // F5 (2026-11-27): the mapping is read for the TRACE whether or not this
         // device can call. It used to be recorded only as a side effect of the
@@ -570,6 +570,32 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     (!hasWriteScope() || !hasListsWriteScope())
                 )
         )
+        return usable
+    }
+
+    /**
+     * The READ gates' way out of a refused pair (2026-12-13).
+     *
+     * `hasToken()` is a read, and every read gate returned on it: once a refusal
+     * marker was set, `snapshot()` and the probes answered "not connected"
+     * BEFORE the one call that can clear it. So a pair the account copy could
+     * have replaced with a live one stayed refused until the viewer scanned a
+     * new QR code - the `pair=refused ... needs_reconnect=yes` paste that comes
+     * back about once a week, every time BingeCat's access token expires and one
+     * of the devices wins the rotation.
+     *
+     * One attempt, and only for a refusal: [ensureFreshToken] adopts the
+     * account's newer pair when a sibling has rotated it, and the refusal retry
+     * is already bounded by [claimRefusedRetry] - the first call of a process,
+     * then one per six hours. A grant that really is revoked still lands in
+     * [refuseSession], so the reconnect state stays honest.
+     */
+    private suspend fun tokenOrRecoverRefusal(): Boolean {
+        if (hasToken()) return true
+        if (!store.needsReconnect()) return false
+        ensureFreshToken()
+        val usable = hasToken()
+        if (usable) BingeCatTrace.recordSession(true)
         return usable
     }
 
@@ -616,7 +642,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         val present = store.read() != null
         val reconnect = needsReconnect()
         BingeCatTrace.recordSession(present && !store.needsReconnect())
-        BingeCatTrace.recordPair(present, reconnect)
+        BingeCatTrace.recordPair(present, reconnect, store.refusedSinceMs())
         BingeCatTrace.recordNeedsReconnect(reconnect)
     }
 
@@ -2203,7 +2229,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         force: Boolean = false
     ): BingeCatSnapshot? {
         val mapped = mappedProfileId() ?: return null
-        if (!hasToken()) return null
+        if (!tokenOrRecoverRefusal()) return null
         val forced = force || takeFreshSnapshotRequest()
         val activeProfile = context?.let { ProfileStorage.activeProfileId(it) }
         // Hydrated BEFORE the TTL check (2026-11-21, rule 1). A cold start used
@@ -3294,7 +3320,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
     suspend fun publicListTitles(ref: String): BingeCatTitleProbe {
         if (ref.isBlank()) return BingeCatTitleProbe.NotAddressable
         if (!isConfigured()) return BingeCatTitleProbe.NotAddressable
-        if (!hasToken()) return BingeCatTitleProbe.NotAddressable
+        if (!tokenOrRecoverRefusal()) return BingeCatTitleProbe.NotAddressable
         val token = ensureFreshToken()
             ?: return BingeCatTitleProbe.Failed("no-token")
         BingeCatLegMeter.record(BingeCatLegMeter.PUBLIC_PROBE)
@@ -3564,7 +3590,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         traceLabel: String,
         call: suspend (String) -> Response<T>
     ): BingeCatPublicBrowse<T> {
-        if (!isConfigured() || !hasToken()) return BingeCatPublicBrowse.NotReady
+        if (!isConfigured() || !tokenOrRecoverRefusal()) return BingeCatPublicBrowse.NotReady
         if (!hasPublicListsScope()) {
             BingeCatTrace.recordNeedsReapproval(true)
             BingeCatTrace.recordPublicListError("403-scope")

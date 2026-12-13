@@ -168,7 +168,9 @@ class BingeCatRefreshVerdictContractTest {
     fun `the paste can tell a refused pair from a store without one`() {
         assertTrue(
             "the trace records the store's own answer, not only connected yes/no",
-            trace.contains("fun recordPair(present: Boolean, refused: Boolean)")
+            trace.contains(
+                "fun recordPair(present: Boolean, refused: Boolean, refusedSinceMs: Long = 0L)"
+            )
         )
         val rule = between(trace, "fun recordPair(", "}")
         assertTrue(
@@ -186,6 +188,65 @@ class BingeCatRefreshVerdictContractTest {
         assertTrue(
             "the diagnostics line prints it",
             trace.contains("\"pair=\$pair \"")
+        )
+    }
+
+    @Test
+    fun `the reads retry a refused pair instead of waiting for the QR code`() {
+        // 2026-12-13: `hasToken()` is a read, and `snapshot()` / the probes
+        // returned on it, so once a marker was set the one call that can clear
+        // it (`ensureFreshToken`, which adopts a sibling's rotated pair) was
+        // never made. The paste that asked for this was `pair=refused ...
+        // needs_reconnect=yes` on a session the account copy could restore.
+        assertTrue(
+            "one helper answers the gate, so no read path can skip the recovery",
+            repository.contains("private suspend fun tokenOrRecoverRefusal(): Boolean")
+        )
+        val heal = between(
+            repository,
+            "private suspend fun tokenOrRecoverRefusal(",
+            "/**\n     * Whether BingeCat needs the viewer to run the connect flow again."
+        )
+        assertTrue(
+            "it acts on a REFUSAL only: a profile that never connected stays quiet",
+            heal.contains("if (!store.needsReconnect()) return false")
+        )
+        assertTrue(
+            "and it makes the bounded attempt the marker already allows",
+            heal.contains("ensureFreshToken()")
+        )
+        assertTrue(
+            "the snapshot gate went through it",
+            repository.contains("if (!tokenOrRecoverRefusal()) return null")
+        )
+        assertTrue(
+            "and so did the public-list gates",
+            repository.contains("if (!tokenOrRecoverRefusal()) return BingeCatTitleProbe.NotAddressable") &&
+                repository.contains("if (!isConfigured() || !tokenOrRecoverRefusal())")
+        )
+    }
+
+    @Test
+    fun `the paste dates the refusal`() {
+        // `last_error` is this process's, the marker is durable, so a refusal
+        // recorded six days ago read exactly like one recorded six minutes ago.
+        assertTrue(
+            "the store keeps when the marker was written",
+            repository.contains("store.refusedSinceMs()")
+        )
+        assertTrue(
+            "a live pair retires the date with the marker",
+            source("com/kennyb1201/kbstream/data/bingecat/BingeCatTokenStore.kt")
+                .contains(".remove(KEY_REFUSED_AT)")
+        )
+        assertTrue(
+            "and the line prints it beside the pair token",
+            trace.contains("refused -> \"refused\" + refusalAge(refusedSinceMs)")
+        )
+        assertTrue(
+            "spelled in days and hours, never a raw epoch",
+            trace.contains("private fun refusalAge(sinceMs: Long): String") &&
+                trace.contains("(\${hours / 24L}d)")
         )
     }
 

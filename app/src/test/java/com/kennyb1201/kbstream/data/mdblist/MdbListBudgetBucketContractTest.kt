@@ -55,17 +55,21 @@ class MdbListBudgetBucketContractTest {
     }
 
     @Test
-    fun `the line names own and shared spend when the caller has both`() {
+    fun `the line names own and sibling spend when the caller has both`() {
         val line = mdbListBudgetLine(
             count = 900,
             ownCount = 900,
-            sharedCount = 640,
+            siblingCount = 640,
             limitedUntilMs = 0L,
             nowMs = now,
             use24Hour = false
         )
         assertTrue(line, line.contains("budget=900/1000"))
-        assertTrue(line, line.contains(" own=900 shared=640"))
+        assertTrue(
+            "F1 (2026-12-13): the sibling figure is the part that ADDS to own, " +
+                "so it is named as such - `shared=` read like a second total",
+            line.contains(" own=900 siblings=640")
+        )
         // Every character stays inside the vocabulary the old test pins, so the
         // report stays a single greppable line.
         assertTrue(
@@ -83,7 +87,7 @@ class MdbListBudgetBucketContractTest {
             use24Hour = false
         )
         assertFalse("nothing to split was read, so nothing is invented", line.contains("own="))
-        assertFalse(line.contains("shared="))
+        assertFalse(line.contains("siblings="))
     }
 
     // ── wiring: one helper, no second lookup ──────────────────────────────
@@ -120,6 +124,59 @@ class MdbListBudgetBucketContractTest {
             1,
             client.windowed("budgets.getOrPut(".length)
                 .count { it == "budgets.getOrPut(" }
+        )
+    }
+
+    // ── F1 (2026-12-13): the gate ADDS the devices' counts ───────────────
+
+    @Test
+    fun `the gate adds the siblings instead of taking the larger figure`() {
+        val client = File(findSourceRoot(), "com/kennyb1201/kbstream/data/mdblist/MdbListClient.kt")
+            .readText()
+
+        assertTrue(
+            "one function answers what the gate compares, and it adds",
+            client.contains("private fun effectiveSpend(") &&
+                client.contains("return own + siblings")
+        )
+        assertTrue(
+            "a record from a build with one figure stays a FLOOR, never a device",
+            client.contains("return maxOf(own, prefs.getInt(sharedCountKey(profileId), 0)")
+        )
+        assertTrue(
+            "the rollover seeds own and the effective count apart",
+            client.contains("budget.own.set(stored)") &&
+                client.contains("budget.count.set(effective)")
+        )
+        assertTrue(
+            "and the request path grows both, persisting OWN into the blob's figure",
+            client.contains("val own = budget.own.incrementAndGet()") &&
+                client.contains(".putInt(profileCountKey(profileId), own)")
+        )
+        assertTrue(
+            "a pull merges the per-device record and lifts the live bucket to the sum",
+            client.contains("fun applySharedSpendDevices(") &&
+                client.contains("MdbListSpendLedger.siblingsTotal(merged, day, deviceTag(context))")
+        )
+        assertTrue(
+            "the publish bound is the spec's 25, and a 429 publishes too",
+            client.contains("private const val BUDGET_PUBLISH_EVERY = 25") &&
+                client.contains("let { context -> publishSpend(context) }")
+        )
+    }
+
+    @Test
+    fun `the profile blob carries the per-device record both ways`() {
+        val profiles = File(findSourceRoot(), "com/kennyb1201/kbstream/data/sync/ProfileManager.kt")
+            .readText()
+        assertTrue(
+            "the build side writes this device's own count under its own id",
+            profiles.contains("put(\"mdblistSpendDevices\", record)")
+        )
+        assertTrue(
+            "and the pull side applies it",
+            profiles.contains("val spendDevices = arr.mapNotNull") &&
+                profiles.contains("MdbListClient.applySharedSpendDevices(context, id, record)")
         )
     }
 

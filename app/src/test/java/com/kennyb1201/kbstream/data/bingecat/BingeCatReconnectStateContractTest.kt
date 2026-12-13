@@ -155,7 +155,11 @@ class BingeCatReconnectStateContractTest {
         )
         assertTrue(
             "and the pair's presence is recorded beside it",
-            hasToken.contains("BingeCatTrace.recordPair(present, reconnect)")
+            hasToken.contains(
+                // 2026-12-13: the marker's AGE joins the token, so a paste can
+                // date a refusal the process-local `last_error` cannot.
+                "BingeCatTrace.recordPair(present, reconnect, store.refusedSinceMs())"
+            )
         )
         assertTrue(
             "the reconnect state is its own answer: a mapped profile with no usable " +

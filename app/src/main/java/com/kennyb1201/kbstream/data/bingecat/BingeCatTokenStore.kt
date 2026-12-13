@@ -90,6 +90,16 @@ internal class BingeCatTokenStore(
          * applying once the account holds a different one.
          */
         const val KEY_REFUSED_ACCESS = "refused_access"
+
+        /**
+         * When [KEY_NEEDS_RECONNECT] was last recorded, in epoch millis.
+         *
+         * The marker is durable and the trace's `last_error` is not, so a paste
+         * could not date a refusal: `pair=refused ... last_error=none` read the
+         * same whether the pair died an hour or a week ago. The age is what tells
+         * "it expired again" from "something just refused it" (2026-12-13).
+         */
+        const val KEY_REFUSED_AT = "refused_at"
     }
 
     /** The account's session, shared by every profile on this device. */
@@ -154,6 +164,7 @@ internal class BingeCatTokenStore(
             // are exactly the ways back out of "needs reconnect".
             .putBoolean(KEY_NEEDS_RECONNECT, false)
             .remove(KEY_REFUSED_ACCESS)
+            .remove(KEY_REFUSED_AT)
             .apply()
 
         // The account's copy, which is the one every OTHER profile reads. It is
@@ -184,7 +195,19 @@ internal class BingeCatTokenStore(
         prefs?.edit()
             ?.putBoolean(KEY_NEEDS_RECONNECT, true)
             ?.putString(KEY_REFUSED_ACCESS, refused)
+            ?.putLong(KEY_REFUSED_AT, System.currentTimeMillis())
             ?.apply()
+    }
+
+    /**
+     * When this device's pair was marked refused, or 0 when nothing is marked.
+     *
+     * Only meaningful while [needsReconnect] is true: the marker is retired by a
+     * live pair, and the age of a retired one says nothing.
+     */
+    internal fun refusedSinceMs(): Long {
+        if (prefs?.getBoolean(KEY_NEEDS_RECONNECT, false) != true) return 0L
+        return prefs?.getLong(KEY_REFUSED_AT, 0L) ?: 0L
     }
 
     /**
@@ -226,6 +249,7 @@ internal class BingeCatTokenStore(
             // reconnect prompt would survive the disconnect that resolved it.
             .putBoolean(KEY_NEEDS_RECONNECT, false)
             .remove(KEY_REFUSED_ACCESS)
+            .remove(KEY_REFUSED_AT)
             .apply()
         return true
     }

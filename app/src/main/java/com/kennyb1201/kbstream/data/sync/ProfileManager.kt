@@ -1091,6 +1091,13 @@ object ProfileManager {
                                         put("mdblistSpendDay", day)
                                         put("mdblistSpend", count)
                                     }
+                                // F1 (2026-12-13): this device's OWN count, under
+                                // its own id, so a sibling adds it to its own
+                                // instead of taking the larger of the two. The
+                                // single figure above stays for older builds,
+                                // which can only ever read one number.
+                                MdbListClient.spendDevicesForActiveProfile(context)
+                                    ?.let { record -> put("mdblistSpendDevices", record) }
                             }
                             // The Simkl daily budget (spec 2026-12-01, F4): the
                             // same shape and the same rule - only the running
@@ -1305,6 +1312,18 @@ object ProfileManager {
             val count = str("mdblistSpend")?.toIntOrNull() ?: return@mapNotNull null
             Triple(id, day, count)
         }
+        // The per-device spend each blob carried (F1, 2026-12-13): the figure a
+        // sibling adds to its own, where the single number above can only be
+        // compared. A blob from an older build has no record here, and the
+        // legacy figure above is then a floor.
+        val spendDevices = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val id = str("id") ?: return@mapNotNull null
+            val record = str("mdblistSpendDevices")?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            id to record
+        }
         // The Simkl daily spend each blob carried (spec 2026-12-01, F4). The
         // account hash rides with it so one Simkl account's spend is never
         // applied to another's ledger.
@@ -1404,6 +1423,12 @@ object ProfileManager {
         spend.forEach { (id, day, count) ->
             if (id in deleted) return@forEach
             runCatching { MdbListClient.applySharedSpend(context, id, day, count) }
+        }
+        // The per-device record, applied after the legacy figure so the sum it
+        // yields wins where both exist (F1, 2026-12-13).
+        spendDevices.forEach { (id, record) ->
+            if (id in deleted) return@forEach
+            runCatching { MdbListClient.applySharedSpendDevices(context, id, record) }
         }
         // And the Simkl daily spend, MAX-merged the same way (spec 2026-12-01,
         // F4): a device that learns a sibling has already spent 500 stops

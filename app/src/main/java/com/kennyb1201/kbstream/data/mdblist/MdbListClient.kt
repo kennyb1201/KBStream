@@ -317,8 +317,18 @@ object MdbListClient {
     /** No profile resolved (a request before one is active). */
     private const val DEVICE_SCOPE = "device"
 
-    /** Requests between publishes of the profile's spend. */
-    private const val BUDGET_PUBLISH_EVERY = 50
+    /**
+     * Requests between publishes of this device's spend.
+     *
+     * 25, not 50 (F1, 2026-12-13): the figure a sibling adds is this device's
+     * own count, so the worst case a household can overspend is one device's
+     * 25 requests plus the sync lag - the bound the spec states. 50 doubled it
+     * for a saving of one enqueue per 25 requests.
+     */
+    private const val BUDGET_PUBLISH_EVERY = 25
+
+    /** Per-device spend records, one string per profile (see [MdbListSpendLedger]). */
+    private const val KEY_DEVICE_LEDGER = "devices"
 
     /** Sibling devices' published spend, per profile. */
     private const val KEY_SHARED_DAY = "shared_day"
@@ -370,7 +380,24 @@ object MdbListClient {
      */
     private class KeyBudget {
         @Volatile var day: String = ""
+
+        /**
+         * The EFFECTIVE spend the gate compares: this device's own count plus
+         * every sibling's published one (F1, 2026-12-13).
+         */
         val count = java.util.concurrent.atomic.AtomicInteger(0)
+
+        /**
+         * This device's OWN requests today, the figure that gets published.
+         *
+         * Kept apart from [count] because the two are no longer the same
+         * number: [count] carries the household's total, and publishing that
+         * would have every sibling add it again. Storing the effective count as
+         * "own" is exactly how the 14:34 paste's `own=465 shared=455` could
+         * never become the ~920 the key had really spent.
+         */
+        val own = java.util.concurrent.atomic.AtomicInteger(0)
+
         @Volatile var limitedUntilMs: Long = 0L
     }
 
@@ -426,12 +453,54 @@ object MdbListClient {
     private fun budgetPrefs(context: Context) =
         Prefs.file(context, REQUEST_PREFS)
 
-    /** The count a SIBLING device last published for [profileId], today only. */
-    private fun sharedSpend(context: Context, profileId: String, today: String): Int {
+    /**
+     * The spend the gate uses for [profileId] on [today]: own + siblings.
+     *
+     * F1 (2026-12-13). The 14:34 paste read `budget=468 own=465 shared=455` on a
+     * key two devices had each spent ~465 of: the effective figure was a MAX, so
+     * the second device's spend was invisible and the key earned a real 429 the
+     * local ceilings were supposed to prevent. A device's published count is now
+     * added to its own, once per device.
+     *
+     * A record from a build that carried only the single figure is a FLOOR, not
+     * a sibling: its number was already "the most any device knew", so adding it
+     * to own would count this device's own spend twice.
+     */
+    private fun effectiveSpend(
+        context: Context,
+        profileId: String,
+        today: String,
+        own: Int
+    ): Int {
         val prefs = budgetPrefs(context)
-        if (prefs.getString(sharedDayKey(profileId), "") != today) return 0
-        return prefs.getInt(sharedCountKey(profileId), 0).coerceAtLeast(0)
+        val ledger = prefs.getString(deviceLedgerKey(profileId), null)
+        if (!ledger.isNullOrBlank()) {
+            val siblings = MdbListSpendLedger.siblingsTotal(ledger, today, deviceTag(context))
+            return own + siblings
+        }
+        if (prefs.getString(sharedDayKey(profileId), "") != today) return own
+        return maxOf(own, prefs.getInt(sharedCountKey(profileId), 0).coerceAtLeast(0))
     }
+
+    /** What the OTHER devices spent on [today]: the number the line prints. */
+    private fun siblingSpend(context: Context, profileId: String, today: String): Int {
+        val ledger = budgetPrefs(context).getString(deviceLedgerKey(profileId), null)
+        return MdbListSpendLedger.siblingsTotal(ledger, today, deviceTag(context))
+    }
+
+    /**
+     * This install's own id, so its published count is never added to itself.
+     *
+     * A device id of `device` (nothing resolved yet) is safe: it is the value a
+     * read before the first write uses, and the merge keeps the real id once it
+     * is read.
+     */
+    private fun deviceTag(context: Context): String =
+        runCatching {
+            com.kennyb1201.kbstream.data.backup.setup.SetupTransfer.deviceId(context)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: DEVICE_SCOPE
+
+    private fun deviceLedgerKey(profileId: String) = "$KEY_DEVICE_LEDGER:$profileId"
 
     private fun sharedDayKey(profileId: String) = "$KEY_SHARED_DAY:$profileId"
     private fun sharedCountKey(profileId: String) = "$KEY_SHARED_COUNT:$profileId"
@@ -477,15 +546,86 @@ object MdbListClient {
             val prefs = budgetPrefs(context)
             val day = prefs.getString(profileDayKey(profileId), "")?.takeIf { it.isNotBlank() }
                 ?: return null
+            // OWN only: the two numbers this blob carries are this device's own
+            // count and the per-device ledger, so the receiving side can add
+            // devices instead of taking the largest one (F1, 2026-12-13).
             val own = prefs.getInt(profileCountKey(profileId), 0)
-            val shared = sharedSpend(context, profileId, day)
-            if (own <= 0 && shared <= 0) return null
-            day to maxOf(own, shared)
+            if (own <= 0) return null
+            day to own
         }.getOrNull()
     }
 
     private fun profileDayKey(profileId: String) = "$KEY_PROFILE_DAY:$profileId"
     private fun profileCountKey(profileId: String) = "$KEY_PROFILE_COUNT:$profileId"
+
+    /**
+     * The per-device spend record this device publishes (F1, 2026-12-13).
+     *
+     * Built here, not at push time, for the same reason [publishSpend] carries
+     * the profiles blob: the number has to be in the document the outbox already
+     * holds. Null when this device has spent nothing today, because an empty
+     * record would publish a device that spent zero.
+     */
+    internal fun spendDevicesForActiveProfile(context: Context): String? {
+        val profileId = activeProfileId() ?: return null
+        return runCatching {
+            val prefs = budgetPrefs(context)
+            val day = prefs.getString(profileDayKey(profileId), "")?.takeIf { it.isNotBlank() }
+                ?: return null
+            val own = prefs.getInt(profileCountKey(profileId), 0)
+            val merged = MdbListSpendLedger.merge(
+                prefs.getString(deviceLedgerKey(profileId), null),
+                deviceTag(context),
+                day,
+                own
+            )
+            prefs.edit().putString(deviceLedgerKey(profileId), merged).apply()
+            merged.takeIf { record -> MdbListSpendLedger.parse(record).isNotEmpty() }
+        }.getOrNull()
+    }
+
+    /**
+     * A pulled per-device record, merged and applied (F1, 2026-12-13).
+     *
+     * [raw] arrives with the profiles blob. MAX is applied per DEVICE (one
+     * device's count only grows inside a day), never across devices: across
+     * devices the counts add, which is the whole fix. The live bucket of the
+     * profile this device is running picks the sum up at once.
+     */
+    internal fun applySharedSpendDevices(
+        context: Context,
+        profileId: String,
+        raw: String
+    ) {
+        if (profileId.isBlank() || raw.isBlank()) return
+        // The day rides in every entry (`device|day|count`), so a record whose
+        // day field was dropped with the legacy blob is still applicable - and
+        // yesterday's entries are discarded by the merge, not by this guard.
+        val day = utcDay(System.currentTimeMillis())
+        val prefs = budgetPrefs(context)
+        val merged = MdbListSpendLedger.mergeAll(
+            prefs.getString(deviceLedgerKey(profileId), null),
+            MdbListSpendLedger.parse(raw),
+            day
+        )
+        prefs.edit().putString(deviceLedgerKey(profileId), merged).apply()
+        val own = if (prefs.getString(profileDayKey(profileId), "") == day) {
+            prefs.getInt(profileCountKey(profileId), 0)
+        } else {
+            0
+        }
+        val effective = own + MdbListSpendLedger.siblingsTotal(merged, day, deviceTag(context))
+        budgets.entries.forEach { (tag, budget) ->
+            if (profileOfTag(tag) != profileId) return@forEach
+            synchronized(budget) {
+                // Never lowered: spend only grows inside a day, and a record that
+                // lost an entry must not hand the household its quota back.
+                if (budget.day == day && budget.count.get() < effective) {
+                    budget.count.set(effective)
+                }
+            }
+        }
+    }
 
     /**
      * Sends this profile's spend with the account's next push (Data M5).
@@ -536,13 +676,19 @@ object MdbListClient {
                 prefs.getInt(budgetCountKey(tag), 0)
             } else 0
         } else 0
-        // Start from the higher of this device's own count and what a sibling
-        // last published for this profile (Data M5): the allowance is the
-        // profile's, so a device that has been idle must not believe it has the
-        // whole 1000 while another has already spent 900 of it.
-        val shared = if (context != null) sharedSpend(context, profileOfTag(tag), today) else 0
+        // Start from this device's own count PLUS what the others published for
+        // this profile (F1, 2026-12-13 - it was the higher of the two until
+        // then): the allowance is the profile's, so two devices at 465 of 1,000
+        // have spent 930, not 465. A row from an older build carries one figure
+        // and is still read as a floor, see [effectiveSpend].
+        val effective = if (context != null) {
+            effectiveSpend(context, profileOfTag(tag), today, stored)
+        } else {
+            stored
+        }
         budget.day = today
-        budget.count.set(maxOf(stored, shared))
+        budget.own.set(stored)
+        budget.count.set(effective)
         // A new UTC day is a new allowance: yesterday's reset no longer
         // applies.
         if (budget.limitedUntilMs < now) budget.limitedUntilMs = 0L
@@ -565,28 +711,32 @@ object MdbListClient {
         // cannot interleave.
         synchronized(budget) {
             ensureBudget(budget, tag)
-            val count = budget.count.incrementAndGet()
+            // Both counters move by one: this request is this device's, and it is
+            // also one more against the household's effective spend.
+            val own = budget.own.incrementAndGet()
+            budget.count.incrementAndGet()
             // Persisted every few requests rather than on every one: an
             // apply() per MDBList call was write amplification on the main
             // thread's own disk, and the counter is a daily ceiling that
             // tolerates losing the last few counts to a process kill.
-            if (count <= BUDGET_PERSIST_EVERY || count % BUDGET_PERSIST_EVERY == 0) {
+            if (own <= BUDGET_PERSIST_EVERY || own % BUDGET_PERSIST_EVERY == 0) {
                 val context = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
                 context?.let {
                     val profileId = profileOfTag(tag)
                     budgetPrefs(it).edit()
                         .putString(budgetDayKey(tag), budget.day)
-                        .putInt(budgetCountKey(tag), count)
-                        // The profile's own aggregate, which is what the blob
-                        // publishes: one key per profile, so this is its total.
+                        .putInt(budgetCountKey(tag), own)
+                        // OWN, never the effective count (F1, 2026-12-13): the
+                        // blob's figure is what a sibling ADDS to its own, so
+                        // publishing the household total would count it twice.
                         .putString(profileDayKey(profileId), budget.day)
-                        .putInt(profileCountKey(profileId), count)
+                        .putInt(profileCountKey(profileId), own)
                         .apply()
                     // And publish it, so the household's other devices stop
-                    // spending the same allowance blind (Data M5). Every 50
-                    // requests rather than every one: the blob is one JSON
-                    // document per account, and 50 is 5% of the daily ceiling.
-                    if (count > 0 && count % BUDGET_PUBLISH_EVERY == 0) {
+                    // spending the same allowance blind (Data M5). Every 25
+                    // requests of THIS device's own spend: the bound the spec
+                    // states for how far a sibling can be behind.
+                    if (own > 0 && own % BUDGET_PUBLISH_EVERY == 0) {
                         publishSpend(it)
                     }
                 }
@@ -613,6 +763,10 @@ object MdbListClient {
         }
         if (until <= budget.limitedUntilMs) return
         budget.limitedUntilMs = until
+        // F1 (2026-12-13): a 429 is the moment a sibling most needs the figure -
+        // it is about to spend the allowance this device just lost.
+        com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+            ?.let { context -> publishSpend(context) }
         Log.w(
             TAG,
             "MDBList rate limited (HTTP ${response.code}" +
@@ -2766,8 +2920,8 @@ object MdbListClient {
         val today = utcDay(System.currentTimeMillis())
         val prefs = budgetPrefs(context)
         // This device's OWN count, kept beside the bucket's effective one:
-        // `budget.count` is the higher of own and the sibling figure (see
-        // ensureBudget), so one number could not say which of the two it was.
+        // `budget.count` is own PLUS the siblings' spend (see ensureBudget), so
+        // one number could not say which part of it this device spent.
         val own =
             if (prefs.getString(budgetDayKey(tag), "") == today) {
                 prefs.getInt(budgetCountKey(tag), 0).coerceAtLeast(0)
@@ -2777,7 +2931,7 @@ object MdbListClient {
         return mdbListBudgetLine(
             count = budget.count.get(),
             ownCount = own,
-            sharedCount = sharedSpend(context, profileOfTag(tag), today),
+            siblingCount = siblingSpend(context, profileOfTag(tag), today),
             limitedUntilMs = budget.limitedUntilMs,
             nowMs = System.currentTimeMillis(),
             use24Hour = AppPreferences.getUse24HourClock(context)

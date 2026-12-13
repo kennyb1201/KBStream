@@ -154,14 +154,19 @@ class ProfileStateSharingContractTest {
                 budgetTag.contains("return scope + \"|\" + keyTag")
         )
         assertTrue(
-            "a rollover starts from the higher of this device's count and a sibling's",
-            mdbList.contains("val shared = if (context != null) sharedSpend(context, profileOfTag(tag), today) else 0") &&
-                mdbList.contains("budget.count.set(maxOf(stored, shared))")
+            "F1 (2026-12-13): a rollover starts from this device's count PLUS every " +
+                "sibling's - the 14:34 paste had two devices at ~465 of 1,000 and a " +
+                "gate that read 468, because max() can never add a second device",
+            mdbList.contains("val effective = if (context != null) {") &&
+                mdbList.contains("effectiveSpend(context, profileOfTag(tag), today, stored)") &&
+                mdbList.contains("budget.count.set(effective)")
         )
         assertTrue(
-            "the profile's own aggregate is what the blob publishes",
+            "this device's OWN count is what the blob publishes, beside the " +
+                "per-device record that a sibling can add",
             mdbList.contains("putString(profileDayKey(profileId), budget.day)") &&
-                blob.contains("MdbListClient.spendForActiveProfile(context)")
+                blob.contains("MdbListClient.spendForActiveProfile(context)") &&
+                blob.contains("MdbListClient.spendDevicesForActiveProfile(context)")
         )
         assertTrue(
             "the receiving side merges by MAX, same day only",
@@ -170,14 +175,16 @@ class ProfileStateSharingContractTest {
                 mdbList.contains("if (count <= known) return")
         )
         assertTrue(
-            "and the apply side runs it for every profile the blob carried",
-            apply.contains("MdbListClient.applySharedSpend(context, id, day, count)")
+            "and the apply side runs it for every profile the blob carried, including " +
+                "the per-device record that is summed rather than compared",
+            apply.contains("MdbListClient.applySharedSpend(context, id, day, count)") &&
+                apply.contains("MdbListClient.applySharedSpendDevices(context, id, record)")
         )
         assertTrue(
-            "spend is published every 50 requests, so the other devices learn before the " +
-                "allowance is gone rather than after",
-            mdbList.contains("private const val BUDGET_PUBLISH_EVERY = 50") &&
-                mdbList.contains("if (count > 0 && count % BUDGET_PUBLISH_EVERY == 0)")
+            "spend is published every 25 of this device's own requests, so the other " +
+                "devices learn before the allowance is gone rather than after",
+            mdbList.contains("private const val BUDGET_PUBLISH_EVERY = 25") &&
+                mdbList.contains("if (own > 0 && own % BUDGET_PUBLISH_EVERY == 0)")
         )
     }
 

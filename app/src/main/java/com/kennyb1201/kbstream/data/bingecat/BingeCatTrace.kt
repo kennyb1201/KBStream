@@ -87,11 +87,32 @@ object BingeCatTrace {
      * answer together are what a paste needs to point at either a lost session or
      * a refused one.
      */
-    fun recordPair(present: Boolean, refused: Boolean) {
+    fun recordPair(present: Boolean, refused: Boolean, refusedSinceMs: Long = 0L) {
         pair = when {
             !present -> "absent"
-            refused -> "refused"
+            refused -> "refused" + refusalAge(refusedSinceMs)
             else -> "present"
+        }
+    }
+
+    /**
+     * The refusal marker's age, as `(6d)` - empty when nothing dates it
+     * (2026-12-13).
+     *
+     * The paste that asked for this read `pair=refused ... needs_reconnect=yes
+     * last_error=none`: the marker is durable but the error is this process's,
+     * so a refusal recorded six days ago and one recorded six minutes ago looked
+     * identical. The age is what separates "BingeCat's token expired again" from
+     * "something just refused a pair this device was using".
+     */
+    private fun refusalAge(sinceMs: Long): String {
+        if (sinceMs <= 0L) return ""
+        val delta = (System.currentTimeMillis() - sinceMs).coerceAtLeast(0L)
+        val hours = delta / 3_600_000L
+        return when {
+            hours >= 48L -> "(${hours / 24L}d)"
+            hours >= 1L -> "(${hours}h)"
+            else -> "(<1h)"
         }
     }
 

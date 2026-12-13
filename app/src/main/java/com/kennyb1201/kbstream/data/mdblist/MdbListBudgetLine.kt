@@ -45,10 +45,18 @@ internal fun mdbListBudgetLine(
      * device's spend or a sibling's published figure, and the readers printed
      * a bucket nobody counted into at all.
      */
-    ownCount: Int = -1,
-    /** What a sibling device last published for this key, today only. */
-    sharedCount: Int = 0
-): String = buildString {
+        ownCount: Int = -1,
+    /**
+     * What the OTHER devices spent today, summed - the number the gate adds to
+     * [ownCount] (F1, 2026-12-13).
+     *
+     * It used to print a sibling's single published figure (`shared=`), which
+     * read as if it were part of a sum it was never in: the gate took the higher
+     * of the two, so `own=465 shared=455` on a 1,000-request key described ~465
+     * of real spend where two devices had spent ~920.
+     */
+    siblingCount: Int = 0
+) : String = buildString {
     append("mdblist: budget=")
     append(count.coerceAtLeast(0))
     append("/")
@@ -56,8 +64,8 @@ internal fun mdbListBudgetLine(
     if (ownCount >= 0) {
         append(" own=")
         append(ownCount.coerceAtLeast(0))
-        append(" shared=")
-        append(sharedCount.coerceAtLeast(0))
+        append(" siblings=")
+        append(siblingCount.coerceAtLeast(0))
     }
     append(" (reads stop ")
     append(MDBLIST_READ_BUDGET)
