@@ -99,6 +99,15 @@ internal object CwLoadTrace {
      */
     fun noteSkip(what: String) {
         synchronized(skips) {
+            // Deduped (2026-12-13, F4 of the unmark spec): the same show is
+            // held by the same gate on every load, so a fresh card load
+            // repeated one line until the 24-entry ring held nothing but that
+            // line - and the ONE show a viewer reports missing had been pushed
+            // out by its own repeats. A repeat now moves the existing line to
+            // the end instead of adding a second copy, so the block keeps as
+            // many DISTINCT reasons as the ring can hold and the newest is
+            // still last.
+            skips.remove(what)
             skips.addLast(what)
             while (skips.size > MAX_LINES) skips.removeFirst()
         }

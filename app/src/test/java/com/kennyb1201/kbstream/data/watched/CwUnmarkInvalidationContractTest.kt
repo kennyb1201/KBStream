@@ -101,6 +101,76 @@ class CwUnmarkInvalidationContractTest {
     }
 
     @Test
+    fun `every leg's remove is parked before it is sent, and only a landed one goes`() {
+        val unmarkEpisodes = watched.substringAfter("suspend fun markEpisodesUnwatchedLocal(")
+            .substringBefore("\n    /**\n     * After PART of a series is unmarked")
+
+        listOf("SIMKL", "MDBLIST", "TRAKT", "BINGECAT").forEach { leg ->
+            assertTrue(
+                "the $leg remove is parked,",
+                unmarkEpisodes.contains("TrackerRemoveLeg.$leg")
+            )
+        }
+        assertTrue(
+            "and the park happens through the one helper, before the request",
+            unmarkEpisodes.contains("fun parkRemove(leg:")
+        )
+        assertTrue(
+            "an entry is dropped only on the leg's own true",
+            unmarkEpisodes.contains("if (landed) {") &&
+                unmarkEpisodes.contains("PendingTrackerRemovesStore\n                    .removeEntry(context, parked)")
+        )
+        assertTrue(
+            "and a remove still parked asks for its own retry",
+            unmarkEpisodes.contains("PendingTrackerRemovesDrain\n            .requestDrain(context)")
+        )
+    }
+
+    @Test
+    fun `the drain tells a failure from a selector it could not resolve`() {
+        val drain = source("com/kennyb1201/kbstream/data/trackers/PendingTrackerRemovesDrain.kt")
+
+        assertTrue(
+            "a false answer spends an attempt",
+            drain.contains("SendOutcome.FAILED -> PendingTrackerRemovesStore.markAttempt(")
+        )
+        assertTrue(
+            "BingeCat's selector is the unresolved case, not a failure",
+            drain.contains("SendOutcome.UNRESOLVED -> PendingTrackerRemovesStore.markUnresolved(") &&
+                drain.contains("SendOutcome.UNRESOLVED")
+        )
+        assertTrue(
+            "and a leg that is not configured parks without spending one",
+            drain.contains("SendOutcome.NOT_CONFIGURED -> PendingTrackerRemovesStore.holdUntil(")
+        )
+    }
+
+    @Test
+    fun `a parked remove masks the detail tick`() {
+        val detail = source("com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt")
+        assertTrue(
+            "the page asks which episodes still owe a remove",
+            detail.contains("PendingTrackerRemovesStore\n                    .pendingEpisodes(getApplication(), showKeys = listOf(parentId))")
+        )
+        assertTrue(
+            "and the merged keys are what the mask feeds, not the raw union",
+            detail.contains("built = builtAfterParkedRemoves,")
+        )
+    }
+
+    @Test
+    fun `the skip ring dedupes so a repeat cannot evict a show`() {
+        val trace = source("com/kennyb1201/kbstream/data/reporting/CwLoadTrace.kt")
+        val noteSkip = trace.substringAfter("fun noteSkip(what: String) {")
+            .substringBefore("/** The recorded skips")
+        assertTrue(
+            "a repeat moves the line to the end instead of adding a second copy",
+            noteSkip.contains("skips.remove(what)") &&
+                noteSkip.contains("skips.addLast(what)")
+        )
+    }
+
+    @Test
     fun `the walk's watched state drops the legs for an unmarked show`() {
         val preload = home.substringAfter("private suspend fun preloadWatchedEpisodeStateForShow(")
             .substringBefore("    private suspend fun resolveSeriesTargetFromSharedWatchedState(")

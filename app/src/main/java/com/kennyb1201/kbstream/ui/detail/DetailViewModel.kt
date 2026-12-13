@@ -1797,10 +1797,37 @@ class DetailViewModel @Inject constructor(
             traktWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" } +
             bingecatWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" }
 
+        /*
+         * F2 of the CW unmark spec (2026-12-13): an episode whose remove is
+         * still parked is NOT watched, whatever a leg's snapshot still says.
+         *
+         * The 0.9.888 paste is the case: E03-E05 were cleared, the local rows
+         * were gone (`local=0`), and the page re-ticked them on reopen from the
+         * legs that had not accepted the remove yet - `bingecat=5(cached)` with
+         * `deleted=0 unresolved=1`. The parked entry is that leg's own record
+         * that it still owes the clear, so it masks the key here until the
+         * remove lands (see PendingTrackerRemovesDrain).
+         */
+        val parkedRemovals =
+            runCatching {
+                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
+                    .pendingEpisodes(getApplication(), showKeys = listOf(parentId))
+            }.getOrDefault(emptySet())
+        val builtAfterParkedRemoves =
+            if (parkedRemovals.isEmpty()) {
+                built
+            } else {
+                built.filterNot { key ->
+                    parkedRemovals.any { (season, episode) ->
+                        key == "$parentId:$season:$episode"
+                    }
+                }.toSet()
+            }
+
         // F2: the build can predate a local write that landed while it was
         // running, so the marks made meanwhile are unioned in, not overwritten.
         _watchedEpisodeKeys.value = WatchedKeysRebuild.merge(
-            built = built,
+            built = builtAfterParkedRemoves,
             addedInFlight = watchedKeyAddsInFlight,
             removedInFlight = watchedKeyRemovalsInFlight
         )
