@@ -207,7 +207,9 @@ class UpcomingLocalNullAirCardContractTest {
         assertTrue(
             "F3: and the drop stays for the show neither source can date: no card, one line",
             schedule.contains("if (air == null && fallback == null) {") &&
-                schedule.contains("\"dropped: no next air for '\${item.parentId}' \"")
+                // The episode pair is optional since 2026-12-13, so a null pair
+                // no longer prints `SnullEnull`.
+                schedule.contains("\"dropped: no next air for '\${item.parentId}'\$episodeText\"")
         )
         assertTrue(
             "F3: the pair the fallback supplies becomes the row's locals, so the null-air " +

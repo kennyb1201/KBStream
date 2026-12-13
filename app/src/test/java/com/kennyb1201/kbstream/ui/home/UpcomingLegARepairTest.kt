@@ -330,8 +330,11 @@ class UpcomingLegARepairTest {
             builder.contains("if (UPCOMING_DIAGNOSTICS && diag) {") &&
                 builder.contains("\"dropped: no next air for") &&
                 builder.contains("\${item.parentId}") &&
-                builder.contains("\${item.season}") &&
-                builder.contains("\${item.episode}")
+                // The episode pair is conditional now (2026-12-13): a null pair
+                // used to print `SnullEnull` on every tracker-fed drop, and that
+                // is the common case, not an anomaly.
+                builder.contains("item.season?.let { season ->") &&
+                builder.contains("\" S\${season}E\$episode\"")
         )
         assertTrue(
             "and it is still a drop, not a fabricated row",

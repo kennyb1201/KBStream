@@ -243,8 +243,14 @@ class UpcomingTvmazeFallbackContractTest {
         assertTrue(
             "and the drop line is still there for the show neither source can date, so a " +
                 "paste distinguishes \"rescued\" from \"dropped\"",
-            builder.contains("\"dropped: no next air for '\${item.parentId}' \"") &&
+            builder.contains("\"dropped: no next air for '\${item.parentId}'\$episodeText\"") &&
                 builder.contains("UpcomingDiagTrace.note(droppedLine)")
+        )
+        assertTrue(
+            "and the episode pair it may name is printed only when both halves exist " +
+                "(2026-12-13: the 17:28 paste read `SnullEnull` nineteen times)",
+            builder.contains("item.season?.let { season ->") &&
+                builder.contains("\" S\${season}E\$episode\"")
         )
         assertTrue(
             "F3: written before the row is built, so a paste reads the rescue then the rail",
