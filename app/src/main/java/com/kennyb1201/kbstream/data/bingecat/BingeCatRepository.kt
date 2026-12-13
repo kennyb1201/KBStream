@@ -2825,6 +2825,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // paint, and the failure clock starts over with it.
                     token?.let { diskCache.writeWatchedHistory(it, walked) }
                     diskCache.writeFailureAtMs(0L)
+                    // F3 (2026-12-13): a completed walk puts this account back on
+                    // the ladder's first rung, so a limit that clears is not
+                    // punished by the waits earned before it.
+                    bingeCatWalkGate.noteWalkCompleted(walkParkTag(token))
                     // The timeline covers every title the prefix could answer, so
                     // the prefix goes with the walk that superseded it.
                     diskCache.clearWatchedPrefix()
@@ -2857,7 +2861,15 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     val rateLimited = bingeCatReadParkMs() > 0L
                     val holdingPages = watchedHistoryWalk.resume?.items?.isNotEmpty() == true
                     if (rateLimited && holdingPages) {
-                        bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS, walkParkTag(token))
+                        // F3 (2026-12-13): the ladder, not a flat ten minutes. A
+                        // second rate-limited walk in a row means this account's
+                        // ceiling is below what a full walk needs, and re-arming
+                        // ten minutes each time is the `pages=42 outcome=failed
+                        // parked=1` loop on every Home entry.
+                        bingeCatWalkGate.armRateLimited(
+                            retryAfterMs = null,
+                            account = walkParkTag(token)
+                        )
                     }
                     kept?.snapshot
                 }

@@ -140,7 +140,14 @@ class BingeCatWalkParkTest {
         assertTrue(
             "the arm is conditional on both, and lands on this account's key",
             failed.contains("if (rateLimited && holdingPages)") &&
-                failed.contains("bingeCatWalkGate.arm(BINGECAT_WALK_PARK_MS, walkParkTag(token))")
+                failed.contains("bingeCatWalkGate.armRateLimited(") &&
+                failed.contains("account = walkParkTag(token)")
+        )
+        assertTrue(
+            "F3 (2026-12-13): repeated failures climb the ladder, so the arm is " +
+                "the ladder entry point and not a flat ten minutes",
+            failed.contains("BingeCatWalkParkRules.parkFor(") ||
+                failed.contains("armRateLimited(")
         )
         assertTrue(
             "the pages still reach disk on the same path - they are what Detail answers from",

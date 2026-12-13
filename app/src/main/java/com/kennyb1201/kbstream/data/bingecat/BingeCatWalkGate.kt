@@ -48,6 +48,16 @@ internal class BingeCatWalkGate(
     private val blockedUntilByAccount = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
+     * How many rate-limited walks in a row each account has earned.
+     *
+     * F3 of the 2026-12-13 tracker spec: the park was a flat ten minutes, so an
+     * account whose ceiling is simply below its history size re-walked every ten
+     * minutes forever - `pages=42 outcome=failed parked=1` on every entry, which
+     * is the paste this ladder exists for.
+     */
+    private val rateLimitRunByAccount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
      * Blocks one account's walk for [waitMs] from now.
      *
      * A later deadline always wins: a second failed walk arriving beside the
@@ -60,6 +70,39 @@ internal class BingeCatWalkGate(
         val until = clock() + waitMs
         blockedUntilByAccount.merge(account, until) { held, fresh -> maxOf(held, fresh) }
     }
+
+    /**
+     * Blocks one account's walk after a rate-limited failure, on the ladder
+     * (ten minutes, thirty, two hours, six), and returns the wait it used.
+     *
+     * [retryAfterMs] - the server's own `Retry-After` when the response carried
+     * one - is a FLOOR, never a shortening: a server that asks for an hour is
+     * not argued with because the ladder's first rung is ten minutes.
+     */
+    @Synchronized
+    fun armRateLimited(retryAfterMs: Long?, account: String = NO_ACCOUNT): Long {
+        val run = (rateLimitRunByAccount[account] ?: 0) + 1
+        rateLimitRunByAccount[account] = run
+        val waitMs = BingeCatWalkParkRules.honoured(ladderMs = BingeCatWalkParkRules.parkFor(run), retryAfterMs = retryAfterMs)
+        arm(waitMs, account)
+        return waitMs
+    }
+
+    /**
+     * A walk that finished clears the ladder for that account.
+     *
+     * Reset on COMPLETION, not on a park lapsing: a lapse only says the window
+     * passed, and resetting there would put every account back on the ten-minute
+     * rung and re-create the loop this ladder exists to stop.
+     */
+    @Synchronized
+    fun noteWalkCompleted(account: String = NO_ACCOUNT) {
+        rateLimitRunByAccount.remove(account)
+    }
+
+    /** The rung [account] is on, for diagnostics and tests. */
+    @Synchronized
+    fun rateLimitRun(account: String = NO_ACCOUNT): Int = rateLimitRunByAccount[account] ?: 0
 
     /** Milliseconds [account]'s walk is parked for; 0 when it may run now. */
     @Synchronized
@@ -81,6 +124,7 @@ internal class BingeCatWalkGate(
     @Synchronized
     internal fun resetForTest() {
         blockedUntilByAccount.clear()
+        rateLimitRunByAccount.clear()
     }
 
     companion object {
@@ -103,6 +147,37 @@ internal class BingeCatWalkGate(
  * still expires with one cache window; the park is the shorter clock on purpose.
  */
 internal const val BINGECAT_WALK_PARK_MS = 10L * 60L * 1_000L
+
+/**
+ * The ladder a walk's repeated 429 failures climb (F3, 2026-12-13).
+ *
+ * Ten minutes - the first rung - is [BINGECAT_WALK_PARK_MS], deliberately
+ * shorter than one cache window so a one-off limit is picked up by the next
+ * caller with the resume place still held. A SECOND rate-limited walk in a row
+ * is not a one-off: the account's ceiling is below what the walk needs, so the
+ * waits double away until six hours, and a walk that completes puts the account
+ * back on the first rung.
+ *
+ * Pure, so the ladder is unit tested rather than read out of a singleton.
+ */
+internal object BingeCatWalkParkRules {
+
+    /** Rung waits, by consecutive rate-limited walks. The last one is the cap. */
+    val LADDER_MS: List<Long> = listOf(
+        10L * 60L * 1_000L,
+        30L * 60L * 1_000L,
+        2L * 60L * 60L * 1_000L,
+        6L * 60L * 60L * 1_000L
+    )
+
+    /** The wait for the [run]-th consecutive rate-limited walk (1 = first). */
+    fun parkFor(run: Int): Long =
+        LADDER_MS[(run - 1).coerceIn(0, LADDER_MS.lastIndex)]
+
+    /** The rung's wait, or the server's own `Retry-After` when it asks longer. */
+    fun honoured(ladderMs: Long, retryAfterMs: Long?): Long =
+        maxOf(ladderMs, (retryAfterMs ?: 0L).coerceAtLeast(0L))
+}
 
 /**
  * Which account the BingeCat guards are parking right now (2026-12-03).
