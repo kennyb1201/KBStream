@@ -4029,7 +4029,12 @@ object PrefsPayloadApplier {
             com.kennyb1201.kbstream.data.settings.AppPreferences.markApiKeysAdopted(
                 context,
                 payloadUpdatedAt(payload) ?: System.currentTimeMillis(),
-                profileId
+                profileId,
+                // The id of the key that sealed the row THIS device just opened.
+                // Stored with the stamp so a later ring change re-opens the
+                // publish gate on a device that holds keys but never edited one
+                // (see AppPreferences.apiKeysAdoptedKeyId).
+                com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.keyId()
             )
         }
     }

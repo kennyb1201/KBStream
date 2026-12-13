@@ -3509,8 +3509,26 @@ object SupabaseSync {
                     // opening the gate on its own.
                     (payload["updatedAt"] as? kotlinx.serialization.json.JsonPrimitive)
                         ?.content?.toLongOrNull() ?: 0L,
-                    com.kennyb1201.kbstream.data.settings.AppPreferences
-                        .apiKeysCloudAt(context)
+                    // The adopted stamp only counts while the account's key ring
+                    // is the one that sealed it. A sibling's fresh ring (a
+                    // password reset) re-wraps the DEK under a new id, and every
+                    // row sealed with the old one stops opening - so the stamp
+                    // this device adopted is no longer a reason to stay quiet.
+                    // Read as 0, a device that HOLDS credentials republishes
+                    // them sealed under the new key, which is the only way the
+                    // device that started the fresh ring gets them back. A
+                    // device that holds none still publishes nothing, because
+                    // its own stamp is 0 and 0 is not newer than 0.
+                    if (
+                        com.kennyb1201.kbstream.data.settings.AppPreferences
+                            .apiKeysAdoptedKeyId(context) ==
+                        com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.keyId()
+                    ) {
+                        com.kennyb1201.kbstream.data.settings.AppPreferences
+                            .apiKeysCloudAt(context)
+                    } else {
+                        0L
+                    }
                 )
             ) {
                 return@forEach
@@ -4786,9 +4804,6 @@ object SupabaseSync {
     private suspend fun unlockSecretKeyRing(context: Context, password: String): Boolean {
         val c = client ?: return false
         val account = currentUserId() ?: return false
-        if (com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.isUnlockedFor(account)) {
-            return true
-        }
         val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
         val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
         val row = try {
@@ -4799,9 +4814,26 @@ object SupabaseSync {
             if (e is CancellationException) throw e
             // A missing table is the owner's deployment step (docs/
             // supabase_sync_rls.sql). Stay LOCKED and publish nothing secret
-            // rather than sealing under a key no other device can fetch.
+            // rather than sealing under a key no other device can fetch. A key
+            // this device ALREADY holds is untouched by a failed read: refusing
+            // it here would silence every SECRET publish for one flaky call at
+            // sign-in, which is how the old early return behaved.
             Log.w(TAG, "key ring read failed: ${Redaction.text(e.message)}")
-            return false
+            return ring.isUnlockedFor(account)
+        }
+        // A key held in memory is only this account's CURRENT key while the
+        // cloud row still names it. Read after the row deliberately: a sibling's
+        // fresh ring (a password reset) replaces the wrapped DEK with one under a
+        // NEW id, and a device that kept the old in-memory key would seal its
+        // next blobs under a key nobody else can open and refuse every row the
+        // sibling wrote - which is exactly how the Fire Stick stayed empty after
+        // its own reset. A row that is missing, or one this device cannot read an
+        // id from, still counts as "nothing changed".
+        val cloudKeyId = runCatching { row?.let { crypto.rowKeyId(it) } }
+            .getOrNull()
+            .takeIf { !it.isNullOrBlank() }
+        if (ring.isUnlockedFor(account) && (cloudKeyId == null || ring.keyId() == cloudKeyId)) {
+            return true
         }
         if (row == null) {
             val dek = crypto.newDek()

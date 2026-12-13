@@ -232,6 +232,19 @@ object AppPreferences {
     // The account-copy stamp of the synced service credentials (see
     // SYNCED_API_KEYS), kept beside them in the encrypted, profile-scoped store.
     private const val KEY_API_KEYS_SYNCED_AT = "__api_keys_synced_at__"
+
+    /**
+     * The key-ring id the adopted [KEY_API_KEYS_SYNCED_AT] stamp came from.
+     *
+     * A sibling's fresh key ring (a password reset) re-wraps the account's data
+     * key under a NEW id, and every blob sealed with the old one stops opening.
+     * Without this, a device that adopted the account's keys once keeps its
+     * publish gate shut forever, because its own edit stamps are older than the
+     * stamp it adopted - so nothing ever re-seals them under the new key and the
+     * device that started the fresh ring stays empty-handed (the Fire Stick
+     * report: "the keys are on every other device just not the stick").
+     */
+    private const val KEY_API_KEYS_SYNCED_KID = "__api_keys_synced_kid__"
     private const val KEY_AUTO_FETCH_SUBTITLES = "auto_fetch_subtitles"
     // Spoiler-free browsing: an episode the viewer has not started is listed
     // without its own title, still or synopsis (see data/spoiler/SpoilerFree).
@@ -2536,9 +2549,26 @@ object AppPreferences {
     fun apiKeysCloudAt(context: Context): Long =
         apiKeyPrefs(context).getLong(KEY_API_KEYS_SYNCED_AT, 0L)
 
-    fun markApiKeysAdopted(context: Context, at: Long, profileId: String? = null) {
-        apiKeyPrefs(context, profileId).edit().putLong(KEY_API_KEYS_SYNCED_AT, at).apply()
+    fun markApiKeysAdopted(
+        context: Context,
+        at: Long,
+        profileId: String? = null,
+        keyId: String = ""
+    ) {
+        apiKeyPrefs(context, profileId).edit()
+            .putLong(KEY_API_KEYS_SYNCED_AT, at)
+            .putString(KEY_API_KEYS_SYNCED_KID, keyId)
+            .apply()
     }
+
+    /**
+     * The key-ring id the adopted credential blob was sealed with, or "" when
+     * this profile has never adopted one. Compared with the ring's CURRENT id:
+     * a difference means the blob this device adopted cannot be opened by, or
+     * was not written under, the key the account uses now.
+     */
+    fun apiKeysAdoptedKeyId(context: Context): String =
+        apiKeyPrefs(context).getString(KEY_API_KEYS_SYNCED_KID, "").orEmpty()
 
     // ── MDBList API key (critic ratings: IMDb / RT / Metacritic / more) ─
     // Stored here so the user can paste their mdblist.com key without
