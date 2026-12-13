@@ -157,7 +157,22 @@ internal object AniListAuth {
         val store = AniListTokenStore(context)
         val token = when (val exchange = exchange(code)) {
             is Exchange.Token -> exchange.value
-            is Exchange.Failed -> return ConnectResult.Failed(exchange.reason)
+            is Exchange.Failed -> {
+                // Field 2026-12-13: the TV answered `invalid_client` on every
+                // reconnect while the phone worked. A code is single use and the
+                // PHONE is the device that catches `kbstream://oauth/anilist`, so
+                // a code the TV is handed has often already been spent by the
+                // phone that approved it - and the session is already in this
+                // device's prefs through the sync. Reporting a failure there sent
+                // Kenny after the client id twice; if a session is here, this
+                // connect has already succeeded on the other device.
+                val synced = runCatching { store.read() }.getOrNull()
+                if (synced != null && synced.accessToken.isNotBlank()) {
+                    Log.i(TAG, "AniList is already connected here from the sync")
+                    return ConnectResult.Connected
+                }
+                return ConnectResult.Failed(exchange.reason)
+            }
         }
 
         val viewer = AniListClient.viewer(token)
@@ -211,6 +226,11 @@ internal object AniListAuth {
                     // pair that was never going to match (field, 2026-12-12).
                     .put("client_id", AniListConfig.clientId)
                     .toString()
+
+            // The id this build asks with, on one line: a client id is public
+            // (it is in every authorize URL the app prints), and the TV/phone
+            // comparison that cost two field rounds is one grep away from now on.
+            Log.i(TAG, "AniList exchange client=${AniListConfig.clientId}")
 
             val request =
                 Request.Builder()
