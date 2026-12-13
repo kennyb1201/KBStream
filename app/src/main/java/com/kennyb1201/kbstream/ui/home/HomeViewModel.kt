@@ -5738,8 +5738,7 @@ Log.d(
         return holds
     }
 
-    /**
-     * Records this build's held carried cards for the `nextupSlot` trace line,
+    /** Records this build's held carried cards for the `nextupSlot` trace line,
      * and names each one in the `cw.skip` block.
      *
      * F5 (2026-12-13): the field paste for a show missing from Continue
