@@ -10283,9 +10283,17 @@ Log.d(
                 // found nothing. Its PRESENCE says that; its absence, for a show
                 // the viewer expected, says the show never reached this build.
                 if (UPCOMING_DIAGNOSTICS && diag) {
+                    // `SnullEnull` on the 17:28 paste is what a null episode
+                    // prints, and nineteen such lines said nothing (2026-12-13):
+                    // a candidate with no episode named is the COMMON case here
+                    // - the tracker feed carries shows, not episodes - so the
+                    // line drops the pair instead of printing Kotlin's null.
+                    val episodeText =
+                        item.season?.let { season ->
+                            item.episode?.let { episode -> " S${season}E$episode" }
+                        }.orEmpty()
                     val droppedLine =
-                        "dropped: no next air for '${item.parentId}' " +
-                            "S${item.season}E${item.episode}"
+                        "dropped: no next air for '${item.parentId}'$episodeText"
 
                     Log.d("UPCOMING_DIAG", droppedLine)
                     UpcomingDiagTrace.note(droppedLine)
@@ -10786,7 +10794,15 @@ Log.d(
         cwFacts = facts
         val atMs = android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
         cwComposedAtMs = atMs
-        PerfTrace.record("home.cwComposed", atMs)
+        // Only a rail the viewer can SEE is a latency this app owns
+        // (2026-12-13). A below-fold rail composes when the viewer scrolls to
+        // it, which can be a minute later: the 17:28 paste reads
+        // `home.cwComposed=57654ms` / `home.cwRepaint=57655ms` as the two
+        // slowest spans of the session, and both are timestamps on a build's
+        // clock, with `railComposed ... sinceHomeEntry=+586ms` beside them
+        // saying the rail composed 0.6 s after Home came back to the front.
+        // Recording them made the slowest list name idle time instead of work.
+        if (facts.visible) PerfTrace.record("home.cwComposed", atMs)
         // The line the 6898 paste could not produce (spec 2026-12-11, F1): where
         // this rail sat when it composed, so "below the window" and "starved of
         // frames" are different words in the record.
@@ -10842,7 +10858,10 @@ Log.d(
         // process's first draw of the rail", once, and every later entry to Home
         // is its own line.
         if (cwEverPainted) {
-            PerfTrace.record("home.cwRepaint", atMs)
+            // Same rule as `home.cwComposed`: a repaint of a rail the viewer is
+            // not looking at measures when they looked, not how fast the app is
+            // (2026-12-13).
+            if (facts.visible) PerfTrace.record("home.cwRepaint", atMs)
             CwLoadTrace.note(buildId, atMs, "repaint cards=$cardCount art=$withArt")
             CwComposeTrace.note(
                 buildId,

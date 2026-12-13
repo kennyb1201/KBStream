@@ -2454,7 +2454,18 @@ class BingeCatRepository private constructor(private val context: Context?) {
             }
             return rows
         }
-        if (!isReady()) return done("notReady", null)
+        // The same way out of a refused pair the other read legs got
+        // (2026-12-13, F1). This gate asked `isReady()`, which is `hasToken()`
+        // plus the mapping - so a refused pair answered `notReady` HERE, before
+        // the one call that can adopt the account's newer pair, and both pinned
+        // BingeCat rails stayed empty for the whole session. The 17:28 paste is
+        // that shape: `listRowsNotReady=2` beside `pinned-rail: name="Stoner
+        // Comedy" outcome=loading rows=0 listRows=notReady` and `Latest
+        // Digitally Released` the same, while the snapshot line read
+        // `connected=yes ... needs_reconnect=no`.
+        if (!tokenOrRecoverRefusal() || mappedProfileId() == null) {
+            return done("notReady", null)
+        }
         val nowMs = System.currentTimeMillis()
         val token = cacheToken()
         val stored = token?.let { diskCache.readRows(it, ref) }

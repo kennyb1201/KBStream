@@ -53,6 +53,7 @@ class PasteLineHonestyContractTest {
     private val diagnostics = source("com/kennyb1201/kbstream/data/reporting/Diagnostics.kt")
     private val home = source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
     private val watched = source("com/kennyb1201/kbstream/data/reporting/WatchedKeysTrace.kt")
+    private val bingecat = source("com/kennyb1201/kbstream/data/bingecat/BingeCatRepository.kt")
 
     @Test
     fun `the library line names three different numbers`() {
@@ -112,6 +113,47 @@ class PasteLineHonestyContractTest {
         assertTrue(
             "and an unanswered one says so instead of printing zero",
             watched.contains("else -> \"no-answer\"")
+        )
+    }
+
+    @Test
+    fun `a dropped upcoming line never prints a null episode`() {
+        val drop = home.substringAfter("dropped: no next air for")
+            .substringBefore("continue")
+        assertFalse(
+            "SnullEnull on the 17:28 paste: nineteen lines said nothing: $drop",
+            drop.contains("S\${item.season}E\${item.episode}")
+        )
+        assertTrue(
+            "the pair is printed only when both halves are known",
+            home.contains("item.season?.let { season ->") &&
+                home.contains("item.episode?.let { episode -> \" S\${season}E\$episode\" }")
+        )
+    }
+
+    @Test
+    fun `a rail the viewer is not looking at is not a slow span`() {
+        assertTrue(
+            "a below-fold compose measures when the viewer scrolled",
+            home.contains("if (facts.visible) PerfTrace.record(\"home.cwComposed\", atMs)")
+        )
+        assertTrue(
+            "and a below-fold repaint the same",
+            home.contains("if (facts.visible) PerfTrace.record(\"home.cwRepaint\", atMs)")
+        )
+    }
+
+    @Test
+    fun `every bingecat read leg can adopt the accounts newer pair`() {
+        val rows = bingecat.substringAfter("suspend fun listRows(")
+            .substringBefore("fun cachedSnapshot(")
+        assertTrue(
+            "listRows asked the refusal-blind gate: two pinned rails stayed empty: $rows",
+            !rows.contains("if (!isReady()) return done(\"notReady\", null)")
+        )
+        assertTrue(
+            "it recovers the pair first, like snapshot and the probes",
+            rows.contains("tokenOrRecoverRefusal()") && rows.contains("mappedProfileId() == null")
         )
     }
 
