@@ -90,7 +90,15 @@ internal object SyncSecretBlobs {
         }
         val account = SyncKeyRing.account()
         val dek = if (account != null) SyncKeyRing.dekFor(account) else null
-        if (account == null || dek == null) return null
+        if (account == null || dek == null) {
+            // Field 2026-12-13 (Dad's Fire Stick): the account's tracker keys sat
+            // in the cloud and never reached the device, because its ring was
+            // locked and this branch skipped every one of them in silence. The
+            // count is what turns that into the password prompt
+            // (SyncRingUnlockPrompt); nothing is applied either way.
+            SyncSecretTrace.recordSkippedLocked(prefKey)
+            return null
+        }
         return try {
             SyncSecretCrypto.open(
                 dek,

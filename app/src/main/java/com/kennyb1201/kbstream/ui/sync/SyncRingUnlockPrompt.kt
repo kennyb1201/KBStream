@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+import com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBSecretField
 import com.kennyb1201.kbstream.ui.theme.KBDanger
@@ -38,9 +39,15 @@ import kotlinx.coroutines.launch
  * [SupabaseSync.unlockRingWithPassword] path the sign-in uses, then one
  * pull/push pass, and the profiles come back.
  *
- * It only appears for the case that cannot explain itself: signed in, ring not
- * unlocked, no profiles. A device with profiles on it never sees it, and "Not
- * now" leaves it until the next launch - it is a prompt, not a lockout.
+ * It first appeared for the case that cannot explain itself (no profiles at all).
+ * The 2026-12-13 field report added the other half: Dad's profile was on the Fire
+ * Stick, but the tracker keys saved on the other devices never arrived, because a
+ * locked ring cannot open the account's SECRET rows - and nothing on screen said
+ * why. So the prompt also fires when the pull skipped SECRET rows for want of a
+ * key ([SyncSecretTrace.skippedLockedFlow]). A device that holds its own data key
+ * is UNLOCKED and never sees it, a device whose account has nothing secret never
+ * sees it either, and "Not now" leaves it until the next launch - it is a prompt,
+ * not a lockout.
  */
 @Composable
 fun SyncRingUnlockPrompt() {
@@ -49,6 +56,7 @@ fun SyncRingUnlockPrompt() {
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
+    val skippedLocked by SyncSecretTrace.skippedLockedFlow.collectAsStateWithLifecycle()
 
     var dismissed by rememberSaveable { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -56,21 +64,26 @@ fun SyncRingUnlockPrompt() {
     var failed by remember { mutableStateOf(false) }
 
     val signedIn = authState is SupabaseSync.AuthState.SignedIn
+    // F-locked (2026-12-13): two cases, one cause. An empty profile list is the
+    // old one; a device that HAS profiles but skipped the account's SECRET rows
+    // because it holds no key is the field report this widens for. A device with
+    // nothing secret in the account sees neither, so it is not nagged.
     val needsPassword = signedIn &&
         ringState == SyncKeyRing.State.LOCKED &&
-        profiles.isEmpty()
+        (profiles.isEmpty() || skippedLocked > 0)
     if (!needsPassword || dismissed) return
 
     AlertDialog(
         onDismissRequest = { /* Explicit buttons only: this is a decision. */ },
-        title = { Text(text = "Restore your profiles", color = KBTextHi) },
+        title = { Text(text = "Restore your keys", color = KBTextHi) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "This device is signed in, but its copy of the sync key is " +
                         "gone (a reinstall or a downgrade removes it). Your profiles, " +
-                        "history and settings are still in your account. Enter the " +
-                        "account password to bring them back.",
+                        "history and settings are still in your account, and the " +
+                        "tracker keys you saved on your other devices cannot open " +
+                        "here without it. Enter the account password to bring them back."
                     color = KBTextLo
                 )
                 KBSecretField(
@@ -137,12 +150,13 @@ fun SyncRingUnlockPrompt() {
 fun SyncRingReconnectNotice() {
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
-    val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
     var dismissed by rememberSaveable { mutableStateOf(false) }
 
     val signedIn = authState is SupabaseSync.AuthState.SignedIn
     if (!signedIn || dismissed) return
-    if (ringState != SyncKeyRing.State.NEEDS_RECONNECT || profiles.isNotEmpty()) return
+    // Same widening as the prompt above (2026-12-13): a device with profiles but a
+    // ring that cannot open still shows nothing from the account's SECRET rows.
+    if (ringState != SyncKeyRing.State.NEEDS_RECONNECT) return
 
     AlertDialog(
         onDismissRequest = { dismissed = true },

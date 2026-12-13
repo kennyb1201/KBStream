@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.data.sync.secret
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
 /**
  * The `sync secrets:` diagnostics line (release blocker spec 2026-12-11, F1).
  *
@@ -17,6 +20,15 @@ internal object SyncSecretTrace {
     private var openedOnPull = 0
     private var sealedOnPush = 0
     private var openFailures = 0
+    private var skippedWhileLocked = 0
+
+    /**
+     * Envelopes this device skipped because it holds no data key, as flowable
+     * state: the unlock prompt reads it to know that the account HAS SECRET rows
+     * waiting, which is different from a device that never connected a tracker.
+     */
+    private val lockedSkips = MutableStateFlow(0)
+    val skippedLockedFlow: StateFlow<Int> = lockedSkips
 
     @Synchronized
     fun recordPlainApplied(prefKey: String) {
@@ -39,6 +51,16 @@ internal object SyncSecretTrace {
     }
 
     @Synchronized
+    fun recordSkippedLocked(prefKey: String) {
+        skippedWhileLocked++
+        lockedSkips.value = skippedWhileLocked
+    }
+
+    /** Envelopes skipped so far because the ring is locked; diagnostics only. */
+    @Synchronized
+    fun lockedSkipCount(): Int = skippedWhileLocked
+
+    @Synchronized
     fun counts(): Counts = Counts(
         plain = plainApplied,
         enc = openedOnPull,
@@ -53,6 +75,8 @@ internal object SyncSecretTrace {
         openedOnPull = 0
         sealedOnPush = 0
         openFailures = 0
+        skippedWhileLocked = 0
+        lockedSkips.value = 0
     }
 
     internal data class Counts(
