@@ -463,7 +463,9 @@ class CwLoadBoundsContractTest {
                 "`buildSlowest=tt0773264:85619ms` came with a small breakdown",
             builder.contains("spans.lookupMs +=") &&
                 builder.contains("spans.preloadMs +=") &&
-                builder.contains("resolveMs += (atMs - started).coerceAtLeast(0L)")
+                // The accumulator's own body is ABOVE the builder, so this half
+                // is pinned on the whole file.
+                squash(viewModel).contains("resolveMs += (atMs - started).coerceAtLeast(0L)")
         )
 
         val walkBody = squash(walk)
