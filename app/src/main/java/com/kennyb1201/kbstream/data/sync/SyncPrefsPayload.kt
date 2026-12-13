@@ -2220,12 +2220,24 @@ object PrefsPayloadApplier {
             ) {
                 return verdict("deleted")
             }
+            val appliedStamp = PrefsApplyStamps.applied(context, stampScope, prefKey)
             if (RealtimePrefRules.isStale(
                     incomingStamp,
-                    PrefsApplyStamps.applied(context, stampScope, prefKey)
+                    appliedStamp
                 ) && !confirmsHeldPinRemoval(context, profileId, prefKey)
             ) {
-                return verdict("stale")
+                // Field 2026-12-13: every SECRET row this device had already
+                // applied read `=stale` on the next pull, because `<=` covers
+                // both "older than ours" and "exactly ours". `held` says the
+                // second thing, which is the normal answer for this device's own
+                // rows - and leaves `stale` to mean a genuinely older sibling.
+                return verdict(
+                    if (RealtimePrefRules.sameStamp(incomingStamp, appliedStamp)) {
+                        "held"
+                    } else {
+                        "stale"
+                    }
+                )
             }
             applyForKey(context, profileId, prefKey, opened, live)
             PrefsApplyStamps.recordApplied(context, stampScope, prefKey, incomingStamp)

@@ -69,6 +69,28 @@ class RealtimePrefRulesTest {
     }
 
     @Test
+    fun `the same stamp is held, not stale`() {
+        // Field 2026-12-13: the next pull always re-reads the rows this device
+        // applied last, so `secret rows:` said `=stale` for every one of them
+        // while nothing was wrong. The gate is unchanged; only the word differs.
+        assertTrue(RealtimePrefRules.sameStamp(9_000L, appliedMs = 9_000L))
+        assertFalse(
+            "a genuinely older sibling row is the one that is stale",
+            RealtimePrefRules.sameStamp(4_000L, appliedMs = 9_000L)
+        )
+        assertFalse(RealtimePrefRules.sameStamp(9_001L, appliedMs = 9_000L))
+        assertFalse("a legacy row has no stamp to hold", RealtimePrefRules.sameStamp(null, 9_000L))
+        assertFalse(
+            "and a key this device never applied has nothing to hold against",
+            RealtimePrefRules.sameStamp(9_000L, appliedMs = 0L)
+        )
+        assertTrue(
+            "the gate still drops the same stamp, so a duplicate is never applied twice",
+            RealtimePrefRules.isStale(9_000L, appliedMs = 9_000L)
+        )
+    }
+
+    @Test
     fun `a legacy payload is never gated by a stamp it does not have`() {
         assertFalse(RealtimePrefRules.isStale(null, appliedMs = 9_000L))
         assertEquals(

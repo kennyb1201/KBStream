@@ -289,6 +289,15 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                     com.kennyb1201.kbstream.data.mdblist.MdbListCompletionQueue
                         .requestDrain(applicationContext)
                 }
+                // Spec 2026-12-13, F2: a tracker remove parked by the last
+                // session was the one queue missing here. It only ran when the
+                // next unmark parked another one, so a show unmarked before a
+                // force-stop kept its tracker row until something else asked.
+                // Silent when the queue is empty or every entry is parked.
+                runCatching {
+                    com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesDrain
+                        .requestDrain(applicationContext)
+                }
             }
             // Notification channels must exist before anything posts, and this is
             // the earliest point that is not the launch path: nothing can post

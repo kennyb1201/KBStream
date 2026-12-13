@@ -57,6 +57,20 @@ internal object RealtimePrefRules {
     fun isStale(incomingMs: Long?, appliedMs: Long): Boolean =
         incomingMs != null && appliedMs > 0L && incomingMs <= appliedMs
 
+    /**
+     * Whether [incomingMs] is the very stamp this device already applied.
+     *
+     * [isStale] answers "do not apply" for both an OLDER row and the same row
+     * again, and that is right - re-applying the same stamp is the duplicate the
+     * gate exists to stop. It is NOT right as a diagnostic: the next pull always
+     * re-reads the rows this device applied last, so every `secret rows:` entry
+     * read `=stale` while nothing was wrong, and a genuinely older row from a
+     * sibling looked exactly the same. This splits the two for the verdict word
+     * only; the gate keeps [isStale]'s `<=`.
+     */
+    fun sameStamp(incomingMs: Long?, appliedMs: Long): Boolean =
+        incomingMs != null && appliedMs > 0L && incomingMs == appliedMs
+
     /** Whether a stamp is older than the key's deletion tombstone. */
     fun isDeletedBy(incomingMs: Long?, deletedMs: Long): Boolean =
         incomingMs != null && deletedMs > 0L && incomingMs <= deletedMs

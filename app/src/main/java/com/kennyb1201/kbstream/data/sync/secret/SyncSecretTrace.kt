@@ -75,8 +75,13 @@ internal object SyncSecretTrace {
      * sign-out/in, a ring unlock and Sync Now). The counters above say a device
      * skipped or failed to open a row; they cannot say whether the row the
      * sibling needs was ever DOWNLOADED, or whether it was downloaded and then
-     * refused as stale, retired or a deleted profile's tombstone. Four causes,
-     * one silent screen - the same gap `cw.skip` closed for the rail.
+     * refused as stale, retired or a deleted profile's tombstone. One silent
+     * screen, several causes - the same gap `cw.skip` closed for the rail.
+     *
+     * `held` (2026-12-13) is the fifth word and the normal one: the row carries
+     * the very stamp this device applied, which the gate drops and used to call
+     * `stale`. Without it, every row this device had itself published read
+     * `=stale` on the next pull and a genuinely older sibling looked the same.
      *
      * Keyed by the bare pref key, so the line stays short and never carries a
      * value. Latest verdict wins; a pull always follows the paste.

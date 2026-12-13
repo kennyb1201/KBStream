@@ -30,12 +30,22 @@ class SecretRowVerdictsContractTest {
 
     @Test
     fun `every way a secret row is dropped has a name`() {
-        listOf("unopened", "retired", "deleted", "stale").forEach { word ->
+        listOf("unopened", "retired", "deleted").forEach { word ->
             assertTrue(
                 "\"$word\" must be recorded before the row is dropped",
                 applyForProfile.contains("return verdict(\"$word\")")
             )
         }
+        assertTrue(
+            "field 2026-12-13: the stamp gate told the two halves apart, because " +
+                "this device's OWN rows come back with the stamp it already " +
+                "applied and used to read `=stale` on every pull",
+            applyForProfile.contains("\"held\"") &&
+                applyForProfile.contains("\"stale\"") &&
+                applyForProfile.contains(
+                    "RealtimePrefRules.sameStamp(incomingStamp, appliedStamp)"
+                )
+        )
         assertTrue(
             "and a row that is written says so too",
             applyForProfile.contains("return verdict(\"applied\")")

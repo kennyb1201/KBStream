@@ -79,6 +79,21 @@ class StartupLaunchWindowContractTest {
     }
 
     @Test
+    fun `a tracker remove parked by the last session is drained at start`() {
+        val drainStepAt = app.indexOf("startupStep(\"startup.drains\"")
+        val removesAt = app.indexOf("PendingTrackerRemovesDrain")
+        assertTrue(
+            "F2 (2026-12-13): the remove queue is drained at app start, or a " +
+                "remove parked before a force-stop waits for the next unmark",
+            drainStepAt >= 0 && removesAt > drainStepAt
+        )
+        assertTrue(
+            "and inside that IO step, before the notification channels",
+            app.indexOf("startup.notificationChannels") > removesAt
+        )
+    }
+
+    @Test
     fun `the launch window is split, so the next paste names the half`() {
         assertTrue(
             "the Application's own body is measured and the boundary stamped",
