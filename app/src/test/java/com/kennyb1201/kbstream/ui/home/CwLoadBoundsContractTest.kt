@@ -464,6 +464,7 @@ class CwLoadBoundsContractTest {
             builder.contains("spans.lookupMs +=") &&
                 builder.contains("spans.preloadMs +=") &&
                 builder.contains("resolveMs += (atMs - started).coerceAtLeast(0L)")
+        )
 
         val walkBody = squash(walk)
         assertTrue(
