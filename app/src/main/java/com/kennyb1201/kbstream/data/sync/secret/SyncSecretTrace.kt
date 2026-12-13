@@ -68,6 +68,30 @@ internal object SyncSecretTrace {
         failed = openFailures
     )
 
+    /**
+     * What this device did with the LAST row it saw for each SECRET key.
+     *
+     * Added for field 2026-12-13 (Dad's keys still absent after a phone
+     * sign-out/in, a ring unlock and Sync Now). The counters above say a device
+     * skipped or failed to open a row; they cannot say whether the row the
+     * sibling needs was ever DOWNLOADED, or whether it was downloaded and then
+     * refused as stale, retired or a deleted profile's tombstone. Four causes,
+     * one silent screen - the same gap `cw.skip` closed for the rail.
+     *
+     * Keyed by the bare pref key, so the line stays short and never carries a
+     * value. Latest verdict wins; a pull always follows the paste.
+     */
+    private val verdicts = java.util.LinkedHashMap<String, String>()
+
+    @Synchronized
+    fun recordVerdict(prefKey: String, verdict: String) {
+        verdicts[com.kennyb1201.kbstream.data.sync.SyncKeys.unscoped(prefKey)] = verdict
+    }
+
+    /** `key=verdict` for every SECRET row this device has seen, oldest first. */
+    @Synchronized
+    fun verdictLines(): List<String> = verdicts.map { (key, verdict) -> "$key=$verdict" }
+
     /** Test hook: the counters are process-wide and must not leak between cases. */
     @Synchronized
     internal fun reset() {
@@ -77,6 +101,7 @@ internal object SyncSecretTrace {
         openFailures = 0
         skippedWhileLocked = 0
         lockedSkips.value = 0
+        verdicts.clear()
     }
 
     internal data class Counts(

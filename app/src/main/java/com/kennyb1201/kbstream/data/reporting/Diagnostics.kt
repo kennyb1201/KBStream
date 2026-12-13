@@ -1255,6 +1255,16 @@ object Diagnostics {
                     com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.lockedSkipCount()
                 )
             )
+            // One word per SECRET row this device has seen (field 2026-12-13):
+            // "the keys never arrived" reads the same whether the cloud held no
+            // row, the envelope would not open, the row was retired or deleted,
+            // or the stamp gate refused it as stale. This is the difference.
+            com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.verdictLines()
+                .takeIf { rows -> rows.isNotEmpty() }
+                ?.let { rows ->
+                    appendLine()
+                    append("secret rows: " + rows.joinToString(" "))
+                }
             SupabaseSync.parkedOutboxRows().takeIf { it.isNotEmpty() }?.let { parked ->
                 appendLine()
                 append(SyncPushDiagnostics.parkedLine(parked))

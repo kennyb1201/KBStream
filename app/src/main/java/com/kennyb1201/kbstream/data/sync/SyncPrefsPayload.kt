@@ -2152,7 +2152,22 @@ object PrefsPayloadApplier {
         profileId: String?,
         prefKey: String,
         payload: JsonObject
-    ) {
+    ): String {
+        // Field 2026-12-13: every exit below now names its verdict for a SECRET
+        // key, because "the keys did not arrive" was four silent causes in one
+        // line of diagnostics: no row in the cloud, an envelope this device
+        // cannot open, a retired/deleted row, or a row the stamp gate refused.
+        // [SyncSecretTrace.verdictLines] puts them in the paste.
+        val isSecretKey = com.kennyb1201.kbstream.data.sync.secret.SyncSecretRegistry
+            .isSecret(prefKey)
+
+        fun verdict(word: String): String {
+            if (isSecretKey) {
+                com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace
+                    .recordVerdict(prefKey, word)
+            }
+            return word
+        }
         // F1 (release blocker spec 2026-12-11): a SECRET blob arrives as a
         // ciphertext envelope and is opened here, before anything reads it -
         // the tombstone test, the stamp and the handler all expect plaintext.
@@ -2161,7 +2176,7 @@ object PrefsPayloadApplier {
         // applied as if it were data. Plain keys pass through unchanged, and a
         // legacy plaintext SECRET row still applies for one release train.
         val opened = com.kennyb1201.kbstream.data.sync.secret.SyncSecretBlobs
-            .openForApply(prefKey, payload) ?: return
+            .openForApply(prefKey, payload) ?: return verdict("unopened")
         // Fingerprint BEFORE the apply, but never to SKIP the apply: sync is
         // last-write-wins, so a local edit that diverged from an unchanged
         // server blob still has to be overwritten by the next pull. The apply
@@ -2187,7 +2202,7 @@ object PrefsPayloadApplier {
         // builders' disconnect blobs, which the handlers below already clear
         // with, so a sibling's tokens go with them. (Six, not three, since
         // Kitsu, MAL and AniList were enrolled - the reason is unchanged.)
-        if (PrefsRowTombstones.isRetired(opened)) return
+        if (PrefsRowTombstones.isRetired(opened)) return verdict("retired")
 
         // F5 (release blocker spec 2026-12-11): ONE apply per key at a time, and
         // a stamp gate on every one. The realtime collector launches each event
@@ -2203,14 +2218,14 @@ object PrefsPayloadApplier {
                     PrefsApplyStamps.deleted(context, stampScope, prefKey)
                 )
             ) {
-                return
+                return verdict("deleted")
             }
             if (RealtimePrefRules.isStale(
                     incomingStamp,
                     PrefsApplyStamps.applied(context, stampScope, prefKey)
                 ) && !confirmsHeldPinRemoval(context, profileId, prefKey)
             ) {
-                return
+                return verdict("stale")
             }
             applyForKey(context, profileId, prefKey, opened, live)
             PrefsApplyStamps.recordApplied(context, stampScope, prefKey, incomingStamp)
@@ -2231,6 +2246,7 @@ object PrefsPayloadApplier {
                 _revision.value += 1
             }
         }
+        return verdict("applied")
     }
 
     /**
