@@ -6065,6 +6065,12 @@ Log.d(
         // inherit adult titles from a shared Simkl account (local history is
         // already profile-scoped; Simkl is not).
         val kidsSafe = kidsFilterUpNext(items)
+        // F5 remainder (field 2026-12-13): EVERY local gate that drops a card
+        // writes the `cw.skip` line the locally-finished filter already writes.
+        // Only one site had it, so a paste could not tell a kids gate from a
+        // dismissal from a stale resume row - the same four-causes-one-silence
+        // problem the line was added for.
+        noteCwSuppressed(kidsSafe, items, "kids-mode")
 
         // Profile gate, the same account-wide-feed problem one step further:
         // a title THIS device has watched under one profile must not come back
@@ -6076,7 +6082,10 @@ Log.d(
             dismissedContinueWatching.isEmpty() ||
             profileSafe.isEmpty()
         ) {
-            return if (upcoming) profileSafe else dropJustCompletedTrackerCards(profileSafe)
+            if (upcoming) return profileSafe
+            val kept = dropJustCompletedTrackerCards(profileSafe)
+            noteCwSuppressed(kept, profileSafe, "just-completed")
+            return kept
         }
 
         var changed =
@@ -6111,6 +6120,9 @@ Log.d(
                 }
             }
 
+        // Every card the dismissal gate just dropped, named (F5 remainder).
+        noteCwSuppressed(filtered, profileSafe, "dismissed")
+
         if (changed) {
 
             persistDismissedContinueWatching()
@@ -6119,7 +6131,45 @@ Log.d(
         // Last: a title this profile just finished comes off the rail however
         // the feed still describes it. Upcoming lists skip it - they are cards
         // for episodes that have not aired (see [upcoming]).
-        return if (upcoming) filtered else dropJustCompletedTrackerCards(filtered)
+        if (upcoming) return filtered
+        val kept = dropJustCompletedTrackerCards(filtered)
+        noteCwSuppressed(kept, filtered, "just-completed")
+        return kept
+    }
+
+    /**
+     * One `cw.skip` line per card a LOCAL gate dropped, given the list before
+     * and after that gate.
+     *
+     * F5's remainder (field 2026-12-13): the locally-finished filter was the
+     * only suppression site that wrote the line, so a show missing from the rail
+     * could still be a kids-mode drop, a dismissal, a just-completed drop or a
+     * superseded resume row with nothing in the paste to say which. Ids and
+     * episode numbers only - the line carries no title text, like every other
+     * trace.
+     *
+     * Bounded by [MAX_CW_SKIP_LINES]: a kids profile filtering a whole feed must
+     * not push the rail's own load lines out of the ring.
+     */
+    private fun noteCwSuppressed(
+        kept: List<UpNextItem>,
+        before: List<UpNextItem>,
+        reason: String
+    ) {
+        if (kept.size >= before.size) return
+        val keptIds = kept.mapTo(HashSet(kept.size)) { it.id }
+        before.asSequence()
+            .filterNot { it.id in keptIds }
+            .take(MAX_CW_SKIP_LINES)
+            .forEach { item ->
+                val cardEpisode = item.season?.let { season ->
+                    item.episode?.let { episode -> "S${season}E${episode}" }
+                } ?: "unknown"
+                CwLoadTrace.noteSkip(
+                    "show=${upNextGroupingKeys(item).firstOrNull() ?: "unknown"} " +
+                        "card=$cardEpisode reason=$reason"
+                )
+            }
     }
 
     /**
@@ -12696,6 +12746,20 @@ Log.d(
             "HOME_UPNEXT",
             "Dropping ${superseded.size} superseded resume row(s)"
         )
+        // F5 remainder: a locally dropped resume row is a suppression site too,
+        // and it used to leave nothing behind - the show simply was not there.
+        resumeRows.asSequence()
+            .filter { it.id in superseded }
+            .take(MAX_CW_SKIP_LINES)
+            .forEach { row ->
+                val cardEpisode = row.season?.let { season ->
+                    row.episode?.let { episode -> "S${season}E${episode}" }
+                } ?: "unknown"
+                CwLoadTrace.noteSkip(
+                    "show=${supersededResumeShowKey(row.parentId) ?: row.parentId} " +
+                        "card=$cardEpisode reason=superseded-resume-row"
+                )
+            }
         return resumeRows.filterNot { it.id in superseded }
     }
 
@@ -20593,6 +20657,14 @@ private suspend fun calculateEpisodesRemaining(
 
         private const val MAX_CONCURRENT_UP_NEXT_LOOKUPS =
             6
+
+        /**
+         * How many `cw.skip` lines one gate may write (F5 remainder,
+         * 2026-12-13). The ring that carries them is shared with `cwload`, and a
+         * kids profile filtering an account-wide feed could otherwise fill it
+         * with drops and lose the load timeline beside them.
+         */
+        private const val MAX_CW_SKIP_LINES = 6
 
         /**
          * How long one resume row's enrichment may hold its card (spec 2026-11-24,

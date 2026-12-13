@@ -132,14 +132,42 @@ class EpgImportResumeContractTest {
             stopped.contains("inFlightIndex.takeIf { it > 0 }") &&
                 stopped.contains("EpgRefreshDiagnostics.SourceOutcome.STOPPED")
         )
+        // Retargeted 2026-12-13 (field: `1:stopped` with NO detail). The token
+        // used to take the importer's live progress only, which is absent when
+        // the attempt dies before the importer publishes anything - the case the
+        // phone's paste showed, where it named neither the work done nor how
+        // long the attempt lived. [stoppedDetail] keeps the cut detail when there
+        // is one and falls back to the checkpoint and the elapsed time.
         assertTrue(
-            "with the same where-it-stopped detail a timeout carries",
-            stopped.contains("detail = guideCutDetail()")
+            "with the same where-it-stopped detail a timeout carries, plus the " +
+                "attempt's own length and checkpoint",
+            stopped.contains("detail = stoppedDetail()") &&
+                worker.contains("private fun stoppedDetail(): String") &&
+                worker.contains("parts += \"ran \"") &&
+                worker.contains("parts += \"progress=\"")
         )
         assertTrue(
             "and the verdict says this pass was a stop-retry that may have resumed",
             stopped.contains("stopRetry = stopRetry") &&
                 stopped.contains("resumed = resumedThisPass")
+        )
+    }
+
+    @Test
+    fun `a stop-retry chain is capped on its own length`() {
+        val bounded = worker.substringAfter("private fun enqueueStopRetryIfBounded()")
+            .substringBefore("private fun checkpointFor")
+        assertTrue(
+            "a chain that stages a trickle per window cannot re-download the " +
+                "document forever",
+            bounded.contains("prefs.getInt(KEY_STOP_RETRY_CHAIN, 0)") &&
+                bounded.contains("if (chain >= MAX_STOP_CHAIN)") &&
+                bounded.contains("prefs.edit().putInt(KEY_STOP_RETRY_CHAIN, chain + 1)")
+        )
+        assertTrue(
+            "and a landing starts a new chain",
+            worker.contains("KEY_STOP_RETRY_CHAIN, 0)") &&
+                worker.contains("const val MAX_STOP_CHAIN = 12")
         )
     }
 

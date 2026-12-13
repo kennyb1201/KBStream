@@ -73,6 +73,17 @@ class EpgRefreshWorker(
     @Volatile
     private var stoppedWithProgress: Boolean = false
 
+    /**
+     * When this run began, so a stopped verdict can say how long it lived.
+     *
+     * The phone's 2026-12-13 paste read `1:stopped` with no detail at all:
+     * neither where the cut landed nor how long the attempt had been running,
+     * which are the two facts that separate "killed at the window" from "killed
+     * in its first seconds by something else".
+     */
+    @Volatile
+    private var runStartedAtMs: Long = 0L
+
     /** Whether any source of this pass continued a stopped import (see `Imported.resumed`). */
     @Volatile
     private var resumedThisPass: Boolean = false
@@ -129,7 +140,7 @@ class EpgRefreshWorker(
             EpgRefreshDiagnostics.SourceResult(
                 index,
                 EpgRefreshDiagnostics.SourceOutcome.STOPPED,
-                detail = guideCutDetail()
+                detail = stoppedDetail()
             )
         }
         recordPass(
@@ -175,6 +186,7 @@ class EpgRefreshWorker(
     }
 
     override suspend fun doWork(): Result = try {
+        runStartedAtMs = System.currentTimeMillis()
         runPass()
     } catch (cancelled: CancellationException) {
         // A timeout is a cut budget, not a stop: it has its own verdict (see
@@ -212,7 +224,24 @@ class EpgRefreshWorker(
      */
     private fun enqueueStopRetryIfBounded() {
         runCatching {
-            val streak = iptvPrefs().getInt(EpgRefreshDiagnostics.KEY_ABORT_STREAK, 0)
+            val prefs = iptvPrefs()
+            val streak = prefs.getInt(EpgRefreshDiagnostics.KEY_ABORT_STREAK, 0)
+            // The chain is capped on its own LENGTH as well. A guide that stages
+            // a few new rows in every window keeps `stagedProgress` true forever,
+            // and every continuation re-downloads the whole document: the phone's
+            // 2026-12-13 paste showed eleven stops and no landing, with the guide
+            // 8h26m old. Twelve windows is two hours of imports; past that the
+            // manual IMPORT GUIDE (which has no window at all) is the recovery,
+            // and the chain stays cut until a pass lands something.
+            val chain = prefs.getInt(KEY_STOP_RETRY_CHAIN, 0)
+            if (chain >= MAX_STOP_CHAIN) {
+                Log.w(
+                    TAG,
+                    "GUIDE REFRESH STOPPED $chain time(s) since the last landing; " +
+                        "chain cut, manual IMPORT GUIDE is the recovery"
+                )
+                return
+            }
             if (
                 !EpgRefreshDiagnostics.stopContinuationAllowed(
                     streak = streak,
@@ -227,11 +256,13 @@ class EpgRefreshWorker(
                 )
                 return
             }
+            prefs.edit().putInt(KEY_STOP_RETRY_CHAIN, chain + 1).apply()
             EpgRefreshScheduler.enqueueStopRetry(applicationContext)
             Log.i(
                 TAG,
                 "GUIDE REFRESH STOPPED; retry queued " +
-                    "(abortStreak=$streak, stagedProgress=$stoppedWithProgress)"
+                    "(abortStreak=$streak, chain=${chain + 1}/$MAX_STOP_CHAIN, " +
+                    "stagedProgress=$stoppedWithProgress)"
             )
         }
     }
@@ -246,6 +277,38 @@ class EpgRefreshWorker(
      */
     private fun checkpointFor(url: String): GuideImportCheckpoint? =
         runCatching { GuideImportCheckpointStore.get(applicationContext, url) }.getOrNull()
+
+    /**
+     * Where a stopped attempt had got to, in the `stopped` token's detail.
+     *
+     * [guideCutDetail] is the importer's own live state, and it is ABSENT when
+     * the attempt died before the importer published anything - the phone's
+     * `1:stopped` with no detail named neither the work done nor how long the
+     * attempt had lived. The checkpoint is the durable record of what the
+     * attempt staged, so it answers "did it move at all" in that case; the
+     * elapsed time tells a window-sized attempt apart from one killed seconds
+     * after it started, which are different bugs with different fixes.
+     */
+    private fun stoppedDetail(): String {
+        val parts = ArrayList<String>(3)
+        val cut = guideCutDetail()
+        if (cut != null) {
+            parts += cut
+        } else {
+            val checkpoint = inFlightUrl?.let(::checkpointFor)
+            parts += if (checkpoint != null) {
+                "checkpoint,${checkpoint.stagedRows} rows," +
+                    "${checkpoint.bytesRead / (1024 * 1024)}MB"
+            } else {
+                "no staged rows"
+            }
+        }
+        val ranMs = runStartedAtMs.takeIf { it > 0L }
+            ?.let { System.currentTimeMillis() - it }
+        parts += "ran " + ((ranMs ?: 0L) / 1000L).coerceAtLeast(0L) + "s"
+        parts += "progress=" + if (stoppedWithProgress) "yes" else "no"
+        return parts.joinToString(",")
+    }
 
     /** One guide-refresh pass; [doWork] is its cancellation-safe shell. */
     private suspend fun runPass(): Result {
@@ -572,6 +635,9 @@ class EpgRefreshWorker(
             .putLong(KEY_EPG_UPDATED_AT, oldest)
             .putString(KEY_EPG_DB_NAME, activeGuideName())
             .putInt(KEY_EPG_EMPTY_RUNS, 0)
+            // A landing is what the continuation chain was for: the next stop
+            // starts a new chain (see [enqueueStopRetryIfBounded]).
+            .putInt(KEY_STOP_RETRY_CHAIN, 0)
             // The "refresh failing" flag is NOT written here: [recordPass] owns
             // it, and a pass that lands anything resets the streak there. Keeping
             // a second writer here is how the old flag could read `no` on a pass
@@ -682,6 +748,17 @@ class EpgRefreshWorker(
         /** Consecutive all-sources-failed runs before the failing state is shown. */
         const val KEY_EPG_EMPTY_RUNS = "epg_empty_runs"
         const val MAX_EMPTY_RUNS = 5
+
+        /**
+         * How many stop-retries may follow one landing (2026-12-13).
+         *
+         * The staged-progress exemption keeps a guide too big for one window
+         * alive, but it cannot tell a chain that is converging from one that
+         * stages a trickle per window and re-downloads the document each time.
+         * This is the stop for that shape.
+         */
+        const val KEY_STOP_RETRY_CHAIN = "epg_stop_retry_chain"
+        const val MAX_STOP_CHAIN = 12
 
         /**
          * The durable "guide refresh failing" state (§3.6).
