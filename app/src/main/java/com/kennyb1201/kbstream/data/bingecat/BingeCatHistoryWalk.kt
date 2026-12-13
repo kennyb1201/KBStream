@@ -230,7 +230,14 @@ internal class BingeCatHistoryWalk(
             }
         }
 
+        // The first page of a run goes at once; every later one waits
+        // [PAGE_PAUSE_MS]. A resumed run pays the pause too, because its first
+        // page is still a request.
+        var pagesThisRun = 0
+
         while (pages < maxPages) {
+            if (pagesThisRun > 0) delayFor(PAGE_PAUSE_MS)
+            pagesThisRun += 1
             // The viewer's frames outrank a history page (2026-12-10, F3).
             standAside()
             if (!walked) {
@@ -320,5 +327,25 @@ internal class BingeCatHistoryWalk(
     private companion object {
         /** Two retries: 1s, then 2s (F1). */
         val DEFAULT_RETRY_DELAYS_MS = listOf(1_000L, 2_000L)
+
+        /**
+         * How long the walk waits between pages (2026-12-13, F4).
+         *
+         * The 17:28 paste is why: `bingecat walk: pages=55 outcome=failed
+         * parked=1` with `last_error=429`, on an account whose history is
+         * bigger than 55 pages. The walk asked for all 55 back to back - there
+         * was no wait between pages, only a wait after one failed - and the
+         * server refused the rest, so the walk never finished and BingeCat
+         * answered nothing (`served=none`).
+         *
+         * A second and a half per page keeps the rate under a per-minute
+         * ceiling: 55 pages become about 80 seconds of background work instead
+         * of a few seconds that earn a refusal. It is the same kind of wait
+         * [standAside] already makes, and it costs the account nothing - a
+         * pause is not a request. The resume and the place on disk are
+         * unchanged, so a run that is cut short still continues where it
+         * stopped.
+         */
+        const val PAGE_PAUSE_MS = 1_500L
     }
 }

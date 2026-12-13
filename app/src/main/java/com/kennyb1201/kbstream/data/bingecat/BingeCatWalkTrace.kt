@@ -43,7 +43,22 @@ internal object BingeCatWalkTrace {
         val result: Result,
         val resumed: Boolean,
         val parked: Boolean,
-        val cached: Int
+        val cached: Int,
+        /**
+         * How long the attempt took, in ms (2026-12-13, F4). Zero when unknown.
+         *
+         * It is the only number that says whether the walk's own pause between
+         * pages is the reason a run is slower - `pages=55 walk=83s` is a paced
+         * run, `pages=55 walk=4s` is a burst, and a refusal after a burst is the
+         * server's per-minute ceiling rather than an account out of budget.
+         */
+        val elapsedMs: Long = 0L,
+        /**
+         * The last 429's own `Retry-After`, in seconds; null when the server
+         * named no wait (or no 429 was seen). A value of a few seconds is a
+         * per-minute ceiling; hours is a spent daily allowance.
+         */
+        val retryAfterSeconds: Long? = null
     )
 
     @Volatile
@@ -71,8 +86,16 @@ internal object BingeCatWalkTrace {
     @Volatile
     private var yieldedToRemoves: Boolean = false
 
-    fun record(pages: Int, result: Result, resumed: Boolean, parked: Boolean, cached: Int) {
-        last = Outcome(pages, result, resumed, parked, cached)
+    fun record(
+        pages: Int,
+        result: Result,
+        resumed: Boolean,
+        parked: Boolean,
+        cached: Int,
+        elapsedMs: Long = 0L,
+        retryAfterSeconds: Long? = null
+    ) {
+        last = Outcome(pages, result, resumed, parked, cached, elapsedMs, retryAfterSeconds)
     }
 
     /** The read answered from the walk it had cached inside the TTL. */
@@ -133,6 +156,10 @@ internal object BingeCatWalkTrace {
             " resumed=${if (walked.resumed) 1 else 0}" +
             " parked=${if (walked.parked) 1 else 0}" +
             " cached=${walked.cached}" +
+            // Only when the walk timed itself: a read that stood aside reports
+            // zeros it never measured, and a `walk=0s` would be a claim.
+            (if (walked.elapsedMs > 0L) " walk=${ageSeconds(walked.elapsedMs)}s" else "") +
+            (walked.retryAfterSeconds?.let { " retryAfter=${it}s" } ?: "") +
             (serveOrYieldSuffix() ?: "")
     }
 

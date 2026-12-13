@@ -43,6 +43,17 @@ internal class BingeCatReadGuard(
     private val loadedFromStore = HashSet<String>()
 
     /**
+     * The last 429's own `Retry-After`, in seconds (2026-12-13, F4).
+     *
+     * The server's answer is what says whether this account's ceiling is a
+     * per-minute one (a few seconds) or a daily one (an hour or more), and that
+     * is the one fact that decides whether the walk's pause is enough. The walk
+     * line prints it; nothing decides anything from it.
+     */
+    @Volatile
+    private var lastRetryAfterSeconds: Long? = null
+
+    /**
      * Points the running guard at the persisted park.
      *
      * Separate from the constructor because the guard is a process-wide value
@@ -82,6 +93,7 @@ internal class BingeCatReadGuard(
      */
     @Synchronized
     fun noteRetryAfter(seconds: Long?, account: String = BingeCatWalkGate.NO_ACCOUNT) {
+        lastRetryAfterSeconds = seconds?.takeIf { it > 0L } ?: DEFAULT_RETRY_AFTER_SECONDS
         val waitMs = (seconds?.takeIf { it > 0L } ?: DEFAULT_RETRY_AFTER_SECONDS) * 1_000L
         val until = maxOf(heldFor(account), clock() + waitMs)
         blockedUntilByAccount[account] = until
@@ -111,11 +123,15 @@ internal class BingeCatReadGuard(
     }
 
     /** Test hook: forgets the park and stops writing to any store. */
+    /** The last 429's `Retry-After` in seconds, or null when none was seen. */
+    fun retryAfterSecondsOrNull(): Long? = lastRetryAfterSeconds
+
     @Synchronized
     fun resetForTest() {
         blockedUntilByAccount.clear()
         loadedFromStore.clear()
         parkStore = NoParkUntilStore
+        lastRetryAfterSeconds = null
     }
     companion object {
         /** What a 429 without a usable `Retry-After` means (the Trakt/Simkl default). */
@@ -131,6 +147,9 @@ internal fun bingeCatReadParkMs(): Long = bingeCatReadGuard.parkedForMs(bingeCat
 
 /** The longest read park any account holds, for the diagnostics line. */
 internal fun bingeCatReadParkMaxMs(): Long = bingeCatReadGuard.parkedForMsAnyAccount()
+
+/** The last 429's own `Retry-After`, in seconds; null when none was seen. */
+internal fun bingeCatLastRetryAfterSeconds(): Long? = bingeCatReadGuard.retryAfterSecondsOrNull()
 
 /**
  * Parks the read leg from one 429's `Retry-After` header.

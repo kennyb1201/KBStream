@@ -2836,6 +2836,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // reach its end inside one budget window never advanced: the paste
             // read `pages=49 outcome=failed last_error=429` on every launch.
             restoreWalkPlace(mapped, activeProfile, token)
+            // The walk's own duration, and the last 429's own answer (2026-12-13,
+            // F4): `pages=55 outcome=failed` cannot say whether the run was a
+            // paced one that hit a daily ceiling or a burst that hit a
+            // per-minute one, and that decides whether the pause is enough.
+            val walkStartedAtMs = System.currentTimeMillis()
             val outcome = watchedHistoryWalk.walk(
                 mappedId = mapped,
                 profileId = activeProfile,
@@ -2953,7 +2958,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 },
                 resumed = watchedHistoryWalk.lastRunResumed,
                 parked = bingeCatWalkParkMs(walkParkTag(token)) > 0L,
-                cached = BingeCatLegMeter.countOf(BingeCatLegMeter.HISTORY_CACHED)
+                cached = BingeCatLegMeter.countOf(BingeCatLegMeter.HISTORY_CACHED),
+                elapsedMs = System.currentTimeMillis() - walkStartedAtMs,
+                retryAfterSeconds = bingeCatLastRetryAfterSeconds()
             )
             answer
         }

@@ -644,6 +644,34 @@ class BingeCatRequestVolumeContractTest {
 
     // ── helpers ───────────────────────────────────────────────────────────
 
+    // ── the pace: a burst earns a refusal (2026-12-13, F4) ────────────────
+
+    @Test
+    fun `the history walk waits between pages`() {
+        val policy = normalized(read("data/bingecat/BingeCatHistoryWalk.kt"))
+
+        assertTrue(
+            "the 17:28 paste asked for 55 pages back to back and was refused: " +
+                "`walk: pages=55 outcome=failed parked=1 last_error=429`",
+            policy.contains("if (pagesThisRun > 0) delayFor(PAGE_PAUSE_MS)") &&
+                policy.contains("const val PAGE_PAUSE_MS = 1_500L")
+        )
+        assertTrue(
+            "and the first page of a run still goes at once, so a resumed walk " +
+                "is not twice as slow",
+            policy.indexOf("delayFor(PAGE_PAUSE_MS)") <
+                policy.indexOf("val body = fetchWithRetry")
+        )
+        assertTrue(
+            "the walk's own duration and the server's Retry-After are on its line, " +
+                "because a paced refusal and a burst refusal look the same without them",
+            normalized(read("data/bingecat/BingeCatWalkTrace.kt"))
+                .contains("retryAfter=\${it}s") &&
+                walk.contains("elapsedMs = System.currentTimeMillis() - walkStartedAtMs") &&
+                walk.contains("retryAfterSeconds = bingeCatLastRetryAfterSeconds()")
+        )
+    }
+
     private fun read(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {

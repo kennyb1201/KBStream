@@ -272,7 +272,9 @@ class BingeCatWatchedSnapshotTest {
             listOf(null, "c1", "c1", "c2"),
             fetched
         )
-        assertEquals(listOf(1_000L), delays)
+        // The pause between pages is on this list too (2026-12-13): one 1.5s
+        // wait before page 2 and one before page 3, in the order they happened.
+        assertEquals(listOf(1_500L, 1_000L, 1_500L), delays)
         assertEquals(
             "one walk, four page requests, three landings",
             1,
@@ -297,7 +299,11 @@ class BingeCatWatchedSnapshotTest {
             "three attempts and then the walk stops",
             outcome is BingeCatHistoryWalk.Outcome.Failed
         )
-        assertEquals("1s then 2s, then stop", listOf(1_000L, 2_000L), delays)
+        assertEquals(
+            "the page pause, then 1s and 2s, then stop",
+            listOf(1_500L, 1_000L, 2_000L),
+            delays
+        )
         assertEquals(listOf(null, "c1", "c1", "c1"), fetched)
         assertEquals(1, meter(BingeCatLegMeter.HISTORY_WALK))
         assertEquals(1, meter(BingeCatLegMeter.HISTORY_PAGES))
@@ -321,7 +327,11 @@ class BingeCatWatchedSnapshotTest {
 
         assertTrue("a 429 stops the attempt", outcome is BingeCatHistoryWalk.Outcome.Failed)
         assertEquals("the failed page is asked once, never retried", listOf(null, "c1"), fetched)
-        assertEquals(emptyList<Long>(), delays)
+        assertEquals(
+            "only the pause before the second page - no retry is spent into a park",
+            listOf(1_500L),
+            delays
+        )
     }
 
     // F2: a failed walk keeps its place
