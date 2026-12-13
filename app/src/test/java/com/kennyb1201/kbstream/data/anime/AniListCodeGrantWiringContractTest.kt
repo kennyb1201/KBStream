@@ -189,9 +189,15 @@ class AniListCodeGrantWiringContractTest {
                 "it later",
             published > saved
         )
+        // The failed branch grew a body on 2026-12-13 (the phone may already
+        // have spent the code this device was handed, and a synced session
+        // makes that a success), so the old one-line arrow is gone. The rule
+        // the pin exists for is unchanged: a failure returns before the save.
         assertTrue(
             "a failed exchange returns before the save",
-            finish.contains("is Exchange.Failed -> return ConnectResult.Failed(exchange.reason)")
+            finish.contains("is Exchange.Failed -> {") &&
+                finish.indexOf("return ConnectResult.Failed(exchange.reason)") in
+                1 until finish.indexOf("store.save(")
         )
     }
 
