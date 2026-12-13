@@ -5668,7 +5668,7 @@ Log.d(
         val verdicts = provisionalAdvanceHolds(provisional)
         if (verdicts.isEmpty()) return items
 
-        noteCwProvisionalHeld(verdicts)
+        noteCwProvisionalHeld(verdicts, provisional)
 
         return items.filterNot { item ->
             when (verdicts[item.id]) {
@@ -5738,11 +5738,35 @@ Log.d(
         return holds
     }
 
-    /** Records this build's held carried cards for the `nextupSlot` trace line. */
+    /**
+     * Records this build's held carried cards for the `nextupSlot` trace line,
+     * and names each one in the `cw.skip` block.
+     *
+     * F5 (2026-12-13): the field paste for a show missing from Continue
+     * Watching carried "held caught-up" on the `nextupSlot` line and no
+     * `cw.skip` line at all - the held card never reaches the hidden-title pass,
+     * so the block that exists to explain a missing show said nothing about the
+     * one show that was missing. `held-…` is the reason word that names the
+     * evidence class, so the next paste reads like every other skip.
+     */
     private fun noteCwProvisionalHeld(
-        verdicts: Map<String, ProvisionalAdvanceHold>
+        verdicts: Map<String, ProvisionalAdvanceHold>,
+        cards: List<UpNextItem> = emptyList()
     ) {
         verdicts.forEach { (id, reason) -> cwHeldProvisionalAdvance.putIfAbsent(id, reason) }
+
+        if (cards.isEmpty()) return
+
+        cards.forEach { card ->
+            val reason = verdicts[card.id] ?: return@forEach
+            val cardEpisode = card.season?.let { season ->
+                card.episode?.let { episode -> "S${season}E$episode" }
+            } ?: "unknown"
+            CwLoadTrace.noteSkip(
+                "show=${card.parentId ?: "unknown"} card=$cardEpisode " +
+                    "reason=held-" + reason.name.lowercase().replace('_', '-')
+            )
+        }
     }
 
     /**

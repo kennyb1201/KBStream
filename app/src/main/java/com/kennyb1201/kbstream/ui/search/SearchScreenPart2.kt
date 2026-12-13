@@ -294,6 +294,17 @@ internal fun SearchHero(
             // overlay and the sports hub already pass this; search was the one
             // field that did not (see KBTextField.closeKeyboardOnBlur).
             closeKeyboardOnBlur = true,
+            // F5 (2026-12-13): on a television this field must not open the
+            // leanback IME just because the D-pad landed on it. The hero is the
+            // screen's FIRST focusable, so the arrival press focused it, the
+            // IME came up as a full-screen window, and every following press -
+            // including the dead Up/Left that summons the app top bar - went to
+            // the keyboard instead: the bar could not be reached from Search at
+            // all. Focus is silent now, OK starts the session, Done ends it
+            // without dropping focus - the same manual mode the profile editor
+            // uses. A phone keeps the old behaviour: there is no D-pad to trap
+            // there, and typing on arrival is what a phone expects.
+            openKeyboardOnFocus = !com.kennyb1201.kbstream.FormFactor.isTv,
             onDone = { onSubmit() },
             onFocusChanged = { fieldFocused = it },
             onEditingChanged = { fieldEditing = it },

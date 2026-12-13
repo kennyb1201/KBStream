@@ -1920,6 +1920,52 @@ class WatchedStatusRepository(
         )
 
     /**
+     * Records that the viewer explicitly UNMARKED this title, on every id
+     * flavour it is reachable by - whether or not a manual whole-title override
+     * was there to clear.
+     *
+     * F3 of the CW unmark spec hangs on this stamp: the Continue Watching
+     * admission refuses to let a tracker leg's stale "finished" tally drop the
+     * card for a show the viewer has unmarked (see [explicitlyUnmarkedAt] and
+     * `HomeViewModel.caughtUpShowKeysFor`).
+     *
+     * [clearWatchedOverride] writes the same stamp but returns early when there
+     * is no override to clear - which is the common case: clearing episodes 2-4
+     * of a show with no whole-title mark left no stamp at all, so the guard did
+     * not fire and the card stayed held as caught up. The field case of
+     * 2026-12-13 is exactly that shape (History's Greatest Myths), which is the
+     * F4 gap this closes: the write that unmarks is the write that invalidates.
+     */
+    suspend fun noteExplicitUnmark(
+        id: String,
+        type: String
+    ) {
+        val normalizedId = id.trim()
+        if (normalizedId.isBlank()) return
+
+        val normalizedType = normalizeType(type)
+        val now = System.currentTimeMillis()
+        val key = cacheKey(normalizedId, normalizedType)
+        val idForms =
+            runCatchingCancellable {
+                watchedIdForms(normalizedId, normalizedType)
+            }.getOrDefault(setOf(normalizedId))
+        val formKeys = (idForms.map { form -> cacheKey(form, normalizedType) } + key).toSet()
+
+        // The mutex, the per-key removed stamps and the in-memory scrub all ride
+        // [applyOverrideKeys] - the same rule a manual unmark uses, so the two
+        // paths cannot disagree about what an unmark means.
+        applyOverrideKeys(formKeys, now, watched = false)
+
+        _watchedStateVersion.value = now
+
+        Log.i(
+            "WATCHED_REPO",
+            "explicit unmark stamped: $key forms=${formKeys.size}"
+        )
+    }
+
+    /**
      * When the viewer last explicitly UNMARKED one of [forms], or null.
      *
      * The removed-stamp map is the durable half of an unmark: it survives a
@@ -2695,8 +2741,15 @@ class WatchedStatusRepository(
         // episode cleared, so it goes with the row - on both id flavors, and
         // with the sync mirror [clearWatchedOverride] writes, or a pull puts
         // the checkmark straight back.
+        //
+        // F4 (2026-12-13): this also STAMPS the unmark, whether or not an
+        // override existed. The stamp is what `explicitlyUnmarkedAt` answers
+        // with, and a show the viewer has cleared must never be held off
+        // Continue Watching by a tracker leg that still counts those episodes
+        // as watched (F3). Clearing episodes of an unmarked show used to leave
+        // no stamp at all, so the rail kept treating it as caught up.
         runCatchingCancellable {
-            clearWatchedOverride(normalizedId, normalizedType)
+            noteExplicitUnmark(normalizedId, normalizedType)
         }.onFailure { e ->
             Log.e(
                 "WATCHED_REPO",
