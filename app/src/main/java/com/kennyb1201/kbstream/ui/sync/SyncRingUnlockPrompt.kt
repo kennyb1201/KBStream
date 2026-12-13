@@ -83,7 +83,7 @@ fun SyncRingUnlockPrompt() {
                         "gone (a reinstall or a downgrade removes it). Your profiles, " +
                         "history and settings are still in your account, and the " +
                         "tracker keys you saved on your other devices cannot open " +
-                        "here without it. Enter the account password to bring them back."
+                        "here without it. Enter the account password to bring them back.",
                     color = KBTextLo
                 )
                 KBSecretField(
