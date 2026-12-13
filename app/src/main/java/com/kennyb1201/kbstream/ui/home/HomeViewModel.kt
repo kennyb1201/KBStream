@@ -6082,8 +6082,9 @@ Log.d(
             dismissedContinueWatching.isEmpty() ||
             profileSafe.isEmpty()
         ) {
-            if (upcoming) return profileSafe
-            val kept = dropJustCompletedTrackerCards(profileSafe)
+            // Both halves of this early return still run the drop (Upcoming
+            // passes its flag straight through - see [upcoming]).
+            val kept = if (upcoming) profileSafe else dropJustCompletedTrackerCards(profileSafe)
             noteCwSuppressed(kept, profileSafe, "just-completed")
             return kept
         }
@@ -6131,8 +6132,7 @@ Log.d(
         // Last: a title this profile just finished comes off the rail however
         // the feed still describes it. Upcoming lists skip it - they are cards
         // for episodes that have not aired (see [upcoming]).
-        if (upcoming) return filtered
-        val kept = dropJustCompletedTrackerCards(filtered)
+        val kept = if (upcoming) filtered else dropJustCompletedTrackerCards(filtered)
         noteCwSuppressed(kept, filtered, "just-completed")
         return kept
     }
