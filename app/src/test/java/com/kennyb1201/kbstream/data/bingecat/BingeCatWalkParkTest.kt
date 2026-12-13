@@ -101,16 +101,20 @@ class BingeCatWalkParkTest {
 
         assertTrue(
             "the gate is checked against this connection's own tag",
-            walk.contains(
-                "if (bingeCatWalkParkMs(walkParkTag(token)) > 0L) return@withLock kept?.snapshot"
-            )
+            walk.contains("walkParked = bingeCatWalkParkMs(walkParkTag(token)) > 0L")
+        )
+        assertTrue(
+            "and its answer is the read's one decision (F3, 2026-12-13), which " +
+                "serves the kept walk instead of reaching the network",
+            walk.contains("BingeCatWalkServeRules.decide(") &&
+                walk.contains("return@withLock serveKept(kept, nowMs)")
         )
         assertTrue(
             "and that check sits between the read park and the walk itself, so " +
                 "a forced read cannot reach the network past it",
             walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") >
                 walk.indexOf(
-                    "bingeCatReadParkMs() > 0L || (!forced && resumableInside == null && " +
+                    "bingeCatReadParkMs() > 0L || (resumable == null && " +
                         "failedRecently(nowMs))"
                 ) &&
                 walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") <

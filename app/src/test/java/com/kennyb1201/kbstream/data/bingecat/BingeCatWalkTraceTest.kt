@@ -83,6 +83,84 @@ class BingeCatWalkTraceTest {
         )
     }
 
+    // ── F3 (2026-12-13): what the read actually answered with ─────────────
+
+    @Test
+    fun `a kept walk says it was kept, and how old it is`() {
+        BingeCatWalkTrace.record(
+            pages = 42,
+            result = BingeCatWalkTrace.Result.FAILED,
+            resumed = true,
+            parked = true,
+            cached = 0
+        )
+        BingeCatWalkTrace.noteServeStale(412_400L)
+        assertEquals(
+            "`cached=0` beside a kept answer still named the answer (rounded up, never 0s)",
+            "bingecat walk: pages=42 outcome=failed resumed=1 parked=1 cached=0 " +
+                "served=stale age=413s",
+            BingeCatWalkTrace.line()
+        )
+    }
+
+    @Test
+    fun `a walk that answered is named as the walk`() {
+        BingeCatWalkTrace.record(
+            pages = 30,
+            result = BingeCatWalkTrace.Result.COMPLETE,
+            resumed = false,
+            parked = false,
+            cached = 1
+        )
+        BingeCatWalkTrace.noteServeWalk()
+        assertEquals(
+            "bingecat walk: pages=30 outcome=complete resumed=0 parked=0 cached=1 served=walk",
+            BingeCatWalkTrace.line()
+        )
+    }
+
+    @Test
+    fun `a read that stood aside still has a line, and says why`() {
+        BingeCatWalkTrace.noteYieldedToRemoves()
+        BingeCatWalkTrace.noteServeStale(1_000L)
+        assertEquals(
+            "no walk ran here, so the pages are 0 rather than invented, and the " +
+                "line says the walk stood aside for a remove",
+            "bingecat walk: pages=0 outcome=none resumed=0 parked=0 cached=0 " +
+                "served=stale age=1s yielded=removes",
+            BingeCatWalkTrace.line()
+        )
+    }
+
+    @Test
+    fun `the repository asks the one decision, and names the yield`() {
+        val repository = source(
+            "src/main/java/com/kennyb1201/kbstream/data/bingecat/BingeCatRepository.kt"
+        )
+        assertTrue(
+            "the remove yield is asked of the queue, on the entry that owns it",
+            repository.contains("PendingTrackerRemovesStore.entries(app)") &&
+                repository.contains("PendingTrackerRemoveRules.isDue(entry, nowMs)") &&
+                repository.contains("removesDue = trackerRemovesDue(nowMs)")
+        )
+        assertTrue(
+            "and a read that stands aside says so on the walk's own line",
+            repository.contains("BingeCatWalkTrace.noteYieldedToRemoves()")
+        )
+        assertTrue(
+            "a due entry is not a queued one: backoff, spent and unconfigured " +
+                "entries must not stop the walk for ever",
+            repository.contains("!com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isSpent(entry)")
+        )
+        assertTrue(
+            "and the read that finds one due asks for the drain, or the walk is " +
+                "stopped for a remove nobody delivers",
+            repository.contains(
+                "com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesDrain.requestDrain(app)"
+            )
+        )
+    }
+
     @Test
     fun `a truncation is not a failure and says which it was`() {
         val outcome = BingeCatWalkTrace.Outcome(

@@ -119,6 +119,7 @@ class BingeCatRequestVolumeContractTest {
         val cached = squashed(
             "if (!forced && servesWatchedHistory(fresh, mapped, activeProfile, nowMs)) {" +
                 " BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)" +
+                " BingeCatWalkTrace.noteServeCached(nowMs - (fresh?.fetchedAtMs ?: nowMs))" +
                 " return fresh?.snapshot }"
         )
         assertTrue(
@@ -176,7 +177,7 @@ class BingeCatRequestVolumeContractTest {
         assertTrue(
             "and the failed and truncated branches answer from memory only",
             walk.substringAfter("BingeCatHistoryWalk.Outcome.Failed ->")
-                .substringBefore("Outcome.Truncated").contains("kept?.snapshot") &&
+                .substringBefore("Outcome.Truncated").contains("serveKept(kept, nowMs)") &&
                 !walk.substringAfter("BingeCatHistoryWalk.Outcome.Failed ->")
                     .contains("diskCache.writeFailureAtMs(0L)")
         )
@@ -248,6 +249,8 @@ class BingeCatRequestVolumeContractTest {
                     squashed(
                         "if (!forced && servesWatchedHistory(current, mapped, activeProfile, nowMs)) {" +
                             " BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)" +
+                            " BingeCatWalkTrace.noteServeCached(" +
+                            "nowMs - (current?.fetchedAtMs ?: nowMs))" +
                             " return@withLock current?.snapshot }"
                     )
                 )
@@ -280,13 +283,14 @@ class BingeCatRequestVolumeContractTest {
                 "if (!forced && (bingeCatReadParkMs() > 0L || (resumable == null && " +
                     "failedRecently(nowMs))))"
             ) &&
-                walk.contains("return stale?.snapshot")
+                walk.contains("return serveKept(stale, nowMs)")
         )
         assertTrue(
             "a page that did not answer abandons the walk, arms the backoff and " +
-                "serves what this device already had",
+                "serves what this device already had (named as stale, F3 2026-12-13)",
             walk.contains("diskCache.writeFailureAtMs(nowMs)") &&
-                walk.contains("return@withLock kept?.snapshot")
+                walk.contains("serveKept(kept, nowMs)") &&
+                walk.contains("BingeCatWalkTrace.noteServeStale(")
         )
         assertTrue(
             "and what it serves is THIS mapping's and profile's walk only",
@@ -300,7 +304,7 @@ class BingeCatRequestVolumeContractTest {
         )
         assertTrue(
             "with nothing cached the answer is still null - fail-soft unchanged",
-            walk.contains("return@withLock kept?.snapshot") &&
+            walk.contains("return@withLock serveKept(kept, nowMs)") &&
                 !walk.contains("?: BingeCatWatchedSnapshot(")
         )
     }
@@ -398,15 +402,14 @@ class BingeCatRequestVolumeContractTest {
         )
         assertTrue(
             "...but the park is checked FIRST and outranks it: a forced read while " +
-                "parked performs zero requests",
-            walk.contains(
-                "bingeCatReadParkMs() > 0L || (!forced && resumableInside == null && " +
-                    "failedRecently(nowMs))"
-            ) &&
-                walk.indexOf(
-                    "bingeCatReadParkMs() > 0L || (!forced && resumableInside == null && " +
-                        "failedRecently(nowMs))"
-                ) < walk.indexOf("watchedHistoryWalk.walk(")
+                "parked performs zero requests. Since F3 (2026-12-13) the forced door " +
+                "is an argument of the one decision, and the decision is taken before " +
+                "the walk",
+            walk.contains("forced = forced") &&
+                walk.contains("readParked = bingeCatReadParkMs() > 0L") &&
+                walk.contains("BingeCatWalkServeRules.decide(") &&
+                walk.indexOf("BingeCatWalkServeRules.decide(") <
+                walk.indexOf("watchedHistoryWalk.walk(")
         )
         assertTrue(
             "the snapshot's own gate keeps the same shape",

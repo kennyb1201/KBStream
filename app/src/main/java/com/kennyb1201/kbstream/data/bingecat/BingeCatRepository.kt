@@ -2726,6 +2726,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         val fresh = cachedWatchedHistory ?: restoreWatchedHistory(mapped, activeProfile)
         if (!forced && servesWatchedHistory(fresh, mapped, activeProfile, nowMs)) {
             BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
+            BingeCatWalkTrace.noteServeCached(nowMs - (fresh?.fetchedAtMs ?: nowMs))
             return fresh?.snapshot
         }
         // F1.3: while the leg is parked, or a walk failed within the backoff, the
@@ -2738,7 +2739,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         if (!forced && (bingeCatReadParkMs() > 0L || (resumable == null && failedRecently(nowMs)))) {
             val stale = fresh?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
             if (stale != null) BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
-            return stale?.snapshot
+            return serveKept(stale, nowMs)
         }
         return watchedHistoryMutex.withLock {
             // Re-checked inside the lock: the Home build's other leg (or another
@@ -2747,18 +2748,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
             val current = cachedWatchedHistory ?: restoreWatchedHistory(mapped, activeProfile)
             if (!forced && servesWatchedHistory(current, mapped, activeProfile, nowMs)) {
                 BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
+                BingeCatWalkTrace.noteServeCached(nowMs - (current?.fetchedAtMs ?: nowMs))
                 return@withLock current?.snapshot
             }
             val kept = current?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
-            // The park is checked here too, and it outranks [forced]: a forced
-            // read while parked performs zero requests.
-            val resumableInside = resumableHeldPlace(mapped, activeProfile, cacheToken())
-            if (
-                bingeCatReadParkMs() > 0L ||
-                (!forced && resumableInside == null && failedRecently(nowMs))
-            ) {
-                return@withLock kept?.snapshot
-            }
             // The paging loop, its per-page retry and its in-memory resume live
             // in [BingeCatHistoryWalk] (spec 2026-11-30, F1-F3): a failed page no
             // longer voids the pages already landed, and the next attempt starts
@@ -2778,7 +2771,29 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // Per ACCOUNT, because each profile can hold its own connection: the
             // first shape of this gate was one process-wide deadline, so one
             // profile's 429 stopped every profile's walk.
-            if (bingeCatWalkParkMs(walkParkTag(token)) > 0L) return@withLock kept?.snapshot
+            //
+            // F3 (2026-12-13): the four reasons not to walk are ONE decision now
+            // ([BingeCatWalkServeRules]), so the order they are honoured in is a
+            // unit test rather than four `if`s spread across this function. The
+            // new reason is the parked remove: a due remove is delivered on the
+            // write leg by PendingTrackerRemovesDrain, and a walk that spends the
+            // account's read budget first is the same refusal the remove returns
+            // to. The walk stands aside for it, and says so on its own line.
+            val resumableInside = resumableHeldPlace(mapped, activeProfile, token)
+            val decision =
+                BingeCatWalkServeRules.decide(
+                    forced = forced,
+                    readParked = bingeCatReadParkMs() > 0L,
+                    failedRecently = resumableInside == null && failedRecently(nowMs),
+                    walkParked = bingeCatWalkParkMs(walkParkTag(token)) > 0L,
+                    removesDue = trackerRemovesDue(nowMs)
+                )
+            if (decision != BingeCatWalkServeRules.Decision.WALK) {
+                if (decision == BingeCatWalkServeRules.Decision.YIELD_REMOVES) {
+                    BingeCatWalkTrace.noteYieldedToRemoves()
+                }
+                return@withLock serveKept(kept, nowMs)
+            }
             // The place an earlier process kept (2026-12-10, F5). Without this
             // a restarted device started at page zero, so a walk that cannot
             // reach its end inside one budget window never advanced: the paste
@@ -2833,6 +2848,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // the prefix goes with the walk that superseded it.
                     diskCache.clearWatchedPrefix()
                     watchedPrefixPages = 0
+                    BingeCatWalkTrace.noteServeWalk()
                     walked.snapshot
                 }
 
@@ -2871,7 +2887,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                             account = walkParkTag(token)
                         )
                     }
-                    kept?.snapshot
+                    serveKept(kept, nowMs)
                 }
 
                 // m24: a truncated history is not the history - a cursor stall or
@@ -2883,6 +2899,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 // ever answers one title at a time (2026-12-02).
                 BingeCatHistoryWalk.Outcome.Truncated -> {
                     persistWatchedPrefix(mapped, activeProfile, token)
+                    BingeCatWalkTrace.noteServeNone()
                     null
                 }
             }
@@ -2903,6 +2920,53 @@ class BingeCatRepository private constructor(private val context: Context?) {
             )
             answer
         }
+    }
+
+    /**
+     * The last good walk, named as what it is before it is served.
+     *
+     * F3 (2026-12-13): the paste read `outcome=failed ... cached=0` as "the
+     * history was never cached", while the read had in fact answered with the
+     * walk it kept from before the failure. Every kept-answer path goes through
+     * here so the line says WHICH answer that was and how old it is, and a read
+     * with nothing to keep says that instead of printing a zero.
+     */
+    private fun serveKept(
+        kept: BingeCatCache.CachedWatchedHistory?,
+        nowMs: Long
+    ): BingeCatWatchedSnapshot? {
+        if (kept == null) {
+            BingeCatWalkTrace.noteServeNone()
+        } else {
+            BingeCatWalkTrace.noteServeStale(nowMs - kept.fetchedAtMs)
+        }
+        return kept?.snapshot
+    }
+
+    /**
+     * Whether a parked tracker remove is DUE now, which is the walk's reason to
+     * stand aside (F3, 2026-12-13).
+     *
+     * Due, not merely queued: an entry in a backoff window, spent, or held for a
+     * leg that is not configured owes nothing this second, and a walk that
+     * refused to run until every such entry cleared would never run again. A
+     * false answer on any of those is what keeps the yield short-lived.
+     */
+    private fun trackerRemovesDue(nowMs: Long): Boolean {
+        val app = context?.applicationContext ?: return false
+        val entries = com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore.entries(app)
+        val due = entries.any { entry ->
+            !com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isSpent(entry) &&
+                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isDue(entry, nowMs)
+        }
+        // A yield that does not ask for the drain is a walk stopped for a remove
+        // nobody is delivering. The enqueue and the app start ask already; this
+        // is the read that found one due, so it asks too - and the next read
+        // finds the queue empty (or in its backoff) and walks.
+        if (due) {
+            com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesDrain.requestDrain(app)
+        }
+        return due
     }
 
     /**

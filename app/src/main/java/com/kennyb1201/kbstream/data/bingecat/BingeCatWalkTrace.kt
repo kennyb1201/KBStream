@@ -31,7 +31,10 @@ internal object BingeCatWalkTrace {
     enum class Result(val token: String) {
         COMPLETE("complete"),
         FAILED("failed"),
-        TRUNCATED("truncated")
+        TRUNCATED("truncated"),
+
+        /** No walk ran this process, but a read served or stood aside. */
+        NO_WALK("none")
     }
 
     /** One walk's answer. */
@@ -46,13 +49,62 @@ internal object BingeCatWalkTrace {
     @Volatile
     private var last: Outcome? = null
 
+    // ── What the last read actually answered with ─────────────────────
+    //
+    // F3 of the 2026-12-13 tracker spec. `pages=42 outcome=failed parked=1
+    // cached=0` was read as "the cache never engaged", but the read HAD
+    // answered - with the walk it kept from before the failure - and nothing in
+    // the line said so. The one word separates the three answers a paste has to
+    // tell apart: a fresh walk, a kept walk of a known age, and nothing at all.
+
+    /**
+     * What the read served: `walk`, `cached`, `stale` or `none`, with the age
+     * of anything that came from a cache (`served=stale age=412s`).
+     *
+     * Null until a read records one, so a paste from a build that does not
+     * record it prints the line exactly as before.
+     */
+    @Volatile
+    private var served: String? = null
+
+    /** True when the last read stood aside for a due tracker remove. */
+    @Volatile
+    private var yieldedToRemoves: Boolean = false
+
     fun record(pages: Int, result: Result, resumed: Boolean, parked: Boolean, cached: Int) {
         last = Outcome(pages, result, resumed, parked, cached)
     }
 
+    /** The read answered from the walk it had cached inside the TTL. */
+    fun noteServeCached(ageMs: Long) {
+        served = "cached age=${ageSeconds(ageMs)}s"
+    }
+
+    /** The read answered from the last good walk because it could not walk. */
+    fun noteServeStale(ageMs: Long) {
+        served = "stale age=${ageSeconds(ageMs)}s"
+    }
+
+    /** The read answered from the walk it just ran. */
+    fun noteServeWalk() {
+        served = "walk"
+    }
+
+    /** The read had nothing to answer with (fail-soft, unchanged). */
+    fun noteServeNone() {
+        served = "none"
+    }
+
+    /** The read stood aside because a parked remove is due (see [BingeCatWalkServeRules]). */
+    fun noteYieldedToRemoves() {
+        yieldedToRemoves = true
+    }
+
     /**
-     * The line, or null when no walk has run this process - an install with
-     * nothing to walk must not print an outcome it never had.
+     * The line, or null when no walk has run this process AND no read recorded
+     * what it served - an install with nothing to walk must not print an outcome
+     * it never had. A read that served a kept walk, or stood aside, does print:
+     * `outcome=none` with its numbers at zero is that read's own truth.
      *
      * `cached` is the leg meter's own `historyCached`, read again here on
      * purpose: this line has to be read WITH that counter to be attributable
@@ -60,16 +112,46 @@ internal object BingeCatWalkTrace {
      * walk to answer from), and printing both in one place makes that pairing
      * impossible to break.
      */
-    fun line(outcome: Outcome? = last): String? = outcome?.let { walked ->
-        "bingecat walk: pages=${walked.pages}" +
+    fun line(outcome: Outcome? = last): String? {
+        // A read that stood aside, or served a kept walk, is worth a line even
+        // when this process never ran a walk: otherwise "the history is never
+        // walked here" has nothing in the paste to point at. The walk's own
+        // numbers stay zero rather than invented, and the suffix says why.
+        val walked = outcome
+            ?: serveOrYieldSuffix()?.let {
+                Outcome(
+                    pages = 0,
+                    result = Result.NO_WALK,
+                    resumed = false,
+                    parked = false,
+                    cached = 0
+                )
+            }
+            ?: return null
+        return "bingecat walk: pages=${walked.pages}" +
             " outcome=${walked.result.token}" +
             " resumed=${if (walked.resumed) 1 else 0}" +
             " parked=${if (walked.parked) 1 else 0}" +
-            " cached=${walked.cached}"
+            " cached=${walked.cached}" +
+            (serveOrYieldSuffix() ?: "")
     }
+
+    /** ` served=stale age=412s yielded=removes`, or null when neither is known. */
+    private fun serveOrYieldSuffix(): String? {
+        val servedNow = served
+        val yielded = yieldedToRemoves
+        if (servedNow == null && !yielded) return null
+        return (servedNow?.let { " served=$it" } ?: "") +
+            (if (yielded) " yielded=removes" else "")
+    }
+
+    /** Milliseconds as whole seconds, rounded up, so "a moment ago" never reads 0. */
+    private fun ageSeconds(ms: Long): Long = (ms.coerceAtLeast(0L) + 999L) / 1_000L
 
     /** Tests only: a fresh process. */
     fun resetForTest() {
         last = null
+        served = null
+        yieldedToRemoves = false
     }
 }

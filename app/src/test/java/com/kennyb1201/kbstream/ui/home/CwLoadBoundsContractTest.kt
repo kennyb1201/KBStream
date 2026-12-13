@@ -442,20 +442,28 @@ class CwLoadBoundsContractTest {
             "the lookup is bracketed around the call",
             builder.contains(
                 "val lookupStartedMs = clockMs() val lookup = " +
-                    "seriesDetailLookup(parentId) spans.lookupMs = clockMs() - lookupStartedMs"
+                    "seriesDetailLookup(parentId) spans.lookupMs += clockMs() - lookupStartedMs"
             )
         )
         assertTrue(
             "the preload is bracketed around its call",
             builder.indexOf("val preloadStartedMs = clockMs()") in
                 0 until builder.indexOf("preloadWatchedEpisodeStateForShow(") &&
-                builder.contains("spans.preloadMs = clockMs() - preloadStartedMs")
+                builder.contains("spans.preloadMs += clockMs() - preloadStartedMs")
         )
         assertTrue(
             "the resolver closes after the listing fallback, which is the slow tail",
             builder.contains("spans.resolveStartedMs = clockMs()") &&
-                builder.contains("spans.resolveMs = clockMs() - spans.resolveStartedMs")
+                builder.contains("spans.closeResolve(clockMs())")
         )
+        assertTrue(
+            "F3 (2026-12-13): the spans ADD, because the stale-verdict re-ask " +
+                "rebuilds the card through this same function with the same " +
+                "accumulator - assigning erased the first attempt, which is how " +
+                "`buildSlowest=tt0773264:85619ms` came with a small breakdown",
+            builder.contains("spans.lookupMs +=") &&
+                builder.contains("spans.preloadMs +=") &&
+                builder.contains("resolveMs += (atMs - started).coerceAtLeast(0L)")
 
         val walkBody = squash(walk)
         assertTrue(

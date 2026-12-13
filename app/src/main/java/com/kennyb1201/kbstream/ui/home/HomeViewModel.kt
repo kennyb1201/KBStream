@@ -7875,14 +7875,37 @@ Log.d(
             get() = synchronized(lock) { spentMs }
     }
 
-    /** Mutable span accumulator a candidate's build fills in as it walks. */
+    /**
+     * Mutable span accumulator a candidate's build fills in as it walks.
+     *
+     * Every span ADDS (F3, 2026-12-13). The stale-verdict re-ask rebuilds the
+     * card by calling [buildLocalNextUpItem] again with the same accumulator, and
+     * the spans used to be ASSIGNED - so the retry's lookup and preload overwrote
+     * the first attempt's, and a slow first attempt left no number behind. The
+     * 122 s walk's `buildSlowest=tt0773264:85619ms` with a small breakdown is that
+     * shape: the total covers both attempts, the spans covered only the last one.
+     */
     private class LocalNextUpBuildSpans {
         var lookupMs: Long = 0
         var preloadMs: Long = 0
 
-        /** When the resolver span opened; -1 until the build reaches it. */
+        /** When the resolver span opened; -1 while it is closed. */
         var resolveStartedMs: Long = -1
         var resolveMs: Long = 0
+
+        /**
+         * Closes the resolver span at [atMs], adding it to [resolveMs].
+         *
+         * Called before an early return as well as at the end: a candidate that
+         * resolved to no card still spent the resolver's time, and before this
+         * only the retry's span was ever measured.
+         */
+        fun closeResolve(atMs: Long) {
+            val started = resolveStartedMs
+            if (started < 0L) return
+            resolveMs += (atMs - started).coerceAtLeast(0L)
+            resolveStartedMs = -1L
+        }
 
         fun toTiming(parentId: String, totalMs: Long): LocalNextUpBuild =
             LocalNextUpBuild(
@@ -8209,7 +8232,7 @@ Log.d(
         // still become a "Next up" card).
         val lookupStartedMs = clockMs()
         val lookup = seriesDetailLookup(parentId)
-        spans.lookupMs = clockMs() - lookupStartedMs
+        spans.lookupMs += clockMs() - lookupStartedMs
         val detail = (lookup as? TmdbDetailLookup.Found)?.detail
 
         val rowArt =
@@ -8292,7 +8315,7 @@ Log.d(
             tmdbShowId = tmdbId,
             cacheOnlyTrackers = true
         )
-        spans.preloadMs = clockMs() - preloadStartedMs
+        spans.preloadMs += clockMs() - preloadStartedMs
 
         spans.resolveStartedMs = clockMs()
         val resolved =
@@ -8329,6 +8352,11 @@ Log.d(
                 // resolve semantics stay the full call's.
                 cacheOnlyTrackers = true
             )
+
+        // Closed here as well as at the end: the re-ask below rebuilds the card
+        // through this same function, and a span left open would be charged to
+        // the retry instead of to the attempt that spent it.
+        spans.closeResolve(clockMs())
 
         if (resolved == null) {
             // F3 (spec 2026-11-29): a "finished" verdict read from cached
@@ -8508,6 +8536,10 @@ Log.d(
                 // keeps the show on the number the cards prove, which is the
                 // only position that is still strictly after everything the
                 // device has completed (so it can never be the ghost row).
+                // The listing fallback is network too, and its cost belongs in
+                // this candidate's resolver span rather than in the walk's
+                // untimed tail (see the S6 close at the end of this function).
+                spans.resolveStartedMs = clockMs()
                 when (
                     val walk =
                         resolveEpisodeAfterCompletedRow(
@@ -8533,7 +8565,7 @@ Log.d(
         // S6's resolver span closes here: it covers the resolver read and the
         // listing fallback the ghost fix added, which is where the network tail
         // of a slow candidate lives.
-        spans.resolveMs = clockMs() - spans.resolveStartedMs
+        spans.closeResolve(clockMs())
 
         return localAdvanceItem(
             parentId = parentId,
