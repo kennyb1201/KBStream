@@ -101,6 +101,49 @@ class CwUnmarkInvalidationContractTest {
     }
 
     @Test
+    fun `the walk's watched state drops the legs for an unmarked show`() {
+        val preload = home.substringAfter("private suspend fun preloadWatchedEpisodeStateForShow(")
+            .substringBefore("    private suspend fun resolveSeriesTargetFromSharedWatchedState(")
+
+        assertTrue(
+            "the preload asks whether this title was explicitly unmarked",
+            preload.contains("explicitlyUnmarkedAt(") &&
+                preload.contains("val explicitlyUnmarked =")
+        )
+        assertTrue(
+            "and when it was, the legs' watched set is not the walk's evidence",
+            preload.contains("val watchedEpisodesForShow =") &&
+                preload.contains("if (explicitlyUnmarked) emptySet() else trackerCompletedEpisodes")
+        )
+        assertTrue(
+            "the keys are rebuilt from this device's rows alone",
+            preload.contains("simklCompletedEpisodes = emptySet()")
+        )
+        assertTrue(
+            "and both caches store the surviving pair, or the resolver reads the " +
+                "old union back",
+            preload.contains("trackerWatchedEpisodesByShow[parentId] =\n                            watchedEpisodesForShow") &&
+                preload.contains("watchedEpisodeKeysByShow[parentId] =\n                            watchedKeysForShow")
+        )
+    }
+
+    @Test
+    fun `the caught-up walk names the show it drops`() {
+        val resolver = home.substringAfter("private suspend fun resolveSeriesTargetFromSharedWatchedState(")
+            .substringBefore("private suspend fun calculateEpisodesRemaining(")
+
+        assertTrue(
+            "the gate that answers nothing-left-to-watch writes a cw.skip line",
+            resolver.contains("reason=caught-up-walk") &&
+                resolver.contains("CwLoadTrace.noteSkip(")
+        )
+        assertTrue(
+            "with the tallies that decided it, so the next paste can check them",
+            resolver.contains("\"show=\$parentId watched=\$watchedAiredEpisodes \"")
+        )
+    }
+
+    @Test
     fun `a held card names itself in the cw dot skip block`() {
         val held = home.substringAfter("private fun noteCwProvisionalHeld(")
             .substringBefore("\n    /**\n     * Drops TRACKER cards")

@@ -15298,6 +15298,47 @@ episodesTotal =
                             trackerCompletedEpisodes
                     )
 
+            /*
+             * F4 (2026-12-13): the viewer's own unmark outranks a tracker leg's
+             * tally.
+             *
+             * The union above counts what the legs say was watched, and a leg
+             * that cannot refresh keeps saying it forever: on the 887 paste
+             * MDBList had spent 0/1000 requests that morning, its snapshot was
+             * still the pre-unmark one, and the walk's totals therefore proved
+             * "nothing aired is left" for a show whose episodes 2-4 the viewer
+             * had cleared. The resolver answers null for such a show, so the
+             * seed leg never offered a card at all - which is exactly the paste:
+             * in the caught-up leg (local+mdb), absent from `cw.filter` and
+             * `cw.skip`.
+             *
+             * So when this title carries an explicit unmark stamp, the legs'
+             * watched sets are not this walk's evidence; the device's own rows
+             * are. That is the durable form of F4 - it does not need any leg to
+             * answer, and a spent budget cannot hold a show off the rail.
+             */
+            val explicitlyUnmarked =
+                runCatching {
+                    watchedStatusRepository.explicitlyUnmarkedAt(
+                        forms = showParentIds,
+                        type = "series"
+                    )
+                }.getOrNull() != null
+
+            val watchedEpisodesForShow =
+                if (explicitlyUnmarked) emptySet() else trackerCompletedEpisodes
+
+            val watchedKeysForShow =
+                if (explicitlyUnmarked) {
+                    WatchedEpisodeState.buildMergedWatchedKeys(
+                        parentId = parentId,
+                        localCompletedEntries = localCompletedEntries,
+                        simklCompletedEpisodes = emptySet()
+                    )
+                } else {
+                    mergedWatchedKeys
+                }
+
             // F5g, rewritten by F2 (spec 2026-12-01, CW counts): a cold tracker
             // leg is not a watched state, but the LOCAL rows just read are real
             // evidence - Detail markers prove them - and the old early return
@@ -15332,10 +15373,10 @@ episodesTotal =
                     if (hasEvidence) {
 
                         trackerWatchedEpisodesByShow[parentId] =
-                            trackerCompletedEpisodes
+                            watchedEpisodesForShow
 
                         watchedEpisodeKeysByShow[parentId] =
-                            mergedWatchedKeys
+                            watchedKeysForShow
                     }
 
                     watchedStateIncompleteShows.add(parentId)
@@ -15352,12 +15393,12 @@ episodesTotal =
                 trackerWatchedEpisodesByShow[
                     parentId
                 ] =
-                    trackerCompletedEpisodes
+                    watchedEpisodesForShow
 
                 watchedEpisodeKeysByShow[
                     parentId
                 ] =
-                    mergedWatchedKeys
+                    watchedKeysForShow
 
                 // This pass asked every leg it has and none came back cold
                 // (spec 2026-12-01): the partial-state retry no longer applies.
@@ -16622,6 +16663,15 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
             totalAiredEpisodes = totalAiredEpisodes
         )
     ) {
+        // F5 (2026-12-13): this is the gate that answers "caught up" for a show
+        // with no card, and it wrote nothing at all - the 887 paste could not
+        // name it or rule it out. One line, the same shape every other skip
+        // line has, so the next paste says whether the walk or a later gate is
+        // holding the show.
+        CwLoadTrace.noteSkip(
+            "show=$parentId watched=$watchedAiredEpisodes " +
+                "aired=$totalAiredEpisodes reason=caught-up-walk"
+        )
         return null
     }
 
