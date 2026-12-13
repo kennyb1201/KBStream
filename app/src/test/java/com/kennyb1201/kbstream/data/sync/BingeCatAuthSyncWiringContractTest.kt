@@ -69,7 +69,7 @@ class BingeCatAuthSyncWiringContractTest {
             "buildAll is the bulk push's list - a blob missing from it never leaves",
             payload.contains("KEY_BINGECAT_AUTH to buildBingeCatAuth(context)")
         )
-        val build = functionBody(payload, "fun buildBingeCatAuth(context: Context)")
+        val build = functionBody(payload, "fun buildBingeCatAuth(context: Context")
         listOf(
             "BingeCatTokenStore.KEY_ACCESS_TOKEN",
             "BingeCatTokenStore.KEY_REFRESH_TOKEN",
@@ -96,7 +96,7 @@ class BingeCatAuthSyncWiringContractTest {
             ) &&
                 squash(sync).contains("return@forEach")
         )
-        val gate = functionBody(payload, "fun hasBingeCatAuthToPublish(context: Context)")
+        val gate = functionBody(payload, "fun hasBingeCatAuthToPublish(context: Context")
         assertTrue(
             "and it asks the rule with every half: the pair, the tombstone, the " +
                 "refusal marker and the expiry: $gate",

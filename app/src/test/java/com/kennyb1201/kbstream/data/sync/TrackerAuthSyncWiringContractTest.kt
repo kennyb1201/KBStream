@@ -65,7 +65,7 @@ class TrackerAuthSyncWiringContractTest {
 
     @Test
     fun `the blob carries the session and nothing that could be replayed`() {
-        val kitsu = functionBody("fun buildKitsuAuth(context: Context)", payload)
+        val kitsu = functionBody("fun buildKitsuAuth(context: Context", payload)
         listOf(
             "KitsuTokenStore.KEY_ACCESS_TOKEN",
             "KitsuTokenStore.KEY_REFRESH_TOKEN",
@@ -81,7 +81,7 @@ class TrackerAuthSyncWiringContractTest {
             kitsu.contains("KEY_NEEDS_RECONNECT")
         )
 
-        val mal = functionBody("fun buildMalAuth(context: Context)", payload)
+        val mal = functionBody("fun buildMalAuth(context: Context", payload)
         listOf(
             "MalTokenStore.KEY_ACCESS_TOKEN",
             "MalTokenStore.KEY_REFRESH_TOKEN",
@@ -96,7 +96,7 @@ class TrackerAuthSyncWiringContractTest {
         )
         assertFalse("no local verdict travels either: $mal", mal.contains("KEY_NEEDS_RECONNECT"))
 
-        val anilist = functionBody("fun buildAnilistAuth(context: Context)", payload)
+        val anilist = functionBody("fun buildAnilistAuth(context: Context", payload)
         listOf(
             "AniListTokenStore.KEY_ACCESS_TOKEN",
             "AniListTokenStore.KEY_EXPIRES_AT",
@@ -115,9 +115,9 @@ class TrackerAuthSyncWiringContractTest {
     @Test
     fun `a blank is a tombstone only for a deliberate disconnect`() {
         listOf(
-            "fun buildKitsuAuth(context: Context)" to "store.signedOut()",
-            "fun buildMalAuth(context: Context)" to "store.isSignedOut()",
-            "fun buildAnilistAuth(context: Context)" to "store.signedOut()"
+            "fun buildKitsuAuth(context: Context" to "store.signedOut()",
+            "fun buildMalAuth(context: Context" to "store.isSignedOut()",
+            "fun buildAnilistAuth(context: Context" to "store.signedOut()"
         ).forEach { (signature, marker) ->
             val body = functionBody(signature, payload)
             assertTrue(
@@ -146,11 +146,11 @@ class TrackerAuthSyncWiringContractTest {
         }
         assertTrue(
             "each gate asks its own rules with both halves",
-            functionBody("fun hasKitsuAuthToPublish(context: Context)", payload)
+            functionBody("fun hasKitsuAuthToPublish(context: Context", payload)
                 .contains("KitsuAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())") &&
-                functionBody("fun hasMalAuthToPublish(context: Context)", payload)
+                functionBody("fun hasMalAuthToPublish(context: Context", payload)
                     .contains("MalAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())") &&
-                functionBody("fun hasAnilistAuthToPublish(context: Context)", payload)
+                functionBody("fun hasAnilistAuthToPublish(context: Context", payload)
                     .contains(
                         "AniListAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())"
                     )
@@ -322,22 +322,22 @@ class TrackerAuthSyncWiringContractTest {
         // true: the first bulk push after the fix enrolls the existing login.
         assertTrue(
             "the Kitsu builder reads this device's store",
-            functionBody("fun buildKitsuAuth(context: Context)", payload)
-                .contains("val store = kitsuAuthStore(context)") &&
-                functionBody("fun buildKitsuAuth(context: Context)", payload)
+            functionBody("fun buildKitsuAuth(context: Context", payload)
+                .contains("val store = kitsuAuthStore(context") &&
+                functionBody("fun buildKitsuAuth(context: Context", payload)
                     .contains("store.read()")
         )
         assertTrue(
             "and it never requires a fresh connect: nothing in it publishes",
-            !functionBody("fun buildKitsuAuth(context: Context)", payload)
+            !functionBody("fun buildKitsuAuth(context: Context", payload)
                 .contains("publishAuthToSync")
         )
         assertTrue(
             "same for MAL and AniList",
-            functionBody("fun buildMalAuth(context: Context)", payload)
-                .contains("malAuthStore(context)") &&
-                functionBody("fun buildAnilistAuth(context: Context)", payload)
-                    .contains("anilistAuthStore(context)")
+            functionBody("fun buildMalAuth(context: Context", payload)
+                .contains("malAuthStore(context") &&
+                functionBody("fun buildAnilistAuth(context: Context", payload)
+                    .contains("anilistAuthStore(context")
         )
     }
 

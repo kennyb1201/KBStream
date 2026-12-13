@@ -37,7 +37,7 @@ class TraktAuthSyncWiringContractTest {
         )
         assertTrue(
             "a profile with no session and no disconnect says nothing",
-            syncPrefs.contains("fun hasTraktAuthToPublish(context: Context): Boolean") &&
+            syncPrefs.contains("fun hasTraktAuthToPublish(context: Context") &&
                 syncPrefs.contains(
                     "TraktAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())"
                 )
