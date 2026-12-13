@@ -11428,11 +11428,22 @@ Log.d(
             // lambda is the function it is passed to, not the parameter's name.)
             var zombieRow = false
             val enriched =
-                withTimeoutOrNull(UP_NEXT_ROW_ENRICH_TIMEOUT_MS) {
             lookupSemaphore.withPermit {
                 // F5b (spec 2026-11-26): the permit is what the row waits
                 // for, so the wait is timed from here, not inferred.
                 localProgress.notePermit(rowClock, cwClockMs())
+                // The row's own budget starts HERE, after the queue (2026-12-13).
+                //
+                // It started before the permit until now, so a queued row spent
+                // its allowance standing still: the 14:34 paste reads
+                // `permitWaitP95=5138ms` inside this 8s timeout, which leaves
+                // under three seconds for the detail and the season walk - and a
+                // row that waited longer than 8s timed out having done nothing.
+                // The season walks hold their permits for seconds and every
+                // queued row inherited the wait, so the queue was the pass.
+                // The PASS deadline still bounds everything (margins, above), so
+                // a permit that never arrives cannot hang the build.
+                withTimeoutOrNull(UP_NEXT_ROW_ENRICH_TIMEOUT_MS) {
                 run row@ {
 
         // F5c (spec 2026-11-26): the row's stages, so the summary can name

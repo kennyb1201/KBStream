@@ -45,6 +45,16 @@ internal object SyncPushDiagnostics {
 
     const val PREFS_LOOP_EXIT_AT = "pushdiag:loop_exit_at"
 
+    /**
+     * When a push last actually landed, across processes (2026-12-13).
+     *
+     * `lastPush=never` in the sync line was this process's own timestamp, so a
+     * paste taken after a restart said "never" about a device that had pushed an
+     * hour earlier - the same lie the BingeCat refusal marker told. This pref is
+     * the durable answer; the in-memory flow still wins when it is newer.
+     */
+    const val PREFS_LAST_PUSH_AT = "pushdiag:last_push_at"
+
     /** The last flush that actually had rows to attempt. */
     const val PREFS_FLUSH_AT = "pushdiag:flush_at"
 

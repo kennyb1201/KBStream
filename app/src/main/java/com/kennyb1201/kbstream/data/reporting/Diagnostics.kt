@@ -1220,7 +1220,9 @@ object Diagnostics {
         val outbox = SupabaseSync.pendingOutboxSummary(MAX_OUTBOX_ROWS)
         return buildString {
             append("sync: lastPull=${absoluteOrNever(SupabaseSync.lastPullAtMs.value)} ")
-            append("lastPush=${absoluteOrNever(SupabaseSync.lastPushAtMs.value)} ")
+            // Durable as well as in-memory (2026-12-13): a fresh process used to
+            // print `lastPush=never` about a device that pushes every minute.
+            append("lastPush=${absoluteOrNever(SupabaseSync.lastPushLandedAtMs(context))} ")
             append("pending=${SupabaseSync.pendingOutboxCount.value} ")
             append("realtime=${SupabaseSync.realtimeStatus.value}/${SupabaseSync.realtimeChannelCount.value}ch")
             // F1 (spec 2026-12-11): whether the move to server-stamped

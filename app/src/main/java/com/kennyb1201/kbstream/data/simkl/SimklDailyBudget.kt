@@ -332,18 +332,28 @@ internal object SimklDailyBudget {
     }
 
     /**
-     * The library leg's ceiling beside its spend, for the read line.
+     * The library leg's stop, this leg's own spend and the account's total, for
+     * the read line.
      *
      * A paste could show `lib=0` and `spent=141/200` and still not say that the
-     * leg was BLOCKED (its ceiling is 75%-of-the-read-budget shaped), so the
-     * one line a paste always carries now names it: the budget line's
-     * per-leg counts cannot, because a refused read is never counted.
+     * leg was BLOCKED (its ceiling is a fraction of the read budget), so the one
+     * line a paste always carries names it: the budget line's per-leg counts
+     * cannot, because a refused read is never counted.
+     *
+     * It used to print `library spent=<total>/<stop>`, which read as "the library
+     * leg spent 500 of its 400" - the 2026-12-13 paste says `library
+     * spent=500/400 BLOCKED`, and that is a 500-request account total against a
+     * 400-request leg stop, with the leg's own share unknown. Three facts, three
+     * names: `req` is what this leg spent, `stop` is where it stops, `total` is
+     * what the account has spent.
      */
     @Synchronized
     fun libraryCeilingLine(nowMs: Long = clock()): String {
         ensureDayLocked(nowMs)
         val limit = readLimitForLocked(SimklBudgetLeg.LIBRARY)
-        return "library spent=$spent/$limit" + if (spent >= limit) " BLOCKED" else ""
+        val legSpend = legRequests[SimklBudgetLeg.LIBRARY] ?: 0
+        return "library req=$legSpend stop=$limit total=$spent" +
+            if (spent >= limit) " BLOCKED" else ""
     }
 
     private fun readLimitForLocked(leg: SimklBudgetLeg): Int {

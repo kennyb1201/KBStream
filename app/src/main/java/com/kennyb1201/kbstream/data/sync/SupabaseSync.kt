@@ -2228,7 +2228,7 @@ object SupabaseSync {
         // surfaced by recordSyncError, and the batch is non-empty here.
         if (anyChunkOk) {
             _lastSyncAtMs.value = flushedAt
-            _lastPushAtMs.value = flushedAt
+            recordPushAt(flushedAt)
         }
 
         // This flush's own outcome, for the paste: the loop waking every minute
@@ -2444,8 +2444,40 @@ object SupabaseSync {
         if (ran.none { it }) return
         val pushedAt = System.currentTimeMillis()
         _lastSyncAtMs.value = pushedAt
-        _lastPushAtMs.value = pushedAt
+        recordPushAt(pushedAt)
     }
+
+    /**
+     * Records a push that landed, in memory AND in the sync layer's durable
+     * prefs (2026-12-13).
+     *
+     * The sync line's `lastPush=` read only the in-memory flow, so the first
+     * paste after every restart said `lastPush=never` about a device that pushes
+     * every minute - and three sessions went into looking for a dead push that
+     * was never dead. The loop and backfill lines below it were already durable;
+     * this is the same answer for the number beside them.
+     */
+    private fun recordPushAt(atMs: Long) {
+        _lastPushAtMs.value = atMs
+        appContextRef?.get()?.let { context ->
+            runCatching {
+                syncPrefs(context).edit()
+                    .putLong(SyncPushDiagnostics.PREFS_LAST_PUSH_AT, atMs)
+                    .apply()
+            }
+        }
+    }
+
+    /**
+     * When this device's last push landed: the newer of this process's and the
+     * durable one, or 0 when it has never pushed.
+     */
+    fun lastPushLandedAtMs(context: Context): Long = maxOf(
+        _lastPushAtMs.value,
+        runCatching {
+            syncPrefs(context).getLong(SyncPushDiagnostics.PREFS_LAST_PUSH_AT, 0L)
+        }.getOrDefault(0L)
+    )
 
     /**
      * Called on every profile switch. Outbox rows already carry the profile

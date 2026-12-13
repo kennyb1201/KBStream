@@ -137,4 +137,9 @@ internal fun syncSecretsLine(
     skippedLocked: Int
 ): String = "sync secrets: secretBlobs=plain=${counts.plain},enc=${counts.enc} " +
     "ring=$ringState pushed=${counts.pushed} failed=${counts.failed} " +
-    "skipped=$skippedLocked"
+    // `this run`, because every number here is this process's: the counters are
+    // in memory, and a paste taken after a restart read `pushed=0` beside a
+    // working push and looked like a device that had never published
+    // (2026-12-13). The line's other half - what the cloud holds - is the row
+    // verdicts below it, which are answered from what this run actually saw.
+    "skipped=$skippedLocked (this run)"
