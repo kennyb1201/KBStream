@@ -3018,6 +3018,36 @@ object SupabaseSync {
             for (row in rows) {
                 val storedKey = row.prefKey ?: continue
                 if (storedKey == PrefsPayloadBuilder.KEY_PROFILES) continue
+                // A SECRET row belongs to the profile its key names, and it is
+                // applied to THAT profile's store even when another profile is
+                // on screen (field 2026-12-13: Dad's profile was on the Fire
+                // Stick and the tracker keys the other devices had saved never
+                // arrived - this loop dropped every row that was not the active
+                // profile's, so a sibling's keys were only ever read after
+                // switching to it). The realtime path below has applied by owner
+                // for a while; the cold-start pull is the one that never did.
+                // The owner is still validated against the profiles this device
+                // has and the ones it knows are deleted, exactly as there.
+                val owner = SyncKeys.scopeOf(storedKey)
+                val secret = com.kennyb1201.kbstream.data.sync.secret.SyncSecretRegistry
+                    .isSecret(unscopedKey(storedKey))
+                if (secret && owner != null) {
+                    val known = ProfileManager.profiles.value
+                        .mapTo(mutableSetOf()) { it.id }
+                    val gone = ProfileManager.deletedIds(context)
+                    if (RealtimePrefRules.ownerAllowed(owner, known, gone)) {
+                        PrefsPayloadApplier.applyForProfile(
+                            context, owner, unscopedKey(storedKey), row.payload
+                        )
+                    } else {
+                        Log.i(
+                            TAG,
+                            "pull prefs: secret row dropped (owner " +
+                                (if (owner in gone) "deleted" else "unknown") + ")"
+                        )
+                    }
+                    continue
+                }
                 if (!storedKeyMatchesProfile(storedKey, pid)) continue
                 // Bail on a mid-pull profile switch: the applier resolves the
                 // ACTIVE profile's prefs files at apply time, so continuing
