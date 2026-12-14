@@ -323,9 +323,12 @@ class AutoplayAddonSelectionContractTest {
         )
         assertTrue("and opens the shared checklist", tv.contains("AutoplayAddonsDialog("))
         assertTrue(
-            "the phone row names its value",
+            "the phone row names its value, and what that value does",
+            // The copy became one phone-sized sentence on 0.9.920: the value
+            // leads, then what it means. The pin follows the wording it now
+            // carries; the rule is unchanged - the row must say its setting.
             phone.contains("label = \"Autoplay add-ons\"") &&
-                phone.contains("\$autoplayAddonsValue - which add-ons auto-play may ask")
+                phone.contains("\$autoplayAddonsValue - autoplay asks only these; the source ")
         )
         assertTrue("and opens the same one", phone.contains("AutoplayAddonsDialog("))
         assertTrue(
