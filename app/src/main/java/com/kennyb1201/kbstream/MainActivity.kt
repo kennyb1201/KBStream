@@ -73,6 +73,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.data.addon.AutoplayAddonPool
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.anime.AniListAuth
 import com.kennyb1201.kbstream.data.anime.AniListLinks
@@ -1987,17 +1988,61 @@ fun AppRoot(
                 DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)
             }
         }.getOrDefault(false)
+        // F2 (spec 2026-12-14): a replay asks no add-on, so it is the one launch
+        // the pool filter cannot see. A link remembered from an add-on the viewer
+        // has since left out of autoplay would start anyway - "PenguPlay never
+        // auto-picked" would be false for up to three hours - so it resolves
+        // fresh instead. Under All this answers true and nothing changes.
+        val autoplaySelection = AppPreferences.autoplayAddonSelection(context)
+        // The selected installs' own names. A remembered row carries a NAME, not
+        // a key, so this is the only question the cache can answer.
+        val autoplaySelectedNames: List<String> =
+            if (autoplaySelection.isCustom) {
+                runCatching {
+                    AutoplayAddonPool
+                        .pool(
+                            addons = addonManager.getEnabledAddons(),
+                            selection = autoplaySelection,
+                            keyOf = { addon -> AutoplayAddonPool.keyOf(addon.manifestUrl) }
+                        )
+                        .flatMap { addon -> listOfNotNull(addon.name, addon.customName) }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+        // The add-on the remembered row came from: the names array is parallel to
+        // the sources array, so the row's own URL finds its index.
+        fun cachedPlayedAddon(cachedPlay: PlayedLinkCache.CachedPlay): String? {
+            val index = cachedPlay.sources.indexOfFirst { it.url == cachedPlay.played.url }
+            return if (index >= 0) cachedPlay.addons.getOrNull(index) else null
+        }
         val cached = cachedRaw?.takeUnless { cachedPlay ->
             PlayedLinkDebridRules.shouldResolveFresh(
                 cachedPlay.sources,
                 cachedPlay.addons,
                 debridInstalled
+            ) || !AutoplayAddonPool.replayAllowed(
+                playedAddonLabel = cachedPlayedAddon(cachedPlay),
+                selection = autoplaySelection,
+                selectedNames = autoplaySelectedNames
             )
         }
         if (cachedRaw != null && cached == null) {
+            // Which of the two refusals fired, so a paste can say why a replay
+            // turned into a resolve.
+            val outsidePool = !AutoplayAddonPool.replayAllowed(
+                playedAddonLabel = cachedPlayedAddon(cachedRaw),
+                selection = autoplaySelection,
+                selectedNames = autoplaySelectedNames
+            )
             Log.i(
                 TAG,
-                "played-link cache is HTTP-only and a debrid add-on is installed; resolving"
+                if (outsidePool) {
+                    "played-link cache came from an add-on outside the autoplay " +
+                        "selection; resolving"
+                } else {
+                    "played-link cache is HTTP-only and a debrid add-on is installed; resolving"
+                }
             )
         }
         if (cached != null) {

@@ -393,6 +393,17 @@ internal object SettingsSearchIndex {
             "Stream Ranker",
             "stream ranker ranking order score sources"
         ),
+        // Which add-ons auto-play may ask (spec 2026-12-14, F1). The keywords
+        // carry the words a viewer would try for it - "autoplay addons sources"
+        // - because its label alone ("Autoplay Add-ons") reads like a list of
+        // add-ons to install.
+        SettingSearchEntry(
+            "playback.autoplay-addons",
+            SettingsPane.PLAYBACK,
+            "Autoplay Add-ons",
+            "autoplay auto play addons add-ons addon sources source pool which custom all " +
+                "limit restrict exclude include choose pick"
+        ),
         SettingSearchEntry(
             "playback.autoplay-wait",
             SettingsPane.PLAYBACK,

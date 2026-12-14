@@ -170,7 +170,8 @@ class AutoplayFastGraceTest {
                 "cachedChecked=0 fastHead=none debridOutstanding=0 outstanding=none " +
                 "head=1080p/english/url " +
                 "waitSetting=0 debridCapable=0 debridAnswered=none headAddon=unknown " +
-                "headClass=none headLang=english ranker=on torboxKey=none",
+                // Spec 2026-12-14, F2: the pool word rides the end of the line.
+                "headClass=none headLang=english ranker=on torboxKey=none pool=all",
             line
         )
     }

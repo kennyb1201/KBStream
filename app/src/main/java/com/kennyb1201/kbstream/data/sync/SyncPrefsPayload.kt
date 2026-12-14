@@ -276,6 +276,13 @@ object PrefsPayloadBuilder {
     internal val SYNCED_PREF_KEYS = setOf(
         "auto_play_next",                    // convenience behavior, not device-specific
         "use_stream_ranker",
+        // Which add-ons AUTOPLAY may ask (spec 2026-12-14, F1). Synced: the
+        // household's screens should agree about what auto-play is allowed to
+        // start, and the add-on installs themselves already follow the profile.
+        // The install keys travel as one newline-separated string, the same way
+        // the sports sets do - the blob is primitive-only.
+        "autoplay_addon_mode",
+        "autoplay_addon_keys",
         "hero_trailer_autoplay",
         "hero_trailer_muted",
         "hero_trailer_delay_ms",            // hero trailer dwell: a viewing preference

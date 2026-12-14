@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
+import com.kennyb1201.kbstream.data.addon.AutoplayAddonPool
 import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
@@ -878,10 +879,47 @@ class StreamsViewModel @Inject constructor(
 
         val allStreams = mutableListOf<Stream>()
         val addons = addonManager.getEnabledAddons()
-        val streamAddons = addons.filter { it.resources.contains("stream") }
+        val everyStreamAddon = addons.filter { it.resources.contains("stream") }
+        // Which add-ons AUTOPLAY may ask (spec 2026-12-14, F2).
+        //
+        // `firstResultGraceMs != null` IS the autoplay route - the Play press,
+        // the deep-link resume, the next-episode advance and the promo prewarm -
+        // and it is the only route whose pool is narrowed. The picker's own load
+        // (and "Play Manually", which opens it) passes null and asks every
+        // enabled stream add-on exactly as before, so an add-on left out of
+        // autoplay still shows its rows where the viewer can press them.
+        //
+        // The filter is applied HERE, at collection start, so everything below
+        // reads one list: the fast-good grace, the debrid-wait set, the ranker's
+        // tiers, the TorBox warm and the `autoplay.start` counts. An excluded
+        // debrid add-on therefore cannot hold the first-frame window open, and an
+        // excluded HTTP add-on cannot close it early either.
+        val autoplaySelection = AppPreferences.autoplayAddonSelection(getApplication())
+        val streamAddons =
+            if (firstResultGraceMs != null) {
+                AutoplayAddonPool.pool(
+                    addons = everyStreamAddon,
+                    selection = autoplaySelection,
+                    keyOf = { addon -> AutoplayAddonPool.keyOf(addon.manifestUrl) }
+                )
+            } else {
+                everyStreamAddon
+            }
 
-        if (streamAddons.isEmpty()) {
+        if (everyStreamAddon.isEmpty()) {
             debugLines.add("No installed addon offers a 'stream' resource -- add one via Manage Add-ons.")
+            return ResolvedSources(streams = emptyList(), addons = emptyList())
+        }
+        if (streamAddons.isEmpty()) {
+            // Custom, and none of the selected installs is here any more
+            // (uninstalled, disabled, or the selection came from another
+            // profile). Autoplay asks nothing, finds nothing, and the press falls
+            // through to the picker - which loads EVERY add-on, so the viewer is
+            // never left with a short list and no way to say why.
+            debugLines.add(
+                "Autoplay add-ons: none of the ${autoplaySelection.keys.size} selected " +
+                    "add-on(s) is installed -- opening the full source list"
+            )
             return ResolvedSources(streams = emptyList(), addons = emptyList())
         }
 
@@ -1236,6 +1274,12 @@ class StreamsViewModel @Inject constructor(
                             )
                         } ?: AutoPlayQuality.CLASS_NONE,
                         closeClock = closeClock,
+                        // F2 (spec 2026-12-14): which pool this press was allowed
+                        // to ask, as a count only - never a name or a URL.
+                        pool = AutoplayAddonPool.poolWord(
+                            selection = autoplaySelection,
+                            poolSize = streamAddons.size
+                        ),
                         ranker = AppPreferences.getUseStreamRanker(getApplication()),
                         torboxKey = if (hasDebridServiceConfigured()) "profile" else "none"
                     )

@@ -35,8 +35,16 @@ class StreamsAddonOrderContractTest {
                 "managed order - getEnabledAddons() keeps the installed order the settings " +
                 "screen's move-up/move-down writes",
             viewModel.contains("val addons = addonManager.getEnabledAddons()") &&
+                // The stream add-ons are still the manager's own list in its own
+                // order. Since the autoplay pool filter (spec 2026-12-14, F2)
+                // the collect is named for what it holds before the narrowing -
+                // every enabled stream add-on - and the pool below it is a
+                // FILTER of this list, never a re-sort.
                 viewModel.contains(
-                    "val streamAddons = addons.filter { it.resources.contains(\"stream\") }"
+                    "val everyStreamAddon = addons.filter { it.resources.contains(\"stream\") }"
+                ) &&
+                viewModel.contains(
+                    "if (firstResultGraceMs != null) {\n                AutoplayAddonPool.pool("
                 )
         )
     }

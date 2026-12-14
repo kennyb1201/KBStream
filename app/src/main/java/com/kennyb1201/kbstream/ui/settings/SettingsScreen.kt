@@ -581,6 +581,18 @@ fun SettingsScreen(
     var useStreamRanker by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getUseStreamRanker(context))
     }
+    // F1 (spec 2026-12-14): which add-ons auto-play may ask, and the row's own
+    // value. Read from the pref on every open of the checklist, so a change made
+    // there (or the last untick's fall back to All) shows up on the row the
+    // moment the dialog closes.
+    var autoplayAddonsOpen by remember(profileRowKey) { mutableStateOf(false) }
+    var autoplayAddonsValue by remember(profileRowKey, syncedRevision) {
+        mutableStateOf(
+            com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
+                AppPreferences.autoplayAddonSelection(context)
+            )
+        )
+    }
     var maxAutoPlayQuality by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getMaxAutoPlayQuality(context))
     }
@@ -3341,6 +3353,46 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // Directly under Auto-select, because it is the same question one
+                // step further in: which of the installed add-ons may that
+                // automatic pick ask (spec 2026-12-14, F1). All by default, so
+                // nothing changes for a viewer who never opens it, and the source
+                // LIST is untouched either way - an add-on left out here still
+                // shows its rows for a hand pick.
+                KBCard(
+                    onClick = { autoplayAddonsOpen = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .searchAnchor(SettingsSearchIndex.entryFor("playback.autoplay-addons"))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Autoplay Add-ons",
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "Which add-ons auto-play may ask. The source list " +
+                                    "still shows every add-on.",
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = autoplayAddonsValue,
+                            color = KBAccent,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // Off is not just "the old way": an add-on that already filters
                 // and sorts its own results (AIOStreams with a regex + SEL
                 // config is the one people run) has an opinion this ranker is
@@ -5027,6 +5079,21 @@ fun SettingsScreen(
         }
     }
 
+
+    if (autoplayAddonsOpen) {
+        AutoplayAddonsDialog(
+            onDismiss = {
+                autoplayAddonsOpen = false
+                // Re-read rather than trust a callback: the checklist writes
+                // every press immediately, and the last untick's fall back to All
+                // is decided by the rule, not by this screen.
+                autoplayAddonsValue =
+                    com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
+                        AppPreferences.autoplayAddonSelection(context)
+                    )
+            }
+        )
+    }
 
     if (showExternalPlayerPicker) {
         SettingsExternalPlayerDialog(

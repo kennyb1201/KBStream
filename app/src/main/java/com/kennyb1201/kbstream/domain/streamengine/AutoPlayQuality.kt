@@ -405,7 +405,13 @@ internal object AutoPlayQuality {
         /** Whether the ranker ran for this press (F7): a setting, not a bug. */
         ranker: Boolean = true,
         /** `profile`, `other-profile` or `none` - where the TorBox key lives (F2/F7). */
-        torboxKey: String = "none"
+        torboxKey: String = "none",
+        /**
+         * Which add-on pool this press was allowed to ask (spec 2026-12-14, F2):
+         * `all`, or `custom(n)` for the viewer's own selection. Counts only -
+         * the line must never carry an add-on name or URL.
+         */
+        pool: String = "all"
     ): String = "autoplay.start reason=$reason closeClock=$closeClock " +
         "waited=${waitedMs}ms " +
         "addons=$answered/$addons cachedChecked=$cachedChecked " +
@@ -420,7 +426,8 @@ internal object AutoPlayQuality {
         // read from the same row the line describes. The paste could only argue
         // language from the played file; this names what the rule saw.
         "headLang=${head?.let { languageWord(it) } ?: "none"} " +
-        "ranker=${if (ranker) "on" else "off"} torboxKey=$torboxKey"
+        "ranker=${if (ranker) "on" else "off"} torboxKey=$torboxKey " +
+        "pool=$pool"
 
     /** The words [fastClass] and [graceLine] use for a row's class. */
     const val CLASS_DEBRID = "debrid"

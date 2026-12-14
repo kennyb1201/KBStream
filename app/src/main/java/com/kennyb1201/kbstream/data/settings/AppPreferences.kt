@@ -62,6 +62,11 @@ object AppPreferences {
     private const val KEY_AUTO_SKIP_INTRO = "auto_skip_intro"
     private const val KEY_AUTO_SKIP_CREDITS = "auto_skip_credits"
     private const val KEY_AUTO_SELECT_STREAM = "auto_select_stream"
+    // Which add-ons autoplay may ask (spec 2026-12-14, F1). Per profile and
+    // synced: a viewing choice, not a device capability. The value of the second
+    // key is a newline-joined list of install keys (see AutoplayAddonPool).
+    private const val KEY_AUTOPLAY_ADDON_MODE = "autoplay_addon_mode"
+    private const val KEY_AUTOPLAY_ADDON_KEYS = "autoplay_addon_keys"
     private const val KEY_USE_STREAM_RANKER = "use_stream_ranker"
     // Ceiling on what auto-play may start (see AutoPlayQuality):
     // 0=auto, 1=4K, 2=1080p, 3=720p. DEVICE-LOCAL, not synced: it is what THIS
@@ -724,6 +729,57 @@ object AppPreferences {
         // value stays on this device, which is the whole reason it is excluded -
         // auto-select waits on THIS box's add-ons and connection.
         prefs(context).edit().putBoolean(KEY_AUTO_SELECT_STREAM, enabled).apply()
+    }
+
+    // ── Which add-ons autoplay may ask (spec 2026-12-14, F1) ────────
+    //
+    // Two keys rather than one, because "All" and "Custom with every add-on
+    // ticked" are different answers to the same future question: an add-on
+    // installed later joins All on its own, while Custom leaves it unticked
+    // until the viewer says otherwise. Collapsing them into "empty means All"
+    // would make those two indistinguishable.
+    //
+    // PER PROFILE and SYNCED, like the other playback prefs: which add-ons a
+    // household member lets autoplay ask is a viewing choice (the bedroom TV
+    // may only be allowed the English add-on), not a device capability - and
+    // the add-on installs themselves are per profile and synced too. The keys
+    // are install URLs, not names, so a rename cannot change the selection.
+    //
+    // Stored as a newline-joined string because the sync blob is primitive-only
+    // (a StringSet has no representation there); see AutoplayAddonPool.
+    // [KEY_AUTOPLAY_ADDON_MODE] and [KEY_AUTOPLAY_ADDON_KEYS] sit in the
+    // companion with the rest of the keys.
+    fun getAutoplayAddonMode(context: Context): String =
+        prefs(context).getString(KEY_AUTOPLAY_ADDON_MODE, null)
+            ?: com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.MODE_ALL
+
+    fun getAutoplayAddonKeys(context: Context): String =
+        prefs(context).getString(KEY_AUTOPLAY_ADDON_KEYS, null).orEmpty()
+
+    /** The viewer's selection, normalised (see [AutoplayAddonPool.read]). */
+    fun autoplayAddonSelection(
+        context: Context
+    ): com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.Selection =
+        com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.read(
+            getAutoplayAddonMode(context),
+            getAutoplayAddonKeys(context)
+        )
+
+    fun setAutoplayAddonSelection(
+        context: Context,
+        selection: com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.Selection
+    ) {
+        val chosen = selection.normalised()
+        prefs(context).edit()
+            .putString(KEY_AUTOPLAY_ADDON_MODE, chosen.mode)
+            .putString(
+                KEY_AUTOPLAY_ADDON_KEYS,
+                com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.encode(chosen)
+            )
+            .apply()
+        // A synced pref: the other TV comes up with the same selection on its
+        // next blob (the builder publishes this store's own keys).
+        syncDisplayPrefsBlob(context)
     }
 
     // ── Stream ranker on/off (off = keep addon-provided order) ──────

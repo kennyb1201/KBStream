@@ -1983,6 +1983,16 @@ private fun PlaybackPaneMobile() {
     var useStreamRanker by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getUseStreamRanker(context))
     }
+    // F1 (spec 2026-12-14): which add-ons auto-play may ask, and the row's own
+    // value. Synced like the other playback prefs, so it re-reads on a pull.
+    var autoplayAddonsOpen by remember(profileRowKey) { mutableStateOf(false) }
+    var autoplayAddonsValue by remember(profileRowKey, syncedRevision) {
+        mutableStateOf(
+            com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
+                AppPreferences.autoplayAddonSelection(context)
+            )
+        )
+    }
     // NOT keyed on the sync revision: the cap is device-local (see
     // PrefsPayloadBuilder.EXCLUDED_PREF_KEYS), so a pull from another device
     // must not re-read it here. The picker's own tap updates the state.
@@ -2344,6 +2354,15 @@ private fun PlaybackPaneMobile() {
                 autoSelectStream = it
                 AppPreferences.setAutoSelectStream(context, it)
             }
+        )
+        // Directly under the auto-pick switch: which add-ons that pick may ask
+        // (spec 2026-12-14, F1). The manual source list is untouched.
+        SettingsNavRowMobile(
+            label = "Autoplay add-ons",
+            description = "$autoplayAddonsValue - which add-ons auto-play may ask. " +
+                "The source list still shows every add-on.",
+            onClick = { autoplayAddonsOpen = true },
+            searchKey = "playback.autoplay-addons"
         )
         SettingsToggleMobile(
             label = "Prewarm next episode",
@@ -3808,6 +3827,21 @@ private fun DataPaneMobile(
                 }
             }
         }
+    }
+
+    if (autoplayAddonsOpen) {
+        // The same panel the TV page shows (spec 2026-12-14, F1): one checklist,
+        // one set of rules, so the two pages cannot disagree about what a tick
+        // means.
+        com.kennyb1201.kbstream.ui.settings.AutoplayAddonsDialog(
+            onDismiss = {
+                autoplayAddonsOpen = false
+                autoplayAddonsValue =
+                    com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
+                        AppPreferences.autoplayAddonSelection(context)
+                    )
+            }
+        )
     }
 
     if (showSetupTransfer) {
