@@ -197,11 +197,18 @@ class LibraryCleanupContractTest {
     fun `the confirm row is pinned, counted and legible under focus`() {
         val dialog = normalized(source(DIALOG))
 
+        // Moved deliberately (2026-12-14, commit 724acdcec): the row is no
+        // longer drawn OVER the list's last strip. Kenny reported focus landing
+        // on KEEP and nothing moving it, and the overlay was part of why - Up
+        // from KEEP walked into the list's padding instead of its rows. The row
+        // is now a SIBLING in the dialog's own column, and the list is capped
+        // against the room the row needs, so the intent this pin protects - a
+        // long queue never pushes the buttons off the dialog - still holds.
         assertTrue(
-            "the action row is drawn over the list's last strip, not after it: a " +
-                "long queue must never push it off the dialog",
-            dialog.contains("align(Alignment.BottomCenter)") &&
-                dialog.contains("contentPadding = PaddingValues(bottom = ROW_HEIGHT)")
+            "the action row is the list's sibling and the list is capped for it, " +
+                "so a long queue never pushes the buttons off the dialog",
+            dialog.contains("listCap = (maxHeight - ROW_HEIGHT)") &&
+                !dialog.contains("align(Alignment.BottomCenter)")
         )
         assertTrue(
             "the list is capped against the room the dialog actually has",
