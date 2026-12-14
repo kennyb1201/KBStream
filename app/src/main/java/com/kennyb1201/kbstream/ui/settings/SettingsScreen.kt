@@ -586,6 +586,10 @@ fun SettingsScreen(
     // there (or the last untick's fall back to All) shows up on the row the
     // moment the dialog closes.
     var autoplayAddonsOpen by remember(profileRowKey) { mutableStateOf(false) }
+    // The row the checklist was opened from, so Back returns the D-pad there
+    // (spec 2026-12-14, F1) instead of leaving it wherever the dialog window's
+    // dismissal happens to hand it.
+    val autoplayAddonsRowFocus = remember { FocusRequester() }
     var autoplayAddonsValue by remember(profileRowKey, syncedRevision) {
         mutableStateOf(
             com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
@@ -3359,30 +3363,30 @@ fun SettingsScreen(
                 // nothing changes for a viewer who never opens it, and the source
                 // LIST is untouched either way - an add-on left out here still
                 // shows its rows for a hand pick.
+                //
+                // F2 of the same spec: the row draws through [SettingsRowContent],
+                // exactly as the toggles around it do, so its focus bar is the
+                // same height and inset as Auto-select Stream above it. It used
+                // to draw its own bare Row, which made a visibly shorter, tighter
+                // bar than every neighbour.
                 KBCard(
                     onClick = { autoplayAddonsOpen = true },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(autoplayAddonsRowFocus)
                         .searchAnchor(SettingsSearchIndex.entryFor("playback.autoplay-addons"))
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    SettingsRowContent(
+                        label = "Autoplay Add-ons",
+                        // One sentence, and no value in it: the value is drawn
+                        // at the trailing edge where the toggles put their
+                        // switch, so repeating it here would say it twice.
+                        description = "Only ticked add-ons may be picked " +
+                            "automatically; the source list keeps every one."
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Autoplay Add-ons",
-                                color = KBTextHi,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "Which add-ons auto-play may ask. The source list " +
-                                    "still shows every add-on.",
-                                color = KBTextLo,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
+                        // The value sits at the trailing edge, where a toggle's
+                        // switch sits on the rows above and below: one column of
+                        // state down the page.
                         Text(
                             text = autoplayAddonsValue,
                             color = KBAccent,
@@ -5079,6 +5083,30 @@ fun SettingsScreen(
         }
     }
 
+
+    // Back returns the D-pad to the row that opened the checklist (spec
+    // 2026-12-14, F1).
+    //
+    // The dialog is its own window, so this is a request on THIS composition
+    // once that window is gone - and it retries for a few frames, because the
+    // hand-over back is the window manager's, exactly like the hand-over in.
+    // Nothing runs on a page the checklist was never opened from, and the flag
+    // is what says so: `autoplayAddonsOpen` alone would also fire on the open.
+    var autoplayAddonsWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(autoplayAddonsOpen) {
+        if (autoplayAddonsOpen) {
+            autoplayAddonsWasOpen = true
+            return@LaunchedEffect
+        }
+        if (!autoplayAddonsWasOpen) return@LaunchedEffect
+        autoplayAddonsWasOpen = false
+        repeat(AUTOPLAY_FOCUS_RETURN_ATTEMPTS) {
+            withFrameNanos { }
+            if (runCatching { autoplayAddonsRowFocus.requestFocus() }.getOrDefault(false)) {
+                return@LaunchedEffect
+            }
+        }
+    }
 
     if (autoplayAddonsOpen) {
         AutoplayAddonsDialog(
@@ -7776,6 +7804,67 @@ private fun isFlashingSetting(entry: SettingSearchEntry?): Boolean {
 private fun Modifier.searchAnchor(entry: SettingSearchEntry?): Modifier =
     if (entry == null) this else this.bringIntoViewRequester(entry.anchor)
 
+/**
+ * The inner plate every Settings row shares (spec 2026-12-14, F2).
+ *
+ * One background, one shape, one padding and one type scale, so the focus bar a
+ * viewer sees is the same height and inset down the whole page. It was extracted
+ * because the Autoplay Add-ons row shipped as a bare Row of its own: no
+ * background and no padding, which made its focused bar visibly shorter and
+ * tighter than the Auto-select Stream toggle right above it (the field report),
+ * and the numbers were the only thing that matched - the shape was not.
+ *
+ * [trailing] is whatever states the row's value: a Switch on a toggle, the value
+ * text on a row that opens something. It sits at the trailing edge in both, so
+ * the page has one column of state rather than two.
+ *
+ * [flashing] is the settings search's highlight (see [isFlashingSetting]);
+ * [enabled] dims a gated row's label the way its trailing control is dimmed.
+ */
+@Composable
+private fun SettingsRowContent(
+    label: String,
+    description: String,
+    enabled: Boolean = true,
+    flashing: Boolean = false,
+    trailing: @Composable () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (flashing) KBAccent.copy(alpha = 0.25f) else KBSurfaceRaised,
+                KBShapeSmall
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = if (enabled) KBTextHi else KBTextLo,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = description,
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+        trailing()
+    }
+}
+
+/**
+ * How many frames the D-pad's return to the Autoplay Add-ons row may retry.
+ *
+ * The dialog's own window has to be gone before a request on this page can
+ * land, and that hand-over is the window manager's. Sixteen frames is more than
+ * one, few enough that a page which refuses the request stays put.
+ */
+private const val AUTOPLAY_FOCUS_RETURN_ATTEMPTS = 16
+
 @Composable
 private fun ToggleRow(
     label: String,
@@ -7803,29 +7892,12 @@ private fun ToggleRow(
             .fillMaxWidth()
             .searchAnchor(searchEntry)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (flashing) KBAccent.copy(alpha = 0.25f) else KBSurfaceRaised,
-                    KBShapeSmall
-                )
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        SettingsRowContent(
+            label = label,
+            description = description,
+            enabled = enabled,
+            flashing = flashing
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    color = if (enabled) KBTextHi else KBTextLo,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = description,
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
             // A real switch, the same one the phone's settings draw, instead
             // of a text pill reading ON/OFF. The pill was the single most
             // amateurish thing on this screen: it said the state in words

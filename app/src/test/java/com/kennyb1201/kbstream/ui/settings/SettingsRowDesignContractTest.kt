@@ -33,6 +33,12 @@ class SettingsRowDesignContractTest {
             .substringBefore("private fun FrameRateDiagnosticRow(")
     }
 
+    /** The one plate every TV settings row is drawn on. */
+    private val tvRowShell: String by lazy {
+        tv.substringAfter("private fun SettingsRowContent(")
+            .substringBefore("@Composable\nprivate fun ToggleRow(")
+    }
+
     /** The TV navigation row's own composable. */
     private val tvNavRow: String by lazy {
         tv.substringAfter("private fun NavigationRow(")
@@ -99,8 +105,14 @@ class SettingsRowDesignContractTest {
         // The two halves of a pane are the same list, so they cannot be padded
         // differently - that was the "stack of cards with uneven gaps" the
         // report described.
+        //
+        // The rhythm now lives in ONE shell (spec 2026-12-14, F2), which the
+        // toggle row draws through: an Autoplay Add-ons row was added beside the
+        // toggles with its own bare Row, and the tight focus bar it produced is
+        // why the numbers moved somewhere they can only be written once.
         val rhythm = "padding(horizontal = 14.dp, vertical = 10.dp)"
-        assertTrue("the toggle row's rhythm", tvToggleRow.contains(rhythm))
+        assertTrue("the shared row shell's rhythm", tvRowShell.contains(rhythm))
+        assertTrue("the toggle row draws through it", tvToggleRow.contains("SettingsRowContent("))
         assertTrue("the navigation row's rhythm", tvNavRow.contains(rhythm))
         assertTrue(
             "and a navigation row still says it leads somewhere",

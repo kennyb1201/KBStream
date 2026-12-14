@@ -880,7 +880,17 @@ private fun SettingsNavRowMobile(
      */
     danger: Boolean = false,
     /** See [SettingsToggleMobile]'s `searchKey` (settings reorg §15.2.5). */
-    searchKey: String? = null
+    searchKey: String? = null,
+    /**
+     * The inner padding, so a row that sits inside a block of toggles can take
+     * THOSE rows' rhythm (spec 2026-12-14, F2).
+     *
+     * The defaults are this row's shipped 14/12, so no other call site moves.
+     * The Autoplay add-ons row is the one that needs them: on the phone it is
+     * the only row between two switches, and its taller plate read as a gap.
+     */
+    verticalPadding: androidx.compose.ui.unit.Dp = 12.dp,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 14.dp
 ) {
     val searchEntry = searchEntryFor(label, searchKey)
     val flash = LocalFlashingSetting.current
@@ -903,7 +913,7 @@ private fun SettingsNavRowMobile(
                     if (isFlashing) KBAccent.copy(alpha = 0.16f) else Color.Transparent,
                     KBShapeCard
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding)
         ) {
             Text(
                 text = label,
@@ -2364,7 +2374,12 @@ private fun PlaybackPaneMobile() {
             description = "$autoplayAddonsValue - autoplay asks only these; the source " +
                 "list still shows every add-on.",
             onClick = { autoplayAddonsOpen = true },
-            searchKey = "playback.autoplay-addons"
+            searchKey = "playback.autoplay-addons",
+            // F2 (spec 2026-12-14): the rows above and below this one are
+            // switches, so it takes their rhythm and their left edge. Its own
+            // 14/12 made a taller plate with an indent down the page.
+            verticalPadding = 6.dp,
+            horizontalPadding = 0.dp
         )
         SettingsToggleMobile(
             label = "Prewarm next episode",
