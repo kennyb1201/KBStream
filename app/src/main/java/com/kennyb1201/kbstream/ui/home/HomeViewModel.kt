@@ -14121,6 +14121,13 @@ Log.d(
             coroutineScope {
                 snapshot.shows
                     .filter { show -> show.episodes.isNotEmpty() }
+                    // The newest shows first, and only so many of them: the
+                    // feed is newest-first, and the 19:55 TCL paste shows what
+                    // the whole history costs there - `cwFeed: feed=BINGECAT
+                    // launched=+724ms arrived=+113544ms cards=227`, 113 seconds
+                    // for one leg on a 1.7GB box, while the rail had already
+                    // painted its cards 110 seconds earlier.
+                    .take(MAX_BINGECAT_UP_NEXT_SHOWS)
                     .map { show ->
 
                         async {
@@ -20878,12 +20885,28 @@ private suspend fun calculateEpisodesRemaining(
 
         /**
          * BingeCat's next-episode leg: the same concurrency as the other legs,
-         * so a large history cannot burst TMDB. There is no count cap (spec
-         * 2026-11-29): every show with watched episodes is enumerated, and the
-         * semaphore bounds how many of them run at once.
+         * so a large history cannot burst TMDB.
          */
         private const val BINGECAT_UP_NEXT_CONCURRENCY =
             4
+
+        /**
+         * How many shows this leg builds per pass (2026-12-13, F5).
+         *
+         * It used to have no cap (spec 2026-11-29): every show with watched
+         * episodes was enumerated, four at a time. That is right for a history
+         * of thirty shows and wrong for this account's: the 19:55 TCL paste is
+         * `cwFeed: feed=BINGECAT launched=+724ms arrived=+113544ms cards=227`
+         * on a 1.7GB box - 113 seconds of TMDB work for a rail whose other
+         * four feeds had filled 69 cards at +3.6s.
+         *
+         * Forty is more than the rail can show after those feeds have their
+         * precedence, and the history is newest-first, so the forty built are
+         * the forty most recently watched. A show past forty keeps its row in
+         * the history; it simply does not buy a lookup this pass.
+         */
+        private const val MAX_BINGECAT_UP_NEXT_SHOWS =
+            40
 
         private const val PERIODIC_SIMKL_REFRESH_MS =
             15 * 60 * 1000L

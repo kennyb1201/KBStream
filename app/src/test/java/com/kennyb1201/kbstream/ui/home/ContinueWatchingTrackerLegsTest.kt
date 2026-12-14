@@ -413,10 +413,16 @@ class ContinueWatchingTrackerLegsTest {
             loader.split("watchedHistorySnapshot()").size - 1
         )
         assertTrue(
-            "the same concurrency as the other legs, and no count cap (spec " +
-                "2026-11-29): a show the feed lists is never trimmed by a slot",
-            loader.contains("Semaphore(BINGECAT_UP_NEXT_CONCURRENCY)") &&
-                !loader.contains(".take(")
+            "the same concurrency as the other legs",
+            loader.contains("Semaphore(BINGECAT_UP_NEXT_CONCURRENCY)")
+        )
+        // The count cap came back (2026-12-13): `no count cap` was right for a
+        // history of thirty shows and cost 113 seconds on this account's 227
+        // (`cwFeed: feed=BINGECAT arrived=+113544ms cards=227`, TCL, 1.7GB).
+        assertTrue(
+            "the newest forty shows, trimmed BEFORE any lookup is built",
+            loader.indexOf(".take(MAX_BINGECAT_UP_NEXT_SHOWS)") in 0 until
+                loader.indexOf("buildTrackerNextEpisodeUpNextItem(")
         )
         assertTrue(
             "and the same log shape",

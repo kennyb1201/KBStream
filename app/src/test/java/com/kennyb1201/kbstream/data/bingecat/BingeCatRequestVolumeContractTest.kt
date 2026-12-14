@@ -672,6 +672,28 @@ class BingeCatRequestVolumeContractTest {
         )
     }
 
+    @Test
+    fun `every paged read waits between pages`() {
+        assertEquals(
+            "the same pause as the history walk, for the same ceiling",
+            3,
+            repository.split("pacePage(page)").size - 1
+        )
+        assertTrue(
+            "the list walk, the saved-items walk and the lists walk all pay it, " +
+                "and the constant is the walk's 1.5s",
+            repository.contains("const val LIST_PAGE_PAUSE_MS = 1_500L") &&
+                repository.contains("if (page > 1) delay(LIST_PAGE_PAUSE_MS)") &&
+                repository.contains(
+                    "private suspend fun pacePage(page: Int) { if (page > 1) delay(LIST_PAGE_PAUSE_MS) }"
+                )
+        )
+        assertTrue(
+            "a one-page list is as fast as it was: the first page never waits",
+            !repository.contains("pacePage(1)")
+        )
+    }
+
     private fun read(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {

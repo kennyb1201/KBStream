@@ -226,6 +226,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
 
         private const val PAGE_SIZE = 100
 
+        /**
+         * How long a paged read waits before its next page (2026-12-13, F5).
+         *
+         * The same 1.5s the history walk now keeps between pages, for the same
+         * measured reason: the 17:28 paste's `pages=55 outcome=failed` and the
+         * 19:55 paste's `listRowsBackoff=2` are one per-minute ceiling met by
+         * two different loops. See [pacePage].
+         */
+        private const val LIST_PAGE_PAUSE_MS = 1_500L
+
         /** Public-list discovery pages: the contract's own SearchLimit ceiling. */
         private const val PUBLIC_LIST_PAGE_SIZE = 50
 
@@ -2486,6 +2496,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         var page = 1
         var truncated = true
         while (page <= MAX_PAGES) {
+            pacePage(page)
             val body = authorizedBody { auth ->
                 service.listItems(authorization = auth, ref = ref, page = page, limit = PAGE_SIZE)
             }
@@ -2522,6 +2533,24 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // moment a rail that had nothing should be asked again (F4).
         com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
         return done("network", rows)
+    }
+
+    /**
+     * Waits before a paged read's next page (2026-12-13, F5).
+     *
+     * The 19:55 TCL paste is why every paged read is paced, not just the
+     * history walk: `listRowsBackoff=2` on both pinned BingeCat rails, with
+     * `listRows=backoff` and its 555-row list, while `read_park=0s` by the time
+     * the paste was taken. The rails' pages went out back to back, one of them
+     * was refused, its park stopped the history read, and that read served 44
+     * minutes of stale cards beside `served=stale age=2663s`.
+     *
+     * A page is a paid read on a per-account budget shared by every device, so
+     * the second page and after wait [LIST_PAGE_PAUSE_MS]. The first page never
+     * waits: a list that fits in one page is as fast as it was.
+     */
+    private suspend fun pacePage(page: Int) {
+        if (page > 1) delay(LIST_PAGE_PAUSE_MS)
     }
 
     /**
@@ -2625,6 +2654,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // API has. Still true after the loop means MAX_PAGES ran out mid-list.
         var truncated = true
         while (page <= MAX_PAGES) {
+            pacePage(page)
             val body = authorizedBody { auth ->
                 service.savedItems(
                     authorization = auth,
@@ -2661,6 +2691,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         var page = 1
         var truncated = true
         while (page <= MAX_PAGES) {
+            pacePage(page)
             val body = authorizedBody { auth ->
                 service.lists(
                     authorization = auth,
