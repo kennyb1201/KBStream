@@ -1,12 +1,12 @@
 package com.kennyb1201.kbstream.ui.settings
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,13 +60,16 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
  * ticked rows through the same tombstoning path as the cleanup, so a later
  * round cannot put them back; KEEP leaves every row, queued, exactly as it was.
  *
- * The action row is PINNED, not the list's last child. The queue is long by
- * nature - it holds everything no rule could attribute - and a confirm button
- * that scrolls with the rows ends up below the fold (the field hit exactly that
- * on another untick screen: the bottom button could not be read once the list
- * grew). So the list is height-capped against the room the dialog actually has,
- * the row is drawn over its last strip with the rows scrolling underneath, and
- * the row carries the live selected count beside the buttons.
+ * The action row is PINNED to the bottom of the dialog, and it is the list's
+ * SIBLING rather than a plate drawn over the list (2026-12-13, TorBox focus
+ * spec F2b). It was an overlay on the list's last strip; that put the final
+ * title row's bounds underneath the KEEP/REMOVE plate, and focus search upward
+ * from KEEP then found no candidate - focus landed on KEEP and never moved off
+ * it, which is the 22:09 EST field report. The queue is long by nature, so the
+ * list stays height-capped against the room the dialog actually has and the row
+ * still cannot be pushed out of the panel (a confirm button that scrolls with
+ * the rows ends up below the fold - the field hit exactly that on another
+ * untick screen). The row keeps its live selected count beside the buttons.
  *
  * [filedCount] is how many titles the round filed, which is not necessarily how
  * many still resolve: a row removed elsewhere since the round has no title, year
@@ -86,17 +89,39 @@ internal fun TorBoxReviewDialog(
     // KEEP is the safe answer, so it takes focus: a D-pad press that lands in
     // the dialog must not be able to remove a row by itself.
     val keepFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        var landed = false
-        var attempts = 0
-        while (!landed && attempts < 12) {
-            withFrameNanos { }
-            landed = runCatching { keepFocusRequester.requestFocus() }.getOrDefault(false)
-            attempts++
-        }
-    }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onKeep) {
+        // The landing effect runs INSIDE the dialog's own composition
+        // (2026-12-13, TorBox focus spec F1a/F2a).
+        //
+        // It used to sit outside this block, in the Settings composition, while
+        // its target - KEEP - is composed in the dialog window's own
+        // subcomposition, and it gave up after twelve frames (~200ms) whether
+        // the request landed or not. Window focus is handed over by the window
+        // manager, not by composition, so on a slow TV that budget can run out
+        // with the dialog window not yet focused: every attempt returns false,
+        // nothing in the dialog is lit, and the D-pad keeps driving the screen
+        // behind the scrim. That is the field report - "it doesnt let me focus
+        // at all".
+        //
+        // The effect therefore runs where its target lives, and it retries
+        // until the request SUCCEEDS instead of counting frames: it is
+        // cancelled when the dialog leaves composition (onKeep / onRemove), so
+        // the dialog's own lifetime is the real bound. The attempt count is
+        // logged so a future regression is visible in a logcat instead of
+        // silent.
+        LaunchedEffect(keepFocusRequester) {
+            var attempts = 0
+            while (attempts < FOCUS_LANDING_MAX_ATTEMPTS) {
+                withFrameNanos { }
+                attempts++
+                if (runCatching { keepFocusRequester.requestFocus() }.getOrDefault(false)) {
+                    Log.i(FOCUS_TAG, "KEEP took focus after $attempts frame(s)")
+                    return@LaunchedEffect
+                }
+            }
+            Log.w(FOCUS_TAG, "KEEP never took focus in $attempts frames")
+        }
         SettingsModalHold()
         KBDialogPanel(title = "Unowned cloud titles") {
             Text(
@@ -115,22 +140,19 @@ internal fun TorBoxReviewDialog(
                 style = MaterialTheme.typography.labelSmall
             )
 
-            // The list owns whatever vertical room is left once the copy above
-            // is measured, so the pinned row below can never be pushed out of
-            // the dialog - on a TV pane or on a phone held sideways.
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val listCap = (maxHeight - ROW_HEIGHT).coerceIn(96.dp, 340.dp)
+            // The list above, the action row below, both in this column: the
+            // rows are never underneath the buttons, so Up from KEEP is an
+            // ordinary focus search into the list.
+            Column(modifier = Modifier.fillMaxWidth()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    // The row's height is still reserved, so the list cannot
+                    // grow the panel past the room the dialog has.
+                    val listCap = (maxHeight - ROW_HEIGHT).coerceIn(96.dp, 340.dp)
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = listCap)
-                ) {
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        // The pinned row's height, so the last real row can be
-                        // scrolled clear of it instead of hiding underneath.
-                        contentPadding = PaddingValues(bottom = ROW_HEIGHT),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = listCap),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(rows, key = { it.key }) { row ->
@@ -196,60 +218,71 @@ internal fun TorBoxReviewDialog(
                             }
                         }
                     }
+                }
 
-                    // Pinned: drawn over the list's last strip, on an opaque
-                    // plate so scrolling rows pass under it rather than
-                    // through it.
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(KBSurface, KBShapeSmall)
-                            .padding(top = 10.dp)
-                    ) {
-                        Text(
-                            text = if (selected.size == 1) {
-                                "1 selected"
-                            } else {
-                                "${selected.size} selected"
-                            },
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        KBButton(
-                            label = "KEEP",
-                            modifier = Modifier.focusRequester(keepFocusRequester),
-                            onClick = onKeep
-                        )
-                        KBButton(
-                            label = if (selected.size == 1) {
-                                "REMOVE 1"
-                            } else {
-                                "REMOVE ${selected.size}"
-                            },
-                            // KBDanger is a plate tint; on the raised plate
-                            // under the accent focus glow its label washed out
-                            // (the field's photo). The lit tone keeps the
-                            // destructive reading and the text readable.
-                            labelColor = KBDangerHi,
-                            enabled = selected.isNotEmpty(),
-                            onClick = { onRemove(rows.filter { it.key in selected }) }
-                        )
-                    }
+                // The action row: a sibling of the list, pinned to the bottom
+                // of the dialog, on an opaque plate so it reads as a bar.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(KBSurface, KBShapeSmall)
+                        .padding(top = 10.dp)
+                ) {
+                    Text(
+                        text = if (selected.size == 1) {
+                            "1 selected"
+                        } else {
+                            "${selected.size} selected"
+                        },
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    KBButton(
+                        label = "KEEP",
+                        modifier = Modifier.focusRequester(keepFocusRequester),
+                        onClick = onKeep
+                    )
+                    KBButton(
+                        label = if (selected.size == 1) {
+                            "REMOVE 1"
+                        } else {
+                            "REMOVE ${selected.size}"
+                        },
+                        // KBDanger is a plate tint; on the raised plate
+                        // under the accent focus glow its label washed out
+                        // (the field's photo). The lit tone keeps the
+                        // destructive reading and the text readable.
+                        labelColor = KBDangerHi,
+                        enabled = selected.isNotEmpty(),
+                        onClick = { onRemove(rows.filter { it.key in selected }) }
+                    )
                 }
             }
         }
     }
 }
 
-/** The pinned action row's height, reserved in the list's own padding. */
+/** The action row's height, reserved against the list's cap. */
 private val ROW_HEIGHT = 56.dp
+
+/** Logcat tag for the dialog's focus landing. */
+private const val FOCUS_TAG = "TORBOX_REVIEW"
+
+/**
+ * How many frames the landing loop tries before it gives up and says so.
+ *
+ * This is a safety stop, not the old budget: the loop returns the moment the
+ * request succeeds, and it is cancelled when the dialog leaves composition. Ten
+ * seconds is far past any window-focus handover a TV has shown, and a run that
+ * reaches it logs a warning instead of failing silently.
+ */
+private const val FOCUS_LANDING_MAX_ATTEMPTS = 600
 
 /**
  * The queue's explanation, and what removal also touches - the same words in
