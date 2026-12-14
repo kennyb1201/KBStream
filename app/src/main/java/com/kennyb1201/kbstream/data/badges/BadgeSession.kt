@@ -194,13 +194,11 @@ internal class BadgeSession(
     }
 
     private fun resolve(stream: Stream): List<StreamBadge> {
-        val candidates = listOfNotNull(
-            stream.name,
-            stream.title,
-            stream.description,
-            stream.url
-        )
-            .filter { it.isNotBlank() }
+        // The SAME evidence the ranker reads (spec 2026-12-14, F3), from one
+        // rule: a hash row has no link and names its release in
+        // `behaviorHints.filename`, so a four-field list left every Instant row
+        // with nothing the pack could match.
+        val candidates = BadgeCandidateText.of(stream)
             .map { text ->
                 if (text.length > BadgeMatchLimits.MAX_CANDIDATE_CHARS) {
                     truncated.incrementAndGet()

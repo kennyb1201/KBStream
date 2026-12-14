@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
 import kotlinx.coroutines.CompletableDeferred
@@ -132,6 +133,59 @@ class PlayerBadgeCatchUpTest {
             listOf("overlay.badges resolved=0 ms=4 keptCached=true"),
             recorder.notes
         )
+    }
+
+    @Test
+    fun `a Cached-only hash row runs the catch-up instead of bailing on its missing link`() {
+        // The TorBox Instant shape (spec 2026-12-14, F2): an infohash, no link,
+        // and one Cached chip. The catch-up returned here without a trace line,
+        // so the overlay kept a lone Cached chip whatever the pack could match.
+        val recorder = Recorder()
+        recorder.clock = 3L
+        var resolved: Stream? = null
+        val catchUp = catchUp(recorder, currentUrl = { "" }) { stream ->
+            resolved = stream
+            recorder.clock = 6L
+            listOf(fourK, cached)
+        }
+        val hashRow = Stream(
+            name = "AIOStreams Instant",
+            infoHash = "abc123def456",
+            behaviorHints = StreamBehaviorHints(filename = "Some.Show.S01E01.2160p.mkv"),
+            badges = listOf(cached)
+        )
+
+        catchUp.sourceChanged(hashRow, recorder::apply)
+
+        assertEquals("a hash row is the row this catch-up exists for", hashRow, resolved)
+        assertEquals(listOf(listOf(fourK, cached)), recorder.applied)
+        assertEquals(
+            listOf("overlay.badges resolved=2 ms=3 keptCached=true"),
+            recorder.notes
+        )
+    }
+
+    @Test
+    fun `a hash row's result does not paint after the viewer moves on`() {
+        val recorder = Recorder()
+        val gate = CompletableDeferred<List<StreamBadge>>()
+        val catchUp = catchUp(recorder, currentUrl = { "https://cdn.example/a.mp4" }) { row ->
+            // The hash row is the one held in flight: it has no URL of its own,
+            // so the generation is the only fence that can stop it.
+            if (row.infoHash != null) gate.await() else listOf(fourK)
+        }
+        val hashRow = Stream(name = "Instant", infoHash = "abc", badges = listOf(cached))
+
+        catchUp.sourceChanged(hashRow, recorder::apply)
+        catchUp.sourceChanged(stream(badges = listOf(cached)), recorder::apply)
+        gate.complete(listOf(StreamBadge(name = "stale")))
+
+        assertEquals(
+            "only the newest adoption may paint",
+            listOf(listOf(fourK)),
+            recorder.applied
+        )
+        assertTrue(recorder.notes.any { it.contains("reason=superseded") })
     }
 
     @Test

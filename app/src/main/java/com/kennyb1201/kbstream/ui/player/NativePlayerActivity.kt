@@ -5033,7 +5033,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         infoHash = obj.optString("infoHash", "").ifBlank { null },
                         fileIdx = obj.optInt("fileIdx", -1).takeIf { it >= 0 },
                         behaviorHints = StreamBehaviorHints(
-                            bingeGroup = obj.optString("bingeGroup", "").ifBlank { null }
+                            bingeGroup = obj.optString("bingeGroup", "").ifBlank { null },
+                            // The release name, read here as well as in the
+                            // shared parse (spec 2026-12-14, F3): this engine
+                            // builds its own rows from the same payload, and the
+                            // overlay's badge catch-up needs the text.
+                            filename = obj.optString("filename", "").ifBlank { null }
                         ),
                         badges = parseStreamBadges(obj.optJSONArray("badges"))
                     )

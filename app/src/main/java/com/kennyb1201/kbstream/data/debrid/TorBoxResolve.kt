@@ -663,12 +663,17 @@ internal object TorBoxResolve {
      * cleared, so nothing downstream mistakes the hash for a URL again.
      *
      * The badges are kept: the Cached chip on the row is still true.
+     *
+     * The filename is kept too (spec 2026-12-14, F3): it is the release name,
+     * and after the link is replaced it is the ONLY text on a TorBox Instant row
+     * that names the file - so it is what the player overlay's badge catch-up
+     * matches the pack against. Clearing it left the overlay with a CDN address
+     * and an add-on's label, and the row kept just its Cached chip.
      */
     fun playable(stream: Stream, url: String): Stream = stream.copy(
         url = url,
         infoHash = null,
-        fileIdx = null,
-        behaviorHints = stream.behaviorHints?.copy(filename = null)
+        fileIdx = null
     )
 
     /**

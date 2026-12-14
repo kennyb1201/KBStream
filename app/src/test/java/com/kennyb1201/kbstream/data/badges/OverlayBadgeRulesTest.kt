@@ -74,4 +74,18 @@ class OverlayBadgeRulesTest {
         )
         assertFalse(OverlayBadgeRules.stillCurrent(0, 0, "https://a", null))
     }
+
+    @Test
+    fun `a row with no link of its own is judged by its generation alone`() {
+        // Spec 2026-12-14, F2: a TorBox Instant row is a hash. It has no URL to
+        // compare, and before this rule its catch-up was dropped outright, so the
+        // overlay never resolved it. The generation is still the fence: leaving
+        // a source bumps it, and a bumped one may not paint.
+        assertTrue(OverlayBadgeRules.stillCurrent(4, 4, null, "https://a"))
+        assertTrue(OverlayBadgeRules.stillCurrent(4, 4, null, null))
+        assertFalse(
+            "a source switch is still caught without a captured url",
+            OverlayBadgeRules.stillCurrent(3, 4, null, "https://a")
+        )
+    }
 }

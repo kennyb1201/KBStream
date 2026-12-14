@@ -40,10 +40,16 @@ internal class PlayerBadgeCatchUp(
      * A list that already carries a pack chip skips the work (it arrived with
      * badges); the generation still moves, so an earlier catch-up cannot paint
      * over this source. An empty resolve leaves the row exactly as it is.
+     *
+     * A row with no link is NOT skipped (spec 2026-12-14, F2): a TorBox Instant
+     * row is a hash with a Cached chip, and it bailed out here before, silently -
+     * no trace line, no chips, whatever the pack could have matched. The URL is
+     * now only the staleness test's second half, and a hash row leaves that half
+     * empty on purpose (see [OverlayBadgeRules.stillCurrent]).
      */
     fun sourceChanged(stream: Stream, apply: (List<StreamBadge>) -> Unit) {
         val ticket = ++generation
-        val url = stream.url?.takeIf { it.isNotBlank() } ?: return
+        val url = stream.url?.takeIf { it.isNotBlank() }
         if (OverlayBadgeRules.hasPackBadges(stream.badges)) {
             note("overlay.badges skipped=1 reason=incoming")
             return

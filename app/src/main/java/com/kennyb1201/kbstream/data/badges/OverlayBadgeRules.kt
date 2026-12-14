@@ -55,11 +55,18 @@ internal object OverlayBadgeRules {
      * path that keeps the same URL (a recovery to the same link, an engine
      * handoff), and the URL catches a stale result whose generation was never
      * bumped because its site did not adopt a source.
+     *
+     * [capturedUrl] is null for a row that has no link of its own - a hash row
+     * (spec 2026-12-14, F2). Its catch-up is the one that matters most for
+     * TorBox Instant, and it has no URL to compare, so the generation alone
+     * decides: a result for a row the viewer has left is already caught by the
+     * bump that leaving causes.
      */
     fun stillCurrent(
         capturedGeneration: Int,
         currentGeneration: Int,
-        capturedUrl: String,
+        capturedUrl: String?,
         currentUrl: String?
-    ): Boolean = capturedGeneration == currentGeneration && currentUrl == capturedUrl
+    ): Boolean = capturedGeneration == currentGeneration &&
+        (capturedUrl == null || currentUrl == capturedUrl)
 }

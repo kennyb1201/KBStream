@@ -241,7 +241,13 @@ private fun JSONObject.toStream(): Stream = Stream(
         ?.takeIf { it.isNotEmpty() },
     fileIdx = optInt("fileIdx", -1).takeIf { it >= 0 },
     behaviorHints = StreamBehaviorHints(
-        bingeGroup = optString("bingeGroup", "").ifBlank { null }
+        bingeGroup = optString("bingeGroup", "").ifBlank { null },
+        // The release name, carried since spec 2026-12-14 (F3): a TorBox
+        // Instant row has no other release text once its link is a CDN
+        // address, and the overlay's badge catch-up matches the pack against
+        // this row. Absent for every payload written before the field existed,
+        // which reads back as "no filename hint" - the state it had then.
+        filename = optString("filename", "").ifBlank { null }
     ),
     badges = parseSourceBadges(optJSONArray("badges"))
 )

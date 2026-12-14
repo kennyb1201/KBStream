@@ -196,8 +196,16 @@ class TorBoxResolveTest {
             playable.infoHash
         )
         assertNull(playable.fileIdx)
-        assertNull(
-            "the filename hint pointed at the torrent, not at the CDN file",
+        // Moved by spec 2026-12-14 (F3). This used to be assertNull, on the
+        // grounds that the hint pointed at the torrent and not at the CDN file.
+        // It is no longer read as an address by anything: what it IS is the
+        // release name, and after the link is replaced it is the only text on a
+        // TorBox Instant row that names the file. The player overlay's badge
+        // catch-up matches the pack against that text, so clearing it here left
+        // the overlay with a lone Cached chip.
+        assertEquals(
+            "the release name stays on the row: it is the overlay's badge evidence",
+            "E03.mkv",
             playable.behaviorHints?.filename
         )
         assertFalse(

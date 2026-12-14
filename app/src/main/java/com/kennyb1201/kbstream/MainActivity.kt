@@ -5354,6 +5354,15 @@ fun AppRoot(
                                 put("headers", JSONObject(headers as Map<*, *>))
                             }
                             stream.bingeGroup?.let { put("bingeGroup", it) }
+                            // The release name the add-on sent (spec 2026-12-14,
+                            // F3). A TorBox Instant row's only release text is
+                            // this file name, and the overlay's badge catch-up
+                            // matches the pack against the row it is handed - so
+                            // dropping it here left the chips in the picker and
+                            // nowhere in the player.
+                            stream.behaviorHints?.filename
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { put("filename", it) }
                             if (stream.badges.isNotEmpty()) {
                                 val badgesArray = JSONArray()
                                 stream.badges.forEach { badge ->

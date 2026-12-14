@@ -141,6 +141,49 @@ class OverlayBadgeWiringContractTest {
         )
     }
 
+    @Test
+    fun `the release name reaches the overlay on the row it is handed`() {
+        // Spec 2026-12-14, F2/F3. An Instant row's pack chips are matched from
+        // the row's TEXT, and once the link is a CDN address the release name is
+        // the only text it has. Three places dropped it: the resolve cleared the
+        // filename, the launch payload never carried it, and the player's parse
+        // never read it - so the overlay resolved an add-on label and nothing
+        // else, and the row kept its lone Cached chip.
+        val resolve = read("data/debrid/TorBoxResolve.kt")
+        assertTrue(
+            "the resolve must keep the server's filename hint",
+            !flat(resolve).contains("behaviorHints = stream.behaviorHints?.copy(filename = null)")
+        )
+        assertTrue(
+            "and it must say why",
+            resolve.contains("The filename is kept too (spec 2026-12-14, F3)")
+        )
+        val launch = read("MainActivity.kt")
+        assertTrue(
+            "the launch payload must carry it",
+            flat(launch).contains("stream.behaviorHints?.filename ?.takeIf { it.isNotBlank() } ?.let { put(\"filename\", it) }")
+        )
+        assertTrue(
+            "and the shared player parse must read it back",
+            flat(read("ui/player/PlayerSourceExtras.kt"))
+                .contains("filename = optString(\"filename\", \"\").ifBlank { null }")
+        )
+        assertTrue(
+            "the Exo engine builds its own rows from the same payload, so it must " +
+                "read the field too",
+            flat(native).contains("filename = obj.optString(\"filename\", \"\").ifBlank { null }")
+        )
+        assertTrue(
+            "the catch-up must not bail on a row with no link",
+            !flat(helper).contains("val url = stream.url?.takeIf { it.isNotBlank() } ?: return")
+        )
+        assertTrue(
+            "the matcher must read the ranker's own evidence list",
+            flat(read("data/badges/BadgeSession.kt"))
+                .contains("val candidates = BadgeCandidateText.of(stream)")
+        )
+    }
+
     private fun read(path: String): String {
         val prefixes = listOf("", "app/")
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
