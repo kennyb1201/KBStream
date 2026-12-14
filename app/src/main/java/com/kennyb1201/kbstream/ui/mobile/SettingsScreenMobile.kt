@@ -2359,8 +2359,10 @@ private fun PlaybackPaneMobile() {
         // (spec 2026-12-14, F1). The manual source list is untouched.
         SettingsNavRowMobile(
             label = "Autoplay add-ons",
-            description = "$autoplayAddonsValue - which add-ons auto-play may ask. " +
-                "The source list still shows every add-on.",
+            // One sentence, and the value leads: the row has to say what it is
+            // set to and what that does, in the width a phone row gets.
+            description = "$autoplayAddonsValue - autoplay asks only these; the source " +
+                "list still shows every add-on.",
             onClick = { autoplayAddonsOpen = true },
             searchKey = "playback.autoplay-addons"
         )
