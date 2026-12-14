@@ -224,7 +224,12 @@ class MdbListNextUpLegContractTest {
         assertTrue(
             "no key clears the slot (the paused half is empty without one)",
             block.contains("MdbListNextUpResult.NotConfigured ->") &&
-                count(block, "TrackerFeed.MDBLIST") == 2
+                // Four mentions, not two, since 2026-12-14: the two failures
+                // NAME the slot in a noteNotAnswered instead of arriving, so a
+                // paste can tell "still waiting" from "did not answer".
+                count(block, "TrackerFeed.MDBLIST") == 4 &&
+                count(block, "arrivals.arrive(") == 2 &&
+                count(block, "arrivals.noteNotAnswered(") == 2
         )
         val failed = block.substringAfter("is MdbListNextUpResult.Failed ->")
         assertTrue(

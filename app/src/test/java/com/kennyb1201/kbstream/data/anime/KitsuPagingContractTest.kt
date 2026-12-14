@@ -143,10 +143,19 @@ class KitsuPagingContractTest {
         )
         assertTrue(
             "and it republishes the leg's own slot, so one feed cannot erase another",
-            // the fast success, the NotConfigured clear, and the completion's
+            // The fast success, the NotConfigured clear, and the completion's
             // own arrival - three publishes into the one KITSU slot.
-            occurrences(home, "TrackerFeed.KITSU") == 3 &&
-                occurrences(home, "arrivals.arrive(") >= 3
+            //
+            // Five mentions of the slot, not three, since 2026-12-14: a failed
+            // fast read and a failed completion each NAME the slot in a
+            // noteNotAnswered, so a paste can tell "still waiting" from "did
+            // not answer" (the 19:55 paste had no line either way).
+            occurrences(home, "TrackerFeed.KITSU") == 5 &&
+                home.contains("arrivals.arrive(TrackerFeed.KITSU, result.items)") &&
+                home.contains("arrivals.arrive(TrackerFeed.KITSU, emptyList())") &&
+                // the completion's own publish, which wraps onto its own lines
+                home.contains("completed.items") &&
+                occurrences(home, "arrivals.noteNotAnswered(") >= 2
         )
         assertTrue(
             "a failed pass leaves the fast-path cards standing",
