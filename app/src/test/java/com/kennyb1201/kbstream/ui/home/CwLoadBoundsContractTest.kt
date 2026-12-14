@@ -567,10 +567,14 @@ class CwLoadBoundsContractTest {
                 "Trakt's paused sessions" to
                     "private suspend fun loadTraktUpNextItems(",
                 "Trakt's next-episode leg" to
-                    "private suspend fun loadTraktNextEpisodeUpNextItems(",
-                "BingeCat's leg" to
-                    "private suspend fun loadBingeCatUpNextItems("
+                    "private suspend fun loadTraktNextEpisodeUpNextItems("
             )
+
+        // BingeCat is the one leg with a cap now (2026-12-13): its history is
+        // newest-first and this account's is 227 shows, which cost 113 seconds
+        // of TMDB work on a 1.7GB TV (`cwFeed: feed=BINGECAT arrived=+113544ms
+        // cards=227`) for a rail the other four feeds had already filled.
+        // Checked below, with the order that makes it a cap on WORK.
 
         legs.forEach { (name, head) ->
             val body = loader(head)
@@ -584,6 +588,17 @@ class CwLoadBoundsContractTest {
                 body.contains("Semaphore(")
             )
         }
+
+        val bingeCat = loader("private suspend fun loadBingeCatUpNextItems(")
+        assertTrue(
+            "BingeCat trims the newest shows, before any lookup is built",
+            bingeCat.indexOf(".take(MAX_BINGECAT_UP_NEXT_SHOWS)") in 0 until
+                bingeCat.indexOf("buildTrackerNextEpisodeUpNextItem(")
+        )
+        assertTrue(
+            "and it still bounds PARALLELISM",
+            bingeCat.contains("Semaphore(")
+        )
 
         assertFalse(
             "and the anime leg has no cap either",
