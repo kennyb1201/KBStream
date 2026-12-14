@@ -46,10 +46,14 @@ class DetailLoadLegsContractTest {
             viewModel.contains("var firstPaintAt = -1L") &&
                 viewModel.contains("fun markFirstPaint() {\n                if (firstPaintAt >= 0) return")
         )
+        // The arm lost its `if (!isDeepLinkAutoPlay)` wrapper in spec 2026-12-14
+        // (F2), so the pair sits one level out from where this pin found it.
+        // Same rule: the early paint is the one that brings the spinner down
+        // before the refine tail, and it marks the figure.
         assertTrue(
             "the early paint - the one that brings the spinner down before the " +
                 "refine tail - marks it",
-            viewModel.contains("_isLoading.value = false\n                        markFirstPaint()")
+            viewModel.contains("_isLoading.value = false\n                    markFirstPaint()")
         )
         assertTrue(
             "and the finally marks it too, because a load that never reached " +
@@ -90,7 +94,7 @@ class DetailLoadLegsContractTest {
                 viewModel.contains("result to (SystemClock.elapsedRealtime() - started)")
         )
         val earlyPaint =
-            viewModel.indexOf("_isLoading.value = false\n                        markFirstPaint()")
+            viewModel.indexOf("_isLoading.value = false\n                    markFirstPaint()")
         val tailLeg = viewModel.indexOf("\"detail.simkl\"")
         assertTrue(
             "and the paint marker is recorded before the tail's own legs, so a " +

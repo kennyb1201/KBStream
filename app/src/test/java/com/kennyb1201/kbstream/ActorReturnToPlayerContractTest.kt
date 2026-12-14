@@ -331,10 +331,16 @@ class ActorReturnToPlayerContractTest {
             "which reads it, exactly as the Exo engine does",
             mpv.contains("fromActorReturn = intent.getBooleanExtra(\"from_actor_return\", false)")
         )
+        // Order rather than adjacency since spec 2026-12-14 (F3): the source's
+        // open clock is armed between the pause and the load, and the rule this
+        // pins has never been the two calls touching - it is that the pause is
+        // set before mpv opens the file, because mpv auto-plays on loadfile.
+        val pauseAt = mpv.indexOf("if (fromActorReturn) view.setPaused(true)")
+        val loadAt = mpv.indexOf("view.load(")
         assertTrue(
             "and pauses the surface before the session's first load - mpv auto-plays on " +
                 "loadfile, so a pause set after it would let the file start",
-            mpv.contains("if (fromActorReturn) view.setPaused(true) view.load(")
+            pauseAt >= 0 && loadAt > pauseAt
         )
         val actorReturnArm = mpv
             .substringAfter("if (fromActorReturn && !actorReturnOverlayShown) {")

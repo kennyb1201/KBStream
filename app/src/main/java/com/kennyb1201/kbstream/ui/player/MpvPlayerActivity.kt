@@ -8622,6 +8622,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // end no longer exempts the countdown from a viewer pause.
         endDeclared = false
         showLoading("Reconnecting to this source")
+        // A reconnect opens the file again, so it is one more attempt on the
+        // same budget (F3a): a source that will not come back inside the window
+        // is walked past like any other, and the clock the next trace line
+        // prints is this attempt's rather than the session's.
+        armOpenBudget()
         surface?.load(
             MpvPlayerView.LoadRequest(
                 url = url,

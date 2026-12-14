@@ -64,10 +64,17 @@ class DetailBingeCatWatchedUnionContractTest {
             apply.contains("bingecatWatchedEpisodes = episodes") &&
                 apply.contains("bingecatKeysReadFor = parentId")
         )
+        // Anchored on the write rather than on the text before the first log
+        // call: since spec 2026-12-14 (F2) a stale leg logs and returns before
+        // the write, so "everything up to the first log" is no longer the
+        // guard - the guard is the one surrounding the two assignments.
         assertTrue(
             "a read that did not answer keeps both - the rule the other legs " +
                 "were fixed to",
-            apply.substringBefore("logWatchedLeg").contains("if (episodes != null)")
+            apply.contains(
+                "if (episodes != null) {\n            bingecatWatchedEpisodes = episodes\n" +
+                    "            bingecatKeysReadFor = parentId"
+            )
         )
         assertTrue(
             "and the leg reports itself in the diagnostics line - now with how " +
