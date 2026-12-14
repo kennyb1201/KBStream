@@ -51,7 +51,19 @@ internal data class ResolveStory(
      * Whether this resolve was one leg of a two-row race (spec round 2, F2/F4):
      * `won`, `lost`, or `none` for a resolve that was not raced.
      */
-    var race: String = "none"
+    var race: String = "none",
+    /**
+     * The persisted resolve memo, named for the paste (spec round 3, F1): `hit`
+     * when the account answer came from it, `miss` when it had nothing usable
+     * for this hash, `-` when this resolve never looked (a cloud file).
+     *
+     * `account=memo` already said a hit had happened; what it could not say is
+     * how old the remembered answer was, and that is the number that decides
+     * whether the seven-day window is the right length.
+     */
+    var memo: String = "-",
+    /** The age of the memo entry a [memo] hit used, in hours. */
+    var memoAgeHours: Long = 0L
 ) {
 
     /**
@@ -81,7 +93,15 @@ internal data class ResolveStory(
             "dl=$dlAttempts total=${totalMs}ms outcome=$outcome premint=$premint" +
             // Only a raced resolve carries the word, so every line that existed
             // before this round reads exactly as it did.
-            (if (race == "none") "" else " race=$race")
+            (if (race == "none") "" else " race=$race") +
+            // Counts and ages only, never a hash or an id. A resolve that never
+            // consulted the memo says nothing, so the cloud path's line is
+            // unchanged.
+            when (memo) {
+                "hit" -> " memo=hit age=${memoAgeHours}h"
+                "miss" -> " memo=miss"
+                else -> ""
+            }
         val slow = slowStage() ?: return text
         // The stage times only when the resolve was felt (spec 2026-12-11, F4):
         // a fast line stays exactly the line it always was, and a slow one says

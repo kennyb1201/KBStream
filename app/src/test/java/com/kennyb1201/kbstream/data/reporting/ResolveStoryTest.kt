@@ -110,4 +110,31 @@ class ResolveStoryTest {
     fun `the budget is the spec's three seconds`() {
         assertEquals(3_000L, ResolveStory.SLOW_MS)
     }
+
+    @Test
+    fun `a memo hit names its age and a miss says so`() {
+        val hit = ResolveStory(
+            cached = "net",
+            account = "memo",
+            files = "memo",
+            dlAttempts = 1,
+            totalMs = 400L,
+            outcome = "played",
+            memo = "hit",
+            memoAgeHours = 26L
+        ).line()
+        assertTrue(
+            "the age is what decides whether seven days is the right window",
+            hit.contains("memo=hit age=26h")
+        )
+        assertTrue("and a miss is its own answer", ResolveStory(memo = "miss").line().contains("memo=miss"))
+    }
+
+    @Test
+    fun `a resolve that never looked at the memo says nothing about it`() {
+        // The cloud-file path builds a throwaway story; its line must read as it
+        // did before this round.
+        val line = ResolveStory(cached = "net", account = "mylist", outcome = "played").line()
+        assertTrue("no memo field", !line.contains("memo="))
+    }
 }

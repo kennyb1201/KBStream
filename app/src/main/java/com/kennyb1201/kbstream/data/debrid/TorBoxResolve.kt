@@ -512,8 +512,8 @@ internal object TorBoxResolve {
      * The minted link for [hash], with the stages it took recorded in [story].
      *
      * The account answer comes from the persisted memo FIRST (spec F1): a hash
-     * this profile resolved within the hour names its torrent and its files, so
-     * the play is one `requestdl` and no `mylist` at all. A memo entry the
+     * this profile resolved within seven days names its torrent and its files,
+     * so the play is one `requestdl` and no `mylist` at all. A memo entry the
      * account no longer serves (the viewer deleted it) is proven dead by that
      * one call, dropped, and the live path is taken EXACTLY ONCE - never a
      * loop, and never a second look at the same stale entry.
@@ -530,12 +530,23 @@ internal object TorBoxResolve {
         val startedAt = System.currentTimeMillis()
         val memo = memoEntry(context, apiKey, hash)
         val now = System.currentTimeMillis()
-        if (memo != null && TorBoxResolveMemo.usable(memo, now)) {
+        // Named for the paste (spec round 3, F1) before the branch, so a resolve
+        // that read the memo and could not use it says `memo=miss` rather than
+        // saying nothing at all - the two are different answers, and only the
+        // second one is a bug.
+        val usableMemo = memo?.takeIf { TorBoxResolveMemo.usable(it, now) }
+        if (usableMemo != null) {
+            story.memo = "hit"
+            story.memoAgeHours = (now - usableMemo.atMs).coerceAtLeast(0L) / 3_600_000L
+        } else {
+            story.memo = "miss"
+        }
+        if (usableMemo != null) {
             story.account = "memo"
             story.files = "memo"
             val torrent = Torrent(
-                id = memo.torrentId,
-                files = memo.files.map { TorrentFile(it.id, it.name, it.size) }
+                id = usableMemo.torrentId,
+                files = usableMemo.files.map { TorrentFile(it.id, it.name, it.size) }
             )
             val file = pickFile(torrent.files, stream.fileIdx, stream.behaviorHints?.filename)
             if (file != null) {

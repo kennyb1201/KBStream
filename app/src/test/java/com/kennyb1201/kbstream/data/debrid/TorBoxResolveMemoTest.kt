@@ -11,10 +11,11 @@ import org.junit.Test
  * The resolve used to remember a hash's torrent id in memory only, so every
  * cold start downloaded the whole account to find one hash and then asked for
  * the file list again. What makes that safe to keep on disk is not the write, it
- * is the rules around it: an entry is worth something for exactly the same hour
- * the in-memory memo trusted it, an entry with no files may name a torrent but
- * may not answer a play, an entry the viewer's account no longer serves is
- * dropped, and one account's ids can never be read as another's.
+ * is the rules around it: an entry is worth something for seven days (round 3,
+ * F1 - one hour bought nothing for a play repeated the next day), an entry with
+ * no files may name a torrent but may not answer a play, an entry the viewer's
+ * account no longer serves is dropped, and one account's ids can never be read
+ * as another's.
  *
  * The codec is pinned too, because a file name is arbitrary text: it may carry
  * any of the separators this format uses, and a name that breaks the line would
@@ -36,15 +37,77 @@ class TorBoxResolveMemoTest {
     // ── trust window ─────────────────────────────────────────────────────────
 
     @Test
-    fun `an entry is trusted for exactly the hour the in-memory memo used`() {
-        assertEquals(60 * 60_000L, TorBoxResolveMemo.TTL_MS)
-        val fresh = entry(atMs = 10_000L)
-        assertTrue(TorBoxResolveMemo.fresh(fresh, 10_000L))
-        assertTrue(TorBoxResolveMemo.fresh(fresh, 10_000L + TorBoxResolveMemo.TTL_MS - 1))
-        assertFalse(
-            "past the hour an id may name a torrent the viewer deleted; the live",
-            TorBoxResolveMemo.fresh(fresh, 10_000L + TorBoxResolveMemo.TTL_MS)
+    fun `an entry is trusted for seven days`() {
+        assertEquals(7 * 24 * 60 * 60_000L, TorBoxResolveMemo.TTL_MS)
+        val day = 24 * 60 * 60_000L
+        val seeded = entry(atMs = 0L)
+        assertTrue("a play yesterday is still true today", TorBoxResolveMemo.fresh(seeded, day))
+        assertTrue(
+            "six days old is inside the window (spec round 3, F1)",
+            TorBoxResolveMemo.fresh(seeded, 6 * day)
         )
+        assertFalse(
+            "eight days old is not: the live path runs",
+            TorBoxResolveMemo.fresh(seeded, 8 * day)
+        )
+        assertFalse(
+            "and the boundary is the window itself",
+            TorBoxResolveMemo.fresh(seeded, TorBoxResolveMemo.TTL_MS)
+        )
+    }
+
+    @Test
+    fun `a dead entry at any age drops and the live path runs once`() {
+        // The rule that makes seven days safe (F1): the ONLY thing that makes an
+        // entry wrong is a deletion, and a deletion is proven by one refused
+        // mint. The rules this depends on: the entry is still usable, and
+        // forgetting it leaves nothing to look at a second time.
+        val day = 24 * 60 * 60_000L
+        val old = entry(atMs = 0L)
+        assertTrue("still usable on day six", TorBoxResolveMemo.usable(old, 6 * day))
+        val entries = mapOf(TorBoxResolveMemo.entryKey(key, "p1", hash) to old)
+        val dropped = TorBoxResolveMemo.forget(
+            entries,
+            TorBoxResolveMemo.entryKey(key, "p1", hash)
+        )
+        assertTrue("one drop leaves nothing to retry", dropped.isEmpty())
+        assertEquals(
+            "forgetting a key that is already gone changes nothing",
+            dropped,
+            TorBoxResolveMemo.forget(dropped, TorBoxResolveMemo.entryKey(key, "p1", hash))
+        )
+    }
+
+    @Test
+    fun `the file stays small at its entry ceiling`() {
+        // Size is pinned because the ceiling is 500 entries now, not 120: one
+        // entry is a few hundred bytes, so the file stays in the hundreds of
+        // kilobytes - which is the reason the byte guard is a guard and not the
+        // usual bound.
+        val now = 5_000_000_000L
+        var entries = emptyMap<String, TorBoxResolveMemo.Entry>()
+        repeat(TorBoxResolveMemo.MAX_ENTRIES) { index ->
+            entries = TorBoxResolveMemo.upsert(
+                entries,
+                TorBoxResolveMemo.entryKey(key, "p1", "hash$index"),
+                entry(
+                    torrentId = index.toLong(),
+                    atMs = now + index,
+                    files = listOf(
+                        TorBoxResolveMemo.File(1, "Show.S01E01.1080p.WEB-DL.mkv", 1_500_000_000L),
+                        TorBoxResolveMemo.File(2, "Show.S01E01.1080p.WEB-DL.en.srt", 90_000L)
+                    )
+                ),
+                now + index
+            )
+        }
+        val bytes = TorBoxResolveMemo.encode(entries).length
+        assertEquals(TorBoxResolveMemo.MAX_ENTRIES, entries.size)
+        assertTrue(
+            "500 two-file entries encode to ${bytes}B, under the 512KB guard",
+            bytes < TorBoxResolveMemo.MAX_BYTES
+        )
+        assertTrue("and the guard is not the binding limit here", bytes < 400_000)
     }
 
     @Test
@@ -91,7 +154,9 @@ class TorBoxResolveMemoTest {
     @Test
     fun `upsert drops expired entries and keeps the file bounded`() {
         val now = 5_000_000L
-        val stale = entry(atMs = 0L)
+        // Eight days old: past the seven-day window (round 3, F1). It used to be
+        // eight minutes, which was past the OLD one-hour window.
+        val stale = entry(atMs = now + 1L - 8 * 24 * 60 * 60_000L)
         val fresh = entry(atMs = now - 1_000L)
         val next = TorBoxResolveMemo.upsert(mapOf("stale" to stale), "fresh", fresh, now)
         assertEquals(setOf("fresh"), next.keys)

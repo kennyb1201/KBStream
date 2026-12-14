@@ -28,14 +28,39 @@ package com.kennyb1201.kbstream.data.debrid
 internal object TorBoxResolveMemo {
 
     /**
-     * How long an entry is trusted: the same hour the in-memory id memo used,
-     * and the same hour TorBox caches `checkcached`. Longer would trust an id
-     * the viewer may have deleted; shorter would re-pay the lookup for nothing.
+     * How long an entry is trusted (spec round 3, F1).
+     *
+     * It was one hour - the same hour TorBox caches `checkcached` - and that
+     * bought nothing for the case the memo exists for: a play today and the same
+     * play tomorrow paid two full account lookups. A torrent id and its file
+     * list do not change while the torrent is in the account, and the one way
+     * they go stale (the viewer deletes it) is already covered: the mint proves
+     * it dead with ONE `requestdl`, drops the entry, and the live path runs once.
+     *
+     * A week, not forever: an id the account no longer serves costs one refused
+     * mint and one account read even at seven days, and a bound keeps a device
+     * that changed accounts from trusting ids it can never use.
      */
-    const val TTL_MS = 60 * 60_000L
+    const val TTL_MS = 7 * 24 * 60 * 60_000L
 
-    /** Ceiling on the file, so browsing cannot grow it without bound. */
-    const val MAX_ENTRIES = 120
+    /**
+     * Ceiling on entries, so browsing cannot grow the file without bound.
+     *
+     * It was 120. Seven days of one profile's browsing is a few hundred titles,
+     * and thinning at 120 dropped entries that were still true - each one a full
+     * `mylist` the next cold play paid again.
+     */
+    const val MAX_ENTRIES = 500
+
+    /**
+     * Ceiling on the ENCODED file, which the entry count cannot express: one
+     * season pack's entry is thirty times a single-episode one.
+     *
+     * 500 epsiodes' worth of entries encode to well under this (see the size
+     * test), so the count is what normally bounds the file; this is the guard
+     * for a device whose entries are all packs.
+     */
+    const val MAX_BYTES = 512 * 1024
 
     /** One file of a remembered torrent. */
     data class File(val id: Int, val name: String, val size: Long)
@@ -85,11 +110,22 @@ internal object TorBoxResolveMemo {
             if (fresh(existing, nowMs)) next[existingKey] = existing
         }
         next[key] = entry
-        if (next.size <= MAX_ENTRIES) return next
-        // Oldest out first: a resolve that keeps missing re-adds its own entry,
-        // so the entries that survive are the ones being used.
-        val drop = next.size - MAX_ENTRIES
-        next.entries.sortedBy { it.value.atMs }.take(drop).forEach { next.remove(it.key) }
+        if (next.size > MAX_ENTRIES) {
+            // Oldest out first: a resolve that keeps missing re-adds its own
+            // entry, so the entries that survive are the ones being used.
+            val drop = next.size - MAX_ENTRIES
+            next.entries.sortedBy { it.value.atMs }.take(drop).forEach { next.remove(it.key) }
+        }
+        // The byte ceiling, oldest first, and only encoded when the count alone
+        // did not thin it: this is the pack-heavy case, not the common one.
+        if (next.size > 1 && encode(next).length > MAX_BYTES) {
+            val byAge = next.entries.sortedBy { it.value.atMs }
+            for (candidate in byAge) {
+                if (next.size <= 1) break
+                next.remove(candidate.key)
+                if (encode(next).length <= MAX_BYTES) break
+            }
+        }
         return next
     }
 
