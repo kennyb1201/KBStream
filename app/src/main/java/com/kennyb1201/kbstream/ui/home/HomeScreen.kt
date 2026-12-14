@@ -364,6 +364,16 @@ private const val HOME_TOP_BAR_DRIVE_MAX_FRAMES = 180
  */
 private const val CW_ROOT_VERIFY_TIMEOUT_MS = 5_000L
 
+/**
+ * How long a resume waits before Home's Continue Watching catch-up starts.
+ *
+ * Long enough to outlast the frame in which a player's result still has Home
+ * composed (the result and the screen change both land in one resume), and
+ * short enough that an ordinary return to Home cannot be seen to skip it. See
+ * the ON_RESUME effect in the TV screen.
+ */
+private const val HOME_RESUME_CATCH_UP_DELAY_MS = 600L
+
 private val HomeHeroHeight = 300.dp
 
 private val RailTopContentPadding = 0.dp
@@ -7271,9 +7281,26 @@ fun HomeScreen(
         }
     }
 
-    LifecycleEventEffect(
-        Lifecycle.Event.ON_RESUME
-    ) {
+    // A resume's catch-up waits one beat before it starts (2026-12-14).
+    //
+    // Returning from the player raises ON_RESUME while this screen is still the
+    // composed one, and the player's result then sends the viewer to a title's
+    // page one frame later. The catch-up used to start inside that window, so a
+    // return into Detail spent seconds rebuilding every Continue Watching card
+    // underneath the page the viewer was opening: the 10:35 TCL paste reads
+    // `cwComposed=9097ms` beside `frame: detail-walk p95=3366ms` and
+    // `input: max=1425ms over33=51 stale=1`, which is the reported "details took
+    // about a minute, and my press did not register".
+    //
+    // Deferred into an effect tied to this composition, a resume that LEAVES
+    // Home never starts it - the effect is cancelled with the screen. An
+    // ordinary return to Home still gets its catch-up, one beat later, with the
+    // rail on screen as the thing the work is for.
+    var homeResumeTick by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { homeResumeTick += 1 }
+    LaunchedEffect(homeResumeTick) {
+        if (homeResumeTick == 0) return@LaunchedEffect
+        delay(HOME_RESUME_CATCH_UP_DELAY_MS)
         viewModel.refreshUpNext()
         viewModel.refreshWatchedStatusForCurrentRails()
     }

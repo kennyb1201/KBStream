@@ -5329,8 +5329,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }.onFailure { Log.w("INTRO_DB", "auto-skip failed", it) }
         handler.post {
             btnSkipIntro.visibility = View.GONE
-            if (btnSkipIntro.isFocused) playerView.requestFocus()
+            if (btnSkipIntro.isFocused) parkFocusAfterSkipPrompt()
         }
+    }
+
+    /**
+     * Hands the D-pad back to whoever owns it once a skip prompt hides.
+     *
+     * The credits recommendations own it while they are up, and this used to
+     * park the focus on the video surface instead. The panel then had no focus,
+     * so its own first-press rule swallowed the viewer's press to put it back -
+     * the field report of 2026-12-14: "I clicked DETAILS in the popup and it
+     * took two presses to register". The surface is still the answer when the
+     * panel is not up, or has nothing focusable to park on yet.
+     */
+    private fun parkFocusAfterSkipPrompt() {
+        if (creditsPanelForeground() && bywUi.focusFirst()) return
+        playerView.requestFocus()
     }
 
     /**
@@ -17545,9 +17560,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     btnSkipIntro.translationX = 0f
                     KbViewMotion.fadeOut(btnSkipIntro)
                     // If focus was parked on the button when it hid (e.g.
-                    // the user paused mid-intro), pull it back to the
-                    // surface so no ghost focus target remains.
-                    if (wasFocused) playerView.requestFocus()
+                    // the user paused mid-intro), pull it back so no ghost
+                    // focus target remains - to the credits panel when it is
+                    // the thing now up, not to the surface underneath it.
+                    if (wasFocused) parkFocusAfterSkipPrompt()
                 }
             }
             handler.postDelayed(this, 750L)
