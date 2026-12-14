@@ -456,6 +456,16 @@ internal object TorBoxResolve {
             .toList()
         // One hash is what the row itself asks for; batching it buys nothing.
         if (hashes.size < 2) return
+        // One warm per landing (spec round 3, F2): a list the viewer has already
+        // landed on holds an answer for every hash, and TorBox answers the same
+        // hour from its own cache - so a second batch here is a request spent to
+        // learn what this process already knows. It fires again as soon as one
+        // hash is missing or older than the hour, which is exactly when the
+        // answer would differ.
+        if (TorBoxClient.answersAll(hashes)) {
+            TorBoxTrace.note("cached prefetch skipped: ${hashes.size} hashes already answered")
+            return
+        }
         // Cancellable: best-effort never at the cost of the cancel - a Back
         // press on the splash must end the resolve here, not after this request
         // (spec 2026-12-01, F1.2).

@@ -1538,6 +1538,24 @@ class StreamsViewModel @Inject constructor(
         }
         val knownCached = TorBoxClient.knownCached(badgeHashes)
         val markedStreams = TorBoxCachedBadges.mark(withBadges, knownCached)
+        // The PICKER's list is now on screen and the viewer is about to press a
+        // row. Warm the cached answers for the whole landing in one request
+        // HERE, beside the return (spec round 3, F2): the press then finds every
+        // hash answered instead of spending the batch on the splash.
+        //
+        // Picker only: an autoplay resolve (a non-null grace) collects and
+        // checks its own rows as they answer, and warms before its walk - a
+        // second batch would be the same question during its own grace.
+        //
+        // Fire-and-forget and best-effort, exactly like the walk's own call. The
+        // answered-check inside makes that later call a no-op, so a landing and
+        // its press cost ONE batch, not two. Cancellable with the screen: this
+        // runs in the view model's scope, so leaving the picker ends it.
+        if (badgesAwaited) {
+            viewModelScope.launch {
+                TorBoxResolve.prefetchCached(getApplication(), withBadges)
+            }
+        }
 
         // Per-add-on groupings for the picker's tabs: each add-on's own list,
         // prepared by the SAME rules and in the same order as the merged one -

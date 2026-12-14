@@ -132,6 +132,27 @@ internal object TorBoxClient {
     }
 
     /**
+     * True when this process already holds a FRESH answer for EVERY hash in
+     * [hashes] - cached or not (spec round 3, F2).
+     *
+     * [knownCached] answers "which of these are in the account". This answers
+     * the different question a warm asks before it spends a request: "does the
+     * memo need asking at all". A list the viewer has already landed on holds
+     * an answer for every one of its hashes, and TorBox would answer the same
+     * hour from its own one-hour cache - so the batch buys nothing and costs the
+     * account's rate limit on every return to the same sources.
+     */
+    fun answersAll(hashes: Collection<String?>): Boolean {
+        if (cache.isEmpty()) return false
+        val cleaned = hashes.mapNotNull { it?.trim()?.lowercase() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return false
+        val learnedAt = cleaned.mapNotNull { hash -> cache[hash]?.let { hash to it.atMs } }.toMap()
+        // The rule itself is [TorBoxWarmRule], so its edge cases are a unit
+        // test rather than a reading of this object.
+        return TorBoxWarmRule.answersAll(learnedAt, cleaned, System.currentTimeMillis(), CACHE_TTL_MS)
+    }
+
+    /**
      * What TorBox says about [hashes]: cached hashes when it ANSWERED, and
      * [TorBoxCachedAnswer.Unavailable] when nothing is known (no key, no hash it
      * could look up, or no batch answered).
