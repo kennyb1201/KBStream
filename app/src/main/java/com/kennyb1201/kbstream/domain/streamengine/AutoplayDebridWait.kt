@@ -62,13 +62,26 @@ internal object AutoplayDebridWait {
      * Whether the viewer's wait must be extended past its own setting.
      *
      * [debridOutstanding] is how many debrid-capable add-ons have not answered;
-     * [hasDebridHead] is whether a debrid-class (or proven-cached hash) row good
-     * enough to start is already in hand - which is the ONLY thing that makes a
-     * press stop early on debrid. With none in hand, an outstanding debrid add-on
-     * is worth the extension; otherwise the wait is unchanged.
+     * [hasDebridHead] is whether a debrid-class row good enough to start is
+     * already in hand - which is the ONLY thing that makes a press stop early on
+     * debrid. With none in hand, an outstanding debrid add-on is worth the
+     * extension; otherwise the wait is unchanged.
+     *
+     * [headIsProbed] is F4 of spec 2026-12-14: a head that is a HASH without a
+     * link yet (no URL, so no probe) has not been proven to open. The 15:03
+     * paste closed `reason=fast-good waited=7100ms addons=2/4
+     * debridOutstanding=1` on exactly such a head - an AIOSInstant hash at rank
+     * 1 - and the first picks then died on open. So a debrid head only releases
+     * the hold when there is a link to have probed; an unprobed hash head keeps
+     * the collection open until the outstanding debrid add-on answers, inside
+     * the same [DEBRID_WAIT_MS] deadline. No wait setting is raised.
      */
-    fun holdOpen(debridOutstanding: Int, hasDebridHead: Boolean): Boolean =
-        debridOutstanding > 0 && !hasDebridHead
+    fun holdOpen(
+        debridOutstanding: Int,
+        hasDebridHead: Boolean,
+        headIsProbed: Boolean = true
+    ): Boolean =
+        debridOutstanding > 0 && (!hasDebridHead || !headIsProbed)
 
     /** The hard end of the extension: the press plus one add-on timeout. */
     fun deadlineMs(pressStartedAtMs: Long): Long = pressStartedAtMs + DEBRID_WAIT_MS

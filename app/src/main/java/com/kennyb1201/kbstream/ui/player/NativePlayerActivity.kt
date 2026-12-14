@@ -113,6 +113,7 @@ import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.LanePoolDataSourceFactory
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.NextEpisodeHeadStart
+import com.kennyb1201.kbstream.data.player.HostFailureMemory
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.StreamDiskCache
@@ -3223,6 +3224,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private val sessionDeadAddons = mutableSetOf<String>()
 
+    /**
+     * The engine that has already refused the link being opened, when this
+     * session arrived from the other one (spec 2026-12-14, F1).
+     *
+     * Null means nobody has tried it, so this engine's own open failure may hand
+     * the row to the other engine instead of walking past it. Cleared whenever
+     * the source changes: the marker belongs to one link.
+     */
+    private var crossEngineTried: PlaybackEngineKind? = null
+
     private var currentSourceIndex = -1
     private var autoSourceSwitchCount = 0
     private val MAX_AUTO_SOURCE_SWITCHES = 2
@@ -5047,6 +5058,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // across an engine handoff; no call site below consults it (see
         // [selectedAddon]).
         selectedAddon = intent.getStringExtra("selected_addon")?.takeIf { it.isNotBlank() }
+        // Spec 2026-12-14, F1: the engine that has already refused the link this
+        // session was handed. Set by the MPV engine's handoff, absent on every
+        // ordinary launch.
+        crossEngineTried = PlaybackEngineKind.parse(
+            intent.getStringExtra(CrossEngineRetry.EXTRA_ENGINE_ALREADY_TRIED)
+        )
 
         // Parse cast from JSON
         val castJson = intent.playerPayload(this, "cast_json")
@@ -15748,8 +15765,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // source is tried rather than a card. See
         // [MAX_UNOPENABLE_RETRY_ATTEMPTS] and [PlaybackRecoveryRules.isUnopenableSource].
         val unopenable = lastPlaybackError?.let { PlaybackRecoveryRules.isUnopenableSource(it) } == true
+        if (unopenable) {
+            // F5 (spec 2026-12-14): the family that refused this link is
+            // remembered past this session, so the next press can probe its rows
+            // first. Hosts only; the store is per process and expires.
+            HostFailureMemory.note(hostOf(currentUrl), android.os.SystemClock.elapsedRealtime())
+        }
         val attemptLimit = if (unopenable) MAX_UNOPENABLE_RETRY_ATTEMPTS else MAX_RETRY_ATTEMPTS
         if (retryAttempt >= attemptLimit) {
+            // F1 (spec 2026-12-14): this source has spent THIS engine's own
+            // retries. An Exo open failure is not proof the link is dead - the
+            // field report is "it says it can't play on Exo but then it does" -
+            // so the same URL goes to the other engine before the walk moves to
+            // another row. The successor carries the whole ranked list and the
+            // playhead, and its own failure walks on from this row.
+            if (unopenable && crossEngineHandOff()) return
             if (unopenable &&
                 tryNextSource(
                     statusText = "That source won't open. Trying the next one…",
@@ -17735,6 +17765,38 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * its headers, the separate audio track, the playhead, and the canonical
      * parent id the watch-history row is keyed by.
      */
+    /**
+     * Gives the link this engine could not open to the other engine (spec
+     * 2026-12-14, F1).
+     *
+     * One shot per link: [crossEngineTried] is set by the arriving handoff and
+     * cleared whenever the source changes, so two engines cannot bounce a dead
+     * link between themselves. Live TV and a DRM session never cross - their own
+     * guards say why - and a handoff already under way is not started twice.
+     *
+     * No verdict is shown here. The splash already says "Trying another
+     * source…", and the error card stays for a session that runs out of
+     * engines and rows (F2).
+     */
+    private fun crossEngineHandOff(): Boolean {
+        if (isLiveChannel || drmLicenseUrl != null) return false
+        if (mpvHandoffStarted || isFinishing || isDestroyed) return false
+        if (!CrossEngineRetry.mayCross(PlaybackEngineKind.EXO, crossEngineTried)) return false
+        if (currentUrl.isBlank()) return false
+        PlaybackEngineTrace.note(
+            PlaybackEngineTrace.describe(
+                cause = "Exo open failed, crossing engines on the same link",
+                detail = "${CrossEngineRetry.attempt(PlaybackEngineKind.EXO, false, 0L)} " +
+                    "code=${lastPlaybackError?.errorCode ?: -1} " +
+                    "host=${hostOf(currentUrl) ?: "-"} -> engine=mpv same link"
+            )
+        )
+        return handOffToMpv(
+            reason = "open failure",
+            errorCode = lastPlaybackError?.errorCode
+        )
+    }
+
     private fun handOffToMpv(
         reason: String,
         manual: Boolean = false,
@@ -17799,6 +17861,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             putExtra(MpvPlayerActivity.EXTRA_MPV_FALLBACK, true)
             putExtra(MpvPlayerActivity.EXTRA_MPV_FALLBACK_REASON, reason)
+            // F1: the successor gets the SAME link this engine could not open, so
+            // it must not hand that row straight back here.
+            putExtra(CrossEngineRetry.EXTRA_ENGINE_ALREADY_TRIED, PlaybackEngineKind.EXO.id)
             // Speed does not survive in PlayerTitlePrefs, so it travels in the
             // launch - otherwise the switch silently put playback back at 1x.
             putExtra(EXTRA_PLAYBACK_SPEED, playbackSpeed)
@@ -19038,6 +19103,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 "index=$currentSourceIndex/${sources.size} auto=$isAutoRecovery " +
                 "label=$currentSourceLabel"
         )
+        // F1 (spec 2026-12-14): the marker belongs to ONE link. A different row
+        // has not been tried by the other engine, so this session may cross on
+        // it - and this is also what keeps a walk from re-crossing forever.
+        crossEngineTried = null
         currentUrl = newUrl
         currentAudioUrl = stream.audioUrl
         // A different source is a different question, so the rebuild budget

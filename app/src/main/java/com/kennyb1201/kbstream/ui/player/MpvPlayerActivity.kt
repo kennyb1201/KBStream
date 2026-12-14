@@ -62,6 +62,7 @@ import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
+import com.kennyb1201.kbstream.data.player.HostFailureMemory
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.NextEpisodeHeadStart
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
@@ -179,6 +180,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     internal fun exoSwitchIntent(base: Intent): Intent =
         Intent(base).apply {
             setClass(this@MpvPlayerActivity, NativePlayerActivity::class.java)
+            // Spec 2026-12-14, F1: the successor is being given the SAME link
+            // this engine could not open, so it must know that - otherwise its
+            // own failure would hand the row straight back here and the two
+            // engines would bounce a dead link between them.
+            putExtra(CrossEngineRetry.EXTRA_ENGINE_ALREADY_TRIED, PlaybackEngineKind.MPV.id)
             // The speed this session is playing at goes with the switch, or the
             // successor starts at 1x (see EXTRA_PLAYBACK_SPEED).
             putExtra(EXTRA_PLAYBACK_SPEED, playbackSpeed)
@@ -1214,6 +1220,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * field the switch line prints.
      */
     private var lastAttemptOutcome = "-"
+
+    /**
+     * The engine that has ALREADY refused the link this session is on, when this
+     * session arrived from one (spec 2026-12-14, F1).
+     *
+     * Null means nobody has tried it: this engine's own open failure may hand the
+     * row to the other engine instead of walking past it. Cleared whenever the
+     * source changes, because the marker belongs to one link, not the session.
+     */
+    private var crossEngineTried: PlaybackEngineKind? = null
 
     /**
      * Sources this session has walked past because their DECODER would not
@@ -2269,6 +2285,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // MANUAL advance stays inside. Absent (All, or a launch with no picker
         // at all) reads as null, which is the merged walk.
         selectedAddon = intent.getStringExtra("selected_addon")?.takeIf { it.isNotBlank() }
+        // F1: whether the other engine has already had this link. Nothing on the
+        // launch means nothing has, which is every ordinary launch.
+        crossEngineTried = PlaybackEngineKind.parse(
+            intent.getStringExtra(CrossEngineRetry.EXTRA_ENGINE_ALREADY_TRIED)
+        )
         // Whether a Dolby Vision label is worth anything on this box, read the
         // same way the resolver reads it (see StreamsViewModel): the device has
         // to advertise a DV decoder AND the viewer must not have said their
@@ -4778,6 +4799,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         val resumeAt = (if (positionMs > 0L) positionMs else startPositionMs).coerceAtLeast(0L)
         currentUrl = newUrl
+        // F1: the marker belongs to ONE link. A different row has not been tried
+        // by the other engine, so this session may cross on it.
+        crossEngineTried = null
         // A new stream's rate is unknown until something reports one, so the
         // previous stream's is forgotten rather than left to be re-offered on a
         // resume: a 24 fps film's rate applied to the 60 fps channel the viewer
@@ -8428,6 +8452,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
+     * Whether this engine's failure may be answered by the OTHER engine instead
+     * of by the walk (spec 2026-12-14, F1).
+     *
+     * False when a handoff is already under way (the switch's own guard would
+     * return silently and the session would sit on a splash), when there is no
+     * URL to hand over, and when the arriving extra says the other engine has
+     * already refused this very link.
+     */
+    private fun crossEngineAllowed(): Boolean =
+        currentUrl.isNotBlank() && !playerSwitchStarted && intent != null &&
+            !isFinishing && !isDestroyed &&
+            CrossEngineRetry.mayCross(PlaybackEngineKind.MPV, crossEngineTried)
+
+    /**
      * The open-failure ladder, shared by the engine's own callback and the
      * per-source open budget (spec 2026-12-14, F3).
      *
@@ -8447,6 +8485,29 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         openFailureSourcesTried += 1
         lastAttemptOutcome = attemptOutcome(failedHost, opened = false)
         val hostFails = MpvHostTally.noteFailure(mpvHostFails, failedHost)
+        // F5 (spec 2026-12-14): the family is remembered past this session, so
+        // the next press can probe its rows first and lead with the other engine.
+        HostFailureMemory.note(failedHost, android.os.SystemClock.elapsedRealtime())
+        // F1: the same link, in the other engine, before this one is written off.
+        // An MPV open refusal on a tb-cdn edge is the field's own case: Exo
+        // played that kind of row fine. Both engines carry the whole ranked list
+        // and the playhead through the handoff, so the successor resumes here and
+        // walks on itself if the link really is dead.
+        if (crossEngineAllowed()) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.note(
+                com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.describe(
+                    cause = "MPV open failed, crossing engines on the same link",
+                    detail = "${CrossEngineRetry.attempt(PlaybackEngineKind.MPV, false, 0L)} " +
+                        "attempt=$lastAttemptOutcome -> engine=exo same link " +
+                        "hostHints=$hostFails skipped=$mpvHostSkipped"
+                )
+            )
+            // The splash says the neutral thing, never a verdict: the other
+            // engine has not had its turn yet (spec F2).
+            if (!firstFrameRendered) showLoading(SOURCE_RETRY_SUBTITLE)
+            switchToExoPlayer()
+            return
+        }
         val advance =
             PlaybackRecoveryRules.shouldAdvancePastOpenFailure(
                 sourcesTried = openFailureSourcesTried,

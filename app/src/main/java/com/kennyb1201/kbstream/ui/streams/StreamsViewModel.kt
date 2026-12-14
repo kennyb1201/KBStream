@@ -1127,8 +1127,18 @@ class StreamsViewModel @Inject constructor(
                 // hand, no debrid add-on installed, or the last one answering
                 // all drop the hold on the next pass, so the wait setting is
                 // otherwise untouched.
+                // F4 (spec 2026-12-14): a head that is only a hash has no link
+                // to have opened. While a debrid add-on is still out, that head
+                // is not yet evidence the press can start, and the 15:03 paste
+                // closed fast on exactly one and then failed its first picks on
+                // open. `probed` here means "there is a URL that could have been
+                // tried", which is the only kind of head this window may trust.
                 val debridHeldOpen =
-                    AutoplayDebridWait.holdOpen(debridOutstandingNow, headReleases)
+                    AutoplayDebridWait.holdOpen(
+                        debridOutstanding = debridOutstandingNow,
+                        hasDebridHead = headReleases,
+                        headIsProbed = goodHead?.url?.isNotBlank() == true
+                    )
                 val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
                     AutoplayDebridWait.graceCloseAtMs(
                         graceOpenedAtMs = graceOpenedAtMs,
