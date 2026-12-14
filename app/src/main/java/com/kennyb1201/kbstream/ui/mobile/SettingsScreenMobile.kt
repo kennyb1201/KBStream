@@ -2802,6 +2802,21 @@ private fun PlaybackPaneMobile() {
             )
         }
     }
+
+    if (autoplayAddonsOpen) {
+        // The same panel the TV page shows (spec 2026-12-14, F1): one checklist,
+        // one set of rules, so the two pages cannot disagree about what a tick
+        // means.
+        com.kennyb1201.kbstream.ui.settings.AutoplayAddonsDialog(
+            onDismiss = {
+                autoplayAddonsOpen = false
+                autoplayAddonsValue =
+                    com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
+                        AppPreferences.autoplayAddonSelection(context)
+                    )
+            }
+        )
+    }
 }
 
 /**
@@ -3827,21 +3842,6 @@ private fun DataPaneMobile(
                 }
             }
         }
-    }
-
-    if (autoplayAddonsOpen) {
-        // The same panel the TV page shows (spec 2026-12-14, F1): one checklist,
-        // one set of rules, so the two pages cannot disagree about what a tick
-        // means.
-        com.kennyb1201.kbstream.ui.settings.AutoplayAddonsDialog(
-            onDismiss = {
-                autoplayAddonsOpen = false
-                autoplayAddonsValue =
-                    com.kennyb1201.kbstream.data.addon.AutoplayAddonPool.valueLabel(
-                        AppPreferences.autoplayAddonSelection(context)
-                    )
-            }
-        )
     }
 
     if (showSetupTransfer) {
