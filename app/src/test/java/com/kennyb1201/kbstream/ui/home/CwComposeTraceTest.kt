@@ -119,6 +119,28 @@ class CwComposeTraceTest {
     }
 
     @Test
+    fun `a feed that does not answer still leaves a line`() {
+        val line =
+            cwFeedFailedLine(
+                feed = "TRAKT",
+                launchedAtMs = 16_000L,
+                failedAtMs = 119_500L,
+                error = IllegalStateException("trakt.tv did not answer: network")
+            )
+        assertTrue(line, line.contains("cwFeed: feed=TRAKT"))
+        assertTrue(line.contains("launched=+16000ms"))
+        assertTrue(line.contains("failed=+119500ms"))
+        assertTrue("the slot keeps its cards, and the line says so", line.contains("cards=kept"))
+        assertTrue("what it threw, by name", line.contains("reason=IllegalStateException"))
+        assertTrue(line.contains("msg=trakt.tv did not answer: network"))
+        assertTrue("one line, whatever the message held", !line.contains("\n"))
+
+        val noError = cwFeedFailedLine("SIMKL", 1_000L, 2_000L, null)
+        assertTrue(noError, noError.contains("reason=no-answer"))
+        assertTrue("and no empty msg=", !noError.contains("msg="))
+    }
+
+    @Test
     fun `the season line is a verdict, not a number to interpret`() {
         val over = cwSeasonLine(net = 590, cards = 48, buildMs = 5_600L)
         assertTrue(over, over.contains("net=590"))

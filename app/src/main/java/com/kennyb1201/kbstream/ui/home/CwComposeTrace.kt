@@ -125,6 +125,36 @@ internal fun cwFeedLine(
 }
 
 /**
+ * One `cwFeed:` line for a feed that did NOT answer (2026-12-13, F7).
+ *
+ * A feed that failed used to write nothing at all, and the reason it could not
+ * be found in the paste is the 19:55 TCL diagnostics: KITSU, MAL, MDBLIST and
+ * BINGECAT each have a `cwFeed:` line, and SIMKL and TRAKT have none - so "both
+ * trackers were quietly failing" and "both were still waiting when the paste was
+ * exported" read the same, and the rail's contents were the only evidence left.
+ *
+ * The slot's cards are KEPT, never cleared (no answer is not an empty answer),
+ * and `cards=kept` says so in the line rather than leaving it to be inferred.
+ * `reason=` is the failure's own class, and `msg=` the message that came with
+ * it, on one line.
+ */
+internal fun cwFeedFailedLine(
+    feed: String,
+    launchedAtMs: Long,
+    failedAtMs: Long,
+    error: Throwable?
+): String {
+    val text = StringBuilder("cwFeed: feed=")
+    text.append(feed)
+    text.append(" launched=").append(offset(launchedAtMs))
+    text.append(" failed=").append(offset(failedAtMs))
+    text.append(" cards=kept reason=").append(error?.javaClass?.simpleName ?: "no-answer")
+    val message = error?.message.orEmpty().replace(Regex("\\s+"), " ").trim()
+    if (message.isNotEmpty()) text.append(" msg=").append(message.take(80))
+    return text.toString()
+}
+
+/**
  * The season/walk burn of one build, against the spec's own budget (F4).
  *
  * Carried over from the 6880 spec, whose season budget has not taken effect yet:

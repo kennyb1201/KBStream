@@ -291,6 +291,26 @@ internal class ContinueWatchingArrivals(
         saveFeed(feed, items)
     }
 
+    /**
+     * A feed did NOT answer, and says so in the paste (2026-12-13, F7).
+     *
+     * The slot is not touched: no answer is not an empty answer, so its previous
+     * cards stay on the rail exactly as they did. Only the line is new. A feed
+     * whose read threw and a feed still waiting when the paste was exported used
+     * to look identical - both simply missing from the `cwFeed:` list - and the
+     * 19:55 TCL diagnostics is that shape for SIMKL and TRAKT at once.
+     */
+    fun noteNotAnswered(feed: TrackerFeed, error: Throwable?) {
+        trace(
+            cwFeedFailedLine(
+                feed = feed.name,
+                launchedAtMs = launchedAtMs[feed] ?: -1L,
+                failedAtMs = nowMs(),
+                error = error
+            )
+        )
+    }
+
     private suspend fun snapshot(): List<UpNextItem> {
 
         val trackerCards =

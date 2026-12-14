@@ -124,6 +124,31 @@ class CwComposeWiringContractTest {
     }
 
     @Test
+    fun `every feed that does not answer says so`() {
+        assertTrue(
+            "the arrivals class owns the line and keeps the slot",
+            arrivals.contains("fun noteNotAnswered(") &&
+                arrivals.contains("cwFeedFailedLine(") &&
+                // The slot is not cleared: no answer is not an empty answer.
+                !arrivals.substringAfter("fun noteNotAnswered(")
+                    .substringBefore("private suspend fun snapshot")
+                    .contains("feeds[")
+        )
+        // Whitespace-normalised: the pin is the CALL and its feed, not the
+        // indentation a later edit is free to change.
+        val flat = viewModel.replace(Regex("\\s+"), " ")
+        val legs =
+            listOf("SIMKL", "MDBLIST", "TRAKT", "BINGECAT", "ANILIST", "KITSU", "MAL")
+        legs.forEach { leg ->
+            assertTrue(
+                "$leg's failure branch reports itself, or the paste cannot tell " +
+                    "a failed leg from one that was still waiting",
+                flat.contains("noteNotAnswered( TrackerFeed.$leg,")
+            )
+        }
+    }
+
+    @Test
     fun `the pass reads the tracker seeds and writes them back`() {
         assertTrue(
             "only the slots the rail carries nothing for",

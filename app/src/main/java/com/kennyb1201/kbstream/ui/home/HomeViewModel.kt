@@ -12457,12 +12457,17 @@ Log.d(
                                             emptyList()
                                         )
 
-                                    is SimklUpNextResult.Failed ->
+                                    is SimklUpNextResult.Failed -> {
                                         Log.w(
                                             "HOME_UPNEXT",
                                             "SIMKL failed; preserving existing Up Next data",
                                             simklResult.error
                                         )
+                                        arrivals.noteNotAnswered(
+                                            TrackerFeed.SIMKL,
+                                            simklResult.error
+                                        )
+                                    }
                                 }
                             }
 
@@ -12485,6 +12490,10 @@ Log.d(
                                                 "HOME_UPNEXT",
                                                 "TRAKT paused next-up failed; " +
                                                     "preserving existing Up Next data",
+                                                answer.error
+                                            )
+                                            arrivals.noteNotAnswered(
+                                                TrackerFeed.TRAKT,
                                                 answer.error
                                             )
                                             null
@@ -12522,7 +12531,7 @@ Log.d(
                                             paused
                                         )
 
-                                    is TraktNextUpResult.Failed ->
+                                    is TraktNextUpResult.Failed -> {
                                         // No answer is not an empty answer: the
                                         // whole slot keeps its previous cards,
                                         // paused ones included.
@@ -12531,6 +12540,11 @@ Log.d(
                                             "TRAKT next-up failed; preserving existing Up Next data",
                                             next.error
                                         )
+                                        arrivals.noteNotAnswered(
+                                            TrackerFeed.TRAKT,
+                                            next.error
+                                        )
+                                    }
                                 }
                             }
 
@@ -12553,12 +12567,17 @@ Log.d(
                                             emptyList()
                                         )
 
-                                    is BingeCatNextUpResult.Failed ->
+                                    is BingeCatNextUpResult.Failed -> {
                                         Log.w(
                                             "HOME_UPNEXT",
                                             "BINGECAT next-up failed; preserving existing Up Next data",
                                             result.error
                                         )
+                                        arrivals.noteNotAnswered(
+                                            TrackerFeed.BINGECAT,
+                                            result.error
+                                        )
+                                    }
                                 }
                             }
 
@@ -12587,12 +12606,17 @@ Log.d(
                                     AnimeNextUpResult.NotConfigured ->
                                         arrivals.arrive(TrackerFeed.ANILIST, emptyList())
 
-                                    is AnimeNextUpResult.Failed ->
+                                    is AnimeNextUpResult.Failed -> {
                                         Log.w(
                                             "HOME_UPNEXT",
                                             "ANILIST next-up failed; preserving existing Up Next data",
                                             result.error
                                         )
+                                        arrivals.noteNotAnswered(
+                                            TrackerFeed.ANILIST,
+                                            result.error
+                                        )
+                                    }
                                 }
                             }
 
@@ -12617,12 +12641,17 @@ Log.d(
                                     AnimeNextUpResult.NotConfigured ->
                                         arrivals.arrive(TrackerFeed.KITSU, emptyList())
 
-                                    is AnimeNextUpResult.Failed ->
+                                    is AnimeNextUpResult.Failed -> {
                                         Log.w(
                                             "HOME_UPNEXT",
                                             "KITSU next-up failed; preserving existing Up Next data",
                                             result.error
                                         )
+                                        arrivals.noteNotAnswered(
+                                            TrackerFeed.KITSU,
+                                            result.error
+                                        )
+                                    }
                                 }
 
                                 // F3: the two fast pages painted; the rest of
@@ -12654,13 +12683,18 @@ Log.d(
 
                                         AnimeNextUpResult.NotConfigured -> Unit
 
-                                        is AnimeNextUpResult.Failed ->
+                                        is AnimeNextUpResult.Failed -> {
                                             Log.w(
                                                 "HOME_UPNEXT",
                                                 "KITSU next-up completion failed; " +
                                                     "preserving the fast-path cards",
                                                 completed.error
                                             )
+                                            arrivals.noteNotAnswered(
+                                                TrackerFeed.KITSU,
+                                                completed.error
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -12690,12 +12724,17 @@ Log.d(
                                     AnimeNextUpResult.NotConfigured ->
                                         arrivals.arrive(TrackerFeed.MAL, emptyList())
 
-                                    is AnimeNextUpResult.Failed ->
+                                    is AnimeNextUpResult.Failed -> {
                                         Log.w(
                                             "HOME_UPNEXT",
                                             "MAL next-up failed; preserving existing Up Next data",
                                             result.error
                                         )
+                                        arrivals.noteNotAnswered(
+                                            TrackerFeed.MAL,
+                                            result.error
+                                        )
+                                    }
                                 }
                             }
 
@@ -12714,6 +12753,10 @@ Log.d(
                                                 "HOME_UPNEXT",
                                                 "MDBLIST paused next-up failed; " +
                                                     "preserving existing Up Next data",
+                                                answer.error
+                                            )
+                                            arrivals.noteNotAnswered(
+                                                TrackerFeed.MDBLIST,
                                                 answer.error
                                             )
                                             null
@@ -12747,7 +12790,7 @@ Log.d(
                                             paused
                                         )
 
-                                    is MdbListNextUpResult.Failed ->
+                                    is MdbListNextUpResult.Failed -> {
                                         // No answer is not an empty answer: the
                                         // whole slot keeps its previous cards,
                                         // paused ones included.
@@ -12756,6 +12799,11 @@ Log.d(
                                             "MDBLIST next-up failed; preserving existing Up Next data",
                                             next.error
                                         )
+                                        arrivals.noteNotAnswered(
+                                            TrackerFeed.MDBLIST,
+                                            next.error
+                                        )
+                                    }
                                 }
                             }
                         }
