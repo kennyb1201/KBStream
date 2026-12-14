@@ -162,24 +162,32 @@ class SourceSwitchSplashContractTest {
     }
 
     @Test
-    fun `an auto mpv switch keeps the spinner instead of the full splash`() {
+    fun `an auto mpv switch keeps the spinner instead of covering a picture`() {
+        // The gate gained its second half in spec 2026-12-14 (F3): a mid-show
+        // recovery must still never cover the picture, but a source that never
+        // played has no picture to cover - and hiding the splash there is what
+        // made a cycling list read as a hang.
         assertTrue(
-            "the splash must be gated on the flag",
-            mpvSwitch.contains("if (isAutoRecovery) {")
+            "the splash must be gated on the flag, and on whether a picture exists",
+            mpvSwitch.contains("if (isAutoRecovery && firstFrameRendered) {")
         )
-        val auto = mpvSwitch.indexOf("if (isAutoRecovery) {")
+        val auto = mpvSwitch.indexOf("if (isAutoRecovery && firstFrameRendered) {")
         val manual = mpvSwitch.indexOf("showLoading(\"Switching source…\")")
         assertTrue("the manual branch must still raise the splash", manual in (auto + 1) until mpvSwitch.length)
         // The auto branch hides the splash and keeps the small buffering
         // spinner; the manual branch is the one that raises the splash.
         val autoBlock = mpvSwitch.substring(auto, manual)
         assertTrue(
-            "an auto switch must not raise the full-screen load splash",
+            "a playing session is never covered by the full-screen load splash",
             autoBlock.contains("loadingContainer?.visibility = View.GONE")
         )
         assertTrue(
-            "an auto switch must keep the buffering spinner up",
+            "and an auto switch to a playing session keeps the buffering spinner up",
             autoBlock.contains("bufferingView?.visibility = View.VISIBLE")
+        )
+        assertTrue(
+            "a source that never played keeps the splash, and it names the retry",
+            autoBlock.contains("showLoading(SOURCE_RETRY_SUBTITLE)")
         )
     }
 

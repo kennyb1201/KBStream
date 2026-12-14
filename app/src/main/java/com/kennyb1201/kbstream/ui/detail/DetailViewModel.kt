@@ -68,6 +68,7 @@ import com.kennyb1201.kbstream.data.watched.WatchedKeysRebuild
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.data.watched.WatchedTickFallback
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -816,6 +817,20 @@ class DetailViewModel @Inject constructor(
     private var bingecatKeysReadFor: String? = null
 
     /**
+     * The load's old try/catch, for the tracker legs (spec 2026-12-14, F2).
+     *
+     * The legs no longer run inside the load coroutine, so a throw in one of
+     * them can no longer abort a load that has nothing left to do: the page is
+     * painted and its episode list is started before they run. What it can do
+     * is escape a `launch` and take the process down, so it is caught here and
+     * logged. The page keeps the ticks it had - which is the same "a failed read
+     * is not an answer" posture as every leg's own `runCatchingCancellable`.
+     */
+    private val trackerLegFailure = CoroutineExceptionHandler { _, error ->
+        Log.e("KBStream", "detail tracker legs failed", error)
+    }
+
+    /**
      * Where the BingeCat set just applied came from, when it was not a live
      * walk, so the trace says how the leg answered instead of claiming a read
      * it did not make (2026-12-02).
@@ -1442,6 +1457,14 @@ class DetailViewModel @Inject constructor(
         episodes: Set<Pair<Int, Int>>?,
         cause: Throwable? = null
     ) {
+        // F2 (spec 2026-12-14): the legs run beside the load now, so one can
+        // answer after the viewer has opened another title. `imdbId` is what
+        // this ViewModel's page is showing; a stale leg is logged and dropped
+        // rather than written over the new title's slices.
+        if (parentId != imdbId) {
+            logWatchedLeg("simkl", parentId, episodes, cause)
+            return
+        }
         if (episodes != null) {
             _simklWatchedEpisodes.value = episodes
             _simklSeriesWatched.value = episodes.isNotEmpty()
@@ -1456,6 +1479,10 @@ class DetailViewModel @Inject constructor(
         episodes: Set<Pair<Int, Int>>?,
         cause: Throwable? = null
     ) {
+        if (parentId != imdbId) {
+            logWatchedLeg("mdblist", parentId, episodes, cause)
+            return
+        }
         if (episodes != null) {
             mdbListWatchedEpisodes = episodes
             mdbListKeysReadFor = parentId
@@ -1469,6 +1496,10 @@ class DetailViewModel @Inject constructor(
         episodes: Set<Pair<Int, Int>>?,
         cause: Throwable? = null
     ) {
+        if (parentId != imdbId) {
+            logWatchedLeg("trakt", parentId, episodes, cause)
+            return
+        }
         if (episodes != null) {
             traktWatchedEpisodes = episodes
             traktKeysReadFor = parentId
@@ -1483,6 +1514,16 @@ class DetailViewModel @Inject constructor(
         episodes: Set<Pair<Int, Int>>?,
         cause: Throwable? = null
     ) {
+        if (parentId != imdbId) {
+            logWatchedLeg(
+                "bingecat",
+                parentId,
+                episodes,
+                cause,
+                origin = if (episodes != null) bingecatAnswerOrigin else null
+            )
+            return
+        }
         if (episodes != null) {
             bingecatWatchedEpisodes = episodes
             bingecatKeysReadFor = parentId
@@ -2120,8 +2161,14 @@ class DetailViewModel @Inject constructor(
         initialSeason: Int? = null,
         initialMeta: Meta? = null,
         // True for a Continue Watching / Up Next deep link, which auto-plays
-        // the moment metadata lands: its loading splash has to stay up
-        // instead of the page painting early underneath it.
+        // as soon as its target is ready.
+        //
+        // It no longer decides whether the page paints early (spec 2026-12-14,
+        // F2): holding the paint back for a deep link held ITS SPLASH back, and
+        // the splash was waiting on this load's tracker legs. The screen is
+        // covered either way, so the page paints on the cached TMDB answer and
+        // the hand-off follows. Kept as the route's own name for that launch,
+        // and read by the load's diagnostics.
         isDeepLinkAutoPlay: Boolean = false
     ) {
         val normalizedType = normalizeMediaType(type)
@@ -2357,7 +2404,11 @@ class DetailViewModel @Inject constructor(
                 }
 
                 mediaType = normalizedType
-                Log.e("KBStream", "detail load start type=$normalizedType id=$id initialSeason=$initialSeason")
+                Log.e(
+                    "KBStream",
+                    "detail load start type=$normalizedType id=$id " +
+                        "initialSeason=$initialSeason deepLink=$isDeepLinkAutoPlay"
+                )
 
                 val addonsDeferred = async {
                     val startedAt = SystemClock.elapsedRealtime()
@@ -2504,9 +2555,7 @@ class DetailViewModel @Inject constructor(
                 // without waiting for the Simkl/MDBList round-trips or the
                 // add-on meta probes below. The add-on meta still refines the
                 // page when it lands (logo, IMDb rating, extra art). Skipped
-                // for a synthetic addon-videos detail (TMDB had no record) and
-                // for a deep-link auto-play open, whose loading splash the
-                // player replaces the moment metadata lands.
+                // for a synthetic addon-videos detail (TMDB had no record).
                 val earlyTmdbDetail = tmdbDetailResult.getOrNull()
                 if (earlyTmdbDetail != null && !_isSyntheticDetail.value) {
                     if (_meta.value == null) {
@@ -2516,10 +2565,22 @@ class DetailViewModel @Inject constructor(
                             initialMeta = initialMeta
                         )
                     }
-                    if (!isDeepLinkAutoPlay) {
-                        _isLoading.value = false
-                        markFirstPaint()
-                    }
+                    // F2 (spec 2026-12-14): a deep-link auto-play open paints
+                    // here too. It used to be excluded on the reasoning that
+                    // its loading splash covered this page and the player
+                    // replaced it "the moment metadata lands" - but the
+                    // hand-off that replaces the splash returns early while
+                    // `isLoading` is true, so holding the paint back made the
+                    // SPLASH wait for the whole load. That is the field paste:
+                    // `detailload: bingecat=158277ms firstPaint=82404ms
+                    // load=82404ms` - first paint equal to the whole load - and
+                    // the third press only showed art because by then the page
+                    // had loaded. Painting here hands the player its target as
+                    // soon as TMDB answers; the legs below refine the page
+                    // underneath it, and the splash the viewer is looking at
+                    // has its own art read (MainActivity, F1).
+                    _isLoading.value = false
+                    markFirstPaint()
                 }
 
                 // MDBList ratings: fire EARLY, not buried behind the Simkl
@@ -2570,9 +2631,24 @@ class DetailViewModel @Inject constructor(
                 // used to be awaited one after another, so a page's badges and
                 // episode start waited for the SUM of four network round trips.
                 // Launch them together and only then apply the results in the
-                // original order - the assignments stay on this coroutine, so
-                // the "a failure keeps the held set" rule is unchanged.
-                coroutineScope {
+                // original order - every assignment runs on the same UI
+                // dispatcher, so the "a failure keeps the held set" rule is
+                // unchanged.
+                //
+                // F2 (spec 2026-12-14): the legs are LAUNCHED, not awaited.
+                // They used to sit in front of steps 3-5 - the merged keys, the
+                // episode start and the season resolution - so a BingeCat walk
+                // that took 158 s (the 11:08 paste) held the page's own episode
+                // list, and with it the deep-link hand-off, behind four tracker
+                // queries that only draw ticks. The paint is already up by now
+                // (see the early publish above); the legs refine the page when
+                // they answer, exactly as the freshness gate's bounded refresh
+                // does.
+                //
+                // The exception handler is the load's old catch: a leg that
+                // throws can no longer abort a load that has already painted,
+                // so it is logged and the page keeps the ticks it had.
+                viewModelScope.launch(trackerLegFailure) {
                     val simklWatched = if (
                         normalizedType == "series" &&
                         simklRepository.isConfigured() &&
@@ -2737,6 +2813,17 @@ class DetailViewModel @Inject constructor(
                         // ready), so it has nothing to say and
                         // [trackerLegsComplete] must not wait on it.
                         bingecatKeysReadFor = id
+                    }
+
+                    // F2: the legs have now answered (or failed), so the ticks
+                    // they carry merge into the keys already on screen. Step 3
+                    // below published them while the legs were still out, and
+                    // the HOLD rule deliberately would not swap an incomplete
+                    // rebuild in - this is the publish that completes it. Only
+                    // for the title this page is still showing: a read that
+                    // outlived its load must not touch the next title's keys.
+                    if (imdbId == id) {
+                        publishWatchedEpisodeKeys(id, localCompletedEntries)
                     }
                 }
 

@@ -260,7 +260,10 @@ class SplashClearLogoContractTest {
         )
         assertTrue(
             "the automatic mid-show downshift drops the splash: the pulse goes with it",
-            mpv.substringAfter("if (isAutoRecovery) {").take(300)
+            // The gate gained `&& firstFrameRendered` in spec 2026-12-14 (F3):
+            // a mid-show recovery still drops the splash, while a source that
+            // never played keeps it and says it is trying another one.
+            mpv.substringAfter("if (isAutoRecovery && firstFrameRendered) {").take(300)
                 .contains("loadingLogoView?.clearAnimation()")
         )
         assertTrue(

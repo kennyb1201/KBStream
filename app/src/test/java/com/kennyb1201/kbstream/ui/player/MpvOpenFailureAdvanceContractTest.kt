@@ -75,6 +75,24 @@ class MpvOpenFailureAdvanceContractTest {
         rest.substring(0, end)
     }
 
+    /**
+     * The ladder itself, since spec 2026-12-14 (F3) put it in one shared
+     * function: the engine's callback and the per-source open budget both walk
+     * the list, and two copies of "count it, bound it, or park on the card"
+     * would drift on the first edit.
+     *
+     * The pins below therefore read the LADDER for the rule, and the handler for
+     * the fact that the callback still reaches it - which is the same contract
+     * as before, anchored where the code now lives.
+     */
+    private val ladder: String by lazy {
+        val start = activity.indexOf("private fun walkPastOpenFailure(")
+        assertTrue("MpvPlayerActivity must carry the open-failure ladder", start >= 0)
+        val end = activity.indexOf("private fun showSourceRetryProgress()", start)
+        assertTrue("the ladder's next member moved: re-anchor this pin", end > start)
+        activity.substring(start, end)
+    }
+
     @Test
     fun `the callback means the file never opened`() {
         assertEquals(
@@ -116,27 +134,31 @@ class MpvOpenFailureAdvanceContractTest {
 
     @Test
     fun `a failed open advances before the card is shown`() {
-        val rule = errorHandler.indexOf("shouldAdvancePastOpenFailure(")
+        val rule = ladder.indexOf("shouldAdvancePastOpenFailure(")
         // The open-failure advance is the AUTOMATIC half of the manual/automatic
         // split, so it names the merged scope; the card's own button is the one
         // caller that passes a tab.
-        val advance = errorHandler.indexOf("tryNextSource(tab = null)")
-        val card = errorHandler.indexOf("showError(")
-        assertTrue("the handler must ask the bounded rule", rule >= 0)
+        val advance = ladder.indexOf("tryNextSource(tab = null)")
+        val card = ladder.indexOf("showError(")
+        assertTrue("the ladder must ask the bounded rule", rule >= 0)
         assertTrue("and use the ranked list's own next source", advance >= 0)
         assertTrue("the advance must be decided before the card", rule in 0 until card)
         assertTrue("and the card must stay what a spent ladder falls to", card > advance)
+        assertTrue(
+            "the engine's own callback is still a caller of that one ladder",
+            errorHandler.contains("walkPastOpenFailure(")
+        )
     }
 
     @Test
     fun `the list is checked before advancing, so the card is never unreachable`() {
         assertTrue(
             "advancing needs a source to advance TO",
-            errorHandler.contains("hasAnotherSource = nextSourceOrNull(tab = null) != null")
+            ladder.contains("hasAnotherSource = nextSourceOrNull(tab = null) != null")
         )
         assertTrue(
             "and the counter is what the bound is applied to",
-            errorHandler.contains("sourcesTried = openFailureSourcesTried")
+            ladder.contains("sourcesTried = openFailureSourcesTried")
         )
     }
 
@@ -165,7 +187,7 @@ class MpvOpenFailureAdvanceContractTest {
     fun `the advance is recorded in the diagnostics report`() {
         assertTrue(
             "a dump has to explain why no card appeared",
-            errorHandler.contains("PlaybackEngineTrace.note(")
+            ladder.contains("PlaybackEngineTrace.note(")
         )
     }
 

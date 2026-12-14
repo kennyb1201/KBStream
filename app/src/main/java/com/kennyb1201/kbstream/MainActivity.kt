@@ -169,6 +169,7 @@ import com.kennyb1201.kbstream.ui.player.ExternalPlayerActivity
 import com.kennyb1201.kbstream.ui.player.MpvPlayerActivity
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
 import com.kennyb1201.kbstream.ui.player.NextEpisodeResult
+import com.kennyb1201.kbstream.ui.playback.splashArtNeed
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.player.PlayerCastMember
 import android.content.Context
@@ -824,6 +825,63 @@ internal fun channelTitleGraphic(channelLogoUrl: String?, epgIconUrl: String?): 
  */
 private fun splashTmdbId(parentType: String, parentId: String): Int? =
     if (parentType == "channel") null else ImageOverrides.tmdbIdOf(parentId)
+
+/** The two images a splash can want, as one answer. */
+internal data class SplashArt(
+    val clearLogoUrl: String?,
+    val backdropUrl: String?
+)
+
+/**
+ * The title a splash is up for, and the art it was handed.
+ *
+ * One shape for the three splash branches, so the fetch below is one effect
+ * rather than three copies (spec 2026-12-14, F1). [key] is the map key the
+ * splash reads - `type:id`, exactly as Detail reports its own art.
+ */
+internal data class SplashArtTarget(
+    val key: String,
+    val type: String,
+    val id: String,
+    val carriedLogo: String?,
+    val carriedBackdrop: String?
+)
+
+/**
+ * One art read for a splash, from the same cached TMDB record the title's own
+ * page would read (spec 2026-12-14, F1).
+ *
+ * `fetchEnrichedMetaCached`, never the network door: a splash is the wrong
+ * place to spend a TMDB request, and Detail's own resolution reads the same
+ * cache entry. Null means the title has no TMDB record to draw from (an add-on
+ * -only id, a channel), which every caller treats as "keep the plain title".
+ *
+ * Fail-soft and cancellable: it is called from a LaunchedEffect keyed on the
+ * splash, so dismissing the splash cancels the read, and a failure leaves the
+ * splash exactly as it is.
+ */
+internal suspend fun fetchSplashArt(
+    context: Context,
+    parentId: String,
+    parentType: String
+): SplashArt? {
+    if (parentId.isBlank()) return null
+    // No TMDB title behind this launch (a channel, an add-on-only id): nothing
+    // to ask for, and the splash keeps the graphic it was handed.
+    if (splashTmdbId(parentType, parentId) == null) return null
+    val detail = runCatchingCancellable {
+        TmdbRepository.getInstance(context)
+            .fetchEnrichedMetaCached(
+                imdbId = parentId,
+                type = parentType.ifBlank { "movie" }
+            )
+    }.getOrNull() ?: return null
+    return SplashArt(
+        clearLogoUrl = detail.bestLogoPath()?.let(::tmdbImageOriginal),
+        backdropUrl = detail.backdropPath
+            ?.let { TmdbRepository.fullResBackdropUrl(TmdbRepository.BACKDROP_BASE + it) }
+    )
+}
 
 /**
  * The Player screen a live channel click produces, whichever screen asked.
@@ -5387,26 +5445,24 @@ fun AppRoot(
         // Each half is asked for separately, so a route that has one already
         // still gets the other - and so this never re-fetches a title that has
         // both.
-        val needsLogo = !resolvedDetailClearLogos.containsKey(key)
-        val needsBackdrop = !resolvedDetailBackdrops.containsKey(key)
-        if (!needsLogo && !needsBackdrop) return@LaunchedEffect
-        val detail =
-            runCatchingCancellable {
-                TmdbRepository.getInstance(context)
-                    .fetchEnrichedMetaCached(
-                        imdbId = streamsScreen.parentId,
-                        type = streamsScreen.parentType.ifBlank { "movie" }
-                    )
-            }.getOrNull() ?: return@LaunchedEffect
-        if (needsLogo) {
-            detail.bestLogoPath()?.let(::tmdbImageOriginal)?.let {
-                resolvedDetailClearLogos[key] = it
-            }
+        val need = splashArtNeed(
+            key = key,
+            clearLogos = resolvedDetailClearLogos,
+            backdrops = resolvedDetailBackdrops,
+            carriedLogo = null,
+            carriedBackdrop = null
+        )
+        if (!need.any) return@LaunchedEffect
+        val art = fetchSplashArt(
+            context = context,
+            parentId = streamsScreen.parentId,
+            parentType = streamsScreen.parentType
+        ) ?: return@LaunchedEffect
+        if (need.clearLogo) {
+            art.clearLogoUrl?.let { resolvedDetailClearLogos[key] = it }
         }
-        if (needsBackdrop) {
-            detail.backdropPath
-                ?.let { TmdbRepository.fullResBackdropUrl(TmdbRepository.BACKDROP_BASE + it) }
-                ?.let { resolvedDetailBackdrops[key] = it }
+        if (need.backdrop) {
+            art.backdropUrl?.let { resolvedDetailBackdrops[key] = it }
         }
     }
 
@@ -5511,6 +5567,81 @@ fun AppRoot(
             else -> null
         }
         onDispose { if (token != null) PlaybackDeathMarker.clear(context, token) }
+    }
+
+    // F1 (spec 2026-12-14): the splash's art, on its own fast path.
+    //
+    // The field report: a Continue Watching press painted the plain title for
+    // 82-158 s. The cover reads the resolved-art maps, and those were filled
+    // only by DetailScreen - whose load sat behind BingeCat's watched leg. This
+    // asks the same cached TMDB record the page would read, straight from the
+    // splash, so the wordmark and the still land in a second or two whatever
+    // the tracker legs are doing.
+    //
+    // Three properties the spec asks for, and where they come from:
+    //  - no request when the launch carried the art or the maps already answer
+    //    ([splashArtNeed], pure and pinned);
+    //  - one request per splash: the key is the title, so a recomposition does
+    //    not re-run it, and both halves come from that one read;
+    //  - dismissal cancels it: the effect is keyed on the splash's own identity,
+    //    so Back (or the resolve finishing) disposes the coroutine, and the
+    //    read is [runCatchingCancellable].
+    //
+    // Detail's own resolution is not replaced or delayed: the carried value
+    // still wins, and a map entry Detail lands later overwrites this one.
+    val splashArtTarget = when {
+        detailAutoPlay != null -> SplashArtTarget(
+            key = "${detailAutoPlay.type}:${detailAutoPlay.id}",
+            type = detailAutoPlay.type,
+            id = detailAutoPlay.id,
+            carriedLogo = detailAutoPlay.itemClearLogo,
+            carriedBackdrop = detailAutoPlay.itemBackdrop
+        )
+        pending != null -> SplashArtTarget(
+            key = "${pending.parentType}:${pending.parentId}",
+            type = pending.parentType,
+            id = pending.parentId,
+            carriedLogo = pending.clearLogoUrl,
+            carriedBackdrop = pending.backdropUrl
+        )
+        playerSplash != null -> SplashArtTarget(
+            key = "${playerSplash.parentType}:${playerSplash.parentId}",
+            type = playerSplash.parentType,
+            id = playerSplash.parentId,
+            carriedLogo = playerSplash.clearLogoUrl,
+            carriedBackdrop = playerSplash.backdropUrl
+        )
+        else -> null
+    }
+    LaunchedEffect(splashArtTarget?.key) {
+        val target = splashArtTarget ?: return@LaunchedEffect
+        val need = splashArtNeed(
+            key = target.key,
+            clearLogos = resolvedDetailClearLogos,
+            backdrops = resolvedDetailBackdrops,
+            carriedLogo = target.carriedLogo,
+            carriedBackdrop = target.carriedBackdrop
+        )
+        if (!need.any) return@LaunchedEffect
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val art = fetchSplashArt(context, target.id, target.type)
+        if (art == null) {
+            // Nothing to draw from: the splash keeps the plain title, and the
+            // paste can say the read found no record instead of failing.
+            Log.d(
+                "KBStream",
+                "splash art: key=${target.key} need=${need.label()} result=none"
+            )
+            return@LaunchedEffect
+        }
+        if (need.clearLogo) art.clearLogoUrl?.let { resolvedDetailClearLogos[target.key] = it }
+        if (need.backdrop) art.backdropUrl?.let { resolvedDetailBackdrops[target.key] = it }
+        Log.d(
+            "KBStream",
+            "splash art: key=${target.key} need=${need.label()} " +
+                "logo=${art.clearLogoUrl != null} backdrop=${art.backdropUrl != null} " +
+                "ms=${android.os.SystemClock.elapsedRealtime() - startedAt}"
+        )
     }
 
     // The pre-playback splash above is a screen of THIS window, so it keeps the

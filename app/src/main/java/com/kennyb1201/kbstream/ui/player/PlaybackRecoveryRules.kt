@@ -223,6 +223,25 @@ internal object PlaybackRecoveryRules {
     const val MAX_MPV_OPEN_FAILURE_SOURCES = 3
 
     /**
+     * How long one source may sit un-opened before the backup engine walks past
+     * it (spec 2026-12-14, F3).
+     *
+     * The engine's own network timeout is 30 s, and a host whose TLS handshake
+     * never completes spends that whole figure before it reports anything - three
+     * of those is 90 s of splash with nothing on it, which is what the 11:08
+     * paste's cycling read as. This is the budget for ONE source: a healthy link
+     * opens in a second or two, a slow debrid redirect well inside ten, so twelve
+     * seconds leaves room for both and still bounds a dead host. The walk itself
+     * is already bounded by [MAX_MPV_OPEN_FAILURE_SOURCES], so the worst case for
+     * a whole dead list is the product of the two.
+     *
+     * A budget expiry is evidence about the NETWORK, not about the add-on, so it
+     * spends an open-failure attempt and nothing else: the add-on that served the
+     * row is not demoted for a host that would not answer.
+     */
+    const val MPV_OPEN_BUDGET_MS = 12_000L
+
+    /**
      * How long a file may play with no video frame resolved before the backup
      * engine treats the source as dead and walks to the next one.
      *

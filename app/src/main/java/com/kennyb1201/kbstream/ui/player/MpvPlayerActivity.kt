@@ -1201,6 +1201,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var openFailureSourcesTried = 0
 
+    /** When the source on screen started opening (spec 2026-12-14, F3a). */
+    private var sourceAttemptStartedAtMs = 0L
+
+    /**
+     * How the last source ended, for the NEXT switch's trace line: `host=…
+     * result=open|fail ms=…`.
+     *
+     * The 11:08 paste listed a source switch per recovery but said nothing
+     * about the source being left - not which host refused it, and not how long
+     * it burned - so "dead TLS host" and "slow host" read the same. This is the
+     * field the switch line prints.
+     */
+    private var lastAttemptOutcome = "-"
+
     /**
      * Sources this session has walked past because their DECODER would not
      * start (see [PlaybackRecoveryRules.shouldAdvancePastDecoderFailure]).
@@ -1751,46 +1765,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // this engine is where a session lands when its FIRST source was
             // already trouble. Bounded, so a title whose whole list is dead
             // still ends on the card (see shouldAdvancePastOpenFailure).
-            openFailureSourcesTried += 1
             // 6918 F3: the domain this row came from has now refused once more.
             // Two refusals end it for the rest of the session, so the next walk
             // does not spend an attempt on the same CDN family.
-            val failedHost = com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl)
-            val hostFails = MpvHostTally.noteFailure(mpvHostFails, failedHost)
-            val advance =
-                PlaybackRecoveryRules.shouldAdvancePastOpenFailure(
-                    sourcesTried = openFailureSourcesTried,
-                    hasAnotherSource = nextSourceOrNull(tab = null) != null
-                )
-            if (advance) {
-                Log.w(
-                    TAG,
-                    "Source would not open (${openFailureSourcesTried}/" +
-                        "${PlaybackRecoveryRules.MAX_MPV_OPEN_FAILURE_SOURCES})" +
-                        " \u2014 trying the next one"
-                )
-                // Into the same report ring the failed open itself wrote to:
-                // without this the card's absence is unexplainable from a dump
-                // (see PlaybackEngineTrace).
-                com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.note(
-                    com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.describe(
-                        cause = "MPV open failed",
-                        detail = "host=${failedHost ?: "-"} result=fail " +
-                            "hostFails=$hostFails skipped=$mpvHostSkipped " +
-                            "trying the next source " +
-                            "($openFailureSourcesTried of " +
-                            "${PlaybackRecoveryRules.MAX_MPV_OPEN_FAILURE_SOURCES})"
-                    )
-                )
-                showToast("That source won't open. Trying the next one\u2026")
-                tryNextSource(tab = null)
-            } else {
-                showError(
-                    message,
-                    "The stream may be offline, or the source may have changed. " +
-                        "Switch player to try this in ExoPlayer, or press Back to exit."
-                )
-            }
+            walkPastOpenFailure(
+                failedHost = com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl),
+                detail = "open failed",
+                cardMessage = message
+            )
         }
         view.onVideoFrameRateChanged = { fps ->
             // The same setting the main player reads, applied from the rate mpv
@@ -1941,6 +1923,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // FIRST load only - a source switch or reconnect loads through its
             // own path and plays as it always has.
             if (fromActorReturn) view.setPaused(true)
+            // This source's open clock, and the budget that stops a host which
+            // never answers from owning the splash (F3a).
+            armOpenBudget()
             view.load(
                 MpvPlayerView.LoadRequest(
                     url = currentUrl,
@@ -4826,10 +4811,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // provider"), and only this engine's own ring had it - the session ring
         // carried the session line and the handoff's `filed` line and nothing
         // between (audit S-I11, 2026-10-27).
+        //
+        // F3a (spec 2026-12-14): the line now names how the source being LEFT
+        // ended - its host, its outcome and how many ms it took - because the
+        // 11:08 paste could not tell a refused host from a slow one, and that is
+        // the difference between a link that is dead and a box that is waiting.
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
             "source switch: s=${season?.toString() ?: "-"} e=${episode?.toString() ?: "-"} " +
                 "index=$sourceIndex/${sources.size} auto=$isAutoRecovery " +
-                "label=$currentSourceLabel"
+                "label=$currentSourceLabel prev=$lastAttemptOutcome"
         )
         currentBadges = stream.badges
         // A switch or auto-recovery is the same catch-up as a launch: the new
@@ -4894,13 +4884,21 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // [onMpvBufferingChanged]) is not a fresh load - the viewer is already
         // watching, so keep the small buffering spinner and never cover the
         // picture with the splash until the new file reports ready.
-        if (isAutoRecovery) {
+        if (isAutoRecovery && firstFrameRendered) {
+            // The viewer is watching: keep the picture, and let the small
+            // spinner carry the wait.
             loadingContainer?.visibility = View.GONE
             loadingLogoView?.clearAnimation()
             bufferingView?.visibility = View.VISIBLE
+        } else if (isAutoRecovery) {
+            // NOTHING has played yet (F3c): the launch splash is the whole
+            // screen, so hiding it here left a bare backdrop that read as a
+            // hang. It stays up, and says what it is doing.
+            showLoading(SOURCE_RETRY_SUBTITLE)
         } else {
             showLoading("Switching source…")
         }
+        armOpenBudget()
         surface?.load(
             MpvPlayerView.LoadRequest(
                 url = newUrl,
@@ -6779,6 +6777,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun onFileLoaded(mediaTitle: String?) {
         fileLoaded = true
+        // The file opened inside its budget, so the open clock and the walk's
+        // patience with this source both end here (F3a).
+        handler.removeCallbacks(openBudgetCheck)
+        lastAttemptOutcome =
+            attemptOutcome(com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl), opened = true)
         // F1: a new file CLOSES the previous file's spurious-pause window; the
         // first PICTURE opens this one's (see onPictureReady - arming here ate
         // the window while a slow source was still buffering, spec audit
@@ -8372,6 +8375,138 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             from = candidateIndex + 1
         }
+    }
+
+    /**
+     * Runs once per source, [PlaybackRecoveryRules.MPV_OPEN_BUDGET_MS] after its
+     * open started (spec 2026-12-14, F3a).
+     *
+     * The engine's own network timeout is 30 s. A host that refuses, or one
+     * whose TLS handshake never completes, spends all of it before the open
+     * failure callback fires - and three of those is a minute and a half of
+     * splash. This bounds ONE source: twelve seconds after the load starts, a
+     * file that has not opened is walked past by the same ladder the callback
+     * uses.
+     *
+     * A budget expiry is about the NETWORK, so it spends an open-failure attempt
+     * and nothing else - no add-on is demoted for a host that would not answer,
+     * and no cached link is invalidated on a timeout that may be the way.
+     */
+    private val openBudgetCheck = Runnable {
+        if (fileLoaded) return@Runnable
+        val host = com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl)
+        Log.w(
+            TAG,
+            "Source not open after ${PlaybackRecoveryRules.MPV_OPEN_BUDGET_MS}ms " +
+                "(host=${host ?: "-"}) \u2014 trying the next one"
+        )
+        walkPastOpenFailure(
+            failedHost = host,
+            detail = "open budget ${PlaybackRecoveryRules.MPV_OPEN_BUDGET_MS}ms expired",
+            cardMessage = "The stream did not open in time."
+        )
+    }
+
+    /**
+     * Starts one source's open clock and its budget (F3a).
+     *
+     * Called where a file is handed to the engine - the launch and every source
+     * switch - so the figure the next trace line prints is THIS file's, and the
+     * budget always covers the file currently being opened.
+     */
+    private fun armOpenBudget() {
+        sourceAttemptStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        handler.removeCallbacks(openBudgetCheck)
+        handler.postDelayed(openBudgetCheck, PlaybackRecoveryRules.MPV_OPEN_BUDGET_MS)
+    }
+
+    /** This attempt's host, outcome and duration, in the paste's spelling (F3a). */
+    private fun attemptOutcome(host: String?, opened: Boolean): String {
+        val ms = (android.os.SystemClock.elapsedRealtime() - sourceAttemptStartedAtMs)
+            .coerceAtLeast(0L)
+        return "host=${host ?: "-"} result=${if (opened) "open" else "fail"} ms=$ms"
+    }
+
+    /**
+     * The open-failure ladder, shared by the engine's own callback and the
+     * per-source open budget (spec 2026-12-14, F3).
+     *
+     * One copy for both: the callback knows the engine's message and the budget
+     * knows only that time ran out, but "count it, name the host, end the domain,
+     * or park on the card" is the same decision either way, and two copies would
+     * drift on the first change to the bound.
+     *
+     * [detail] is the cause the report ring records; [cardMessage] is what the
+     * engine said, shown only when there is nowhere left to walk.
+     */
+    private fun walkPastOpenFailure(
+        failedHost: String?,
+        detail: String,
+        cardMessage: String
+    ) {
+        openFailureSourcesTried += 1
+        lastAttemptOutcome = attemptOutcome(failedHost, opened = false)
+        val hostFails = MpvHostTally.noteFailure(mpvHostFails, failedHost)
+        val advance =
+            PlaybackRecoveryRules.shouldAdvancePastOpenFailure(
+                sourcesTried = openFailureSourcesTried,
+                hasAnotherSource = nextSourceOrNull(tab = null) != null
+            )
+        if (advance) {
+            Log.w(
+                TAG,
+                "Source would not open (${openFailureSourcesTried}/" +
+                    "${PlaybackRecoveryRules.MAX_MPV_OPEN_FAILURE_SOURCES})" +
+                    " \u2014 trying the next one"
+            )
+            // Into the same report ring the failed open itself wrote to: without
+            // this the card's absence is unexplainable from a dump (see
+            // PlaybackEngineTrace).
+            com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.note(
+                com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace.describe(
+                    cause = "MPV open failed",
+                    detail = "$detail $lastAttemptOutcome " +
+                        "hostFails=$hostFails skipped=$mpvHostSkipped " +
+                        "trying the next source " +
+                        "($openFailureSourcesTried of " +
+                        "${PlaybackRecoveryRules.MAX_MPV_OPEN_FAILURE_SOURCES})"
+                )
+            )
+            showSourceRetryProgress()
+            tryNextSource(tab = null)
+        } else {
+            // Nothing left to walk: the watch ends on the card. The open clock
+            // goes with it, so a stale budget cannot fire at a source already
+            // left.
+            handler.removeCallbacks(openBudgetCheck)
+            showError(
+                cardMessage,
+                "The stream may be offline, or the source may have changed. " +
+                    "Switch player to try this in ExoPlayer, or press Back to exit."
+            )
+        }
+    }
+
+    /**
+     * What the viewer sees while a dead source is being replaced (F3c).
+     *
+     * The 11:08 paste read as a hang: a plain splash, no progress signal, while
+     * MPV open failures cycled 1/3..3/3. Two surfaces answer that, and which one
+     * depends on whether a picture ever arrived:
+     *
+     *  - nothing has played, so the LOAD SPLASH is the whole screen: it stays up
+     *    and its subtitle says what is happening. The toast alone was easy to
+     *    miss over a bare backdrop and it died after a couple of seconds, which
+     *    left the rest of the cycle silent;
+     *  - the viewer was already watching (a mid-show recovery), so the splash
+     *    must not cover the picture: the toast is the whole signal there.
+     */
+    private fun showSourceRetryProgress() {
+        if (firstFrameRendered) {
+            showToast(SOURCE_RETRY_TOAST)
+            return
+        }
+        showLoading(SOURCE_RETRY_SUBTITLE)
     }
 
     /**
@@ -9992,6 +10127,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
          */
         private const val SCRUB_READOUT_HOLD_MS = 900L
         private const val MPV_BUFFERING_SPINNER_DELAY_MS = 400L
+
+        /**
+         * What the load splash says while a dead source is being replaced, and
+         * the toast that stands in for it once a picture is up (F3c, spec
+         * 2026-12-14). One spelling for both surfaces: the paste reads them.
+         */
+        private const val SOURCE_RETRY_SUBTITLE = "Trying another source\u2026"
+        private const val SOURCE_RETRY_TOAST = "That source won't open. Trying the next one\u2026"
 
         /**
          * How often the stall watchdog looks. Same cadence as the main player's
