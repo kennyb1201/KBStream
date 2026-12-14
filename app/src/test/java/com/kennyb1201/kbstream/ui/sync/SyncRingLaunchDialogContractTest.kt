@@ -198,7 +198,12 @@ class SyncRingLaunchDialogContractTest {
         val phases = listOf(false, true)
         phases.forEach { held ->
             val promptDrawn = prompt(profileCount = 0, launchDialogHeld = held)
-            val updateDrawn = !held
+            // `launchDialogHeld` is true WHILE the update offer draws a phase -
+            // the offer sets it and both ring dialogs read it (see the rule's
+            // own doc). So the offer is up in exactly the phases it holds, and
+            // this model had it backwards, which made the two draw together in
+            // the very case the test exists to forbid.
+            val updateDrawn = held
             assertEquals(
                 "held=$held: the prompt and the update offer must never share the window",
                 1,
