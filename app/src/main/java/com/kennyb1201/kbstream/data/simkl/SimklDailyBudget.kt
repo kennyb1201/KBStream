@@ -2,7 +2,7 @@ package com.kennyb1201.kbstream.data.simkl
 
 import com.kennyb1201.kbstream.data.format.DateFormats
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
 
 /**
  * Simkl's daily quota, as a budget (spec 2026-12-01, the daily budget).
@@ -145,6 +145,13 @@ internal object SimklDailyBudget {
 
     private const val DEFAULT_ACCOUNT = "default"
 
+    /**
+     * Where Simkl's day starts (2026-12-13, F6). Not the viewer's timezone and
+     * not UTC: the allowance is the SERVER's, and it resets at midnight Eastern
+     * for every account in the world. See [budgetDay].
+     */
+    private val SIMKL_DAY_ZONE: ZoneId = ZoneId.of("America/New_York")
+
     // ── The day's state. Everything below is guarded by [this]. ─────────
 
     private var loadedAccount: String? = null
@@ -262,9 +269,9 @@ internal object SimklDailyBudget {
         val now = clock()
         ensureDayLocked(now)
         if (leg == SimklBudgetLeg.AUTH) return true
-        // A daily 429 named the server's reset. Resuming at UTC midnight when the
-        // server resets at 02:00 would earn an immediate second 429, so the day
-        // stays shut until the later of the two.
+        // A daily 429 named the server's reset. Resuming at this ledger's own
+        // midnight when the server resets later would earn an immediate second
+        // 429, so the day stays shut until the later of the two.
         if (now < observedResetMs) return false
         val expected = expectedRequests.coerceAtLeast(0)
         val remaining = serverRemaining
@@ -545,7 +552,7 @@ internal object SimklDailyBudget {
      * up - the envelope was already pulled down to the observed spend.
      */
     private fun ensureDayLocked(nowMs: Long) {
-        val today = utcDay(nowMs)
+        val today = budgetDay(nowMs)
         val account = accountKey()
         if (loadedAccount != account) {
             loadedAccount = account
@@ -690,18 +697,37 @@ internal object SimklDailyBudget {
         }
     }
 
-    private fun utcDay(nowMs: Long): String =
+    /**
+     * The budget's day, in SIMKL'S day, not UTC's (2026-12-13, F6).
+     *
+     * Simkl resets its daily allowance at midnight Eastern, and this ledger
+     * rolled at midnight UTC - four or five hours EARLIER. In that window the
+     * ledger started a fresh 400-request read budget while the account still
+     * had yesterday's spend against it, so every evening's first reads were
+     * refused and the rail was starved by a budget that thought it was clean.
+     *
+     * The 21:30 TCL paste is what makes the size of the window matter:
+     * `day=2026-12-14 ... spent=430/500 ... server=70/500` at 21:30 Eastern,
+     * i.e. 02:30 UTC. The two figures agree tonight (430 + 70 = 500), so the
+     * count is not wrong - the DAY is: 2 hours and 30 minutes into the UTC day
+     * the ledger already read 430, because what it was counting is a day that
+     * began 21 hours and 30 minutes earlier. Eastern is where Simkl's day
+     * starts, so it is where this one has to start, whatever timezone the
+     * viewer lives in: this is the server's midnight, not theirs.
+     */
+    private fun budgetDay(nowMs: Long): String =
         Instant.ofEpochMilli(nowMs)
-            .atOffset(ZoneOffset.UTC)
+            .atZone(SIMKL_DAY_ZONE)
             .toLocalDate()
             .toString()
 
-    private fun nextUtcMidnight(nowMs: Long): Long =
+    /** When this ledger's day next re-opens: Simkl's own midnight. */
+    private fun nextBudgetMidnight(nowMs: Long): Long =
         Instant.ofEpochMilli(nowMs)
-            .atOffset(ZoneOffset.UTC)
+            .atZone(SIMKL_DAY_ZONE)
             .toLocalDate()
             .plusDays(1)
-            .atStartOfDay(ZoneOffset.UTC)
+            .atStartOfDay(SIMKL_DAY_ZONE)
             .toInstant()
             .toEpochMilli()
 
@@ -790,12 +816,12 @@ internal object SimklDailyBudget {
         return envelope
     }
 
-    /** When the day re-opens: the later of UTC midnight and an observed reset. */
+    /** When the day re-opens: the later of Simkl's midnight and an observed reset. */
     @Synchronized
     fun resetAtMs(): Long {
         val now = clock()
         ensureDayLocked(now)
-        return maxOf(nextUtcMidnight(now), observedResetMs)
+        return maxOf(nextBudgetMidnight(now), observedResetMs)
     }
 
     /**

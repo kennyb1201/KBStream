@@ -727,6 +727,42 @@ class SimklDailyBudgetTest {
         assertTrue("and what was observed before it: $line", line.contains("learned=500"))
     }
 
+    // ── the day is Simkl's, not UTC's (2026-12-13, F6) ─────────────────────
+
+    @Test
+    fun `the day re-opens at Simkl's midnight, not at UTC's`() {
+        // 21:30 Eastern on 13 December is 02:30 UTC on the 14th. Simkl has not
+        // reset yet, so this ledger's day has not either - and the 21:30 TCL
+        // paste is why: `day=2026-12-14 ... spent=430/500 ... server=70/500`
+        // two and a half hours into a UTC day it had already filled, because
+        // the day it was really counting began 21 hours earlier.
+        nowMs = Instant.parse("2026-12-14T02:30:00Z").toEpochMilli()
+        assertEquals(
+            "the next reset is 05:00 UTC, i.e. midnight Eastern",
+            Instant.parse("2026-12-14T05:00:00Z").toEpochMilli(),
+            SimklDailyBudget.resetAtMs()
+        )
+    }
+
+    @Test
+    fun `spend across a UTC midnight stays in the same Eastern day`() {
+        nowMs = Instant.parse("2026-12-13T23:00:00Z").toEpochMilli()
+        assertTrue(SimklDailyBudget.tryAcquire(SimklBudgetLeg.LIBRARY))
+        SimklDailyBudget.charge(leg = SimklBudgetLeg.LIBRARY)
+        val spentBefore = SimklDailyBudget.spentToday()
+        assertEquals("one request counted", 1, spentBefore)
+
+        // 01:00 UTC on the 14th - a NEW UTC day, an hour into the old Eastern
+        // one. The count must not start over here: the account's allowance has
+        // not.
+        nowMs = Instant.parse("2026-12-14T01:00:00Z").toEpochMilli()
+        assertEquals(
+            "the Eastern day did not end at UTC midnight",
+            spentBefore,
+            SimklDailyBudget.spentToday()
+        )
+    }
+
     private class MemoryBudgetStore : SimklBudgetStore {
         var record: SimklBudgetRecord? = null
         private val shared = mutableMapOf<String, SimklSharedSpend>()

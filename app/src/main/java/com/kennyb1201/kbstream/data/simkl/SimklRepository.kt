@@ -2098,7 +2098,7 @@ class SimklRepository(
      * a profile that had a 12 h library blob on disk an hour earlier and had
      * simply finished an episode since. With the refetch refused, the deleted
      * blob meant NO Simkl surface at all - no counters, no markers, no Continue
-     * Watching - until UTC midnight.
+     * Watching - until Simkl's own midnight.
      *
      * So a write now clears the MEMORY copy and leaves the disk blob in place
      * (see [demoteShowLibraryCache]), and this guard is what keeps the pre-write
