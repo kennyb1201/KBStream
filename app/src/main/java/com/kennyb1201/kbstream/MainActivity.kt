@@ -2964,6 +2964,18 @@ fun AppRoot(
     }
 
     if (!timeLocked.locked) {
+        // The two dialogs a signed-in device with no data key needs: an empty app
+        // with no explanation was the Fire Stick report (2026-12-12). They live
+        // HERE, at the shell, and not inside renderScreen (2026-12-13, F1/F2):
+        // an AnimatedContent transition composes the outgoing and the incoming
+        // screen at once, so a dialog composed per screen had two instances for
+        // the length of every transition - one of them the "keeps showing up in
+        // the background" dialog of the phone report. The time lock outranks them
+        // by the same m5 rule the update popup follows: nothing composable as its
+        // own window while the veil is up.
+        com.kennyb1201.kbstream.ui.sync.SyncRingUnlockPrompt()
+        com.kennyb1201.kbstream.ui.sync.SyncRingReconnectNotice()
+
         // Play's restart is the viewer's choice now (spec 2026-11-25). The
         // download finishing opens this prompt instead of handing the update to
         // Play on the spot, which restarted the app unannounced - and, on the
@@ -3285,13 +3297,6 @@ fun AppRoot(
             )
         }
     ) {
-    // The screen a signed-in device with no data key needs: an empty app with no
-    // explanation was the Fire Stick report (2026-12-12). Both states are drawn
-    // ABOVE whatever screen is showing, because the one that matters most has no
-    // profiles to draw a picker from (see SyncRingUnlockPrompt).
-    com.kennyb1201.kbstream.ui.sync.SyncRingUnlockPrompt()
-    com.kennyb1201.kbstream.ui.sync.SyncRingReconnectNotice()
-
     // A migrated destination's arm renders nothing: the NavHost below IS that
     // destination, and drawing the arm under it too would compose the screen
     // twice - two focus claimants and two BackHandlers for one screen. Each
@@ -6161,6 +6166,20 @@ private fun UpdateAvailablePopup(
         available != null && !hidden && !suppressForPlayback -> UpdatePhase.Offer
         else -> null
     } ?: return
+
+    // F2 (2026-12-13): this dialog is its own WINDOW, so nothing inside the app
+    // can cover it - the sync password prompt drew behind and around it on the
+    // phone report ("keeps showing up in the background ... only shows up during
+    // the update dialog"). The update keeps the launch window while a phase is
+    // up; the sync prompt and the reconnect notice wait for it to go. The effect
+    // leaves with this composable, so a dialog that stops drawing clears the
+    // flag even when the phase went away without a dismissal (installed).
+    DisposableEffect(Unit) {
+        com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.noteUpdateDialog(true)
+        onDispose {
+            com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.noteUpdateDialog(false)
+        }
+    }
 
     // A landed install says so and goes (spec 2026-12-08): success is not a
     // question, so it asks for no press. Failures keep their TRY AGAIN and

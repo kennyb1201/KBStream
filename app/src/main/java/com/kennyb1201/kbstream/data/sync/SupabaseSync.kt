@@ -4852,6 +4852,18 @@ object SupabaseSync {
      * Returns true only when the ring is unlocked.
      */
     private suspend fun unlockSecretKeyRing(context: Context, password: String): Boolean {
+        // Every answer settles the ring for the launch-dialog rule (2026-12-13,
+        // F1): a key-ring read that times out at sign-in returns false with the
+        // ring still LOCKED, and a device in that state knows it holds no key. The
+        // prompt may ask again; it may not draw before an attempt has answered.
+        try {
+            return unlockSecretKeyRingNow(context, password)
+        } finally {
+            com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.markAttemptSettled()
+        }
+    }
+
+    private suspend fun unlockSecretKeyRingNow(context: Context, password: String): Boolean {
         val c = client ?: return false
         val account = currentUserId() ?: return false
         val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing

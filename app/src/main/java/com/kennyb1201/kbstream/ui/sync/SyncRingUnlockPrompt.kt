@@ -25,7 +25,90 @@ import com.kennyb1201.kbstream.ui.components.KBSecretField
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+/**
+ * Whether one of the two ring dialogs may draw right now (2026-12-13, F1+F2).
+ *
+ * Pure, so the decision is a test rather than a reading of a composable. Two
+ * separate facts feed it, and both come from field reports:
+ *
+ *  - [restoreSettled] is F1. A process starts with the ring in LOCKED and only
+ *    learns otherwise when the local key restores, so a prompt drawn before that
+ *    answered is a prompt drawn for a device that is not locked. The phone report
+ *    is exactly that: "the sync password dialog keeps showing up in the
+ *    background on phone behind the update dialog even after entering pw".
+ *  - [launchDialogHeld] is F2. The update popup and these two dialogs are
+ *    separate windows, and nothing ordered them, so the password prompt drew
+ *    under the update dialog. The update goes first (it is what the viewer saw
+ *    first), the password waits for it to go.
+ *
+ * The genuinely locked device is untouched by both: once a restore answers with
+ * no key, `ringState` is LOCKED and [restoreSettled] is true, which is the case
+ * this prompt was built for (the 2026-12-12 Fire Stick downgrade).
+ */
+internal object SyncRingDialogRules {
+
+    /** The password prompt's condition, whole. */
+    fun shouldPromptUnlock(
+        signedIn: Boolean,
+        restoreSettled: Boolean,
+        ringState: SyncKeyRing.State,
+        profileCount: Int,
+        skippedLocked: Int,
+        dismissed: Boolean,
+        launchDialogHeld: Boolean
+    ): Boolean =
+        signedIn &&
+            restoreSettled &&
+            !launchDialogHeld &&
+            !dismissed &&
+            ringState == SyncKeyRing.State.LOCKED &&
+            (profileCount == 0 || skippedLocked > 0)
+
+    /** The reconnect notice's condition, whole. It offers no password. */
+    fun shouldShowReconnect(
+        signedIn: Boolean,
+        restoreSettled: Boolean,
+        ringState: SyncKeyRing.State,
+        dismissed: Boolean,
+        launchDialogHeld: Boolean
+    ): Boolean =
+        signedIn &&
+            restoreSettled &&
+            !launchDialogHeld &&
+            !dismissed &&
+            ringState == SyncKeyRing.State.NEEDS_RECONNECT
+}
+
+/**
+ * The launch window's one-dialog rule (2026-12-13, F2).
+ *
+ * The kids time lock already taught the shell that two windows must not answer
+ * the same launch (see the `timeLocked` gate in MainActivity): a Dialog is its own
+ * window, so nothing inside the app can cover it. [UpdateAvailablePopup] holds
+ * this while it shows a phase, and both ring dialogs read it and stand down. When
+ * the update dialog goes - Later, Hide, or install complete - the flag clears and
+ * the password prompt may draw if its own condition still holds.
+ *
+ * Deliberately not a general dialog framework: two dialogs answer one launch and
+ * one of them is older.
+ */
+internal object LaunchDialogGate {
+
+    private val _updateDialogShowing = MutableStateFlow(false)
+
+    /** True while the update popup is drawing a phase of its own. */
+    val updateDialogShowing: StateFlow<Boolean> = _updateDialogShowing.asStateFlow()
+
+    /** Called from the update popup's composition: it is showing, or it is gone. */
+    fun noteUpdateDialog(showing: Boolean) {
+        _updateDialogShowing.value = showing
+    }
+}
 
 /**
  * Asks for the account password when the app is signed in but this device holds
@@ -55,8 +138,10 @@ fun SyncRingUnlockPrompt() {
     val scope = rememberCoroutineScope()
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
+    val restoreSettled by SyncKeyRing.restoreSettledFlow.collectAsStateWithLifecycle()
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
     val skippedLocked by SyncSecretTrace.skippedLockedFlow.collectAsStateWithLifecycle()
+    val launchDialogHeld by LaunchDialogGate.updateDialogShowing.collectAsStateWithLifecycle()
 
     var dismissed by rememberSaveable { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -68,10 +153,20 @@ fun SyncRingUnlockPrompt() {
     // old one; a device that HAS profiles but skipped the account's SECRET rows
     // because it holds no key is the field report this widens for. A device with
     // nothing secret in the account sees neither, so it is not nagged.
-    val needsPassword = signedIn &&
-        ringState == SyncKeyRing.State.LOCKED &&
-        (profiles.isEmpty() || skippedLocked > 0)
-    if (!needsPassword || dismissed) return
+    //
+    // F1 and F2 (2026-12-13) are in the rule, not here: no prompt until a restore
+    // has answered, and none while the update dialog holds the launch window.
+    val needsPassword =
+        SyncRingDialogRules.shouldPromptUnlock(
+            signedIn = signedIn,
+            restoreSettled = restoreSettled,
+            ringState = ringState,
+            profileCount = profiles.size,
+            skippedLocked = skippedLocked,
+            dismissed = dismissed,
+            launchDialogHeld = launchDialogHeld
+        )
+    if (!needsPassword) return
 
     AlertDialog(
         onDismissRequest = { /* Explicit buttons only: this is a decision. */ },
@@ -150,13 +245,22 @@ fun SyncRingUnlockPrompt() {
 fun SyncRingReconnectNotice() {
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
+    val restoreSettled by SyncKeyRing.restoreSettledFlow.collectAsStateWithLifecycle()
+    val launchDialogHeld by LaunchDialogGate.updateDialogShowing.collectAsStateWithLifecycle()
     var dismissed by rememberSaveable { mutableStateOf(false) }
 
     val signedIn = authState is SupabaseSync.AuthState.SignedIn
-    if (!signedIn || dismissed) return
-    // Same widening as the prompt above (2026-12-13): a device with profiles but a
-    // ring that cannot open still shows nothing from the account's SECRET rows.
-    if (ringState != SyncKeyRing.State.NEEDS_RECONNECT) return
+    // Same two gates as the prompt above: a restore must have answered, and the
+    // update dialog owns the launch window while it is up (F2).
+    val showing =
+        SyncRingDialogRules.shouldShowReconnect(
+            signedIn = signedIn,
+            restoreSettled = restoreSettled,
+            ringState = ringState,
+            dismissed = dismissed,
+            launchDialogHeld = launchDialogHeld
+        )
+    if (!showing) return
 
     AlertDialog(
         onDismissRequest = { dismissed = true },

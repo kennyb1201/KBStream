@@ -52,10 +52,13 @@ class SyncLockedSkipContractTest {
             "F-locked: profiles present is no longer a reason to stay silent",
             prompt.contains("SyncSecretTrace.skippedLockedFlow.collectAsStateWithLifecycle()")
         )
+        // The condition itself is a rule now (2026-12-13, F1+F2), and it is
+        // asserted by behaviour in SyncRingLaunchDialogContractTest: the two
+        // strings this pin used to read moved into SyncRingDialogRules, and a
+        // source-contains pin on a moved string is a false alarm, not a test.
         assertTrue(
-            "F-locked: the prompt's condition is ring locked AND (no profiles OR a skip)",
-            prompt.contains("ringState == SyncKeyRing.State.LOCKED") &&
-                prompt.contains("(profiles.isEmpty() || skippedLocked > 0)")
+            "F-locked: the prompt's condition is the rule, not an `if` in the composable",
+            prompt.contains("SyncRingDialogRules.shouldPromptUnlock(")
         )
         assertTrue(
             "and the press still goes through the sign-in's own unlock, then one sync",
@@ -66,8 +69,9 @@ class SyncLockedSkipContractTest {
     @Test
     fun `a device that holds its key is never asked`() {
         assertTrue(
-            "F-locked: UNLOCKED is the ordinary case and the prompt returns before drawing",
-            prompt.contains("if (!needsPassword || dismissed) return")
+            "F-locked: the composable returns before drawing on the rule's answer",
+            prompt.contains("if (!needsPassword) return") &&
+                prompt.contains("if (!showing) return")
         )
         assertEquals(
             "one dialog per state, not a stack of them: the password prompt and the " +

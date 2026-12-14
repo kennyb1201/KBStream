@@ -73,6 +73,36 @@ internal object SyncKeyRing {
             _state.value = value
         }
 
+    /**
+     * Whether [restore] has ANSWERED for this process yet (2026-12-13, F1).
+     *
+     * [state] starts LOCKED because that is what a process with no key is, but a
+     * cold start passes through that value on its way to UNLOCKED: the restore
+     * runs after the saved session is refreshed. The 2026-12-13 phone report is
+     * what that window costs - "the sync password dialog keeps showing up in the
+     * background on phone behind the update dialog even after entering pw" - a
+     * prompt drawn for a ring that was about to unlock by itself.
+     *
+     * So LOCKED is only an ANSWER once a restore has said so. This flag is set by
+     * every outcome of [restore] (unlocked, no key, or a failure to read the
+     * store), by [install] (the key is in hand), by [markNeedsReconnect] (the
+     * unwrap answered) and by [wipe] (this device has no account). A prompt waits
+     * for it; nothing waits on a clock, because restore latency is not predictable
+     * and a guessed delay either still flashes or delays a device that really is
+     * locked.
+     */
+    private val _restoreSettled = MutableStateFlow(false)
+
+    /** True once a restore has answered. Screens must not prompt before it. */
+    val restoreSettledFlow: StateFlow<Boolean> = _restoreSettled.asStateFlow()
+
+    @Volatile
+    var restoreSettled: Boolean = false
+        private set(value) {
+            field = value
+            _restoreSettled.value = value
+        }
+
     /** True when SECRET blobs may be read and published for [account]. */
     fun isUnlockedFor(account: String?): Boolean =
         state == State.UNLOCKED && account != null && accountId == account && dek != null
@@ -98,6 +128,8 @@ internal object SyncKeyRing {
         this.keyId = kid
         this.accountId = accountId
         this.state = State.UNLOCKED
+        // A key in hand is the settled answer: never a transient state.
+        this.restoreSettled = true
         runCatching {
             SecureTokenStore.prefs(context.applicationContext, STORE).edit()
                 .putString(KEY_DEK, Base64.getEncoder().encodeToString(dek))
@@ -118,18 +150,42 @@ internal object SyncKeyRing {
      * the KeyStore like the session token next to it. False means LOCKED.
      */
     fun restore(context: Context, accountId: String): Boolean {
-        if (isUnlockedFor(accountId)) return true
-        return runCatching {
+        if (isUnlockedFor(accountId)) {
+            restoreSettled = true
+            return true
+        }
+        val restored = runCatching {
             val prefs = SecureTokenStore.prefs(context.applicationContext, STORE)
             val storedAccount = prefs.getString(KEY_ACCOUNT, null)
             val stored = prefs.getString(KEY_DEK, null)
-            if (storedAccount != accountId || stored.isNullOrBlank()) return false
-            dek = Base64.getDecoder().decode(stored)
-            keyId = prefs.getString(KEY_KID, "").orEmpty()
-            this.accountId = accountId
-            state = State.UNLOCKED
-            true
+            if (storedAccount != accountId || stored.isNullOrBlank()) {
+                false
+            } else {
+                dek = Base64.getDecoder().decode(stored)
+                keyId = prefs.getString(KEY_KID, "").orEmpty()
+                this.accountId = accountId
+                state = State.UNLOCKED
+                true
+            }
         }.getOrElse { false }
+        // EVERY outcome settles, including "no key for this account": that is
+        // the Fire Stick case this prompt exists for, and it must still ask.
+        restoreSettled = true
+        return restored
+    }
+
+    /**
+     * An explicit unlock ATTEMPT answered, whatever its answer was (2026-12-13).
+     *
+     * [restoreSettled] is otherwise set only by [restore] and by the outcomes it
+     * can reach, and an attempt can fail before either: a key-ring row read that
+     * times out at sign-in returns false with the ring still LOCKED. That device
+     * knows it holds no key, so the prompt must be allowed to offer the password
+     * again on the next pass - this is the call that says so, and it is what keeps
+     * F1 from swallowing the case the prompt was built for.
+     */
+    fun markAttemptSettled() {
+        restoreSettled = true
     }
 
     /**
@@ -140,6 +196,7 @@ internal object SyncKeyRing {
         dek = null
         keyId = ""
         state = State.NEEDS_RECONNECT
+        restoreSettled = true
     }
 
     /** Sign-out / account switch: forget the key on this device. */
@@ -148,6 +205,9 @@ internal object SyncKeyRing {
         keyId = ""
         accountId = null
         state = State.LOCKED
+        // A wiped device knows it holds nothing; a sign-out is not a restore in
+        // flight.
+        restoreSettled = true
         runCatching {
             SecureTokenStore.prefs(context.applicationContext, STORE).edit().clear().apply()
         }
