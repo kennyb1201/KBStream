@@ -293,13 +293,36 @@ internal data class PickerCandidate(
     val originalLanguage: String? = null
 ) {
 
-    /** Already started: what the source rule calls watched. */
+    /**
+     * Already started: what the source rule calls watched.
+     *
+     * "Started" is the meaning here, not "finished" - [sourcesAllow] excludes
+     * such a title unless the viewer asked for Continue Watching, and
+     * [pickerOrder]'s background mood floats them. A CARD must not use it for
+     * its checkmark: see [completeWatched].
+     */
     val watched: Boolean
         get() = watch != PickerWatch.NONE
 
     /** Started and not finished: the eye badge. */
     val partiallyWatched: Boolean
         get() = watch == PickerWatch.PARTIAL
+
+    /**
+     * Finished: the checkmark badge, and only the checkmark (2026-12-13, F4).
+     *
+     * The grid and the shuffle overlay passed [watched] as the card's
+     * `isWatched`, and `PosterCard` draws the checkmark BEFORE it considers the
+     * eye - so a half-watched show always drew a checkmark and the eye was
+     * unreachable in the picker. The field report is a shuffle pick of Lethal
+     * Weapon, started and not finished, showing a checkmark.
+     *
+     * Named apart from [watched] rather than changed in place: the source rule
+     * and the ordering want "started", and narrowing them would change which
+     * titles the picker offers.
+     */
+    val completeWatched: Boolean
+        get() = watch == PickerWatch.COMPLETE
 }
 
 /** The three chips, as one value. */

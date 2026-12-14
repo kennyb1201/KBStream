@@ -674,8 +674,10 @@ private fun PickerTile(
             contentDescription = candidate.name,
             // The app's marker, not a picker-only tick: the checkmark for a
             // watched movie or a finished show, the eye for a show that is
-            // started but not finished (spec 2026-12-09).
-            isWatched = candidate.watched,
+            // started but not finished (spec 2026-12-09). The checkmark asks
+            // for COMPLETE (2026-12-13, F4): `watched` means "started", which
+            // draws the checkmark first and hides the eye.
+            isWatched = candidate.completeWatched,
             isPartiallyWatched = candidate.partiallyWatched,
             onClick = { onOpen(candidate) },
             // The hold is the menu, the press stays the Detail page: the card
@@ -808,8 +810,9 @@ private fun PickerShuffleOverlay(
                         contentDescription = candidate.name,
                         // The same mark the tile draws, so the shuffle popup
                         // cannot disagree with the grid it came from (spec
-                        // 2026-12-09).
-                        isWatched = candidate.watched,
+                        // 2026-12-09) - including the checkmark's COMPLETE rule
+                        // (2026-12-13, F4).
+                        isWatched = candidate.completeWatched,
                         isPartiallyWatched = candidate.partiallyWatched,
                         onClick = onPlay,
                         // A hold opens the same menu the tiles do (spec

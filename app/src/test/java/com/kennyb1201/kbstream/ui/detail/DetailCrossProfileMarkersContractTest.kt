@@ -73,9 +73,17 @@ class DetailCrossProfileMarkersContractTest {
             .substringBefore("/**")
     }
 
+    /**
+     * The badge pass, wherever its body lives (2026-12-13, F2).
+     *
+     * It used to be one function, so a slice to the next doc comment held all of
+     * it. The pass is three now - the lock, [refreshPosterWatchedStatus] and the
+     * round it repeats - so the slice spans from the lock to the next member,
+     * or these pins would read an empty body and pass on nothing.
+     */
     private val posters by lazy {
-        viewModel.substringAfter("private fun refreshPosterWatchedStatus(")
-            .substringBefore("/**")
+        viewModel.substringAfter("private val posterRefreshLock")
+            .substringBefore("Reads this title's LOCAL watch state and publishes it")
     }
 
     /**

@@ -169,6 +169,36 @@ class PickerRulesTest {
     }
 
     @Test
+    fun `the card's checkmark asks for complete, not started`() {
+        // Spec 2026-12-13, F4: the shuffle pick of a half-watched show drew a
+        // checkmark. `watched` is the SOURCE rule's word for started, and
+        // PosterCard draws the checkmark before it ever considers the eye.
+        val partial = candidate("lew", watch = PickerWatch.PARTIAL)
+        val complete = candidate("done", watch = PickerWatch.COMPLETE)
+        val none = candidate("new")
+
+        assertTrue("the eye's inputs, and no checkmark", partial.partiallyWatched)
+        assertFalse(partial.completeWatched)
+        assertTrue(
+            "a started title is still 'watched' to the source rule - unchanged",
+            partial.watched
+        )
+
+        assertTrue("the checkmark's inputs, and no eye", complete.completeWatched)
+        assertFalse(complete.partiallyWatched)
+        assertTrue(complete.watched)
+
+        assertFalse("nothing watched draws neither", none.watched)
+        assertFalse(none.completeWatched)
+        assertFalse(none.partiallyWatched)
+
+        assertFalse(
+            "and the source rule keeps its own meaning of watched",
+            sourcesAllow(partial, PickerSource.defaults)
+        )
+    }
+
+    @Test
     fun `a watched title is only offered under Continue Watching`() {
         val watched =
             candidate("seen", inLibrary = true, inWatchlist = true, watch = PickerWatch.COMPLETE)

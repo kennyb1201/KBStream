@@ -2830,6 +2830,8 @@ fun DetailScreenMobile(
                                         item = item,
                                         mediaType = normalizedType,
                                         isWatched = isPosterWatched(item.id, normalizedType),
+                                        isPartiallyWatched =
+                                            isPosterPartiallyWatched(item.id, normalizedType),
                                         onClick = { openRecommendation(item) },
                                         onLongClick = {
                                             posterMenu = PosterMenuTarget(
@@ -3933,6 +3935,16 @@ private fun RecommendationTile(
     /** The page's own type: recommendations carry no media type of their own. */
     mediaType: String,
     isWatched: Boolean,
+    /**
+     * Started and not finished - the eye (2026-12-13, F1).
+     *
+     * The collection rail above this one has drawn both markers since it was
+     * built; this tile asked for `isWatched` only, so a half-watched show in
+     * More Like This was bare on the phone and no eye was possible at all. The
+     * card gives the checkmark precedence, so this flag only ever draws when
+     * the title is not finished.
+     */
+    isPartiallyWatched: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -3948,6 +3960,7 @@ private fun RecommendationTile(
             backdropUrl = item.backdropPath?.let { TmdbRepository.BACKDROP_BASE + it },
             contentDescription = item.title ?: item.name,
             isWatched = isWatched,
+            isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
             onLongClick = onLongClick,
             artId = item.id.toString(),

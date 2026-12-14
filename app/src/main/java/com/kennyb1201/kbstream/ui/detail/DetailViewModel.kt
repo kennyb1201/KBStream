@@ -253,6 +253,18 @@ internal fun resumeMatchesCompletedEpisode(
 private const val MLT_PICK_COUNT = 30
 
 /**
+ * How many times one badge pass may re-run against a rail that moved under it
+ * (2026-12-13, F2).
+ *
+ * Two rounds answer the observed race - the blend swaps its picks in once after
+ * the page is up, and the collection landing publishes once beside it. Four is
+ * room for a third swap without letting a rail that never settles hold the pass
+ * open: the LAST round publishes the sets it computed whatever the rail does
+ * next, because a pass that gives up leaves the rail bare.
+ */
+private const val POSTER_REFRESH_MAX_ROUNDS = 4
+
+/**
  * The episode card's drawn size, in dp (dig four §2a).
  *
  * [DetailScreen] sizes an episode card 260dp wide, 170dp tall, with 10dp of end
@@ -1015,114 +1027,32 @@ class DetailViewModel @Inject constructor(
             }
         }.distinct()
 
+    /**
+     * One pass at a time, and every caller leaves with a published set
+     * (2026-12-13, F2).
+     *
+     * The pass used to abandon itself when the rail changed while it resolved -
+     * it logged a superseded line and returned - and trust the caller that
+     * swapped the rail to run a newer one. Four callers do - the blend publish, the
+     * collection landing, the fresh-load path and the after-watched-change - and
+     * every one of them is another race against the next swap, so a pass that
+     * lost the last race left the whole rail on screen with the previous sets or
+     * with none. That is the field shape this spec opened with: eye, show
+     * checkmark and movie checkmark all missing together, on both surfaces, for
+     * a rail whose ids never changed.
+     *
+     * Now the pass [LOOPS][POSTER_REFRESH_MAX_ROUNDS] against the list that is
+     * actually on screen and publishes the last round's sets either way, and the
+     * lock means a caller that arrives mid-pass waits for that pass instead of
+     * running a second one beside it. A resolved id is memoised across rounds,
+     * so re-running costs no extra network.
+     */
+    private val posterRefreshLock = Mutex()
+
     private fun refreshPosterWatchedStatus(type: String) {
         viewModelScope.launch {
             try {
-                val normalizedType = type.lowercase()
-
-                // Every poster this page draws, in draw order. There is no
-                // ownership filter on this pass any more (spec 2026-12-01):
-                // every leg behind the watched state resolves per ACTIVE
-                // profile (per-profile Simkl and Trakt tokens, a profile-scoped
-                // MDBList key, a BingeCat mapping resolved from the active
-                // profile), so a poster can only carry the account signed in
-                // here. Withholding a sibling-owned poster's badge therefore
-                // withheld this profile's OWN state - the episode-card bug one
-                // level up.
-                val rawItems = posterWatchItems(normalizedType)
-
-                if (rawItems.isEmpty()) {
-                    _watchedKeys.value = emptySet()
-                    _resolvedPosterIds.value = emptyMap()
-                    Log.i("KBStream", "poster watched refresh: no items")
-                    return@launch
-                }
-
-                val resolvedItems = rawItems.mapNotNull { item ->
-                    val imdb = runCatchingCancellable {
-                        resolveImdbId(item.tmdbId, item.mediaType)
-                    }.getOrNull()
-
-                    if (imdb.isNullOrBlank()) {
-                        null
-                    } else {
-                        Triple(item.tmdbId, item.mediaType, imdb)
-                    }
-                }.distinct()
-
-                // Only the RESOLVED posters can navigate (a detail press needs
-                // the IMDB id), so the lookup map stays filtered on it.
-                _resolvedPosterIds.value = resolvedItems.associate { (tmdbId, mediaType, imdbId) ->
-                    posterLookupKey(tmdbId, mediaType) to imdbId
-                }
-
-                val resolvedMap = _resolvedPosterIds.value
-
-                // The badges come from EVERY poster, through both id flavors:
-                // the IMDB one when resolution produced it, and the poster's
-                // own raw `tmdb:<n>` one always. That flavor needs no
-                // network, and it is the only key a poster TMDB has no
-                // `imdb_id` for will ever have - which is why those posters
-                // used to stay bare (see [WatchedStatusKeys]). The tmdb preload
-                // below is uncapped for the same reason: local DB plus the
-                // already-cached Simkl snapshot, not a request.
-                val preloadItems = buildList {
-                    addAll(
-                        rawItems.map { item ->
-                            WatchedStatusKeys.tmdbKeyId(item.tmdbId) to item.mediaType
-                        }
-                    )
-                    addAll(
-                        resolvedItems.map { (_, mediaType, imdbId) ->
-                            imdbId to mediaType
-                        }
-                    )
-                }.distinct()
-
-                watchedStatusRepository.preload(preloadItems)
-
-                val watchedKeys = rawItems
-                    .flatMap { item ->
-                        WatchedStatusKeys.watchedKeysOf(
-                            tmdbId = item.tmdbId,
-                            mediaType = item.mediaType,
-                            resolvedImdbId =
-                            resolvedMap[posterLookupKey(item.tmdbId, item.mediaType)],
-                            matches = watchedStatusRepository::isWatchedCached
-                        )
-                    }
-                    .toSet()
-
-                // A rail that changed while this pass was resolving owns the
-                // badges now: the recommendation blend swaps in its own picks
-                // after the page is up, and publishing this pass's set would
-                // repaint that newer rail from the older ids - taking the
-                // checkmark and the eye back off the picks it never saw. The
-                // newer list runs its own refresh (see the blend publish).
-                if (posterWatchItems(normalizedType) != rawItems) {
-                    Log.i("KBStream", "poster watched refresh superseded")
-                    return@launch
-                }
-
-                _watchedKeys.value = watchedKeys
-
-                _partialWatchedKeys.value = rawItems
-                    .flatMap { item ->
-                        WatchedStatusKeys.watchedKeysOf(
-                            tmdbId = item.tmdbId,
-                            mediaType = item.mediaType,
-                            resolvedImdbId =
-                            resolvedMap[posterLookupKey(item.tmdbId, item.mediaType)],
-                            matches = watchedStatusRepository::isPartiallyWatchedCached
-                        )
-                    }
-                    .toSet() - watchedKeys
-
-                Log.i(
-                    "KBStream",
-                    "poster watched refresh items=${rawItems.size} " +
-                        "resolved=${resolvedItems.size} watched=${_watchedKeys.value.size}"
-                )
+                posterRefreshLock.withLock { runPosterWatchedRefresh(type) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Cancellation is not a failure: rethrow so the scope that was
                 // canceled stops here instead of clearing the poster badges as
@@ -1134,6 +1064,139 @@ class DetailViewModel @Inject constructor(
                 Log.e("KBStream", "poster watched refresh failed", e)
             }
         }
+    }
+
+    private suspend fun runPosterWatchedRefresh(type: String) {
+        val normalizedType = type.lowercase()
+        // Memoised across this pass's rounds: a rail that swaps mid-pass pays for
+        // the picks it ADDED, not for the ones it kept.
+        val resolvedPosterIds = HashMap<PosterWatchItem, String>()
+        var round = 0
+        while (true) {
+            round++
+            val lookAgain = posterWatchedRound(normalizedType, resolvedPosterIds, round)
+            if (!lookAgain || round >= POSTER_REFRESH_MAX_ROUNDS) return
+        }
+    }
+
+    /**
+     * One round of the poster badge pass. True means the rail moved while it ran
+     * and the pass must look at the list now on screen.
+     */
+    private suspend fun posterWatchedRound(
+        normalizedType: String,
+        resolvedPosterIds: MutableMap<PosterWatchItem, String>,
+        round: Int
+    ): Boolean {
+        // Every poster this page draws, in draw order. There is no ownership
+        // filter on this pass any more (spec 2026-12-01): every leg behind the
+        // watched state resolves per ACTIVE profile (per-profile Simkl and Trakt
+        // tokens, a profile-scoped MDBList key, a BingeCat mapping resolved from
+        // the active profile), so a poster can only carry the account signed in
+        // here. Withholding a sibling-owned poster's badge therefore withheld
+        // this profile's OWN state - the episode-card bug one level up.
+        val rawItems = posterWatchItems(normalizedType)
+
+        if (rawItems.isEmpty()) {
+            _watchedKeys.value = emptySet()
+            _resolvedPosterIds.value = emptyMap()
+            Log.i("KBStream", "poster watched refresh: no items")
+            return false
+        }
+
+        val resolvedItems = rawItems.mapNotNull { item ->
+            val imdb = resolvedPosterIds[item] ?: runCatchingCancellable {
+                resolveImdbId(item.tmdbId, item.mediaType)
+            }.getOrNull()?.also { found ->
+                if (found.isNotBlank()) resolvedPosterIds[item] = found
+            }
+
+            if (imdb.isNullOrBlank()) {
+                null
+            } else {
+                Triple(item.tmdbId, item.mediaType, imdb)
+            }
+        }.distinct()
+
+        // Only the RESOLVED posters can navigate (a detail press needs the IMDB
+        // id), so the lookup map stays filtered on it.
+        _resolvedPosterIds.value = resolvedItems.associate { (tmdbId, mediaType, imdbId) ->
+            posterLookupKey(tmdbId, mediaType) to imdbId
+        }
+
+        val resolvedMap = _resolvedPosterIds.value
+
+        // The badges come from EVERY poster, through both id flavors: the IMDB
+        // one when resolution produced it, and the poster's own raw `tmdb:<n>`
+        // one always. That flavor needs no network, and it is the only key a
+        // poster TMDB has no `imdb_id` for will ever have - which is why those
+        // posters used to stay bare (see [WatchedStatusKeys]). The tmdb preload
+        // below is uncapped for the same reason: local DB plus the
+        // already-cached Simkl snapshot, not a request.
+        val preloadItems = buildList {
+            addAll(
+                rawItems.map { item ->
+                    WatchedStatusKeys.tmdbKeyId(item.tmdbId) to item.mediaType
+                }
+            )
+            addAll(
+                resolvedItems.map { (_, mediaType, imdbId) ->
+                    imdbId to mediaType
+                }
+            )
+        }.distinct()
+
+        watchedStatusRepository.preload(preloadItems)
+
+        val watchedKeys = rawItems
+            .flatMap { item ->
+                WatchedStatusKeys.watchedKeysOf(
+                    tmdbId = item.tmdbId,
+                    mediaType = item.mediaType,
+                    resolvedImdbId =
+                    resolvedMap[posterLookupKey(item.tmdbId, item.mediaType)],
+                    matches = watchedStatusRepository::isWatchedCached
+                )
+            }
+            .toSet()
+
+        // A rail that changed while this round was resolving needs this pass to
+        // look at the list it now holds (2026-12-13, F2). The old shape returned
+        // here and trusted another caller to run a newer refresh; when that
+        // newer caller lost its own race, the rail on screen kept the previous
+        // sets or none at all - the bare-rail report this spec opened with.
+        // The bound is part of the condition, not the caller: on the LAST round
+        // this falls through and publishes, because a pass that gives up is the
+        // bare rail this change exists to remove.
+        if (posterWatchItems(normalizedType) != rawItems && round < POSTER_REFRESH_MAX_ROUNDS) {
+            Log.i(
+                "KBStream",
+                "poster watched refresh re-runs items=${rawItems.size} round=$round"
+            )
+            return true
+        }
+
+        _watchedKeys.value = watchedKeys
+
+        _partialWatchedKeys.value = rawItems
+            .flatMap { item ->
+                WatchedStatusKeys.watchedKeysOf(
+                    tmdbId = item.tmdbId,
+                    mediaType = item.mediaType,
+                    resolvedImdbId =
+                    resolvedMap[posterLookupKey(item.tmdbId, item.mediaType)],
+                    matches = watchedStatusRepository::isPartiallyWatchedCached
+                )
+            }
+            .toSet() - watchedKeys
+
+        Log.i(
+            "KBStream",
+            "poster watched refresh items=${rawItems.size} " +
+                "resolved=${resolvedItems.size} watched=${_watchedKeys.value.size}" +
+                if (round > 1) " rounds=$round" else ""
+        )
+        return false
     }
 
     /**
