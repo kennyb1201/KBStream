@@ -128,7 +128,7 @@ internal object TvdbEpisodeGapRepository {
         }
         return matchTvdbEpisodes(records, season, catalogue, tmdbEpisodes)
             .mapNotNull { match ->
-                match.tvdb.id.takeIf { it > 0 }?.let { id -> match.tmdbEpisode to id }
+                match.tvdb.id?.takeIf { it > 0 }?.let { id -> match.tmdbEpisode to id }
             }
             .toMap()
     }
@@ -264,16 +264,15 @@ internal object TvdbEpisodeGapRepository {
         if (matches.isEmpty()) return episodes
         val byEpisode = matches.associateBy { it.tmdbEpisode }
         return episodes.map { episode ->
-            val fill = byEpisode[episode.episodeNumber]?.let { match ->
-                tvdbGapFill(
-                    tmdbName = episode.name,
-                    tmdbOverview = episode.overview,
-                    tmdbAirDate = episode.airDate,
-                    tmdbRuntimeMinutes = episode.runtimeMinutes,
-                    tmdbImage = episode.thumbnail,
-                    fill = tvdbEpisodeFill(match.tvdb)
-                )
-            } ?: return@map episode
+            val match = byEpisode[episode.episodeNumber] ?: return@map episode
+            val fill = tvdbGapFill(
+                tmdbName = episode.name,
+                tmdbOverview = episode.overview,
+                tmdbAirDate = episode.airDate,
+                tmdbRuntimeMinutes = episode.runtimeMinutes,
+                tmdbImage = episode.thumbnail,
+                fill = tvdbEpisodeFill(match.tvdb)
+            )
             episode.copy(
                 name = fill.name ?: episode.name,
                 overview = fill.overview ?: episode.overview,

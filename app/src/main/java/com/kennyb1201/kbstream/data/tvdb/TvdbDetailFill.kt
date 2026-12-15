@@ -12,6 +12,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbTvContentRating
 import com.kennyb1201.kbstream.data.tmdb.TmdbTvContentRatings
 import com.kennyb1201.kbstream.data.tmdb.TmdbVideo
 import com.kennyb1201.kbstream.data.tmdb.TmdbVideos
+import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 
 /**
  * Applies the TVDB extended record to the Detail title model, gap-fill only

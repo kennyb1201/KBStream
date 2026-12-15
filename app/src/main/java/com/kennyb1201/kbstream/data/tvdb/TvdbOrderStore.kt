@@ -85,7 +85,7 @@ internal object TvdbOrderStore {
      * cached TVDB answer cross into another profile with different credentials.
      */
     private fun memKey(context: Context?, key: String): String =
-        (ProfileStorage.activeProfileId(context) ?: "global") + "::" + key
+        (context?.let { ProfileStorage.activeProfileId(it) } ?: "global") + "::" + key
 
     // ── The choice ────────────────────────────────────────────────────────
 
@@ -410,7 +410,7 @@ internal object TvdbOrderStore {
     // ── Updates round bookkeeping (spec 2026-12-14, F5) ───────────────────
 
     fun lastUpdatesCheckMs(context: Context?): Long =
-        runCatching { prefs(context)?.getLong(KEY_UPDATES_CHECK, 0L) }.getOrDefault(0L)
+        runCatching { prefs(context)?.getLong(KEY_UPDATES_CHECK, 0L) }.getOrNull() ?: 0L
 
     fun setLastUpdatesCheckMs(context: Context?, nowMs: Long = System.currentTimeMillis()) {
         runCatching { prefs(context)?.edit()?.putLong(KEY_UPDATES_CHECK, nowMs)?.apply() }
