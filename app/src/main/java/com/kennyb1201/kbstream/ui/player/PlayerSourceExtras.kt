@@ -3,7 +3,6 @@ package com.kennyb1201.kbstream.ui.player
 import android.util.Log
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
-import com.kennyb1201.kbstream.data.badges.StreamBadge
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -74,25 +73,6 @@ internal fun currentSourceStream(
     url = url,
     audioUrl = audioUrl
 )
-
-/** Badge chips for one stream, from the sources_json payload. */
-internal fun parseSourceBadges(array: JSONArray?): List<StreamBadge> {
-    if (array == null || array.length() == 0) return emptyList()
-    return (0 until array.length()).mapNotNull { i ->
-        val obj = array.optJSONObject(i) ?: return@mapNotNull null
-        val name = obj.optString("name", "")
-        val imageURL = obj.optString("imageURL", "")
-        if (name.isBlank() && imageURL.isBlank()) return@mapNotNull null
-        StreamBadge(
-            name = name,
-            imageURL = imageURL,
-            tagColor = obj.optString("tagColor", ""),
-            tagStyle = obj.optString("tagStyle", ""),
-            textColor = obj.optString("textColor", ""),
-            borderColor = obj.optString("borderColor", "")
-        )
-    }
-}
 
 /**
  * Parses the `sources_json` extra into the ranked stream list.
@@ -249,7 +229,10 @@ private fun JSONObject.toStream(): Stream = Stream(
         // which reads back as "no filename hint" - the state it had then.
         filename = optString("filename", "").ifBlank { null }
     ),
-    badges = parseSourceBadges(optJSONArray("badges"))
+    // The one badge parser (audit of the 2026-12-14 spec, item 5): this file
+    // carried a copy of [parseStreamBadges] field for field, so a chip field
+    // added to one would have been silently dropped by the other.
+    badges = parseStreamBadges(optJSONArray("badges"))
 )
 
 /**

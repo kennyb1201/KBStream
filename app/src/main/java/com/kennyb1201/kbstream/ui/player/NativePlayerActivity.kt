@@ -75,7 +75,6 @@ import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
 import com.kennyb1201.kbstream.ui.home.looksLikeRawMediaId
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.data.addon.Stream
-import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.addon.AddonManager
@@ -5006,51 +5005,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Keep the currently selected stream available even when the caller did not
         // provide a complete source list.
         val selectedStream = Stream(name = "Current source", title = null, url = currentUrl, audioUrl = currentAudioUrl)
-        sources = listOf(selectedStream)
-        // The list exactly as the payload carried it, before a prepended current
-        // source: the add-on names are resolved against it so every name stays
-        // with its own row.
-        var parsedSources: List<Stream> = emptyList()
-
-        // Parse sources from JSON. Read through playerPayload: an oversized list
-        // arrives spooled beside the intent rather than on it (ANDROID-12).
-        val sourcesJson = intent.playerPayload(this, "sources_json")
-        if (!sourcesJson.isNullOrBlank()) {
-            try {
-                val arr = JSONArray(sourcesJson)
-                sources = (0 until arr.length()).mapNotNull { i ->
-                    val obj = arr.optJSONObject(i) ?: return@mapNotNull null
-                    Stream(
-                        // optString(key, "").ifBlank { null }: JSONObject's
-                        // fallback parameter is @NonNull, so a null fallback
-                        // makes Kotlin infer a non-null result while a missing
-                        // key / JSON null actually yields null.
-                        name = obj.optString("name", "").ifBlank { null },
-                        title = obj.optString("title", "").ifBlank { null },
-                        description = obj.optString("description", "").ifBlank { null },
-                        url = obj.optString("url", "").ifBlank { null },
-                        audioUrl = obj.optString("audioUrl", "").ifBlank { null },
-                        infoHash = obj.optString("infoHash", "").ifBlank { null },
-                        fileIdx = obj.optInt("fileIdx", -1).takeIf { it >= 0 },
-                        behaviorHints = StreamBehaviorHints(
-                            bingeGroup = obj.optString("bingeGroup", "").ifBlank { null },
-                            // The release name, read here as well as in the
-                            // shared parse (spec 2026-12-14, F3): this engine
-                            // builds its own rows from the same payload, and the
-                            // overlay's badge catch-up needs the text.
-                            filename = obj.optString("filename", "").ifBlank { null }
-                        ),
-                        badges = parseStreamBadges(obj.optJSONArray("badges"))
-                    )
-                }.filter { !it.url.isNullOrBlank() }
-                parsedSources = sources
-                if (sources.none { it.url == currentUrl }) {
-                    sources = listOf(selectedStream) + sources
-                }
-            } catch (e: Exception) {
-                Log.w("NativePlayer", "Failed to parse sources_json", e)
-            }
-        }
+        // The list exactly as the payload carried it, before the current source
+        // is prepended: the add-on names are resolved against it so every name
+        // stays with its own row.
+        //
+        // Read through the ONE parser both engines share (audit of the
+        // 2026-12-14 spec, item 5). This block was a second copy of it, and the
+        // copy is what a new payload field gets missed in: the release name had
+        // to be added in both places last round, and the next field would have
+        // been added in one. `withCurrentSource` is the shared form of the
+        // prepend this copy did by hand, so a session always has at least the
+        // row it is playing.
+        val parsedSources = parseSourcesJson(intent.playerPayload(this, "sources_json"))
+        sources = parsedSources.withCurrentSource(selectedStream)
         // The add-on for each source, parallel to sources_json. Absent or short
         // reads as "unknown" for the missing entries, which are never skipped
         // and never demoted.

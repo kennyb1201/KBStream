@@ -168,10 +168,19 @@ class OverlayBadgeWiringContractTest {
             flat(read("ui/player/PlayerSourceExtras.kt"))
                 .contains("filename = optString(\"filename\", \"\").ifBlank { null }")
         )
+        // Item 5 of the audit: the Exo engine used to hold a second, hand-rolled
+        // copy of this parse - the copy a new payload field gets missed in. It
+        // now reads the payload through the one parser, so the field above is
+        // the only place it is read and the two engines cannot disagree.
         assertTrue(
-            "the Exo engine builds its own rows from the same payload, so it must " +
-                "read the field too",
-            flat(native).contains("filename = obj.optString(\"filename\", \"\").ifBlank { null }")
+            "the Exo engine must read the shared parser, not its own copy",
+            flat(native).contains(
+                "val parsedSources = parseSourcesJson(intent.playerPayload(this, \"sources_json\"))"
+            )
+        )
+        assertFalse(
+            "and it must not rebuild rows from the payload by hand",
+            flat(native).contains("val arr = JSONArray(sourcesJson)")
         )
         assertTrue(
             "the catch-up must not bail on a row with no link",

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.addon.StreamDrm
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -55,9 +56,10 @@ internal object PlayedLinkCache {
 
     /**
      * Only what the player needs to start a link — not the whole addon stream.
-     * `behaviorHints` is deliberately dropped: the rebuilt stream carries a null
-     * one, so its derived `bingeGroup` is null too, and binge continuity is
-     * decided by the resolve path (which a hit never takes).
+     * The binge GROUP is deliberately dropped: the rebuilt stream carries no
+     * `behaviorHints.bingeGroup`, so continuity is decided by the resolve path
+     * (which a hit never takes). The release NAME is kept (spec 2026-12-14,
+     * F3): it is the badge evidence, not a continuity claim.
      */
     @Serializable
     private data class CachedStream(
@@ -68,6 +70,16 @@ internal object PlayedLinkCache {
         val description: String? = null,
         val infoHash: String? = null,
         val fileIdx: Int? = null,
+        /**
+         * The release name the add-on sent (spec 2026-12-14, F3).
+         *
+         * Kept per row for the same reason the chips are: a TorBox Instant row
+         * has no release text of its own once its link is a CDN address, and a
+         * replay that dropped this field handed the overlay's badge catch-up a
+         * row the pack could not match. Absent reads as none, so older entries
+         * still parse.
+         */
+        val filename: String? = null,
         val headers: Map<String, String> = emptyMap(),
         val drmLicenseUrl: String? = null,
         val drmHeaders: Map<String, String> = emptyMap(),
@@ -232,6 +244,7 @@ internal object PlayedLinkCache {
         description = description,
         infoHash = infoHash,
         fileIdx = fileIdx,
+        filename = behaviorHints?.filename,
         headers = requestHeaders,
         drmLicenseUrl = drm?.licenseUrl,
         drmHeaders = drm?.headers.orEmpty(),
@@ -262,7 +275,12 @@ internal object PlayedLinkCache {
             audioUrl = audioUrl,
             infoHash = infoHash,
             fileIdx = fileIdx,
-            behaviorHints = null,
+            // Still no bingeGroup: the rebuilt row's continuity is decided by
+            // the resolve path, which a hit never takes (see the class's note
+            // above). The filename is not continuity - it is the release name,
+            // and it is what the overlay's badge catch-up matches the pack
+            // against (spec 2026-12-14, F3), so it is carried.
+            behaviorHints = filename?.let { StreamBehaviorHints(filename = it) },
             drm = drmLicenseUrl?.let { StreamDrm(licenseUrl = it, headers = drmHeaders) },
             headers = headers.takeIf { it.isNotEmpty() },
             // The chips the row had (spec 2026-12-11, overlay badges, F0): a

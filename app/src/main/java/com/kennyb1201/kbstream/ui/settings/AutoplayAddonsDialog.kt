@@ -333,8 +333,14 @@ private fun AutoplayAddonRow(
     }
 }
 
-/** The log tag a TV focus regression is looked for under. */
-private const val AUTOPLAY_TAG = "AUTOPLAY_ADDONS"
+/**
+ * The log tag a TV focus regression is looked for under.
+ *
+ * Internal because the return trip logs under it too ([SettingsScreen]'s focus
+ * return, audit of the 2026-12-14 spec, item 4): a paste must show both halves
+ * of the hand-over, in and back.
+ */
+internal const val AUTOPLAY_TAG = "AUTOPLAY_ADDONS"
 
 /**
  * How many frames the landing effect may try before it gives up.

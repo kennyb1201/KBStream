@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Build
 import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -3382,7 +3383,16 @@ fun SettingsScreen(
                         // at the trailing edge where the toggles put their
                         // switch, so repeating it here would say it twice.
                         description = "Only ticked add-ons may be picked " +
-                            "automatically; the source list keeps every one."
+                            "automatically; the source list keeps every one.",
+                        // The search jump's flash (audit of the 2026-12-14 spec,
+                        // item 3). Every other row on this page paints it -
+                        // ToggleRow and NavigationRow both ask this question -
+                        // so the one row added beside them being the only one
+                        // that scrolled into view without a highlight was a
+                        // difference the viewer could see.
+                        flashing = isFlashingSetting(
+                            SettingsSearchIndex.entryFor("playback.autoplay-addons")
+                        )
                     ) {
                         // The value sits at the trailing edge, where a toggle's
                         // switch sits on the rows above and below: one column of
@@ -5106,6 +5116,13 @@ fun SettingsScreen(
                 return@LaunchedEffect
             }
         }
+        // Silent before: a return that never landed read exactly like a return
+        // that did, so a paste could not tell them apart.
+        Log.w(
+            AUTOPLAY_TAG,
+            "the Autoplay Add-ons row never took focus back in " +
+                "$AUTOPLAY_FOCUS_RETURN_ATTEMPTS frames"
+        )
     }
 
     if (autoplayAddonsOpen) {
@@ -7860,10 +7877,15 @@ private fun SettingsRowContent(
  * How many frames the D-pad's return to the Autoplay Add-ons row may retry.
  *
  * The dialog's own window has to be gone before a request on this page can
- * land, and that hand-over is the window manager's. Sixteen frames is more than
- * one, few enough that a page which refuses the request stays put.
+ * land, and that hand-over is the window manager's - the same one the dialog's
+ * own landing effect waits on, and that effect waits 600 frames for it because a
+ * slow box can take seconds. Sixteen frames here (a quarter of a second at
+ * 60 Hz) contradicted that: on a TV that needed longer, the return failed and
+ * focus stayed wherever the dialog's dismissal left it, with nothing in a paste
+ * to say so (audit of the 2026-12-14 spec, item 4). Two hundred frames is ~3 s,
+ * and a failure is logged rather than silent.
  */
-private const val AUTOPLAY_FOCUS_RETURN_ATTEMPTS = 16
+private const val AUTOPLAY_FOCUS_RETURN_ATTEMPTS = 200
 
 @Composable
 private fun ToggleRow(

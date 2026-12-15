@@ -122,6 +122,30 @@ class InstantBadgeTextTest {
     }
 
     @Test
+    fun `a link with no path offers its host to nobody`() {
+        // The audit's finding. `substringAfterLast('/')` on a path-less URL
+        // answers the HOST, so `https://en.example.com` handed the pack the word
+        // the `en.` sink is made of. There is no file name in a link with no
+        // path, and the rule must say so instead of reading the authority.
+        listOf(
+            "https://en.example.com",
+            "https://en.example.com/",
+            "https://en.example.com?lang=en",
+            "http://eng.tracker.example"
+        ).forEach { url ->
+            val row = Stream(name = "Hoster", url = url)
+            assertTrue(
+                "$url must offer no link text",
+                BadgeCandidateText.of(row) == listOf("Hoster")
+            )
+            assertTrue(
+                "and no chip from it: ${pack().apply(listOf(row)).single().badges}",
+                pack().apply(listOf(row)).single().badges.isEmpty()
+            )
+        }
+    }
+
+    @Test
     fun `a percent-encoded link name still matches`() {
         val row = Stream(
             name = "Hoster",

@@ -93,6 +93,37 @@ class PlayedLinkCacheTest {
     }
 
     @Test
+    fun `a remembered link keeps the release name, and still no binge group`() {
+        // Spec 2026-12-14, F3, the audit's second door: the replay rebuilt every
+        // row with `behaviorHints = null`, so a replayed Instant row lost the
+        // release name the overlay's badge catch-up matches the pack against. The
+        // continuity rule is unchanged - the group stays out.
+        val played = Stream(
+            url = "https://cdn.example/x.mp4",
+            behaviorHints = StreamBehaviorHints(
+                bingeGroup = "provider|2160p",
+                filename = "Some.Show.S01E01.2160p.HDR.mkv"
+            )
+        )
+
+        PlayedLinkCache.remember(context, "tt-filename", played, listOf(played))
+
+        val cached = PlayedLinkCache.get(context, "tt-filename")
+        assertNotNull("the entry must be a hit", cached)
+        assertEquals(
+            "the release name is the badge evidence and must survive the replay",
+            "Some.Show.S01E01.2160p.HDR.mkv",
+            cached!!.played.behaviorHints?.filename
+        )
+        assertNull("continuity is still never inferred from the cache", cached.played.bingeGroup)
+        assertEquals(
+            "and the fallbacks carry it too",
+            "Some.Show.S01E01.2160p.HDR.mkv",
+            cached.sources.single().behaviorHints?.filename
+        )
+    }
+
+    @Test
     fun `a remembered link keeps its add-on names for the replay`() {
         val played = stream("https://cdn.example/head.mp4")
         val fallback = stream("https://cdn.example/fallback.mp4")

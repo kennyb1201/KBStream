@@ -168,6 +168,35 @@ class AutoplayAddonsTvFocusContractTest {
     }
 
     @Test
+    fun `the row flashes with the page, and a return that fails is logged`() {
+        // Both from the audit of this spec. The row was the one on the page that
+        // scrolled into view from a search jump with no highlight, because every
+        // other row asks `isFlashingSetting` and this one did not.
+        val autoplayRow = settings
+            .substringAfter("onClick = { autoplayAddonsOpen = true },")
+            .substringBefore("ToggleRow(\n                    label = \"Stream Ranker\"")
+        assertTrue(
+            "the search jump must highlight this row like its neighbours",
+            autoplayRow.contains("flashing = isFlashingSetting(")
+        )
+        // And the return's budget matched nothing: the dialog's own landing waits
+        // 600 frames for the window hand-over this one also depends on, so a slow
+        // TV could fail the return with no trace. It waits properly now, and says
+        // so when it cannot land.
+        val effect = settings.substringAfter("LaunchedEffect(autoplayAddonsOpen) {")
+            .substringBefore("if (autoplayAddonsOpen) {\n        AutoplayAddonsDialog(")
+        assertTrue(
+            "a failed return must leave a log line under the focus tag",
+            effect.contains("never took focus back in") &&
+                effect.contains("AUTOPLAY_TAG")
+        )
+        assertTrue(
+            "and its budget must be the hand-over's order, not a handful of frames",
+            settings.contains("private const val AUTOPLAY_FOCUS_RETURN_ATTEMPTS = 200")
+        )
+    }
+
+    @Test
     fun `the phone row keeps the page's rhythm without losing its value`() {
         assertTrue(
             "the phone row takes the switches' spacing around it",

@@ -41,17 +41,32 @@ internal object BadgeCandidateText {
         .filter { it.isNotBlank() }
 
     /**
-     * The file name a link ends in, decoded, with the query dropped.
+     * The file name a link ends in, decoded, with the query and the fragment
+     * dropped.
      *
-     * Null for a row with no link - a hash row, or a cloud reference whose
-     * last segment is a file id and names no release.
+     * Null when there is no file name to read: a row with no link at all (a
+     * hash row), a link with no PATH - `https://en.example.com` has only a host,
+     * and taking "the segment after the last slash" there hands the pack the
+     * host itself, which is the `en.` sink this rule exists to close - and a
+     * cloud reference, whose last segment is a file id and names no release.
      */
     private fun linkFileName(url: String?): String? {
-        val path = url?.substringBefore('?')?.substringAfterLast('/')
-            ?.takeIf { it.isNotBlank() }
+        val value = url?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        // The path may only be searched for AFTER the scheme's `://`, or the
+        // first slash of `https://` would read as the start of one.
+        val scheme = value.indexOf("://")
+        val pathStart = value.indexOf('/', if (scheme >= 0) scheme + 3 else 0)
+        if (pathStart < 0) return null
+        val segment = value.substring(pathStart + 1)
+            .substringBefore('?')
+            .substringBefore('#')
+            .substringAfterLast('/')
+            .takeIf { it.isNotBlank() }
             ?: return null
         // The same decode the ranker does: `Some%20Film%201080p.mkv` must read
         // like the plain name the same add-on sends elsewhere.
-        return runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
+        return runCatching { java.net.URLDecoder.decode(segment, "UTF-8") }
+            .getOrDefault(segment)
     }
 }
