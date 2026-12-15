@@ -1,14 +1,25 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.ui.components.MdbListRatingChips
 import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
+import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 
 /**
  * MDBList's critic/audience ratings for one title (IMDb, Rotten Tomatoes,
@@ -45,17 +56,62 @@ import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
 internal fun MdbListRatingsStrip(
     ratings: MdbListRatings?,
     tmdbFallback: Double? = null,
+    // F14 (spec 2026-12-14): TVDB's score is an ADDITIONAL Detail-only chip;
+    // existing sources keep their order, and it is shown only when present.
+    tvdbScore: Double? = null,
     modifier: Modifier = Modifier
 ) {
     val sources = mdbListRatingSources(ratings, tmdbFallback)
-    if (sources.isEmpty()) return
+    if (sources.isEmpty() && tvdbScore == null) return
 
     Column(
         modifier = modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 4.dp)
     ) {
-        MdbListRatingChips(
-            sources = sources,
-            modifier = Modifier.fillMaxWidth()
+        if (sources.isNotEmpty()) {
+            MdbListRatingChips(
+                sources = sources,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        tvdbScore?.let { score ->
+            TvdbScoreChip(
+                score = score,
+                modifier = Modifier.padding(top = if (sources.isEmpty()) 0.dp else 6.dp)
+            )
+        }
+    }
+}
+
+/**
+ * F14: the TVDB score chip. Labelled "TVDB" on purpose: the spec asks for an
+ * additional ratings source beside the existing ones, never a replacement or a
+ * reorder. Shown on Detail only; the hero row keeps its existing sources.
+ */
+@Composable
+internal fun TvdbScoreChip(
+    score: Double,
+    modifier: Modifier = Modifier
+) {
+    if (score <= 0.0 || score > 10.0) return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .clip(KBShapeChip)
+            .background(KBSurfaceRaised)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = "TVDB",
+            color = KBAccent,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = "%.1f".format(score),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }

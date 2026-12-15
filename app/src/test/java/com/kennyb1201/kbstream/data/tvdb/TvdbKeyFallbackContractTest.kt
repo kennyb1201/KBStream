@@ -95,10 +95,22 @@ class TvdbKeyFallbackContractTest {
             client.contains("val builtIn = TvdbCredentials(TvdbConfig.apiKey, \"\", TvdbKeyLeg.BUILTIN)")
         )
         assertTrue(
-            "only a 401/403 refusal, and only for a user pair, triggers it",
+            "only a 400/401/403 refusal, and only for a user pair, triggers it",
             client.contains("if (outcome is LoginOutcome.Rejected && creds.isUser && !usedFallback)") &&
-                client.contains("response.code == 401 || response.code == 403 ->")
+                client.contains("tvdbLoginRejectedCode(response.code) ->")
         )
+        assertTrue(
+            "the refusal class is 400/401/403",
+            tvdbLoginRejectedCode(400) &&
+                tvdbLoginRejectedCode(401) &&
+                tvdbLoginRejectedCode(403)
+        )
+        listOf(0, 200, 429, 500, 502, 503).forEach { code ->
+            assertFalse(
+                "$code is not a credential refusal, so it takes no verdict and no fallback",
+                tvdbLoginRejectedCode(code)
+            )
+        }
         assertTrue(
             "the refusal is remembered for this pair, so later logins skip it",
             client.contains("fallbackFingerprint = creds.fingerprint") &&
@@ -115,14 +127,70 @@ class TvdbKeyFallbackContractTest {
     }
 
     @Test
-    fun `the login line names only the leg and the fallback`() {
+    fun `the login line names only the leg, the fallback and the HTTP code`() {
         val line = client.substringAfter("val token = (outcome as? LoginOutcome.Token)?.value")
             .substringBefore("if (token.isNullOrEmpty())")
         assertTrue("the leg is named", line.contains("user") && line.contains("builtin"))
         assertTrue("the fallback is named", line.contains("fallback="))
+        assertTrue("the HTTP code is named", line.contains("http=\${outcome.code}"))
+        assertTrue(
+            "the outcomes carry the HTTP code (0 = no answer)",
+            client.contains("val code: Int") &&
+                client.contains("data class Rejected(override val code: Int) : LoginOutcome") &&
+                client.contains("data class Failed(override val code: Int) : LoginOutcome") &&
+                client.contains("LoginOutcome.Failed(0)")
+        )
         assertFalse(
             "no key, PIN or digest may be printed: $line",
             line.contains("apiKey") || line.contains(".pin") || line.contains("fingerprint")
+        )
+    }
+
+    @Test
+    fun `a 400 user login falls back to builtin and records Rejected`() {
+        // 400, 401 and 403 all become LoginOutcome.Rejected in requestLogin,
+        // which is the outcome the fallback and the probe verdict both read.
+        val request = client.substringAfter("private suspend fun requestLogin(")
+            .substringBefore("suspend fun probe(")
+        assertTrue(
+            "a 400 is classified as Rejected at the login itself",
+            request.contains("tvdbLoginRejectedCode(response.code) ->") &&
+                request.contains("LoginOutcome.Rejected(response.code)")
+        )
+        assertTrue(
+            "the probe turns Rejected into the Rejected verdict",
+            client.substringAfter("suspend fun probe(").substringBefore("private suspend fun login(")
+                .contains("is LoginOutcome.Rejected -> TvdbProbeResult.REJECTED")
+        )
+        assertTrue(
+            "a rejected user pair records the Rejected verdict and falls back",
+            client.contains("AppPreferences.markTvdbRejected(context, creds.fingerprint)") &&
+                client.contains("AppPreferences.markTvdbRejected(context, builtIn.fingerprint)") &&
+                client.contains("fallbackFingerprint = creds.fingerprint")
+        )
+    }
+
+    @Test
+    fun `a transport failure records nothing and falls back to nothing`() {
+        val request = client.substringAfter("private suspend fun requestLogin(")
+            .substringBefore("suspend fun probe(")
+        assertTrue(
+            "a transport failure is Failed(0), not Rejected",
+            request.contains("LoginOutcome.Failed(0)") &&
+                !request.substringAfter("getOrElse { error ->")
+                    .substringBefore("}")
+                    .contains("Rejected")
+        )
+        assertTrue(
+            "the probe answers UNREACHABLE, which records no verdict",
+            client.substringAfter("suspend fun probe(").substringBefore("private suspend fun login(")
+                .contains("is LoginOutcome.Failed -> TvdbProbeResult.UNREACHABLE")
+        )
+        val mark = client.substringAfter("if (builtIn.apiKey.isNotBlank() && usedLeg == TvdbKeyLeg.BUILTIN) {")
+            .substringBefore("val token = (outcome")
+        assertTrue(
+            "a failed login records no verdict",
+            mark.contains("is LoginOutcome.Failed -> Unit")
         )
     }
 
@@ -285,12 +353,12 @@ class TvdbKeyFallbackContractTest {
         )
         assertTrue(
             "a refusal marks it rejected",
-            mark.contains("LoginOutcome.Rejected ->") &&
+            mark.contains("is LoginOutcome.Rejected ->") &&
                 mark.contains("AppPreferences.markTvdbRejected(context, builtIn.fingerprint)")
         )
         assertTrue(
             "a transport failure proves nothing and records nothing",
-            mark.contains("LoginOutcome.Failed -> Unit")
+            mark.contains("is LoginOutcome.Failed -> Unit")
         )
         assertFalse("no key or PIN value is printed beside the verdict", mark.contains("Log."))
     }

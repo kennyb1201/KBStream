@@ -40,11 +40,12 @@ import org.json.JSONObject
  *
  * A login carries one [TvdbCredentials] pair from [TvdbConfig.credentials]: the
  * viewer's own key (with their PIN), or the app's key (with a PIN only when one
- * is saved). If TVDB REFUSES a user pair (401/403), the refusal is remembered by
- * digest and the app's key with no PIN is used for that and later logins until
- * the pair changes - bad user credentials never take the feature down. A 429 or
- * a transport failure is not a refusal and triggers no fallback. Each login
- * logs one line naming the leg and the fallback, never a value.
+ * is saved). If TVDB REFUSES a user pair (400/401/403), the refusal is remembered
+ * by digest and the app's key with no PIN is used for that and later logins
+ * until the pair changes - bad user credentials never take the feature down. A
+ * 429 or a transport failure is not a refusal and triggers no fallback. Each
+ * login logs one line naming the leg, the fallback and the HTTP answer, never a
+ * value.
  *
  * ## The empty-list trap
  *
@@ -187,7 +188,8 @@ internal object TvdbApiClient {
             )
             Get.Parked -> SeasonTypesRead.Parked
             Get.Yielded -> SeasonTypesRead.Yielded
-            Get.LoginFailed, Get.Unauthorized -> SeasonTypesRead.LoginFailed
+            is Get.LoginFailed -> SeasonTypesRead.LoginFailed(got.code)
+            Get.Unauthorized -> SeasonTypesRead.LoginFailed(401)
             is Get.Http -> SeasonTypesRead.Http(got.code)
         }
     }
@@ -255,6 +257,92 @@ internal object TvdbApiClient {
         // renumber (see the class docs).
         if (out.isEmpty()) return TvdbEpisodesRead.Empty
         return TvdbEpisodesRead.Ok(out)
+    }
+
+    /**
+     * The full series extended record (spec 2026-12-14, F7-F16):
+     * `GET /series/{id}/extended?meta=translations`.
+     *
+     * Returned raw so [TvdbExtrasRepository] caches the same JSON the parser
+     * reads; every blank field is "TVDB did not say", never an error.
+     */
+    suspend fun seriesExtrasRaw(
+        context: Context,
+        tvdbId: Int?,
+        background: Boolean = false
+    ): JSONObject? {
+        val id = tvdbId?.takeIf { it > 0 } ?: return null
+        if (!TvdbConfig.isConfigured(context)) return null
+        return authorizedJson(
+            context,
+            "$TvdbConfig.API_BASE/series/$id/extended?meta=translations",
+            background = background
+        )?.optJSONObject("data")
+    }
+
+    /** The movie extended record (spec 2026-12-14, F17). */
+    suspend fun movieExtrasRaw(
+        context: Context,
+        tvdbId: Int?,
+        background: Boolean = false
+    ): JSONObject? {
+        val id = tvdbId?.takeIf { it > 0 } ?: return null
+        if (!TvdbConfig.isConfigured(context)) return null
+        return authorizedJson(
+            context,
+            "$TvdbConfig.API_BASE/movies/$id/extended?meta=translations",
+            background = background
+        )?.optJSONObject("data")
+    }
+
+    /** The movie artwork rows (spec 2026-12-14, F17): `GET /movies/{id}/artworks`. */
+    suspend fun movieArtworks(
+        context: Context,
+        tvdbId: Int?,
+        background: Boolean = false
+    ): List<TvdbArtwork>? {
+        val id = tvdbId?.takeIf { it > 0 } ?: return null
+        if (!TvdbConfig.isConfigured(context)) return null
+        return when (
+            val got = authorizedGet(
+                context,
+                "$TvdbConfig.API_BASE/movies/$id/artworks",
+                background = background
+            )
+        ) {
+            is Get.Ok -> parseTvdbArtworks(got.body.optJSONObject("data"))
+            else -> null
+        }
+    }
+
+    /** One episode's extended record (spec 2026-12-14, F9/F11/F19). */
+    suspend fun episodeExtrasRaw(
+        context: Context,
+        episodeId: Int?,
+        background: Boolean = false
+    ): JSONObject? {
+        val id = episodeId?.takeIf { it > 0 } ?: return null
+        if (!TvdbConfig.isConfigured(context)) return null
+        return authorizedJson(
+            context,
+            "$TvdbConfig.API_BASE/episodes/$id/extended?meta=translations",
+            background = background
+        )?.optJSONObject("data")
+    }
+
+    /** One curated TVDB list (spec 2026-12-14, F18): `GET /lists/{id}/extended`. */
+    suspend fun listRaw(
+        context: Context,
+        listId: Int?,
+        background: Boolean = false
+    ): JSONObject? {
+        val id = listId?.takeIf { it > 0 } ?: return null
+        if (!TvdbConfig.isConfigured(context)) return null
+        return authorizedJson(
+            context,
+            "$TvdbConfig.API_BASE/lists/$id/extended",
+            background = background
+        )?.optJSONObject("data")
     }
 
     /**
@@ -348,8 +436,9 @@ internal object TvdbApiClient {
     private suspend fun authorizedJson(
         context: Context,
         url: String,
-        allowPark: Boolean = false
-    ): JSONObject? = (authorizedGet(context, url, allowPark) as? Get.Ok)?.body
+        allowPark: Boolean = false,
+        background: Boolean = false
+    ): JSONObject? = (authorizedGet(context, url, allowPark, background) as? Get.Ok)?.body
 
     /** True when this call runs inside a background (prefetch/updates) call (F6). */
     private suspend fun inBackgroundCall(): Boolean =
@@ -393,8 +482,11 @@ internal object TvdbApiClient {
         data class Ok(val body: JSONObject) : Get
         data object Unauthorized : Get
 
-        /** No token could be minted: the login was refused or could not finish. */
-        data object LoginFailed : Get
+        /**
+         * No token could be minted: the login was refused or could not finish.
+         * [code] is the HTTP answer of the attempt; 0 means none came back.
+         */
+        data class LoginFailed(val code: Int) : Get
 
         data object Parked : Get
 
@@ -409,8 +501,11 @@ internal object TvdbApiClient {
     internal sealed interface SeasonTypesRead {
         data class Ok(val types: List<TvdbSeasonType>) : SeasonTypesRead
 
-        /** No token could be minted: the login was refused or could not finish. */
-        data object LoginFailed : SeasonTypesRead
+        /**
+         * No token could be minted: the login was refused or could not finish.
+         * [code] rides into the `tvdb.orders` reason (`login-failed-http-<code>`).
+         */
+        data class LoginFailed(val code: Int) : SeasonTypesRead
 
         /** A 429 park window is open. */
         data object Parked : SeasonTypesRead
@@ -429,7 +524,9 @@ internal object TvdbApiClient {
         allowPark: Boolean
     ): Get {
         if (inBackgroundCall() && TvdbForegroundGate.busy()) return Get.Yielded
-        val token = login(context, forceLogin) ?: return Get.LoginFailed
+        val loginOutcome = login(context, forceLogin)
+        val token = (loginOutcome as? LoginOutcome.Token)?.value
+            ?: return Get.LoginFailed(loginOutcome.code)
 
         return runCatching {
             // The request is BUILT inside the guard, not before it. OkHttp throws
@@ -474,15 +571,24 @@ internal object TvdbApiClient {
         }
     }
 
-    /** One login attempt's outcome (spec 2026-12-14, F1). */
+    /**
+     * One login attempt's outcome (spec 2026-12-14, F1; HTTP code 2026-12-15).
+     *
+     * [code] is the HTTP answer of the attempt, carried into the diagnostics
+     * line and the `tvdb.orders` reason so a failure names why it failed - a
+     * field paste could only say "login-failed". 0 means no HTTP answer
+     * (transport failure).
+     */
     private sealed interface LoginOutcome {
-        data class Token(val value: String) : LoginOutcome
+        val code: Int
 
-        /** TVDB refused the credentials (401/403). */
-        data object Rejected : LoginOutcome
+        data class Token(val value: String, override val code: Int) : LoginOutcome
 
-        /** Anything else: transport, 5xx, 429, or a body with no token. */
-        data object Failed : LoginOutcome
+        /** TVDB refused the credentials (400/401/403). */
+        data class Rejected(override val code: Int) : LoginOutcome
+
+        /** Anything else: transport (0), 5xx, 429, or a 2xx with no token. */
+        data class Failed(override val code: Int) : LoginOutcome
     }
 
     /**
@@ -498,7 +604,7 @@ internal object TvdbApiClient {
      * entirely, and a blank string is not the same request.
      */
     private suspend fun requestLogin(apiKey: String, pin: String): LoginOutcome {
-        if (apiKey.isBlank()) return LoginOutcome.Failed
+        if (apiKey.isBlank()) return LoginOutcome.Failed(0)
         val payload = JSONObject().put("apikey", apiKey)
         if (pin.isNotBlank()) payload.put("pin", pin)
         return withContext(Dispatchers.IO) {
@@ -519,25 +625,30 @@ internal object TvdbApiClient {
                         response.isSuccessful -> {
                             val token = JSONObject(response.body?.string().orEmpty())
                                 .optJSONObject("data")?.optString("token")?.trim().orEmpty()
-                            if (token.isEmpty()) LoginOutcome.Failed else LoginOutcome.Token(token)
+                            if (token.isEmpty()) {
+                                LoginOutcome.Failed(response.code)
+                            } else {
+                                LoginOutcome.Token(token, response.code)
+                            }
                         }
-                        // 401 and 403 are the two ways TVDB says the key or the
-                        // PIN is not accepted. Anything else is the service
-                        // talking, not the credentials: it must neither be
-                        // remembered as a refusal nor trigger the fallback.
-                        response.code == 401 || response.code == 403 -> {
+                        // 400, 401 and 403 are how TVDB says the key (or the
+                        // PIN the key type needs) is not accepted. Anything
+                        // else is the service talking, not the credentials: it
+                        // must neither be remembered as a refusal nor trigger
+                        // the fallback.
+                        tvdbLoginRejectedCode(response.code) -> {
                             Log.w(TAG, "TVDB login refused (${response.code})")
-                            LoginOutcome.Rejected
+                            LoginOutcome.Rejected(response.code)
                         }
                         else -> {
                             Log.w(TAG, "TVDB login ${response.code}")
-                            LoginOutcome.Failed
+                            LoginOutcome.Failed(response.code)
                         }
                     }
                 }
             }.getOrElse { error ->
                 Log.w(TAG, "TVDB login failed: ${error.javaClass.simpleName}")
-                LoginOutcome.Failed
+                LoginOutcome.Failed(0)
             }
         }
     }
@@ -553,8 +664,8 @@ internal object TvdbApiClient {
         try {
             return when (requestLogin(apiKey, pin)) {
                 is LoginOutcome.Token -> TvdbProbeResult.WORKING
-                LoginOutcome.Rejected -> TvdbProbeResult.REJECTED
-                LoginOutcome.Failed -> TvdbProbeResult.UNREACHABLE
+                is LoginOutcome.Rejected -> TvdbProbeResult.REJECTED
+                is LoginOutcome.Failed -> TvdbProbeResult.UNREACHABLE
             }
         } finally {
             TvdbForegroundGate.exit()
@@ -565,26 +676,28 @@ internal object TvdbApiClient {
      * `POST /login`, single-flight.
      *
      * A refused USER credential pair (own key, or a PIN on the app's key) never
-     * takes the feature down (spec 2026-12-14, F1): the refusal is remembered
-     * for that pair by digest, and the app's key - with no PIN - is used for
-     * this and every later call until the pair changes. A refusal of the app's
-     * own key has nothing to fall back to, and is simply a failed login.
+     * takes the feature down (spec 2026-12-14, F1): the refusal (400/401/403)
+     * is remembered for that pair by digest, and the app's key - with no PIN -
+     * is used for this and every later call until the pair changes. A refusal of
+     * the app's own key has nothing to fall back to, and is simply a failed login.
      *
      * [forceLogin] is the 401 retry and the credential change: it bypasses the
      * in-memory and stored tokens, drops the stored copy, and mints fresh. It
      * used to be ignored here, which meant the retry sent the token TVDB had
      * just refused and every read stayed dead until the token expired (F0).
      *
-     * One diagnostics line per login, naming only the leg and the fallback:
-     * `tvdb key=user fallback=0`, `tvdb key=builtin fallback=1`,
-     * `tvdb key=builtin fallback=0`. No key, PIN or digest is ever printed.
+     * One diagnostics line per login, naming only the leg, the fallback and the
+     * HTTP answer: `tvdb key=user fallback=0 http=0`,
+     * `tvdb key=builtin fallback=1 http=200`,
+     * `tvdb key=builtin fallback=0 http=200`. `http=0` is a transport failure.
+     * No key, PIN or digest is ever printed.
      */
     private suspend fun login(
         context: Context,
         forceLogin: Boolean = false
-    ): String? = loginGate.withLock {
+    ): LoginOutcome = loginGate.withLock {
         val background = inBackgroundCall()
-        if (background && TvdbForegroundGate.busy()) return@withLock null
+        if (background && TvdbForegroundGate.busy()) return@withLock LoginOutcome.Failed(0)
         val store = TvdbTokenStore(context)
         // A forced login is the 401 retry or a credential change: the token in
         // hand is the one TVDB just refused, so neither cache may answer. The
@@ -594,7 +707,8 @@ internal object TvdbApiClient {
         when (val step = tvdbTokenStep(forceLogin, memoryToken, stored)) {
             is TvdbTokenStep.Use -> {
                 memoryToken = step.token
-                return@withLock step.token
+                // A cached token answers without an HTTP call; no login line.
+                return@withLock LoginOutcome.Token(step.token, 200)
             }
             TvdbTokenStep.Mint -> Unit
         }
@@ -604,7 +718,7 @@ internal object TvdbApiClient {
         }
 
         val creds = TvdbConfig.credentials(context)
-        if (creds.apiKey.isBlank()) return@withLock null
+        if (creds.apiKey.isBlank()) return@withLock LoginOutcome.Failed(0)
 
         // The fallback marker is about ONE credential pair: as soon as the pair
         // in force differs, the old refusal no longer applies.
@@ -630,8 +744,10 @@ internal object TvdbApiClient {
 
         if (outcome is LoginOutcome.Rejected && creds.isUser && !usedFallback) {
             // Bad user credentials never take the feature down: remember the
-            // refusal for this pair and use the app's key, with no PIN, for this
-            // and every later call until the pair changes.
+            // refusal (and the Rejected verdict the Settings row reads) for this
+            // pair and use the app's key, with no PIN, for this and every later
+            // call until the pair changes.
+            AppPreferences.markTvdbRejected(context, creds.fingerprint)
             fallbackFingerprint = creds.fingerprint
             if (builtIn.apiKey.isNotBlank()) {
                 usedLeg = TvdbKeyLeg.BUILTIN
@@ -647,27 +763,28 @@ internal object TvdbApiClient {
             when (outcome) {
                 is LoginOutcome.Token ->
                     AppPreferences.markTvdbVerified(context, builtIn.fingerprint)
-                LoginOutcome.Rejected ->
+                is LoginOutcome.Rejected ->
                     AppPreferences.markTvdbRejected(context, builtIn.fingerprint)
-                LoginOutcome.Failed -> Unit
+                is LoginOutcome.Failed -> Unit
             }
         }
 
         val token = (outcome as? LoginOutcome.Token)?.value
         val loginLine = "tvdb key=${if (usedLeg == TvdbKeyLeg.USER) "user" else "builtin"} " +
-            "fallback=${if (usedFallback) 1 else 0}"
+            "fallback=${if (usedFallback) 1 else 0} http=${outcome.code}"
         Log.i(TAG, loginLine)
-        // The login's leg and fallback travel in the paste beside tvdb.orders
-        // (F0, follow-up 3): logcat alone left a refused login unexplained.
+        // The login's leg, fallback and HTTP answer travel in the paste beside
+        // tvdb.orders (F0, follow-up 3): logcat alone left a failed login
+        // unexplained, and without the code "login-failed" hid the reason.
         TvdbTrace.note(loginLine)
-        if (token.isNullOrEmpty()) return@withLock null
+        if (token.isNullOrEmpty()) return@withLock outcome
 
         memoryToken = token
         store.save(
             token = token,
             expiresAtMs = System.currentTimeMillis() + TvdbTokenStore.TOKEN_LIFETIME_MS
         )
-        token
+        outcome
     }
 
     // ── Parsing ───────────────────────────────────────────────────────────
@@ -706,7 +823,9 @@ internal object TvdbApiClient {
             airDate = node.optString("aired").trim().takeIf { it.isNotEmpty() },
             runtimeMinutes = node.optInt("runtime", 0).takeIf { it > 0 },
             overview = node.optString("overview").trim().takeIf { it.isNotEmpty() },
-            image = node.optString("image").trim().takeIf { it.isNotEmpty() }
+            image = node.optString("image").trim().takeIf { it.isNotEmpty() },
+            id = node.optInt("id", 0).takeIf { it > 0 },
+            finaleType = node.optString("finaleType").trim().takeIf { it.isNotEmpty() }
         )
     }
 

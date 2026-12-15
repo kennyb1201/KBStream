@@ -84,7 +84,11 @@ internal object DetailMediaArt {
         // F4: TVDB is the last rung and is used only when TMDB and Fanart both
         // have nothing for this page.
         val tvdbUrls = if (tmdb.isEmpty() && fanartUrls.isEmpty()) {
-            listOfNotNull(tvdb?.background?.takeIf { it.isNotBlank() })
+            // F16: background first, then the banner as the last rung.
+            listOfNotNull(
+                tvdb?.background?.takeIf { it.isNotBlank() },
+                tvdb?.banner?.takeIf { it.isNotBlank() }
+            )
         } else {
             emptyList()
         }

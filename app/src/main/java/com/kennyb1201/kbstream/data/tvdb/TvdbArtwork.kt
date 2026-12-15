@@ -12,6 +12,18 @@ package com.kennyb1201.kbstream.data.tvdb
 internal const val TVDB_ART_BANNER = 1
 internal const val TVDB_ART_POSTER = 2
 internal const val TVDB_ART_BACKGROUND = 3
+internal const val TVDB_ART_ICON = 5
+internal const val TVDB_ART_SEASON_POSTER = 7
+internal const val TVDB_ART_CLEAR_ART = 22
+internal const val TVDB_ART_CLEAR_LOGO = 23
+
+/** Movie artwork type ids (F17): same shapes, different ids in TVDB. */
+internal const val TVDB_ART_MOVIE_POSTER = 14
+internal const val TVDB_ART_MOVIE_BACKGROUND = 15
+internal const val TVDB_ART_MOVIE_BANNER = 16
+internal const val TVDB_ART_MOVIE_ICON = 18
+internal const val TVDB_ART_MOVIE_CLEAR_ART = 24
+internal const val TVDB_ART_MOVIE_CLEAR_LOGO = 25
 
 /** One artwork row from `GET /series/{id}/artworks` (data.artworks[]). */
 internal data class TvdbArtwork(
@@ -23,14 +35,19 @@ internal data class TvdbArtwork(
     val includesText: Boolean? = null
 )
 
-/** The three series art kinds the app draws. URL strings only: no image pipeline. */
+/** The series art kinds the app draws. URL strings only: no image pipeline. */
 internal data class TvdbArt(
     val poster: String? = null,
     val banner: String? = null,
-    val background: String? = null
+    val background: String? = null,
+    /** F16: clearlogo, joined last after Fanart/TMDB for hero, splash and Detail. */
+    val clearLogo: String? = null,
+    /** F16: clearart/icon fallback. */
+    val clearArt: String? = null
 ) {
     val isEmpty: Boolean
-        get() = poster == null && banner == null && background == null
+        get() = poster == null && banner == null && background == null &&
+            clearLogo == null && clearArt == null
 }
 
 /**
@@ -87,16 +104,36 @@ internal fun pickTvdbArtwork(
         .map { it.image }
         .firstOrNull()
 
-/** Picks the three series art kinds from one artwork list. */
+/** Picks the series art kinds from one artwork list. */
 internal fun pickTvdbArt(
     artworks: List<TvdbArtwork>,
     preferred: String? = null,
-    kidsProfile: Boolean = false
-): TvdbArt = TvdbArt(
-    poster = pickTvdbArtwork(artworks, TVDB_ART_POSTER, preferred, kidsProfile),
-    banner = pickTvdbArtwork(artworks, TVDB_ART_BANNER, preferred, kidsProfile),
-    background = pickTvdbArtwork(artworks, TVDB_ART_BACKGROUND, preferred, kidsProfile)
-)
+    kidsProfile: Boolean = false,
+    movie: Boolean = false
+): TvdbArt {
+    fun of(type: Int) = pickTvdbArtwork(artworks, type, preferred, kidsProfile)
+    return if (movie) {
+        TvdbArt(
+            poster = of(TVDB_ART_MOVIE_POSTER),
+            banner = of(TVDB_ART_MOVIE_BANNER),
+            background = of(TVDB_ART_MOVIE_BACKGROUND),
+            clearLogo = of(TVDB_ART_MOVIE_CLEAR_LOGO),
+            clearArt = of(TVDB_ART_MOVIE_CLEAR_ART) ?: of(TVDB_ART_MOVIE_ICON)
+        )
+    } else {
+        TvdbArt(
+            poster = of(TVDB_ART_POSTER),
+            banner = of(TVDB_ART_BANNER),
+            background = of(TVDB_ART_BACKGROUND),
+            clearLogo = of(TVDB_ART_CLEAR_LOGO),
+            clearArt = of(TVDB_ART_CLEAR_ART) ?: of(TVDB_ART_ICON)
+        )
+    }
+}
+
+/** F16 last-rung picker for a clearlogo: existing sources first, TVDB last. */
+internal fun tvdbClearLogoFallback(fanart: String?, tmdb: String?, tvdb: String?): String? =
+    tvdbArtFallback(tmdb, fanart, tvdb)
 
 /**
  * The last-rung rule (spec 2026-12-14, F4): existing sources win, TVDB is only

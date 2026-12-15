@@ -65,7 +65,7 @@ class TvdbOrdersDiagnosticsContractTest {
         listOf(
             "\"no-key\"",
             "\"no-id\"",
-            "\"login-failed\"",
+            "\"login-failed-http-",
             "\"parked\"",
             "\"recently-failed\"",
             "\"single-order\"",
@@ -78,9 +78,15 @@ class TvdbOrdersDiagnosticsContractTest {
             repository.contains("\"http-\${answer.code}\"")
         )
         assertTrue(
+            "a failed login names its HTTP code in tvdb.orders too",
+            repository.contains("\"login-failed-http-\${answer.code}\"") &&
+                client.contains("data class LoginFailed(val code: Int) : SeasonTypesRead") &&
+                client.contains("is Get.LoginFailed -> SeasonTypesRead.LoginFailed(got.code)") &&
+                client.contains("?: return Get.LoginFailed(loginOutcome.code)")
+        )
+        assertTrue(
             "and the client keeps the code and the refusal apart",
             client.contains("internal sealed interface SeasonTypesRead") &&
-                client.contains("data object LoginFailed : SeasonTypesRead") &&
                 client.contains("data object Parked : SeasonTypesRead") &&
                 client.contains("data class Http(val code: Int) : SeasonTypesRead") &&
                 client.contains("suspend fun seasonTypesRead(context: Context, tvdbId: Int?): SeasonTypesRead")
@@ -99,7 +105,7 @@ class TvdbOrdersDiagnosticsContractTest {
         )
         assertTrue(
             "and the forced login reaches the login itself",
-            client.contains("val token = login(context, forceLogin) ?: return Get.LoginFailed") &&
+            client.contains("val loginOutcome = login(context, forceLogin)") &&
                 client.contains("private suspend fun login(") &&
                 client.contains("forceLogin: Boolean = false")
         )

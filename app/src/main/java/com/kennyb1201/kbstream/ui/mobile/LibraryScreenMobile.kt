@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -207,6 +208,9 @@ fun LibraryScreenMobile(
         var homeRailRevision by remember { mutableIntStateOf(0) }
         var showCreateField by remember { mutableStateOf(false) }
         var newListName by remember { mutableStateOf("") }
+        // F18: the TVDB list import field.
+        var showTvdbField by remember { mutableStateOf(false) }
+        var tvdbListId by remember { mutableStateOf("") }
         // Where the field's CREATE goes, the same choice the TV rail offers.
         // Local is the default because it is the one source that always exists,
         // so a viewer with no account connected sees the field they always had.
@@ -676,6 +680,38 @@ fun LibraryScreenMobile(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     showCreateField = true
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            // F18: import a curated TVDB list as a local snapshot.
+                            if (showTvdbField) {
+                                KBTextField(
+                                    value = tvdbListId,
+                                    onValueChange = { value ->
+                                        tvdbListId = value.filter { it.isDigit() }
+                                    },
+                                    placeholder = "TVDB list ID",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onDone = {
+                                        tvdbListId.toIntOrNull()?.let(viewModel::importTvdbList)
+                                        tvdbListId = ""
+                                        showTvdbField = false
+                                    }
+                                )
+                                KBButton(
+                                    label = "IMPORT",
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    tvdbListId.toIntOrNull()?.let(viewModel::importTvdbList)
+                                    tvdbListId = ""
+                                    showTvdbField = false
+                                }
+                            } else {
+                                KBButton(
+                                    label = "IMPORT TVDB LIST",
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    showTvdbField = true
                                 }
                             }
                         }

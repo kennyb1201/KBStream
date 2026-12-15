@@ -108,6 +108,95 @@ internal object TvdbEpisodeGapRepository {
         return applyGapFill(episodes, season, records, catalogue)
     }
 
+    /**
+     * F11/F8: maps this season's TMDB/order rows to TVDB episode ids using the
+     * chosen order's numbering. Empty when no row matches.
+     */
+    internal fun episodeIdsForSeason(
+        episodes: List<ResolvedEpisode>,
+        season: Int,
+        records: List<TvdbEpisodeRecord>,
+        catalogue: TvdbCatalogue?
+    ): Map<Int, Int> {
+        if (episodes.isEmpty() || records.isEmpty()) return emptyMap()
+        val tmdbEpisodes = episodes.map { episode ->
+            TvdbTmdbEpisode(
+                season = season,
+                episode = episode.episodeNumber,
+                airDate = episode.airDate
+            )
+        }
+        return matchTvdbEpisodes(records, season, catalogue, tmdbEpisodes)
+            .mapNotNull { match ->
+                match.tvdb.id.takeIf { it > 0 }?.let { id -> match.tmdbEpisode to id }
+            }
+            .toMap()
+    }
+
+    /**
+     * F11/F8: episode-level guest stars, directors and translations from TVDB.
+     * Bounded to [MAX_EPISODE_EXTRA_FETCHES] episode records per season, cached
+     * with the extras TTL and run as background calls so a foreground TVDB
+     * read (the episode picker) is never held back. Names only.
+     */
+    suspend fun fillSeasonExtras(
+        context: Context,
+        stableShowId: String?,
+        tvdbId: Int?,
+        season: Int,
+        seasonType: String?,
+        episodes: List<ResolvedEpisode>,
+        language: String?,
+        background: Boolean = true
+    ): List<ResolvedEpisode> {
+        if (episodes.isEmpty() || season <= 0) return episodes
+        val records = loadEpisodes(context, stableShowId, tvdbId, seasonType, background)
+            ?: return episodes
+        val catalogue = TvdbOrderStore.catalogue(context, stableShowId)
+        val ids = episodeIdsForSeason(episodes, season, records, catalogue)
+        if (ids.isEmpty()) return episodes
+        val tvdbLang = tvdbTranslationLanguage(language)
+        var out = episodes
+        var tried = 0
+        for ((episodeNumber, episodeId) in ids) {
+            if (tried >= MAX_EPISODE_EXTRA_FETCHES) break
+            tried++
+            val extras = runCatching {
+                TvdbExtrasRepository.episodeExtras(context, episodeId, background = background)
+            }.getOrNull() ?: continue
+            val index = out.indexOfFirst { it.episodeNumber == episodeNumber }
+            if (index < 0) continue
+            val episode = out[index]
+            val credits = tvdbEpisodeCreditsFill(
+                tmdbCastNames = emptyList(),
+                tmdbDirectors = emptyList(),
+                characters = extras.characters,
+                crewNames = extras.directors
+            )
+            val translation = tvdbTranslationGap(
+                tmdbName = episode.name,
+                tmdbOverview = episode.overview,
+                translations = extras.translations,
+                language = tvdbLang
+            )
+            val updated = episode.copy(
+                name = translation?.name ?: episode.name,
+                overview = translation?.overview ?: episode.overview,
+                guestStars = credits?.guestStars ?: episode.guestStars,
+                directors = credits?.directors ?: episode.directors,
+                finaleMarker = tvdbFinaleFill(episode.finaleMarker, extras.finaleType)
+                    ?: episode.finaleMarker
+            )
+            if (updated != episode) {
+                out = out.toMutableList().also { it[index] = updated }
+            }
+        }
+        return out
+    }
+
+    /** Cap on episode-extended calls per season (F11/F8 bounded read). */
+    private const val MAX_EPISODE_EXTRA_FETCHES = 12
+
     /** TVDB specials for the show from cache (null when nothing is cached). */
     fun cachedSpecials(context: Context?, stableShowId: String?): List<TvdbEpisodeRecord>? {
         val key = stableShowId?.trim()?.takeIf { it.isNotBlank() } ?: return null
@@ -150,7 +239,8 @@ internal object TvdbEpisodeGapRepository {
                 thumbnail = record.image,
                 runtimeMinutes = record.runtimeMinutes,
                 airDate = record.airDate,
-                voteAverage = null
+                voteAverage = null,
+                finaleMarker = tvdbFinaleMarker(record.finaleType)
             )
         }
     }
@@ -189,7 +279,9 @@ internal object TvdbEpisodeGapRepository {
                 overview = fill.overview ?: episode.overview,
                 airDate = fill.airDate ?: episode.airDate,
                 runtimeMinutes = fill.runtimeMinutes ?: episode.runtimeMinutes,
-                thumbnail = fill.image ?: episode.thumbnail
+                thumbnail = fill.image ?: episode.thumbnail,
+                finaleMarker = tvdbFinaleFill(episode.finaleMarker, match.tvdb.finaleType)
+                    ?: episode.finaleMarker
             )
         }
     }

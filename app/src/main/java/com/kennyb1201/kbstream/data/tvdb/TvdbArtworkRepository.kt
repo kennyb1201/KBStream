@@ -57,6 +57,25 @@ internal object TvdbArtworkRepository {
         return art.takeIf { !it.isEmpty }
     }
 
+    /**
+     * F16/F17: picks art from already-fetched artwork rows (a movie's extended
+     * record carries them, and the series extended record may too), applying
+     * the same language preference and kids-profile rules.
+     */
+    internal fun pickForProfile(
+        context: Context,
+        artworks: List<TvdbArtwork>,
+        movie: Boolean = false
+    ): TvdbArt? {
+        if (artworks.isEmpty()) return null
+        return pickTvdbArt(
+            artworks = artworks,
+            preferred = preferredLanguage(context),
+            kidsProfile = kidsProfile(context),
+            movie = movie
+        ).takeIf { !it.isEmpty }
+    }
+
     /** Background URL only, for the hero's last-rung fallback. */
     suspend fun backdrop(
         context: Context,

@@ -10,7 +10,7 @@ package com.kennyb1201.kbstream.data.reporting
  * logcat only - which a paste never carries and a TV has no way to read. The
  * same lines go into this ring, and [Diagnostics] prints it, so the next field
  * paste names the leg, the tvdb id, the option count and the reason (or the
- * login's leg and fallback).
+ * login's leg, fallback and HTTP code).
  *
  * The lines carry ids, counts and reason words only: never a key, a PIN or a
  * digest. Sixteen lines: one Detail open adds a `tvdb.orders` line and, when

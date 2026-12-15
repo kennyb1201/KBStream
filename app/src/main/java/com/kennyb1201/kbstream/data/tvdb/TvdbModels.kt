@@ -96,5 +96,9 @@ internal data class TvdbEpisodeRecord(
     /** Episode overview (spec 2026-12-14, F2): gap-fill only, never replaces TMDB text. */
     val overview: String? = null,
     /** Episode still URL (spec 2026-12-14, F2): gap-fill only, never replaces TMDB art. */
-    val image: String? = null
+    val image: String? = null,
+    /** TVDB's own episode id, for the extended credits/translation read (F11). */
+    val id: Int? = null,
+    /** TVDB finale flag: `season`, `midseason` or `series` (F9). */
+    val finaleType: String? = null
 )

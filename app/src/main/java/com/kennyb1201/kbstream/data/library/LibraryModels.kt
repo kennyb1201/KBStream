@@ -1303,6 +1303,60 @@ object LocalLibraryStore {
         return LibraryList(stored.id, stored.name, 0, LibrarySource.LOCAL_LIST)
     }
 
+    /**
+     * F18: imports a resolved TVDB list as a local snapshot list. The list is
+     * pinnable and syncs its pin like every other local list; rows without a
+     * TMDB/IMDb id are dropped before the write, so a rail never holds a dead
+     * row. Re-importing the same name replaces that list's rows.
+     */
+    @Synchronized
+    fun importList(
+        context: Context,
+        name: String,
+        items: List<LibraryItem>
+    ): LibraryList? {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return null
+        val lists = readListsForWrite(context) ?: return null
+        val existing = lists.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+        val createdAt = existing?.createdAt ?: System.currentTimeMillis()
+        val deleted = deletedLists(context)
+        var stamp = createdAt
+        var idForList = existing?.id ?: localListId(stamp)
+        if (existing == null) {
+            while (lists.any { it.id == idForList } || deleted.containsKey(idForList)) {
+                stamp += 1L
+                idForList = localListId(stamp)
+            }
+        }
+        val storedItems = items
+            .filter { !it.imdbId.isNullOrBlank() || (it.tmdbId ?: 0) > 0 }
+            .distinctBy { "${it.mediaType}:${it.imdbId ?: it.tmdbId}" }
+            .map {
+                it.copy(
+                    source = LibrarySource.LOCAL_LIST,
+                    listId = idForList,
+                    listName = trimmed
+                )
+            }
+            .toMutableList()
+        if (storedItems.isEmpty()) return null
+        val stored = StoredList(
+            id = idForList,
+            name = trimmed,
+            createdAt = createdAt,
+            items = storedItems,
+            updatedAt = System.currentTimeMillis()
+        )
+        val updated = if (existing != null) {
+            lists.map { if (it.id == idForList) stored else it }
+        } else {
+            lists + stored
+        }
+        writeLists(context, updated)
+        return LibraryList(idForList, trimmed, storedItems.size, LibrarySource.LOCAL_LIST)
+    }
+
     @Synchronized
     fun renameList(context: Context, listId: Int, name: String): Boolean {
         val trimmed = name.trim()

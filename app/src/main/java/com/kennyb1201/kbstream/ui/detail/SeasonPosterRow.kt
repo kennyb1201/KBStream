@@ -212,7 +212,10 @@ internal fun rememberSeasonPoster(
     // the TV row pauses its poster lookups (they rerun when this flips back),
     // so the row the viewer is waiting for is served first. A poster already
     // resolved stays drawn - this only gates new requests.
-    paused: Boolean = false
+    paused: Boolean = false,
+    // F10 (spec 2026-12-14): TVDB season artwork is the LAST rung, used only
+    // when the existing Fanart/TMDB chain answered no poster at all.
+    tvdbFallback: String? = null
 ): String? {
     var poster by remember(season) { mutableStateOf<String?>(null) }
     var runs by remember(season) { mutableIntStateOf(0) }
@@ -237,7 +240,8 @@ internal fun rememberSeasonPoster(
             SeasonPosterMemory.Decision.KEEP -> Unit
         }
     }
-    return poster
+    return poster?.takeIf { it.isNotBlank() }
+        ?: tvdbFallback?.takeIf { it.isNotBlank() }
 }
 
 /**

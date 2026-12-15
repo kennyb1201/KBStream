@@ -143,8 +143,9 @@ class TvdbBatch2ContractTest {
                 idResolver.contains("mutex.withLock")
         )
         assertTrue(
-            "TVDB's IMDb id bridges through the existing TMDB /find path",
-            idResolver.contains("TmdbRepository.getInstance(context).resolveTmdbId(imdbId, \"series\")")
+            "TVDB's IMDb id bridges through the existing TMDB /find path (series and movie)",
+            idResolver.contains("TmdbRepository.getInstance(context).resolveTmdbId(imdbId, normalizedType)") &&
+                idResolver.contains("if (normalizedType != \"series\" && normalizedType != \"movie\") return null")
         )
         assertTrue(
             "Detail, enriched meta and badge resolution all fall back to it",
@@ -290,7 +291,7 @@ class TvdbBatch2ContractTest {
             gate.contains("fun busy(): Boolean") &&
                 client.contains("if (background && TvdbForegroundGate.busy()) return@withContext Get.Yielded") &&
                 client.contains("if (inBackgroundCall() && TvdbForegroundGate.busy()) return Get.Yielded") &&
-                client.contains("if (background && TvdbForegroundGate.busy()) return@withLock null") &&
+                client.contains("if (background && TvdbForegroundGate.busy()) return@withLock LoginOutcome.Failed(0)") &&
                 prefetch.contains("if (TvdbForegroundGate.busy()) break") &&
                 updates.contains("if (TvdbForegroundGate.busy()) break")
         )

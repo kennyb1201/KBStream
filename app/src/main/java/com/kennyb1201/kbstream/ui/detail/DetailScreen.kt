@@ -132,6 +132,7 @@ import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
+import com.kennyb1201.kbstream.data.tvdb.tvdbEpisodeCreditLine
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -2187,6 +2188,8 @@ fun DetailScreen(
     val awards by viewModel.awards.collectAsStateWithLifecycle()
     val allReviews by viewModel.allReviews.collectAsStateWithLifecycle()
     val tmdbDetail by viewModel.tmdbDetail.collectAsStateWithLifecycle()
+    // TVDB artwork (F4/F16) is read before the clearlogo ladder below.
+    val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
     // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
     // keywords row below is dropped while it is set.
     val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
@@ -2303,7 +2306,8 @@ fun DetailScreen(
                 id = fanartTwin
             )
     }
-    val clearLogoUrl = tmdbLogoUrl ?: fanartLogoUrl
+    // F16: TVDB clearlogo is the last rung, only when TMDB and Fanart miss.
+    val clearLogoUrl = tmdbLogoUrl ?: fanartLogoUrl ?: tvdbArt?.clearLogo?.takeIf { it.isNotBlank() }
     // Hand the resolved logo up as soon as it exists.
     LaunchedEffect(clearLogoUrl) {
         clearLogoUrl?.takeIf { it.isNotBlank() }?.let(onClearLogoResolved)
@@ -2383,9 +2387,14 @@ fun DetailScreen(
     val episodeOrder by viewModel.episodeOrder.collectAsStateWithLifecycle()
     val episodeOrderBusy by viewModel.episodeOrderBusy.collectAsStateWithLifecycle()
     // TVDB gap-fill / artwork state (spec 2026-12-14, F2/F4).
-    val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
     val tvdbSpecials by viewModel.tvdbSpecials.collectAsStateWithLifecycle()
     val tvdbAttribution by viewModel.tvdbAttribution.collectAsStateWithLifecycle()
+    // F10/F14: TVDB season posters and score (spec 2026-12-14).
+    val tvdbSeasonPosters by viewModel.tvdbSeasonPosters.collectAsStateWithLifecycle()
+    val tvdbScore by viewModel.tvdbScore.collectAsStateWithLifecycle()
+    val tvdbBingeLabel by viewModel.tvdbBingeLabel.collectAsStateWithLifecycle()
+    // Read once here so the LazyColumn's builder observes the change.
+    val tvdbBingeText = tvdbBingeLabel
 
     // The id this title's stream requests are named by: the IMDB id TMDB's own
     // record maps to, not the catalog id this screen was opened with (see
@@ -5646,8 +5655,9 @@ fun DetailScreen(
             val backdropUrl = remember(backdropArtUrl, fanartBackdropUrl, tvdbArt, m, initialPoster) {
                 backdropArtUrl
                     ?: fanartBackdropUrl
-                    // F4: TVDB artwork is the LAST rung, only after TMDB and Fanart.
+                    // F4/F16: TVDB artwork is the LAST rung, only after TMDB and Fanart.
                     ?: tvdbArt?.background?.takeIf { it.isNotBlank() }
+                    ?: tvdbArt?.banner?.takeIf { it.isNotBlank() }
                     ?: m.poster
                     ?: initialPoster
             }
@@ -7980,12 +7990,13 @@ fun DetailScreen(
                                 ?.voteAverage
                                 ?.takeIf { it > 0.0 }
                         if (activeTab == DetailTab.DETAILS &&
-                            (mdbListRatings?.hasAny == true || tmdbScore != null)
+                            (mdbListRatings?.hasAny == true || tmdbScore != null || tvdbScore != null)
                         ) {
                             item(key = RATINGS_ROW_KEY, contentType = "section-row") {
                                 MdbListRatingsStrip(
                                     ratings = mdbListRatings,
                                     tmdbFallback = tmdbScore,
+                                    tvdbScore = tvdbScore,
                                     // A neighbour of the poster row (F3): the
                                     // chips are focus stops, so arriving on one
                                     // must leave the poster row whole below it.
@@ -8173,6 +8184,21 @@ fun DetailScreen(
                                     TvdbAttributionLine(Modifier.padding(top = 10.dp))
                                 }
                             }
+                            // F20: labelled estimate from episode runtimes.
+                            if (!tvdbBingeText.isNullOrBlank()) {
+                                item(key = "tvdb-binge-estimate", contentType = "section-row") {
+                                    Text(
+                                        text = tvdbBingeText.orEmpty(),
+                                        color = KBTextLo,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(
+                                            start = 24.dp,
+                                            end = 24.dp,
+                                            top = 6.dp
+                                        )
+                                    )
+                                }
+                            }
 
                             // The season POSTERS (spec 2026-11-15, the poster
                             // season picker): the row that used to be chips under
@@ -8185,6 +8211,7 @@ fun DetailScreen(
                             item(key = SEASON_ROW_KEY, contentType = "section-row") {
                                 SeasonPosterRow(
                                     posterResolver = seasonPosterResolver,
+                                    tvdbSeasonPosters = tvdbSeasonPosters,
                                     // Rule 5: the season chips are the EPISODES
                                     // row's first half, so their focus is
                                     // observed under the same row name as the
@@ -8943,8 +8970,10 @@ fun DetailScreen(
                                     }
                                 ) { index ->
                                     (peopleItems.getOrNull(index) as? PeopleRowItem.Person)
-                                        ?.member?.profilePath
-                                        ?.let { "https://image.tmdb.org/t/p/w342$it" }
+                                        ?.member?.let { member ->
+                                            member.profilePath?.let { "https://image.tmdb.org/t/p/w342$it" }
+                                                ?: member.tvdbImageUrl
+                                        }
                                 }
 
                                 RailRow(
@@ -11143,6 +11172,8 @@ private fun DetailFactCard(
 @Composable
 private fun SeasonPosterRow(
     posterResolver: SeasonPosterResolver,
+    // F10: TVDB season poster URLs (season number -> URL), last rung only.
+    tvdbSeasonPosters: Map<Int, String> = emptyMap(),
     // The page's own modifier for the row: it carries the focus observation
     // that makes the EPISODES landing verifiable (spec 2026-11-21, rule 5).
     rowModifier: Modifier = Modifier,
@@ -11277,7 +11308,8 @@ private fun SeasonPosterRow(
                     // Rule 7: the selected season's episodes are the thing the
                     // viewer is waiting for; poster lookups wait their turn
                     // instead of competing for the same host's requests.
-                    paused = episodesPaused
+                    paused = episodesPaused,
+                    tvdbFallback = tvdbSeasonPosters[season]
                 )
 
             var posterFocused by remember(season) {
@@ -11360,13 +11392,14 @@ private fun CastCard(
     )
 
     val posterUrl = remember(
-        member.profilePath
+        member.profilePath,
+        member.tvdbImageUrl
     ) {
         member.profilePath?.let {
             // w342 gives enough pixels for the 88dp circle + 1.08f focus
             // scale without looking grainy on high-density TV panels.
             "https://image.tmdb.org/t/p/w342$it"
-        }
+        } ?: member.tvdbImageUrl?.takeIf { it.isNotBlank() }
     }
 
     val initials = remember(member.name) {
@@ -11586,6 +11619,10 @@ private fun EpisodeCard(
         watched = isWatched,
         started = progressFraction > 0f
     )
+    // F11: TVDB guest stars / directors line, names only.
+    val creditLine = remember(ep.guestStars, ep.directors) {
+        tvdbEpisodeCreditLine(ep.guestStars, ep.directors)
+    }
     val listedTitle = if (hidesSpoiler) {
         SpoilerFree.episodeLabel(
             hidden = true,
@@ -11766,6 +11803,29 @@ private fun EpisodeCard(
                                 TextOverflow.Ellipsis
                         )
                     }
+                    // F9 (spec 2026-12-14): TVDB's finale marker, only where
+                    // TVDB flags the episode and TMDB did not.
+                    if (!hidesSpoiler) {
+                        ep.finaleMarker?.takeIf { it.isNotBlank() }?.let { marker ->
+                            Text(
+                                text = marker,
+                                color = KBAccent,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        creditLine?.let { line ->
+                            Text(
+                                text = line,
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 (if (hidesSpoiler) {
@@ -11779,7 +11839,7 @@ private fun EpisodeCard(
                             color = KBTextLo,
                             style =
                                 MaterialTheme.typography.bodySmall,
-                            maxLines = 4,
+                            maxLines = if (creditLine != null) 2 else 4,
                             overflow =
                                 TextOverflow.Ellipsis,
                             modifier = Modifier.padding(

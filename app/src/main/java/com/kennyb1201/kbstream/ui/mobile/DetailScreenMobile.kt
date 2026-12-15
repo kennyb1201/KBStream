@@ -93,6 +93,7 @@ import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tvdb.shownSeason
+import com.kennyb1201.kbstream.data.tvdb.tvdbEpisodeCreditLine
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
@@ -351,6 +352,12 @@ fun DetailScreenMobile(
         val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
         val tvdbSpecials by viewModel.tvdbSpecials.collectAsStateWithLifecycle()
         val tvdbAttribution by viewModel.tvdbAttribution.collectAsStateWithLifecycle()
+        // F10/F14: TVDB season posters and score (spec 2026-12-14).
+        val tvdbSeasonPosters by viewModel.tvdbSeasonPosters.collectAsStateWithLifecycle()
+        val tvdbScore by viewModel.tvdbScore.collectAsStateWithLifecycle()
+        val tvdbBingeLabel by viewModel.tvdbBingeLabel.collectAsStateWithLifecycle()
+        // Read once here so the LazyColumn's builder observes the change.
+        val tvdbBingeText = tvdbBingeLabel
         // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
         // keyword chips below are dropped while it is set, exactly as on the TV
         // page.
@@ -623,7 +630,8 @@ fun DetailScreenMobile(
                     id = fanartTwin
                 )
         }
-        val clearLogoUrl = tmdbLogoUrl ?: fanartLogoUrl
+        // F16: TVDB clearlogo is the last rung, only when TMDB and Fanart miss.
+        val clearLogoUrl = tmdbLogoUrl ?: fanartLogoUrl ?: tvdbArt?.clearLogo?.takeIf { it.isNotBlank() }
         LaunchedEffect(clearLogoUrl) {
             clearLogoUrl?.takeIf { it.isNotBlank() }?.let(onClearLogoResolved)
         }
@@ -669,8 +677,9 @@ fun DetailScreenMobile(
         }
         val backdropUrl = backdropArtUrl
             ?: fanartBackdropUrl
-            // F4: TVDB background is the LAST rung, only after TMDB and Fanart.
+            // F4/F16: TVDB background, then banner, is the LAST rung.
             ?: tvdbArt?.background?.takeIf { it.isNotBlank() }
+            ?: tvdbArt?.banner?.takeIf { it.isNotBlank() }
             ?: meta?.poster
             ?: initialPoster
         val heroBackdropUrl = remember(backdropUrl, overridePaths, overrideTmdbId) {
@@ -2333,12 +2342,21 @@ fun DetailScreenMobile(
                 // on the TV page. The phone page never read this flow, so an
                 // MDBList account's ratings were missing here while the TV
                 // showed them.
-                if (ratingSources.isNotEmpty()) {
+                if (ratingSources.isNotEmpty() || tvdbScore != null) {
                     item(key = "ratings") {
-                        MobileRatingsStrip(
-                            sources = ratingSources,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            if (ratingSources.isNotEmpty()) {
+                                MobileRatingsStrip(sources = ratingSources)
+                            }
+                            // F14: TVDB's score is an additional Detail-only
+                            // chip; existing sources keep their order.
+                            tvdbScore?.let { score ->
+                                com.kennyb1201.kbstream.ui.detail.TvdbScoreChip(
+                                    score = score,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -2389,7 +2407,8 @@ fun DetailScreenMobile(
                                 // and the rest as they scroll in.
                                 val posterUrl = rememberSeasonPoster(
                                     season = seasonNumber,
-                                    resolver = seasonPosterResolver
+                                    resolver = seasonPosterResolver,
+                                    tvdbFallback = tvdbSeasonPosters[seasonNumber]
                                 )
                                 // Stable per-tile handlers (perf spec
                                 // 2026-11-22, item 4 remainder): the season
@@ -2460,6 +2479,21 @@ fun DetailScreenMobile(
                     } else if (tvdbAttribution) {
                         item(key = "tvdb-attribution") {
                             TvdbAttributionLine(Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    // F20: labelled estimate from episode runtimes.
+                    if (!tvdbBingeText.isNullOrBlank()) {
+                        item(key = "tvdb-binge-estimate") {
+                            Text(
+                                text = tvdbBingeText.orEmpty(),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 6.dp
+                                )
+                            )
                         }
                     }
 
@@ -2662,8 +2696,10 @@ fun DetailScreenMobile(
                                 IntSize(side, side)
                             }
                         ) { index ->
-                            castRow.getOrNull(index)?.profilePath?.let { path ->
-                                TmdbRepository.PROFILE_BASE + path
+                            castRow.getOrNull(index)?.let { member ->
+                                member.profilePath?.let { path ->
+                                    TmdbRepository.PROFILE_BASE + path
+                                } ?: member.tvdbImageUrl
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3752,6 +3788,9 @@ private fun EpisodeRow(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val creditLine = remember(episode.guestStars, episode.directors) {
+        tvdbEpisodeCreditLine(episode.guestStars, episode.directors)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -3844,7 +3883,28 @@ private fun EpisodeRow(
                         text = text,
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
+                        maxLines = if (creditLine != null) 1 else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // F9: TVDB's finale marker, only where TVDB flags the episode
+                // and TMDB did not.
+                episode.finaleMarker?.takeIf { it.isNotBlank() }?.let { marker ->
+                    Text(
+                        text = marker,
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                creditLine?.let { line ->
+                    Text(
+                        text = line,
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -3917,7 +3977,8 @@ private fun CastTile(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         AsyncImage(
-            model = member.profilePath?.let { TmdbRepository.PROFILE_BASE + it },
+            model = member.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
+                ?: member.tvdbImageUrl,
             contentDescription = member.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier

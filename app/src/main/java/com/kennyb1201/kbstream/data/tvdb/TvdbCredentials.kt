@@ -38,6 +38,16 @@ public data class TvdbCredentials(
     val isUser: Boolean get() = leg == TvdbKeyLeg.USER
 }
 
+/**
+ * True when TVDB's answer to `POST /login` is a refusal of the credentials:
+ * 400 (the key type needs a PIN, or a bad request), 401 and 403 (key refused).
+ *
+ * Transport failures (0), 429 and 5xx are the service or the network talking,
+ * not the credentials: they take no verdict and trigger no fallback.
+ */
+internal fun tvdbLoginRejectedCode(code: Int): Boolean =
+    code == 400 || code == 401 || code == 403
+
 /** What one probe of a credential pair answered (spec 2026-12-14, F1). */
 public enum class TvdbProbeResult {
     /** TVDB accepted the pair and returned a token. */

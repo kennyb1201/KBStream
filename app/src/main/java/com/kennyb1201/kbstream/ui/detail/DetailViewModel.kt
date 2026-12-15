@@ -62,9 +62,17 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.tvdb.TvdbArt
 import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
+import com.kennyb1201.kbstream.data.tvdb.TvdbContentRating
 import com.kennyb1201.kbstream.data.tvdb.TvdbEpisodeGapRepository
+import com.kennyb1201.kbstream.data.tvdb.TvdbExtrasRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderOption
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderRepository
+import com.kennyb1201.kbstream.data.tvdb.TvdbBingeEpisode
+import com.kennyb1201.kbstream.data.tvdb.TvdbSeriesExtras
+import com.kennyb1201.kbstream.data.tvdb.applyTvdbExtrasToDetail
+import com.kennyb1201.kbstream.data.tvdb.tvdbBingeLabelFor
+import com.kennyb1201.kbstream.data.tvdb.tvdbDetailScore
+import com.kennyb1201.kbstream.data.tvdb.tvdbStrictestRating
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
@@ -723,6 +731,22 @@ class DetailViewModel @Inject constructor(
     /** True when TVDB metadata is on screen, so the attribution line is drawn. */
     private val _tvdbAttribution = MutableStateFlow(false)
     internal val tvdbAttribution: StateFlow<Boolean> = _tvdbAttribution.asStateFlow()
+
+    /** The extended TVDB record gap-filling this Detail (F7-F21). */
+    private val _tvdbExtras = MutableStateFlow<TvdbSeriesExtras?>(null)
+    internal val tvdbExtras: StateFlow<TvdbSeriesExtras?> = _tvdbExtras.asStateFlow()
+
+    /** F10 season poster URLs from TVDB (season number -> URL). */
+    private val _tvdbSeasonPosters = MutableStateFlow<Map<Int, String>>(emptyMap())
+    internal val tvdbSeasonPosters: StateFlow<Map<Int, String>> = _tvdbSeasonPosters.asStateFlow()
+
+    /** F14: TVDB's score, shown as an extra Detail-only chip when present. */
+    private val _tvdbScore = MutableStateFlow<Double?>(null)
+    internal val tvdbScore: StateFlow<Double?> = _tvdbScore.asStateFlow()
+
+    /** F20: labelled season runtime estimate from episode runtimes. */
+    private val _tvdbBingeLabel = MutableStateFlow<String?>(null)
+    internal val tvdbBingeLabel: StateFlow<String?> = _tvdbBingeLabel.asStateFlow()
 
     private val _playButtonText = MutableStateFlow("Play")
     val playButtonText: StateFlow<String> = _playButtonText.asStateFlow()
@@ -1903,6 +1927,7 @@ class DetailViewModel @Inject constructor(
             // read that predates the delete.
             _watchedEpisodeKeys.value =
                 _watchedEpisodeKeys.value + localSlice - watchedKeyRemovalsInFlight
+            updateBingeEstimate()
             WatchedKeysTrace.notePublish(
                 localRows = localCompletedEntries.size,
                 mergedKeys = _watchedEpisodeKeys.value.size,
@@ -1956,6 +1981,7 @@ class DetailViewModel @Inject constructor(
         )
         watchedKeysParentId = parentId
         watchedKeysComplete = rebuildComplete
+        updateBingeEstimate()
         // The paste's answer to "which leg went quiet": the counts here plus
         // the legs above are enough to tell a bare card set that came from a
         // leg that could not read from one the merge held back.
@@ -2262,6 +2288,7 @@ class DetailViewModel @Inject constructor(
         _isSyntheticDetail.value = false
         _airDateCorrections.value = AirDateCorrections.NONE
         _episodes.value = emptyList()
+        _tvdbBingeLabel.value = null
         // The scores belong to the titles being left, like the rail does.
         _episodeRatings.value = emptyMap()
         _episodeMalRatings.value = emptyMap()
@@ -2547,14 +2574,28 @@ class DetailViewModel @Inject constructor(
                 val gatedDetail = tmdbDetailResult.getOrNull()
                 if (ceiling != null) {
                     val isSeriesType = normalizedType == "series"
-                    if (!KidsMode.allowed(
-                            ceiling,
-                            // US-only, like every ceiling decision (spec
-                            // 2026-11-30): a foreign rating must not decide
-                            // whether this profile may open the title at all.
-                            gatedDetail?.certificationUsOnly(isMovie = !isSeriesType)
+                    val tmdbCert = gatedDetail?.certificationUsOnly(isMovie = !isSeriesType)
+                    // F7 (spec 2026-12-14): TVDB's content rating fills the
+                    // kids gate when TMDB/BingeCat have none, and the strictest
+                    // known rating wins. Lazy: only a kids profile asks.
+                    val tvdbRating = runCatching {
+                        gatedDetail?.id?.takeIf { it > 0 }?.let { tmdbId ->
+                            TvdbExtrasRepository.kidsRating(
+                                app,
+                                normalizedType,
+                                tmdbId
+                            )
+                        }
+                    }.getOrNull()
+                    val effectiveCert = tvdbStrictestRating(
+                        tmdbCert,
+                        listOfNotNull(
+                            tvdbRating?.rating?.takeIf { it.isNotBlank() }?.let {
+                                TvdbContentRating(country = "usa", rating = it)
+                            }
                         )
-                    ) {
+                    )?.rating ?: tmdbCert
+                    if (!KidsMode.allowed(ceiling, effectiveCert)) {
                         _meta.value = null
                         _tmdbDetail.value = null
                         _recommendations.value = null
@@ -3069,6 +3110,9 @@ for ((metaAddon, response, error) in probeResults) {
                     // a change to one rail.
                     _tmdbDetail.value = detail
                     _recommendations.value = shownRecommendations
+                    // F7-F21: the extended record gap-fills the Detail (series
+                    // and movies), lazy and cached; never blocks first paint.
+                    if (detail != null) loadTvdbExtras(detail, normalizedType)
                     // The alternate-order row, once the page is up: its whole
                     // worth is "this show has more than one numbering", and a
                     // show with one must not pay for the question.
@@ -3615,6 +3659,77 @@ for ((metaAddon, response, error) in probeResults) {
         return trimRecommendations(seen.values.toList(), parentIsUnscripted, type)
     }
 
+    /** F20: refreshes the labelled season runtime estimate. */
+    private fun updateBingeEstimate() {
+        val episodes = _episodes.value
+        if (episodes.isEmpty()) {
+            _tvdbBingeLabel.value = null
+            return
+        }
+        val season = _loadedSeason.value ?: 0
+        val completed = _completedEpisodeIds.value
+        val keys = _watchedEpisodeKeys.value
+        val rows = episodes.map { episode ->
+            TvdbBingeEpisode(
+                runtimeMinutes = episode.runtimeMinutes,
+                watched = computeEpisodeWatched(
+                    parentId = imdbId,
+                    season = season,
+                    episode = episode.episodeNumber,
+                    episodeStreamId = episode.streamId,
+                    completedIds = completed,
+                    watchedKeys = keys
+                )
+            )
+        }
+        _tvdbBingeLabel.value = tvdbBingeLabelFor(rows)
+    }
+
+    /**
+     * F7-F21: fetches the extended TVDB record and gap-fills the Detail title
+     * model in place (copy), keeping every existing TMDB value.
+     */
+    private fun loadTvdbExtras(detail: TmdbDetail, mediaType: String) {
+        val tmdbId = detail.id.takeIf { it > 0 } ?: return
+        viewModelScope.launch {
+            val language = runCatching { AppPreferences.getPreferredAudioLanguage(app) }.getOrNull()
+            val extras = runCatching {
+                TvdbExtrasRepository.extrasForDetail(app, mediaType, tmdbId)
+            }.getOrNull() ?: return@launch
+            if (_tmdbDetail.value?.id != tmdbId) return@launch
+            _tvdbExtras.value = extras
+            _tvdbSeasonPosters.value = extras.seasonImages
+            _tvdbScore.value = tvdbDetailScore(extras)
+            // F16/F17: artwork rows carried by the extended record fill the
+            // same last-rung slot (movies have no separate series-art read).
+            if (_tvdbArt.value == null && extras.artworks.isNotEmpty()) {
+                runCatching {
+                    TvdbArtworkRepository.pickForProfile(
+                        app,
+                        extras.artworks,
+                        movie = mediaType == "movie"
+                    )
+                }.getOrNull()?.let { art ->
+                    if (!art.isEmpty) {
+                        _tvdbArt.value = art
+                        _tvdbAttribution.value = true
+                    }
+                }
+            }
+            val current = _tmdbDetail.value ?: return@launch
+            val filled = applyTvdbExtrasToDetail(
+                detail = current,
+                extras = extras,
+                language = language,
+                isMovie = mediaType == "movie"
+            )
+            if (filled != current) _tmdbDetail.value = filled
+            if (filled != current || tvdbDetailScore(extras) != null || extras.seasonImages.isNotEmpty()) {
+                _tvdbAttribution.value = true
+            }
+        }
+    }
+
     private fun loadEpisodeOrders() {
         // Movies have no episodes; a synthetic (addon-videos) detail has no TMDB
         // season list to join to, so it has no order to offer either. Both are
@@ -3627,6 +3742,10 @@ for ((metaAddon, response, error) in probeResults) {
         _tvdbArt.value = null
         _tvdbSpecials.value = false
         _tvdbAttribution.value = false
+        _tvdbExtras.value = null
+        _tvdbSeasonPosters.value = emptyMap()
+        _tvdbScore.value = null
+        _tvdbBingeLabel.value = null
         resolvedStableShowId = null
 
         viewModelScope.launch {
@@ -3668,11 +3787,11 @@ for ((metaAddon, response, error) in probeResults) {
 
             _episodeOrder.value = TvdbOrderRepository.chosen(getApplication(), stable)
 
-            // F4: TVDB series artwork fills the last rung only when TMDB has
-            // no poster or no backdrop (Fanart is tried before TVDB on screen).
-            if (!detail.posterPath.isNullOrBlank() && !detail.backdropPath.isNullOrBlank()) {
-                // Both TMDB art slots exist: TVDB artwork is never needed.
-            } else if (tvdbId != null) {
+            // F4/F16: TVDB series artwork is the LAST rung for poster,
+            // banner, background and clearlogo. It is fetched lazily for this
+            // Detail open (cached); the screens use it only where TMDB and
+            // Fanart both missed.
+            if (tvdbId != null) {
                 viewModelScope.launch {
                     val art = runCatching {
                         TvdbArtworkRepository.art(getApplication(), tvdbId)
@@ -3848,6 +3967,7 @@ for ((metaAddon, response, error) in probeResults) {
                     if (latestEpisodeSeasonRequest != season) return@launch
                     _episodes.value = applyAirDateCorrections(syntheticEpisodes, season)
                     _loadedSeason.value = season
+                    updateBingeEstimate()
                     loadEpisodeRatings(season = season, parentId = parentId)
                     val targetEp = _episodes.value.firstOrNull { ep ->
                         val isWatched = computeEpisodeWatched(
@@ -3896,6 +4016,7 @@ for ((metaAddon, response, error) in probeResults) {
                     _episodes.value = applyAirDateCorrections(seasonEpisodes, season)
                     _episodeError.value = null
                     _loadedSeason.value = season
+                    updateBingeEstimate()
                     // After the row, not before it: the cards must not wait on
                     // OMDb, and a season whose scores never arrive is the
                     // screen this page already had.
@@ -3986,6 +4107,7 @@ for ((metaAddon, response, error) in probeResults) {
                                         (existing + missing).sortedBy { it.episodeNumber },
                                         season
                                     )
+                                    updateBingeEstimate()
                                 }
                             }
                             return@launch
@@ -4007,7 +4129,33 @@ for ((metaAddon, response, error) in probeResults) {
                             if (filled != publishedEpisodes) {
                                 _tvdbAttribution.value = true
                                 _episodes.value = applyAirDateCorrections(filled, season)
+                                updateBingeEstimate()
                             }
+                        }
+                        // F11/F8: episode credits and translations fill lazily
+                        // after the row is painted, bounded and cached.
+                        val language = runCatching {
+                            AppPreferences.getPreferredAudioLanguage(getApplication())
+                        }.getOrNull()
+                        val hydrated = runCatching {
+                            TvdbEpisodeGapRepository.fillSeasonExtras(
+                                context = getApplication(),
+                                stableShowId = stableId,
+                                tvdbId = fillTvdbId,
+                                season = season,
+                                seasonType = chosen,
+                                episodes = _episodes.value,
+                                language = language
+                            )
+                        }.getOrNull()
+                        if (
+                            hydrated != null &&
+                            hydrated != _episodes.value &&
+                            latestEpisodeSeasonRequest == season
+                        ) {
+                            _tvdbAttribution.value = true
+                            _episodes.value = applyAirDateCorrections(hydrated, season)
+                            updateBingeEstimate()
                         }
                     }
 
@@ -4030,11 +4178,13 @@ for ((metaAddon, response, error) in probeResults) {
                         _tvdbAttribution.value = true
                         _episodes.value = applyAirDateCorrections(tvdbSpecialsOnly, season)
                         _episodeError.value = null
+                        updateBingeEstimate()
                         val targetEp = _episodes.value.firstOrNull()
                         _targetEpisode.value = targetEp
                         publishPlayButtonLabel()
                     } else {
                         _episodes.value = emptyList()
+                        _tvdbBingeLabel.value = null
                         _episodeError.value = e.message ?: "Couldn't load episodes"
                     }
                 }
@@ -4170,6 +4320,7 @@ for ((metaAddon, response, error) in probeResults) {
         val season = _loadedSeason.value
         if (season != null && _episodes.value.isNotEmpty()) {
             _episodes.value = applyAirDateCorrections(_episodes.value, season)
+            updateBingeEstimate()
         }
     }
 
@@ -4482,6 +4633,7 @@ for ((metaAddon, response, error) in probeResults) {
                     )
                 }.toSet()
             _watchedEpisodeKeys.value = _watchedEpisodeKeys.value + addedKeys
+            updateBingeEstimate()
             // F2: a rebuild already in flight may have read the history table
             // before this write landed, so the mark is remembered and unioned
             // into that rebuild instead of being overwritten by it.
@@ -4651,6 +4803,7 @@ for ((metaAddon, response, error) in probeResults) {
         // fence raised afterwards loses the race it has to win.
         val removeKeys = watchedKeysFor(parentId, season, validEpisodes)
         _watchedEpisodeKeys.value = _watchedEpisodeKeys.value - removeKeys
+        updateBingeEstimate()
         noteRemovedKeys(removeKeys)
 
         viewModelScope.launch {
@@ -5341,6 +5494,7 @@ for ((metaAddon, response, error) in probeResults) {
                     )
                 }.toSet()
             _watchedEpisodeKeys.value = _watchedEpisodeKeys.value + addedKeys
+            updateBingeEstimate()
             noteAddedKeys(addedKeys)
             _simklWatchedEpisodes.value =
                 _simklWatchedEpisodes.value + pairs
@@ -5538,6 +5692,7 @@ for ((metaAddon, response, error) in probeResults) {
                 .toSet()
         _watchedEpisodeKeys.value =
             _watchedEpisodeKeys.value - removedSeriesKeys
+        updateBingeEstimate()
         noteRemovedKeys(removedSeriesKeys)
 
         viewModelScope.launch {
@@ -5733,6 +5888,7 @@ for ((metaAddon, response, error) in probeResults) {
         // rebuilds the set fires the moment the first one does.
         val removeKeys = watchedKeysFor(parentId, season, validEpisodes)
         _watchedEpisodeKeys.value = _watchedEpisodeKeys.value - removeKeys
+        updateBingeEstimate()
         noteRemovedKeys(removeKeys)
 
         viewModelScope.launch {

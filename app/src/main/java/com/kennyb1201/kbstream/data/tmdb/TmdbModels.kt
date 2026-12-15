@@ -28,7 +28,10 @@ data class TmdbCastMember(
     @Json(name = "profile_path") val profilePath: String? = null,
     // Billing order from TMDB detail credits (0 = top billed). Optional so
     // every other parse site keeps working without it.
-    val order: Int? = null
+    val order: Int? = null,
+    // F19 (spec 2026-12-14): TVDB's person image URL, set only when TMDB has
+    // no profile_path. Local-only field; never sent to TMDB.
+    val tvdbImageUrl: String? = null
 )
 
 @JsonClass(generateAdapter = true)

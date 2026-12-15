@@ -103,9 +103,9 @@ internal object TvdbOrderRepository {
                     TvdbOrderStore.putSeasonTypes(context, key, answer.types)
                     answer.types
                 }
-                TvdbApiClient.SeasonTypesRead.LoginFailed -> {
+                is TvdbApiClient.SeasonTypesRead.LoginFailed -> {
                     TvdbOrderStore.markFailed(context, key)
-                    return OrdersLookup(emptyList(), true, "login-failed")
+                    return OrdersLookup(emptyList(), true, "login-failed-http-${answer.code}")
                 }
                 TvdbApiClient.SeasonTypesRead.Parked ->
                     return OrdersLookup(emptyList(), true, "parked")
@@ -307,8 +307,8 @@ internal object TvdbOrderRepository {
  * What one picker lookup found, and why (spec 2026-12-14, F0).
  *
  * [reason] is the diagnostics word, one of `ok`, `no-key`, `no-id`,
- * `login-failed`, `http-<code>`, `parked`, `recently-failed` or `single-order`.
- * It never carries a key, a PIN or a URL.
+ * `login-failed-http-<code>`, `http-<code>`, `parked`, `recently-failed` or
+ * `single-order`. It never carries a key, a PIN or a URL.
  */
 internal data class OrdersLookup(
     val options: List<TvdbOrderOption>,

@@ -250,7 +250,16 @@ data class ResolvedEpisode(
      */
     val displaySeason: Int? = null,
     /** The episode number in the chosen order, for display. Null = see [displaySeason]. */
-    val displayEpisode: Int? = null
+    val displayEpisode: Int? = null,
+    /**
+     * F9: TVDB's finale marker ("Season finale" / "Series finale"), set where
+     * TVDB flags the episode and TMDB did not. Null on every other card.
+     */
+    val finaleMarker: String? = null,
+    /** F11: TVDB episode guest stars (names only), filled only when thin. */
+    val guestStars: List<String> = emptyList(),
+    /** F11: TVDB episode directors (names only), filled only when TMDB has none. */
+    val directors: List<String> = emptyList()
 )
 
 /**

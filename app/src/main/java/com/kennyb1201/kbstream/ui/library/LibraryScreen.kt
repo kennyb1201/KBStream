@@ -338,6 +338,8 @@ fun LibraryScreen(
     // screensaver's gate has to see it (spec 2026-11-29, F1): a viewer typing a
     // list name is mid-task exactly as one with a dialog open is.
     var showCreateField by remember { mutableStateOf(false) }
+    // F18: the TVDB list import field, beside the create field.
+    var showTvdbField by remember { mutableStateOf(false) }
 
     // A list write that failed, said out loud. A rename/delete is a remote
     // request behind a dialog that has already closed, so without this the
@@ -757,6 +759,9 @@ fun LibraryScreen(
                     showCreateField = showCreateField,
                     onShowCreateFieldChange = { showCreateField = it },
                     onCreateList = { source, name -> viewModel.createList(source, name) },
+                    showTvdbField = showTvdbField,
+                    onShowTvdbFieldChange = { showTvdbField = it },
+                    onImportTvdbList = { id -> viewModel.importTvdbList(id) },
                     createSources = listOfNotNull(
                         LibrarySource.LOCAL_LIST,
                         LibrarySource.TRAKT_LIST.takeIf { state.traktConnected },
@@ -1900,6 +1905,9 @@ private fun ListsPane(
     showCreateField: Boolean,
     onShowCreateFieldChange: (Boolean) -> Unit,
     onCreateList: (LibrarySource, String) -> Unit,
+    showTvdbField: Boolean,
+    onShowTvdbFieldChange: (Boolean) -> Unit,
+    onImportTvdbList: (Int) -> Unit,
     /**
      * The sources a list can be created on, in the order the chips show them.
      * Local always; Trakt/MDBList/BingeCat only while connected, because a
@@ -1921,6 +1929,7 @@ private fun ListsPane(
     onReturnHandled: (Boolean) -> Unit
 ) {
     var newListName by remember { mutableStateOf("") }
+    var tvdbListId by remember { mutableStateOf("") }
     // Where the field's CREATE goes. Local is the default because it is the one
     // source that always exists, so a viewer with no account connected sees
     // exactly the field they always had.
@@ -2147,6 +2156,41 @@ private fun ListsPane(
                         label = "+ NEW LIST",
                         selected = false,
                         onClick = { onShowCreateFieldChange(true) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                // F18: import a curated TVDB list as a local snapshot list.
+                if (showTvdbField) {
+                    KBTextField(
+                        value = tvdbListId,
+                        onValueChange = { value ->
+                            tvdbListId = value.filter { it.isDigit() }
+                        },
+                        placeholder = "TVDB list ID",
+                        modifier = Modifier.fillMaxWidth(),
+                        onDone = {
+                            tvdbListId.toIntOrNull()?.let(onImportTvdbList)
+                            tvdbListId = ""
+                            onShowTvdbFieldChange(false)
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LibraryFilterChip(
+                        label = "IMPORT",
+                        selected = false,
+                        onClick = {
+                            tvdbListId.toIntOrNull()?.let(onImportTvdbList)
+                            tvdbListId = ""
+                            onShowTvdbFieldChange(false)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    LibraryFilterChip(
+                        label = "IMPORT TVDB LIST",
+                        selected = false,
+                        onClick = { onShowTvdbFieldChange(true) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

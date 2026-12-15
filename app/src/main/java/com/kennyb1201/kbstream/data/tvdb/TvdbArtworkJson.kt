@@ -77,6 +77,8 @@ internal fun encodeTvdbEpisodeRecords(records: List<TvdbEpisodeRecord>): String 
                 put(record.runtimeMinutes ?: 0)
                 put(record.overview ?: "")
                 put(record.image ?: "")
+                put(record.id ?: 0)
+                put(record.finaleType ?: "")
             }
         )
     }
@@ -102,7 +104,9 @@ internal fun decodeTvdbEpisodeRecords(raw: String?): List<TvdbEpisodeRecord>? {
                 airDate = row.optString(3).takeIf { it.isNotBlank() },
                 runtimeMinutes = row.optInt(4, 0).takeIf { it > 0 },
                 overview = row.optString(5).takeIf { it.isNotBlank() },
-                image = row.optString(6).takeIf { it.isNotBlank() }
+                image = row.optString(6).takeIf { it.isNotBlank() },
+                id = row.optInt(7, 0).takeIf { it > 0 },
+                finaleType = row.optString(8).takeIf { it.isNotBlank() }
             )
         }
         out

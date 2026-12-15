@@ -67,8 +67,8 @@ internal object TvdbIdResolver {
 
     /**
      * The TMDB id for [tvdbId] via TVDB's remote ids, or null when TVDB has no
-     * mapping or could not be asked. [type] is "series" today (movies join
-     * later); anything else answers null.
+     * mapping or could not be asked. [type] is "series" or "movie" (F17 adds
+     * movies through the same remote-id bridge); anything else answers null.
      */
     suspend fun resolveTvdbIdToTmdb(
         context: Context,
@@ -77,9 +77,10 @@ internal object TvdbIdResolver {
     ): Int? {
         val id = tvdbId.trim()
         if (id.isEmpty() || !id.all { it.isDigit() }) return null
-        if (TmdbRepository.normalizeMediaType(type) != "series") return null
+        val normalizedType = TmdbRepository.normalizeMediaType(type)
+        if (normalizedType != "series" && normalizedType != "movie") return null
         val numeric = id.toIntOrNull()?.takeIf { it > 0 } ?: return null
-        val key = "series:$numeric"
+        val key = "$normalizedType:$numeric"
         val now = System.currentTimeMillis()
         cachedPositive(context, key, now)?.let { return it }
         if (cachedNegative(context, key, now)) return null
@@ -90,16 +91,26 @@ internal object TvdbIdResolver {
             cachedPositive(context, key, lockedNow)?.let { return@withLock it }
             if (cachedNegative(context, key, lockedNow)) return@withLock null
 
-            val remote = runCatching {
-                TvdbApiClient.seriesRemoteIds(context, numeric, background = false)
-            }.getOrNull()
+            val remote: TvdbRemoteIds? = if (normalizedType == "movie") {
+                runCatching {
+                    TvdbApiClient.movieExtrasRaw(context, numeric, background = false)
+                }.getOrNull()?.let { data ->
+                    parseTvdbSeriesExtras(data, "movie", numeric)?.let { extras ->
+                        TvdbRemoteIds(imdbId = extras.remoteImdbId, tmdbId = extras.remoteTmdbId)
+                    }
+                }
+            } else {
+                runCatching {
+                    TvdbApiClient.seriesRemoteIds(context, numeric, background = false)
+                }.getOrNull()
+            }
 
             var tmdbId = remote?.tmdbId?.takeIf { it > 0 }
             if (tmdbId == null) {
                 val imdbId = remote?.imdbId?.trim()?.takeIf { it.startsWith("tt") }
                 if (!imdbId.isNullOrEmpty()) {
                     tmdbId = runCatching {
-                        TmdbRepository.getInstance(context).resolveTmdbId(imdbId, "series")
+                        TmdbRepository.getInstance(context).resolveTmdbId(imdbId, normalizedType)
                     }.getOrNull()?.takeIf { it > 0 }
                 }
             }

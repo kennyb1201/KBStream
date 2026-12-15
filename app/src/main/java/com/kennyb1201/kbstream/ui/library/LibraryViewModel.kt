@@ -16,6 +16,7 @@ import com.kennyb1201.kbstream.data.library.LibraryMirror
 import com.kennyb1201.kbstream.data.library.LibrarySource
 import com.kennyb1201.kbstream.data.library.LibraryTombstones
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
+import com.kennyb1201.kbstream.data.tvdb.TvdbExtrasRepository
 import com.kennyb1201.kbstream.data.library.bingeCatAiredRunCoverage
 import com.kennyb1201.kbstream.data.library.TastePlacement
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -533,6 +534,65 @@ class LibraryViewModel @Inject constructor(
     /** Creates a local personal list and selects it. */
     fun createLocalList(name: String) {
         createList(LibrarySource.LOCAL_LIST, name)
+    }
+
+    /**
+     * F18: imports one curated TVDB list as a local snapshot list. The rows
+     * resolve through the existing TVDB-id bridge; unresolvable rows are
+     * dropped, and the imported list is pinnable like any local list.
+     */
+    fun importTvdbList(listId: Int) {
+        if (listId <= 0) {
+            noteListAction("Enter a TVDB list ID.")
+            return
+        }
+        viewModelScope.launch {
+            val appContext = getApplication<Application>()
+            val list = withContext(Dispatchers.IO) {
+                runCatchingCancellable {
+                    TvdbExtrasRepository.tvdbList(appContext, listId)
+                }.getOrNull()
+            }
+            if (list == null) {
+                noteListAction("Couldn't read that TVDB list.")
+                return@launch
+            }
+            val rows = withContext(Dispatchers.IO) {
+                runCatchingCancellable {
+                    TvdbExtrasRepository.listRows(appContext, listId)
+                }.getOrDefault(emptyList())
+            }
+            if (rows.isEmpty()) {
+                noteListAction("That TVDB list has no titles KBStream can resolve.")
+                return@launch
+            }
+            val items = rows.map { row ->
+                LibraryItem(
+                    source = LibrarySource.LOCAL_LIST,
+                    mediaType = row.mediaType,
+                    title = row.name?.takeIf { it.isNotBlank() }
+                        ?: "TVDB #${row.tvdbId}",
+                    tmdbId = row.tmdbId
+                )
+            }
+            val imported = withContext(Dispatchers.IO) {
+                LocalLibraryStore.importList(
+                    appContext,
+                    "TVDB · ${list.name}",
+                    items
+                )
+            }
+            if (imported == null) {
+                noteListAction("Couldn't save the TVDB list.")
+                return@launch
+            }
+            val current = _uiState.value.lists
+            _uiState.value = _uiState.value.copy(
+                lists = current.filterNot { it.id == imported.id } + imported
+            )
+            selectList(imported)
+            noteListAction("Imported ${imported.itemCount} titles from TVDB.")
+        }
     }
 
     /**

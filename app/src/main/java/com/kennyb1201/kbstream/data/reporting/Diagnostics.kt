@@ -509,9 +509,9 @@ object Diagnostics {
         DetailTrace.lines().forEach { report.appendLine("detail: $it") }
         // The TVDB episode-order picker's own lines (spec 2026-12-14, F0;
         // printed in the paste 2026-12-15): one `tvdb.orders configured=...
-        // reason=...` per Detail open and one `tvdb key=... fallback=...` per
-        // login - the leg, the tvdb id, the option count and the reason, never
-        // a key or a PIN. They used to go to logcat only, and a paste carries
+        // reason=...` per Detail open and one `tvdb key=... fallback=...
+        // http=<code>` per login - the leg, the tvdb id, the option count, the
+        // reason and the HTTP code, never a key or a PIN. They used to go to logcat only, and a paste carries
         // no logcat, so a dead picker left no evidence in a report. Absent
         // until a Detail open has asked TVDB, so the rest of a report is
         // unchanged.

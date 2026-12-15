@@ -24,6 +24,8 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbSearchKeywordResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchPersonResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
+import com.kennyb1201.kbstream.data.tvdb.TvdbAliasHit
+import com.kennyb1201.kbstream.data.tvdb.TvdbExtrasRepository
 import com.kennyb1201.kbstream.data.watched.WatchStateBus
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
@@ -220,6 +222,37 @@ internal fun addonSilenceNotice(silentAddons: Int, droppedCatalogs: Int = 0): St
         ""
     }
     return listOf(silence, trimmed).filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+/**
+ * F12: appends local TVDB alias hits not already in the TMDB results. The
+ * result shows the canonical title and opens the TMDB id; existing results keep
+ * their order. A no-op with an empty alias index.
+ */
+internal fun mergeTvdbAliasHits(
+    items: List<SearchTitleResult>,
+    hits: List<TvdbAliasHit>
+): List<SearchTitleResult> {
+    if (hits.isEmpty()) return items
+    val seen = items.map { it.id }.toMutableSet()
+    val out = ArrayList<SearchTitleResult>(items.size + hits.size)
+    out.addAll(items)
+    hits.forEach { hit ->
+        val id = "tmdb:${hit.tmdbId}"
+        if (!seen.add(id)) return@forEach
+        out += SearchTitleResult(
+            id = id,
+            type = hit.mediaType,
+            name = hit.canonicalName,
+            poster = null,
+            meta = MetaPreview(
+                id = id,
+                type = hit.mediaType,
+                name = hit.canonicalName
+            )
+        )
+    }
+    return out
 }
 
 internal fun searchMatchScore(lowerQuery: String, name: String?): Int {
@@ -1092,7 +1125,7 @@ class SearchViewModel @Inject constructor(
                 // There is no cap any more: a broad query used to stop at 24
                 // hits with nothing on screen saying so. The rail now pages,
                 // and the hero line says how many of the total are showing.
-                val mergedTitles = mergeTitles(
+                val mergedTitlesBase = mergeTitles(
                     query = normalized,
                     movies = moviePage?.items.orEmpty(),
                     tv = tvPage?.items.orEmpty(),
@@ -1104,6 +1137,14 @@ class SearchViewModel @Inject constructor(
                     // pre-taste one.
                     taste = TasteSignals.snapshot(app)
                 )
+                // F12 (spec 2026-12-14): aliases/alternate titles already
+                // indexed from shows the viewer opened locally find a renamed
+                // or foreign title too, showing its canonical name. No crawl:
+                // an empty index is a no-op.
+                val aliasHits = runCatching {
+                    TvdbExtrasRepository.aliasHits(app, normalized)
+                }.getOrDefault(emptyList())
+                val mergedTitles = mergeTvdbAliasHits(mergedTitlesBase, aliasHits)
                 // Page 1 is simply the first absorb: the publish path every
                 // later page takes. Going through it here is what lets the
                 // rail keep its cards, its counters and its error in one
