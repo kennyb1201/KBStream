@@ -5571,9 +5571,10 @@ private fun KeyCardMobile(
                 )
             }
         }
-        if (refused != null) {
+        val refusedText = refused
+        if (refusedText != null) {
             Text(
-                text = refused,
+                text = refusedText,
                 color = KBDangerHi,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
@@ -5793,9 +5794,10 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
                 )
             }
         }
-        if (refused != null) {
+        val refusedText = refused
+        if (refusedText != null) {
             Text(
-                text = refused,
+                text = refusedText,
                 color = KBDangerHi,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
