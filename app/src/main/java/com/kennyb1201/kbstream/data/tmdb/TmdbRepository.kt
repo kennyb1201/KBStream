@@ -3684,13 +3684,7 @@ class TmdbRepository private constructor(context: Context) :
                 } else {
                     // F3: TMDB /find first; when it has no twin, TVDB remote ids
                     // bridge to a TMDB id through the existing external-id path.
-                    val direct = lookupDetailByExternalId(
-                        tvdbId,
-                        "tvdb_id",
-                        type,
-                        forceRefresh,
-                        onSource
-                    )
+                    val direct = lookupDetailByExternalId(tvdbId, "tvdb_id", type, forceRefresh, onSource)
                     if (direct !is TmdbDetailLookup.NotFound) {
                         direct
                     } else {

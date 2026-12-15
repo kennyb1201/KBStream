@@ -658,7 +658,7 @@ class DetailAuditContractTest {
         )
         listOf(
             "remember(tmdbDetail?.videos?.results)",
-            "remember(tmdbDetail?.seasons)",
+            "remember(tmdbDetail?.seasons, tvdbSpecials)",
             "remember(tmdbDetail?.credits)",
             // The rail's own flow now answers the blend and the trim (spec
             // 2026-11-22, item 7), so the key is the resolved SOURCE rather
@@ -684,7 +684,7 @@ class DetailAuditContractTest {
         )
         listOf(
             "remember(tmdbDetail?.videos?.results)",
-            "remember(tmdbDetail?.seasons)",
+            "remember(tmdbDetail?.seasons, tvdbSpecials)",
             "remember(tmdbDetail?.keywords,",
             "remember(allReviews, tmdbDetail?.reviews)",
             "remember(tmdbDetail?.backdropPath,",

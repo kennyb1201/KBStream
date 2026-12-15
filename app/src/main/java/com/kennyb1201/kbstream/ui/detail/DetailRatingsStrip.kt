@@ -110,7 +110,7 @@ internal fun TvdbScoreChip(
         Text(
             text = "%.1f".format(score),
             color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
     }
