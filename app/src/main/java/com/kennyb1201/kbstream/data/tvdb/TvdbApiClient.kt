@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.tvdb
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -493,6 +494,19 @@ internal object TvdbApiClient {
                 usedLeg = TvdbKeyLeg.BUILTIN
                 usedFallback = true
                 outcome = requestLogin(builtIn.apiKey, builtIn.pin)
+            }
+        }
+
+        // The app key's verdict follows from any real login with the built-in
+        // leg (F0/F1 follow-up 2), so a Detail open is a probe that costs no
+        // extra call. A transport failure proves nothing and records nothing.
+        if (builtIn.apiKey.isNotBlank() && usedLeg == TvdbKeyLeg.BUILTIN) {
+            when (outcome) {
+                is LoginOutcome.Token ->
+                    AppPreferences.markTvdbVerified(context, builtIn.fingerprint)
+                LoginOutcome.Rejected ->
+                    AppPreferences.markTvdbRejected(context, builtIn.fingerprint)
+                LoginOutcome.Failed -> Unit
             }
         }
 

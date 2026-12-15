@@ -184,14 +184,91 @@ class TvdbKeyFallbackContractTest {
                 settings.contains("\"Rejected — TVDB refused it; orders use the app's key.\"")
         )
         assertTrue(
-            "only a user pair is probed; the app's key needs no check",
-            settings.contains("if (!creds.isUser) {")
-        )
-        assertTrue(
             "a commit probes the new pair",
             settings.contains("probeTvdb()") &&
                 settings.contains("val probeTvdb: () -> Unit = {")
         )
+    }
+
+    // ── The app key's own verdict (F0/F1 follow-up 2) ──────────────────
+
+    @Test
+    fun `the app key's state and words name Working, Rejected and Not configured`() {
+        assertEquals(
+            "a working app key says so",
+            TvdbAppKeyState.WORKING,
+            tvdbAppKeyState("app-key", TvdbVerifyStatus.WORKING, checking = false)
+        )
+        assertEquals(
+            "a refused app key says so",
+            TvdbAppKeyState.REJECTED,
+            tvdbAppKeyState("app-key", TvdbVerifyStatus.REJECTED, checking = false)
+        )
+        assertEquals(
+            "a blank build key is Not configured whatever a stored verdict says",
+            TvdbAppKeyState.NOT_CONFIGURED,
+            tvdbAppKeyState("", TvdbVerifyStatus.WORKING, checking = false)
+        )
+        assertEquals(
+            "a probe in flight says Checking",
+            TvdbAppKeyState.CHECKING,
+            tvdbAppKeyState("app-key", TvdbVerifyStatus.UNCHECKED, checking = true)
+        )
+        assertEquals(
+            "no answer yet is not a verdict",
+            TvdbAppKeyState.UNCHECKED,
+            tvdbAppKeyState("app-key", TvdbVerifyStatus.UNCHECKED, checking = false)
+        )
+        assertTrue(tvdbAppKeyLine(TvdbAppKeyState.WORKING).startsWith("App key: Working"))
+        assertTrue(tvdbAppKeyLine(TvdbAppKeyState.REJECTED).startsWith("App key: Rejected"))
+        assertTrue(tvdbAppKeyLine(TvdbAppKeyState.NOT_CONFIGURED).startsWith("App key: Not configured"))
+    }
+
+    @Test
+    fun `the Settings row shows the app-key line, probes it lazily and never logs it`() {
+        assertTrue(
+            "the line is drawn under the key card",
+            settings.contains("tvdbAppKeyState(") &&
+                settings.contains("text = tvdbAppKeyLine(tvdbAppKey)")
+        )
+        assertTrue(
+            "the probe runs from an effect that re-runs per profile and verdict",
+            settings.contains("LaunchedEffect(profileRowKey, tvdbAppKeyStatus) {") &&
+                settings.contains("tvdbAppKeyChecking = true")
+        )
+        assertTrue(
+            "a blank key or a remembered verdict skips the probe",
+            settings.contains("if (pair.apiKey.isBlank() || tvdbAppKeyStatus != TvdbVerifyStatus.UNCHECKED) {") &&
+                settings.contains("val tvdbAppKeyPair = remember { TvdbCredentials(TvdbConfig.apiKey, \"\", TvdbKeyLeg.BUILTIN) }")
+        )
+        assertTrue(
+            "the probe tests the built-in leg and stores its verdict by digest",
+            settings.contains("when (TvdbApiClient.probe(pair.apiKey, pair.pin)) {") &&
+                settings.contains("AppPreferences.markTvdbVerified(context, pair.fingerprint)") &&
+                settings.contains("AppPreferences.markTvdbRejected(context, pair.fingerprint)")
+        )
+        assertFalse("the settings screen never logs", settings.contains("Log."))
+    }
+
+    @Test
+    fun `a login with the built-in leg records the app key's verdict`() {
+        val mark = client.substringAfter("if (builtIn.apiKey.isNotBlank() && usedLeg == TvdbKeyLeg.BUILTIN) {")
+            .substringBefore("val token = (outcome")
+        assertTrue(
+            "a token marks the app key working, under its own digest",
+            mark.contains("is LoginOutcome.Token ->") &&
+                mark.contains("AppPreferences.markTvdbVerified(context, builtIn.fingerprint)")
+        )
+        assertTrue(
+            "a refusal marks it rejected",
+            mark.contains("LoginOutcome.Rejected ->") &&
+                mark.contains("AppPreferences.markTvdbRejected(context, builtIn.fingerprint)")
+        )
+        assertTrue(
+            "a transport failure proves nothing and records nothing",
+            mark.contains("LoginOutcome.Failed -> Unit")
+        )
+        assertFalse("no key or PIN value is printed beside the verdict", mark.contains("Log."))
     }
 
     @Test

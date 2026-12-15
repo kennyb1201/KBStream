@@ -83,9 +83,14 @@ import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tvdb.TvdbApiClient
+import com.kennyb1201.kbstream.data.tvdb.TvdbAppKeyState
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
+import com.kennyb1201.kbstream.data.tvdb.TvdbCredentials
+import com.kennyb1201.kbstream.data.tvdb.TvdbKeyLeg
 import com.kennyb1201.kbstream.data.tvdb.TvdbProbeResult
 import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
+import com.kennyb1201.kbstream.data.tvdb.tvdbAppKeyLine
+import com.kennyb1201.kbstream.data.tvdb.tvdbAppKeyState
 import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.HomeExpandDelay
 import com.kennyb1201.kbstream.ui.home.HomeLayout
@@ -920,6 +925,42 @@ fun SettingsScreen(
     }
     var tvdbChecking by remember { mutableStateOf(false) }
     val tvdbVerifyScope = rememberCoroutineScope()
+    // The app key's own verdict (F0/F1 follow-up 2). With nothing entered the
+    // user-key row above has no status at all, so a build with no key and a
+    // build whose key TVDB refuses looked the same. The pair is the built-in
+    // leg - the app's key with no PIN - and the verdict is kept under its
+    // digest like the user pair's.
+    val tvdbAppKeyPair = remember { TvdbCredentials(TvdbConfig.apiKey, "", TvdbKeyLeg.BUILTIN) }
+    var tvdbAppKeyStatus by remember(profileRowKey) {
+        mutableStateOf(
+            if (tvdbAppKeyPair.apiKey.isBlank()) TvdbVerifyStatus.UNCHECKED
+            else AppPreferences.tvdbVerifyStatus(context, tvdbAppKeyPair.fingerprint)
+        )
+    }
+    var tvdbAppKeyChecking by remember { mutableStateOf(false) }
+    // Probed lazily: once per key and profile, when nothing is remembered yet.
+    // A Detail read with the built-in leg records the same verdict (TvdbApiClient),
+    // so whichever surface asks first pays for it and the other reads the cache.
+    // An unreachable probe proves nothing, so the next open tries again.
+    LaunchedEffect(profileRowKey, tvdbAppKeyStatus) {
+        val pair = tvdbAppKeyPair
+        if (pair.apiKey.isBlank() || tvdbAppKeyStatus != TvdbVerifyStatus.UNCHECKED) {
+            return@LaunchedEffect
+        }
+        tvdbAppKeyChecking = true
+        when (TvdbApiClient.probe(pair.apiKey, pair.pin)) {
+            TvdbProbeResult.WORKING -> {
+                AppPreferences.markTvdbVerified(context, pair.fingerprint)
+                tvdbAppKeyStatus = TvdbVerifyStatus.WORKING
+            }
+            TvdbProbeResult.REJECTED -> {
+                AppPreferences.markTvdbRejected(context, pair.fingerprint)
+                tvdbAppKeyStatus = TvdbVerifyStatus.REJECTED
+            }
+            TvdbProbeResult.UNREACHABLE -> Unit
+        }
+        tvdbAppKeyChecking = false
+    }
     var autoFetchSubtitles by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoFetchSubtitles(context))
     }
@@ -2322,6 +2363,21 @@ fun SettingsScreen(
                         tvdbKeySaved = false
                     },
                     onCommit = commitTvdbKey
+                )
+                // The built-in leg's verdict (F0/F1 follow-up 2): shown whether
+                // or not a user key is saved, because the app key is what a
+                // blank pair uses and what a refused user key falls back to.
+                // Never the value.
+                val tvdbAppKey = tvdbAppKeyState(
+                    tvdbAppKeyPair.apiKey,
+                    tvdbAppKeyStatus,
+                    tvdbAppKeyChecking
+                )
+                Text(
+                    text = tvdbAppKeyLine(tvdbAppKey),
+                    color = if (tvdbAppKey == TvdbAppKeyState.WORKING) KBAccent else KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                 )
                 // The PIN only means something once a key exists - the build's
                 // or the viewer's. With neither, the episode-order row is not

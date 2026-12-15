@@ -63,6 +63,60 @@ public enum class TvdbVerifyStatus {
 }
 
 /**
+ * The app key's own verdict, shown under the TVDB key row (F0/F1 follow-up 2).
+ *
+ * The user-key row only has something to say once the viewer typed something,
+ * so a build that shipped without a key and a build whose key TVDB refuses
+ * looked the same: no status at all. This is the built-in leg's answer, and it
+ * is shown whether or not a user key is saved.
+ */
+public enum class TvdbAppKeyState {
+    /** TVDB accepted the app's key with no PIN. */
+    WORKING,
+
+    /** TVDB refused the app's key with no PIN. */
+    REJECTED,
+
+    /** The build carries no app key; only a user key can reach TVDB. */
+    NOT_CONFIGURED,
+
+    /** A probe is in flight. */
+    CHECKING,
+
+    /** No probe has answered yet. */
+    UNCHECKED
+}
+
+/**
+ * The app-key state for the words shown.
+ *
+ * A blank app key is a BUILD fact and wins over any stored verdict: there is
+ * nothing to probe, so the state is [TvdbAppKeyState.NOT_CONFIGURED] whatever
+ * an older build's probe left behind.
+ */
+public fun tvdbAppKeyState(
+    appKey: String,
+    status: TvdbVerifyStatus,
+    checking: Boolean
+): TvdbAppKeyState = when {
+    appKey.isBlank() -> TvdbAppKeyState.NOT_CONFIGURED
+    checking -> TvdbAppKeyState.CHECKING
+    status == TvdbVerifyStatus.WORKING -> TvdbAppKeyState.WORKING
+    status == TvdbVerifyStatus.REJECTED -> TvdbAppKeyState.REJECTED
+    else -> TvdbAppKeyState.UNCHECKED
+}
+
+/** The line under the TVDB key row. Names the verdict, never a value. */
+public fun tvdbAppKeyLine(state: TvdbAppKeyState): String = when (state) {
+    TvdbAppKeyState.WORKING -> "App key: Working"
+    TvdbAppKeyState.REJECTED -> "App key: Rejected — TVDB refused the app's key."
+    TvdbAppKeyState.NOT_CONFIGURED ->
+        "App key: Not configured — this build has no key; enter your own."
+    TvdbAppKeyState.CHECKING -> "App key: Checking…"
+    TvdbAppKeyState.UNCHECKED -> "App key: Not checked yet."
+}
+
+/**
  * The digest that keys a remembered TVDB verification.
  *
  * Both halves are trimmed and joined with a newline that neither can contain in
