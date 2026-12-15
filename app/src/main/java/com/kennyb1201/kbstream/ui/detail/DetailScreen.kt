@@ -124,6 +124,7 @@ import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
+import com.kennyb1201.kbstream.data.airdates.AirDateCorrections
 import com.kennyb1201.kbstream.data.reporting.DetailTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -134,8 +135,13 @@ import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
 import com.kennyb1201.kbstream.data.tvdb.shownEpisode
 import com.kennyb1201.kbstream.data.tvdb.tvdbEpisodeCreditLine
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
+import com.kennyb1201.kbstream.data.tmdb.TmdbCredits
+import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
+import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendationItem
+import com.kennyb1201.kbstream.data.tmdb.TmdbRecommendations
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.tmdb.TmdbVideo
 import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
@@ -289,6 +295,133 @@ private sealed interface PeopleRowItem {
  * drill-down leaves behind, because the two have to agree or Back cannot find
  * the card again.
  */
+private fun detailSeasonPremiereDates(
+    seasons: List<TmdbSeasonSummary>,
+    nextEpisode: TmdbEpisodeAirInfo?,
+    airDateCorrections: AirDateCorrections,
+    today: LocalDate
+): Map<Int, LocalDate> {
+    val bySeason = LinkedHashMap<Int, LocalDate>()
+
+    fun offer(seasonNumber: Int, raw: String?) {
+        val date = raw
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: return
+        val existing = bySeason[seasonNumber]
+        if (existing == null || date.isBefore(existing)) {
+            bySeason[seasonNumber] = date
+        }
+    }
+
+    seasons.forEach { season ->
+        offer(season.seasonNumber, season.airDate)
+    }
+    nextEpisode?.seasonNumber?.let { seasonNumber ->
+        offer(seasonNumber, nextEpisode.airDate)
+    }
+
+    return AirDateCorrection.correctPremieres(
+        primary = bySeason,
+        secondary = airDateCorrections.seasonPremieres,
+        today = today
+    )
+}
+
+private fun detailStaleDateSeasons(
+    seasons: List<TmdbSeasonSummary>,
+    nextEpisode: TmdbEpisodeAirInfo?
+): Set<Int> {
+    val seasonNumber = nextEpisode?.seasonNumber
+    val rowDate = seasons
+        .firstOrNull { it.seasonNumber == seasonNumber }
+        ?.airDate
+
+    return if (
+        seasonNumber != null &&
+        !nextEpisode?.airDate.isNullOrBlank() &&
+        rowDate != null &&
+        rowDate != nextEpisode?.airDate
+    ) {
+        setOf(seasonNumber)
+    } else {
+        emptySet()
+    }
+}
+
+private fun detailPeopleItems(credits: TmdbCredits?): List<PeopleRowItem> {
+    val tmdbCast = credits?.cast.orEmpty()
+    val tmdbDirector = credits?.director()
+    val mainWriter = credits?.writers().orEmpty().distinctBy { it.id }.firstOrNull()
+
+    return buildList<PeopleRowItem> {
+        mainWriter?.let { writer ->
+            add(
+                PeopleRowItem.Person(
+                    TmdbCastMember(writer.id, writer.name, "Writer", writer.profilePath)
+                )
+            )
+        }
+
+        tmdbDirector?.let { director ->
+            if (director.id != mainWriter?.id) {
+                add(
+                    PeopleRowItem.Person(
+                        TmdbCastMember(
+                            director.id,
+                            director.name,
+                            "Director",
+                            director.profilePath
+                        )
+                    )
+                )
+            }
+        }
+
+        // Deduped by the CREDIT, not the person: a performer playing two
+        // roles in one title (routine for animation voice casts) is two
+        // rows on this rail, and the rail's own key is the composite
+        // person+character. Deduping by the bare id dropped the second
+        // character and left the character half of that key unable to ever
+        // distinguish anything.
+        val castItems = tmdbCast
+            .distinctBy { it.id to it.character.orEmpty() }
+            .take(25)
+            .map { PeopleRowItem.Person(it) }
+        if (castItems.isNotEmpty() && isNotEmpty()) {
+            add(PeopleRowItem.Separator)
+        }
+        addAll(castItems)
+    }
+}
+
+private fun detailScreensaverSimilar(
+    items: List<TmdbRecommendationItem>,
+    hiddenTitleKeys: Set<String>,
+    normalizedType: String
+): List<TmdbRecommendationItem> = items.filterNot { rec ->
+    HiddenTitles.hides(
+        hiddenTitleKeys,
+        normalizedType,
+        rec.title ?: rec.name,
+        rec.releaseDate?.take(4)?.toIntOrNull()
+            ?: rec.firstAirDate
+                ?.take(4)?.toIntOrNull(),
+        "tmdb:${rec.id}"
+    )
+}
+
+private fun detailRecommendations(
+    source: TmdbRecommendations?,
+    hiddenTitleKeys: Set<String>,
+    normalizedType: String
+): List<TmdbRecommendationItem> =
+    detailScreensaverSimilar(
+        source?.results.orEmpty(),
+        hiddenTitleKeys,
+        normalizedType
+    ).distinctBy { it.id }
+
 private fun personRowKey(member: TmdbCastMember): String =
     "person${member.id}${member.character.orEmpty()}"
 
@@ -2462,35 +2595,13 @@ fun DetailScreen(
     val today = remember { LocalDate.now() }
     val seasonPremiereDates =
         remember(tmdbDetail?.seasons, tmdbDetail?.nextEpisodeToAir, airDateCorrections) {
-        val bySeason = LinkedHashMap<Int, LocalDate>()
-
-        fun offer(seasonNumber: Int, raw: String?) {
-            val date = raw
-                ?.takeIf { it.isNotBlank() }
-                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                ?: return
-            val existing = bySeason[seasonNumber]
-            if (existing == null || date.isBefore(existing)) {
-                bySeason[seasonNumber] = date
-            }
+            detailSeasonPremiereDates(
+                seasons = tmdbDetail?.seasons.orEmpty(),
+                nextEpisode = tmdbDetail?.nextEpisodeToAir,
+                airDateCorrections = airDateCorrections,
+                today = today
+            )
         }
-
-        tmdbDetail?.seasons.orEmpty().forEach { season ->
-            offer(season.seasonNumber, season.airDate)
-        }
-        // Held in a local: `tmdbDetail` is a delegated property, which Kotlin
-        // cannot smart cast, and the lambda below needs it non-null.
-        val nextEpisode = tmdbDetail?.nextEpisodeToAir
-        nextEpisode?.seasonNumber?.let { seasonNumber ->
-            offer(seasonNumber, nextEpisode.airDate)
-        }
-
-        AirDateCorrection.correctPremieres(
-            primary = bySeason,
-            secondary = airDateCorrections.seasonPremieres,
-            today = today
-        )
-    }
 
     // The seasons where the season row and the show-level pointer disagree,
     // i.e. the season rows are the stale source. Per-episode dates for those
@@ -2498,23 +2609,11 @@ fun DetailScreen(
     // drops the UNAVAILABLE verdict (see [EpisodeCard]).
     val seasonsWithStaleDates =
         remember(tmdbDetail?.seasons, tmdbDetail?.nextEpisodeToAir) {
-        val pointer = tmdbDetail?.nextEpisodeToAir
-        val seasonNumber = pointer?.seasonNumber
-        val rowDate = tmdbDetail?.seasons.orEmpty()
-            .firstOrNull { it.seasonNumber == seasonNumber }
-            ?.airDate
-
-        if (
-            seasonNumber != null &&
-            !pointer?.airDate.isNullOrBlank() &&
-            rowDate != null &&
-            rowDate != pointer.airDate
-        ) {
-            setOf(seasonNumber)
-        } else {
-            emptySet()
+            detailStaleDateSeasons(
+                seasons = tmdbDetail?.seasons.orEmpty(),
+                nextEpisode = tmdbDetail?.nextEpisodeToAir
+            )
         }
-    }
 
     fun seasonUnavailable(season: Int): Boolean =
         seasonPremiereDates[season]?.isAfter(today) == true
@@ -2526,49 +2625,7 @@ fun DetailScreen(
     // only on the credits - so building it inline re-deduplicated and
     // re-allocated the whole rail for a value that had not changed.
     val peopleItems = remember(tmdbDetail?.credits) {
-        val tmdbCast = tmdbDetail?.credits?.cast.orEmpty()
-        val tmdbDirector = tmdbDetail?.credits?.director()
-        val mainWriter = tmdbDetail?.credits?.writers().orEmpty().distinctBy { it.id }.firstOrNull()
-
-        buildList<PeopleRowItem> {
-            mainWriter?.let { writer ->
-                add(
-                    PeopleRowItem.Person(
-                        TmdbCastMember(writer.id, writer.name, "Writer", writer.profilePath)
-                    )
-                )
-            }
-
-            tmdbDirector?.let { director ->
-                if (director.id != mainWriter?.id) {
-                    add(
-                        PeopleRowItem.Person(
-                            TmdbCastMember(
-                                director.id,
-                                director.name,
-                                "Director",
-                                director.profilePath
-                            )
-                        )
-                    )
-                }
-            }
-
-            // Deduped by the CREDIT, not the person: a performer playing two
-            // roles in one title (routine for animation voice casts) is two
-            // rows on this rail, and the rail's own key is the composite
-            // person+character. Deduping by the bare id dropped the second
-            // character and left the character half of that key unable to ever
-            // distinguish anything.
-            val castItems = tmdbCast
-                .distinctBy { it.id to it.character.orEmpty() }
-                .take(25)
-                .map { PeopleRowItem.Person(it) }
-            if (castItems.isNotEmpty() && isNotEmpty()) {
-                add(PeopleRowItem.Separator)
-            }
-            addAll(castItems)
-        }
+        detailPeopleItems(tmdbDetail?.credits)
     }
 
     /**
@@ -2630,36 +2687,20 @@ fun DetailScreen(
     val screensaverSimilarFlow by viewModel.screensaverSimilar.collectAsStateWithLifecycle()
     val screensaverSimilar =
         remember(screensaverSimilarFlow, hiddenTitleKeys, normalizedType) {
-            screensaverSimilarFlow.filterNot { rec ->
-                HiddenTitles.hides(
-                    hiddenTitleKeys,
-                    normalizedType,
-                    rec.title ?: rec.name,
-                    rec.releaseDate?.take(4)?.toIntOrNull()
-                        ?: rec.firstAirDate
-                            ?.take(4)?.toIntOrNull(),
-                    "tmdb:${rec.id}"
-                )
-            }
+            detailScreensaverSimilar(
+                items = screensaverSimilarFlow,
+                hiddenTitleKeys = hiddenTitleKeys,
+                normalizedType = normalizedType
+            )
         }
     val recommendations =
         remember(recommendationSource, hiddenTitleKeys, normalizedType) {
-        recommendationSource
-            ?.results
-            .orEmpty()
-            .filterNot { rec ->
-                HiddenTitles.hides(
-                    hiddenTitleKeys,
-                    normalizedType,
-                    rec.title ?: rec.name,
-                    rec.releaseDate?.take(4)?.toIntOrNull()
-                        ?: rec.firstAirDate
-                            ?.take(4)?.toIntOrNull(),
-                    "tmdb:${rec.id}"
-                )
-            }
-            .distinctBy { it.id }
-    }
+            detailRecommendations(
+                source = recommendationSource,
+                hiddenTitleKeys = hiddenTitleKeys,
+                normalizedType = normalizedType
+            )
+        }
 
     // ── The Media row: one row, three pages (see DetailMediaRow) ────────
 
