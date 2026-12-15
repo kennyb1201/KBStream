@@ -272,7 +272,7 @@ internal object TvdbEpisodeGapRepository {
                 tmdbRuntimeMinutes = episode.runtimeMinutes,
                 tmdbImage = episode.thumbnail,
                 fill = tvdbEpisodeFill(match.tvdb)
-            )
+            ) ?: return@map episode
             episode.copy(
                 name = fill.name ?: episode.name,
                 overview = fill.overview ?: episode.overview,
