@@ -226,28 +226,52 @@ class TvdbKeyFallbackContractTest {
 
     @Test
     fun `the Settings row shows the app-key line, probes it lazily and never logs it`() {
+        // The lazy probe moved into rememberTvdbAppKeyVerdict so the phone's
+        // TVDB rows read the same cached answer (follow-up 4, 2026-12-15).
+        val appKeyVerdict = source(TV_SETTINGS_APP_KEY_VERDICT)
         assertTrue(
-            "the line is drawn under the key card",
-            settings.contains("tvdbAppKeyState(") &&
-                settings.contains("text = tvdbAppKeyLine(tvdbAppKey)")
+            "the state and the words are computed at the key card's call site",
+            settings.contains("val tvdbAppKey = rememberTvdbAppKeyVerdict()") &&
+                appKeyVerdict.contains("return tvdbAppKeyState(pair.apiKey, tvdbAppKeyStatus, tvdbAppKeyChecking)") &&
+                settings.contains("appKeyLine = tvdbAppKeyLine(tvdbAppKey),") &&
+                settings.contains("appKeyWorking = tvdbAppKey == TvdbAppKeyState.WORKING")
+        )
+        // The TV pane is a LazyColumn that scrolls by focus: a bare line under
+        // the card is not a focus stop and can sit past the bottom edge, which
+        // is how 0.9.929 showed the row with no line at all. The card is the
+        // focus stop, so the line is drawn inside the card's own Column, under
+        // the field row.
+        val card = settings.substringAfter("private fun TvdbKeyFieldCard(")
+            .substringBefore("private const val AUTOPLAY_FOCUS_RETURN_ATTEMPTS")
+        val fieldRowAt = card.indexOf("KBPasteChip(")
+        val appKeyTextAt = card.indexOf("text = appKeyLine,")
+        assertTrue(
+            "the card itself draws the app-key line inside its own Column, under the field",
+            fieldRowAt >= 0 && appKeyTextAt > fieldRowAt &&
+                card.contains("if (appKeyLine != null) {")
+        )
+        assertFalse(
+            "no bare app-key Text is composed outside the card",
+            settings.contains("text = tvdbAppKeyLine(")
         )
         assertTrue(
             "the probe runs from an effect that re-runs per profile and verdict",
-            settings.contains("LaunchedEffect(profileRowKey, tvdbAppKeyStatus) {") &&
-                settings.contains("tvdbAppKeyChecking = true")
+            appKeyVerdict.contains("LaunchedEffect(profileRowKey, tvdbAppKeyStatus) {") &&
+                appKeyVerdict.contains("tvdbAppKeyChecking = true")
         )
         assertTrue(
             "a blank key or a remembered verdict skips the probe",
-            settings.contains("if (pair.apiKey.isBlank() || tvdbAppKeyStatus != TvdbVerifyStatus.UNCHECKED) {") &&
-                settings.contains("val tvdbAppKeyPair = remember { TvdbCredentials(TvdbConfig.apiKey, \"\", TvdbKeyLeg.BUILTIN) }")
+            appKeyVerdict.contains("if (pair.apiKey.isBlank() || tvdbAppKeyStatus != TvdbVerifyStatus.UNCHECKED) {") &&
+                appKeyVerdict.contains("val pair = remember { TvdbCredentials(TvdbConfig.apiKey, \"\", TvdbKeyLeg.BUILTIN) }")
         )
         assertTrue(
             "the probe tests the built-in leg and stores its verdict by digest",
-            settings.contains("when (TvdbApiClient.probe(pair.apiKey, pair.pin)) {") &&
-                settings.contains("AppPreferences.markTvdbVerified(context, pair.fingerprint)") &&
-                settings.contains("AppPreferences.markTvdbRejected(context, pair.fingerprint)")
+            appKeyVerdict.contains("when (TvdbApiClient.probe(pair.apiKey, pair.pin)) {") &&
+                appKeyVerdict.contains("AppPreferences.markTvdbVerified(context, pair.fingerprint)") &&
+                appKeyVerdict.contains("AppPreferences.markTvdbRejected(context, pair.fingerprint)")
         )
         assertFalse("the settings screen never logs", settings.contains("Log."))
+        assertFalse("the app-key verdict helper never logs", appKeyVerdict.contains("Log."))
     }
 
     @Test
@@ -286,5 +310,7 @@ class TvdbKeyFallbackContractTest {
         const val TVDB_CREDENTIALS = "${TVDB}TvdbCredentials.kt"
         const val APP_PREFERENCES = "com/kennyb1201/kbstream/data/settings/AppPreferences.kt"
         const val TV_SETTINGS_SCREEN = "com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+        const val TV_SETTINGS_APP_KEY_VERDICT =
+            "com/kennyb1201/kbstream/ui/settings/TvdbAppKeyVerdict.kt"
     }
 }

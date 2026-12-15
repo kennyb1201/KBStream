@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -194,7 +195,17 @@ fun KBTextField(
      *    the first/last line hands the press on to focus navigation;
      *  - Done/Back still end the session, and focus stays on the field.
      */
-    multiline: Boolean = false
+    multiline: Boolean = false,
+    /**
+     * Whether Left / Right leave the field for a neighbouring D-pad control
+     * instead of moving the caret (follow-up 4, 2026-12-15).
+     *
+     * On a TV the key fields have the eye, Clear and PASTE chips beside them,
+     * and the text field was swallowing Left/Right to move the caret - so the
+     * chips could not be reached at all. Set by [KBSecretField] only: other
+     * fields (a URL being edited, a playlist of lines) keep the caret keys.
+     */
+    horizontalFocusExit: Boolean = false
 ) {
     var focused by remember { mutableStateOf(false) }
     // Manual mode starts inert: the field only becomes editable (and only then
@@ -350,6 +361,18 @@ fun KBTextField(
                 false
             } else {
                 when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (!horizontalFocusExit) {
+                            false
+                        } else {
+                            val moved = focusManager.moveFocus(
+                                if (event.key == Key.DirectionRight) FocusDirection.Right
+                                else FocusDirection.Left
+                            )
+                            if (moved) keyboardController?.hide()
+                            moved
+                        }
+                    }
                     Key.DirectionDown -> {
                         // While editing a list, Down belongs to the caret: a
                         // viewer can type a second URL only if they can also
@@ -546,23 +569,45 @@ internal fun shouldRemaskKey(fieldFocused: Boolean, toggleFocused: Boolean): Boo
     !fieldFocused && !toggleFocused
 
 /**
+ * Back on a chip beside a field hands focus back to that field (follow-up 4,
+ * 2026-12-15). Without it Back on the eye / Clear / PASTE chip fell through to
+ * the screen's back handler and left the Settings page.
+ */
+private fun backToFieldKey(backToField: FocusRequester?): Modifier =
+    if (backToField == null) {
+        Modifier
+    } else {
+        Modifier.onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown && event.key == Key.Back) {
+                runCatching { backToField.requestFocus() }.isSuccess
+            } else {
+                false
+            }
+        }
+    }
+
+/**
  * The one paste button used next to every URL/key field: reads the shared
  * clipboard helper and hands the text to [onPaste]. Silently ignores an
  * empty clipboard. Focusable, so D-pad Right from the field reaches it.
  * Icon-only: the clipboard glyph reads universally, and the label was
  * redundant next to fields whose placeholder already says what goes in.
+ *
+ * [backToField] makes Back return focus to the field beside it instead of
+ * leaving the screen.
  */
 @Composable
 fun KBPasteChip(
     onPaste: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backToField: FocusRequester? = null
 ) {
     val context = LocalContext.current
     KBCard(
         onClick = {
             readClipboardText(context)?.let(onPaste)
         },
-        modifier = modifier
+        modifier = modifier.then(backToFieldKey(backToField))
     ) {
         Icon(
             imageVector = Icons.Filled.ContentPaste,
@@ -613,7 +658,14 @@ fun KBSecretField(
      * stays masked and the chip that would unmask it is not composed, so there
      * is no press - and no focus stop - that shows the secret.
      */
-    revealable: Boolean = true
+    revealable: Boolean = true,
+    /**
+     * The Clear chip's action (follow-up 4, 2026-12-15), drawn beside the eye
+     * whenever the field holds something. Null leaves the chip out (a field
+     * that is not a stored key). The caller clears and commits its own value;
+     * the chip then hands focus back to the field.
+     */
+    onClear: (() -> Unit)? = null
 ) {
     var revealed by remember(revealable) { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
@@ -636,6 +688,8 @@ fun KBSecretField(
             visualTransformation = secretFieldTransformation(revealed),
             onDone = onDone,
             keepFocusOnDone = keepFocusOnDone,
+            // Left / Right leave the field for the chips beside it (follow-up 4).
+            horizontalFocusExit = true,
             onFocusChanged = { focused ->
                 fieldFocused = focused
                 onFocusChanged?.invoke(focused)
@@ -646,7 +700,15 @@ fun KBSecretField(
             KBRevealChip(
                 revealed = revealed,
                 onToggle = { revealed = !revealed },
+                backToField = focusRequester,
                 onFocusChanged = { chipFocused = it }
+            )
+        }
+        if (onClear != null && value.isNotEmpty()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            KBClearChip(
+                onClear = onClear,
+                backToField = focusRequester
             )
         }
     }
@@ -667,17 +729,53 @@ fun KBRevealChip(
     revealed: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    onFocusChanged: ((Boolean) -> Unit)? = null
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+    backToField: FocusRequester? = null
 ) {
     KBCard(
         onClick = onToggle,
-        modifier = modifier.onFocusChanged { onFocusChanged?.invoke(it.isFocused) }
+        modifier = modifier
+            .onFocusChanged { onFocusChanged?.invoke(it.isFocused) }
+            .then(backToFieldKey(backToField))
     ) {
         Icon(
             imageVector = if (revealed) Icons.Filled.Visibility
             else Icons.Filled.VisibilityOff,
             contentDescription = if (revealed) "Hide API key" else "Show API key",
             tint = if (revealed) KBAccent else KBTextLo,
+            modifier = Modifier
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .size(16.dp)
+        )
+    }
+}
+
+/**
+ * The Clear chip beside a masked key (follow-up 4, 2026-12-15).
+ *
+ * A full diagnostics paste once landed in a key field with no way to take it
+ * back out on TV. Focusable like the eye and PASTE chips, announced as "Clear
+ * key", and Back returns focus to the field beside it. The caller clears and
+ * commits its own value; once the field is empty the chip leaves composition,
+ * so the press hands focus back to the field first.
+ */
+@Composable
+fun KBClearChip(
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    backToField: FocusRequester? = null
+) {
+    KBCard(
+        onClick = {
+            onClear()
+            runCatching { backToField?.requestFocus() }
+        },
+        modifier = modifier.then(backToFieldKey(backToField))
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = "Clear key",
+            tint = KBTextLo,
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 9.dp)
                 .size(16.dp)

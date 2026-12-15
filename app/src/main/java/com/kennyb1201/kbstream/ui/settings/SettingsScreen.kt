@@ -82,15 +82,13 @@ import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.settings.apiKeyValueRejection
 import com.kennyb1201.kbstream.data.tvdb.TvdbApiClient
 import com.kennyb1201.kbstream.data.tvdb.TvdbAppKeyState
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
-import com.kennyb1201.kbstream.data.tvdb.TvdbCredentials
-import com.kennyb1201.kbstream.data.tvdb.TvdbKeyLeg
 import com.kennyb1201.kbstream.data.tvdb.TvdbProbeResult
 import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
 import com.kennyb1201.kbstream.data.tvdb.tvdbAppKeyLine
-import com.kennyb1201.kbstream.data.tvdb.tvdbAppKeyState
 import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.HomeExpandDelay
 import com.kennyb1201.kbstream.ui.home.HomeLayout
@@ -183,6 +181,7 @@ import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
@@ -844,6 +843,9 @@ fun SettingsScreen(
     var mdbListKeySaved by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getMdbListApiKey(context).isNotBlank())
     }
+    // Why the last save was refused (follow-up 4, 2026-12-15), or null. Drawn
+    // under the field; the field has already gone back to the stored key.
+    var mdbListKeyRefused by remember { mutableStateOf<String?>(null) }
     // Key-verification posture (SI-P2-3): MDBList and TorBox each have a
     // verification call, so their status lines can say "Connected".
     // OpenSubtitles and OMDb do not, and their feedback says "Saved" rather
@@ -860,12 +862,14 @@ fun SettingsScreen(
     var subsKeySaved by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getOpensubtitlesApiKey(context).isNotBlank())
     }
+    var subsKeyRefused by remember { mutableStateOf<String?>(null) }
     var torboxKeyInput by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getTorboxApiKey(context))
     }
     var torboxKeySaved by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
     }
+    var torboxKeyRefused by remember { mutableStateOf<String?>(null) }
     // OMDb key: awards text on the detail screen. Saved-only feedback like the
     // OpenSubtitles/TorBox fields — OMDb has no cheap verification endpoint, so
     // this does not claim a connection it has not tested.
@@ -875,6 +879,7 @@ fun SettingsScreen(
     var omdbKeySaved by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getOmdbApiKey(context).isNotBlank())
     }
+    var omdbKeyRefused by remember { mutableStateOf<String?>(null) }
     // Anime Skip client id: not a key this app ships, and blank is the normal
     // state. A blank field means the fifth skip source never runs, which is not
     // an error - so the card says "Not set" rather than anything alarming.
@@ -884,6 +889,7 @@ fun SettingsScreen(
     var animeSkipKeySaved by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getAnimeSkipClientId(context).isNotBlank())
     }
+    var animeSkipKeyRefused by remember { mutableStateOf<String?>(null) }
     // TheSportsDB's OPTIONAL personal key. Blank is the normal state: the Hub
     // ships the published free test key, and the field only buys a viewer's own
     // rate limit (and more of each league's table) from a paid key.
@@ -893,6 +899,7 @@ fun SettingsScreen(
     var theSportsDbKeySaved by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getTheSportsDbKey(context).isNotBlank())
     }
+    var theSportsDbKeyRefused by remember { mutableStateOf<String?>(null) }
     // TheTVDB key and PIN (audit 2026-12-15). Both read sides were wired and
     // pinned by TvdbOrderWiringContractTest, but nothing ever wrote them: the
     // setters had no caller and no row. Blank is the normal state for both - a
@@ -925,42 +932,10 @@ fun SettingsScreen(
     }
     var tvdbChecking by remember { mutableStateOf(false) }
     val tvdbVerifyScope = rememberCoroutineScope()
-    // The app key's own verdict (F0/F1 follow-up 2). With nothing entered the
-    // user-key row above has no status at all, so a build with no key and a
-    // build whose key TVDB refuses looked the same. The pair is the built-in
-    // leg - the app's key with no PIN - and the verdict is kept under its
-    // digest like the user pair's.
-    val tvdbAppKeyPair = remember { TvdbCredentials(TvdbConfig.apiKey, "", TvdbKeyLeg.BUILTIN) }
-    var tvdbAppKeyStatus by remember(profileRowKey) {
-        mutableStateOf(
-            if (tvdbAppKeyPair.apiKey.isBlank()) TvdbVerifyStatus.UNCHECKED
-            else AppPreferences.tvdbVerifyStatus(context, tvdbAppKeyPair.fingerprint)
-        )
-    }
-    var tvdbAppKeyChecking by remember { mutableStateOf(false) }
-    // Probed lazily: once per key and profile, when nothing is remembered yet.
-    // A Detail read with the built-in leg records the same verdict (TvdbApiClient),
-    // so whichever surface asks first pays for it and the other reads the cache.
-    // An unreachable probe proves nothing, so the next open tries again.
-    LaunchedEffect(profileRowKey, tvdbAppKeyStatus) {
-        val pair = tvdbAppKeyPair
-        if (pair.apiKey.isBlank() || tvdbAppKeyStatus != TvdbVerifyStatus.UNCHECKED) {
-            return@LaunchedEffect
-        }
-        tvdbAppKeyChecking = true
-        when (TvdbApiClient.probe(pair.apiKey, pair.pin)) {
-            TvdbProbeResult.WORKING -> {
-                AppPreferences.markTvdbVerified(context, pair.fingerprint)
-                tvdbAppKeyStatus = TvdbVerifyStatus.WORKING
-            }
-            TvdbProbeResult.REJECTED -> {
-                AppPreferences.markTvdbRejected(context, pair.fingerprint)
-                tvdbAppKeyStatus = TvdbVerifyStatus.REJECTED
-            }
-            TvdbProbeResult.UNREACHABLE -> Unit
-        }
-        tvdbAppKeyChecking = false
-    }
+    // The app key's own verdict (F0/F1 follow-up 2), probed lazily once per key
+    // and profile. Shared with the phone's TVDB rows (follow-up 4): the helper
+    // owns the lazy probe, so both surfaces read one cached answer.
+    val tvdbAppKey = rememberTvdbAppKeyVerdict()
     var autoFetchSubtitles by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoFetchSubtitles(context))
     }
@@ -1748,11 +1723,19 @@ fun SettingsScreen(
                         // requests focus (raises the IME); PASTE chip reads the
                         // clipboard; blur and Done both save.
                         val mdbListPaste: (String) -> Unit = { pasted ->
-                            mdbListKeyInput = pasted.trim()
-                            // Through the client's own write, which also re-opens
-                            // the ratings leg and drains it (Data M1).
-                            MdbListClient.saveApiKey(context, mdbListKeyInput)
-                            mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                            val refusal = apiKeyValueRejection(pasted)
+                            if (refusal != null) {
+                                mdbListKeyRefused = refusal
+                                mdbListKeyInput = AppPreferences.getMdbListApiKey(context)
+                                mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                            } else {
+                                mdbListKeyRefused = null
+                                mdbListKeyInput = pasted.trim()
+                                // Through the client's own write, which also re-opens
+                                // the ratings leg and drains it (Data M1).
+                                MdbListClient.saveApiKey(context, mdbListKeyInput)
+                                mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1777,20 +1760,37 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = mdbListFocusRequester,
                                 onDone = {
-                                    MdbListClient.saveApiKey(context, mdbListKeyInput)
-                                    mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                                    val refusal = apiKeyValueRejection(mdbListKeyInput)
+                                    if (refusal != null) {
+                                        mdbListKeyRefused = refusal
+                                        mdbListKeyInput = AppPreferences.getMdbListApiKey(context)
+                                        mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                                    } else {
+                                        mdbListKeyRefused = null
+                                        MdbListClient.saveApiKey(context, mdbListKeyInput)
+                                        mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                                    }
                                 },
                                 onFocusChanged = { focusedNow ->
                                     // Save on focus loss too — remote users often
                                     // just navigate away after pasting.
                                     if (!focusedNow) {
-                                        MdbListClient.saveApiKey(context, mdbListKeyInput)
-                                        mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                                        val refusal = apiKeyValueRejection(mdbListKeyInput)
+                                        if (refusal != null) {
+                                            mdbListKeyRefused = refusal
+                                            mdbListKeyInput = AppPreferences.getMdbListApiKey(context)
+                                            mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                                        } else {
+                                            mdbListKeyRefused = null
+                                            MdbListClient.saveApiKey(context, mdbListKeyInput)
+                                            mdbListKeySaved = mdbListKeyInput.isNotBlank()
+                                        }
                                     }
-                                }
+                                },
+                                onClear = { mdbListPaste("") }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = mdbListPaste)
+                            KBPasteChip(onPaste = mdbListPaste, backToField = mdbListFocusRequester)
                         }
 
                         if (mdbListKeySaved) {
@@ -1847,6 +1847,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        KeyRefusalLine(mdbListKeyRefused)
                     }
                 }
 
@@ -1888,9 +1889,17 @@ fun SettingsScreen(
                         // Shared KB field: card OK raises the IME, PASTE chip
                         // reads the clipboard, blur and Done both save.
                         val omdbPaste: (String) -> Unit = { pasted ->
-                            omdbKeyInput = pasted.trim()
-                            AppPreferences.setOmdbApiKey(context, omdbKeyInput)
-                            omdbKeySaved = omdbKeyInput.isNotBlank()
+                            val refusal = apiKeyValueRejection(pasted)
+                            if (refusal != null) {
+                                omdbKeyRefused = refusal
+                                omdbKeyInput = AppPreferences.getOmdbApiKey(context)
+                                omdbKeySaved = omdbKeyInput.isNotBlank()
+                            } else {
+                                omdbKeyRefused = null
+                                omdbKeyInput = pasted.trim()
+                                AppPreferences.setOmdbApiKey(context, omdbKeyInput)
+                                omdbKeySaved = omdbKeyInput.isNotBlank()
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1913,20 +1922,37 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = omdbFocusRequester,
                                 onDone = {
-                                    AppPreferences.setOmdbApiKey(context, omdbKeyInput)
-                                    omdbKeySaved = omdbKeyInput.isNotBlank()
+                                    val refusal = apiKeyValueRejection(omdbKeyInput)
+                                    if (refusal != null) {
+                                        omdbKeyRefused = refusal
+                                        omdbKeyInput = AppPreferences.getOmdbApiKey(context)
+                                        omdbKeySaved = omdbKeyInput.isNotBlank()
+                                    } else {
+                                        omdbKeyRefused = null
+                                        AppPreferences.setOmdbApiKey(context, omdbKeyInput)
+                                        omdbKeySaved = omdbKeyInput.isNotBlank()
+                                    }
                                 },
                                 onFocusChanged = { focusedNow ->
                                     // Save on focus loss too — remote users often
                                     // just navigate away after pasting.
                                     if (!focusedNow) {
-                                        AppPreferences.setOmdbApiKey(context, omdbKeyInput)
-                                        omdbKeySaved = omdbKeyInput.isNotBlank()
+                                        val refusal = apiKeyValueRejection(omdbKeyInput)
+                                        if (refusal != null) {
+                                            omdbKeyRefused = refusal
+                                            omdbKeyInput = AppPreferences.getOmdbApiKey(context)
+                                            omdbKeySaved = omdbKeyInput.isNotBlank()
+                                        } else {
+                                            omdbKeyRefused = null
+                                            AppPreferences.setOmdbApiKey(context, omdbKeyInput)
+                                            omdbKeySaved = omdbKeyInput.isNotBlank()
+                                        }
                                     }
-                                }
+                                },
+                                onClear = { omdbPaste("") }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = omdbPaste)
+                            KBPasteChip(onPaste = omdbPaste, backToField = omdbFocusRequester)
                         }
                         if (omdbKeySaved) {
                             Text(
@@ -1936,6 +1962,7 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(top = 5.dp)
                             )
                         }
+                        KeyRefusalLine(omdbKeyRefused)
                     }
                 }
 
@@ -1976,9 +2003,17 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = 2.dp)
                         )
                         val animeSkipPaste: (String) -> Unit = { pasted ->
-                            animeSkipKeyInput = pasted.trim()
-                            AppPreferences.setAnimeSkipClientId(context, animeSkipKeyInput)
-                            animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                            val refusal = apiKeyValueRejection(pasted)
+                            if (refusal != null) {
+                                animeSkipKeyRefused = refusal
+                                animeSkipKeyInput = AppPreferences.getAnimeSkipClientId(context)
+                                animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                            } else {
+                                animeSkipKeyRefused = null
+                                animeSkipKeyInput = pasted.trim()
+                                AppPreferences.setAnimeSkipClientId(context, animeSkipKeyInput)
+                                animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2001,23 +2036,40 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = animeSkipFocusRequester,
                                 onDone = {
-                                    AppPreferences.setAnimeSkipClientId(context, animeSkipKeyInput)
-                                    animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                                    val refusal = apiKeyValueRejection(animeSkipKeyInput)
+                                    if (refusal != null) {
+                                        animeSkipKeyRefused = refusal
+                                        animeSkipKeyInput = AppPreferences.getAnimeSkipClientId(context)
+                                        animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                                    } else {
+                                        animeSkipKeyRefused = null
+                                        AppPreferences.setAnimeSkipClientId(context, animeSkipKeyInput)
+                                        animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                                    }
                                 },
                                 onFocusChanged = { focusedNow ->
                                     // Save on focus loss too — remote users often
                                     // just navigate away after pasting.
                                     if (!focusedNow) {
-                                        AppPreferences.setAnimeSkipClientId(
-                                            context,
-                                            animeSkipKeyInput
-                                        )
-                                        animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                                        val refusal = apiKeyValueRejection(animeSkipKeyInput)
+                                        if (refusal != null) {
+                                            animeSkipKeyRefused = refusal
+                                            animeSkipKeyInput = AppPreferences.getAnimeSkipClientId(context)
+                                            animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                                        } else {
+                                            animeSkipKeyRefused = null
+                                            AppPreferences.setAnimeSkipClientId(
+                                                context,
+                                                animeSkipKeyInput
+                                            )
+                                            animeSkipKeySaved = animeSkipKeyInput.isNotBlank()
+                                        }
                                     }
-                                }
+                                },
+                                onClear = { animeSkipPaste("") }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = animeSkipPaste)
+                            KBPasteChip(onPaste = animeSkipPaste, backToField = animeSkipFocusRequester)
                         }
                         if (animeSkipKeySaved) {
                             // No VERIFY action: the only way to test a client id is
@@ -2030,6 +2082,7 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(top = 5.dp)
                             )
                         }
+                        KeyRefusalLine(animeSkipKeyRefused)
                     }
                 }
 
@@ -2070,9 +2123,17 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = 2.dp)
                         )
                         val theSportsDbPaste: (String) -> Unit = { pasted ->
-                            theSportsDbKeyInput = pasted.trim()
-                            AppPreferences.setTheSportsDbKey(context, theSportsDbKeyInput)
-                            theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                            val refusal = apiKeyValueRejection(pasted)
+                            if (refusal != null) {
+                                theSportsDbKeyRefused = refusal
+                                theSportsDbKeyInput = AppPreferences.getTheSportsDbKey(context)
+                                theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                            } else {
+                                theSportsDbKeyRefused = null
+                                theSportsDbKeyInput = pasted.trim()
+                                AppPreferences.setTheSportsDbKey(context, theSportsDbKeyInput)
+                                theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2091,23 +2152,40 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = theSportsDbFocusRequester,
                                 onDone = {
-                                    AppPreferences.setTheSportsDbKey(context, theSportsDbKeyInput)
-                                    theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                                    val refusal = apiKeyValueRejection(theSportsDbKeyInput)
+                                    if (refusal != null) {
+                                        theSportsDbKeyRefused = refusal
+                                        theSportsDbKeyInput = AppPreferences.getTheSportsDbKey(context)
+                                        theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                                    } else {
+                                        theSportsDbKeyRefused = null
+                                        AppPreferences.setTheSportsDbKey(context, theSportsDbKeyInput)
+                                        theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                                    }
                                 },
                                 onFocusChanged = { focusedNow ->
                                     // Save on focus loss too — remote users often
                                     // just navigate away after pasting.
                                     if (!focusedNow) {
-                                        AppPreferences.setTheSportsDbKey(
-                                            context,
-                                            theSportsDbKeyInput
-                                        )
-                                        theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                                        val refusal = apiKeyValueRejection(theSportsDbKeyInput)
+                                        if (refusal != null) {
+                                            theSportsDbKeyRefused = refusal
+                                            theSportsDbKeyInput = AppPreferences.getTheSportsDbKey(context)
+                                            theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                                        } else {
+                                            theSportsDbKeyRefused = null
+                                            AppPreferences.setTheSportsDbKey(
+                                                context,
+                                                theSportsDbKeyInput
+                                            )
+                                            theSportsDbKeySaved = theSportsDbKeyInput.isNotBlank()
+                                        }
                                     }
-                                }
+                                },
+                                onClear = { theSportsDbPaste("") }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = theSportsDbPaste)
+                            KBPasteChip(onPaste = theSportsDbPaste, backToField = theSportsDbFocusRequester)
                         }
                         if (theSportsDbKeySaved) {
                             Text(
@@ -2118,6 +2196,7 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(top = 5.dp)
                             )
                         }
+                        KeyRefusalLine(theSportsDbKeyRefused)
                     }
                 }
 
@@ -2151,9 +2230,17 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = 2.dp)
                         )
                         val subsPaste: (String) -> Unit = { pasted ->
-                            subsKeyInput = pasted.trim()
-                            AppPreferences.setOpensubtitlesApiKey(context, subsKeyInput)
-                            subsKeySaved = subsKeyInput.isNotBlank()
+                            val refusal = apiKeyValueRejection(pasted)
+                            if (refusal != null) {
+                                subsKeyRefused = refusal
+                                subsKeyInput = AppPreferences.getOpensubtitlesApiKey(context)
+                                subsKeySaved = subsKeyInput.isNotBlank()
+                            } else {
+                                subsKeyRefused = null
+                                subsKeyInput = pasted.trim()
+                                AppPreferences.setOpensubtitlesApiKey(context, subsKeyInput)
+                                subsKeySaved = subsKeyInput.isNotBlank()
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2176,18 +2263,35 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = subsFocusRequester,
                                 onDone = {
-                                    AppPreferences.setOpensubtitlesApiKey(context, subsKeyInput)
-                                    subsKeySaved = subsKeyInput.isNotBlank()
-                                },
-                                onFocusChanged = { focusedNow ->
-                                    if (!focusedNow) {
+                                    val refusal = apiKeyValueRejection(subsKeyInput)
+                                    if (refusal != null) {
+                                        subsKeyRefused = refusal
+                                        subsKeyInput = AppPreferences.getOpensubtitlesApiKey(context)
+                                        subsKeySaved = subsKeyInput.isNotBlank()
+                                    } else {
+                                        subsKeyRefused = null
                                         AppPreferences.setOpensubtitlesApiKey(context, subsKeyInput)
                                         subsKeySaved = subsKeyInput.isNotBlank()
                                     }
-                                }
+                                },
+                                onFocusChanged = { focusedNow ->
+                                    if (!focusedNow) {
+                                        val refusal = apiKeyValueRejection(subsKeyInput)
+                                        if (refusal != null) {
+                                            subsKeyRefused = refusal
+                                            subsKeyInput = AppPreferences.getOpensubtitlesApiKey(context)
+                                            subsKeySaved = subsKeyInput.isNotBlank()
+                                        } else {
+                                            subsKeyRefused = null
+                                            AppPreferences.setOpensubtitlesApiKey(context, subsKeyInput)
+                                            subsKeySaved = subsKeyInput.isNotBlank()
+                                        }
+                                    }
+                                },
+                                onClear = { subsPaste("") }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = subsPaste)
+                            KBPasteChip(onPaste = subsPaste, backToField = subsFocusRequester)
                         }
                         if (subsKeySaved) {
                             Text(
@@ -2197,6 +2301,7 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(top = 5.dp)
                             )
                         }
+                        KeyRefusalLine(subsKeyRefused)
                     }
                 }
 
@@ -2219,11 +2324,20 @@ fun SettingsScreen(
                     mutableStateOf(AppPreferences.getFanartClientKey(context))
                 }
                 var fanartKeySaved by remember { mutableStateOf(false) }
+                var fanartKeyRefused by remember { mutableStateOf<String?>(null) }
                 val commitFanartKey: (String) -> Unit = { value ->
-                    val key = value.trim()
-                    fanartKeyInput = key
-                    AppPreferences.setFanartClientKey(context, key)
-                    fanartKeySaved = key.isNotBlank()
+                    val refusal = apiKeyValueRejection(value)
+                    if (refusal != null) {
+                        fanartKeyRefused = refusal
+                        fanartKeyInput = AppPreferences.getFanartClientKey(context)
+                        fanartKeySaved = fanartKeyInput.isNotBlank()
+                    } else {
+                        fanartKeyRefused = null
+                        val key = value.trim()
+                        fanartKeyInput = key
+                        AppPreferences.setFanartClientKey(context, key)
+                        fanartKeySaved = key.isNotBlank()
+                    }
                 }
                 KBCard(
                     onClick = { fanartFocusRequester.requestFocus() },
@@ -2267,10 +2381,14 @@ fun SettingsScreen(
                                 onDone = { commitFanartKey(fanartKeyInput) },
                                 onFocusChanged = { focusedNow ->
                                     if (!focusedNow) commitFanartKey(fanartKeyInput)
-                                }
+                                },
+                                onClear = { commitFanartKey("") }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = { pasted -> commitFanartKey(pasted) })
+                            KBPasteChip(
+                                onPaste = { pasted -> commitFanartKey(pasted) },
+                                backToField = fanartFocusRequester
+                            )
                         }
                         if (fanartKeySaved) {
                             Text(
@@ -2280,6 +2398,7 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(top = 5.dp)
                             )
                         }
+                        KeyRefusalLine(fanartKeyRefused)
                     }
                 }
 
@@ -2328,18 +2447,38 @@ fun SettingsScreen(
                 // (paste, IME done, losing focus), like the keys above. A real
                 // change also drops the cached TVDB session and park window,
                 // because the token in hand was minted by a login that carried
-                // the old credentials - then probes the new pair.
+                // the old credentials - then probes the new pair. An absurd
+                // value (a pasted report) is refused with a message and the
+                // field goes back to the key already on record (follow-up 4).
+                var tvdbKeyRefused by remember { mutableStateOf<String?>(null) }
                 val commitTvdbKey: (String) -> Unit = { value ->
-                    val key = value.trim()
-                    val changed = key != AppPreferences.getTvdbApiKey(context)
-                    tvdbKeyInput = key
-                    AppPreferences.setTvdbApiKey(context, key)
-                    tvdbKeySaved = key.isNotBlank()
-                    if (changed) {
-                        TvdbApiClient.forgetSession(context)
-                        probeTvdb()
+                    val refusal = apiKeyValueRejection(value)
+                    if (refusal != null) {
+                        tvdbKeyRefused = refusal
+                        tvdbKeyInput = AppPreferences.getTvdbApiKey(context)
+                        tvdbKeySaved = tvdbKeyInput.isNotBlank()
+                    } else {
+                        tvdbKeyRefused = null
+                        val key = value.trim()
+                        val changed = key != AppPreferences.getTvdbApiKey(context)
+                        tvdbKeyInput = key
+                        AppPreferences.setTvdbApiKey(context, key)
+                        tvdbKeySaved = key.isNotBlank()
+                        if (changed) {
+                            TvdbApiClient.forgetSession(context)
+                            probeTvdb()
+                        }
                     }
                 }
+                // The built-in leg's verdict (F0/F1 follow-up 2): shown whether
+                // or not a user key is saved, because the app key is what a
+                // blank pair uses and what a refused user key falls back to.
+                // Drawn INSIDE the key card (follow-up 3, 2026-12-15): the TV
+                // pane is a LazyColumn that scrolls by focus, and a bare line
+                // under the card is not a focus stop - it could sit past the
+                // bottom edge whenever the card was the focused row. The card
+                // is the focus stop, so its own line always comes with it.
+                // Never the value.
                 TvdbKeyFieldCard(
                     title = "TheTVDB API Key",
                     description = "Use your own thetvdb.com key for episode orders; " +
@@ -2362,22 +2501,10 @@ fun SettingsScreen(
                         tvdbKeyInput = it.trim()
                         tvdbKeySaved = false
                     },
-                    onCommit = commitTvdbKey
-                )
-                // The built-in leg's verdict (F0/F1 follow-up 2): shown whether
-                // or not a user key is saved, because the app key is what a
-                // blank pair uses and what a refused user key falls back to.
-                // Never the value.
-                val tvdbAppKey = tvdbAppKeyState(
-                    tvdbAppKeyPair.apiKey,
-                    tvdbAppKeyStatus,
-                    tvdbAppKeyChecking
-                )
-                Text(
-                    text = tvdbAppKeyLine(tvdbAppKey),
-                    color = if (tvdbAppKey == TvdbAppKeyState.WORKING) KBAccent else KBTextLo,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    onCommit = commitTvdbKey,
+                    appKeyLine = tvdbAppKeyLine(tvdbAppKey),
+                    appKeyWorking = tvdbAppKey == TvdbAppKeyState.WORKING,
+                    refusal = tvdbKeyRefused
                 )
                 // The PIN only means something once a key exists - the build's
                 // or the viewer's. With neither, the episode-order row is not
@@ -2388,15 +2515,24 @@ fun SettingsScreen(
                 // this needs no prefs read on every recomposition of the pane.
                 if (TvdbConfig.isConfigured || tvdbKeyInput.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
+                    var tvdbPinRefused by remember { mutableStateOf<String?>(null) }
                     val commitTvdbPin: (String) -> Unit = { value ->
-                        val pin = value.trim()
-                        val changed = pin != AppPreferences.getTvdbPin(context)
-                        tvdbPinInput = pin
-                        AppPreferences.setTvdbPin(context, pin)
-                        tvdbPinSaved = pin.isNotBlank()
-                        if (changed) {
-                            TvdbApiClient.forgetSession(context)
-                            probeTvdb()
+                        val refusal = apiKeyValueRejection(value)
+                        if (refusal != null) {
+                            tvdbPinRefused = refusal
+                            tvdbPinInput = AppPreferences.getTvdbPin(context)
+                            tvdbPinSaved = tvdbPinInput.isNotBlank()
+                        } else {
+                            tvdbPinRefused = null
+                            val pin = value.trim()
+                            val changed = pin != AppPreferences.getTvdbPin(context)
+                            tvdbPinInput = pin
+                            AppPreferences.setTvdbPin(context, pin)
+                            tvdbPinSaved = pin.isNotBlank()
+                            if (changed) {
+                                TvdbApiClient.forgetSession(context)
+                                probeTvdb()
+                            }
                         }
                     }
                     TvdbKeyFieldCard(
@@ -2412,7 +2548,8 @@ fun SettingsScreen(
                             tvdbPinInput = it.trim()
                             tvdbPinSaved = false
                         },
-                        onCommit = commitTvdbPin
+                        onCommit = commitTvdbPin,
+                        refusal = tvdbPinRefused
                     )
                 }
 
@@ -2456,16 +2593,24 @@ fun SettingsScreen(
                         // real change arms a round, so tabbing through the field
                         // does not fire one.
                         val commitTorboxKey: (String) -> Unit = { value ->
-                            val key = value.trim()
-                            val changed = key != AppPreferences.getTorboxApiKey(context)
-                            torboxKeyInput = key
-                            AppPreferences.setTorboxApiKey(context, key)
-                            torboxKeySaved = key.isNotBlank()
-                            if (changed && key.isNotBlank() &&
-                                AppPreferences.getTorboxLibrarySync(context)
-                            ) {
-                                com.kennyb1201.kbstream.work.TorBoxLibraryWorker
-                                    .syncScheduleForPrefs(context, runImmediate = true)
+                            val refusal = apiKeyValueRejection(value)
+                            if (refusal != null) {
+                                torboxKeyRefused = refusal
+                                torboxKeyInput = AppPreferences.getTorboxApiKey(context)
+                                torboxKeySaved = torboxKeyInput.isNotBlank()
+                            } else {
+                                torboxKeyRefused = null
+                                val key = value.trim()
+                                val changed = key != AppPreferences.getTorboxApiKey(context)
+                                torboxKeyInput = key
+                                AppPreferences.setTorboxApiKey(context, key)
+                                torboxKeySaved = key.isNotBlank()
+                                if (changed && key.isNotBlank() &&
+                                    AppPreferences.getTorboxLibrarySync(context)
+                                ) {
+                                    com.kennyb1201.kbstream.work.TorBoxLibraryWorker
+                                        .syncScheduleForPrefs(context, runImmediate = true)
+                                }
                             }
                         }
                         val torboxPaste: (String) -> Unit = { pasted ->
@@ -2493,10 +2638,11 @@ fun SettingsScreen(
                                 onDone = { commitTorboxKey(torboxKeyInput) },
                                 onFocusChanged = { focusedNow ->
                                     if (!focusedNow) commitTorboxKey(torboxKeyInput)
-                                }
+                                },
+                                onClear = { commitTorboxKey("") }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = torboxPaste)
+                            KBPasteChip(onPaste = torboxPaste, backToField = torboxFocusRequester)
                         }
                         if (torboxKeySaved) {
                             // The same VERIFY the MDBList card has, for a sharper
@@ -2583,6 +2729,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        KeyRefusalLine(torboxKeyRefused)
                     }
                 }
 
@@ -8087,6 +8234,26 @@ private fun SettingsRowContent(
 }
 
 /**
+ * The refusal line under a TV key row (follow-up 4, 2026-12-15).
+ *
+ * Shown when a save was refused because the text is not a key: a pasted
+ * diagnostics block (spaces, line breaks) or text far longer than any key. The
+ * field has already gone back to the value on record; this says why the press
+ * did nothing. Drawn in the danger tone so it reads as a refusal, not a hint.
+ */
+@Composable
+private fun KeyRefusalLine(refusal: String?) {
+    if (refusal != null) {
+        Text(
+            text = refusal,
+            color = KBDangerHi,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 5.dp)
+        )
+    }
+}
+
+/**
  * One optional TheTVDB credential field (audit 2026-12-15).
  *
  * Drawn exactly like the API-key cards above it: the same raised plate, the
@@ -8113,7 +8280,21 @@ private fun TvdbKeyFieldCard(
     /** A probe verdict line (Checking… / Working / Rejected), when there is one. */
     status: String? = null,
     /** True for Rejected: the line is drawn in the calm colour, not the accent. */
-    statusWarning: Boolean = false
+    statusWarning: Boolean = false,
+    /**
+     * The app key's own verdict (F0/F1 follow-up 2), drawn inside the card under
+     * the field row, so the TV pane's focus scroll can never leave it behind.
+     * Null on the PIN card.
+     */
+    appKeyLine: String? = null,
+    /** True when the app key is Working: the line is drawn in the accent colour. */
+    appKeyWorking: Boolean = false,
+    /**
+     * Why the last save was refused (follow-up 4, 2026-12-15): a pasted report
+     * has spaces or line breaks, or text far longer than a key. The field has
+     * already gone back to the value on record when this line appears.
+     */
+    refusal: String? = null
 ) {
     val focusRequester = remember { FocusRequester() }
     KBCard(
@@ -8151,16 +8332,33 @@ private fun TvdbKeyFieldCard(
                     modifier = Modifier.weight(1f).settingsTextEntryHold(),
                     focusRequester = focusRequester,
                     onDone = { onCommit(input) },
-                    onFocusChanged = { focusedNow -> if (!focusedNow) onCommit(input) }
+                    onFocusChanged = { focusedNow -> if (!focusedNow) onCommit(input) },
+                    onClear = { onCommit("") }
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                KBPasteChip(onPaste = { pasted -> onCommit(pasted) })
+                KBPasteChip(onPaste = { pasted -> onCommit(pasted) }, backToField = focusRequester)
             }
             val note = status ?: if (saved) savedNote else null
             if (note != null) {
                 Text(
                     text = note,
                     color = if (statusWarning) KBTextLo else KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+            }
+            if (appKeyLine != null) {
+                Text(
+                    text = appKeyLine,
+                    color = if (appKeyWorking) KBAccent else KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+            }
+            if (refusal != null) {
+                Text(
+                    text = refusal,
+                    color = KBDangerHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 5.dp)
                 )

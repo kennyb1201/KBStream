@@ -90,6 +90,7 @@ import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.apiKeyValueRejection
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -140,12 +141,20 @@ import com.kennyb1201.kbstream.ui.settings.ratedGlyphRes
 import com.kennyb1201.kbstream.ui.settings.ratedList
 import com.kennyb1201.kbstream.ui.settings.ratedMetaLine
 import com.kennyb1201.kbstream.ui.settings.rememberProfileRowKey
+import com.kennyb1201.kbstream.ui.settings.rememberTvdbAppKeyVerdict
 import com.kennyb1201.kbstream.ui.settings.syncRelativeTime
+import com.kennyb1201.kbstream.data.tvdb.TvdbApiClient
+import com.kennyb1201.kbstream.data.tvdb.TvdbAppKeyState
+import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
+import com.kennyb1201.kbstream.data.tvdb.TvdbProbeResult
+import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
+import com.kennyb1201.kbstream.data.tvdb.tvdbAppKeyLine
 import com.kennyb1201.kbstream.ui.theme.CUSTOM_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -1393,6 +1402,13 @@ private fun IntegrationsPaneMobile(
                 }
             }
         )
+
+        // TheTVDB key + subscriber PIN (follow-up 4, 2026-12-15): the TV pane
+        // had both rows and the phone had neither, so the pair could only be set
+        // on a TV. Same setters, same encrypted per-profile synced slots, same
+        // status lines as the TV rows.
+        TvdbKeyCardMobile(pin = false)
+        TvdbKeyCardMobile(pin = true)
 
         // ── TorBox & Library ────────────────────────────────────────────
         // (settings reorg §3.4): this replaces the deleted "Subtitles & Debrid"
@@ -5445,6 +5461,12 @@ private fun KeyCardMobile(
     // string back, so it does not re-seed anything.
     var value by remember(loadedValue) { mutableStateOf(loadedValue) }
     var saved by remember(loadedValue) { mutableStateOf(loadedValue.isNotBlank()) }
+    // The last value that really saved (follow-up 4, 2026-12-15): a refused
+    // save puts the field back to THIS, not to whatever the caller passed last
+    // time it recomposed.
+    var stored by remember(loadedValue) { mutableStateOf(loadedValue) }
+    // Why the last save was refused, or null. Shown under the buttons.
+    var refused by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
     var verifyResult by remember(loadedValue) {
         mutableStateOf<Pair<String?, String?>?>(
@@ -5453,9 +5475,21 @@ private fun KeyCardMobile(
     }
 
     fun save() {
-        val changed = value.trim() != loadedValue
+        // An absurd value - a pasted report (spaces, line breaks) or text far
+        // longer than any key - is refused with the reason, and the field goes
+        // back to the key already on record (follow-up 4, 2026-12-15).
+        val refusal = apiKeyValueRejection(value)
+        if (refusal != null) {
+            refused = refusal
+            value = stored
+            saved = stored.isNotBlank()
+            return
+        }
+        refused = null
+        val changed = value.trim() != stored
         onSave(value.trim())
         value = value.trim()
+        stored = value
         saved = value.isNotBlank()
         // Saving the SAME key keeps its verdict (the store keeps the record too);
         // a changed key starts over, and the store forgets the old answer in the
@@ -5463,6 +5497,18 @@ private fun KeyCardMobile(
         // on a save that changed nothing.
         verifyResult =
             if (!changed && alreadyVerified) TORBOX_VERIFIED_MARKER to null else null
+    }
+
+    // Clear (follow-up 4, 2026-12-15): writes a blank value through the same
+    // save path every card uses, so the key is forgotten in the store and
+    // pushed to the other device. The field keeps no copy.
+    fun clear() {
+        refused = null
+        onSave("")
+        value = ""
+        stored = ""
+        saved = false
+        verifyResult = null
     }
 
     Column(modifier = Modifier.padding(bottom = 14.dp)) {
@@ -5511,6 +5557,11 @@ private fun KeyCardMobile(
                 enabled = value.isNotBlank() && !saved,
                 onClick = { save() }
             )
+            KBButton(
+                label = "CLEAR",
+                enabled = saved || value.isNotBlank(),
+                onClick = { clear() }
+            )
             if (saved) {
                 Text(
                     text = "SAVED",
@@ -5519,6 +5570,14 @@ private fun KeyCardMobile(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+        if (refused != null) {
+            Text(
+                text = refused,
+                color = KBDangerHi,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
         if (saved) {
             Text(
@@ -5562,6 +5621,220 @@ private fun KeyCardMobile(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * One TheTVDB credential card on the phone (follow-up 4, 2026-12-15).
+ *
+ * The TV pane had a key row and a subscriber-PIN row while the phone had
+ * neither, so a viewer could only set them on a TV. Same setters, same
+ * encrypted per-profile synced slots (SYNCED_API_KEYS), same refusal guard as
+ * every other key card, and the same status lines the TV rows show:
+ *  - the key card always shows the built-in app key's verdict
+ *    (rememberTvdbAppKeyVerdict -> tvdbAppKeyLine), because the app key is what
+ *    a blank pair uses and what a refused user key falls back to;
+ *  - a saved user pair is probed the way the TV row probes it and says
+ *    Checking… / Working / Rejected. Never a value, and never logged.
+ */
+@Composable
+private fun TvdbKeyCardMobile(pin: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val loadedValue =
+        if (pin) AppPreferences.getTvdbPin(context) else AppPreferences.getTvdbApiKey(context)
+    var value by remember(loadedValue) { mutableStateOf(loadedValue) }
+    var stored by remember(loadedValue) { mutableStateOf(loadedValue) }
+    var saved by remember(loadedValue) { mutableStateOf(loadedValue.isNotBlank()) }
+    var refused by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    // Seeded from the store like the TV row: a pair this device already tested
+    // says Working / Rejected as soon as the card appears.
+    var status by remember(loadedValue) {
+        mutableStateOf(
+            TvdbConfig.credentials(context).let { creds ->
+                if (creds.isUser) AppPreferences.tvdbVerifyStatus(context, creds.fingerprint)
+                else TvdbVerifyStatus.UNCHECKED
+            }
+        )
+    }
+    // The app key's verdict, on the key card only - the TV card draws its line
+    // inside the card for the same reason: it is what a blank or refused pair
+    // falls back to. Never the value.
+    val appKey: TvdbAppKeyState? = if (pin) null else rememberTvdbAppKeyVerdict()
+
+    // Tests the pair now stored and remembers the verdict under its digest, like
+    // the TV probeTvdb. Only a USER pair is probed: the app's own key needs no
+    // check. Never logs or echoes a value.
+    fun probeStoredPair() {
+        val creds = TvdbConfig.credentials(context)
+        if (!creds.isUser) {
+            status = TvdbVerifyStatus.UNCHECKED
+            return
+        }
+        checking = true
+        status = TvdbVerifyStatus.UNCHECKED
+        scope.launch {
+            when (TvdbApiClient.probe(creds.apiKey, creds.pin)) {
+                TvdbProbeResult.WORKING -> {
+                    AppPreferences.markTvdbVerified(context, creds.fingerprint)
+                    status = TvdbVerifyStatus.WORKING
+                }
+                TvdbProbeResult.REJECTED -> {
+                    AppPreferences.markTvdbRejected(context, creds.fingerprint)
+                    status = TvdbVerifyStatus.REJECTED
+                }
+                TvdbProbeResult.UNREACHABLE -> Unit
+            }
+            checking = false
+        }
+    }
+
+    fun save() {
+        val refusal = apiKeyValueRejection(value)
+        if (refusal != null) {
+            refused = refusal
+            value = stored
+            saved = stored.isNotBlank()
+            return
+        }
+        refused = null
+        val next = value.trim()
+        val changed = next != stored
+        if (pin) AppPreferences.setTvdbPin(context, next)
+        else AppPreferences.setTvdbApiKey(context, next)
+        value = next
+        stored = next
+        saved = next.isNotBlank()
+        if (changed) {
+            TvdbApiClient.forgetSession(context)
+            probeStoredPair()
+        }
+    }
+
+    // Clear: writes a blank value through the same setters (so the slot is
+    // forgotten in the store and pushed to the other device), drops the cached
+    // TVDB session, then re-checks the pair now in use.
+    fun clear() {
+        refused = null
+        if (pin) AppPreferences.setTvdbPin(context, "")
+        else AppPreferences.setTvdbApiKey(context, "")
+        value = ""
+        stored = ""
+        saved = false
+        TvdbApiClient.forgetSession(context)
+        probeStoredPair()
+    }
+
+    Column(modifier = Modifier.padding(bottom = 14.dp)) {
+        Text(
+            text = if (pin) "TheTVDB Subscriber PIN" else "TheTVDB API Key",
+            color = KBTextHi,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = if (pin) {
+                "The PIN for your own TheTVDB key (from your thetvdb.com " +
+                    "account). Leave it blank for the app's own key."
+            } else {
+                "Use your own thetvdb.com key for episode orders; " +
+                    "blank uses the app's key."
+            },
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+        ) {
+            KBTextField(
+                value = value,
+                onValueChange = {
+                    value = it
+                    saved = false
+                },
+                placeholder = if (pin) "Paste PIN" else "Paste key",
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.weight(1f),
+                onDone = { save() }
+            )
+            Spacer(modifier = Modifier.padding(start = 8.dp))
+            KBPasteChip(onPaste = {
+                value = it.trim()
+                save()
+            })
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 8.dp)
+        ) {
+            KBButton(
+                label = "SAVE",
+                enabled = value.isNotBlank() && (!saved || value.trim() != stored),
+                onClick = { save() }
+            )
+            KBButton(
+                label = "CLEAR",
+                enabled = stored.isNotBlank() || value.isNotBlank(),
+                onClick = { clear() }
+            )
+            if (saved) {
+                Text(
+                    text = "SAVED",
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        if (refused != null) {
+            Text(
+                text = refused,
+                color = KBDangerHi,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        val statusLine = when {
+            checking -> "Checking…"
+            status == TvdbVerifyStatus.WORKING -> "Working — TVDB accepted this key."
+            status == TvdbVerifyStatus.REJECTED ->
+                "Rejected — TVDB refused it; orders use the app's key."
+            else -> null
+        }
+        val savedNote = if (pin) {
+            "Saved — the next TVDB read logs in with this PIN."
+        } else {
+            "Saved — TVDB now uses your key."
+        }
+        if (statusLine != null) {
+            Text(
+                text = statusLine,
+                color = if (!checking && status == TvdbVerifyStatus.REJECTED) KBTextLo else KBAccent,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        } else if (saved) {
+            Text(
+                text = savedNote,
+                color = KBAccent,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        if (appKey != null) {
+            Text(
+                text = tvdbAppKeyLine(appKey),
+                color = if (appKey == TvdbAppKeyState.WORKING) KBAccent else KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }
