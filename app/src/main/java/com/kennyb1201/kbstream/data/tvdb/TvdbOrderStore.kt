@@ -50,6 +50,10 @@ internal object TvdbOrderStore {
     private const val KEY_CATALOGUE_PREFIX = "catalogue_"
     private const val KEY_TYPES_PREFIX = "types_"
     private const val KEY_FAILURE_PREFIX = "failure_"
+    private const val KEY_EPISODES_PREFIX = "episodes_"
+    private const val KEY_TVDB_ID_PREFIX = "tvdbid_"
+    private const val KEY_ART_PREFIX = "art_"
+    private const val KEY_UPDATES_CHECK = "updates_checked_at_ms"
 
     /** 24h in memory. */
     const val MEMORY_TTL_MS = 24L * 60L * 60L * 1000L
@@ -72,6 +76,16 @@ internal object TvdbOrderStore {
 
     private val memoryCatalogue = ConcurrentHashMap<String, Pair<Long, TvdbCatalogue>>()
     private val memoryTypes = ConcurrentHashMap<String, Pair<Long, List<TvdbSeasonType>>>()
+    private val memoryEpisodes = ConcurrentHashMap<String, Pair<Long, List<TvdbEpisodeRecord>>>()
+    private val memoryArt = ConcurrentHashMap<Int, Pair<Long, List<TvdbArtwork>>>()
+
+    /**
+     * Profile-safe memory key (spec 2026-12-14 invariant): the disk rows are
+     * already profile-scoped, and the memory copy must not let one profile's
+     * cached TVDB answer cross into another profile with different credentials.
+     */
+    private fun memKey(context: Context?, key: String): String =
+        (ProfileStorage.activeProfileId(context) ?: "global") + "::" + key
 
     // ── The choice ────────────────────────────────────────────────────────
 
@@ -105,7 +119,7 @@ internal object TvdbOrderStore {
                 store.edit().putString(KEY_ORDER_PREFIX + key, normalised).apply()
             }
         }.onFailure { Log.w(TAG, "could not store order: ${it.javaClass.simpleName}") }
-        if (normalised == null) memoryCatalogue.remove(key)
+        if (normalised == null) memoryCatalogue.remove(memKey(context, key))
     }
 
     // ── The built catalogue ───────────────────────────────────────────────
@@ -117,9 +131,10 @@ internal object TvdbOrderStore {
         nowMs: Long = System.currentTimeMillis()
     ): TvdbCatalogue? {
         val key = keyFor(stableShowId) ?: return null
-        memoryCatalogue[key]?.let { (at, catalogue) ->
+        val mem = memKey(context, key)
+        memoryCatalogue[mem]?.let { (at, catalogue) ->
             if (nowMs - at < MEMORY_TTL_MS) return catalogue
-            memoryCatalogue.remove(key)
+            memoryCatalogue.remove(mem)
         }
 
         val raw = runCatching { prefs(context)?.getString(KEY_CATALOGUE_PREFIX + key, null) }
@@ -134,7 +149,7 @@ internal object TvdbOrderStore {
         // Stamped with the BUILD time, not this read: the 24h memory TTL has to
         // be 24h from when the join was built, or a process that re-reads it
         // daily would keep serving a week-old catalogue without ever expiring.
-        memoryCatalogue[key] = decoded.builtAtMs to decoded
+        memoryCatalogue[mem] = decoded.builtAtMs to decoded
         return decoded
     }
 
@@ -142,7 +157,7 @@ internal object TvdbOrderStore {
         val key = keyFor(stableShowId) ?: return
         val store = prefs(context) ?: return
         val value = catalogue ?: return
-        memoryCatalogue[key] = catalogue.builtAtMs to value
+        memoryCatalogue[memKey(context, key)] = value.builtAtMs to value
         runCatching {
             store.edit().putString(KEY_CATALOGUE_PREFIX + key, value.encode()).apply()
         }.onFailure { Log.w(TAG, "could not store catalogue: ${it.javaClass.simpleName}") }
@@ -151,7 +166,7 @@ internal object TvdbOrderStore {
     /** Drops the built catalogue (the order changed, or its numbers must be re-derived). */
     fun dropCatalogue(context: Context?, stableShowId: String?) {
         val key = keyFor(stableShowId) ?: return
-        memoryCatalogue.remove(key)
+        memoryCatalogue.remove(memKey(context, key))
         runCatching {
             prefs(context)?.edit()?.remove(KEY_CATALOGUE_PREFIX + key)?.apply()
         }
@@ -166,9 +181,10 @@ internal object TvdbOrderStore {
         nowMs: Long = System.currentTimeMillis()
     ): List<TvdbSeasonType>? {
         val key = keyFor(stableShowId) ?: return null
-        memoryTypes[key]?.let { (at, types) ->
+        val mem = memKey(context, key)
+        memoryTypes[mem]?.let { (at, types) ->
             if (nowMs - at < MEMORY_TTL_MS) return types
-            memoryTypes.remove(key)
+            memoryTypes.remove(mem)
         }
 
         val raw = runCatching { prefs(context)?.getString(KEY_TYPES_PREFIX + key, null) }
@@ -177,7 +193,7 @@ internal object TvdbOrderStore {
         val decoded = decodeTypes(raw) ?: return null
         val builtAt = runCatching { JSONObject(raw).optLong("at", 0L) }.getOrDefault(0L)
         if (nowMs - builtAt >= DISK_TTL_MS) return null
-        memoryTypes[key] = nowMs to decoded
+        memoryTypes[mem] = nowMs to decoded
         return decoded
     }
 
@@ -189,7 +205,7 @@ internal object TvdbOrderStore {
     ) {
         val key = keyFor(stableShowId) ?: return
         val store = prefs(context) ?: return
-        memoryTypes[key] = nowMs to types
+        memoryTypes[memKey(context, key)] = nowMs to types
         runCatching {
             val rows = JSONArray()
             types.forEach { type ->
@@ -259,10 +275,153 @@ internal object TvdbOrderStore {
         }
     }
 
+    // ── Episode gap-fill cache (spec 2026-12-14, F2) ─────────────────────
+
+    private fun episodeKey(stableShowId: String, seasonType: String): String =
+        "$stableShowId|${seasonType.trim().lowercase().ifEmpty { "default" }}"
+
+    /** The cached TVDB episode records for one show and order, inside the catalogue TTL. */
+    fun episodes(
+        context: Context?,
+        stableShowId: String?,
+        seasonType: String?,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<TvdbEpisodeRecord>? {
+        val key = keyFor(stableShowId) ?: return null
+        val epKey = episodeKey(key, seasonType.orEmpty())
+        val mem = memKey(context, KEY_EPISODES_PREFIX + epKey)
+        memoryEpisodes[mem]?.let { (at, records) ->
+            if (nowMs - at < MEMORY_TTL_MS) return records
+            memoryEpisodes.remove(mem)
+        }
+        val raw = runCatching {
+            prefs(context)?.getString(KEY_EPISODES_PREFIX + epKey, null)
+        }.getOrNull() ?: return null
+        val decoded = decodeTvdbEpisodeRecords(raw) ?: return null
+        val builtAt = runCatching { JSONObject(raw).optLong("at", 0L) }.getOrDefault(0L)
+        if (builtAt > 0L && nowMs - builtAt >= DISK_TTL_MS) return null
+        memoryEpisodes[mem] = nowMs to decoded
+        return decoded
+    }
+
+    fun putEpisodes(
+        context: Context?,
+        stableShowId: String?,
+        seasonType: String?,
+        records: List<TvdbEpisodeRecord>,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val key = keyFor(stableShowId) ?: return
+        val store = prefs(context) ?: return
+        val epKey = episodeKey(key, seasonType.orEmpty())
+        memoryEpisodes[memKey(context, KEY_EPISODES_PREFIX + epKey)] = nowMs to records
+        runCatching {
+            val json = JSONObject(encodeTvdbEpisodeRecords(records)).put("at", nowMs).toString()
+            store.edit().putString(KEY_EPISODES_PREFIX + epKey, json).apply()
+        }.onFailure { Log.w(TAG, "could not store episodes: ${it.javaClass.simpleName}") }
+    }
+
+    // ── Tracked shows for the updates round (spec 2026-12-14, F5) ─────────
+
+    /** Remembers which TVDB id belongs to a show with cached orders/catalogue. */
+    fun putTvdbId(context: Context?, stableShowId: String?, tvdbId: Int?) {
+        val key = keyFor(stableShowId) ?: return
+        val id = tvdbId?.takeIf { it > 0 } ?: return
+        runCatching {
+            prefs(context)?.edit()?.putInt(KEY_TVDB_ID_PREFIX + key, id)?.apply()
+        }
+    }
+
+    /** Every show this profile tracks for TVDB updates: show key -> TVDB id. */
+    fun trackedShows(context: Context?): Map<String, Int> {
+        val store = prefs(context) ?: return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        runCatching {
+            store.all.forEach { (key, value) ->
+                if (!key.startsWith(KEY_TVDB_ID_PREFIX)) return@forEach
+                val id = (value as? Int)?.takeIf { it > 0 } ?: return@forEach
+                out[key.removePrefix(KEY_TVDB_ID_PREFIX)] = id
+            }
+        }
+        return out
+    }
+
+    /**
+     * Invalidates one changed series' catalogue, seasonTypes and gap cache
+     * (spec 2026-12-14, F5). The viewer's chosen order is kept: the next Detail
+     * open rebuilds its join instead of forgetting the pick.
+     */
+    fun invalidateShow(context: Context?, stableShowId: String?) {
+        val key = keyFor(stableShowId) ?: return
+        val store = prefs(context) ?: return
+        memoryCatalogue.remove(memKey(context, key))
+        memoryTypes.remove(memKey(context, key))
+        runCatching {
+            val edit = store.edit()
+                .remove(KEY_CATALOGUE_PREFIX + key)
+                .remove(KEY_TYPES_PREFIX + key)
+            store.all.keys
+                .filter { it.startsWith(KEY_EPISODES_PREFIX + key + "|") }
+                .forEach { epKey ->
+                    edit.remove(epKey)
+                    memoryEpisodes.remove(memKey(context, epKey))
+                }
+            edit.apply()
+        }.onFailure { Log.w(TAG, "could not invalidate show: ${it.javaClass.simpleName}") }
+    }
+
+    // ── Artwork URL cache (spec 2026-12-14, F4) ──────────────────────────
+
+    fun artworks(
+        context: Context?,
+        tvdbId: Int?,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<TvdbArtwork>? {
+        val id = tvdbId?.takeIf { it > 0 } ?: return null
+        memoryArt[id]?.let { (at, art) ->
+            if (nowMs - at < MEMORY_TTL_MS) return art
+            memoryArt.remove(id)
+        }
+        val raw = runCatching {
+            prefs(context)?.getString(KEY_ART_PREFIX + id, null)
+        }.getOrNull() ?: return null
+        val decoded = decodeTvdbArtworks(raw) ?: return null
+        val builtAt = runCatching { JSONObject(raw).optLong("at", 0L) }.getOrDefault(0L)
+        if (builtAt > 0L && nowMs - builtAt >= DISK_TTL_MS) return null
+        memoryArt[id] = nowMs to decoded
+        return decoded
+    }
+
+    fun putArtworks(
+        context: Context?,
+        tvdbId: Int?,
+        artworks: List<TvdbArtwork>,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val id = tvdbId?.takeIf { it > 0 } ?: return
+        val store = prefs(context) ?: return
+        memoryArt[id] = nowMs to artworks
+        runCatching {
+            val json = JSONObject(encodeTvdbArtworks(artworks)).put("at", nowMs).toString()
+            store.edit().putString(KEY_ART_PREFIX + id, json).apply()
+        }.onFailure { Log.w(TAG, "could not store artworks: ${it.javaClass.simpleName}") }
+    }
+
+    // ── Updates round bookkeeping (spec 2026-12-14, F5) ───────────────────
+
+    fun lastUpdatesCheckMs(context: Context?): Long =
+        runCatching { prefs(context)?.getLong(KEY_UPDATES_CHECK, 0L) }.getOrDefault(0L)
+
+    fun setLastUpdatesCheckMs(context: Context?, nowMs: Long = System.currentTimeMillis()) {
+        runCatching { prefs(context)?.edit()?.putLong(KEY_UPDATES_CHECK, nowMs)?.apply() }
+    }
+
     /** Test hook: forgets the process's memory copies. */
     internal fun resetMemoryForTest() {
         memoryCatalogue.clear()
         memoryTypes.clear()
+        memoryEpisodes.clear()
+        memoryArt.clear()
     }
 
     // ── Plumbing ──────────────────────────────────────────────────────────

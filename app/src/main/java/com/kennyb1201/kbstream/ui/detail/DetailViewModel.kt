@@ -59,7 +59,10 @@ import com.kennyb1201.kbstream.data.omdb.OmdbRepository
 import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphRepository
 import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphScores
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
+import com.kennyb1201.kbstream.data.tvdb.TvdbArt
+import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
+import com.kennyb1201.kbstream.data.tvdb.TvdbEpisodeGapRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderOption
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderRepository
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
@@ -705,6 +708,21 @@ class DetailViewModel @Inject constructor(
     // becoming this show's permanent verdict.
     private val tvdbIdMutex = Mutex()
     private var resolvedTvdbId: Int? = null
+
+    /** The stable show key TVDB caches are filed under for this Detail (F2/F6). */
+    private var resolvedStableShowId: String? = null
+
+    /** TVDB series artwork fallback, only where TMDB poster/backdrop are missing (F4). */
+    private val _tvdbArt = MutableStateFlow<TvdbArt?>(null)
+    internal val tvdbArt: StateFlow<TvdbArt?> = _tvdbArt.asStateFlow()
+
+    /** True when TVDB carries specials (S0) for this show (F2). */
+    private val _tvdbSpecials = MutableStateFlow(false)
+    internal val tvdbSpecials: StateFlow<Boolean> = _tvdbSpecials.asStateFlow()
+
+    /** True when TVDB metadata is on screen, so the attribution line is drawn. */
+    private val _tvdbAttribution = MutableStateFlow(false)
+    internal val tvdbAttribution: StateFlow<Boolean> = _tvdbAttribution.asStateFlow()
 
     private val _playButtonText = MutableStateFlow("Play")
     val playButtonText: StateFlow<String> = _playButtonText.asStateFlow()
@@ -3606,6 +3624,10 @@ for ((metaAddon, response, error) in probeResults) {
         val detail = _tmdbDetail.value
         val tmdbId = detail?.id?.takeIf { it > 0 }
         val seasons = detail?.seasons?.map { it.seasonNumber }?.filter { it > 0 }.orEmpty()
+        _tvdbArt.value = null
+        _tvdbSpecials.value = false
+        _tvdbAttribution.value = false
+        resolvedStableShowId = null
 
         viewModelScope.launch {
             // The device's answer, not the build's: a viewer who pasted their own
@@ -3642,8 +3664,32 @@ for ((metaAddon, response, error) in probeResults) {
             val tvdbId = resolveTvdbIdOnce(tmdbId)
             val rootId = rootDeferred.await()
             val stable = EpisodeSchemeStore.stableShowId(rootId, tmdbId) ?: return@launch
+            resolvedStableShowId = stable
 
             _episodeOrder.value = TvdbOrderRepository.chosen(getApplication(), stable)
+
+            // F4: TVDB series artwork fills the last rung only when TMDB has
+            // no poster or no backdrop (Fanart is tried before TVDB on screen).
+            if (!detail.posterPath.isNullOrBlank() && !detail.backdropPath.isNullOrBlank()) {
+                // Both TMDB art slots exist: TVDB artwork is never needed.
+            } else if (tvdbId != null) {
+                viewModelScope.launch {
+                    val art = runCatching {
+                        TvdbArtworkRepository.art(getApplication(), tvdbId)
+                    }.getOrNull()
+                    if (art != null && _tmdbDetail.value?.id == tmdbId) {
+                        _tvdbArt.value = art
+                        if (!art.isEmpty) {
+                            _tvdbAttribution.value = true
+                            TvdbArtworkRepository.noteUsed(
+                                tvdbId,
+                                art.poster != null,
+                                art.background != null
+                            )
+                        }
+                    }
+                }
+            }
 
             // Published the moment TVDB answers: the join below is a second
             // round trip, and the row must not wait for it.
@@ -3913,14 +3959,84 @@ for ((metaAddon, response, error) in probeResults) {
                     _targetEpisode.value = targetEp
                     publishPlayButtonLabel()
 
+                    // F2: TVDB gap-fill / specials run after the row is already
+                    // published, so the episode list never waits on TVDB. A
+                    // cached TVDB answer was already applied by the season
+                    // reader (for CW/Upcoming date decisions too).
+                    val publishedEpisodes = _episodes.value
+                    viewModelScope.launch {
+                        val stableId = resolvedStableShowId
+                            ?: runCatching { awaitStreamRootId(imdbId) }
+                                .getOrDefault(imdbId)
+                                .ifBlank { imdbId }
+                                .let { EpisodeSchemeStore.stableShowId(it, tvId) }
+                            ?: return@launch
+                        val fillTvdbId = resolveTvdbIdOnce(tvId) ?: return@launch
+                        val chosen = TvdbOrderRepository.chosen(getApplication(), stableId)
+                        if (season == 0) {
+                            val specials = loadTvdbSpecialsOnly(imdbId, tvId)
+                            if (specials.isNotEmpty() && latestEpisodeSeasonRequest == season) {
+                                _tvdbSpecials.value = true
+                                val existing = _episodes.value
+                                val numbers = existing.map { it.episodeNumber }.toSet()
+                                val missing = specials.filter { it.episodeNumber !in numbers }
+                                if (missing.isNotEmpty()) {
+                                    _tvdbAttribution.value = true
+                                    _episodes.value = applyAirDateCorrections(
+                                        (existing + missing).sortedBy { it.episodeNumber },
+                                        season
+                                    )
+                                }
+                            }
+                            return@launch
+                        }
+                        val filled = runCatching {
+                            TvdbEpisodeGapRepository.fillSeason(
+                                context = getApplication(),
+                                stableShowId = stableId,
+                                tvdbId = fillTvdbId,
+                                season = season,
+                                seasonType = chosen,
+                                episodes = publishedEpisodes
+                            )
+                        }.getOrNull() ?: return@launch
+                        if (latestEpisodeSeasonRequest == season) {
+                            if (!TvdbEpisodeGapRepository.cachedSpecials(getApplication(), stableId).isNullOrEmpty()) {
+                                _tvdbSpecials.value = true
+                            }
+                            if (filled != publishedEpisodes) {
+                                _tvdbAttribution.value = true
+                                _episodes.value = applyAirDateCorrections(filled, season)
+                            }
+                        }
+                    }
+
                 } else {
                     Log.e("KBStream", "episodes ignored stale result for season=$season imdbId=$imdbId")
                 }
             } catch (e: Exception) {
                 Log.e("KBStream", "episodes load failed for season=$season imdbId=$imdbId", e)
                 if (latestEpisodeSeasonRequest == season) {
-                    _episodes.value = emptyList()
-                    _episodeError.value = e.message ?: "Couldn't load episodes"
+                    // F2: a show TMDB has no S0 row for still gets TVDB's
+                    // specials instead of an error screen.
+                    val tmdbId = _tmdbDetail.value?.id
+                    val tvdbSpecialsOnly = if (season == 0 && tmdbId != null) {
+                        loadTvdbSpecialsOnly(imdbId, tmdbId)
+                    } else {
+                        emptyList()
+                    }
+                    if (tvdbSpecialsOnly.isNotEmpty()) {
+                        _tvdbSpecials.value = true
+                        _tvdbAttribution.value = true
+                        _episodes.value = applyAirDateCorrections(tvdbSpecialsOnly, season)
+                        _episodeError.value = null
+                        val targetEp = _episodes.value.firstOrNull()
+                        _targetEpisode.value = targetEp
+                        publishPlayButtonLabel()
+                    } else {
+                        _episodes.value = emptyList()
+                        _episodeError.value = e.message ?: "Couldn't load episodes"
+                    }
                 }
             } finally {
                 if (latestEpisodeSeasonRequest == season) {
@@ -3928,6 +4044,28 @@ for ((metaAddon, response, error) in probeResults) {
                 }
             }
         }
+    }
+
+    /** TVDB specials as row models for this Detail (F2), best effort. */
+    private suspend fun loadTvdbSpecialsOnly(imdbId: String, tmdbId: Int): List<ResolvedEpisode> {
+        val stableId = resolvedStableShowId
+            ?: runCatching { awaitStreamRootId(imdbId) }
+                .getOrDefault(imdbId)
+                .ifBlank { imdbId }
+                .let { EpisodeSchemeStore.stableShowId(it, tmdbId) }
+            ?: return emptyList()
+        val fillTvdbId = resolveTvdbIdOnce(tmdbId) ?: return emptyList()
+        val chosen = TvdbOrderRepository.chosen(getApplication(), stableId)
+        return runCatching {
+            TvdbEpisodeGapRepository.specialsResolved(
+                context = getApplication(),
+                stableShowId = stableId,
+                tvdbId = fillTvdbId,
+                rootId = imdbId,
+                tmdbId = tmdbId,
+                seasonType = chosen
+            )
+        }.getOrDefault(emptyList())
     }
 
     /**

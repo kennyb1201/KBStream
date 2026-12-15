@@ -165,13 +165,28 @@ internal object TvdbApiClient {
      * id, a refused login, a 429 park and an HTTP error were one indistinguishable
      * nothing. This carries the leg out so the Detail open can name it.
      */
-    suspend fun seasonTypesRead(context: Context, tvdbId: Int?): SeasonTypesRead {
+    suspend fun seasonTypesRead(context: Context, tvdbId: Int?): SeasonTypesRead =
+        seasonTypesRead(context, tvdbId, background = false)
+
+    /** [seasonTypesRead] for background work (F6): yields to any foreground call. */
+    internal suspend fun seasonTypesRead(
+        context: Context,
+        tvdbId: Int?,
+        background: Boolean
+    ): SeasonTypesRead {
         val id = tvdbId?.takeIf { it > 0 } ?: return SeasonTypesRead.Http(0)
-        return when (val got = authorizedGet(context, "$TvdbConfig.API_BASE/series/$id/extended")) {
+        return when (
+            val got = authorizedGet(
+                context,
+                "$TvdbConfig.API_BASE/series/$id/extended",
+                background = background
+            )
+        ) {
             is Get.Ok -> SeasonTypesRead.Ok(
                 parseSeasonTypes(got.body.optJSONObject("data")).orEmpty()
             )
             Get.Parked -> SeasonTypesRead.Parked
+            Get.Yielded -> SeasonTypesRead.Yielded
             Get.LoginFailed, Get.Unauthorized -> SeasonTypesRead.LoginFailed
             is Get.Http -> SeasonTypesRead.Http(got.code)
         }
@@ -188,6 +203,14 @@ internal object TvdbApiClient {
         context: Context,
         tvdbId: Int?,
         seasonType: String
+    ): TvdbEpisodesRead = seriesEpisodes(context, tvdbId, seasonType, background = false)
+
+    /** [seriesEpisodes] for background work (F6): yields to any foreground call. */
+    internal suspend fun seriesEpisodes(
+        context: Context,
+        tvdbId: Int?,
+        seasonType: String,
+        background: Boolean
     ): TvdbEpisodesRead {
         val id = tvdbId?.takeIf { it > 0 } ?: return TvdbEpisodesRead.Failed("no tvdb id")
         val type = seasonType.trim()
@@ -202,7 +225,9 @@ internal object TvdbApiClient {
 
             val url =
                 "$TvdbConfig.API_BASE/series/$id/episodes/$type?page=$page"
-            val body = authorizedJson(context, url, allowPark = true)
+            val got = authorizedGet(context, url, allowPark = true, background = background)
+            if (got is Get.Yielded) return TvdbEpisodesRead.Yielded
+            val body = (got as? Get.Ok)?.body
                 ?: return if (out.isEmpty()) {
                     TvdbEpisodesRead.Failed("read failed")
                 } else {
@@ -232,6 +257,92 @@ internal object TvdbApiClient {
         return TvdbEpisodesRead.Ok(out)
     }
 
+    /**
+     * The series' artwork rows (spec 2026-12-14, F4): `GET /series/{id}/artworks`.
+     *
+     * Returns null on any failure; an empty list is a real answer (no art).
+     */
+    suspend fun seriesArtworks(
+        context: Context,
+        tvdbId: Int?,
+        background: Boolean = false
+    ): List<TvdbArtwork>? {
+        val id = tvdbId?.takeIf { it > 0 } ?: return null
+        return when (
+            val got = authorizedGet(
+                context,
+                "$TvdbConfig.API_BASE/series/$id/artworks",
+                background = background
+            )
+        ) {
+            is Get.Ok -> parseTvdbArtworks(got.body.optJSONObject("data"))
+            else -> null
+        }
+    }
+
+    /**
+     * The IMDb/TMDB ids a TVDB series record carries (spec 2026-12-14, F3):
+     * `GET /series/{id}/extended`'s `remoteIds` array.
+     */
+    suspend fun seriesRemoteIds(
+        context: Context,
+        tvdbId: Int?,
+        background: Boolean = false
+    ): TvdbRemoteIds? {
+        val id = tvdbId?.takeIf { it > 0 } ?: return null
+        return when (
+            val got = authorizedGet(
+                context,
+                "$TvdbConfig.API_BASE/series/$id/extended",
+                background = background
+            )
+        ) {
+            is Get.Ok -> parseRemoteIds(got.body.optJSONObject("data"))
+            else -> null
+        }
+    }
+
+    /**
+     * One page of TVDB's updates feed (spec 2026-12-14, F5):
+     * `GET /updates?since=<unix seconds>&type=series&page=N`.
+     *
+     * [sinceSeconds] must be less than 90 days old or TVDB answers 400; the
+     * caller clamps it. Null on failure, so a failed round records no timestamp.
+     */
+    suspend fun updates(
+        context: Context,
+        sinceSeconds: Long,
+        page: Int = 0,
+        background: Boolean = false
+    ): TvdbUpdatesPage? {
+        if (!TvdbConfig.isConfigured(context) || sinceSeconds <= 0L) return null
+        val url = "$TvdbConfig.API_BASE/updates?since=$sinceSeconds&type=series&page=$page"
+        return when (
+            val got = authorizedGet(context, url, background = background)
+        ) {
+            is Get.Ok -> {
+                val body = got.body
+                val rows = body.optJSONObject("data")?.optJSONArray("data")
+                    ?: body.optJSONArray("data")
+                    ?: return TvdbUpdatesPage(emptyList(), hasNext = false)
+                val seriesIds = ArrayList<Int>(rows.length())
+                for (index in 0 until rows.length()) {
+                    val row = rows.optJSONObject(index) ?: continue
+                    val type = row.optString("recordType").ifBlank { row.optString("entityType") }
+                    if (!type.equals("series", ignoreCase = true)) continue
+                    val id = row.optInt("recordId", 0).takeIf { it > 0 } ?: continue
+                    seriesIds += id
+                }
+                val next = body.optJSONObject("links")?.optString("next").orEmpty()
+                TvdbUpdatesPage(
+                    seriesIds = seriesIds.distinct(),
+                    hasNext = next.isNotBlank() && next != "null"
+                )
+            }
+            else -> null
+        }
+    }
+
     // ── HTTP ──────────────────────────────────────────────────────────────
 
     private suspend fun authorizedJson(
@@ -239,6 +350,10 @@ internal object TvdbApiClient {
         url: String,
         allowPark: Boolean = false
     ): JSONObject? = (authorizedGet(context, url, allowPark) as? Get.Ok)?.body
+
+    /** True when this call runs inside a background (prefetch/updates) call (F6). */
+    private suspend fun inBackgroundCall(): Boolean =
+        kotlin.coroutines.coroutineContext[TvdbBackgroundCall] != null
 
     /**
      * One authorized read, with the 401 retry, keeping the outcome (F0).
@@ -249,16 +364,28 @@ internal object TvdbApiClient {
     private suspend fun authorizedGet(
         context: Context,
         url: String,
-        allowPark: Boolean = false
-    ): Get = withContext(Dispatchers.IO) {
-        val first = execute(context, url, forceLogin = false, allowPark = allowPark)
-        if (first is Get.Unauthorized) {
-            // Single-flight re-login, then ONE retry of this call. Anything
-            // that fails again is final - a loop here would hammer a key that
-            // is genuinely refused.
-            execute(context, url, forceLogin = true, allowPark = allowPark)
-        } else {
-            first
+        allowPark: Boolean = false,
+        background: Boolean = false
+    ): Get = withContext(
+        if (background) Dispatchers.IO + TvdbBackgroundCall() else Dispatchers.IO
+    ) {
+        // Background work yields to any foreground call (spec 2026-12-14, F6).
+        if (background && TvdbForegroundGate.busy()) return@withContext Get.Yielded
+        val foreground = !background
+        if (foreground) TvdbForegroundGate.enter()
+        try {
+            val first = execute(context, url, forceLogin = false, allowPark = allowPark)
+            if (first is Get.Unauthorized) {
+                if (background && TvdbForegroundGate.busy()) return@withContext Get.Yielded
+                // Single-flight re-login, then ONE retry of this call. Anything
+                // that fails again is final - a loop here would hammer a key that
+                // is genuinely refused.
+                execute(context, url, forceLogin = true, allowPark = allowPark)
+            } else {
+                first
+            }
+        } finally {
+            if (foreground) TvdbForegroundGate.exit()
         }
     }
 
@@ -270,6 +397,9 @@ internal object TvdbApiClient {
         data object LoginFailed : Get
 
         data object Parked : Get
+
+        /** Background work stopped because a foreground call is active (F6). */
+        data object Yielded : Get
 
         /** An HTTP answer that is not a success; 0 means no answer at all. */
         data class Http(val code: Int) : Get
@@ -285,6 +415,9 @@ internal object TvdbApiClient {
         /** A 429 park window is open. */
         data object Parked : SeasonTypesRead
 
+        /** Background work yielded to a foreground call (F6). */
+        data object Yielded : SeasonTypesRead
+
         /** TVDB answered an HTTP error; 0 means no answer at all. */
         data class Http(val code: Int) : SeasonTypesRead
     }
@@ -295,6 +428,7 @@ internal object TvdbApiClient {
         forceLogin: Boolean,
         allowPark: Boolean
     ): Get {
+        if (inBackgroundCall() && TvdbForegroundGate.busy()) return Get.Yielded
         val token = login(context, forceLogin) ?: return Get.LoginFailed
 
         return runCatching {
@@ -414,12 +548,18 @@ internal object TvdbApiClient {
      * Never throws and never logs a value: the caller stores the verdict under
      * the pair's digest and shows Working / Rejected from it.
      */
-    suspend fun probe(apiKey: String, pin: String): TvdbProbeResult =
-        when (requestLogin(apiKey, pin)) {
-            is LoginOutcome.Token -> TvdbProbeResult.WORKING
-            LoginOutcome.Rejected -> TvdbProbeResult.REJECTED
-            LoginOutcome.Failed -> TvdbProbeResult.UNREACHABLE
+    suspend fun probe(apiKey: String, pin: String): TvdbProbeResult {
+        TvdbForegroundGate.enter()
+        try {
+            return when (requestLogin(apiKey, pin)) {
+                is LoginOutcome.Token -> TvdbProbeResult.WORKING
+                LoginOutcome.Rejected -> TvdbProbeResult.REJECTED
+                LoginOutcome.Failed -> TvdbProbeResult.UNREACHABLE
+            }
+        } finally {
+            TvdbForegroundGate.exit()
         }
+    }
 
     /**
      * `POST /login`, single-flight.
@@ -443,6 +583,8 @@ internal object TvdbApiClient {
         context: Context,
         forceLogin: Boolean = false
     ): String? = loginGate.withLock {
+        val background = inBackgroundCall()
+        if (background && TvdbForegroundGate.busy()) return@withLock null
         val store = TvdbTokenStore(context)
         // A forced login is the 401 retry or a credential change: the token in
         // hand is the one TVDB just refused, so neither cache may answer. The
@@ -562,8 +704,30 @@ internal object TvdbApiClient {
             number = number,
             name = node.optString("name").trim().takeIf { it.isNotEmpty() },
             airDate = node.optString("aired").trim().takeIf { it.isNotEmpty() },
-            runtimeMinutes = node.optInt("runtime", 0).takeIf { it > 0 }
+            runtimeMinutes = node.optInt("runtime", 0).takeIf { it > 0 },
+            overview = node.optString("overview").trim().takeIf { it.isNotEmpty() },
+            image = node.optString("image").trim().takeIf { it.isNotEmpty() }
         )
+    }
+
+    /** Parses `data.remoteIds` from /series/{id}/extended (F3). */
+    private fun parseRemoteIds(data: JSONObject?): TvdbRemoteIds? {
+        val rows = data?.optJSONArray("remoteIds") ?: return TvdbRemoteIds()
+        var imdb: String? = null
+        var tmdb: Int? = null
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val source = row.optString("sourceName").trim()
+            val id = row.optString("id").trim()
+            if (id.isEmpty()) continue
+            when {
+                source.equals("imdb", ignoreCase = true) && id.startsWith("tt") ->
+                    if (imdb == null) imdb = id
+                "moviedb" in source.lowercase() || source.equals("tmdb", ignoreCase = true) ->
+                    if (tmdb == null) tmdb = id.toIntOrNull()?.takeIf { it > 0 }
+            }
+        }
+        return TvdbRemoteIds(imdbId = imdb, tmdbId = tmdb)
     }
 
     /**
@@ -594,5 +758,20 @@ internal sealed interface TvdbEpisodesRead {
     /** A 429's window is still open. */
     data object Parked : TvdbEpisodesRead
 
+    /** Background work yielded to a foreground call (F6). */
+    data object Yielded : TvdbEpisodesRead
+
     data class Failed(val reason: String) : TvdbEpisodesRead
 }
+
+/** The remote ids a TVDB series record carries (F3). */
+internal data class TvdbRemoteIds(
+    val imdbId: String? = null,
+    val tmdbId: Int? = null
+)
+
+/** One page of the TVDB series updates feed (F5). */
+internal data class TvdbUpdatesPage(
+    val seriesIds: List<Int>,
+    val hasNext: Boolean
+)

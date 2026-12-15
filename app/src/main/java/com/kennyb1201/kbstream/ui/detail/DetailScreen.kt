@@ -2382,6 +2382,10 @@ fun DetailScreen(
     val episodeOrders by viewModel.episodeOrders.collectAsStateWithLifecycle()
     val episodeOrder by viewModel.episodeOrder.collectAsStateWithLifecycle()
     val episodeOrderBusy by viewModel.episodeOrderBusy.collectAsStateWithLifecycle()
+    // TVDB gap-fill / artwork state (spec 2026-12-14, F2/F4).
+    val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
+    val tvdbSpecials by viewModel.tvdbSpecials.collectAsStateWithLifecycle()
+    val tvdbAttribution by viewModel.tvdbAttribution.collectAsStateWithLifecycle()
 
     // The id this title's stream requests are named by: the IMDB id TMDB's own
     // record maps to, not the catalog id this screen was opened with (see
@@ -2411,11 +2415,14 @@ fun DetailScreen(
 
     val hasStreamAddons by viewModel.hasStreamAddons.collectAsStateWithLifecycle()
 
-    val seasons = remember(tmdbDetail?.seasons) {
-        tmdbDetail?.seasons.orEmpty()
+    val seasons = remember(tmdbDetail?.seasons, tvdbSpecials) {
+        val base = tmdbDetail?.seasons.orEmpty()
             .map { it.seasonNumber }
             .distinct()
-            .sortedWith(compareBy({ it == 0 }, { it }))
+        // F2: TVDB specials presence - S0 appears when TVDB carries specials
+        // and TMDB has no S0 row of its own.
+        val withSpecials = if (tvdbSpecials && 0 !in base) base + 0 else base
+        withSpecials.sortedWith(compareBy({ it == 0 }, { it }))
     }
 
     // The season poster row's resolver (spec 2026-11-15, the poster season
@@ -2704,16 +2711,18 @@ fun DetailScreen(
     // The tab strip counts THESE, so a title with no TMDB backdrops but fanart
     // backgrounds now offers the page, and a page with nothing from either
     // source still is not offered.
-    val mediaBackdrops = remember(tmdbDetail?.images, fanartMediaArt) {
+    val mediaBackdrops = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
         DetailMediaArt.backdrops(
             tmdb = tmdbDetail?.images?.backdrops.orEmpty(),
-            fanart = fanartMediaArt
+            fanart = fanartMediaArt,
+            tvdb = tvdbArt
         )
     }
-    val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt) {
+    val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
         DetailMediaArt.posters(
             tmdb = tmdbDetail?.images?.posters.orEmpty(),
-            fanart = fanartMediaArt
+            fanart = fanartMediaArt,
+            tvdb = tvdbArt
         )
     }
 
@@ -5634,9 +5643,11 @@ fun DetailScreen(
                     )
             }
 
-            val backdropUrl = remember(backdropArtUrl, fanartBackdropUrl, m, initialPoster) {
+            val backdropUrl = remember(backdropArtUrl, fanartBackdropUrl, tvdbArt, m, initialPoster) {
                 backdropArtUrl
                     ?: fanartBackdropUrl
+                    // F4: TVDB artwork is the LAST rung, only after TMDB and Fanart.
+                    ?: tvdbArt?.background?.takeIf { it.isNotBlank() }
                     ?: m.poster
                     ?: initialPoster
             }
@@ -8156,6 +8167,10 @@ fun DetailScreen(
                                                 EPISODE_ORDER_ROW_KEY
                                             )
                                     )
+                                }
+                            } else if (tvdbAttribution) {
+                                item(key = "tvdb-attribution", contentType = "section-row") {
+                                    TvdbAttributionLine(Modifier.padding(top = 10.dp))
                                 }
                             }
 

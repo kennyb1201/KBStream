@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.detail
 
 import com.kennyb1201.kbstream.data.fanart.FanartArt
 import com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl
+import com.kennyb1201.kbstream.data.tvdb.TvdbArt
 import com.kennyb1201.kbstream.data.tmdb.TmdbImageAsset
 import com.kennyb1201.kbstream.data.tmdb.tmdbImage
 
@@ -76,34 +77,54 @@ internal object DetailMediaArt {
      */
     fun backdrops(
         tmdb: List<TmdbImageAsset>,
-        fanart: FanartArt?
-    ): List<MediaCardItem> = cards(
-        sources = merge(
-            tmdbPaths = tmdb.map { it.filePath },
-            remoteUrls = fanart?.backgrounds.orEmpty().map { it.url },
-            cardSize = BACKDROP_CARD_SIZE,
-            fullSize = BACKDROP_FULL_SIZE
-        ),
-        idPrefix = "backdrop",
-        title = "Backdrop",
-        portrait = false
-    )
+        fanart: FanartArt?,
+        tvdb: TvdbArt? = null
+    ): List<MediaCardItem> {
+        val fanartUrls = fanart?.backgrounds.orEmpty().map { it.url }
+        // F4: TVDB is the last rung and is used only when TMDB and Fanart both
+        // have nothing for this page.
+        val tvdbUrls = if (tmdb.isEmpty() && fanartUrls.isEmpty()) {
+            listOfNotNull(tvdb?.background?.takeIf { it.isNotBlank() })
+        } else {
+            emptyList()
+        }
+        return cards(
+            sources = merge(
+                tmdbPaths = tmdb.map { it.filePath },
+                remoteUrls = fanartUrls + tvdbUrls,
+                cardSize = BACKDROP_CARD_SIZE,
+                fullSize = BACKDROP_FULL_SIZE
+            ),
+            idPrefix = "backdrop",
+            title = "Backdrop",
+            portrait = false
+        )
+    }
 
     /** The merged Posters page, the same rules on the portrait page. */
     fun posters(
         tmdb: List<TmdbImageAsset>,
-        fanart: FanartArt?
-    ): List<MediaCardItem> = cards(
-        sources = merge(
-            tmdbPaths = tmdb.map { it.filePath },
-            remoteUrls = fanart?.posters.orEmpty().map { it.url },
-            cardSize = POSTER_CARD_SIZE,
-            fullSize = POSTER_FULL_SIZE
-        ),
-        idPrefix = "poster",
-        title = "Poster",
-        portrait = true
-    )
+        fanart: FanartArt?,
+        tvdb: TvdbArt? = null
+    ): List<MediaCardItem> {
+        val fanartUrls = fanart?.posters.orEmpty().map { it.url }
+        val tvdbUrls = if (tmdb.isEmpty() && fanartUrls.isEmpty()) {
+            listOfNotNull(tvdb?.poster?.takeIf { it.isNotBlank() })
+        } else {
+            emptyList()
+        }
+        return cards(
+            sources = merge(
+                tmdbPaths = tmdb.map { it.filePath },
+                remoteUrls = fanartUrls + tvdbUrls,
+                cardSize = POSTER_CARD_SIZE,
+                fullSize = POSTER_FULL_SIZE
+            ),
+            idPrefix = "poster",
+            title = "Poster",
+            portrait = true
+        )
+    }
 
     /**
      * The merge itself: TMDB's entries first, in their order, then the remote

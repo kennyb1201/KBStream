@@ -151,6 +151,7 @@ import com.kennyb1201.kbstream.ui.detail.DetailRatingEnrichment
 import com.kennyb1201.kbstream.ui.detail.DetailTabChain
 import com.kennyb1201.kbstream.ui.detail.DetailTab
 import com.kennyb1201.kbstream.ui.detail.EpisodeOrderSection
+import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.detail.TraktReviewCompose
 import com.kennyb1201.kbstream.ui.detail.TraktReviewTile
 import com.kennyb1201.kbstream.ui.detail.SeasonPosterArt
@@ -345,6 +346,11 @@ fun DetailScreenMobile(
 
         val meta by viewModel.meta.collectAsStateWithLifecycle()
         val tmdbDetail by viewModel.tmdbDetail.collectAsStateWithLifecycle()
+        // TVDB gap-fill / artwork state (spec 2026-12-14, F2/F4). Declared at
+        // the top because poster/backdrop/seasons above read them.
+        val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
+        val tvdbSpecials by viewModel.tvdbSpecials.collectAsStateWithLifecycle()
+        val tvdbAttribution by viewModel.tvdbAttribution.collectAsStateWithLifecycle()
         // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
         // keyword chips below are dropped while it is set, exactly as on the TV
         // page.
@@ -465,6 +471,8 @@ fun DetailScreenMobile(
         val posterUrl = meta?.poster
             ?: tmdbDetail?.posterPath?.let { TmdbRepository.POSTER_BASE + it }
             ?: initialPoster
+            // F4: TVDB poster is the LAST rung only after TMDB and Fanart miss.
+            ?: tvdbArt?.poster?.takeIf { it.isNotBlank() }
         // The title's own Library row. Before this the page had no way to save
         // the title it is about - the Add to Library rows lived only on OTHER
         // titles' poster menus - so saving the thing being read meant going
@@ -661,6 +669,8 @@ fun DetailScreenMobile(
         }
         val backdropUrl = backdropArtUrl
             ?: fanartBackdropUrl
+            // F4: TVDB background is the LAST rung, only after TMDB and Fanart.
+            ?: tvdbArt?.background?.takeIf { it.isNotBlank() }
             ?: meta?.poster
             ?: initialPoster
         val heroBackdropUrl = remember(backdropUrl, overridePaths, overrideTmdbId) {
@@ -711,8 +721,19 @@ fun DetailScreenMobile(
         // Specials (TMDB season 0) sort behind the numbered seasons: the chip
         // row is the show's run, not its promo bucket, and the default season
         // with nothing else to go on is then the first real one.
-        val seasons = remember(tmdbDetail?.seasons) {
-            MobileDetailRules.seasonsInChipOrder(tmdbDetail?.seasons.orEmpty())
+        val seasons = remember(tmdbDetail?.seasons, tvdbSpecials) {
+            val base = tmdbDetail?.seasons.orEmpty()
+            // F2: TVDB specials presence - an S0 chip when TVDB carries
+            // specials and TMDB has no S0 row of its own.
+            val withSpecials = if (tvdbSpecials && base.none { it.seasonNumber == 0 }) {
+                base + com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary(
+                    seasonNumber = 0,
+                    name = "Specials"
+                )
+            } else {
+                base
+            }
+            MobileDetailRules.seasonsInChipOrder(withSpecials)
         }
         val currentSeason = season ?: loadedSeason ?: seasons.firstOrNull()?.seasonNumber ?: 1
 
@@ -2435,6 +2456,10 @@ fun DetailScreenMobile(
                                 },
                                 modifier = Modifier.padding(top = 8.dp)
                             )
+                        }
+                    } else if (tvdbAttribution) {
+                        item(key = "tvdb-attribution") {
+                            TvdbAttributionLine(Modifier.padding(top = 8.dp))
                         }
                     }
 

@@ -24,6 +24,8 @@ import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.reporting.KidsCertTrace
 import com.kennyb1201.kbstream.data.reporting.kidsCertGateLine
 import com.kennyb1201.kbstream.data.tvdb.TvdbCatalogue
+import com.kennyb1201.kbstream.data.tvdb.TvdbEpisodeGapRepository
+import com.kennyb1201.kbstream.data.tvdb.TvdbIdResolver
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
 import com.kennyb1201.kbstream.data.tvdb.withOrderNumbers
 import com.kennyb1201.kbstream.data.sync.KidsMode
@@ -1373,7 +1375,13 @@ class TmdbRepository private constructor(context: Context) :
             if (tvdbId.isBlank()) {
                 null
             } else {
+                // F3: TMDB /find first, then TVDB's remote ids -> TMDB id.
                 findAndFetch(tvdbId, "tvdb_id", normalizedType, fallbackName, full)
+                    ?: runCatchingCancellable {
+                        TvdbIdResolver.resolveTvdbIdToTmdb(appContext, tvdbId, normalizedType)
+                    }.getOrNull()?.takeIf { it > 0 }?.let { resolved ->
+                        fetchDetailByTmdbId(resolved, normalizedType, full)
+                    }
             }
         } else {
             val imdbId = trimmed.substringBefore(':')
@@ -2084,7 +2092,13 @@ class TmdbRepository private constructor(context: Context) :
                 found.movieResults.firstOrNull()?.id
             }
         }
+        // F3 (spec 2026-12-14): when TMDB's own /find has no twin, ask TVDB's
+        // series record for its remote ids and bridge the IMDb id back through
+        // the existing external-id lookup. Any failure keeps today's null.
         val tmdbId = found.getOrNull()?.takeIf { it > 0 }
+            ?: runCatchingCancellable {
+                TvdbIdResolver.resolveTvdbIdToTmdb(appContext, trimmedId, normalizedType)
+            }.getOrNull()?.takeIf { it > 0 }
         if (tmdbId == null) {
             if (found.isSuccess) recordResolutionMiss("tv:$cacheKey", now)
             return null
@@ -3070,7 +3084,7 @@ class TmdbRepository private constructor(context: Context) :
         // long finished was one of the 5,645 season calls in the paste.
         val cachedIsFinal = cached != null && seasonFullyAired(cached.second, now)
         if (cached != null && (parked || cachedIsFinal || now - cached.first < seasonEpisodesCacheTtlMs)) {
-            val named = cached.second.namedEpisodesOnly()
+            var named = cached.second.namedEpisodesOnly()
             if (seasonEpisodesAreAnAnswer(named)) {
                 // A hit re-stamps, exactly as the detail and rail caches do
                 // (spec 2026-11-15, rail/season F2). [evictOldest] drops the
@@ -3086,6 +3100,7 @@ class TmdbRepository private constructor(context: Context) :
                 seasonEpisodesCache[key] = now to cached.second
                 seasonMemoryHits.incrementAndGet()
                 countSeasonLeg(leg, fetched = false)
+                named = withCachedTvdbFill(named, season, streamRootId, tvId)
                 return seasonWithOrderNumbers(named, season, orderCatalogue)
             }
         }
@@ -3099,11 +3114,13 @@ class TmdbRepository private constructor(context: Context) :
             val parsed = runCatching {
                 seasonEpisodesJsonAdapter.fromJson(diskCached.json)
             }.getOrNull()
-            val named = parsed?.namedEpisodesOnly()
-            if (named != null && seasonEpisodesAreAnAnswer(named)) {
+            val parsedNamed = parsed?.namedEpisodesOnly()
+            if (parsedNamed != null && seasonEpisodesAreAnAnswer(parsedNamed)) {
+                var named = parsedNamed
                 seasonEpisodesCache[key] = now to named
                 seasonDiskHits.incrementAndGet()
                 countSeasonLeg(leg, fetched = false)
+                named = withCachedTvdbFill(named, season, streamRootId, tvId)
                 return seasonWithOrderNumbers(named, season, orderCatalogue)
             }
         }
@@ -3136,7 +3153,7 @@ class TmdbRepository private constructor(context: Context) :
         // season from time to time. It is not an episode the season browser
         // can show: it has no name and no still, so it rendered as a blank
         // card reading EPISODE 0 (see EpisodeNumbering).
-        val episodes = seasonDetail.episodes
+        var episodes = seasonDetail.episodes
             .filter { ep -> namedEpisodeNumber(ep.episodeNumber) != null }
             .map { ep ->
             ResolvedEpisode(
@@ -3175,8 +3192,24 @@ class TmdbRepository private constructor(context: Context) :
             // negative window (spec 2026-12-08, F3).
             seasonNegative[key] = now
         }
+        // F2 cached TVDB gap-fill applies on the way out, so CW/Upcoming date
+        // decisions see a known date without a TVDB request from this path.
+        episodes = withCachedTvdbFill(episodes, season, streamRootId, tvId)
         return seasonWithOrderNumbers(episodes, season, orderCatalogue)
     }
+
+    /** Cached-only TVDB gap-fill (F2); a no-op when no TVDB episode cache exists. */
+    private fun withCachedTvdbFill(
+        episodes: List<ResolvedEpisode>,
+        season: Int,
+        streamRootId: String,
+        tvId: Int
+    ): List<ResolvedEpisode> = TvdbEpisodeGapRepository.fillFromCache(
+        appContext,
+        EpisodeSchemeStore.stableShowId(streamRootId, tvId),
+        season,
+        episodes
+    )
 
     /**
      * One season payload per cache key, shared by concurrent callers.
@@ -3640,7 +3673,27 @@ class TmdbRepository private constructor(context: Context) :
                 if (tvdbId.isBlank()) {
                     TmdbDetailLookup.Unresolvable
                 } else {
-                    lookupDetailByExternalId(tvdbId, "tvdb_id", type, forceRefresh, onSource)
+                    // F3: TMDB /find first; when it has no twin, TVDB remote ids
+                    // bridge to a TMDB id through the existing external-id path.
+                    val direct = lookupDetailByExternalId(
+                        tvdbId,
+                        "tvdb_id",
+                        type,
+                        forceRefresh,
+                        onSource
+                    )
+                    if (direct !is TmdbDetailLookup.NotFound) {
+                        direct
+                    } else {
+                        val resolved = runCatchingCancellable {
+                            TvdbIdResolver.resolveTvdbIdToTmdb(appContext, tvdbId, type)
+                        }.getOrNull()?.takeIf { it > 0 }
+                        if (resolved == null) {
+                            direct
+                        } else {
+                            lookupDetailByTmdbId(resolved, type, forceRefresh, onSource)
+                        }
+                    }
                 }
             }
 

@@ -85,6 +85,7 @@ import com.kennyb1201.kbstream.ui.components.ArtWarm
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.landscapeArtFor
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
+import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.ui.components.landscapeArtUrls
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
@@ -14416,10 +14417,18 @@ Log.d(
         } else {
             tmdbId?.let { runCatchingCancellable { tmdbRepository.resolveTvdbId(it, "series") }.getOrNull() }
         }
-        return fanartArtRepository.backdrop(
+        val fanartUrl = fanartArtRepository.backdrop(
             kind = if (isMovie) FanartKind.Movie else FanartKind.Tv,
             id = id
         )
+        if (!fanartUrl.isNullOrBlank()) return fanartUrl
+        // F4: TVDB background is the LAST rung, after TMDB and Fanart both miss.
+        if (!isMovie && id != null) {
+            return runCatchingCancellable {
+                TvdbArtworkRepository.backdrop(getApplication(), id)
+            }.getOrNull()
+        }
+        return null
     }
 
     private suspend fun fanartClearlogoFallback(

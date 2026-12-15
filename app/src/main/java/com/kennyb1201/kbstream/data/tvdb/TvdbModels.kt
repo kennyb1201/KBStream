@@ -92,5 +92,9 @@ internal data class TvdbEpisodeRecord(
     val number: Int,
     val name: String? = null,
     val airDate: String? = null,
-    val runtimeMinutes: Int? = null
+    val runtimeMinutes: Int? = null,
+    /** Episode overview (spec 2026-12-14, F2): gap-fill only, never replaces TMDB text. */
+    val overview: String? = null,
+    /** Episode still URL (spec 2026-12-14, F2): gap-fill only, never replaces TMDB art. */
+    val image: String? = null
 )

@@ -1,0 +1,196 @@
+package com.kennyb1201.kbstream.data.tvdb
+
+import android.content.Context
+import android.util.Log
+import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
+import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+
+/**
+ * Fetches and applies TVDB episode gap-fill (spec 2026-12-14, F2).
+ *
+ * Lazy per show on Detail open, cached with the order catalogue TTL (24h in
+ * memory / 7d on disk). Built-in key: only the show the viewer opened is asked,
+ * never a sweep. The cached copy is also read by the season reader so CW and
+ * Upcoming date decisions see a filled unknown date without any extra request.
+ */
+internal object TvdbEpisodeGapRepository {
+
+    private const val TAG = "TvdbGapFill"
+
+    private fun orderType(context: Context?, stableShowId: String?, seasonType: String?): String {
+        val explicit = seasonType?.trim()?.takeIf { it.isNotEmpty() }
+        if (explicit != null) {
+            return if (TvdbOrders.isOfficial(explicit)) "default" else explicit
+        }
+        val chosen = TvdbOrderStore.chosen(context, stableShowId)
+        return chosen ?: "default"
+    }
+
+    /**
+     * The TVDB episode records for one show and order, cache first.
+     * Null means "no usable answer": failure, park, yield, or the invalid-type
+     * empty trap (which is never cached as an order).
+     */
+    suspend fun loadEpisodes(
+        context: Context,
+        stableShowId: String?,
+        tvdbId: Int?,
+        seasonType: String? = null,
+        background: Boolean = false
+    ): List<TvdbEpisodeRecord>? {
+        val key = stableShowId?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val id = tvdbId?.takeIf { it > 0 } ?: return null
+        if (!TvdbConfig.isConfigured(context)) return null
+        val type = orderType(context, key, seasonType)
+
+        TvdbOrderStore.episodes(context, key, type)?.let { return it }
+        if (TvdbOrderStore.recentlyFailed(context, key)) return null
+        if (TvdbApiClient.isParked()) return null
+
+        val read = TvdbApiClient.seriesEpisodes(context, id, type, background)
+        return when (read) {
+            is TvdbEpisodesRead.Ok -> {
+                TvdbOrderStore.clearFailed(context, key)
+                TvdbOrderStore.putTvdbId(context, key, id)
+                TvdbOrderStore.putEpisodes(context, key, type, read.episodes)
+                read.episodes
+            }
+            TvdbEpisodesRead.Empty -> {
+                // The invalid-season-type trap: an empty 200 is never an order.
+                Log.i(TAG, "TVDB answered no episodes for '$type'; not caching or filling")
+                null
+            }
+            TvdbEpisodesRead.Parked -> null
+            TvdbEpisodesRead.Yielded -> null
+            TvdbEpisodesRead.NotConfigured -> null
+            is TvdbEpisodesRead.Failed -> null
+        }
+    }
+
+    /**
+     * The season's episodes with TMDB's missing fields filled from TVDB
+     * (spec 2026-12-14, F2). TMDB-present values are untouched.
+     */
+    suspend fun fillSeason(
+        context: Context,
+        stableShowId: String?,
+        tvdbId: Int?,
+        season: Int,
+        seasonType: String?,
+        episodes: List<ResolvedEpisode>,
+        background: Boolean = false
+    ): List<ResolvedEpisode> {
+        if (episodes.isEmpty()) return episodes
+        val records = loadEpisodes(context, stableShowId, tvdbId, seasonType, background)
+            ?: return episodes
+        val catalogue = TvdbOrderStore.catalogue(context, stableShowId)
+        return applyGapFill(episodes, season, records, catalogue)
+    }
+
+    /**
+     * Applies TVDB gap-fill from the CACHE only (no network). Called by the
+     * season reader so CW/Upcoming date decisions can see a filled unknown
+     * air date without paying a TVDB request on every season load.
+     */
+    fun fillFromCache(
+        context: Context?,
+        stableShowId: String?,
+        season: Int,
+        episodes: List<ResolvedEpisode>
+    ): List<ResolvedEpisode> {
+        if (episodes.isEmpty()) return episodes
+        val key = stableShowId?.trim()?.takeIf { it.isNotBlank() } ?: return episodes
+        val chosen = TvdbOrderStore.chosen(context, key)
+        val records = (if (chosen != null) TvdbOrderStore.episodes(context, key, chosen) else null)
+            ?: TvdbOrderStore.episodes(context, key, "default")
+            ?: return episodes
+        val catalogue = TvdbOrderStore.catalogue(context, key)
+        return applyGapFill(episodes, season, records, catalogue)
+    }
+
+    /** TVDB specials for the show from cache (null when nothing is cached). */
+    fun cachedSpecials(context: Context?, stableShowId: String?): List<TvdbEpisodeRecord>? {
+        val key = stableShowId?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val chosen = TvdbOrderStore.chosen(context, key)
+        val records = (if (chosen != null) TvdbOrderStore.episodes(context, key, chosen) else null)
+            ?: TvdbOrderStore.episodes(context, key, "default")
+            ?: return null
+        return tvdbSpecials(records)
+    }
+
+    /**
+     * Specials as row models (spec 2026-12-14, F2: "specials (S0) presence").
+     * Only used for specials TMDB does not carry; TDMB rows are never replaced.
+     */
+    suspend fun specialsResolved(
+        context: Context,
+        stableShowId: String?,
+        tvdbId: Int?,
+        rootId: String,
+        tmdbId: Int?,
+        seasonType: String? = null,
+        background: Boolean = false
+    ): List<ResolvedEpisode> {
+        val records = loadEpisodes(context, stableShowId, tvdbId, seasonType, background)
+            ?: return emptyList()
+        val specials = tvdbSpecials(records)
+        if (specials.isEmpty()) return emptyList()
+        return specials.map { record ->
+            ResolvedEpisode(
+                streamId = fileEpisodeStreamId(
+                    context = context,
+                    rootId = rootId,
+                    tmdbId = tmdbId,
+                    season = 0,
+                    tmdbEpisode = record.number
+                ),
+                episodeNumber = record.number,
+                name = record.name,
+                overview = record.overview,
+                thumbnail = record.image,
+                runtimeMinutes = record.runtimeMinutes,
+                airDate = record.airDate,
+                voteAverage = null
+            )
+        }
+    }
+
+    /** Pure application of the gap-fill rules to one season's TMDB rows. */
+    internal fun applyGapFill(
+        episodes: List<ResolvedEpisode>,
+        season: Int,
+        records: List<TvdbEpisodeRecord>,
+        catalogue: TvdbCatalogue?
+    ): List<ResolvedEpisode> {
+        if (episodes.isEmpty() || records.isEmpty()) return episodes
+        val tmdbEpisodes = episodes.map { episode ->
+            TvdbTmdbEpisode(
+                season = season,
+                episode = episode.episodeNumber,
+                airDate = episode.airDate
+            )
+        }
+        val matches = matchTvdbEpisodes(records, season, catalogue, tmdbEpisodes)
+        if (matches.isEmpty()) return episodes
+        val byEpisode = matches.associateBy { it.tmdbEpisode }
+        return episodes.map { episode ->
+            val fill = byEpisode[episode.episodeNumber]?.let { match ->
+                tvdbGapFill(
+                    tmdbName = episode.name,
+                    tmdbOverview = episode.overview,
+                    tmdbAirDate = episode.airDate,
+                    tmdbRuntimeMinutes = episode.runtimeMinutes,
+                    tmdbImage = episode.thumbnail,
+                    fill = tvdbEpisodeFill(match.tvdb)
+                )
+            } ?: return@map episode
+            episode.copy(
+                name = fill.name ?: episode.name,
+                overview = fill.overview ?: episode.overview,
+                airDate = fill.airDate ?: episode.airDate,
+                runtimeMinutes = fill.runtimeMinutes ?: episode.runtimeMinutes,
+                thumbnail = fill.image ?: episode.thumbnail
+            )
+        }
+    }
+}

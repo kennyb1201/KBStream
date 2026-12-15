@@ -49,7 +49,8 @@ internal object TvdbOrderRepository {
     suspend fun lookup(
         context: Context,
         stableShowId: String?,
-        tvdbId: Int?
+        tvdbId: Int?,
+        background: Boolean = false
     ): OrdersLookup {
         val configured = TvdbConfig.isConfigured(context)
         val leg = if (TvdbConfig.credentials(context).isUser) "user" else "builtin"
@@ -59,7 +60,7 @@ internal object TvdbOrderRepository {
         val result = when {
             !configured -> OrdersLookup(emptyList(), false, "no-key")
             id == null || key == null -> OrdersLookup(emptyList(), true, "no-id")
-            else -> read(context, key, id)
+            else -> read(context, key, id, background)
         }
         val line = "tvdb.orders configured=${if (result.configured) "yes" else "no"} " +
             "key=$leg tvdbId=${id ?: "none"} options=${result.options.size} " +
@@ -77,7 +78,13 @@ internal object TvdbOrderRepository {
      * A park is NOT recorded as a failure: it is rate limiting, and remembering
      * it would keep the show hidden past the window it is waiting for.
      */
-    private suspend fun read(context: Context, key: String, id: Int): OrdersLookup {
+    private suspend fun read(
+        context: Context,
+        key: String,
+        id: Int,
+        background: Boolean = false
+    ): OrdersLookup {
+        TvdbOrderStore.putTvdbId(context, key, id)
         val cached = TvdbOrderStore.seasonTypes(context, key)
         val types: List<TvdbSeasonType> = if (cached != null) {
             cached
@@ -85,7 +92,12 @@ internal object TvdbOrderRepository {
             if (TvdbOrderStore.recentlyFailed(context, key)) {
                 return OrdersLookup(emptyList(), true, "recently-failed")
             }
-            when (val answer = TvdbApiClient.seasonTypesRead(context, id)) {
+            val answer = if (background) {
+                TvdbApiClient.seasonTypesRead(context, id, background = true)
+            } else {
+                TvdbApiClient.seasonTypesRead(context, id)
+            }
+            when (answer) {
                 is TvdbApiClient.SeasonTypesRead.Ok -> {
                     TvdbOrderStore.clearFailed(context, key)
                     TvdbOrderStore.putSeasonTypes(context, key, answer.types)
@@ -97,6 +109,8 @@ internal object TvdbOrderRepository {
                 }
                 TvdbApiClient.SeasonTypesRead.Parked ->
                     return OrdersLookup(emptyList(), true, "parked")
+                TvdbApiClient.SeasonTypesRead.Yielded ->
+                    return OrdersLookup(emptyList(), true, "yielded")
                 is TvdbApiClient.SeasonTypesRead.Http -> {
                     TvdbOrderStore.markFailed(context, key)
                     return OrdersLookup(emptyList(), true, "http-${answer.code}")
@@ -151,6 +165,7 @@ internal object TvdbOrderRepository {
 
         TvdbOrderStore.setChosen(context, key, normalised)
         TvdbOrderStore.putCatalogue(context, key, catalogue)
+        TvdbOrderStore.putTvdbId(context, key, id)
         TvdbOrderStore.clearFailed(context, key)
         return true
     }
@@ -168,15 +183,54 @@ internal object TvdbOrderRepository {
         stableShowId: String?,
         tvdbId: Int?,
         tmdbId: Int?,
-        seasons: List<Int>
+        seasons: List<Int>,
+        background: Boolean = false
     ) {
         val key = stableShowId?.trim()?.takeIf { it.isNotBlank() } ?: return
         val chosen = TvdbOrderStore.chosen(context, key) ?: return
         if (TvdbOrderStore.catalogue(context, key) != null) return
         val id = tvdbId?.takeIf { it > 0 } ?: return
-        build(context, key, id, tmdbId, seasons, chosen)?.let { catalogue ->
+        build(context, key, id, tmdbId, seasons, chosen, background)?.let { catalogue ->
             if (catalogue.mapsAnything) TvdbOrderStore.putCatalogue(context, key, catalogue)
+            if (catalogue.mapsAnything) TvdbOrderStore.putTvdbId(context, key, id)
         }
+    }
+
+    /**
+     * Background prefetch for one Continue Watching show (spec 2026-12-14, F6).
+     *
+     * Warms seasonTypes and, where an order is chosen, its catalogue so Detail
+     * opens with the order already applied. Called only by the verified-user-key
+     * prefetch; the API client's gate makes it yield to any foreground call.
+     */
+    suspend fun prefetch(
+        context: Context,
+        stableShowId: String?,
+        tvdbId: Int?,
+        tmdbId: Int?,
+        seasons: List<Int>,
+        background: Boolean = true
+    ): Boolean {
+        val key = stableShowId?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        val id = tvdbId?.takeIf { it > 0 } ?: return false
+        if (!TvdbConfig.isConfigured(context) || TvdbConfig.credentials(context).leg != TvdbKeyLeg.USER) {
+            return false
+        }
+        val types = TvdbOrderStore.seasonTypes(context, key) ?: run {
+            val result = lookup(context, key, id, background)
+            if (result.reason == "yielded") return false
+            TvdbOrderStore.seasonTypes(context, key)
+        }
+        if (types == null) return false
+        val chosen = TvdbOrderStore.chosen(context, key) ?: return true
+        if (TvdbOrderStore.catalogue(context, key) != null) return true
+        build(context, key, id, tmdbId, seasons, chosen, background)?.let { catalogue ->
+            if (catalogue.mapsAnything) {
+                TvdbOrderStore.putCatalogue(context, key, catalogue)
+                TvdbOrderStore.putTvdbId(context, key, id)
+            }
+        }
+        return true
     }
 
     // ── Building ──────────────────────────────────────────────────────────
@@ -195,11 +249,16 @@ internal object TvdbOrderRepository {
         tvdbId: Int,
         tmdbId: Int?,
         seasons: List<Int>,
-        seasonType: String
+        seasonType: String,
+        background: Boolean = false
     ): TvdbCatalogue? {
         if (seasons.isEmpty()) return null
 
-        val read = TvdbApiClient.seriesEpisodes(context, tvdbId, seasonType)
+        val read = if (background) {
+            TvdbApiClient.seriesEpisodes(context, tvdbId, seasonType, background = true)
+        } else {
+            TvdbApiClient.seriesEpisodes(context, tvdbId, seasonType)
+        }
         when (read) {
             is TvdbEpisodesRead.Ok -> Unit
             TvdbEpisodesRead.Empty -> {
@@ -209,6 +268,7 @@ internal object TvdbOrderRepository {
                 return null
             }
             TvdbEpisodesRead.Parked -> return null
+            TvdbEpisodesRead.Yielded -> return null
             TvdbEpisodesRead.NotConfigured -> return null
             is TvdbEpisodesRead.Failed -> {
                 Log.w(TAG, "TVDB episodes failed: ${read.reason}")

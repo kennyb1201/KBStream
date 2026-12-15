@@ -49,6 +49,8 @@ import com.kennyb1201.kbstream.work.ReminderWorker
 import com.kennyb1201.kbstream.work.SimklSyncWorker
 import com.kennyb1201.kbstream.work.SportsNotificationWorker
 import com.kennyb1201.kbstream.work.TorBoxLibraryWorker
+import com.kennyb1201.kbstream.work.TvdbPrefetchWorker
+import com.kennyb1201.kbstream.work.TvdbUpdatesWorker
 import dagger.hilt.android.HiltAndroidApp
 import io.sentry.android.core.SentryAndroid
 import java.util.concurrent.TimeUnit
@@ -447,6 +449,16 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             }
             startupStep("startup.addonWorker", "app_create_addon_worker") {
                 scheduleAddonManifestRefresh()
+            }
+            // TVDB maintenance (spec 2026-12-14, F5/F6): the daily updates
+            // round (bounded, tracked shows only) and the user-key Continue
+            // Watching prefetch (verified user key only; built-in key never
+            // enqueues it). Both are background-priority and yield to any
+            // foreground TVDB call.
+            startupStep("startup.tvdbWorkers", "app_create_tvdb_workers") {
+                TvdbUpdatesWorker.schedule(applicationContext)
+                TvdbUpdatesWorker.enqueueOnStartIfUserKey(applicationContext)
+                TvdbPrefetchWorker.enqueueForUserKey(applicationContext)
             }
             // Storage: the TMDB JSON cache is the app's only unbounded disk
             // store, and deleting rows from it never gave the file's space

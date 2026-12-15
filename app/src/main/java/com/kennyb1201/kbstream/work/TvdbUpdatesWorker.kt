@@ -1,0 +1,87 @@
+package com.kennyb1201.kbstream.work
+
+import android.content.Context
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
+import com.kennyb1201.kbstream.data.tvdb.TvdbPrefetchRepository
+import com.kennyb1201.kbstream.data.tvdb.TvdbUpdatesRepository
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Daily TVDB updates round (spec 2026-12-14, F5).
+ *
+ * Runs at most once a day (the repository enforces the interval; the built-in
+ * key's round is weekly and never launched from app start). Invalidates only
+ * the changed tracked series' caches - no catalogue is re-read for untouched
+ * shows.
+ */
+class TvdbUpdatesWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result = try {
+        TvdbUpdatesRepository.refreshIfDue(
+            context = applicationContext,
+            fromAppStart = false,
+            background = true
+        )
+        Result.success()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "tvdb updates round failed: ${e.javaClass.simpleName}")
+        Result.success()
+    }
+
+    companion object {
+        private const val TAG = "TVDB_UPDATES_WORKER"
+        const val PERIODIC_WORK_NAME = "tvdb_updates_daily"
+        private const val START_WORK_NAME = "tvdb_updates_start"
+
+        private fun constraints() = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        /** Arms the daily periodic round (24h). No immediate run on app start. */
+        fun schedule(context: Context) {
+            val request = PeriodicWorkRequestBuilder<TvdbUpdatesWorker>(24, TimeUnit.HOURS)
+                .setConstraints(constraints())
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                PERIODIC_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
+
+        /**
+         * User key only: may run on app start when a verified user key is ready
+         * and the daily interval has passed. The built-in key never runs here
+         * (conservative); its weekly round waits for the periodic worker.
+         */
+        fun enqueueOnStartIfUserKey(context: Context) {
+            if (!TvdbPrefetchRepository.prefetchEligible(context)) return
+            val creds = TvdbConfig.credentials(context)
+            if (creds.leg != com.kennyb1201.kbstream.data.tvdb.TvdbKeyLeg.USER) return
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                START_WORK_NAME,
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<TvdbUpdatesWorker>()
+                    .setConstraints(constraints())
+                    .build()
+            )
+        }
+    }
+}

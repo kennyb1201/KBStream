@@ -83,17 +83,27 @@ internal fun EpisodeOrderSection(
                 )
             }
         }
-        Text(
-            text = TvdbConfig.ATTRIBUTION,
-            color = KBTextLo,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier
-                .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 10.dp)
-                .clickable {
-                    runCatching { uriHandler.openUri(TvdbConfig.ATTRIBUTION_URL) }
-                }
-        )
+        TvdbAttributionLine()
     }
+}
+
+/**
+ * The TVDB attribution line, also drawn when TVDB gap-fill or artwork is on a
+ * Detail page without an order picker (spec 2026-12-14, F2/F4).
+ */
+@Composable
+internal fun TvdbAttributionLine(modifier: Modifier = Modifier) {
+    val uriHandler = LocalUriHandler.current
+    Text(
+        text = TvdbConfig.ATTRIBUTION,
+        color = KBTextLo,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = modifier
+            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 10.dp)
+            .clickable {
+                runCatching { uriHandler.openUri(TvdbConfig.ATTRIBUTION_URL) }
+            }
+    )
 }
 
 @Composable
