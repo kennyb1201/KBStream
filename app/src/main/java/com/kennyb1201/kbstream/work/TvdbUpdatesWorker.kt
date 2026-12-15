@@ -11,7 +11,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbPrefetchRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbUpdatesRepository
