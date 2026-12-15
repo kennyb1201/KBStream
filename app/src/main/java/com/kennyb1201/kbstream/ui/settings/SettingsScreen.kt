@@ -8,7 +8,6 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Build
 import android.content.Context
-import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
