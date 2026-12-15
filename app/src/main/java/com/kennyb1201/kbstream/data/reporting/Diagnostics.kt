@@ -507,6 +507,18 @@ object Diagnostics {
         // [DetailTrace]). Absent until something on Detail has been moved on,
         // so the rest of a report is unchanged.
         DetailTrace.lines().forEach { report.appendLine("detail: $it") }
+        // The TVDB episode-order picker's own lines (spec 2026-12-14, F0;
+        // printed in the paste 2026-12-15): one `tvdb.orders configured=...
+        // reason=...` per Detail open and one `tvdb key=... fallback=...` per
+        // login - the leg, the tvdb id, the option count and the reason, never
+        // a key or a PIN. They used to go to logcat only, and a paste carries
+        // no logcat, so a dead picker left no evidence in a report. Absent
+        // until a Detail open has asked TVDB, so the rest of a report is
+        // unchanged.
+        if (TvdbTrace.lines().isNotEmpty()) {
+            report.begin("tvdb")
+            TvdbTrace.lines().forEach { report.appendLine(it) }
+        }
         // What the review rail's two legs last did, in one line per Detail open
         // (spec 2026-11-22, F3): the TMDB count and Trakt's count - or why it
         // answered nothing. A thin rail was a publish race between the two, and

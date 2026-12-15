@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.tvdb
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.reporting.TvdbTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -511,11 +512,12 @@ internal object TvdbApiClient {
         }
 
         val token = (outcome as? LoginOutcome.Token)?.value
-        Log.i(
-            TAG,
-            "tvdb key=${if (usedLeg == TvdbKeyLeg.USER) "user" else "builtin"} " +
-                "fallback=${if (usedFallback) 1 else 0}"
-        )
+        val loginLine = "tvdb key=${if (usedLeg == TvdbKeyLeg.USER) "user" else "builtin"} " +
+            "fallback=${if (usedFallback) 1 else 0}"
+        Log.i(TAG, loginLine)
+        // The login's leg and fallback travel in the paste beside tvdb.orders
+        // (F0, follow-up 3): logcat alone left a refused login unexplained.
+        TvdbTrace.note(loginLine)
         if (token.isNullOrEmpty()) return@withLock null
 
         memoryToken = token

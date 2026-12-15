@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.tvdb
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.reporting.TvdbTrace
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 
 /**
@@ -60,12 +61,13 @@ internal object TvdbOrderRepository {
             id == null || key == null -> OrdersLookup(emptyList(), true, "no-id")
             else -> read(context, key, id)
         }
-        Log.i(
-            TAG,
-            "tvdb.orders configured=${if (result.configured) "yes" else "no"} " +
-                "key=$leg tvdbId=${id ?: "none"} options=${result.options.size} " +
-                "reason=${result.reason}"
-        )
+        val line = "tvdb.orders configured=${if (result.configured) "yes" else "no"} " +
+            "key=$leg tvdbId=${id ?: "none"} options=${result.options.size} " +
+            "reason=${result.reason}"
+        Log.i(TAG, line)
+        // The same line into the ring COPY DIAGNOSTICS reads: logcat is not in a
+        // paste and the TV has no adb behind it (F0, follow-up 3).
+        TvdbTrace.note(line)
         return result
     }
 

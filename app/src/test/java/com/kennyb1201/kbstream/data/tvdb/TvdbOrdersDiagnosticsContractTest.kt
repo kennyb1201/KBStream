@@ -26,17 +26,22 @@ class TvdbOrdersDiagnosticsContractTest {
     @Test
     fun `one line per Detail open names the leg and never a value`() {
         assertTrue(
-            "the repository writes the line for a series",
-            repository.contains("Log.i(\n            TAG,\n            \"tvdb.orders configured=") &&
+            "the repository builds the line for a series and writes it to both logcat " +
+                "and the diagnostics ring the paste reads",
+            repository.contains("val line = \"tvdb.orders configured=") &&
                 repository.contains("\"key=\$leg tvdbId=\${id ?: \"none\"} options=") &&
-                repository.contains("\"reason=\${result.reason}\"")
+                repository.contains("\"reason=\${result.reason}\"") &&
+                repository.contains("Log.i(TAG, line)") &&
+                repository.contains("TvdbTrace.note(line)")
         )
         assertTrue(
             "and the ViewModel writes it for the opens that never reach the " +
                 "repository (a movie, a synthetic detail)",
             detailVm.contains("private fun logOrders(") &&
                 detailVm.contains("\"tvdbId=\${tvdbId ?: \"none\"} options=\$options reason=\$reason\"") &&
-                detailVm.contains("logOrders(configured, leg, null, 0, \"not-series\")")
+                detailVm.contains("logOrders(configured, leg, null, 0, \"not-series\")") &&
+                detailVm.contains("Log.i(\"TvdbOrders\", line)") &&
+                detailVm.contains("TvdbTrace.note(line)")
         )
 
         // The line is a diagnostics line, not a leak: no key, no PIN, no URL.

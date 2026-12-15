@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.ReviewsTrace
+import com.kennyb1201.kbstream.data.reporting.TvdbTrace
 import com.kennyb1201.kbstream.data.reporting.WatchedKeysTrace
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -3678,11 +3679,13 @@ for ((metaAddon, response, error) in probeResults) {
         options: Int,
         reason: String
     ) {
-        Log.i(
-            "TvdbOrders",
-            "tvdb.orders configured=${if (configured) "yes" else "no"} key=$leg " +
-                "tvdbId=${tvdbId ?: "none"} options=$options reason=$reason"
-        )
+        val line = "tvdb.orders configured=${if (configured) "yes" else "no"} key=$leg " +
+            "tvdbId=${tvdbId ?: "none"} options=$options reason=$reason"
+        Log.i("TvdbOrders", line)
+        // Into the diagnostics ring COPY DIAGNOSTICS prints: logcat never
+        // reaches a paste, so the opens that never reach the repository used
+        // to leave no trace in a report (F0, follow-up 3).
+        TvdbTrace.note(line)
     }
 
     /** One positive TVDB id for this Detail instance; an outage is not remembered. */
