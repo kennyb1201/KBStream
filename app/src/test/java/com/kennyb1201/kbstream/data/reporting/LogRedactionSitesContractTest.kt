@@ -100,4 +100,31 @@ class LogRedactionSitesContractTest {
                 helper.contains("\${file.body.take(200)}")
         )
     }
+
+    @Test
+    fun `a signed subtitle link is not printed whole (audit 2026-12-15)`() {
+        // The fourth site of the same kind, found by the whole-app audit: the
+        // download leg's URL is a signed link, and the add-on line fires on
+        // every failed download. Both printed the value whole, so a logcat
+        // capture handed out a working link - the exact failure the three pins
+        // above exist for, one file over.
+        val helper = source("com/kennyb1201/kbstream/ui/player/SubtitleSearchHelper.kt")
+        assertTrue(
+            "the OpenSubtitles failure line keeps only the host",
+            helper.contains("OpenSubtitles request failed: \$method \${Redaction.hostOnly(url)}")
+        )
+        assertFalse(
+            "and the raw value must not survive in it",
+            helper.contains("OpenSubtitles request failed: \$method \$url")
+        )
+        val addon = source("com/kennyb1201/kbstream/ui/player/AddonSubtitles.kt")
+        assertTrue(
+            "the add-on subtitle failure line keeps only the host too",
+            addon.contains("Subtitle download failed: \${Redaction.hostOnly(url)}")
+        )
+        assertFalse(
+            "and no raw add-on subtitle URL in the log",
+            addon.contains("Subtitle download failed: \$url")
+        )
+    }
 }

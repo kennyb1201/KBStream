@@ -1,0 +1,213 @@
+package com.kennyb1201.kbstream.data.tvdb
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The user TVDB key's verify / status / fallback rules (spec 2026-12-14, F1).
+ *
+ * The pure half pins the digest the verdict is remembered under. The rest pins
+ * the properties that only exist across files: that a refused user pair falls
+ * back to the app's key with no PIN, that the fallback and the park window are
+ * flushed when the pair changes, that the probe keeps no token, that the
+ * Settings row shows Working / Rejected / Checking, and that no log line ever
+ * carries a value.
+ */
+class TvdbKeyFallbackContractTest {
+
+    private fun source(relative: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            listOf("", "app/").forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) {
+                    val file = File(candidate, relative)
+                    if (file.isFile) return file.readText()
+                    throw AssertionError("source missing: ${file.absolutePath}")
+                }
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("main source root not found")
+    }
+
+    private val client by lazy { source(TVDB_API_CLIENT) }
+    private val prefs by lazy { source(APP_PREFERENCES) }
+    private val settings by lazy { source(TV_SETTINGS_SCREEN) }
+    private val config by lazy { source(TVDB_CONFIG) }
+    private val credentials by lazy { source(TVDB_CREDENTIALS) }
+
+    // ── The digest ──────────────────────────────────────────────────────
+
+    @Test
+    fun `the fingerprint changes with the key and with the pin, and carries neither`() {
+        val a = tvdbCredentialsFingerprint("key-one", "1234")
+        assertEquals(
+            "the same pair always digests the same",
+            a,
+            tvdbCredentialsFingerprint(" key-one ", "1234")
+        )
+        assertNotEquals(
+            "a replaced key is a different pair, so it reads as unchecked",
+            a,
+            tvdbCredentialsFingerprint("key-two", "1234")
+        )
+        assertNotEquals(
+            "a replaced PIN is a different pair too",
+            a,
+            tvdbCredentialsFingerprint("key-one", "5678")
+        )
+        assertEquals("the digest is a full SHA-256", 64, a.length)
+        assertFalse("the key never appears in the digest", a.contains("key-one"))
+        assertFalse("the PIN never appears in the digest", a.contains("1234"))
+    }
+
+    @Test
+    fun `only a typed key or PIN is a user pair`() {
+        assertTrue(
+            TvdbCredentials("own", "", TvdbKeyLeg.USER).isUser
+        )
+        assertFalse(
+            "the app's key with no PIN is the built-in leg",
+            TvdbCredentials("built", "", TvdbKeyLeg.BUILTIN).isUser
+        )
+        assertEquals(
+            "the built-in leg is the app's key with NO pin",
+            "built",
+            TvdbCredentials("built", "", TvdbKeyLeg.BUILTIN).apiKey
+        )
+        assertTrue(
+            "a PIN on the app's key is still something the viewer typed",
+            TvdbCredentials("built", "9999", TvdbKeyLeg.USER).isUser
+        )
+    }
+
+    // ── Fallback ────────────────────────────────────────────────────────
+
+    @Test
+    fun `a refused user pair falls back to the app's key with no pin`() {
+        assertTrue(
+            "the built-in leg is built with an empty PIN",
+            client.contains("val builtIn = TvdbCredentials(TvdbConfig.apiKey, \"\", TvdbKeyLeg.BUILTIN)")
+        )
+        assertTrue(
+            "only a 401/403 refusal, and only for a user pair, triggers it",
+            client.contains("if (outcome is LoginOutcome.Rejected && creds.isUser && !usedFallback)") &&
+                client.contains("response.code == 401 || response.code == 403 ->")
+        )
+        assertTrue(
+            "the refusal is remembered for this pair, so later logins skip it",
+            client.contains("fallbackFingerprint = creds.fingerprint") &&
+                client.contains("creds.isUser && fallbackFingerprint == creds.fingerprint")
+        )
+        assertTrue(
+            "the fallback retries with the built-in pair",
+            client.contains("outcome = requestLogin(builtIn.apiKey, builtIn.pin)")
+        )
+        assertTrue(
+            "the remembered refusal dies when the pair changes",
+            client.contains("if (fallbackFingerprint != null && fallbackFingerprint != creds.fingerprint)")
+        )
+    }
+
+    @Test
+    fun `the login line names only the leg and the fallback`() {
+        val line = client.substringAfter("val token = (outcome as? LoginOutcome.Token)?.value")
+            .substringBefore("if (token.isNullOrEmpty())")
+        assertTrue("the leg is named", line.contains("user") && line.contains("builtin"))
+        assertTrue("the fallback is named", line.contains("fallback="))
+        assertFalse(
+            "no key, PIN or digest may be printed: $line",
+            line.contains("apiKey") || line.contains(".pin") || line.contains("fingerprint")
+        )
+    }
+
+    @Test
+    fun `the probe keeps no token and does not move the park window`() {
+        val request = client.substringAfter("private suspend fun requestLogin(")
+            .substringBefore("suspend fun probe(")
+        assertFalse("requestLogin must not cache a token", request.contains("memoryToken ="))
+        assertFalse("requestLogin must not park the leg", request.contains("parkedUntilMs ="))
+        assertTrue("probe goes through the same request as login", client.contains("when (requestLogin(apiKey, pin))"))
+        assertFalse("the credentials object never logs anything", credentials.contains("Log."))
+    }
+
+    @Test
+    fun `a key or PIN change flushes memory, the stored token, the park window and the fallback`() {
+        val forget = client.substringAfter("fun forgetSession(context: Context) {")
+            .substringBefore("// ── Reads")
+        assertTrue("memory token", forget.contains("memoryToken = null"))
+        assertTrue("park window", forget.contains("parkedUntilMs = 0L"))
+        assertTrue("fallback marker", forget.contains("fallbackFingerprint = null"))
+        assertTrue("stored token", forget.contains("TvdbTokenStore(context.applicationContext).clear()"))
+        val keyCommit = settings.substringAfter("val commitTvdbKey: (String) -> Unit = { value ->")
+            .substringBefore("TvdbKeyFieldCard(")
+        assertTrue("saving a key forgets the session", keyCommit.contains("TvdbApiClient.forgetSession(context)"))
+        val pinCommit = settings.substringAfter("val commitTvdbPin: (String) -> Unit = { value ->")
+            .substringBefore("TvdbKeyFieldCard(")
+        assertTrue("saving a PIN forgets the session", pinCommit.contains("TvdbApiClient.forgetSession(context)"))
+    }
+
+    // ── Status ──────────────────────────────────────────────────────────
+
+    @Test
+    fun `the verdict is remembered under the pair's digest and a replaced pair reads unchecked`() {
+        assertTrue(
+            "both verdicts are kept beside the credentials, in the encrypted store",
+            prefs.contains("KEY_TVDB_VERIFIED_FOR = \"__tvdb_verified_for__\"") &&
+                prefs.contains("KEY_TVDB_REJECTED_FOR = \"__tvdb_rejected_for__\"")
+        )
+        val status = prefs.substringAfter("fun tvdbVerifyStatus(").substringBefore("// ── OMDb")
+        assertTrue(
+            "a verdict only matches the digest it was stored for",
+            status.contains("p.getString(KEY_TVDB_VERIFIED_FOR, \"\") == fingerprint") &&
+                status.contains("p.getString(KEY_TVDB_REJECTED_FOR, \"\") == fingerprint")
+        )
+    }
+
+    @Test
+    fun `the Settings row shows Working, Rejected and Checking, and probes on save`() {
+        assertTrue(
+            "the probe tests the saved pair and stores its verdict by digest",
+            settings.contains("TvdbApiClient.probe(creds.apiKey, creds.pin)") &&
+                settings.contains("AppPreferences.markTvdbVerified(context, creds.fingerprint)") &&
+                settings.contains("AppPreferences.markTvdbRejected(context, creds.fingerprint)")
+        )
+        assertTrue(
+            "the three words the spec names",
+            settings.contains("\"Checking…\"") &&
+                settings.contains("\"Working — TVDB accepted this key.\"") &&
+                settings.contains("\"Rejected — TVDB refused it; orders use the app's key.\"")
+        )
+        assertTrue(
+            "only a user pair is probed; the app's key needs no check",
+            settings.contains("if (!creds.isUser) {")
+        )
+        assertTrue(
+            "a commit probes the new pair",
+            settings.contains("probeTvdb()") &&
+                settings.contains("val probeTvdb: () -> Unit = {")
+        )
+    }
+
+    @Test
+    fun `a PIN with no user key still uses the app's key`() {
+        assertTrue(
+            "the PIN rides whichever key is in use",
+            config.contains("pin.isNotBlank() -> TvdbCredentials(apiKey, pin, TvdbKeyLeg.USER)")
+        )
+    }
+
+    private companion object {
+        const val TVDB = "com/kennyb1201/kbstream/data/tvdb/"
+        const val TVDB_API_CLIENT = "${TVDB}TvdbApiClient.kt"
+        const val TVDB_CONFIG = "${TVDB}TvdbConfig.kt"
+        const val TVDB_CREDENTIALS = "${TVDB}TvdbCredentials.kt"
+        const val APP_PREFERENCES = "com/kennyb1201/kbstream/data/settings/AppPreferences.kt"
+        const val TV_SETTINGS_SCREEN = "com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+    }
+}

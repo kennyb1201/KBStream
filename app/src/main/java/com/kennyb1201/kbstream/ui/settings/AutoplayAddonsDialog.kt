@@ -205,7 +205,12 @@ private fun AutoplayAddonsBody(
                 onPress = { onWrite(AutoplayAddonPool.withMaster(rowKeys, on = !selection.isCustom)) }
             )
         }
-        items(addons, key = { AUTOPLAY_ROW_PREFIX + it.manifestUrl }) { addon ->
+        // Keyed through the pool's own [AutoplayAddonPool.keyOf], not the raw
+        // manifest URL (audit 2026-12-15): the tick rule trims the URL, so two
+        // installs that differ only by whitespace are ONE key to the rule and
+        // would have been two keys here - which LazyColumn refuses with a
+        // duplicate-key crash.
+        items(addons, key = { AUTOPLAY_ROW_PREFIX + AutoplayAddonPool.keyOf(it.manifestUrl) }) { addon ->
             val key = AutoplayAddonPool.keyOf(addon.manifestUrl)
             AutoplayAddonRow(
                 tv = tv,

@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.data.tvdb
 
+import android.content.Context
 import com.kennyb1201.kbstream.BuildConfig
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 
 /**
  * Where TheTVDB is, and what identifies this app to it (spec 2026-11-13, F1).
@@ -13,6 +15,12 @@ import com.kennyb1201.kbstream.BuildConfig
  * `*SECRET*` BuildConfig field, and TVDB has no client secret to have. The
  * subscriber PIN, which IS per user, never enters the APK (see
  * [TvdbTokenStore] and AppPreferences.getTvdbPin).
+ *
+ * A viewer may also bring their OWN key (audit 2026-12-15): it is saved in the
+ * encrypted key store and wins over the project key above, so a build that
+ * shipped without one still reaches TVDB, and a viewer who registered a key
+ * uses theirs. [apiKey] stays the build's value; [apiKey] with a Context is the
+ * one every request uses.
  *
  * A blank key is a BUILD fact, not a user setting: the episode-order row is
  * then not offered at all, and every surface behaves exactly as it did before
@@ -44,8 +52,48 @@ object TvdbConfig {
     /** The project key; blank in a build that was never given one. */
     val apiKey: String get() = BuildConfig.TVDB_API_KEY
 
+    /**
+     * The key a request actually uses (audit 2026-12-15): the viewer's own when
+     * one is saved, else the project key above.
+     *
+     * The viewer's key wins because it is the more specific answer - someone who
+     * registered a TVDB key did it to use it - and because a build that shipped
+     * without a project key has no other way to reach TVDB at all.
+     */
+    /**
+     * The credential pair a login should carry right now (spec 2026-12-14, F1).
+     *
+     * - a saved user key: that key, with the saved PIN if any;
+     * - no saved key but a PIN: the app's key, with that PIN (a PIN is a
+     *   subscriber's credential for whichever key is in use);
+     * - neither: the app's key alone, no PIN field in the login body.
+     *
+     * Every one of these reads the profile's own encrypted store, so two
+     * profiles on one device can use different keys.
+     */
+    fun credentials(context: Context): TvdbCredentials {
+        val userKey = AppPreferences.getTvdbApiKey(context)
+        val pin = AppPreferences.getTvdbPin(context)
+        return when {
+            userKey.isNotBlank() -> TvdbCredentials(userKey, pin, TvdbKeyLeg.USER)
+            pin.isNotBlank() -> TvdbCredentials(apiKey, pin, TvdbKeyLeg.USER)
+            else -> TvdbCredentials(apiKey, "", TvdbKeyLeg.BUILTIN)
+        }
+    }
+
+    fun apiKey(context: Context): String = credentials(context).apiKey
+
     /** Whether this build can talk to TVDB at all. */
     val isConfigured: Boolean get() = apiKey.isNotBlank()
+
+    /**
+     * Whether this DEVICE can talk to TVDB: a saved key, or the build's own.
+     *
+     * Every read path asks this one rather than [isConfigured], so a viewer who
+     * pastes their own key gets the episode-order row on a build that shipped
+     * without a project key - and a build WITH one keeps working untouched.
+     */
+    fun isConfigured(context: Context): Boolean = apiKey(context).isNotBlank()
 
     /**
      * The language an order's translated episode list is read in. TVDB's

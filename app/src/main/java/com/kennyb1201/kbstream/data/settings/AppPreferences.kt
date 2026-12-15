@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.kennyb1201.kbstream.BuildConfig
 import com.kennyb1201.kbstream.data.debrid.torboxKeyFingerprint
 import com.kennyb1201.kbstream.data.security.SecureTokenStore
+import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayBitrate
 import kotlin.math.abs
@@ -189,15 +190,29 @@ object AppPreferences {
     // its own example id is published as heavily throttled - so it is only ever
     // the one the viewer registered.
     private const val KEY_ANIME_SKIP_CLIENT_ID = "anime_skip_client_id"
+    /**
+     * The viewer's own TheTVDB key (audit 2026-12-15). Optional, and blank is
+     * the normal state: blank means "use the key this build was compiled with"
+     * ([com.kennyb1201.kbstream.data.tvdb.TvdbConfig.apiKey]), which is the
+     * app's own project key. A viewer who registered their own TVDB key pastes
+     * it here and it takes precedence - the same shape fanart.tv's personal key
+     * has. Encrypted, profile-scoped and synced like every other credential.
+     */
+    private const val KEY_TVDB_API_KEY = "tvdb_api_key"
     // TheTVDB's optional SUBSCRIBER PIN (spec 2026-11-13). Only a viewer with a
     // TVDB subscription ($11.99/yr) has one, and only then does `/v4/login`
     // carry it: the docs say to remove the field entirely otherwise. The PROJECT
-    // key, which the app does ship, is what makes orders work with no PIN at all,
-    // and the spec leaves the PIN row optional - so nothing in this build sets
-    // it. It lives in the same encrypted, profile-scoped key store as the rest
-    // (never in the APK, never logged); it is NOT in [SYNCED_API_KEYS] yet,
-    // because a value with no row to paste it into has nothing to sync.
+    // key, which the app does ship, is what makes orders work with no PIN at all.
+    // It lives in the same encrypted, profile-scoped key store as the rest
+    // (never in the APK, never logged) and is in [SYNCED_API_KEYS] like them, so
+    // a PIN pasted on one TV reaches the others.
     private const val KEY_TVDB_PIN = "tvdb_pin"
+    // The credential pair a probe last answered for, as a digest (spec
+    // 2026-12-14, F1; see data/tvdb/TvdbCredentials.kt). Beside the credentials
+    // themselves, in the encrypted, profile-scoped store: it is a fact about
+    // them, never a copy of them.
+    private const val KEY_TVDB_VERIFIED_FOR = "__tvdb_verified_for__"
+    private const val KEY_TVDB_REJECTED_FOR = "__tvdb_rejected_for__"
 
     /**
      * The viewer's own fanart.tv key (`client_key`). Optional, and unlike the
@@ -2524,7 +2539,12 @@ object AppPreferences {
         KEY_OMDB_API_KEY,
         KEY_ANIME_SKIP_CLIENT_ID,
         KEY_FANART_CLIENT_KEY,
-        KEY_THESPORTSDB_KEY
+        KEY_THESPORTSDB_KEY,
+        // TheTVDB's two optional values (audit 2026-12-15): the viewer's own key
+        // and the subscriber PIN that goes with it. Both are pasted once and
+        // belong to the account, not to one television.
+        KEY_TVDB_API_KEY,
+        KEY_TVDB_PIN
     )
 
     private fun apiKeySyncStampKey(keyName: String) = "__sync_ts__$keyName"
@@ -2816,11 +2836,30 @@ object AppPreferences {
         return remembered.isNotEmpty() && remembered == torboxKeyFingerprint(key)
     }
 
-    // ── TheTVDB subscriber PIN (alternate episode orders) ────────────
-    // Optional, and blank is the normal state: the app's project key needs no
-    // PIN, and a PIN only personalises the login for a viewer who pays for a
-    // TVDB subscription. Encrypted and profile-scoped like every credential
-    // here, and synced (it is in [SYNCED_API_KEYS]) so it is pasted once.
+    // ── TheTVDB key and subscriber PIN (alternate episode orders) ────
+    //
+    // The KEY is optional and blank is the normal state: blank means the build's
+    // own project key is used (TvdbConfig.apiKey), which is what every shipped
+    // build has. A viewer who registered their own TVDB key pastes it here and
+    // it wins - see TvdbConfig.apiKey(context).
+    //
+    // The PIN is optional too, and only a viewer who pays for a TVDB
+    // subscription has one; it belongs to whichever key is in use and is only
+    // needed when that key is a user-supported one.
+    //
+    // Both are encrypted and profile-scoped like every credential here, and
+    // synced (they are in [SYNCED_API_KEYS]) so they are pasted once.
+    fun getTvdbApiKey(context: Context): String =
+        apiKeyPrefs(context).getString(KEY_TVDB_API_KEY, "")?.trim().orEmpty()
+
+    fun setTvdbApiKey(context: Context, key: String) {
+        apiKeyPrefs(context).edit().putString(KEY_TVDB_API_KEY, key.trim()).apply()
+        // Never leave a plaintext copy behind.
+        prefs(context).edit().remove(KEY_TVDB_API_KEY).apply()
+        stampApiKeyEdit(context, KEY_TVDB_API_KEY, System.currentTimeMillis())
+        pushApiKeysBlob()
+    }
+
     fun getTvdbPin(context: Context): String =
         apiKeyPrefs(context).getString(KEY_TVDB_PIN, "")?.trim().orEmpty()
 
@@ -2830,6 +2869,43 @@ object AppPreferences {
         prefs(context).edit().remove(KEY_TVDB_PIN).apply()
         stampApiKeyEdit(context, KEY_TVDB_PIN, System.currentTimeMillis())
         pushApiKeysBlob()
+    }
+
+    // ── TheTVDB probe verdict (spec 2026-12-14, F1) ──────────────
+    // The Settings row shows Working / Rejected from this, and a replaced key
+    // reads as unchecked because the digest of the credential pair no longer
+    // matches. The digest is the only thing kept - never the key or the PIN.
+    fun markTvdbVerified(context: Context, fingerprint: String) {
+        if (fingerprint.isBlank()) return
+        apiKeyPrefs(context).edit()
+            .putString(KEY_TVDB_VERIFIED_FOR, fingerprint)
+            .remove(KEY_TVDB_REJECTED_FOR)
+            .apply()
+    }
+
+    fun markTvdbRejected(context: Context, fingerprint: String) {
+        if (fingerprint.isBlank()) return
+        apiKeyPrefs(context).edit()
+            .putString(KEY_TVDB_REJECTED_FOR, fingerprint)
+            .remove(KEY_TVDB_VERIFIED_FOR)
+            .apply()
+    }
+
+    fun clearTvdbVerification(context: Context) {
+        apiKeyPrefs(context).edit()
+            .remove(KEY_TVDB_VERIFIED_FOR)
+            .remove(KEY_TVDB_REJECTED_FOR)
+            .apply()
+    }
+
+    fun tvdbVerifyStatus(context: Context, fingerprint: String): TvdbVerifyStatus {
+        if (fingerprint.isBlank()) return TvdbVerifyStatus.UNCHECKED
+        val p = apiKeyPrefs(context)
+        return when {
+            p.getString(KEY_TVDB_VERIFIED_FOR, "") == fingerprint -> TvdbVerifyStatus.WORKING
+            p.getString(KEY_TVDB_REJECTED_FOR, "") == fingerprint -> TvdbVerifyStatus.REJECTED
+            else -> TvdbVerifyStatus.UNCHECKED
+        }
     }
 
     // ── OMDb API key (awards text on the Detail screen) ──────────────

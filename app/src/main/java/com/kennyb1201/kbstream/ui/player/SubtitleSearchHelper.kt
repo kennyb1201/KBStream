@@ -280,7 +280,10 @@ internal object SubtitleSearchHelper {
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (t: Exception) {
-            Log.w(TAG, "OpenSubtitles request failed: $method $url", t)
+            // Host only (audit 2026-12-15): the download leg's URL is a signed
+            // link, so the full value in logcat hands out a working token. The
+            // host is all a report needs to tell a dead endpoint from a bad key.
+            Log.w(TAG, "OpenSubtitles request failed: $method ${Redaction.hostOnly(url)}", t)
             HttpReply(0, "")
         } finally {
             conn?.disconnect()

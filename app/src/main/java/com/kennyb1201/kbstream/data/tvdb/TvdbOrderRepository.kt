@@ -34,19 +34,82 @@ internal object TvdbOrderRepository {
         context: Context,
         stableShowId: String?,
         tvdbId: Int?
-    ): List<TvdbOrderOption> {
-        if (!TvdbConfig.isConfigured) return emptyList()
-        val id = tvdbId?.takeIf { it > 0 } ?: return emptyList()
-        val key = stableShowId?.trim()?.takeIf { it.isNotBlank() } ?: return emptyList()
+    ): List<TvdbOrderOption> = lookup(context, stableShowId, tvdbId).options
 
+    /**
+     * [options] plus the reason it answered what it did, and one diagnostics line
+     * per call (spec 2026-12-14, F0).
+     *
+     * The line is the point. Fail-soft made "no key", "no tvdb id", "login
+     * refused", "parked", "parked by a recent failure" and "this show has one
+     * order" one indistinguishable nothing, so the picker could be dead for a
+     * month with no evidence in a paste. It names the leg and never a value.
+     */
+    suspend fun lookup(
+        context: Context,
+        stableShowId: String?,
+        tvdbId: Int?
+    ): OrdersLookup {
+        val configured = TvdbConfig.isConfigured(context)
+        val leg = if (TvdbConfig.credentials(context).isUser) "user" else "builtin"
+        val id = tvdbId?.takeIf { it > 0 }
+        val key = stableShowId?.trim()?.takeIf { it.isNotBlank() }
+
+        val result = when {
+            !configured -> OrdersLookup(emptyList(), false, "no-key")
+            id == null || key == null -> OrdersLookup(emptyList(), true, "no-id")
+            else -> read(context, key, id)
+        }
+        Log.i(
+            TAG,
+            "tvdb.orders configured=${if (result.configured) "yes" else "no"} " +
+                "key=$leg tvdbId=${id ?: "none"} options=${result.options.size} " +
+                "reason=${result.reason}"
+        )
+        return result
+    }
+
+    /**
+     * The read behind [lookup], with the failure legs kept apart.
+     *
+     * A park is NOT recorded as a failure: it is rate limiting, and remembering
+     * it would keep the show hidden past the window it is waiting for.
+     */
+    private suspend fun read(context: Context, key: String, id: Int): OrdersLookup {
         val cached = TvdbOrderStore.seasonTypes(context, key)
-            ?: fetchSeasonTypes(context, key, id)
-            ?: return emptyList()
+        val types: List<TvdbSeasonType> = if (cached != null) {
+            cached
+        } else {
+            if (TvdbOrderStore.recentlyFailed(context, key)) {
+                return OrdersLookup(emptyList(), true, "recently-failed")
+            }
+            when (val answer = TvdbApiClient.seasonTypesRead(context, id)) {
+                is TvdbApiClient.SeasonTypesRead.Ok -> {
+                    TvdbOrderStore.clearFailed(context, key)
+                    TvdbOrderStore.putSeasonTypes(context, key, answer.types)
+                    answer.types
+                }
+                TvdbApiClient.SeasonTypesRead.LoginFailed -> {
+                    TvdbOrderStore.markFailed(context, key)
+                    return OrdersLookup(emptyList(), true, "login-failed")
+                }
+                TvdbApiClient.SeasonTypesRead.Parked ->
+                    return OrdersLookup(emptyList(), true, "parked")
+                is TvdbApiClient.SeasonTypesRead.Http -> {
+                    TvdbOrderStore.markFailed(context, key)
+                    return OrdersLookup(emptyList(), true, "http-${answer.code}")
+                }
+            }
+        }
 
-        val options = TvdbOrders.options(cached)
+        val options = TvdbOrders.options(types)
         // One row - the aired order - is not a choice. A show with no alternate
         // order gets NO picker (S2), not a menu with one item.
-        return if (options.size > 1) options else emptyList()
+        return if (options.size > 1) {
+            OrdersLookup(options, true, "ok")
+        } else {
+            OrdersLookup(emptyList(), true, "single-order")
+        }
     }
 
     /** The chosen season type for this show, or null for the aired order. */
@@ -116,22 +179,6 @@ internal object TvdbOrderRepository {
 
     // ── Building ──────────────────────────────────────────────────────────
 
-    private suspend fun fetchSeasonTypes(
-        context: Context,
-        key: String,
-        tvdbId: Int
-    ): List<TvdbSeasonType>? {
-        if (TvdbOrderStore.recentlyFailed(context, key)) return null
-        val types = TvdbApiClient.seriesSeasonTypes(context, tvdbId)
-        if (types == null) {
-            TvdbOrderStore.markFailed(context, key)
-            return null
-        }
-        TvdbOrderStore.clearFailed(context, key)
-        TvdbOrderStore.putSeasonTypes(context, key, types)
-        return types
-    }
-
     /**
      * Fetch one order's episodes and join them to this show's TMDB episodes.
      *
@@ -193,3 +240,16 @@ internal object TvdbOrderRepository {
         )
     }
 }
+
+/**
+ * What one picker lookup found, and why (spec 2026-12-14, F0).
+ *
+ * [reason] is the diagnostics word, one of `ok`, `no-key`, `no-id`,
+ * `login-failed`, `http-<code>`, `parked`, `recently-failed` or `single-order`.
+ * It never carries a key, a PIN or a URL.
+ */
+internal data class OrdersLookup(
+    val options: List<TvdbOrderOption>,
+    val configured: Boolean,
+    val reason: String
+)

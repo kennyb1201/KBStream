@@ -83,6 +83,10 @@ import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.tvdb.TvdbApiClient
+import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
+import com.kennyb1201.kbstream.data.tvdb.TvdbProbeResult
+import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
 import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.HomeExpandDelay
 import com.kennyb1201.kbstream.ui.home.HomeLayout
@@ -885,6 +889,38 @@ fun SettingsScreen(
     var theSportsDbKeySaved by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getTheSportsDbKey(context).isNotBlank())
     }
+    // TheTVDB key and PIN (audit 2026-12-15). Both read sides were wired and
+    // pinned by TvdbOrderWiringContractTest, but nothing ever wrote them: the
+    // setters had no caller and no row. Blank is the normal state for both - a
+    // blank key means the build's own project key is used, and that key needs
+    // no PIN.
+    var tvdbKeyInput by remember(profileRowKey) {
+        mutableStateOf(AppPreferences.getTvdbApiKey(context))
+    }
+    var tvdbKeySaved by remember(profileRowKey) {
+        mutableStateOf(AppPreferences.getTvdbApiKey(context).isNotBlank())
+    }
+    var tvdbPinInput by remember(profileRowKey) {
+        mutableStateOf(AppPreferences.getTvdbPin(context))
+    }
+    var tvdbPinSaved by remember(profileRowKey) {
+        mutableStateOf(AppPreferences.getTvdbPin(context).isNotBlank())
+    }
+    // The remembered probe verdict for the credentials now stored (spec
+    // 2026-12-14, F1), and whether a check is in flight. Seeded from the store,
+    // so a pair this device already tested says Working / Rejected as soon as
+    // the row appears; a replaced key no longer matches its digest, which is
+    // how it reads as unchecked until its own probe passes.
+    var tvdbStatus by remember(profileRowKey) {
+        mutableStateOf(
+            TvdbConfig.credentials(context).let { creds ->
+                if (creds.isUser) AppPreferences.tvdbVerifyStatus(context, creds.fingerprint)
+                else TvdbVerifyStatus.UNCHECKED
+            }
+        )
+    }
+    var tvdbChecking by remember { mutableStateOf(false) }
+    val tvdbVerifyScope = rememberCoroutineScope()
     var autoFetchSubtitles by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoFetchSubtitles(context))
     }
@@ -2205,6 +2241,124 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+
+                // ── THETVDB SUBSCRIBER PIN (audit 2026-12-15) ──────────
+                // Two optional fields, one provider. The KEY is blank by
+                // default and then the build's own project key is used; a
+                // viewer who registered their own TVDB key pastes it here and
+                // it takes precedence (TvdbConfig.apiKey(context)). The PIN
+                // belongs to whichever key is in use and is only needed when
+                // that key is a user-supported one - TVDB's login carries a
+                // `pin` only when one is configured.
+                //
+                // Both setters existed with no caller and no row before this
+                // (audit 2026-12-15), so neither value could ever be entered.
+                Spacer(modifier = Modifier.height(12.dp))
+                // Tests the pair now stored and remembers the verdict under its
+                // digest (spec 2026-12-14, F1). Only a USER pair is probed: the
+                // app's own key needs no check. Never logs or echoes a value.
+                val probeTvdb: () -> Unit = {
+                    val creds = TvdbConfig.credentials(context)
+                    if (!creds.isUser) {
+                        tvdbStatus = TvdbVerifyStatus.UNCHECKED
+                    } else {
+                        tvdbChecking = true
+                        tvdbStatus = TvdbVerifyStatus.UNCHECKED
+                        tvdbVerifyScope.launch {
+                            when (TvdbApiClient.probe(creds.apiKey, creds.pin)) {
+                                TvdbProbeResult.WORKING -> {
+                                    AppPreferences.markTvdbVerified(context, creds.fingerprint)
+                                    tvdbStatus = TvdbVerifyStatus.WORKING
+                                }
+                                TvdbProbeResult.REJECTED -> {
+                                    AppPreferences.markTvdbRejected(context, creds.fingerprint)
+                                    tvdbStatus = TvdbVerifyStatus.REJECTED
+                                }
+                                // The service could not be asked: the pair is
+                                // unproven, not refused, so the remembered
+                                // verdict is left alone.
+                                TvdbProbeResult.UNREACHABLE -> Unit
+                            }
+                            tvdbChecking = false
+                        }
+                    }
+                }
+                // One commit path for the three ways a field saves itself
+                // (paste, IME done, losing focus), like the keys above. A real
+                // change also drops the cached TVDB session and park window,
+                // because the token in hand was minted by a login that carried
+                // the old credentials - then probes the new pair.
+                val commitTvdbKey: (String) -> Unit = { value ->
+                    val key = value.trim()
+                    val changed = key != AppPreferences.getTvdbApiKey(context)
+                    tvdbKeyInput = key
+                    AppPreferences.setTvdbApiKey(context, key)
+                    tvdbKeySaved = key.isNotBlank()
+                    if (changed) {
+                        TvdbApiClient.forgetSession(context)
+                        probeTvdb()
+                    }
+                }
+                TvdbKeyFieldCard(
+                    title = "TheTVDB API Key",
+                    description = "Optional. Your own thetvdb.com key. Blank uses the " +
+                        "app's key, which is what the episode-order picker runs on today.",
+                    placeholder = "Paste key",
+                    savedNote = "Saved — TVDB now uses your key.",
+                    status = when {
+                        tvdbChecking -> "Checking…"
+                        tvdbStatus == TvdbVerifyStatus.WORKING ->
+                            "Working — TVDB accepted this key."
+                        tvdbStatus == TvdbVerifyStatus.REJECTED ->
+                            "Rejected — TVDB refused it; orders use the app's key."
+                        else -> null
+                    },
+                    statusWarning = !tvdbChecking && tvdbStatus == TvdbVerifyStatus.REJECTED,
+                    input = tvdbKeyInput,
+                    saved = tvdbKeySaved,
+                    revealable = !kidsKeysHidden,
+                    onInput = {
+                        tvdbKeyInput = it.trim()
+                        tvdbKeySaved = false
+                    },
+                    onCommit = commitTvdbKey
+                )
+                // The PIN only means something once a key exists - the build's
+                // or the viewer's. With neither, the episode-order row is not
+                // offered either (TvdbConfig's F4), so a PIN field would be a
+                // control for a feature that does not exist on this box.
+                // Asked without a Context on purpose: the build's key is a
+                // constant, and the field's own text is already in state, so
+                // this needs no prefs read on every recomposition of the pane.
+                if (TvdbConfig.isConfigured || tvdbKeyInput.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val commitTvdbPin: (String) -> Unit = { value ->
+                        val pin = value.trim()
+                        val changed = pin != AppPreferences.getTvdbPin(context)
+                        tvdbPinInput = pin
+                        AppPreferences.setTvdbPin(context, pin)
+                        tvdbPinSaved = pin.isNotBlank()
+                        if (changed) {
+                            TvdbApiClient.forgetSession(context)
+                            probeTvdb()
+                        }
+                    }
+                    TvdbKeyFieldCard(
+                        title = "TheTVDB Subscriber PIN",
+                        description = "Only for a user-supported TVDB key. Leave this " +
+                            "blank when the key in use is the app's own.",
+                        placeholder = "Paste PIN",
+                        savedNote = "Saved — the next TVDB read logs in with this PIN.",
+                        input = tvdbPinInput,
+                        saved = tvdbPinSaved,
+                        revealable = !kidsKeysHidden,
+                        onInput = {
+                            tvdbPinInput = it.trim()
+                            tvdbPinSaved = false
+                        },
+                        onCommit = commitTvdbPin
+                    )
                 }
 
                 // Auto-fetch Subtitles moved to the Subtitles pane (settings reorg
@@ -5168,7 +5322,14 @@ fun SettingsScreen(
     if (showCustomPlayerPicker) {
         // Read here, not at composition: this is a query for every launchable
         // app on the box, and it is only ever wanted while this dialog is up.
-        val installedApps = remember { ExternalPlayer.allApps(context) }
+        //
+        // And off the main thread (audit 2026-12-15): the query walks every
+        // installed package, which on a slow box is long enough to stall the
+        // frame the dialog opens on. The dialog draws its empty state for the
+        // first frame and fills in when the walk answers.
+        val installedApps by produceState(initialValue = emptyList<ExternalPlayer.Installed>()) {
+            value = withContext(Dispatchers.IO) { ExternalPlayer.allApps(context) }
+        }
         SettingsCustomPlayerDialog(
             apps = installedApps,
             selectedPackage = customExternalPackage,
@@ -7870,6 +8031,89 @@ private fun SettingsRowContent(
             )
         }
         trailing()
+    }
+}
+
+/**
+ * One optional TheTVDB credential field (audit 2026-12-15).
+ *
+ * Drawn exactly like the API-key cards above it: the same raised plate, the
+ * same masked field with a reveal chip and a PASTE chip, and the same
+ * save-on-paste / on-done / on-blur rule. It is used twice - once for the
+ * viewer's own key, once for the subscriber PIN that goes with it - because
+ * both read sides were wired and pinned by TvdbOrderWiringContractTest while
+ * nothing ever wrote either value: the setters had no caller and no row.
+ *
+ * [revealable] is false on a kids profile, where a key may be replaced but not
+ * read back - the same rule every other key field here follows.
+ */
+@Composable
+private fun TvdbKeyFieldCard(
+    title: String,
+    description: String,
+    placeholder: String,
+    savedNote: String,
+    input: String,
+    saved: Boolean,
+    revealable: Boolean,
+    onInput: (String) -> Unit,
+    onCommit: (String) -> Unit,
+    /** A probe verdict line (Checking… / Working / Rejected), when there is one. */
+    status: String? = null,
+    /** True for Rejected: the line is drawn in the calm colour, not the accent. */
+    statusWarning: Boolean = false
+) {
+    val focusRequester = remember { FocusRequester() }
+    KBCard(
+        onClick = { focusRequester.requestFocus() },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KBSurfaceRaised, KBShapeSmall)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = title,
+                color = KBTextHi,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = description,
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .fillMaxWidth()
+            ) {
+                KBSecretField(
+                    value = input,
+                    revealable = revealable,
+                    onValueChange = onInput,
+                    placeholder = placeholder,
+                    modifier = Modifier.weight(1f).settingsTextEntryHold(),
+                    focusRequester = focusRequester,
+                    onDone = { onCommit(input) },
+                    onFocusChanged = { focusedNow -> if (!focusedNow) onCommit(input) }
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                KBPasteChip(onPaste = { pasted -> onCommit(pasted) })
+            }
+            val note = status ?: if (saved) savedNote else null
+            if (note != null) {
+                Text(
+                    text = note,
+                    color = if (statusWarning) KBTextLo else KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+            }
+        }
     }
 }
 

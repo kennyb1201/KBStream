@@ -17,6 +17,7 @@ import com.kennyb1201.kbstream.data.addon.SubtitleEntry
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
+import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import kotlinx.coroutines.CoroutineScope
@@ -867,7 +868,11 @@ internal object AddonSubtitleSource {
                 // read timeout from now.
                 batch?.markDead(failedHost)
             }
-            Log.w(TAG, "Subtitle download failed: $url", e)
+            // Host only (audit 2026-12-15): an add-on subtitle URL can carry a
+            // token in its path or query, and this line is the one that fires
+            // on every failed download. The host is what tells a dead add-on
+            // from a bad track.
+            Log.w(TAG, "Subtitle download failed: ${Redaction.hostOnly(url)}", e)
             null
         }
     }

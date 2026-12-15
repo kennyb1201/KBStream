@@ -115,6 +115,20 @@
     private final android.view.View surfaceView;
 }
 
+# --- Media3 AspectRatioFrameLayout private ratio field (audit 2026-12-15) ---
+# The forced 16:9 / 4:3 pin reflects into this field too (NativePlayerActivity's
+# applyForcedAspect, and the unpin path that restores the stream's own ratio),
+# for the same reason as the surface swap above: Media3 exposes no setter.
+#
+# Without this rule R8 renames the field in a release build and the pin stops
+# working - silently, because both call sites catch the NoSuchFieldException and
+# treat it as "this Media3 renamed the field, so the feature is off". Debug
+# builds keep working, which is exactly how a rule this file is missing goes
+# unnoticed until a release APK is on a TV.
+-keepclassmembers class androidx.media3.ui.AspectRatioFrameLayout {
+    private float videoAspectRatio;
+}
+
 # --- FFmpeg decoder extension: the reflection-loaded renderers ---
 # DefaultRenderersFactory instantiates these two by NAME
 # (Class.forName("androidx.media3.decoder.ffmpeg....")), so R8 must not rename

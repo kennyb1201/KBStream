@@ -3597,30 +3597,57 @@ for ((metaAddon, response, error) in probeResults) {
     }
 
     private fun loadEpisodeOrders() {
-        if (!TvdbConfig.isConfigured) return
         // Movies have no episodes; a synthetic (addon-videos) detail has no TMDB
-        // season list to join to, so it has no order to offer either.
-        if (_isSyntheticDetail.value || mediaType != "series") return
-
-        val detail = _tmdbDetail.value ?: return
-        val tmdbId = detail.id.takeIf { it > 0 } ?: return
-        val seasons = detail.seasons.map { it.seasonNumber }.filter { it > 0 }
+        // season list to join to, so it has no order to offer either. Both are
+        // named in the diagnostics line, so a paste can tell "not a series" from
+        // "the feature is dead" (spec 2026-12-14, F0).
+        val notSeries = _isSyntheticDetail.value || mediaType != "series"
+        val detail = _tmdbDetail.value
+        val tmdbId = detail?.id?.takeIf { it > 0 }
+        val seasons = detail?.seasons?.map { it.seasonNumber }?.filter { it > 0 }.orEmpty()
 
         viewModelScope.launch {
+            // The device's answer, not the build's: a viewer who pasted their own
+            // TVDB key gets the picker on a build that shipped without one. Read
+            // off the main thread - the credential store is a disk-backed shim,
+            // and the Detail paint must not pay for it.
+            val credentials = withContext(Dispatchers.IO) { TvdbConfig.credentials(app) }
+            val configured = credentials.apiKey.isNotBlank()
+            val leg = if (credentials.isUser) "user" else "builtin"
+
+            if (notSeries) {
+                logOrders(configured, leg, null, 0, "not-series")
+                return@launch
+            }
+            if (detail == null || tmdbId == null) {
+                logOrders(configured, leg, null, 0, "no-id")
+                return@launch
+            }
+
             // The store key must be the RESOLVED stream root (`tt...`), not the
             // route id: the add-on request is named by that root, so that is the
             // root the translation looks the catalogue up under (see
             // AddonRepository.orderTranslatedId).
-            val rootId = runCatching { awaitStreamRootId(imdbId) }
-                .getOrDefault(imdbId)
-                .ifBlank { imdbId }
+            //
+            // The root wait and the TVDB id resolve are independent, so they run
+            // TOGETHER: the row used to pay for both in series, and a slow Detail
+            // leg (a 100 s episode load in the field report) must not be able to
+            // hold it back (spec 2026-12-14, F0).
+            val rootDeferred = async {
+                runCatching { awaitStreamRootId(imdbId) }
+                    .getOrDefault(imdbId)
+                    .ifBlank { imdbId }
+            }
+            val tvdbId = resolveTvdbIdOnce(tmdbId)
+            val rootId = rootDeferred.await()
             val stable = EpisodeSchemeStore.stableShowId(rootId, tmdbId) ?: return@launch
 
             _episodeOrder.value = TvdbOrderRepository.chosen(getApplication(), stable)
 
-            val tvdbId = resolveTvdbIdOnce(tmdbId) ?: return@launch
-
-            _episodeOrders.value = TvdbOrderRepository.options(getApplication(), stable, tvdbId)
+            // Published the moment TVDB answers: the join below is a second
+            // round trip, and the row must not wait for it.
+            val lookup = TvdbOrderRepository.lookup(getApplication(), stable, tvdbId)
+            _episodeOrders.value = lookup.options
 
             val chosen = TvdbOrderRepository.chosen(getApplication(), stable)
             // A choice older than its cached join is rebuilt here rather than on
@@ -3635,6 +3662,27 @@ for ((metaAddon, response, error) in probeResults) {
                 _loadedSeason.value?.let { season -> loadEpisodesForSeason(season) }
             }
         }
+    }
+
+    /**
+     * The F0 diagnostics line: one per Detail open, and never a key or a PIN.
+     *
+     * The picker's silent failure was that every leg answered the same nothing,
+     * so this names the leg. The repository writes the same line for a series;
+     * this one covers the opens that never reach it.
+     */
+    private fun logOrders(
+        configured: Boolean,
+        leg: String,
+        tvdbId: Int?,
+        options: Int,
+        reason: String
+    ) {
+        Log.i(
+            "TvdbOrders",
+            "tvdb.orders configured=${if (configured) "yes" else "no"} key=$leg " +
+                "tvdbId=${tvdbId ?: "none"} options=$options reason=$reason"
+        )
     }
 
     /** One positive TVDB id for this Detail instance; an outage is not remembered. */

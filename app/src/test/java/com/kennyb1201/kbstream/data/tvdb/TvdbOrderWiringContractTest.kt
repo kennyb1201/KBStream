@@ -30,6 +30,7 @@ class TvdbOrderWiringContractTest {
     private val phoneScreen by lazy { source(PHONE_DETAIL_SCREEN) }
     private val picker by lazy { source(EPISODE_ORDER_SECTION) }
     private val prefs by lazy { source(APP_PREFERENCES) }
+    private val settingsScreen by lazy { source(TV_SETTINGS_SCREEN) }
     private val gradle by lazy {
         repoFile("app/build.gradle.kts", "build.gradle.kts")
     }
@@ -97,10 +98,62 @@ class TvdbOrderWiringContractTest {
                 tokenStore.contains("const val KEY_EXPIRES_AT") &&
                 !tokenStore.contains("pin")
         )
+        // The credential pair moved behind TvdbConfig.credentials (spec
+        // 2026-12-14, F1): the login now reads one pair instead of the key and
+        // the PIN separately, so a probe and a login can never test one pair and
+        // use another. The rule itself is unchanged - pin ONLY when present.
         assertTrue(
             "the login body adds pin ONLY when one is configured",
-            client.contains("val pin = runCatching { AppPreferences.getTvdbPin(context) }.getOrDefault(\"\")") &&
+            client.contains("val creds = TvdbConfig.credentials(context)") &&
                 client.contains("if (pin.isNotBlank()) payload.put(\"pin\", pin)")
+        )
+    }
+
+    @Test
+    fun `the subscriber PIN can actually be entered (audit 2026-12-15)`() {
+        // The read side above was pinned while nothing ever wrote the value:
+        // setTvdbPin had no caller and no row, so a build whose TVDB key is a
+        // user-supported one could never log in - the login simply omitted the
+        // pin and TVDB refused it. This pins the write side, which is what makes
+        // the read side reachable.
+        assertTrue(
+            "Settings offers a field that writes the PIN",
+            settingsScreen.contains("AppPreferences.setTvdbPin(context, pin)")
+        )
+        assertTrue(
+            "and a real change drops the cached session, or the old token keeps working",
+            settingsScreen.contains("TvdbApiClient.forgetSession(context)") &&
+                client.contains("fun forgetSession(context: Context)") &&
+                client.contains("TvdbTokenStore(context.applicationContext).clear()")
+        )
+    }
+
+    @Test
+    fun `a viewer's own TVDB key wins over the build's (audit 2026-12-15)`() {
+        assertTrue(
+            "the saved key is read first and the build's key is the fallback",
+            config.contains("fun credentials(context: Context): TvdbCredentials") &&
+                config.contains("userKey.isNotBlank() -> TvdbCredentials(userKey, pin, TvdbKeyLeg.USER)") &&
+                config.contains("else -> TvdbCredentials(apiKey, \"\", TvdbKeyLeg.BUILTIN)") &&
+                config.contains("fun apiKey(context: Context): String = credentials(context).apiKey")
+        )
+        assertTrue(
+            "every read path asks the DEVICE, not the build, or a pasted key " +
+                "would never be used",
+            client.contains("if (!TvdbConfig.isConfigured(context))") &&
+                client.contains("val creds = TvdbConfig.credentials(context)") &&
+                client.contains("val payload = JSONObject().put(\"apikey\", apiKey)") &&
+                repository.contains("!configured -> OrdersLookup(emptyList(), false, \"no-key\")")
+        )
+        assertTrue(
+            "the key is a synced credential, in the same store and blob as the PIN",
+            prefs.contains("private const val KEY_TVDB_API_KEY = \"tvdb_api_key\"") &&
+                prefs.contains("KEY_TVDB_API_KEY,\n        KEY_TVDB_PIN")
+        )
+        assertTrue(
+            "Settings writes it, and a real change drops the cached session",
+            settingsScreen.contains("AppPreferences.setTvdbApiKey(context, key)") &&
+                settingsScreen.contains("TvdbApiClient.forgetSession(context)")
         )
     }
 
@@ -126,11 +179,16 @@ class TvdbOrderWiringContractTest {
 
     @Test
     fun `nothing is fetched until a screen asks, and a movie never asks`() {
+        // The gate moved from the BUILD's key to the DEVICE's (audit
+        // 2026-12-15): a viewer who pastes their own TVDB key must get the
+        // picker on a build that shipped without one, so the question is asked
+        // with a Context. The pin is the same gate, one argument wider - not a
+        // weaker one.
         assertTrue(
             "the ViewModel's loader is gated on a TV page that has painted",
             detailVm.contains("private fun loadEpisodeOrders()") &&
-                detailVm.contains("if (!TvdbConfig.isConfigured) return") &&
-                detailVm.contains("if (_isSyntheticDetail.value || mediaType != \"series\") return")
+                detailVm.contains("val configured = credentials.apiKey.isNotBlank()") &&
+                detailVm.contains("val notSeries = _isSyntheticDetail.value || mediaType != \"series\"")
         )
         assertTrue(
             "and the call site is the detail paint, not a sweep",
@@ -139,12 +197,15 @@ class TvdbOrderWiringContractTest {
         )
         assertTrue(
             "the repository refuses early with no key or no tvdb id",
-            repository.contains("if (!TvdbConfig.isConfigured) return emptyList()") &&
-                repository.contains("val id = tvdbId?.takeIf { it > 0 } ?: return emptyList()")
+            repository.contains("!configured -> OrdersLookup(emptyList(), false, \"no-key\")") &&
+                repository.contains(
+                    "id == null || key == null -> OrdersLookup(emptyList(), true, \"no-id\")"
+                )
         )
         assertTrue(
             "a series with no alternate order is one option, which is no picker",
-            repository.contains("return if (options.size > 1) options else emptyList()")
+            repository.contains("OrdersLookup(options, true, \"ok\")") &&
+                repository.contains("OrdersLookup(emptyList(), true, \"single-order\")")
         )
     }
 
@@ -363,5 +424,7 @@ class TvdbOrderWiringContractTest {
         const val PHONE_DETAIL_SCREEN = "com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
         const val EPISODE_ORDER_SECTION = "com/kennyb1201/kbstream/ui/detail/EpisodeOrderSection.kt"
         const val APP_PREFERENCES = "com/kennyb1201/kbstream/data/settings/AppPreferences.kt"
+        const val TV_SETTINGS_SCREEN =
+            "com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
     }
 }

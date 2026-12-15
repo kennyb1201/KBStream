@@ -161,8 +161,10 @@ import com.kennyb1201.kbstream.ui.theme.kbCustomAccentState
 import com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors
 import com.kennyb1201.kbstream.work.TorBoxLibraryWorker
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /*
  * Settings, for a finger.
@@ -2794,8 +2796,18 @@ private fun PlaybackPaneMobile() {
         }
 
         if (showCustomPlayerPicker) {
+            // Off the main thread (audit 2026-12-15): this walks every installed
+            // package, and it used to run straight in composition - so it ran
+            // again on every recomposition of this branch, on the frame the
+            // sheet opens on. The sheet draws its empty state first and fills
+            // in when the walk answers.
+            val installedApps by produceState(
+                initialValue = emptyList<ExternalPlayer.Installed>()
+            ) {
+                value = withContext(Dispatchers.IO) { ExternalPlayer.allApps(context) }
+            }
             CustomPlayerPickerMobile(
-                apps = ExternalPlayer.allApps(context),
+                apps = installedApps,
                 selectedPackage = customExternalPackage,
                 onPick = { app ->
                     customExternalPackage = app.packageName

@@ -57,8 +57,18 @@ internal object TvdbOrderStore {
     /** 7d on disk. */
     const val DISK_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 
-    /** A failed series read is not retried for an hour. */
-    const val FAILURE_TTL_MS = 60L * 60L * 1000L
+    /**
+     * How long a failed series read is left alone before it is asked again.
+     *
+     * Five minutes, not the hour this shipped with (spec 2026-12-14, F0). An
+     * hour was chosen to keep a dead TVDB from being asked on every Detail open,
+     * but it also meant ONE transient login or transport failure hid the picker
+     * for the rest of the hour - and, because the park is per show and nothing
+     * cleared it, the row could stay missing for a show the viewer kept
+     * reopening. Five minutes still bounds the retries (one request per open, at
+     * most) and a credential change clears every park outright.
+     */
+    const val FAILURE_TTL_MS = 5L * 60L * 1000L
 
     private val memoryCatalogue = ConcurrentHashMap<String, Pair<Long, TvdbCatalogue>>()
     private val memoryTypes = ConcurrentHashMap<String, Pair<Long, List<TvdbSeasonType>>>()
@@ -229,6 +239,23 @@ internal object TvdbOrderStore {
         val key = keyFor(stableShowId) ?: return
         runCatching {
             prefs(context)?.edit()?.remove(KEY_FAILURE_PREFIX + key)?.apply()
+        }
+    }
+
+    /**
+     * Drops every show's failure park (spec 2026-12-14, F0).
+     *
+     * Called when the TVDB credentials change: a park recorded while the old key
+     * or PIN was in force must not hide the picker from the new pair.
+     */
+    fun clearAllFailures(context: Context?) {
+        val store = prefs(context) ?: return
+        runCatching {
+            val keys = store.all.keys.filter { it.startsWith(KEY_FAILURE_PREFIX) }
+            if (keys.isEmpty()) return@runCatching
+            val edit = store.edit()
+            keys.forEach { edit.remove(it) }
+            edit.apply()
         }
     }
 
