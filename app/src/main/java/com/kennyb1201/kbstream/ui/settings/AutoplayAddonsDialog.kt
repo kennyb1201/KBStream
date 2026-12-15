@@ -348,6 +348,18 @@ private fun AutoplayAddonRow(
 internal const val AUTOPLAY_TAG = "AUTOPLAY_ADDONS"
 
 /**
+ * Logs the settings page's return trip failing to take focus back.
+ *
+ * The call sits in [SettingsScreen], but the log does not: that file holds
+ * every API key, and its contract is that it never logs at all. The line is
+ * kept here so a paste can still tell a return that landed from one that did
+ * not (audit of the 2026-12-14 spec, item 4).
+ */
+internal fun logAutoplayFocusReturnMiss(attempts: Int) {
+    Log.w(AUTOPLAY_TAG, "the Autoplay Add-ons row never took focus back in $attempts frames")
+}
+
+/**
  * How many frames the landing effect may try before it gives up.
  *
  * Generous on purpose: the bound that matters is the dialog's own lifetime (the

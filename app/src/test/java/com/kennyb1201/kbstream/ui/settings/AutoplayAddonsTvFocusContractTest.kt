@@ -185,10 +185,21 @@ class AutoplayAddonsTvFocusContractTest {
         // so when it cannot land.
         val effect = settings.substringAfter("LaunchedEffect(autoplayAddonsOpen) {")
             .substringBefore("if (autoplayAddonsOpen) {\n        AutoplayAddonsDialog(")
+        // The effect asks for the log; the log itself lives in the dialog's
+        // file, because SettingsScreen.kt holds every API key and its contract
+        // is that it never logs at all (KeyFieldMaskingContractTest).
         assertTrue(
-            "a failed return must leave a log line under the focus tag",
-            effect.contains("never took focus back in") &&
-                effect.contains("AUTOPLAY_TAG")
+            "a failed return must ask for a log line under the focus tag",
+            effect.contains("logAutoplayFocusReturnMiss(AUTOPLAY_FOCUS_RETURN_ATTEMPTS)")
+        )
+        assertTrue(
+            "and that call must draw the line under the focus tag",
+            dialog.contains("internal fun logAutoplayFocusReturnMiss(") &&
+                dialog.contains(
+                    "Log.w(AUTOPLAY_TAG, \"the Autoplay Add-ons row never took focus " +
+                        "back in \$attempts frames\")"
+                ) &&
+                !settings.contains("Log.")
         )
         assertTrue(
             "and its budget must be the hand-over's order, not a handful of frames",

@@ -31,10 +31,11 @@ class KeyFieldMaskingContractTest {
     fun `the four credential fields render masked`() {
         assertEquals(
             // ...Anime Skip's client id with the anime leg, the fanart.tv
-            // personal key with the artwork leg, and TheSportsDB's optional key
-            // with the sports leg.
-            "the seven key rows all use the masked field",
-            7,
+            // personal key with the artwork leg, TheSportsDB's optional key
+            // with the sports leg, and the shared TVDB key/PIN card (one
+            // masked field for both of its rows).
+            "the key rows all use the masked field",
+            8,
             Regex("KBSecretField\\(").findAll(settings).count()
         )
         listOf(
@@ -51,6 +52,12 @@ class KeyFieldMaskingContractTest {
                 settings.contains("KBSecretField( value = $input,")
             )
         }
+        assertTrue(
+            "the TVDB key and PIN share the masked card, never a plain KBTextField",
+            settings.contains("KBSecretField( value = input,") &&
+                Regex(Regex.escape("input = tvdbKeyInput")).findAll(settings).count() == 1 &&
+                Regex(Regex.escape("input = tvdbPinInput")).findAll(settings).count() == 1
+        )
     }
 
     @Test
@@ -209,8 +216,8 @@ class KeyFieldMaskingContractTest {
         // attached to nothing), while the eye chip - the only press that would
         // unmask a stored value - is suppressed for the same profiles.
         assertEquals(
-            "all seven secret fields keep the kids rule",
-            7,
+            "every secret field keeps the kids rule, the two TVDB ones included",
+            9,
             Regex("revealable = !kidsKeysHidden").findAll(settings).count()
         )
         assertFalse(

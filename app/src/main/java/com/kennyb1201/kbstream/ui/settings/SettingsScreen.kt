@@ -2302,8 +2302,8 @@ fun SettingsScreen(
                 }
                 TvdbKeyFieldCard(
                     title = "TheTVDB API Key",
-                    description = "Optional. Your own thetvdb.com key. Blank uses the " +
-                        "app's key, which is what the episode-order picker runs on today.",
+                    description = "Use your own thetvdb.com key for episode orders; " +
+                        "blank uses the app's key.",
                     placeholder = "Paste key",
                     savedNote = "Saved — TVDB now uses your key.",
                     status = when {
@@ -2346,8 +2346,8 @@ fun SettingsScreen(
                     }
                     TvdbKeyFieldCard(
                         title = "TheTVDB Subscriber PIN",
-                        description = "Only for a user-supported TVDB key. Leave this " +
-                            "blank when the key in use is the app's own.",
+                        description = "Needed only with a user-supported TVDB key; " +
+                            "leave it blank for the app's own key.",
                         placeholder = "Paste PIN",
                         savedNote = "Saved — the next TVDB read logs in with this PIN.",
                         input = tvdbPinInput,
@@ -5271,12 +5271,9 @@ fun SettingsScreen(
             }
         }
         // Silent before: a return that never landed read exactly like a return
-        // that did, so a paste could not tell them apart.
-        Log.w(
-            AUTOPLAY_TAG,
-            "the Autoplay Add-ons row never took focus back in " +
-                "$AUTOPLAY_FOCUS_RETURN_ATTEMPTS frames"
-        )
+        // that did, so a paste could not tell them apart. The log itself lives
+        // in AutoplayAddonsDialog.kt - this file never logs.
+        logAutoplayFocusReturnMiss(AUTOPLAY_FOCUS_RETURN_ATTEMPTS)
     }
 
     if (autoplayAddonsOpen) {
