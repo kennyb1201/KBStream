@@ -36,6 +36,9 @@ object TvdbConfig {
      */
     const val API_BASE = "https://api4.thetvdb.com/v4"
 
+    /** The public API host only, for diagnostics (never a URL or query). */
+    val API_HOST: String get() = API_BASE.substringAfter("://").substringBefore('/')
+
     /** What every request calls itself, so a report pins the release. */
     const val USER_AGENT = "KBStream/" + BuildConfig.VERSION_NAME
 
@@ -72,8 +75,8 @@ object TvdbConfig {
      * profiles on one device can use different keys.
      */
     fun credentials(context: Context): TvdbCredentials {
-        val userKey = AppPreferences.getTvdbApiKey(context)
-        val pin = AppPreferences.getTvdbPin(context)
+        val userKey = tvdbRequestCredential(AppPreferences.getTvdbApiKey(context)).orEmpty()
+        val pin = tvdbRequestCredential(AppPreferences.getTvdbPin(context)).orEmpty()
         return when {
             userKey.isNotBlank() -> TvdbCredentials(userKey, pin, TvdbKeyLeg.USER)
             pin.isNotBlank() -> TvdbCredentials(apiKey, pin, TvdbKeyLeg.USER)

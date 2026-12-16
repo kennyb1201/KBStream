@@ -26,7 +26,7 @@ public const val MAX_API_KEY_LENGTH: Int = 256
 public fun apiKeyValueRejection(raw: String): String? {
     val value = raw.trim()
     if (value.isEmpty()) return null
-    if (value.any { it.isWhitespace() }) {
+    if (value.any { it.isWhitespace() || it.isISOControl() }) {
         return "Refused — a key has no spaces or line breaks. The earlier value is kept."
     }
     if (value.length > MAX_API_KEY_LENGTH) {

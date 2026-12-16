@@ -81,6 +81,9 @@ internal object TvdbApiClient {
 
     private val JSON = "application/json".toMediaType()
 
+    /** Header-safe User-Agent: only printable ASCII ever reaches OkHttp. */
+    private val userAgent = tvdbHeaderSafe(TvdbConfig.USER_AGENT, "KBStream")
+
     private val httpClient = BaseHttpClient.derived {
         callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
@@ -549,6 +552,7 @@ internal object TvdbApiClient {
         if (inBackgroundCall() && TvdbForegroundGate.busy()) return Get.Yielded
         val loginOutcome = login(context, forceLogin)
         val token = (loginOutcome as? LoginOutcome.Token)?.value
+            ?.takeIf { tvdbTokenShapeOk(it) }
             ?: return Get.LoginFailed(loginOutcome.code)
 
         return runCatching {
@@ -561,7 +565,7 @@ internal object TvdbApiClient {
             val request =
                 Request.Builder()
                     .url(url)
-                    .header("User-Agent", TvdbConfig.USER_AGENT)
+                    .header("User-Agent", userAgent)
                     .header("Accept", "application/json")
                     .header("Authorization", "Bearer $token")
                     .get()
@@ -621,7 +625,11 @@ internal object TvdbApiClient {
         /** Anything else: transport (0), 5xx, 429, or a 2xx with no token. */
         data class Failed(
             override val code: Int,
-            override val errorClass: String = TVDB_ERR_NONE
+            override val errorClass: String = TVDB_ERR_NONE,
+            /** Top app frame, class + method only, for diagnostics (fix round 2). */
+            val failureAt: String = "",
+            /** Sanitized exception message, credential values reduced to shape. */
+            val failureMessage: String = ""
         ) : LoginOutcome
     }
 
@@ -637,8 +645,25 @@ internal object TvdbApiClient {
      * clients without a user-supported key to remove `pin` from the call
      * entirely, and a blank string is not the same request.
      */
-    private suspend fun requestLogin(apiKey: String, pin: String): LoginOutcome {
-        if (apiKey.isBlank()) return LoginOutcome.Failed(0)
+    private suspend fun requestLogin(rawApiKey: String, rawPin: String): LoginOutcome {
+        if (rawApiKey.isBlank()) return LoginOutcome.Failed(0)
+        // Normalize once, here, so no whitespace, line break or control char
+        // ever reaches request construction raw (fix round 2).
+        val apiKey = tvdbRequestCredential(rawApiKey) ?: return LoginOutcome.Failed(
+            0,
+            TVDB_ERR_INVALID_CREDENTIAL,
+            failureAt = "TvdbApiClient.requestLogin",
+            failureMessage = "credential contains whitespace or control characters"
+        )
+        if (apiKey.isEmpty()) return LoginOutcome.Failed(0)
+        val pin = if (rawPin.isBlank()) "" else {
+            tvdbRequestCredential(rawPin) ?: return LoginOutcome.Failed(
+                0,
+                TVDB_ERR_INVALID_CREDENTIAL,
+                failureAt = "TvdbApiClient.requestLogin",
+                failureMessage = "credential contains whitespace or control characters"
+            )
+        }
         val payload = JSONObject().put("apikey", apiKey)
         if (pin.isNotBlank()) payload.put("pin", pin)
         return withContext(Dispatchers.IO) {
@@ -649,7 +674,7 @@ internal object TvdbApiClient {
                 val request =
                     Request.Builder()
                         .url("$TvdbConfig.API_BASE/login")
-                        .header("User-Agent", TvdbConfig.USER_AGENT)
+                        .header("User-Agent", userAgent)
                         .header("Accept", "application/json")
                         .post(payload.toString().toRequestBody(JSON))
                         .build()
@@ -657,9 +682,13 @@ internal object TvdbApiClient {
                 httpClient.newCall(request).execute().use { response ->
                     when {
                         response.isSuccessful -> {
-                            val token = JSONObject(response.body?.string().orEmpty())
-                                .optJSONObject("data")?.optString("token")?.trim().orEmpty()
-                            if (token.isEmpty()) {
+                            val parsed = runCatching {
+                                JSONObject(response.body?.string().orEmpty())
+                            }.getOrNull()
+                            val token = tvdbSafeToken(
+                                parsed?.optJSONObject("data")?.optString("token")
+                            )
+                            if (token == null) {
                                 LoginOutcome.Failed(response.code, TVDB_ERR_NO_TOKEN)
                             } else {
                                 LoginOutcome.Token(token, response.code)
@@ -682,7 +711,13 @@ internal object TvdbApiClient {
                 }
             }.getOrElse { error ->
                 Log.w(TAG, "TVDB login failed: ${error.javaClass.simpleName}")
-                LoginOutcome.Failed(0, tvdbFailureClass(error))
+                LoginOutcome.Failed(0, tvdbFailureClass(error)).copy(
+                    failureAt = tvdbThrowingFrame(error),
+                    failureMessage = tvdbSanitizedFailureMessage(
+                        error,
+                        listOf(rawApiKey, rawPin, apiKey, pin)
+                    )
+                )
             }
         }
     }
@@ -842,9 +877,15 @@ internal object TvdbApiClient {
         }
 
         val token = (outcome as? LoginOutcome.Token)?.value
+        val failureDetail = (outcome as? LoginOutcome.Failed)?.let { failed ->
+            buildString {
+                if (failed.failureAt.isNotBlank()) append(" at=${failed.failureAt}")
+                if (failed.failureMessage.isNotBlank()) append(" msg=${failed.failureMessage}")
+            }
+        }.orEmpty()
         val loginLine = "tvdb key=${if (usedLeg == TvdbKeyLeg.USER) "user" else "builtin"} " +
             "fallback=${if (usedFallback) 1 else 0} http=${outcome.code} " +
-            "err=${outcome.errorClass}"
+            "err=${outcome.errorClass}$failureDetail host=${TvdbConfig.API_HOST}"
         Log.i(TAG, loginLine)
         // The login's leg, fallback and HTTP answer travel in the paste beside
         // tvdb.orders (F0, follow-up 3): logcat alone left a failed login

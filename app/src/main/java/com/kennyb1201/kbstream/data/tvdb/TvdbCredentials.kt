@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.tvdb
 
+import com.kennyb1201.kbstream.data.settings.MAX_API_KEY_LENGTH
 import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
@@ -72,7 +73,132 @@ internal const val TVDB_ERR_TIMEOUT = "timeout"
 internal const val TVDB_ERR_REFUSED = "refused"
 internal const val TVDB_ERR_RESET = "reset"
 internal const val TVDB_ERR_NO_TOKEN = "no-token"
+internal const val TVDB_ERR_INVALID_CREDENTIAL = "other:InvalidCredential"
 internal const val TVDB_ERR_OTHER_PREFIX = "other:"
+
+/**
+ * One TVDB credential made safe for request construction (spec 2026-12-16).
+ *
+ * A saved key/PIN is trimmed, and any interior whitespace, line break or control
+ * character refuses the value instead of letting it reach the request. Returns
+ * empty for a blank value and null for a refused one. No value is logged.
+ */
+internal fun tvdbRequestCredential(raw: String): String? {
+    val value = raw.trim()
+    if (value.isEmpty()) return ""
+    if (value.length > MAX_API_KEY_LENGTH) return null
+    if (value.any { it.isWhitespace() || it.isISOControl() }) return null
+    if (value.any { it.code > 0x7E }) return null
+    return value
+}
+
+/** Printable ASCII header value, matching OkHttp's header rule, with a fallback. */
+internal fun tvdbHeaderSafe(raw: String, fallback: String): String {
+    val cleaned = raw.filter { it in '\u0020'..'\u007e' }.trim()
+    return cleaned.ifEmpty { fallback }
+}
+
+/** Whether a bearer token can be sent in a header without quoting or control risk. */
+internal fun tvdbTokenShapeOk(token: String): Boolean {
+    if (token.isEmpty() || token.length > 4096) return false
+    return token.all { c ->
+        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' ||
+            c == '.' || c == '-' || c == '_' || c == '~' || c == '+' || c == '/' || c == '='
+    }
+}
+
+/** A trimmed token only when it has a safe header shape. */
+internal fun tvdbSafeToken(raw: String?): String? {
+    val token = raw?.trim().orEmpty()
+    return token.takeIf { tvdbTokenShapeOk(it) }
+}
+
+/** The top app stack frame as `Class.method`; no values, no synthetic lambda frame. */
+internal fun tvdbThrowingFrame(error: Throwable): String {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < 5) {
+        val appFrames = current.stackTrace.filter {
+            it.className.startsWith("com.kennyb1201.kbstream.") &&
+                '$' !in it.className.substringAfterLast('.')
+        }
+        appFrames.firstOrNull { !it.methodName.startsWith("access$") }
+            ?.let { frame ->
+                val owner = frame.className.substringAfterLast('.').substringBefore('$')
+                return "$owner.${frame.methodName}"
+            }
+        current = current.cause
+        depth++
+    }
+    return ""
+}
+
+/**
+ * Sanitized exception text for diagnostics (spec 2026-12-16).
+ *
+ * Known credential values become only their shape, URLs lose query/userinfo,
+ * bearer/JWT/key-value patterns are redacted, quoted and bracketed fragments are
+ * removed, controls collapse to spaces, and the result is capped. It can never
+ * carry a key, PIN, token, URL query or response body.
+ */
+internal fun tvdbSanitizedFailureMessage(
+    error: Throwable,
+    secrets: List<String> = emptyList()
+): String {
+    var text = error.message.orEmpty()
+    if (text.isBlank()) {
+        var cause = error.cause
+        var depth = 0
+        while (cause != null && depth < 5) {
+            if (!cause.message.isNullOrBlank()) {
+                text = cause.message.orEmpty()
+                break
+            }
+            cause = cause.cause
+            depth++
+        }
+    }
+    if (text.isBlank()) return ""
+    text = Regex("""(?is)<[^>]+>.*?</[^>]+>""").replace(text, "<redacted>")
+    text = Regex("""<[^>]*>""").replace(text, "<redacted>")
+    secrets
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .sortedByDescending { it.length }
+        .forEach { secret ->
+            if (text.contains(secret)) {
+                text = text.replace(secret, tvdbSecretShape(secret))
+            }
+        }
+    text = Regex("""(?i)\bhttps?://[^\s"'<>]+""").replace(text) { match ->
+        val raw = match.value
+        val noUser = Regex("""(?<=://)[^/@\s]+@""").replace(raw, "<redacted>@")
+        noUser.substringBefore('?').substringBefore('#')
+    }
+    text = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+""").replace(text, "Bearer <redacted>")
+    text = Regex("""\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\b""")
+        .replace(text, "<redacted>")
+    text = Regex(
+        """(?i)\b(apikey|api_key|pin|token|authorization|password|secret)\b\s*[=:]\s*[^\s,;]+"""
+    ).replace(text, "<redacted>")
+    text = Regex("\"[^\"]*\"").replace(text, "\"<redacted>\"")
+    text = text.map { if (it.isISOControl()) ' ' else it }
+        .joinToString("")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    return if (text.length > 160) text.take(160).trimEnd() + "…" else text
+}
+
+private fun tvdbSecretShape(secret: String): String {
+    val shape = when {
+        secret.all { it.isDigit() } -> "digits"
+        secret.all { it.isLetterOrDigit() } -> "alnum"
+        secret.all { it in '\u0020'..'\u007e' } -> "ascii"
+        else -> "other"
+    }
+    return "[redacted:len=${secret.length}:class=$shape]"
+}
 
 /**
  * Names one transport failure from the exception that reached us.

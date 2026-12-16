@@ -88,8 +88,7 @@ internal class TvdbTokenStore(
      * or it is close enough to expiry that a long fetch could cross it.
      */
     fun token(): String? {
-        val value = prefs?.getString(KEY_ACCESS_TOKEN, null)?.trim().orEmpty()
-        if (value.isEmpty()) return null
+        val value = tvdbSafeToken(prefs?.getString(KEY_ACCESS_TOKEN, null)) ?: return null
         val expiresAt = prefs?.getLong(KEY_EXPIRES_AT, 0L) ?: 0L
         if (expiresAt <= System.currentTimeMillis()) return null
         return value

@@ -85,6 +85,12 @@
 # path keeps its inlining.
 -keepnames class com.kennyb1201.kbstream.ui.player.**
 
+# --- TVDB failure diagnostics: app frame names are printed into the paste ---
+# The TVDB login line carries `at=Class.method` (spec 2026-12-16). Keeping this
+# client's names keeps that frame readable in a release build; values are never
+# printed.
+-keep class com.kennyb1201.kbstream.data.tvdb.TvdbApiClient { *; }
+
 # --- Moshi custom adapter methods ---
 -keepclasseswithmembers class * {
     @com.squareup.moshi.FromJson <methods>;

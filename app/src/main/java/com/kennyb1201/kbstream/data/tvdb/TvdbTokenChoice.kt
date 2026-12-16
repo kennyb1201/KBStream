@@ -31,7 +31,7 @@ internal fun tvdbTokenStep(
     stored: String?
 ): TvdbTokenStep = when {
     forceLogin -> TvdbTokenStep.Mint
-    !memory.isNullOrEmpty() -> TvdbTokenStep.Use(memory)
-    !stored.isNullOrEmpty() -> TvdbTokenStep.Use(stored)
+    !memory.isNullOrEmpty() && tvdbTokenShapeOk(memory) -> TvdbTokenStep.Use(memory)
+    !stored.isNullOrEmpty() && tvdbTokenShapeOk(stored) -> TvdbTokenStep.Use(stored)
     else -> TvdbTokenStep.Mint
 }

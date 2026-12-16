@@ -36,6 +36,8 @@ class ApiKeyValueGuardTest {
         assertNotNull("a space in the middle is not a key", apiKeyValueRejection("two words"))
         assertNotNull("a newline in the middle is not a key", apiKeyValueRejection("abc\ndef"))
         assertNotNull("a tab in the middle is not a key", apiKeyValueRejection("abc\tdef"))
+        assertNotNull("a NUL control char is not in a key", apiKeyValueRejection("abc\u0000def"))
+        assertNotNull("a DEL control char is not in a key", apiKeyValueRejection("abc\u007fdef"))
     }
 
     @Test

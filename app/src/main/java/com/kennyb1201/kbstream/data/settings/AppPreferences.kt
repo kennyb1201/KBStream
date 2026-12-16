@@ -2858,7 +2858,9 @@ object AppPreferences {
         apiKeyPrefs(context).getString(KEY_TVDB_API_KEY, "")?.trim().orEmpty()
 
     fun setTvdbApiKey(context: Context, key: String) {
-        apiKeyPrefs(context).edit().putString(KEY_TVDB_API_KEY, key.trim()).apply()
+        val clean = key.trim()
+        if (apiKeyValueRejection(clean) != null) return
+        apiKeyPrefs(context).edit().putString(KEY_TVDB_API_KEY, clean).apply()
         // Never leave a plaintext copy behind.
         prefs(context).edit().remove(KEY_TVDB_API_KEY).apply()
         stampApiKeyEdit(context, KEY_TVDB_API_KEY, System.currentTimeMillis())
@@ -2869,7 +2871,9 @@ object AppPreferences {
         apiKeyPrefs(context).getString(KEY_TVDB_PIN, "")?.trim().orEmpty()
 
     fun setTvdbPin(context: Context, pin: String) {
-        apiKeyPrefs(context).edit().putString(KEY_TVDB_PIN, pin.trim()).apply()
+        val clean = pin.trim()
+        if (apiKeyValueRejection(clean) != null) return
+        apiKeyPrefs(context).edit().putString(KEY_TVDB_PIN, clean).apply()
         // Never leave a plaintext copy behind.
         prefs(context).edit().remove(KEY_TVDB_PIN).apply()
         stampApiKeyEdit(context, KEY_TVDB_PIN, System.currentTimeMillis())
