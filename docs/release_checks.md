@@ -176,3 +176,67 @@ App checks (throwaway account where stated):
    the new password and SECRET data is readable.
 
 Record: redirect URL + template + rate limit set on ______ ; reset link completed in-app on ______ ; keys survived on DEK-holding device ______ ; expired link copy verified ______ ; TV request verified ______ ; no-DEK fresh-start notice verified ______ ; change password verified ______.
+
+## F11 — Field-verification checklist (spec 2026-12-16, F6)
+
+Run on a named build; report **pass/fail by number**. On a fail, send only the
+named narrow diagnostic line(s) from COPY DIAGNOSTICS — never a full paste
+unless asked. Each fail reopens that F; it does not block unrelated items.
+
+1. **TVDB gap-fill surfaces (F2–F21 beyond episode order).** Open a show TMDB
+   has thin data for (missing episode stills/dates) and a kids-profile title
+   with no TMDB rating. Pass: stills/dates filled, "Metadata provided by
+   TheTVDB" attribution visible where TVDB data shows, kids gate uses strictest
+   rating. Fail line: `tvdb.` lines only.
+2. **TVDB alias search + list import.** Search a show by an alternate title;
+   import a TVDB list as a rail if offered. Pass: found / rail loads. Fail: say
+   which, no paste.
+3. **TorBox Instant badges.** Open sources for a cached title: quality/language
+   chips beside Cached in the list; play it: same chips + Cached in player
+   overlay; autoplay Instant pick same. Pass: chips in all three. Fail: photo
+   of the row.
+4. **IPTV guide refresh.** Cold-start, open guide, wait for refresh cycle.
+   Pass: guide data current (today's programs), no stale-age warning. Fail
+   line: `guide: refresh` line only.
+5. **Sentry.** Force the test crash if a drill exists; toggle opt-out off/on.
+   Pass: crash appears symbolicated in Sentry, no event while opted out, no
+   span carries a key/token. Fail: Sentry issue link.
+6. **Anime writes land.** Play an anime episode to completion on
+   AniList/Kitsu/MAL-connected profile; check each service. Pass: progress
+   advanced on the correct season entry (post-F2). Fail: which service,
+   expected vs shown progress.
+7. **Rating writes land.** Rate a title (thumbs/stars as offered) with
+   Simkl/Trakt/MDBList connected; check each service. Pass: rating present on
+   each. Fail: which leg.
+8. **In-app account delete (throwaway account only).** Create throwaway, sign
+   in on phone, delete in-app with wrong password first (must refuse), then
+   correct. Pass: wrong refused, correct deletes, sign-in after fails, other
+   account untouched. Fail: exact error copy.
+9. **Feature acceptances (run each as its field item when it lands):**
+   - **F1 unmark durability:** mark E1–E5 watched, unmark E3–E5 once from
+     Detail, reopen Detail — E3–E5 ticks stay off; show sits in CW at E3;
+     force-stop, reopen, sync — no re-mark on TV or phone. Unmark a movie and a
+     series from Home poster with a tracker leg forced to fail (airplane mode),
+     reconnect — remove lands, title does not resurrect. Paste shows the
+     `tracker-removes:` line draining to `parked=0`.
+   - **F2 anime season identity:** two-season anime connected on AniList (and
+     Kitsu/MAL if connected): finish a late S2 episode; the service shows S2
+     entry advanced, S1 unchanged, nothing regressed. Mark/unmark a season from
+     Detail lands. Detail ticks/eye match the service on TV and phone.
+   - **F3 first-try completion:** autoplay + manual, same title that failed
+     first-try before: first press plays (or silently skips the dead row) with
+     no "can't play on Exo" verdict before it plays. If it still fails, send
+     only the `autoplay.start` line (names probe verdict and family).
+   - **F4 connected-only:** disconnect AniList, reconnect, type nothing: CW and
+     Calendar show AniList titles without visiting the username row; same for
+     Kitsu; a private list still reads.
+   - **F5 password reset:** on phone request reset, tap email link, set new
+     password, sign in — trackers/keys still there. On TV request reset from
+     Settings with the remote only. Wrong-password/unopenable-ring prompt
+     offers the honest Start fresh path, not a loop.
+
+Record (date + build + pass/fail per number):
+build ________ date ________
+1 ____ 2 ____ 3 ____ 4 ____ 5 ____ 6 ____ 7 ____ 8 ____
+9: F1 ____ F2 ____ F3 ____ F4 ____ F5 ____
+Notes/fail lines: ______________________________________________
