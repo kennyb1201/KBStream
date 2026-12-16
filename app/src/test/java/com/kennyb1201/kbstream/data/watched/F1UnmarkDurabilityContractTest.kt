@@ -69,7 +69,7 @@ class F1UnmarkDurabilityContractTest {
     @Test
     fun `dismiss keeps tracker history intact`() {
         val body = home.substringAfter("fun removeFromContinueWatching(")
-            .substringBefore("\n    /**", 1)
+            .substringBefore("\n    /**")
         assertFalse("dismiss does not delete Simkl history", body.contains("simklRepository.removeWatched"))
         assertFalse("dismiss does not delete BingeCat history", body.contains("removeWatchedMovie(") || body.contains("removeWatchedShow("))
         assertTrue("dismiss still records the local dismissal", body.contains("dismissedContinueWatching[key] = dismissedAt"))
