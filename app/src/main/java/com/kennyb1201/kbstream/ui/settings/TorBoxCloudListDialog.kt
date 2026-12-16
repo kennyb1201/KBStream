@@ -95,6 +95,7 @@ fun TorBoxCloudListDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
+    var readFailed by remember { mutableStateOf(false) }
     var torrents by remember { mutableStateOf<List<TorBoxClient.CloudTorrent>>(emptyList()) }
     var webDownloads by remember {
         mutableStateOf<List<TorBoxClient.CloudWebDownload>>(emptyList())
@@ -119,6 +120,8 @@ fun TorBoxCloudListDialog(
         val freshWeb = TorBoxCloudCache.freshWebDownloads(context, force = true)
         torrents = freshTorrents
         webDownloads = freshWeb
+        readFailed = TorBoxCloudCache.lastTorrentReadFailed ||
+            TorBoxCloudCache.lastWebReadFailed
         loading = false
         val items = TorBoxManageRules.items(freshTorrents, freshWeb)
         TorBoxDiagnostics.cloud(
@@ -252,6 +255,7 @@ fun TorBoxCloudListDialog(
                 touch = !FormFactor.isTv,
                 loading = loading,
                 rows = items,
+                readFailed = readFailed,
                 deletingKey = deletingKey,
                 deleteErrors = deleteErrors,
                 restoreRowKey = restoreRowKey,
@@ -317,6 +321,7 @@ private fun TorBoxAccountBody(
     touch: Boolean,
     loading: Boolean,
     rows: List<TorBoxItem>,
+    readFailed: Boolean,
     deletingKey: String?,
     deleteErrors: Map<String, String>,
     restoreRowKey: String?,
@@ -366,6 +371,11 @@ private fun TorBoxAccountBody(
             loading -> Text(
                 text = "Reading your cloud…",
                 color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            readFailed && rows.isEmpty() -> Text(
+                text = "Couldn't read your TorBox cloud. Check your connection and try Refresh.",
+                color = KBDangerHi,
                 style = MaterialTheme.typography.bodyMedium
             )
             rows.isEmpty() -> Text(

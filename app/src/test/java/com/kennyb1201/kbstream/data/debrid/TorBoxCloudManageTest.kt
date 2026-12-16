@@ -116,7 +116,7 @@ class TorBoxCloudManageTest {
         val ref = TorBoxCloudPicker.refOf(row.url)!!
         assertTrue(ref.isWeb)
         assertEquals(55L, ref.torrentId)
-        assertEquals(10, match.fileId)
+        assertEquals(0, match.fileId)
     }
 
     @Test

@@ -391,6 +391,15 @@ internal object TorBoxCloudCache {
      */
     private var keyFingerprint: String? = null
 
+    /** True when the latest read failed, so the list can show an honest error row. */
+    @Volatile
+    var lastTorrentReadFailed: Boolean = false
+        private set
+
+    @Volatile
+    var lastWebReadFailed: Boolean = false
+        private set
+
     /** What is held and still fresh, with no network - for a synchronous merge. */
     @Synchronized
     fun snapshot(now: Long = System.currentTimeMillis()): List<TorBoxClient.CloudTorrent>? {
@@ -442,6 +451,7 @@ internal object TorBoxCloudCache {
         val held = entries
         if (!force && held != null && now - atMs < TTL_MS) return@withLock held
         val answer = TorBoxClient.cloudTorrentsOrNull(context)
+        lastTorrentReadFailed = answer == null
         if (answer == null) return@withLock held.orEmpty()
         entries = answer
         atMs = System.currentTimeMillis()
@@ -458,6 +468,7 @@ internal object TorBoxCloudCache {
         val held = webEntries
         if (!force && held != null && now - webAtMs < TTL_MS) return@withLock held
         val answer = TorBoxClient.cloudWebDownloadsOrNull(context)
+        lastWebReadFailed = answer == null
         if (answer == null) return@withLock held.orEmpty()
         webEntries = answer
         webAtMs = System.currentTimeMillis()

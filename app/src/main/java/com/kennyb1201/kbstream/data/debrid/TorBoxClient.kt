@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -771,6 +772,94 @@ internal object TorBoxClient {
 
     private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     private const val MAX_PAGES = 50
+
+    @Volatile
+    private var hosterPatterns: List<String>? = null
+
+    /** Forgets the session hoster cache (tests). */
+    internal fun resetWebHosterCacheForTest() {
+        hosterPatterns = null
+    }
+
+    /**
+     * TorBox's supported file hoster regexes, cached for the session (spec F2).
+     * Null means the fetch failed or no key is set; submitting a link must still
+     * be allowed in that case.
+     */
+    suspend fun webHosterPatterns(context: Context): List<String>? =
+        withContext(Dispatchers.IO) {
+            hosterPatterns?.let { return@withContext it }
+            val apiKey = AppPreferences.getTorboxApiKey(context)
+            if (apiKey.isBlank()) return@withContext null
+            runCatching {
+                val request = Request.Builder()
+                    .url(WEB_HOSTERS_URL)
+                    .header("Authorization", "Bearer $apiKey")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "webdl hosters HTTP ${response.code}")
+                        return@runCatching null
+                    }
+                    val parsed = parseWebHosterPatterns(response.body?.string().orEmpty())
+                    if (parsed.isEmpty()) return@runCatching null
+                    hosterPatterns = parsed
+                    parsed
+                }
+            }.getOrNull()
+        }
+
+    internal fun parseWebHosterPatterns(body: String): List<String> {
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            ?: return emptyList()
+        val data = root["data"] as? JsonArray ?: return emptyList()
+        return data.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            (obj["regex"] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinct()
+    }
+
+    /**
+     * Adds one web download from [link] (spec F2). One explicit POST, no auto
+     * retry. Refusal keeps the dialog open and returns TorBox's sanitized error
+     * code; a timeout/IO failure returns [TorBoxWriteResult.Unknown] because the
+     * outcome is unknown and a duplicate would burn an account slot.
+     */
+    suspend fun createWebDownload(context: Context, link: String): TorBoxWriteResult =
+        withContext(Dispatchers.IO) {
+            val apiKey = AppPreferences.getTorboxApiKey(context)
+            if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
+            val clean = link.trim()
+            if (!TorBoxWebRules.isValidUrl(clean)) {
+                return@withContext TorBoxWriteResult.Refused("INVALID_URL")
+            }
+            val form = FormBody.Builder().add("link", clean).build()
+            runCatching {
+                val request = Request.Builder()
+                    .url(CREATE_WEB_URL)
+                    .header("Authorization", "Bearer $apiKey")
+                    .post(form)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val text = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val code = TorBoxResolve.errorCodeOf(text)
+                            ?: "HTTP ${response.code}"
+                        Log.w(TAG, "createwebdownload HTTP ${response.code}")
+                        return@use TorBoxWriteResult.Refused(code)
+                    }
+                    if (!parseEnvelopeSuccess(text)) {
+                        val code = TorBoxResolve.errorCodeOf(text) ?: "HTTP ${response.code}"
+                        return@use TorBoxWriteResult.Refused(code)
+                    }
+                    TorBoxCloudCache.invalidate()
+                    TorBoxWriteResult.Ok
+                }
+            }.getOrElse { error ->
+                Log.w(TAG, "createwebdownload failed: ${error.javaClass.simpleName}")
+                TorBoxWriteResult.Unknown
+            }
+        }
 
     /** `download_state` words that mean the files are ready to stream. */
     private val COMPLETE_STATES = setOf("completed", "complete", "cached", "finished", "uploaded")

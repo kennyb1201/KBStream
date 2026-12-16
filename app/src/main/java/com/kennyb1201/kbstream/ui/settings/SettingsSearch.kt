@@ -298,6 +298,12 @@ internal object SettingsSearchIndex {
             "torbox account status plan premium free expiry expires cooldown key verify"
         ),
         SettingSearchEntry(
+            "integrations.torbox-add-web",
+            SettingsPane.INTEGRATIONS,
+            "Add a web download",
+            "torbox web download hoster link paste fetch cloud webdl add to torbox"
+        ),
+        SettingSearchEntry(
             "integrations.badges-above",
             SettingsPane.INTEGRATIONS,
             "Badges above the file name",

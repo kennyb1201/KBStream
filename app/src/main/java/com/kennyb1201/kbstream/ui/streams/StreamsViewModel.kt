@@ -2292,9 +2292,17 @@ class StreamsViewModel @Inject constructor(
         val episode = EpisodeMatch.requestedFrom(streamId)
         viewModelScope.launch {
             val torrents = TorBoxCloudCache.fresh(getApplication())
+            val webDownloads = TorBoxCloudCache.freshWebDownloads(getApplication())
             if (ask != cloudAsk || cloudTargetKey != key) return@launch
             val matches = TorBoxCloudPicker.matches(
                 torrents = torrents,
+                mediaType = contentType,
+                title = title,
+                year = null,
+                season = episode?.first,
+                episode = episode?.second
+            ) + TorBoxCloudPicker.matchesWebDownloads(
+                downloads = webDownloads,
                 mediaType = contentType,
                 title = title,
                 year = null,

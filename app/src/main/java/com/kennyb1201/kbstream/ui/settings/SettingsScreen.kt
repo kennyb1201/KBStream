@@ -3079,6 +3079,39 @@ fun SettingsScreen(
                         }
                     )
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                val torboxWebRowFocus = remember { FocusRequester() }
+                val torboxWebScope = rememberCoroutineScope()
+                var torboxWebOpen by remember { mutableStateOf(false) }
+                NavigationRow(
+                    label = "Add a web download",
+                    description = if (torboxKeySaved) {
+                        "Paste a file-host link and TorBox will fetch it to your cloud."
+                    } else {
+                        "Add a TorBox API key first."
+                    },
+                    enabled = torboxKeySaved,
+                    focusRequester = torboxWebRowFocus,
+                    onClick = { if (torboxKeySaved) torboxWebOpen = true }
+                )
+                if (torboxWebOpen) {
+                    TorBoxAddWebDownloadDialog(
+                        onDismiss = {
+                            torboxWebOpen = false
+                            torboxWebScope.launch {
+                                withFrameNanos { }
+                                runCatching { torboxWebRowFocus.requestFocus() }
+                            }
+                        },
+                        onAdded = {
+                            torboxWebOpen = false
+                            torboxWebScope.launch {
+                                withFrameNanos { }
+                                runCatching { torboxWebRowFocus.requestFocus() }
+                            }
+                        }
+                    )
+                }
 
                             }
                         }
@@ -8597,7 +8630,8 @@ private fun NavigationRow(
      * without being touched.
      */
     searchKey: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    focusRequester: FocusRequester? = null
 ) {
     val searchEntry = searchKey?.let { SettingsSearchIndex.entryFor(it) }
         ?: SettingsSearchIndex.entryForLabel(label)
@@ -8607,6 +8641,9 @@ private fun NavigationRow(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
+            .then(
+                if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
+            )
             .searchAnchor(searchEntry)
     ) {
         // Same rhythm as ToggleRow: one row primitive, one shape, one padding.

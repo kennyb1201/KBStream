@@ -1,0 +1,240 @@
+package com.kennyb1201.kbstream.ui.settings
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.data.debrid.TorBoxClient
+import com.kennyb1201.kbstream.data.debrid.TorBoxManageRules
+import com.kennyb1201.kbstream.data.debrid.TorBoxWebRules
+import com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult
+import com.kennyb1201.kbstream.data.reporting.TorBoxDiagnostics
+import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.KBDialogPanel as TvKBDialogPanel
+import com.kennyb1201.kbstream.ui.components.KBPasteChip as TvKBPasteChip
+import com.kennyb1201.kbstream.ui.components.KBTextField as TvKBTextField
+import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
+import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip as TouchKBPasteChip
+import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
+import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBDangerHi
+import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import kotlinx.coroutines.launch
+
+/**
+ * The one-field dialog for adding a TorBox web download (spec F2).
+ *
+ * Shared by TV and phone: TV gets the D-pad-reachable field and on-screen
+ * keyboard, phone gets one-tap paste. The link is never logged or put in
+ * diagnostics. Add is one explicit POST with no automatic retry.
+ */
+@Composable
+internal fun TorBoxAddWebDownloadDialog(
+    onDismiss: () -> Unit,
+    onAdded: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var link by remember { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
+    var refusal by remember { mutableStateOf<String?>(null) }
+    var patterns by remember { mutableStateOf<List<String>?>(null) }
+    val fieldFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        repeat(12) {
+            withFrameNanos { }
+            if (runCatching { cancelFocus.requestFocus() }.getOrDefault(false)) break
+        }
+        patterns = TorBoxClient.webHosterPatterns(context)
+    }
+
+    val valid = TorBoxWebRules.isValidUrl(link)
+    val matched = patterns?.let { TorBoxWebRules.matchesHoster(it, link) }
+    val hosterWarning = if (valid && matched == false) TorBoxWebRules.HOSTER_WARNING else null
+
+    val add: () -> Unit = {
+        if (valid && !adding) {
+            adding = true
+            refusal = null
+            val clean = link.trim()
+            scope.launch {
+                val hosters = patterns ?: TorBoxClient.webHosterPatterns(context)
+                patterns = hosters
+                val matchFlag = TorBoxWebRules.diagnosticsMatch(hosters, clean)
+                when (val result = TorBoxClient.createWebDownload(context, clean)) {
+                    is TorBoxWriteResult.Ok -> {
+                        TorBoxDiagnostics.webdl(add = "ok", hosterMatch = matchFlag)
+                        Toast.makeText(
+                            context,
+                            TorBoxWebRules.SUCCESS_MESSAGE,
+                            Toast.LENGTH_LONG
+                        ).show()
+                        adding = false
+                        onAdded()
+                    }
+                    is TorBoxWriteResult.Refused -> {
+                        TorBoxDiagnostics.webdl(
+                            add = "refused:${TorBoxManageRules.sanitizeCode(result.code)}",
+                            hosterMatch = matchFlag
+                        )
+                        refusal = TorBoxWebRules.refusalMessage(result.code)
+                        adding = false
+                    }
+                    TorBoxWriteResult.Unknown -> {
+                        TorBoxDiagnostics.webdl(add = "unknown", hosterMatch = matchFlag)
+                        refusal = TorBoxWebRules.TIMEOUT_MESSAGE
+                        adding = false
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = { if (!adding) onDismiss() }) {
+        SettingsModalHold()
+        val content: @Composable () -> Unit = {
+            Column {
+                Text(
+                    text = TorBoxWebRules.HINT,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (FormFactor.isTv) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    ) {
+                        TvKBTextField(
+                            value = link,
+                            onValueChange = {
+                                link = it
+                                refusal = null
+                            },
+                            placeholder = "Paste a file-host link",
+                            keepFocusOnDone = true,
+                            closeKeyboardOnBlur = true,
+                            focusRequester = fieldFocus,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TvKBPasteChip(
+                            onPaste = {
+                                link = it.trim()
+                                refusal = null
+                            },
+                            backToField = fieldFocus
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    ) {
+                        TouchKBTextField(
+                            value = link,
+                            onValueChange = {
+                                link = it
+                                refusal = null
+                            },
+                            placeholder = "Paste a file-host link",
+                            onClear = { link = "" },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TouchKBPasteChip(onPaste = {
+                            link = it.trim()
+                            refusal = null
+                        })
+                    }
+                }
+                hosterWarning?.let { warning ->
+                    Text(
+                        text = warning,
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                refusal?.let { line ->
+                    Text(
+                        text = line,
+                        color = KBDangerHi,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 10.dp)
+                ) {
+                    if (FormFactor.isTv) {
+                        KBCard(
+                            onClick = { if (!adding) onDismiss() },
+                            modifier = Modifier.weight(1f).focusRequester(cancelFocus)
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+                        KBCard(
+                            onClick = add,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = if (adding) "Adding…" else "Add to TorBox",
+                                color = if (valid && !adding) KBAccent else KBTextLo,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+                    } else {
+                        TouchKBButton(
+                            label = "Cancel",
+                            enabled = !adding,
+                            modifier = Modifier.weight(1f),
+                            onClick = onDismiss
+                        )
+                        TouchKBButton(
+                            label = if (adding) "Adding…" else "Add to TorBox",
+                            enabled = valid && !adding,
+                            modifier = Modifier.weight(1f),
+                            onClick = add
+                        )
+                    }
+                }
+            }
+        }
+        if (FormFactor.isTv) {
+            TvKBDialogPanel(title = TorBoxWebRules.ROW_LABEL) { content() }
+        } else {
+            TouchKBDialogPanel(title = TorBoxWebRules.ROW_LABEL) { content() }
+        }
+    }
+}

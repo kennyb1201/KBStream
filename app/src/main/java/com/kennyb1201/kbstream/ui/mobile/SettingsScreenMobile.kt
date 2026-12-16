@@ -135,6 +135,7 @@ import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_FLASH_MS
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_MAX_RESULTS
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_SCROLL_BUDGET_MS
 import com.kennyb1201.kbstream.ui.settings.TorBoxAccountStatusLine
+import com.kennyb1201.kbstream.ui.settings.TorBoxAddWebDownloadDialog
 import com.kennyb1201.kbstream.ui.settings.TorBoxCloudListDialog
 import com.kennyb1201.kbstream.ui.settings.SettingSearchEntry
 import com.kennyb1201.kbstream.ui.settings.SettingsSearchIndex
@@ -1649,6 +1650,26 @@ private fun IntegrationsPaneMobile(
                     torboxCloudOpen = false
                     onOpenTorBoxFile(type, id, title, season, episode, file)
                 }
+            )
+        }
+        var torboxWebOpen by remember { mutableStateOf(false) }
+        KBButton(
+            label = "ADD A WEB DOWNLOAD",
+            enabled = torboxKeyPresent,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { if (torboxKeyPresent) torboxWebOpen = true }
+        )
+        SettingsCaptionMobile(
+            if (torboxKeyPresent) {
+                "Paste a file-host link and TorBox will fetch it to your cloud."
+            } else {
+                "Add a TorBox API key first."
+            }
+        )
+        if (torboxWebOpen) {
+            TorBoxAddWebDownloadDialog(
+                onDismiss = { torboxWebOpen = false },
+                onAdded = { torboxWebOpen = false }
             )
         }
         SyncedToggleMobile(

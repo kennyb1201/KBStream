@@ -87,6 +87,7 @@ class TorBoxResourceBoundsContractTest {
         listOf(
             "@Synchronized\\s+fun processed\\(\\)",
             "@Synchronized\\s+fun markProcessed\\(",
+            "@Synchronized\\s+fun forgetProcessed\\(",
             "@Synchronized\\s+fun clearAllMarks\\(",
             "@Synchronized\\s+fun forgetPreCountingFixMarksOnce\\(",
             "@Synchronized\\s+fun emptySearchAttempts\\(",
@@ -113,7 +114,7 @@ class TorBoxResourceBoundsContractTest {
         }
         assertEquals(
             "no member that does not touch the stored sets should be locked",
-            18,
+            19,
             Regex("@Synchronized[\\s\\S]{0,40}?fun ").findAll(store).count()
         )
     }

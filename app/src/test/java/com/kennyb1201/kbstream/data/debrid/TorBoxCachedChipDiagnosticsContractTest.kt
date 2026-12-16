@@ -105,24 +105,29 @@ class TorBoxCachedChipDiagnosticsContractTest {
 
     @Test
     fun `the key probe names a rejected key and never puts it in a URL`() {
-        val verify = source(CLIENT).substringAfter("suspend fun verifyKey(")
+        val client = source(CLIENT)
+        val verify = client.substringAfter("suspend fun verifyKey(")
+            .substringBefore("suspend fun accountStatusLine(")
+        val account = client.substringAfter("suspend fun checkAccount(")
+            .substringBefore("suspend fun accountStatusLine(")
 
         assertTrue(
             "a 401/403 is the rejected-key answer",
-            verify.contains("response.code == 401 || response.code == 403")
+            account.contains("response.code == 401 || response.code == 403")
         )
         assertTrue(
-            "it answers with what the account holds, so the library half is " +
-                "covered by the same press",
-            verify.contains("in your TorBox cloud")
+            "F3: the probe now reads /user/me, so the account status is " +
+                "answered by the same press",
+            verify.contains("verifySummary(result.account)") &&
+                client.contains("user/me")
         )
         assertTrue(
             "the key travels in the Authorization header only",
-            verify.contains("\"Authorization\", \"Bearer ")
+            account.contains("\"Authorization\", \"Bearer ")
         )
         assertFalse(
             "a credential must never be appended to the query string",
-            verify.contains("apikey=")
+            account.contains("apikey=") || verify.contains("apikey=")
         )
     }
 

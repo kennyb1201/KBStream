@@ -882,10 +882,10 @@ internal object TorBoxResolve {
 
     /** The account entry for one torrent id, for its file list. */
     private suspend fun fetchTorrent(apiKey: String, torrentId: Long): Torrent? {
-        // bypassCache so a torrent created a moment ago is visible instead of
+        // bypass_cache so a torrent created a moment ago is visible instead of
         // waiting out TorBox's own cache on this route.
         val request = Request.Builder()
-            .url("$MYLIST_URL?id=$torrentId&bypassCache=true")
+            .url("$MYLIST_URL?id=$torrentId&bypass_cache=true")
             .header("Authorization", "Bearer $apiKey")
             .build()
         client.newCall(request).awaitResponse().use { response ->

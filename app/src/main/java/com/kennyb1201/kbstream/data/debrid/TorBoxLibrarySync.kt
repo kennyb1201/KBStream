@@ -148,7 +148,14 @@ internal object TorBoxLibrarySync {
         // ask again. Seeded even on an EMPTY cloud - "nothing here" is an answer
         // worth holding for the TTL, unlike a failed request.
         TorBoxCloudCache.seed(torrents, AppPreferences.getTorboxApiKey(context))
-        if (torrents.isEmpty()) {
+        // Web downloads sync under the same toggle and ownership rules (spec F2).
+        // Negative ids keep them distinct from torrent ids in the processed-mark set.
+        val webDownloads = TorBoxClient.cloudWebDownloadsOrNull(context).orEmpty()
+        TorBoxCloudCache.seedWebDownloads(webDownloads, AppPreferences.getTorboxApiKey(context))
+        val syncTorrents = torrents + webDownloads.map {
+            TorBoxClient.CloudTorrent(id = -it.id, name = it.name)
+        }
+        if (syncTorrents.isEmpty()) {
             return file(store, Report(0, 0, outcome = Outcome.CLOUD_EMPTY))
         }
 
@@ -156,7 +163,7 @@ internal object TorBoxLibrarySync {
         // and the review queue's other input. Read once for the whole round and
         // passed down, so the cleanup and the queue cannot disagree about what
         // the cloud holds or what a sibling lists.
-        val cloudTitles = torrents
+        val cloudTitles = syncTorrents
             .mapNotNull { TorBoxCloudRules.parseName(it.name)?.title }
             .mapNotNull { titleIdentityName(it) }
             .toSet()
@@ -190,7 +197,7 @@ internal object TorBoxLibrarySync {
         var skips = 0
         var tombstoneSkips = 0
 
-        for (torrent in torrents) {
+        for (torrent in syncTorrents) {
             // Already dealt with in an earlier round: skip before spending a
             // TMDB search on it. Counted, because "129 already handled" is the
             // difference between a caught-up library and a broken round.
@@ -337,7 +344,7 @@ internal object TorBoxLibrarySync {
         return file(
             store,
             Report(
-                scanned = torrents.size,
+                scanned = syncTorrents.size,
                 added = added,
                 handledSkips = skips,
                 tombstoneSkips = tombstoneSkips,
