@@ -3702,6 +3702,8 @@ private fun DataPaneMobile(
                 importPassphraseUri = null
                 importConflict = uri to conflict.message
             } catch (error: Exception) {
+                importConflict = null
+                importPassphraseUsed = null
                 status = "Import failed: ${error.message}"
             }
         }
@@ -3714,14 +3716,22 @@ private fun DataPaneMobile(
             scope.launch {
                 val secret = exportPassphrase
                 val plain = exportPlaintextChoice
-                status = runCatching {
-                    if (plain || secret == null) {
-                        BackupManager.exportPlaintext(context, uri)
-                    } else {
-                        BackupManager.export(context, uri, secret)
-                    }
-                }.getOrElse { "Export failed: ${it.message}" }
+                try {
+                    status = runCatching {
+                        if (plain || secret == null) {
+                            BackupManager.exportPlaintext(context, uri)
+                        } else {
+                            BackupManager.export(context, uri, secret)
+                        }
+                    }.getOrElse { "Export failed: ${it.message}" }
+                } finally {
+                    exportPassphrase = null
+                    exportPlaintextChoice = false
+                }
             }
+        } else {
+            exportPassphrase = null
+            exportPlaintextChoice = false
         }
     }
 
@@ -3993,8 +4003,10 @@ private fun DataPaneMobile(
             },
             onConfirm = {
                 val uri = conflict?.first
+                val passphrase = importPassphraseUsed
                 importConflict = null
-                if (uri != null) applyImport(uri, importPassphraseUsed, acceptMismatch = true)
+                importPassphraseUsed = null
+                if (uri != null) applyImport(uri, passphrase, acceptMismatch = true)
             }
         )
     }

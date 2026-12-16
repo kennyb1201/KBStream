@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.anime
 
+import com.kennyb1201.kbstream.data.security.SecureRandomSource
 import kotlin.random.Random
 
 /**
@@ -130,7 +131,7 @@ internal object AniListConnectRules {
     }
 
     /** A random `state`, echoed back and compared here. Hex, like MAL's. */
-    fun state(random: Random = Random.Default): String {
+    fun state(random: Random = SecureRandomSource.random): String {
         val alphabet = "0123456789abcdef"
         val out = StringBuilder(32)
         repeat(32) { out.append(alphabet[random.nextInt(alphabet.length)]) }

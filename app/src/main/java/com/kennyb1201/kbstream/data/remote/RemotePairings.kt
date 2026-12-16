@@ -1,9 +1,11 @@
 package com.kennyb1201.kbstream.data.remote
 
 import android.content.Context
+import android.content.SharedPreferences
+import com.kennyb1201.kbstream.data.security.SecureRandomSource
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /** One phone this TV has paired with. */
 internal data class RemotePhone(
@@ -38,6 +40,14 @@ internal object RemotePairings {
 
     private val pinState = MutableStateFlow<RemotePin?>(null)
 
+    private val pinLock = Any()
+
+    private var failedPinAttempts = 0
+
+    private val phonePinFailures = ConcurrentHashMap<String, Int>()
+
+    private val phoneBlockedUntil = ConcurrentHashMap<String, Long>()
+
     /** A PIN and when it was issued. */
     internal data class RemotePin(val value: String, val issuedAtMs: Long)
 
@@ -57,13 +67,15 @@ internal object RemotePairings {
      */
     fun ensurePin(
         nowMs: Long = System.currentTimeMillis(),
-        random: kotlin.random.Random = kotlin.random.Random.Default
-    ): String {
-        livePin(nowMs)?.let { return it }
-        val fresh = RemoteRules.newPin(random)
-        pinState.value = RemotePin(fresh, nowMs)
-        return fresh
-    }
+        random: kotlin.random.Random = SecureRandomSource.random
+    ): String =
+        synchronized(pinLock) {
+            livePinLocked(nowMs)?.let { return@synchronized it }
+            val fresh = RemoteRules.newPin(random)
+            pinState.value = RemotePin(fresh, nowMs)
+            failedPinAttempts = 0
+            fresh
+        }
 
     /**
      * Consumes the PIN on a correct entry.
@@ -72,15 +84,64 @@ internal object RemotePairings {
      * shoulder-surfed code cannot pair a second device, and the next phone needs
      * a fresh one from the TV's screen.
      */
-    fun consumePin(candidate: String?, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val pin = pinState.value ?: return false
-        val accepted = RemoteRules.pinAccepts(pin.value, pin.issuedAtMs, nowMs, candidate)
-        if (accepted) pinState.value = null
-        return accepted
+    fun consumePin(
+        candidate: String?,
+        nowMs: Long = System.currentTimeMillis(),
+        phoneId: String? = null
+    ): Boolean =
+        synchronized(pinLock) {
+            val id = phoneId?.trim()?.takeIf { it.isNotEmpty() }
+            if (id != null) {
+                val blockedUntil = phoneBlockedUntil[id] ?: 0L
+                if (blockedUntil > nowMs) return@synchronized false
+                if (blockedUntil != 0L) {
+                    phoneBlockedUntil.remove(id)
+                    phonePinFailures.remove(id)
+                }
+            }
+            val pin = pinState.value ?: return@synchronized false
+            val accepted = RemoteRules.pinAccepts(pin.value, pin.issuedAtMs, nowMs, candidate)
+            if (accepted) pinState.value = null
+            if (accepted) {
+                failedPinAttempts = 0
+                if (id != null) {
+                    phonePinFailures.remove(id)
+                    phoneBlockedUntil.remove(id)
+                }
+            } else {
+                failedPinAttempts++
+                if (id != null) {
+                    val count = (phonePinFailures[id] ?: 0) + 1
+                    if (count >= RemoteRules.MAX_PIN_FAILURES) {
+                        phoneBlockedUntil[id] = nowMs + RemoteRules.PIN_TTL_MS
+                        phonePinFailures.remove(id)
+                    } else {
+                        phonePinFailures[id] = count
+                    }
+                    if (phonePinFailures.size > 256) phonePinFailures.clear()
+                    if (phoneBlockedUntil.size > 256) phoneBlockedUntil.clear()
+                }
+                if (failedPinAttempts >= RemoteRules.MAX_PIN_FAILURES) {
+                    pinState.value = null
+                    failedPinAttempts = 0
+                }
+            }
+            accepted
+        }
+
+    private fun livePinLocked(nowMs: Long): String? {
+        val pin = pinState.value ?: return null
+        if (nowMs - pin.issuedAtMs >= RemoteRules.PIN_TTL_MS) return null
+        return pin.value
     }
 
     fun clearPin() {
-        pinState.value = null
+        synchronized(pinLock) {
+            pinState.value = null
+            failedPinAttempts = 0
+            phonePinFailures.clear()
+            phoneBlockedUntil.clear()
+        }
     }
 
     /** The pairing token for [phoneId], or null when that phone is not paired. */
@@ -137,6 +198,6 @@ internal object RemotePairings {
         return out.sortedByDescending { it.pairedAtMs }
     }
 
-    private fun prefs(context: Context?) = context?.applicationContext
-        ?.let { Prefs.file(it, PREFS) }
+    private fun prefs(context: Context?): SharedPreferences? =
+        context?.applicationContext?.let { RemoteSecurePrefs.open(it, PREFS) }
 }

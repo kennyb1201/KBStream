@@ -1051,14 +1051,22 @@ fun SettingsScreen(
             backupScope.launch {
                 val secret = exportPassphrase
                 val plain = exportPlaintextChoice
-                backupStatus = runCatchingCancellable {
-                    if (plain || secret == null) {
-                        BackupManager.exportPlaintext(context, uri)
-                    } else {
-                        BackupManager.export(context, uri, secret)
-                    }
-                }.getOrElse { "Export failed: ${it.message}" }
+                try {
+                    backupStatus = runCatchingCancellable {
+                        if (plain || secret == null) {
+                            BackupManager.exportPlaintext(context, uri)
+                        } else {
+                            BackupManager.export(context, uri, secret)
+                        }
+                    }.getOrElse { "Export failed: ${it.message}" }
+                } finally {
+                    exportPassphrase = null
+                    exportPlaintextChoice = false
+                }
             }
+        } else {
+            exportPassphrase = null
+            exportPlaintextChoice = false
         }
     }
 
@@ -1104,6 +1112,8 @@ fun SettingsScreen(
                 importPassphraseUri = null
                 importConflict = uri to conflict.message
             } catch (error: Exception) {
+                importConflict = null
+                importPassphraseUsed = null
                 backupStatus = "Import failed: ${error.message}"
             }
         }
@@ -5630,8 +5640,10 @@ fun SettingsScreen(
             },
             onConfirm = {
                 val uri = conflict?.first
+                val passphrase = importPassphraseUsed
                 importConflict = null
-                if (uri != null) applyImport(uri, importPassphraseUsed, acceptMismatch = true)
+                importPassphraseUsed = null
+                if (uri != null) applyImport(uri, passphrase, acceptMismatch = true)
             }
         )
     }

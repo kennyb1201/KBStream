@@ -174,6 +174,16 @@ class CwWidgetWiringContractTest {
             tap.contains("putExtra(EXTRA_PARENT_ID, row.parentId)") &&
                 tap.contains("putExtra(EXTRA_POSITION_MS, row.positionMs)")
         )
+        assertTrue(
+            "the row template is mutable so the launcher can merge fill-in extras",
+            tap.contains("PendingIntent.FLAG_MUTABLE") &&
+                tap.contains("ROW_TEMPLATE_FLAGS") &&
+                tap.contains("return PendingIntent.getActivity(context, REQUEST_ROW, intent, ROW_TEMPLATE_FLAGS)")
+        )
+        assertTrue(
+            "open and refresh intents stay immutable",
+            tap.contains("PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE")
+        )
     }
 
     // ── The launcher's requirements ─────────────────────────────────────

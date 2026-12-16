@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.mal
 
+import com.kennyb1201.kbstream.data.security.SecureRandomSource
 import java.util.Locale
 import kotlin.random.Random
 
@@ -103,7 +104,7 @@ private const val VERIFIER_ALPHABET =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 
 /** A fresh code verifier: [MAL_VERIFIER_LENGTH] unreserved characters. */
-internal fun malCodeVerifier(random: Random = Random.Default): String {
+internal fun malCodeVerifier(random: Random = SecureRandomSource.random): String {
     val out = StringBuilder(MAL_VERIFIER_LENGTH)
     repeat(MAL_VERIFIER_LENGTH) {
         out.append(VERIFIER_ALPHABET[random.nextInt(VERIFIER_ALPHABET.length)])
@@ -120,7 +121,7 @@ internal fun malCodeVerifier(random: Random = Random.Default): String {
 internal fun malCodeChallenge(verifier: String): String = verifier
 
 /** A random `state`, which MAL echoes back and this app must compare itself. */
-internal fun malState(random: Random = Random.Default): String {
+internal fun malState(random: Random = SecureRandomSource.random): String {
     val alphabet = "0123456789abcdef"
     val out = StringBuilder(32)
     repeat(32) { out.append(alphabet[random.nextInt(alphabet.length)]) }

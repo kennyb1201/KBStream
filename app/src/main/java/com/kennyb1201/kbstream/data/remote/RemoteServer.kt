@@ -83,6 +83,8 @@ internal class RemoteServer(
 
         private var authenticated = false
 
+        private var pairFailures = 0
+
         override fun onOpen() {
             // Defence in depth: NSD only resolves LAN services, but a spoofed
             // record must not turn this into a listener for the internet.
@@ -163,10 +165,16 @@ internal class RemoteServer(
         }
 
         private fun pair(message: RemoteProtocol.Incoming.Pair) {
-            if (!RemotePairings.consumePin(message.pin)) {
+            if (!RemotePairings.consumePin(message.pin, phoneId = message.phoneId)) {
+                pairFailures++
                 sendSafely(RemoteProtocol.pairFailed("pin"))
+                Log.w(TAG, "pairing refused (attempt $pairFailures)")
+                runCatching {
+                    close(WebSocketFrame.CloseCode.PolicyViolation, "pair failed", false)
+                }
                 return
             }
+            pairFailures = 0
             val token = RemoteRules.newToken()
             RemotePairings.pair(context, message.phoneId, message.phoneName, token)
             authenticated = true

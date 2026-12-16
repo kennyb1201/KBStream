@@ -3153,6 +3153,7 @@ fun AppRoot(
         // other.
         val finishOnboarding = {
             OnboardingPrefs.setComplete(context, true)
+            onboardingPassword = ""
             onboardingComplete = true
             screen = Screen.Home
         }
@@ -3162,17 +3163,32 @@ fun AppRoot(
                 onEmailChange = { onboardingEmail = it },
                 password = onboardingPassword,
                 onPasswordChange = { onboardingPassword = it },
-                onOpenAddons = { screen = Screen.Addons(returnTo = Screen.Home) },
-                onOpenSimkl = { screen = Screen.Simkl(returnTo = Screen.Home) },
+                onOpenAddons = {
+                    onboardingPassword = ""
+                    screen = Screen.Addons(returnTo = Screen.Home)
+                },
+                onOpenSimkl = {
+                    onboardingPassword = ""
+                    screen = Screen.Simkl(returnTo = Screen.Home)
+                },
                 // m8: the tracker the first run never offered, beside the one it
                 // did - the same page Settings → Trackers opens.
-                onOpenTrakt = { screen = Screen.Trakt(returnTo = Screen.Home) },
+                onOpenTrakt = {
+                    onboardingPassword = ""
+                    screen = Screen.Trakt(returnTo = Screen.Home)
+                },
                 // The two connectors a first run never offered (spec audit
                 // 2026-11-18, Onboarding L2). BingeCat has its own page, exactly
                 // as Settings opens it; the anime trackers are one dialog on the
                 // page itself.
-                onOpenBingeCat = { screen = Screen.BingeCat(returnTo = Screen.Home) },
-                onOpenGuide = { screen = Screen.Guide },
+                onOpenBingeCat = {
+                    onboardingPassword = ""
+                    screen = Screen.BingeCat(returnTo = Screen.Home)
+                },
+                onOpenGuide = {
+                    onboardingPassword = ""
+                    screen = Screen.Guide
+                },
                 onFinish = finishOnboarding
             )
             return
@@ -3182,11 +3198,26 @@ fun AppRoot(
             onEmailChange = { onboardingEmail = it },
             password = onboardingPassword,
             onPasswordChange = { onboardingPassword = it },
-            onOpenAddons = { screen = Screen.Addons(returnTo = Screen.Home) },
-            onOpenSimkl = { screen = Screen.Simkl(returnTo = Screen.Home) },
-            onOpenTrakt = { screen = Screen.Trakt(returnTo = Screen.Home) },
-            onOpenBingeCat = { screen = Screen.BingeCat(returnTo = Screen.Home) },
-            onOpenGuide = { screen = Screen.Guide },
+            onOpenAddons = {
+                onboardingPassword = ""
+                screen = Screen.Addons(returnTo = Screen.Home)
+            },
+            onOpenSimkl = {
+                onboardingPassword = ""
+                screen = Screen.Simkl(returnTo = Screen.Home)
+            },
+            onOpenTrakt = {
+                onboardingPassword = ""
+                screen = Screen.Trakt(returnTo = Screen.Home)
+            },
+            onOpenBingeCat = {
+                onboardingPassword = ""
+                screen = Screen.BingeCat(returnTo = Screen.Home)
+            },
+            onOpenGuide = {
+                onboardingPassword = ""
+                screen = Screen.Guide
+            },
             onFinish = finishOnboarding
         )
         return

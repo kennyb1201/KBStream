@@ -62,6 +62,13 @@ class VoiceSearchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // The activity is exported, so any installed app can send these
+        // intents. Limit the work it can trigger per process.
+        if (!VoiceSearchRateLimit.allow()) {
+            finish()
+            return
+        }
+
         // A picked global-search suggestion (see SearchSuggestionsProvider)
         // arrives as a VIEW of its own kbstream:// link rather than as a query:
         // the row already names the title, so nothing has to be searched for -

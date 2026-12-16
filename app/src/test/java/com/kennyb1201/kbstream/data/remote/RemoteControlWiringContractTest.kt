@@ -120,6 +120,67 @@ class RemoteControlWiringContractTest {
     }
 
     @Test
+    fun `pairing attempts are throttled and a failed code closes the socket`() {
+        assertTrue(
+            "wrong PINs are capped",
+            rules.contains("const val MAX_PIN_FAILURES = 5")
+        )
+        assertTrue(
+            "the PIN check and burn are atomic",
+            pairings.contains("synchronized(pinLock)") &&
+                pairings.contains("failedPinAttempts >= RemoteRules.MAX_PIN_FAILURES") &&
+                pairings.contains("phoneBlockedUntil")
+        )
+        assertTrue(
+            "the server passes the phone id and closes on a failed pair",
+            server.contains("RemotePairings.consumePin(message.pin, phoneId = message.phoneId)") &&
+                server.contains("close(WebSocketFrame.CloseCode.PolicyViolation, \"pair failed\", false)")
+        )
+        assertTrue(
+            "PIN comparison is constant-time, not ordinary equality",
+            rules.contains("stored[index].code xor offered[index].code")
+        )
+    }
+
+    @Test
+    fun `auth secrets use a cryptographic random source, never Random Default`() {
+        val mal = source("com/kennyb1201/kbstream/data/mal/MalAuthRules.kt")
+        val ani = source("com/kennyb1201/kbstream/data/anime/AniListConnectRules.kt")
+        listOf("RemoteRules" to rules, "MalAuthRules" to mal, "AniListConnectRules" to ani).forEach { (name, text) ->
+            assertFalse("$name must not use Random.Default", text.contains("Random.Default"))
+            assertTrue(
+                "$name must use SecureRandomSource",
+                text.contains("SecureRandomSource.random")
+            )
+        }
+        assertTrue(
+            "the shared source wraps java.security.SecureRandom",
+            source("com/kennyb1201/kbstream/data/security/SecureRandomSource.kt")
+                .contains("java.security.SecureRandom")
+        )
+    }
+
+    @Test
+    fun `remote tokens live in the encrypted token store, not plain prefs`() {
+        val secure = source("com/kennyb1201/kbstream/data/remote/RemoteSecurePrefs.kt")
+        assertTrue(
+            "the phone pairing store opens through SecureTokenStore",
+            pairings.contains("RemoteSecurePrefs.open(it, PREFS)") &&
+                !pairings.contains("Prefs.file(it, PREFS)")
+        )
+        assertTrue(
+            "the phone's token store opens through SecureTokenStore",
+            client.contains("RemoteSecurePrefs.open(context.applicationContext, PREFS)") &&
+                !client.contains("Prefs.file(context.applicationContext, PREFS)")
+        )
+        assertTrue(
+            "the helper uses SecureTokenStore and migrates old plain values once",
+            secure.contains("SecureTokenStore.prefs(app, name, legacyPlaintext = true)") &&
+                secure.contains("Prefs.names(app).contains(name)")
+        )
+    }
+
+    @Test
     fun `the TV can forget a phone, and the phone can forget a TV`() {
         assertTrue(
             "the TV's Settings row forgets a paired phone",

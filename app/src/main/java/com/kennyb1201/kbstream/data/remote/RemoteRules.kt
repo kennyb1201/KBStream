@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.remote
 
+import com.kennyb1201.kbstream.data.security.SecureRandomSource
 import kotlin.random.Random
 
 /**
@@ -30,6 +31,9 @@ internal object RemoteRules {
     const val PIN_TTL_MS = 5L * 60L * 1000L
 
     const val PIN_DIGITS = 4
+
+    /** Wrong PIN entries allowed before the current PIN is burned. */
+    const val MAX_PIN_FAILURES = 5
 
     /** How many characters the pairing token has (hex). */
     const val TOKEN_LENGTH = 32
@@ -65,13 +69,13 @@ internal object RemoteRules {
     }
 
     /** A fresh [PIN_DIGITS]-digit PIN, leading zeros kept ("0042" is a valid PIN). */
-    fun newPin(random: Random = Random.Default): String {
+    fun newPin(random: Random = SecureRandomSource.random): String {
         val value = random.nextInt(10_000)
         return value.toString().padStart(PIN_DIGITS, '0')
     }
 
     /** A fresh pairing token. */
-    fun newToken(random: Random = Random.Default): String {
+    fun newToken(random: Random = SecureRandomSource.random): String {
         val bytes = random.nextBytes(TOKEN_LENGTH / 2)
         return bytes.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
     }
@@ -94,7 +98,11 @@ internal object RemoteRules {
         if (stored.length != PIN_DIGITS || offered.length != PIN_DIGITS) return false
         if (!offered.all { it.isDigit() }) return false
         if (issuedAtMs <= 0L || nowMs - issuedAtMs >= PIN_TTL_MS) return false
-        return stored == offered
+        var diff = 0
+        for (index in 0 until PIN_DIGITS) {
+            diff = diff or (stored[index].code xor offered[index].code)
+        }
+        return diff == 0
     }
 
     /** A token check that does not short-circuit on length. */

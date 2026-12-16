@@ -54,6 +54,14 @@ internal object CwWidgetTap {
     private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
     /**
+     * A collection template must be mutable so the launcher can merge each
+     * row's fill-in Intent extras into it. Immutable templates silently drop
+     * the fill-in, so every row tap carried only the template and opened Home.
+     */
+    private const val ROW_TEMPLATE_FLAGS =
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+
+    /**
      * The per-row fill-in: the facts needed to resume THIS row.
      *
      * `data` is unique per row because the merged intent is what the activity
@@ -90,11 +98,12 @@ internal object CwWidgetTap {
      * template cannot leak one row's playhead into another.
      */
     fun rowTemplatePendingIntent(context: Context): PendingIntent {
+        // No data here: the per-row fill-in carries its own unique data URI, and
+        // a template data URI would block or collide with that merge.
         val intent = Intent(context.applicationContext, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = Uri.parse("kbstream://widget/cw/row")
         }
-        return PendingIntent.getActivity(context, REQUEST_ROW, intent, FLAGS)
+        return PendingIntent.getActivity(context, REQUEST_ROW, intent, ROW_TEMPLATE_FLAGS)
     }
 
     /** The empty state's fill-in: open the app, nothing else. */
