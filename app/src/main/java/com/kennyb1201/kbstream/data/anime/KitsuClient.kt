@@ -51,11 +51,25 @@ internal object KitsuClient {
     private var lastRequestMs = 0L
 
     /** The first `GET /anime?filter[text]=` result for [showTitle], or null. */
-    suspend fun searchAnime(showTitle: String): JSONObject? {
+    suspend fun searchAnime(showTitle: String): JSONObject? =
+        searchAnimeCandidates(showTitle, limit = 1).firstOrNull()
+
+    /** Up to [limit] `GET /anime?filter[text]=` results for season matching. */
+    suspend fun searchAnimeCandidates(showTitle: String, limit: Int = 10): List<JSONObject> {
         val url =
             "$BASE_URL/anime?filter[text]=" + animeUrlEncode(showTitle.trim()) +
-                "&page[limit]=1"
-        return get(url)?.optJSONArray("data")?.optJSONObject(0)
+                "&page[limit]=${limit.coerceIn(1, PAGE_LIMIT)}"
+        val data = get(url)?.optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index -> data.optJSONObject(index) }
+    }
+
+    /** One profile's progress on [kitsuId], or null when no entry/failed. */
+    suspend fun libraryProgress(userId: String, kitsuId: String): Int? {
+        val body = get(
+            com.kennyb1201.kbstream.data.kitsu.KitsuWriteRules.entryLookupUrl(userId, kitsuId)
+        ) ?: return null
+        val entry = body.optJSONArray("data")?.optJSONObject(0) ?: return null
+        return entry.optJSONObject("attributes")?.optInt("progress", -1)?.takeIf { it >= 0 }
     }
 
     /**

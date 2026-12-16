@@ -2469,6 +2469,29 @@ class WatchedStatusRepository(
             )
         }
 
+        // 2a. Manual marks fan out to AniList/Kitsu/MAL through the progress
+        // queue too (spec 2026-12-16, F2.4), gated on the same anime test the
+        // player legs use so a live-action title with a matching name writes
+        // nothing.
+        runCatchingCancellable {
+            val isAnime = com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
+                tmdbRepository,
+                normalizedId,
+                normalizedType
+            )
+            if (isAnime) {
+                com.kennyb1201.kbstream.data.anime.AnimeProgressFanout.recordEpisodes(
+                    context = context,
+                    showTitle = showName,
+                    season = season,
+                    episodes = wanted,
+                    isAnime = true
+                )
+            }
+        }.onFailure { e ->
+            Log.w("WATCHED_REPO", "anime mark fanout failed: ${e.message}")
+        }
+
         // 2b. A newer explicit mark supersedes older unmark state for these
         // episodes: clear the show's explicit-unmark stamp and shrink or drop
         // parked removes covering the re-marked episodes, so a late drain
@@ -2910,6 +2933,36 @@ class WatchedStatusRepository(
             }
 
             PendingTrackerRemovesDrain.requestDrain(context)
+        }
+
+        // 3b. Manual unmark lowers or removes anime progress on the same
+        // season entry (spec 2026-12-16, F2.4). Remaining progress is the
+        // highest still-watched episode of this season in local rows, or 0.
+        runCatchingCancellable {
+            val isAnime = com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
+                tmdbRepository,
+                normalizedId,
+                normalizedType
+            )
+            if (isAnime) {
+                val remainingProgress = historyDao.getCompletedForParents(parents)
+                    .filter { row ->
+                        row.season == season &&
+                            row.episode != null &&
+                            row.episode !in wanted
+                    }
+                    .mapNotNull { row -> row.episode }
+                    .maxOrNull() ?: 0
+                com.kennyb1201.kbstream.data.anime.AnimeProgressFanout.removeEpisodes(
+                    context = context,
+                    showTitle = showName,
+                    season = season,
+                    remainingProgress = remainingProgress,
+                    isAnime = true
+                )
+            }
+        }.onFailure { e ->
+            Log.w("WATCHED_REPO", "anime unmark fanout failed: ${e.message}")
         }
 
         // 4. Anything still watched keeps the title started-but-unfinished, so

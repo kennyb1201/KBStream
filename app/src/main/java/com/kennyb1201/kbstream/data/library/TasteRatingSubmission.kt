@@ -255,7 +255,11 @@ object TasteRatingSubmission {
         title: String,
         progress: Int,
         totalEpisodes: Int?,
-        mediaType: String = "series"
+        mediaType: String = "series",
+        season: Int = 1,
+        remoteId: String = "",
+        entryTotal: Int? = null,
+        explicitUnmark: Boolean = false
     ): Boolean {
         val app = context.applicationContext
         if (!enabled(tracker)) return false
@@ -267,7 +271,11 @@ object TasteRatingSubmission {
             title = title,
             progress = progress,
             totalEpisodes = totalEpisodes,
-            atMs = System.currentTimeMillis()
+            atMs = System.currentTimeMillis(),
+            season = season,
+            remoteId = remoteId,
+            entryTotal = entryTotal,
+            explicitUnmark = explicitUnmark
         )
         if (queued) drainSoon(app)
         return queued
@@ -778,7 +786,7 @@ object TasteRatingSubmission {
         entry: TasteRatingQueueEntry,
         now: Long
     ): Boolean {
-        val progress = entry.progress?.takeIf { it > 0 }
+        val progress = entry.progress?.takeIf { it >= 0 }
         if (progress == null) {
             TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
             return false
@@ -787,7 +795,10 @@ object TasteRatingSubmission {
             context = app,
             title = entry.title,
             progress = progress,
-            totalEpisodes = entry.totalEpisodes
+            totalEpisodes = entry.entryTotal ?: entry.totalEpisodes,
+            remoteId = entry.remoteId.takeIf { it.isNotBlank() },
+            season = entry.season,
+            explicitUnmark = entry.explicitUnmark
         )
         when (outcome) {
             KitsuRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
@@ -827,7 +838,7 @@ object TasteRatingSubmission {
         entry: TasteRatingQueueEntry,
         now: Long
     ): Boolean {
-        val progress = entry.progress?.takeIf { it > 0 }
+        val progress = entry.progress?.takeIf { it >= 0 }
         if (progress == null) {
             TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
             return false
@@ -836,7 +847,10 @@ object TasteRatingSubmission {
             context = app,
             title = entry.title,
             progress = progress,
-            totalEpisodes = entry.totalEpisodes
+            totalEpisodes = entry.entryTotal ?: entry.totalEpisodes,
+            remoteId = entry.remoteId.takeIf { it.isNotBlank() },
+            season = entry.season,
+            explicitUnmark = entry.explicitUnmark
         )
         when (outcome) {
             AniListRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
@@ -933,7 +947,7 @@ object TasteRatingSubmission {
         entry: TasteRatingQueueEntry,
         now: Long
     ): Boolean {
-        val progress = entry.progress?.takeIf { it > 0 }
+        val progress = entry.progress?.takeIf { it >= 0 }
         if (progress == null) {
             TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
             return false
@@ -942,7 +956,10 @@ object TasteRatingSubmission {
             context = app,
             title = entry.title,
             progress = progress,
-            totalEpisodes = entry.totalEpisodes
+            totalEpisodes = entry.entryTotal ?: entry.totalEpisodes,
+            remoteId = entry.remoteId.takeIf { it.isNotBlank() },
+            season = entry.season,
+            explicitUnmark = entry.explicitUnmark
         )
         when (outcome) {
             MalRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)

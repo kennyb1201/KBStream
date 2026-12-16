@@ -284,7 +284,8 @@ class TasteRatingProgressQueueTest {
         )
         assertTrue(
             "no session and no id are both silent: the id comes from the hub",
-            writes.contains("AnimeIdHub.resolve(title).malId") &&
+            writes.contains("identityFor(showTitle, season)") &&
+                writes.contains("identity.malId") &&
                 writes.contains("if (!connected(context)) return")
         )
         assertTrue(
@@ -313,8 +314,9 @@ class TasteRatingProgressQueueTest {
         )
         assertTrue(
             "progress sends the authoritative count and the status it implies",
-            rating.contains("\"num_watched_episodes\" to progress.toString()") &&
-                rating.contains("MalWriteRules.progressStatus(progress, totalEpisodes)")
+            rating.contains("\"num_watched_episodes\" to target.toString()") &&
+                rating.contains("MalWriteRules.progressStatus(target, totalEpisodes)") &&
+                rating.contains("AnimeSeasonRules.maxProgress(last, progress)")
         )
         assertTrue(
             "and reaching the total is what completes the title",

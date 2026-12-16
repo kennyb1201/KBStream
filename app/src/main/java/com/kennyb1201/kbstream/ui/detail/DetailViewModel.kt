@@ -474,6 +474,12 @@ class DetailViewModel @Inject constructor(
     private val _animeIdentity = MutableStateFlow(AnimeIdentity())
     internal val animeIdentity: StateFlow<AnimeIdentity> = _animeIdentity.asStateFlow()
 
+    /** Season-entry progress read from the connected anime legs (F2.5). */
+    private val _animeWatchedEpisodes = MutableStateFlow<Set<Pair<Int, Int>>>(emptySet())
+    internal val animeWatchedEpisodes: StateFlow<Set<Pair<Int, Int>>> =
+        _animeWatchedEpisodes.asStateFlow()
+    private var animeKeysReadFor: String? = null
+
     /**
      * Whether this ViewModel has already asked for the themes.
      *
@@ -521,6 +527,17 @@ class DetailViewModel @Inject constructor(
                 // caches it per title so the intro-skip leg pays nothing for it.
                 val identity = AnimeIdHub.resolve(title)
                 _animeIdentity.value = identity
+                val progressSeason = _loadedSeason.value ?: 1
+                val evidence = AnimeProgressReader.read(
+                    context = getApplication(),
+                    identity = identity,
+                    title = title,
+                    season = progressSeason
+                )
+                _animeWatchedEpisodes.value = evidence.pairs
+                animeKeysReadFor = imdbId.ifBlank {
+                    _tmdbDetail.value?.id?.takeIf { it > 0 }?.let { id -> "tmdb:$id" }.orEmpty()
+                }
                 val malId = identity.malId ?: return@withContext
                 val themes = AnimeThemesClient.fetchThemes(malId, title)
                 if (themes.isNotEmpty()) _animeThemes.value = themes
@@ -1971,7 +1988,8 @@ class DetailViewModel @Inject constructor(
             simklCompletedEpisodes = _simklWatchedEpisodes.value
         ) + mdbListWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" } +
             traktWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" } +
-            bingecatWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" }
+            bingecatWatchedEpisodes.map { (season, episode) -> "$parentId:$season:$episode" } +
+            _animeWatchedEpisodes.value.map { (season, episode) -> "$parentId:$season:$episode" }
 
         /*
          * F2 of the CW unmark spec (2026-12-13): an episode whose remove is
@@ -2073,7 +2091,8 @@ class DetailViewModel @Inject constructor(
                 _simklSeriesWatched.value ||
                 mdbListWatchedEpisodes.isNotEmpty() ||
                 traktWatchedEpisodes.isNotEmpty() ||
-                bingecatWatchedEpisodes.isNotEmpty()
+                bingecatWatchedEpisodes.isNotEmpty() ||
+                _animeWatchedEpisodes.value.isNotEmpty()
 
         _historyPresence.value =
             detailHistoryPresence(
@@ -2121,6 +2140,12 @@ class DetailViewModel @Inject constructor(
         // stops a COMPLETE set being trimmed. The leg stamps the marker when it
         // was deliberately not launched for a title (a movie), which is the
         // "nothing to say" case the doc above describes.
+        if (
+            _animeIdentity.value.hasAnyId &&
+            animeKeysReadFor != parentId
+        ) {
+            return false
+        }
         return !(
             bingecatRepository.isReady() &&
                 bingecatKeysReadFor != parentId
@@ -2141,6 +2166,7 @@ class DetailViewModel @Inject constructor(
         mdbListWatchedEpisodes = emptySet()
         traktWatchedEpisodes = emptySet()
         bingecatWatchedEpisodes = emptySet()
+        _animeWatchedEpisodes.value = emptySet()
         // F6 (spec 2026-11-27): a different title's history is a different
         // answer for the tab default - back to unknown until its own reads
         // land, so the previous show's presence cannot open this one.
@@ -2198,6 +2224,7 @@ class DetailViewModel @Inject constructor(
         mdbListWatchedEpisodes = mdbListWatchedEpisodes - pairs
         traktWatchedEpisodes = traktWatchedEpisodes - pairs
         bingecatWatchedEpisodes = bingecatWatchedEpisodes - pairs
+        _animeWatchedEpisodes.value = _animeWatchedEpisodes.value - pairs
     }
 
     /** The watched-episode keys of [episodes] in one season (F1, 2026-11-12). */
@@ -4781,6 +4808,25 @@ for ((metaAddon, response, error) in probeResults) {
                 )
             }
 
+            // Anime progress fan-out through the same queue the player uses
+            // (spec 2026-12-16, F2.4), gated on the Animation genre.
+            runCatchingCancellable {
+                val isAnime = com.kennyb1201.kbstream.data.animethemes.AnimeThemeRules.isAnime(
+                    _tmdbDetail.value?.genres.orEmpty().map { genre -> genre.id }
+                )
+                if (isAnime) {
+                    com.kennyb1201.kbstream.data.anime.AnimeProgressFanout.recordEpisodes(
+                        context = getApplication(),
+                        showTitle = showName,
+                        season = season,
+                        episodes = validEpisodes,
+                        isAnime = true
+                    )
+                }
+            }.onFailure { e ->
+                Log.w("KBStream", "markSeasonWatched anime fanout failed s=$season", e)
+            }
+
             refreshPostersAfterWatchedChange()
 
             // This path writes its own DB rows and pushes its own tracker
@@ -5401,6 +5447,26 @@ for ((metaAddon, response, error) in probeResults) {
             _simklWatchedEpisodes.value =
                 _simklWatchedEpisodes.value + pairs
             _simklSeriesWatched.value = true
+
+            // Anime progress fan-out per marked season (F2.4), Animation gate.
+            runCatchingCancellable {
+                val isAnime = com.kennyb1201.kbstream.data.animethemes.AnimeThemeRules.isAnime(
+                    _tmdbDetail.value?.genres.orEmpty().map { genre -> genre.id }
+                )
+                if (isAnime) {
+                    seasonsToMark.forEach { (markedSeason, markedEpisodes) ->
+                        com.kennyb1201.kbstream.data.anime.AnimeProgressFanout.recordEpisodes(
+                            context = getApplication(),
+                            showTitle = showName,
+                            season = markedSeason,
+                            episodes = markedEpisodes,
+                            isAnime = true
+                        )
+                    }
+                }
+            }.onFailure { e ->
+                Log.w("KBStream", "markSeriesWatched anime fanout failed", e)
+            }
 
             // 4. Whole-show mark: local override (poster checkmark) + SIMKL
             // whole-show push + MDBList whole-show push + cross-device sync.

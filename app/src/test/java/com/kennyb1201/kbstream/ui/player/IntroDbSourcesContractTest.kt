@@ -119,7 +119,8 @@ class IntroDbSourcesContractTest {
 
         assertTrue(
             "the intro-skip leg asks the hub",
-            resolver.contains("AnimeIdHub.resolve(showTitle).malId") &&
+            resolver.contains("AnimeIdHub.resolve(") &&
+                resolver.contains(".malId") &&
                 helpers.contains("import com.kennyb1201.kbstream.data.anime.AnimeIdHub")
         )
         assertFalse(
@@ -493,7 +494,8 @@ class IntroDbSourcesContractTest {
         )
         assertTrue(
             "the id comes from the hub - the same cached resolution AniSkip uses",
-            helpers.contains("AnimeIdHub.resolve(showTitle).anilistId")
+            helpers.contains("AnimeIdHub.resolve(") &&
+                helpers.contains(".anilistId")
         )
         assertTrue(
             "and the title gate is the chain's own, for the fallback path only",

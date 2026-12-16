@@ -416,6 +416,7 @@ fun DetailScreenMobile(
             viewModel.simklWatchedEpisodes.collectAsStateWithLifecycle()
         val simklPageUrl by viewModel.simklPageUrl.collectAsStateWithLifecycle()
         val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
+        val animeIdentity by viewModel.animeIdentity.collectAsStateWithLifecycle()
 
         // Whether this title is already on this phone, for the profile on
         // screen (spec §4.4). Declared HERE, at the top, because it is read by
@@ -1877,7 +1878,7 @@ fun DetailScreenMobile(
                     title = displayName,
                     backdropUrl = heroBackdropUrl,
                     logoUrl = clearLogoUrl,
-                    metaLine = detailMetaLine(normalizedType, tmdbDetail),
+                    metaLine = detailMetaLine(normalizedType, tmdbDetail, animeIdentity),
                     trailerPlayback = heroTrailer,
                     trailerMuted = trailerMuted,
                     trailerVideoId = trailerKey,
@@ -4468,7 +4469,12 @@ private data class PosterMenuTarget(
 )
 
 /** `★ 8.2 · 2024 · 2h 10m`, from whatever TMDB answered. */
-private fun detailMetaLine(type: String, detail: TmdbDetail?): String {
+private fun detailMetaLine(
+    type: String,
+    detail: TmdbDetail?,
+    animeIdentity: com.kennyb1201.kbstream.data.anime.AnimeIdentity =
+        com.kennyb1201.kbstream.data.anime.AnimeIdentity()
+): String {
     if (detail == null) return ""
     val year = (detail.releaseDate ?: detail.firstAirDate)?.take(4)?.takeIf { it.length == 4 }
     val runtime = if (type == "movie") {
@@ -4487,7 +4493,12 @@ private fun detailMetaLine(type: String, detail: TmdbDetail?): String {
             // Locale.US, like every other rating readout (audit B3).
             ?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) },
         year,
-        runtime
+        runtime,
+        com.kennyb1201.kbstream.data.anime.aniListScoreLabel(animeIdentity.averageScore),
+        com.kennyb1201.kbstream.data.anime.malScoreLabel(
+            mean = animeIdentity.malScore,
+            rank = animeIdentity.malRank
+        )
     ).joinToString("  ·  ")
 }
 

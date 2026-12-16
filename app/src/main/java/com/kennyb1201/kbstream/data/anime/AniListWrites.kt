@@ -73,24 +73,27 @@ internal object AniListWrites {
         showTitle: String?,
         episode: Int?,
         totalEpisodes: Int? = null,
-        sessionProfileId: String? = null
+        sessionProfileId: String? = null,
+        season: Int = 1
     ): AniListWriteOutcome? {
         val episodeNumber = episode?.takeIf { it > 0 } ?: return null
         if (!connected(context)) return null
         if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return null
 
-        val mediaId = mediaIdFor(showTitle) ?: return null
+        val identity = identityFor(showTitle, season) ?: return null
+        val mediaId = identity.anilistId ?: return null
         return try {
+            val entryTotal = AnimeSeasonRules.entryTotal(identity.episodes, totalEpisodes)
             TasteRatingSubmission.submitProgress(
                 context = context,
                 tracker = TasteRatingTracker.ANILIST,
-                // The show's own id, in this leg's namespace: coalescing is per
-                // title, and this is the one identity the hub has already proved.
                 keys = listOf("anilist:$mediaId"),
-                // Non-blank by construction: `mediaIdFor` refused a blank one.
                 title = showTitle?.trim().orEmpty(),
                 progress = episodeNumber,
-                totalEpisodes = totalEpisodes
+                totalEpisodes = entryTotal,
+                season = season,
+                remoteId = mediaId.toString(),
+                entryTotal = entryTotal
             )
             // Nothing has been SENT yet, so there is no outcome to report - the
             // drain records what happens to the entry.
@@ -102,37 +105,39 @@ internal object AniListWrites {
         }
     }
 
-    /** A title-level rating, sent as the format-independent `scoreRaw`. */
-    suspend fun rate(
+    /**
+     * Explicit unmark: lower progress to [remainingProgress], or remove the
+     * entry when it reaches 0. Queued through the same queue as marks.
+     */
+    suspend fun markProgressRemoved(
         context: Context,
         showTitle: String?,
-        score: Int
-    ): AniListWriteOutcome? {
-        if (!connected(context)) return null
-        val mediaId = mediaIdFor(showTitle) ?: return null
+        season: Int,
+        remainingProgress: Int,
+        totalEpisodes: Int? = null,
+        sessionProfileId: String? = null
+    ): Boolean {
+        if (!connected(context)) return false
+        if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return false
+        val identity = identityFor(showTitle, season) ?: return false
+        val mediaId = identity.anilistId ?: return false
         return try {
-            AniListLibrary.pushRating(context, mediaId, score)
-                .also { outcome -> note(mediaId, "rating $score", outcome) }
+            val entryTotal = AnimeSeasonRules.entryTotal(identity.episodes, totalEpisodes)
+            TasteRatingSubmission.submitProgress(
+                context = context,
+                tracker = TasteRatingTracker.ANILIST,
+                keys = listOf("anilist:$mediaId"),
+                title = showTitle?.trim().orEmpty(),
+                progress = remainingProgress.coerceAtLeast(0),
+                totalEpisodes = entryTotal,
+                season = season,
+                remoteId = mediaId.toString(),
+                entryTotal = entryTotal,
+                explicitUnmark = true
+            )
         } catch (error: Exception) {
-            Log.w(TAG, "AniList rating write failed: ${error.javaClass.simpleName}")
-            null
-        }
-    }
-
-    /** A title status change, by KBStream's own spelling. */
-    suspend fun setStatus(
-        context: Context,
-        showTitle: String?,
-        appStatus: String
-    ): AniListWriteOutcome? {
-        if (!connected(context)) return null
-        val mediaId = mediaIdFor(showTitle) ?: return null
-        return try {
-            AniListLibrary.pushStatus(context, mediaId, appStatus)
-                .also { outcome -> note(mediaId, "status $appStatus", outcome) }
-        } catch (error: Exception) {
-            Log.w(TAG, "AniList status write failed: ${error.javaClass.simpleName}")
-            null
+            Log.w(TAG, "AniList unmark enqueue failed: ${error.javaClass.simpleName}")
+            false
         }
     }
 
@@ -144,12 +149,11 @@ internal object AniListWrites {
      * The show's AniList id from the ID hub (phase 1), which resolves once per
      * title per process. A hub failure is "no id" and nothing else.
      */
-    private suspend fun mediaIdFor(showTitle: String?): Int? {
+    private suspend fun identityFor(showTitle: String?, season: Int): AnimeIdentity? {
         val title = showTitle?.trim().orEmpty()
         if (title.isEmpty()) return null
-        return runCatching { AnimeIdHub.resolve(title).anilistId }
+        return runCatching { AnimeIdHub.resolve(title, season = season) }
             .getOrNull()
-            ?.takeIf { it > 0 }
     }
 
     private fun sessionStillActive(context: Context, sessionProfileId: String): Boolean =

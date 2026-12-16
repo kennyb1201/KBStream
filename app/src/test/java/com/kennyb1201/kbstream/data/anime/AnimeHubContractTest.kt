@@ -28,8 +28,8 @@ class AnimeHubContractTest {
     fun `the hub answers every id from one cached lookup per title`() {
         assertTrue(
             "one cached answer, including 'nobody knows this title'",
-            hub.contains("identities[normalized]?.let { (_, cached) -> return cached }") &&
-                hub.contains("identities[normalized] = System.currentTimeMillis() to identity")
+            hub.contains("identities[cacheKey]?.let { (_, cached) -> return cached }") &&
+                hub.contains("identities[cacheKey] = System.currentTimeMillis() to identity")
         )
         assertTrue(
             "a failure is not remembered - a transient outage is not a verdict",

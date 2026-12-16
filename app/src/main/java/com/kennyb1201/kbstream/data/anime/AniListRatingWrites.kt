@@ -94,24 +94,56 @@ internal suspend fun submitAniListProgress(
     context: Context,
     title: String?,
     progress: Int,
-    totalEpisodes: Int?
+    totalEpisodes: Int?,
+    remoteId: String? = null,
+    season: Int = 1,
+    explicitUnmark: Boolean = false
 ): AniListRatingOutcome {
     if (!AniListWrites.connected(context)) return AniListRatingOutcome.NO_IDS
 
-    val mediaId = runCatching { AnimeIdHub.resolve(title).anilistId }
-        .getOrNull()
-        ?.takeIf { it > 0 }
+    val mediaId = remoteId?.toIntOrNull()?.takeIf { it > 0 }
+        ?: runCatching { AnimeIdHub.resolve(title, season = season).anilistId }
+            .getOrNull()
+            ?.takeIf { it > 0 }
         ?: return AniListRatingOutcome.NO_IDS
+    val hwKey = "anilist:$mediaId"
+
+    if (explicitUnmark && progress <= 0) {
+        val removed = AniListLibrary.remove(context, mediaId)
+        return when (removed) {
+            is AniListWriteOutcome.Success -> {
+                AnimeProgressHighWater.record(context, hwKey, 0)
+                AniListRatingOutcome.LANDED
+            }
+            is AniListWriteOutcome.NeedsReconnect -> AniListRatingOutcome.AUTH
+            is AniListWriteOutcome.EntryGone -> AniListRatingOutcome.LANDED
+            is AniListWriteOutcome.RateLimited -> AniListRatingOutcome.PAUSED
+            is AniListWriteOutcome.Failed -> AniListRatingOutcome.NO_ANSWER
+        }
+    }
+
+    val last = AnimeProgressHighWater.last(context, hwKey)
+    val target = if (explicitUnmark) {
+        progress
+    } else {
+        AnimeSeasonRules.maxProgress(last, progress)
+    }
+    if (!explicitUnmark && last > 0 && target <= last) {
+        return AniListRatingOutcome.LANDED
+    }
 
     return when (
         val outcome = AniListLibrary.pushProgress(
             context = context,
             mediaId = mediaId,
-            progress = progress,
+            progress = target,
             totalEpisodes = totalEpisodes
         )
     ) {
-        is AniListWriteOutcome.Success -> AniListRatingOutcome.LANDED
+        is AniListWriteOutcome.Success -> {
+            AnimeProgressHighWater.record(context, hwKey, target)
+            AniListRatingOutcome.LANDED
+        }
         is AniListWriteOutcome.NeedsReconnect -> AniListRatingOutcome.AUTH
         is AniListWriteOutcome.EntryGone -> AniListRatingOutcome.NOT_FOUND
         is AniListWriteOutcome.RateLimited -> AniListRatingOutcome.PAUSED

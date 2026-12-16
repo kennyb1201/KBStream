@@ -2,6 +2,8 @@ package com.kennyb1201.kbstream.data.kitsu
 
 import android.content.Context
 import com.kennyb1201.kbstream.data.anime.AnimeIdHub
+import com.kennyb1201.kbstream.data.anime.AnimeProgressHighWater
+import com.kennyb1201.kbstream.data.anime.AnimeSeasonRules
 
 /**
  * The Kitsu leg of the taste-rating fan-out (spec 2026-11-13 phase 2, F4).
@@ -99,24 +101,49 @@ internal suspend fun submitKitsuProgress(
     context: Context,
     title: String?,
     progress: Int,
-    totalEpisodes: Int?
+    totalEpisodes: Int?,
+    remoteId: String? = null,
+    season: Int = 1,
+    explicitUnmark: Boolean = false
 ): KitsuRatingOutcome {
     if (!KitsuWrites.connected(context)) return KitsuRatingOutcome.NO_IDS
 
-    val kitsuId = runCatching { AnimeIdHub.resolve(title).kitsuId }
-        .getOrNull()
-        ?.takeIf { it.isNotBlank() }
+    val kitsuId = remoteId?.takeIf { it.isNotBlank() }
+        ?: runCatching { AnimeIdHub.resolve(title, season = season).kitsuId }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
         ?: return KitsuRatingOutcome.NO_IDS
+    val hwKey = "kitsu:$kitsuId"
+
+    if (explicitUnmark && progress <= 0) {
+        return when (val removed = KitsuLibrary.remove(context, kitsuId)) {
+            is KitsuWriteOutcome.Success -> {
+                AnimeProgressHighWater.record(context, hwKey, 0)
+                KitsuRatingOutcome.LANDED
+            }
+            is KitsuWriteOutcome.NeedsReconnect -> KitsuRatingOutcome.AUTH
+            is KitsuWriteOutcome.EntryGone -> KitsuRatingOutcome.LANDED
+            is KitsuWriteOutcome.RateLimited -> KitsuRatingOutcome.PAUSED
+            is KitsuWriteOutcome.Failed -> KitsuRatingOutcome.NO_ANSWER
+        }
+    }
+
+    val last = AnimeProgressHighWater.last(context, hwKey)
+    val target = if (explicitUnmark) progress else AnimeSeasonRules.maxProgress(last, progress)
+    if (!explicitUnmark && last > 0 && target <= last) return KitsuRatingOutcome.LANDED
 
     return when (
         val outcome = KitsuLibrary.pushProgress(
             context = context,
             kitsuAnimeId = kitsuId,
-            progress = progress,
+            progress = target,
             totalEpisodes = totalEpisodes
         )
     ) {
-        is KitsuWriteOutcome.Success -> KitsuRatingOutcome.LANDED
+        is KitsuWriteOutcome.Success -> {
+            AnimeProgressHighWater.record(context, hwKey, target)
+            KitsuRatingOutcome.LANDED
+        }
         is KitsuWriteOutcome.NeedsReconnect -> KitsuRatingOutcome.AUTH
         is KitsuWriteOutcome.EntryGone -> KitsuRatingOutcome.NOT_FOUND
         is KitsuWriteOutcome.RateLimited -> KitsuRatingOutcome.PAUSED

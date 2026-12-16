@@ -2,6 +2,8 @@ package com.kennyb1201.kbstream.data.mal
 
 import android.content.Context
 import com.kennyb1201.kbstream.data.anime.AnimeIdHub
+import com.kennyb1201.kbstream.data.anime.AnimeProgressHighWater
+import com.kennyb1201.kbstream.data.anime.AnimeSeasonRules
 
 /**
  * The MAL leg of the taste-rating fan-out (spec 2026-11-29, F3).
@@ -97,23 +99,56 @@ internal suspend fun submitMalProgress(
     context: Context,
     title: String?,
     progress: Int,
-    totalEpisodes: Int?
+    totalEpisodes: Int?,
+    remoteId: String? = null,
+    season: Int = 1,
+    explicitUnmark: Boolean = false
 ): MalRatingOutcome {
     if (!MalWrites.connected(context)) return MalRatingOutcome.NO_IDS
 
-    val malId = runCatching { AnimeIdHub.resolve(title).malId }
-        .getOrNull()
-        ?.takeIf { it > 0 }
+    val malId = remoteId?.toIntOrNull()?.takeIf { it > 0 }
+        ?: runCatching { AnimeIdHub.resolve(title, season = season).malId }
+            .getOrNull()
+            ?.takeIf { it > 0 }
         ?: return MalRatingOutcome.NO_IDS
+    val hwKey = "mal:$malId"
 
-    return MalApiClient.updateListStatus(
+    if (explicitUnmark && progress <= 0) {
+        return when (val removed = MalApiClient.deleteListStatus(context, malId)) {
+            is MalWriteResult.Written -> {
+                AnimeProgressHighWater.record(context, hwKey, 0)
+                MalRatingOutcome.LANDED
+            }
+            is MalWriteResult.Failed -> when (removed.statusCode) {
+                401 -> MalRatingOutcome.AUTH
+                429 -> MalRatingOutcome.PAUSED
+                404 -> MalRatingOutcome.LANDED
+                else -> MalRatingOutcome.NO_ANSWER
+            }
+            is MalWriteResult.Skipped -> MalRatingOutcome.NO_IDS
+        }
+    }
+
+    val last = AnimeProgressHighWater.last(context, hwKey)
+    val target = if (explicitUnmark) progress else AnimeSeasonRules.maxProgress(last, progress)
+    if (!explicitUnmark && last > 0 && target <= last) return MalRatingOutcome.LANDED
+
+    val outcome = MalApiClient.updateListStatus(
         context = context,
         malId = malId,
         params = mapOf(
-            "num_watched_episodes" to progress.toString(),
-            "status" to MalWriteRules.progressStatus(progress, totalEpisodes)
+            "num_watched_episodes" to target.toString(),
+            "status" to if (explicitUnmark && target < (totalEpisodes ?: Int.MAX_VALUE)) {
+                "watching"
+            } else {
+                MalWriteRules.progressStatus(target, totalEpisodes)
+            }
         )
     ).toOutcome()
+    if (outcome == MalRatingOutcome.LANDED) {
+        AnimeProgressHighWater.record(context, hwKey, target)
+    }
+    return outcome
 }
 
 /**

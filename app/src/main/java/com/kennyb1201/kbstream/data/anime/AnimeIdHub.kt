@@ -75,21 +75,253 @@ internal object AnimeIdHub {
      * service knows this title" is an answer, and asking again costs three
      * requests to learn it again.
      */
-    suspend fun resolve(showTitle: String?): AnimeIdentity {
+    suspend fun resolve(
+        showTitle: String?,
+        season: Int = 1,
+        seasonYear: Int? = null,
+        seasonEpisodeCount: Int? = null
+    ): AnimeIdentity {
         val normalized = normalizeAnimeTitle(showTitle)
         if (normalized.isEmpty()) return AnimeIdentity()
+        val wantedSeason = season.coerceAtLeast(1)
+        val cacheKey = AnimeSeasonRules.cacheKey(
+            normalizedTitle = normalized,
+            season = wantedSeason,
+            seasonYear = seasonYear,
+            seasonEpisodeCount = seasonEpisodeCount
+        )
 
-        identities[normalized]?.let { (_, cached) -> return cached }
+        identities[cacheKey]?.let { (_, cached) -> return cached }
 
-        val identity = runCatching { resolveFresh(showTitle.orEmpty()) }.getOrElse {
+        val identity = runCatching {
+            if (wantedSeason <= 1) {
+                resolveFresh(showTitle.orEmpty())
+            } else {
+                resolveSeasonFresh(
+                    showTitle = showTitle.orEmpty(),
+                    season = wantedSeason,
+                    seasonYear = seasonYear,
+                    seasonEpisodeCount = seasonEpisodeCount
+                )
+            }
+        }.getOrElse {
             // A failure is NOT remembered: the next reader may succeed, and a
             // transient outage must not become this session's verdict.
             return AnimeIdentity()
         }
 
-        identities[normalized] = System.currentTimeMillis() to identity
+        identities[cacheKey] = System.currentTimeMillis() to identity
         evictOldest(identities, { it.first }, MAX_IDENTITIES)
         return identity
+    }
+
+    /**
+     * Season 2+ resolution (spec 2026-12-16, F2).
+     *
+     * Prefers the sequel relation chain from the season-1 AniList entry, then
+     * title + season qualifier / year / episode-count candidate matching. An
+     * ambiguous or unresolved season returns an EMPTY identity: no write for
+     * that season, never a guess onto season 1.
+     */
+    private suspend fun resolveSeasonFresh(
+        showTitle: String,
+        season: Int,
+        seasonYear: Int?,
+        seasonEpisodeCount: Int?
+    ): AnimeIdentity {
+        val base = resolveFresh(showTitle)
+        var anilistId: Int? = null
+        var malId: Int? = null
+        var kitsuId: String? = null
+        var averageScore: Int? = null
+        var episodes: Int? = null
+        var seasonYearFound: Int? = null
+        var malScore: Double? = null
+        var malRank: Int? = null
+
+        // 1. Sequel chain from the season-1 AniList entry.
+        base.anilistId?.let { baseId ->
+            val node = anilistSequelNode(baseId, season, seasonYear, seasonEpisodeCount)
+            if (node != null) {
+                anilistId = node.optInt("id", 0).takeIf { it > 0 }
+                malId = node.optInt("idMal", 0).takeIf { it > 0 }
+                averageScore = node.optInt("averageScore", 0).takeIf { it > 0 }
+                episodes = node.optInt("episodes", 0).takeIf { it > 0 }
+                seasonYearFound = node.optInt("seasonYear", 0).takeIf { it > 0 }
+            }
+        }
+
+        // 2. AniList candidates by season-qualified title, when the chain had
+        // no answer. Only an unambiguous match by title/season is accepted.
+        if (anilistId == null) {
+            val queries = listOf("$showTitle Season $season", "$showTitle $season")
+            val candidates = LinkedHashMap<String, AnimeSeasonRules.SeasonCandidate>()
+            val mediaById = LinkedHashMap<String, JSONObject>()
+            queries.forEach { query ->
+                AniListClient.searchMediaCandidates(query).forEach { media ->
+                    val candidate = anilistSeasonCandidate(media)
+                    candidates[candidate.id] = candidate
+                    mediaById[candidate.id] = media
+                }
+            }
+            val picked = AnimeSeasonRules.pickSeasonCandidate(
+                candidates = candidates.values.toList(),
+                baseTitle = showTitle,
+                season = season,
+                seasonYear = seasonYear,
+                seasonEpisodeCount = seasonEpisodeCount
+            )
+            if (picked != null) {
+                anilistId = picked.id.toIntOrNull()
+                episodes = picked.episodes
+                seasonYearFound = picked.seasonYear
+                mediaById[picked.id]?.let { media ->
+                    malId = media.optInt("idMal", 0).takeIf { it > 0 }
+                    averageScore = media.optInt("averageScore", 0).takeIf { it > 0 }
+                }
+            }
+        }
+
+        // 3. MAL: the AniList entry's idMal first, then season-qualified title
+        // candidates narrowed by episode count when known.
+        if (malId == null) {
+            val found = LinkedHashMap<Int, MalSeasonPick>()
+            listOf("$showTitle Season $season", "$showTitle $season").forEach { query ->
+                MalApiClient.resolveTitle(query)?.let { mal ->
+                    if (seasonEpisodeCount == null || mal.numEpisodes == null || mal.numEpisodes == seasonEpisodeCount) {
+                        found[mal.id] = MalSeasonPick(
+                            id = mal.id,
+                            mean = mal.mean,
+                            rank = mal.rank,
+                            numEpisodes = mal.numEpisodes
+                        )
+                    }
+                }
+            }
+            val only = found.values.singleOrNull()
+            if (only != null) {
+                malId = only.id
+                malScore = only.mean
+                malRank = only.rank
+                if (episodes == null) episodes = only.numEpisodes
+            }
+        }
+
+        // 4. Kitsu: season-qualified candidates, narrowed by year/count.
+        if (kitsuId == null) {
+            val candidates = LinkedHashMap<String, AnimeSeasonRules.SeasonCandidate>()
+            listOf("$showTitle Season $season", "$showTitle $season").forEach { query ->
+                KitsuClient.searchAnimeCandidates(query).forEach { anime ->
+                    val candidate = kitsuSeasonCandidate(anime)
+                    candidates[candidate.id] = candidate
+                }
+            }
+            val picked = AnimeSeasonRules.pickSeasonCandidate(
+                candidates = candidates.values.toList(),
+                baseTitle = showTitle,
+                season = season,
+                seasonYear = seasonYear,
+                seasonEpisodeCount = seasonEpisodeCount
+            )
+            if (picked != null) kitsuId = picked.id
+        }
+
+        val resolved = AnimeIdentity(
+            anilistId = anilistId,
+            malId = malId,
+            kitsuId = kitsuId,
+            averageScore = averageScore,
+            malScore = malScore,
+            malRank = malRank,
+            episodes = episodes ?: seasonEpisodeCount,
+            seasonYear = seasonYearFound ?: seasonYear,
+            season = season
+        )
+        if (!resolved.hasAnyId) {
+            android.util.Log.i(
+                "ANIME_ID_HUB",
+                "season unresolved title=${showTitle.take(40)} s=$season year=${seasonYear ?: 0} " +
+                    "eps=${seasonEpisodeCount ?: 0} - no write"
+            )
+        }
+        return resolved
+    }
+
+    private fun anilistSeasonCandidate(media: JSONObject): AnimeSeasonRules.SeasonCandidate {
+        val names = media.optJSONObject("title")
+        return AnimeSeasonRules.SeasonCandidate(
+            id = media.optInt("id", 0).toString(),
+            titles = listOfNotNull(
+                names?.optString("romaji"),
+                names?.optString("english"),
+                names?.optString("native")
+            ),
+            episodes = media.optInt("episodes", 0).takeIf { it > 0 },
+            seasonYear = media.optInt("seasonYear", 0).takeIf { it > 0 },
+            format = media.optString("format").takeIf { it.isNotBlank() }
+        )
+    }
+
+    private data class MalSeasonPick(
+        val id: Int,
+        val mean: Double?,
+        val rank: Int?,
+        val numEpisodes: Int?
+    )
+
+    private fun kitsuSeasonCandidate(anime: JSONObject): AnimeSeasonRules.SeasonCandidate {
+        val attributes = anime.optJSONObject("attributes")
+        val titles = attributes?.optJSONObject("titles")
+        val startDate = attributes?.optString("startDate").orEmpty()
+        val year = startDate.take(4).toIntOrNull()?.takeIf { it > 1900 }
+        return AnimeSeasonRules.SeasonCandidate(
+            id = anime.optString("id"),
+            titles = listOfNotNull(
+                attributes?.optString("canonicalTitle"),
+                titles?.optString("en"),
+                titles?.optString("en_jp"),
+                titles?.optString("ja_jp")
+            ),
+            episodes = attributes?.optInt("episodeCount", 0)?.takeIf { it > 0 },
+            seasonYear = year,
+            format = attributes?.optString("subtype")?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    private suspend fun anilistSequelNode(
+        baseId: Int,
+        season: Int,
+        seasonYear: Int?,
+        seasonEpisodeCount: Int?
+    ): JSONObject? {
+        var currentId = baseId
+        var achieved = 1
+        var last: JSONObject? = null
+        var guard = 0
+        while (achieved < season && guard < season + 4) {
+            guard++
+            val sequels = AniListClient.sequelNodes(currentId) ?: return null
+            if (sequels.isEmpty()) return null
+            val chosen = if (sequels.size == 1) {
+                sequels.single()
+            } else {
+                var narrowed = sequels
+                if (seasonEpisodeCount != null && seasonEpisodeCount > 0) {
+                    val byCount = narrowed.filter { it.optInt("episodes", 0) == seasonEpisodeCount }
+                    if (byCount.isNotEmpty()) narrowed = byCount
+                }
+                if (seasonYear != null && seasonYear > 0) {
+                    val byYear = narrowed.filter { it.optInt("seasonYear", 0) == seasonYear }
+                    if (byYear.isNotEmpty()) narrowed = byYear
+                }
+                narrowed.singleOrNull() ?: return null
+            }
+            val nextId = chosen.optInt("id", 0).takeIf { it > 0 } ?: return null
+            currentId = nextId
+            last = chosen
+            achieved++
+        }
+        return last
     }
 
     /** Test hook: forget every remembered identity. */
@@ -107,12 +339,16 @@ internal object AnimeIdHub {
         var malScore: Double? = null
         var malRank: Int? = null
 
+        var episodes: Int? = null
+        var seasonYear: Int? = null
+
         // 0. MyAnimeList by title - the authoritative MAL id, plus the two facts
         // only MAL carries (F4). Public read: the app's client id, no account.
         MalApiClient.resolveTitle(showTitle)?.let { mal ->
             malId = mal.id
             malScore = mal.mean
             malRank = mal.rank
+            episodes = mal.numEpisodes
         }
 
         // 1. AniList by title - the one call that can answer both ids.
@@ -127,8 +363,14 @@ internal object AnimeIdHub {
                 )
             if (matches) {
                 anilistId = media.optInt("id", 0).takeIf { it > 0 }
-                malId = media.optInt("idMal", 0).takeIf { it > 0 }
+                // MAL's own answer is authoritative: never null it because
+                // AniList has no idMal for this entry (spec 2026-12-16, F2).
+                if (malId == null) {
+                    malId = media.optInt("idMal", 0).takeIf { it > 0 }
+                }
                 averageScore = media.optInt("averageScore", 0).takeIf { it > 0 }
+                episodes = media.optInt("episodes", 0).takeIf { it > 0 } ?: episodes
+                seasonYear = media.optInt("seasonYear", 0).takeIf { it > 0 }
                 media.optJSONObject("nextAiringEpisode")?.let { next ->
                     nextEpisode = next.optInt("episode", 0).takeIf { it > 0 }
                     nextAt = next.optLong("airingAt", 0L).takeIf { it > 0L }
@@ -180,7 +422,10 @@ internal object AnimeIdHub {
             nextAiringEpisode = nextEpisode,
             nextAiringAtSeconds = nextAt,
             malScore = malScore,
-            malRank = malRank
+            malRank = malRank,
+            episodes = episodes,
+            seasonYear = seasonYear,
+            season = 1
         )
     }
 

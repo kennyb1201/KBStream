@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.data.kitsu
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.anime.AnimeIdHub
+import com.kennyb1201.kbstream.data.anime.AnimeIdentity
+import com.kennyb1201.kbstream.data.anime.AnimeSeasonRules
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 
@@ -60,24 +62,27 @@ internal object KitsuWrites {
         showTitle: String?,
         episode: Int?,
         totalEpisodes: Int? = null,
-        sessionProfileId: String? = null
+        sessionProfileId: String? = null,
+        season: Int = 1
     ): KitsuWriteOutcome? {
         val episodeNumber = episode?.takeIf { it > 0 } ?: return null
         if (!connected(context)) return null
         if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return null
 
-        val kitsuId = kitsuIdFor(showTitle) ?: return null
+        val identity = identityFor(showTitle, season) ?: return null
+        val kitsuId = identity.kitsuId?.takeIf { it.isNotBlank() } ?: return null
         return try {
+            val entryTotal = AnimeSeasonRules.entryTotal(identity.episodes, totalEpisodes)
             TasteRatingSubmission.submitProgress(
                 context = context,
                 tracker = TasteRatingTracker.KITSU,
-                // The show's own id, in this leg's namespace: coalescing is per
-                // title, and this is the one identity the hub has already proved.
                 keys = listOf("kitsu:$kitsuId"),
-                // Non-blank by construction: `kitsuIdFor` refused a blank one.
                 title = showTitle?.trim().orEmpty(),
                 progress = episodeNumber,
-                totalEpisodes = totalEpisodes
+                totalEpisodes = entryTotal,
+                season = season,
+                remoteId = kitsuId,
+                entryTotal = entryTotal
             )
             // Nothing has been SENT yet, so there is no outcome to report - the
             // drain records what happens to the entry.
@@ -89,37 +94,36 @@ internal object KitsuWrites {
         }
     }
 
-    /** A title-level rating, on Kitsu's 0-20 scale. */
-    suspend fun rate(
+    /** Explicit unmark: lower progress to [remainingProgress], or remove at 0. */
+    suspend fun markProgressRemoved(
         context: Context,
         showTitle: String?,
-        score: Int
-    ): KitsuWriteOutcome? {
-        if (!connected(context)) return null
-        val kitsuId = kitsuIdFor(showTitle) ?: return null
+        season: Int,
+        remainingProgress: Int,
+        totalEpisodes: Int? = null,
+        sessionProfileId: String? = null
+    ): Boolean {
+        if (!connected(context)) return false
+        if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return false
+        val identity = identityFor(showTitle, season) ?: return false
+        val kitsuId = identity.kitsuId?.takeIf { it.isNotBlank() } ?: return false
         return try {
-            KitsuLibrary.pushRating(context, kitsuId, score)
-                .also { outcome -> note(kitsuId, "rating $score", outcome) }
+            val entryTotal = AnimeSeasonRules.entryTotal(identity.episodes, totalEpisodes)
+            TasteRatingSubmission.submitProgress(
+                context = context,
+                tracker = TasteRatingTracker.KITSU,
+                keys = listOf("kitsu:$kitsuId"),
+                title = showTitle?.trim().orEmpty(),
+                progress = remainingProgress.coerceAtLeast(0),
+                totalEpisodes = entryTotal,
+                season = season,
+                remoteId = kitsuId,
+                entryTotal = entryTotal,
+                explicitUnmark = true
+            )
         } catch (error: Exception) {
-            Log.w(TAG, "Kitsu rating write failed: ${error.javaClass.simpleName}")
-            null
-        }
-    }
-
-    /** A title status change, by KBStream's own spelling. */
-    suspend fun setStatus(
-        context: Context,
-        showTitle: String?,
-        appStatus: String
-    ): KitsuWriteOutcome? {
-        if (!connected(context)) return null
-        val kitsuId = kitsuIdFor(showTitle) ?: return null
-        return try {
-            KitsuLibrary.pushStatus(context, kitsuId, appStatus)
-                .also { outcome -> note(kitsuId, "status $appStatus", outcome) }
-        } catch (error: Exception) {
-            Log.w(TAG, "Kitsu status write failed: ${error.javaClass.simpleName}")
-            null
+            Log.w(TAG, "Kitsu unmark enqueue failed: ${error.javaClass.simpleName}")
+            false
         }
     }
 
@@ -131,12 +135,10 @@ internal object KitsuWrites {
      * The show's Kitsu id from the ID hub (phase 1), which resolves once per
      * title per process. A hub failure is "no id" and nothing else.
      */
-    private suspend fun kitsuIdFor(showTitle: String?): String? {
+    private suspend fun identityFor(showTitle: String?, season: Int): AnimeIdentity? {
         val title = showTitle?.trim().orEmpty()
         if (title.isEmpty()) return null
-        return runCatching { AnimeIdHub.resolve(title).kitsuId }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
+        return runCatching { AnimeIdHub.resolve(title, season = season) }.getOrNull()
     }
 
     private fun sessionStillActive(context: Context, sessionProfileId: String): Boolean =

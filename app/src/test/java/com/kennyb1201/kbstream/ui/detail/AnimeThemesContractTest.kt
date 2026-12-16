@@ -226,7 +226,7 @@ class AnimeThemesContractTest {
         assertTrue(
             "the intro-skip leg keeps using that same hub",
             source("com/kennyb1201/kbstream/ui/player/IntroDbHelpers.kt")
-                .contains("AnimeIdHub.resolve(showTitle).malId")
+                .let { it.contains("AnimeIdHub.resolve(") && it.contains(".malId") }
         )
     }
 

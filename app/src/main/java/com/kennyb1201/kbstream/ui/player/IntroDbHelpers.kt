@@ -439,8 +439,11 @@ private fun readAniSkipResult(row: JSONObject?): IntroDbStamp? {
  * used to start and end. The title gate and the per-title memo live in the hub,
  * so an anime Detail open and a playback lookup share one answer.
  */
-internal suspend fun resolveMalId(showTitle: String?): Int? =
-    AnimeIdHub.resolve(showTitle).malId
+internal suspend fun resolveMalId(showTitle: String?, season: Int? = null): Int? =
+    AnimeIdHub.resolve(
+        showTitle,
+        season = (season ?: 1).coerceAtLeast(1)
+    ).malId
 
 // ── Anime Skip (the fifth leg, spec 2026-11-13) ───────────────────────────
 
@@ -540,7 +543,10 @@ internal suspend fun fetchAnimeSkipStamps(
     val client = clientId?.trim().orEmpty()
     if (client.isEmpty()) return emptyList()
 
-    val anilistId = AnimeIdHub.resolve(showTitle).anilistId
+    val anilistId = AnimeIdHub.resolve(
+        showTitle,
+        season = (season ?: 1).coerceAtLeast(1)
+    ).anilistId
     val showId = when {
         anilistId != null -> fetchAnimeSkipJson(client, animeSkipShowsByAniListIdQuery(anilistId))
             ?.let { readAnimeSkipShowByAniListId(it, anilistId) }

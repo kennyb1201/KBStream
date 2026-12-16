@@ -18273,12 +18273,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val total = totalEpisodesInSeason
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
+                if (!com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
+                        com.kennyb1201.kbstream.data.tmdb.TmdbRepository.getInstance(applicationContext),
+                        parentId,
+                        parentType
+                    )
+                ) return@launch
                 com.kennyb1201.kbstream.data.kitsu.KitsuWrites.markEpisodeWatched(
                     context = applicationContext,
                     showTitle = title,
                     episode = episodeNumber,
                     totalEpisodes = total,
-                    sessionProfileId = sessionProfileId
+                    sessionProfileId = sessionProfileId,
+                    season = season ?: 1
                 )
             }
         }
@@ -18302,12 +18309,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val total = totalEpisodesInSeason
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
+                if (!com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
+                        com.kennyb1201.kbstream.data.tmdb.TmdbRepository.getInstance(applicationContext),
+                        parentId,
+                        parentType
+                    )
+                ) return@launch
                 com.kennyb1201.kbstream.data.anime.AniListWrites.markEpisodeWatched(
                     context = applicationContext,
                     showTitle = title,
                     episode = episodeNumber,
                     totalEpisodes = total,
-                    sessionProfileId = sessionProfileId
+                    sessionProfileId = sessionProfileId,
+                    season = season ?: 1
                 )
             }
         }
@@ -18331,12 +18345,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val total = totalEpisodesInSeason
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
+                if (!com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
+                        com.kennyb1201.kbstream.data.tmdb.TmdbRepository.getInstance(applicationContext),
+                        parentId,
+                        parentType
+                    )
+                ) return@launch
                 MalWrites.markEpisodeWatched(
                     context = applicationContext,
                     showTitle = title,
                     episode = episodeNumber,
                     totalEpisodes = total,
-                    sessionProfileId = sessionProfileId
+                    sessionProfileId = sessionProfileId,
+                    season = season ?: 1
                 )
             }
         }

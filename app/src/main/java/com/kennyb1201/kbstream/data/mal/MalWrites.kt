@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.data.mal
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.anime.AnimeIdHub
+import com.kennyb1201.kbstream.data.anime.AnimeIdentity
+import com.kennyb1201.kbstream.data.anime.AnimeSeasonRules
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 
@@ -57,72 +59,63 @@ internal object MalWrites {
         showTitle: String?,
         episode: Int?,
         totalEpisodes: Int? = null,
-        sessionProfileId: String? = null
+        sessionProfileId: String? = null,
+        season: Int = 1
     ) {
         val episodeNumber = episode?.takeIf { it > 0 } ?: return
         if (!connected(context)) return
         if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return
 
-        val malId = malIdFor(showTitle) ?: return
+        val identity = identityFor(showTitle, season) ?: return
+        val malId = identity.malId ?: return
         try {
+            val entryTotal = AnimeSeasonRules.entryTotal(identity.episodes, totalEpisodes)
             TasteRatingSubmission.submitProgress(
                 context = context,
                 tracker = TasteRatingTracker.MAL,
-                // The show's own id, in this leg's namespace: coalescing is per
-                // title, and this is the one identity the hub has already proved.
                 keys = listOf("mal:$malId"),
-                // Non-blank by construction: `malIdFor` refused a blank one.
                 title = showTitle?.trim().orEmpty(),
                 progress = episodeNumber,
-                totalEpisodes = totalEpisodes
+                totalEpisodes = entryTotal,
+                season = season,
+                remoteId = malId.toString(),
+                entryTotal = entryTotal
             )
         } catch (error: Exception) {
-            // A failed enqueue must never fail the player's completion path.
             Log.w(TAG, "MAL progress enqueue failed: ${error.javaClass.simpleName}")
         }
     }
 
-    /**
-     * A title status change, by KBStream's own spelling (see
-     * [MalWriteRules.statusFor]). A status MAL does not have answers null from
-     * the rule and sends nothing.
-     */
-    suspend fun setStatus(
+    /** Explicit unmark: lower progress to [remainingProgress], or remove at 0. */
+    suspend fun markProgressRemoved(
         context: Context,
         showTitle: String?,
-        appStatus: String
-    ): MalWriteResult? {
-        if (!connected(context)) return null
-        val malId = malIdFor(showTitle) ?: return null
-        val status = MalWriteRules.statusFor(appStatus) ?: return null
+        season: Int,
+        remainingProgress: Int,
+        totalEpisodes: Int? = null,
+        sessionProfileId: String? = null
+    ): Boolean {
+        if (!connected(context)) return false
+        if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return false
+        val identity = identityFor(showTitle, season) ?: return false
+        val malId = identity.malId ?: return false
         return try {
-            MalApiClient.updateListStatus(
+            val entryTotal = AnimeSeasonRules.entryTotal(identity.episodes, totalEpisodes)
+            TasteRatingSubmission.submitProgress(
                 context = context,
-                malId = malId,
-                params = mapOf("status" to status)
-            ).also { result -> note(malId, "status $appStatus", result) }
+                tracker = TasteRatingTracker.MAL,
+                keys = listOf("mal:$malId"),
+                title = showTitle?.trim().orEmpty(),
+                progress = remainingProgress.coerceAtLeast(0),
+                totalEpisodes = entryTotal,
+                season = season,
+                remoteId = malId.toString(),
+                entryTotal = entryTotal,
+                explicitUnmark = true
+            )
         } catch (error: Exception) {
-            Log.w(TAG, "MAL status write failed: ${error.javaClass.simpleName}")
-            null
-        }
-    }
-
-    /**
-     * Taking a title off the list. MAL's DELETE is the only write that removes an
-     * entry (a `score=0` PATCH just clears the score), so this is its own call.
-     */
-    suspend fun removeFromList(
-        context: Context,
-        showTitle: String?
-    ): MalWriteResult? {
-        if (!connected(context)) return null
-        val malId = malIdFor(showTitle) ?: return null
-        return try {
-            MalApiClient.deleteListStatus(context, malId)
-                .also { result -> note(malId, "removal", result) }
-        } catch (error: Exception) {
-            Log.w(TAG, "MAL removal failed: ${error.javaClass.simpleName}")
-            null
+            Log.w(TAG, "MAL unmark enqueue failed: ${error.javaClass.simpleName}")
+            false
         }
     }
 
@@ -135,26 +128,13 @@ internal object MalWrites {
      * AniList's `idMal`, then Kitsu mappings, then Jikan) once per title per
      * process. A hub failure is "no id" and nothing else.
      */
-    private suspend fun malIdFor(showTitle: String?): Int? {
+    private suspend fun identityFor(showTitle: String?, season: Int): AnimeIdentity? {
         val title = showTitle?.trim().orEmpty()
         if (title.isEmpty()) return null
-        return runCatching { AnimeIdHub.resolve(title).malId }
-            .getOrNull()
-            ?.takeIf { it > 0 }
+        return runCatching { AnimeIdHub.resolve(title, season = season) }.getOrNull()
     }
 
     private fun sessionStillActive(context: Context, sessionProfileId: String): Boolean =
         com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
             .sessionStillActive(context, sessionProfileId)
-
-    private fun note(malId: Int, what: String, result: MalWriteResult) {
-        when (result) {
-            is MalWriteResult.Written ->
-                Log.d(TAG, "MAL $what ok for $malId (${result.method})")
-            is MalWriteResult.Failed ->
-                Log.w(TAG, "MAL $what failed for $malId: ${result.statusCode} ${result.reason}")
-            is MalWriteResult.Skipped ->
-                Log.i(TAG, "MAL $what skipped for $malId: ${result.reason}")
-        }
-    }
 }

@@ -81,8 +81,20 @@ internal object AniListClient {
      */
     const val MEDIA_BY_SEARCH_QUERY =
         "query (\$search: String) { Media(search: \$search, type: ANIME, isAdult: false) " +
-            "{ id idMal averageScore title { romaji english native } " +
+            "{ id idMal averageScore episodes seasonYear format " +
+            "title { romaji english native } " +
             "nextAiringEpisode { episode airingAt } } }"
+
+    /** Season 2+ candidates by title (spec 2026-12-16, F2). */
+    const val MEDIA_SEARCH_LIST_QUERY =
+        "query (\$search: String) { Page(perPage: 10) { media(search: \$search, type: ANIME, isAdult: false) " +
+            "{ id idMal averageScore episodes seasonYear format title { romaji english native } " +
+            "nextAiringEpisode { episode airingAt } } } }"
+
+    /** Direct SEQUEL relations of one media entry, for the season chain. */
+    const val MEDIA_RELATIONS_QUERY =
+        "query (\$id: Int) { Media(id: \$id, type: ANIME) { relations { edges { relationType " +
+            "node { id idMal averageScore episodes seasonYear format title { romaji english native } } } } } }"
 
     /**
      * A public profile's anime list, by status.
@@ -110,6 +122,48 @@ internal object AniListClient {
         val variables = JSONObject().put("search", showTitle.trim())
         return post(MEDIA_BY_SEARCH_QUERY, variables)?.optJSONObject("data")
             ?.optJSONObject("Media")
+    }
+
+    /** Up to ten `Media` candidates for [showTitle] (season matching needs a list). */
+    suspend fun searchMediaCandidates(showTitle: String): List<JSONObject> {
+        val variables = JSONObject().put("search", showTitle.trim())
+        val array = post(MEDIA_SEARCH_LIST_QUERY, variables)
+            ?.optJSONObject("data")
+            ?.optJSONObject("Page")
+            ?.optJSONArray("media")
+            ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index -> array.optJSONObject(index) }
+    }
+
+    /** The direct SEQUEL nodes of [mediaId], or null when the query failed. */
+    suspend fun sequelNodes(mediaId: Int): List<JSONObject>? {
+        val variables = JSONObject().put("id", mediaId)
+        val edges = post(MEDIA_RELATIONS_QUERY, variables)
+            ?.optJSONObject("data")
+            ?.optJSONObject("Media")
+            ?.optJSONObject("relations")
+            ?.optJSONArray("edges")
+            ?: return null
+        return (0 until edges.length()).mapNotNull { index ->
+            val edge = edges.optJSONObject(index) ?: return@mapNotNull null
+            if (!edge.optString("relationType").equals("SEQUEL", ignoreCase = true)) {
+                return@mapNotNull null
+            }
+            edge.optJSONObject("node")
+        }
+    }
+
+    /** One profile's progress on [mediaId], or null when no entry/failed. */
+    suspend fun mediaListProgress(username: String, mediaId: Int): Int? {
+        val query = "query (\$username: String, \$mediaId: Int) " +
+            "{ MediaList(userName: \$username, mediaId: \$mediaId) { progress } }"
+        val variables = JSONObject().put("username", username.trim()).put("mediaId", mediaId)
+        val progress = post(query, variables)
+            ?.optJSONObject("data")
+            ?.optJSONObject("MediaList")
+            ?.optInt("progress", -1)
+            ?: return null
+        return progress.takeIf { it >= 0 }
     }
 
     /** The whole `MediaListCollection` for [username], or null on any failure. */

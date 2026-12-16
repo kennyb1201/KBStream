@@ -26,7 +26,13 @@ internal data class AnimeIdentity(
      * title MAL has not scored.
      */
     val malScore: Double? = null,
-    val malRank: Int? = null
+    val malRank: Int? = null,
+    /** The resolved season entry's episode total, when the catalogue knows one. */
+    val episodes: Int? = null,
+    /** The resolved season entry's premiere year, when known. */
+    val seasonYear: Int? = null,
+    /** The season these ids name (1 by default). */
+    val season: Int = 1
 ) {
     val hasAnyId: Boolean
         get() = anilistId != null || malId != null || kitsuId != null

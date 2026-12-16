@@ -90,7 +90,15 @@ data class TasteRatingQueueEntry(
     /** The episode count to write on a [KIND_PROGRESS] entry (null on a rating). */
     val progress: Int? = null,
     /** The season's episode total, when the player knew one. */
-    val totalEpisodes: Int? = null
+    val totalEpisodes: Int? = null,
+    /** The season this progress write targets (1 for legacy rows). */
+    val season: Int = 1,
+    /** The resolved entry id in the service's namespace (no re-resolve on drain). */
+    val remoteId: String = "",
+    /** The resolved entry's own episode total, used for COMPLETED. */
+    val entryTotal: Int? = null,
+    /** Explicit unmark: the one write allowed to lower progress or remove. */
+    val explicitUnmark: Boolean = false
 ) {
     /** The tracker this entry names, or null when the blob outlived a rename. */
     val trackerOrNull: TasteRatingTracker? get() = TasteRatingTracker.from(tracker)
@@ -191,7 +199,21 @@ internal object TasteRatingQueueRules {
             // because the viewer has just asked for this write again - it is due
             // now rather than behind a 12 h wait earned by the signal it replaced,
             // and the old failure must not caption the new one.
-            this[index] = incoming.copy(attempts = previous.attempts)
+            val merged = incoming.copy(attempts = previous.attempts)
+            this[index] = if (incoming.isProgress && previous.isProgress) {
+                when {
+                    incoming.explicitUnmark -> merged
+                    previous.explicitUnmark -> merged.copy(
+                        progress = maxOf(previous.progress ?: 0, incoming.progress ?: 0),
+                        explicitUnmark = false
+                    )
+                    else -> merged.copy(
+                        progress = maxOf(previous.progress ?: 0, incoming.progress ?: 0),
+                        season = maxOf(previous.season, incoming.season),
+                        remoteId = incoming.remoteId.ifBlank { previous.remoteId }
+                    )
+                }
+            } else merged
         }
     }
 
@@ -358,10 +380,15 @@ object TasteRatingQueue {
         title: String,
         progress: Int,
         totalEpisodes: Int?,
-        atMs: Long
+        atMs: Long,
+        season: Int = 1,
+        remoteId: String = "",
+        entryTotal: Int? = null,
+        explicitUnmark: Boolean = false
     ): Boolean {
         val app = context.applicationContext
-        if (keys.isEmpty() || progress <= 0) return false
+        if (keys.isEmpty()) return false
+        if (progress < 0 || (progress <= 0 && !explicitUnmark)) return false
         val current = readOrNull(app) ?: return false
 
         val entry = TasteRatingQueueEntry(
@@ -372,6 +399,10 @@ object TasteRatingQueue {
             kind = TasteRatingQueueEntry.KIND_PROGRESS,
             progress = progress,
             totalEpisodes = totalEpisodes,
+            season = season.coerceAtLeast(1),
+            remoteId = remoteId,
+            entryTotal = entryTotal,
+            explicitUnmark = explicitUnmark,
             enqueuedAt = atMs
         )
         write(app, current.copy(pending = TasteRatingQueueRules.coalesce(current.pending, entry)))
