@@ -9,13 +9,20 @@ import com.kennyb1201.kbstream.data.library.TasteRatingTracker
  * The player-facing AniList write: one call per completed episode, and one per
  * rating or status change (spec 2026-11-13 phase 2, F3/F5).
  *
- * THE TERMS GATE, DECIDED 2026-11-13. AniList's terms prohibit API use "within
- * competing, non-complementary services of the same nature ... including ...
- * anime and manga list or tracker services". KBStream is a player: it mirrors the
- * progress the viewer already made locally INTO AniList, which is the use
- * AniList's own auth docs invite, and it is complementary to a list service
- * rather than a competing one. The gate is therefore cleared for this leg, and
- * it is recorded here because it is the reason these writes exist at all.
+ * THE TERMS GATE — OWNER DECISION PENDING (spec 2026-12-16, F7). AniList's terms
+ * prohibit API use "within competing, non-complementary services of the same
+ * nature ... including ... anime and manga list or tracker services". KBStream
+ * is a player mirroring progress the viewer already made locally INTO AniList,
+ * which is complementary to a list service rather than competing. That reading
+ * is NOT the recorded decision: docs/release_checks.md F7 must carry the date,
+ * terms URL, conclusion and either AniList's written answer or Kenny's explicit
+ * acceptance of revocation risk before public release with writes enabled. The
+ * code comment and the checklist must agree, so this stays pending until that
+ * record line is filled.
+ *
+ * Fallback switch: [ANILIST_WRITES_ENABLED] in AniListRatingWrites.kt. Set it
+ * false for the read-only fallback (public/private list reads and scores still
+ * work; no progress/rating writes or progress removals are queued).
  *
  * It exists so the three engines say "this episode finished" in exactly one way,
  * and every rule about WHEN an AniList write may happen lives here:
@@ -76,6 +83,7 @@ internal object AniListWrites {
         sessionProfileId: String? = null,
         season: Int = 1
     ): AniListWriteOutcome? {
+        if (!ANILIST_WRITES_ENABLED) return null
         val episodeNumber = episode?.takeIf { it > 0 } ?: return null
         if (!connected(context)) return null
         if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return null
@@ -110,6 +118,8 @@ internal object AniListWrites {
      * entry when it reaches 0. Queued through the same queue as marks.
      */
     suspend fun markProgressRemoved(
+        // Flag: see ANILIST_WRITES_ENABLED (read-only fallback).
+
         context: Context,
         showTitle: String?,
         season: Int,
@@ -117,6 +127,7 @@ internal object AniListWrites {
         totalEpisodes: Int? = null,
         sessionProfileId: String? = null
     ): Boolean {
+        if (!ANILIST_WRITES_ENABLED) return false
         if (!connected(context)) return false
         if (sessionProfileId != null && !sessionStillActive(context, sessionProfileId)) return false
         val identity = identityFor(showTitle, season) ?: return false

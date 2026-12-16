@@ -19,7 +19,12 @@ import android.content.Context
  *    "no score" in a GraphQL input - 0 is the documented "unscored" value, and a
  *    cleared KBStream signal must not leave the viewer's old score standing.
  */
-internal const val ANILIST_RATINGS_ENABLED = true
+/**
+ * F7 fallback switch (spec 2026-12-16): true keeps AniList progress/rating
+ * writes; flip to false for the read-only fallback (reads and scores stay).
+ */
+internal const val ANILIST_WRITES_ENABLED = true
+internal const val ANILIST_RATINGS_ENABLED = ANILIST_WRITES_ENABLED
 
 /** What one AniList rating attempt produced - the queue's own vocabulary. */
 internal enum class AniListRatingOutcome {
@@ -53,6 +58,7 @@ internal suspend fun submitAniListRating(
     rating: Int?,
     removal: Boolean
 ): AniListRatingOutcome {
+    if (!ANILIST_WRITES_ENABLED) return AniListRatingOutcome.NO_IDS
     if (!AniListWrites.connected(context)) return AniListRatingOutcome.NO_IDS
 
     val mediaId = runCatching { AnimeIdHub.resolve(title).anilistId }
@@ -99,6 +105,7 @@ internal suspend fun submitAniListProgress(
     season: Int = 1,
     explicitUnmark: Boolean = false
 ): AniListRatingOutcome {
+    if (!ANILIST_WRITES_ENABLED) return AniListRatingOutcome.NO_IDS
     if (!AniListWrites.connected(context)) return AniListRatingOutcome.NO_IDS
 
     val mediaId = remoteId?.toIntOrNull()?.takeIf { it > 0 }

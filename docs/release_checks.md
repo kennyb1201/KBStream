@@ -240,3 +240,29 @@ build ________ date ________
 1 ____ 2 ____ 3 ____ 4 ____ 5 ____ 6 ____ 7 ____ 8 ____
 9: F1 ____ F2 ____ F3 ____ F4 ____ F5 ____
 Notes/fail lines: ______________________________________________
+
+## F12 — AniList API terms gate (spec 2026-12-16, F7)
+
+Decision owner: **Kenny**. This is a gating owner checklist, not legal advice.
+No public release with AniList writes enabled until the record line is filled.
+The in-code comment in `AniListWrites.kt` now says the gate is pending, matching
+this record.
+
+1. Read AniList's current API docs/terms page at check time. Specifically check
+   clauses on: competing tracker/list services, commercial use, attribution.
+   Record the page URL and the date read.
+2. Decide whether KBStream's use (read own list including private, write
+   progress/ratings, display scores) falls under any restriction and whether
+   written permission is needed.
+3. Record below: date, terms version/URL, conclusion, and either AniList's
+   written answer or Kenny's explicit acceptance that AniList may revoke API
+   access and KBStream then degrades to read-only without crashing or losing
+   local data.
+4. Fallback decided now: set `ANILIST_WRITES_ENABLED = false` in
+   `data/anime/AniListRatingWrites.kt`. One edit makes the leg read-only
+   (public/private reads + scores stay; progress/rating writes and progress
+   removals stop); no rewrite is needed.
+
+Record: terms page read on ______ ; URL/version ____________________ ; conclusion
+____________________ ; answer/acceptance (circle one) dated ______ ;
+writes enabled for public release: yes/no ______ ; fallback flag verified on ______.
