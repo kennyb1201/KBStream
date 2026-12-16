@@ -307,11 +307,11 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `a user-daily 429 sets the envelope to 90 percent of the spend that earned it`() {
-        SimklDailyBudget.charge(600, SimklBudgetLeg.MOVIES)
+        SimklDailyBudget.charge(500, SimklBudgetLeg.MOVIES)
         SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3600L)
         assertEquals(
-            "600 spent at fire time is the measurement: 90% of it is the new envelope",
-            540,
+            "500 spent at fire time is the measurement: 90% of it is the new envelope",
+            450,
             SimklDailyBudget.envelopeToday()
         )
     }
@@ -521,28 +521,28 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `a learned envelope survives the utc day roll`() {
-        SimklDailyBudget.charge(600, SimklBudgetLeg.MOVIES)
+        SimklDailyBudget.charge(500, SimklBudgetLeg.MOVIES)
         SimklDailyBudget.noteRateLimit(SimklAuthV2Rules.RateLimit.USER_DAILY, 3600L)
-        assertEquals(540, SimklDailyBudget.envelopeToday())
+        assertEquals(450, SimklDailyBudget.envelopeToday())
 
         // A fresh process on the NEXT day, with last night's record still in
         // the store: the COUNT is yesterday's, the envelope is not. Starting
-        // from the 600 calibration again is what re-parked the account every
-        // evening - the day opened with 480 reads allowed against a quota that
-        // had been measured at 540.
+        // from the 500 calibration again is what re-parked the account every
+        // evening - the day opened with 400 reads allowed against a quota that
+        // had been measured at 450.
         nowMs = DAY_2_NOON
         SimklDailyBudget.install(store, clock = { nowMs })
 
         assertEquals(
             "midnight must not wipe the account's own measurement",
-            540,
+            450,
             SimklDailyBudget.envelopeToday()
         )
         assertEquals("a new day starts with no spend", 0, SimklDailyBudget.spentToday())
         assertTrue(
             "and the gate must be the learned one",
             SimklDailyBudget.line(use24Hour = true)
-                .contains("(reads stop 432, writes stop 520)")
+                .contains("(reads stop 360, writes stop 430)")
         )
     }
 

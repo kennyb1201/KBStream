@@ -41,10 +41,8 @@ class DetailWatchedKeysRebuildContractTest {
         )
         assertTrue(
             "a held publish keeps the set and takes only the local slice's new keys",
-            publish.contains(
-                "_watchedEpisodeKeys.value =\n" +
-                    "                _watchedEpisodeKeys.value + localSlice - watchedKeyRemovalsInFlight"
-            )
+            publish.contains("withoutParkedParked(_watchedEpisodeKeys.value + localSlice) -") &&
+                publish.contains("watchedKeyRemovalsInFlight")
         )
         assertTrue(
             "the set the screen draws is the rule's merged build",

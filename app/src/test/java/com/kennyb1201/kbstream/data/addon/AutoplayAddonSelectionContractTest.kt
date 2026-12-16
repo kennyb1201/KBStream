@@ -284,7 +284,7 @@ class AutoplayAddonSelectionContractTest {
         val quality = source(AUTO_PLAY_QUALITY)
         assertTrue(
             "and the line prints it",
-            quality.contains("torboxKey=\$torboxKey \" +\n        \"pool=\$pool\"")
+            quality.contains("torboxKey=\$torboxKey \" +\n        \"pool=\$pool probe=\$probe family=\$family demoted=\$demoted\"")
         )
         assertFalse(
             "no add-on name or URL may reach it",

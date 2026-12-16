@@ -18279,7 +18279,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 if (!com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
-                        com.kennyb1201.kbstream.data.tmdb.TmdbRepository.getInstance(applicationContext),
+                        tmdbRepository,
                         parentId,
                         parentType
                     )
@@ -18315,7 +18315,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 if (!com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
-                        com.kennyb1201.kbstream.data.tmdb.TmdbRepository.getInstance(applicationContext),
+                        tmdbRepository,
                         parentId,
                         parentType
                     )
@@ -18351,7 +18351,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 if (!com.kennyb1201.kbstream.data.player.AnimeDetect.isAnimeForLaunch(
-                        com.kennyb1201.kbstream.data.tmdb.TmdbRepository.getInstance(applicationContext),
+                        tmdbRepository,
                         parentId,
                         parentType
                     )

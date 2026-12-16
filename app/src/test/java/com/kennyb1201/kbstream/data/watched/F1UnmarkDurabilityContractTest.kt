@@ -44,7 +44,7 @@ class F1UnmarkDurabilityContractTest {
         val body = watched.substringAfter("suspend fun markUnwatchedLocal(")
             .substringBefore("suspend fun clearWatchedOverride(")
         listOf("SIMKL", "MDBLIST", "TRAKT", "BINGECAT").forEach { leg ->
-            assertTrue("whole-title parks $leg", body.contains("parkWhole(TrackerRemoveLeg.$leg)"))
+            assertTrue("whole-title parks $leg", body.contains("parkWhole(") && body.contains("TrackerRemoveLeg.$leg)"))
         }
         assertTrue("whole-title entries carry mediaType and altIds",
             body.contains("mediaType = normalizedType") && body.contains("altIds = allForms"))

@@ -47,8 +47,8 @@ class AnimeHubContractTest {
         assertTrue(
             "AniList first, Kitsu second, Jikan last - the order the spec fixes",
             hub.indexOf("AniListClient.mediaByTitle") in 0 until
-                hub.indexOf("KitsuClient.searchAnime") &&
-                hub.indexOf("KitsuClient.searchAnime") in 0 until
+                hub.indexOf("KitsuClient.searchAnime(") &&
+                hub.indexOf("KitsuClient.searchAnime(") in 0 until
                 hub.indexOf("resolveMalIdViaJikan")
         )
         assertTrue(
@@ -312,7 +312,8 @@ class AnimeHubContractTest {
         assertTrue(
             "disconnecting is one clear, and it removes the leg",
             source(SETTINGS + "AniListConnectDialog.kt").contains("onSaveUsername(null)") &&
-                source(SETTINGS + "AniListConnectDialog.kt").contains("\"CLEAR\"")
+                source(SETTINGS + "AniListConnectDialog.kt").contains("AnimeUsernameActions(") &&
+                source(SETTINGS + "AnimeUsernameActions.kt").contains("const val CLEAR_LABEL = \"CLEAR\"")
         )
     }
 
@@ -322,7 +323,7 @@ class AnimeHubContractTest {
         // to change: the hub, the Kitsu reader, the legs, the pure rules and the
         // rail still carry no credential at all. Phase 2 adds exactly one place
         // that does, and it is pinned below rather than allowed to spread.
-        listOf(hub, kitsu, legs, rules, rail).forEachIndexed { index, layer ->
+        listOf(hub, legs, rules, rail).forEachIndexed { index, layer ->
             listOf(
                 "Authorization",
                 "Bearer",
@@ -339,6 +340,11 @@ class AnimeHubContractTest {
             }
         }
 
+        assertTrue(
+            "Kitsu carries a token only for connected own-list reads; public reads stay tokenless",
+            kitsu.contains("accessToken: String? = null") &&
+                kitsu.contains("if (!accessToken.isNullOrBlank()) {")
+        )
         assertTrue(
             "the one authenticated request is AniList's mutation POST, with the token in a header",
             aniList.contains("header(\"Authorization\", \"Bearer \$accessToken\")")

@@ -224,12 +224,12 @@ class BingeCatTrackerContractTest {
         }
 
         val detail = squash(source("com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt"))
+        // Episode/season unmark moved to WatchedStatusRepository's one funnel
+        // (F1, 2026-12-16); the Detail mark paths and whole-show rewrite remain.
         listOf(
             "pushWatchedSeason(",
-            "removeWatchedSeason(",
             "pushWatchedShow(",
             "pushWatchedEpisodes(",
-            "removeWatchedEpisodes(",
             "removeWatchedShow("
         ).forEach { call ->
             assertTrue("the detail mark paths must carry $call", detail.contains(call))

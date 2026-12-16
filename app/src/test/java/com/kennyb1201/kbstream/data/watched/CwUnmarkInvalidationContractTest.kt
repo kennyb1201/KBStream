@@ -134,16 +134,18 @@ class CwUnmarkInvalidationContractTest {
 
         assertTrue(
             "a false answer spends an attempt",
-            drain.contains("SendOutcome.FAILED -> PendingTrackerRemovesStore.markAttempt(")
+            drain.contains("SendOutcome.FAILED -> {") &&
+                drain.contains("PendingTrackerRemovesStore.markAttempt(")
         )
         assertTrue(
             "BingeCat's selector is the unresolved case, not a failure",
-            drain.contains("SendOutcome.UNRESOLVED -> PendingTrackerRemovesStore.markUnresolved(") &&
-                drain.contains("SendOutcome.UNRESOLVED")
+            drain.contains("SendOutcome.UNRESOLVED -> {") &&
+                drain.contains("PendingTrackerRemovesStore.markUnresolved(")
         )
         assertTrue(
             "and a leg that is not configured parks without spending one",
-            drain.contains("SendOutcome.NOT_CONFIGURED -> PendingTrackerRemovesStore.holdUntil(")
+            drain.contains("SendOutcome.NOT_CONFIGURED -> {") &&
+                drain.contains("PendingTrackerRemovesStore.holdUntil(")
         )
     }
 

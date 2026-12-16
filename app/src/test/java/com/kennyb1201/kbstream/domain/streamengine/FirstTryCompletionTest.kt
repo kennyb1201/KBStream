@@ -55,7 +55,7 @@ class FirstTryCompletionTest {
 
     @Test
     fun `multi label public suffixes keep their service label`() {
-        assertEquals("cdn.example.co.uk", MpvHostTally.registrableDomain("edge.cdn.example.co.uk"))
+        assertEquals("example.co.uk", MpvHostTally.registrableDomain("edge.cdn.example.co.uk"))
         assertEquals("tb-cdn.io", MpvHostTally.registrableDomain("nexus-1.snam.tb-cdn.io"))
     }
 

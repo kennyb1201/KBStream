@@ -135,7 +135,7 @@ class IntroDbSourcesContractTest {
 
         assertTrue(
             "a remembered answer - including 'no service knows this' - is reused",
-            hub.contains("identities[normalized]?.let { (_, cached) -> return cached }")
+            hub.contains("identities[cacheKey]?.let { (_, cached) -> return cached }")
         )
         assertTrue(
             "a failure returns without storing anything, so the next reader retries",

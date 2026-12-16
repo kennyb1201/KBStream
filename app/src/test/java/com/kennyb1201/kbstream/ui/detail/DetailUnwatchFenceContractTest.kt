@@ -81,10 +81,10 @@ class DetailUnwatchFenceContractTest {
                 val fnBody = body(fn)
                 val fence = fnBody.indexOf("noteRemovedKeys(removeKeys)")
                 val launch = fnBody.indexOf("viewModelScope.launch {")
-                val delete = fnBody.indexOf("historyDao.delete")
+                val write = fnBody.indexOf("watchedStatusRepository.markEpisodesUnwatchedLocal(")
                 assertTrue("$fn fences its keys", fence > 0)
                 assertTrue("$fn starts its writes", launch > 0)
-                assertTrue("$fn deletes its rows", delete > launch)
+                assertTrue("$fn routes its write through the repository funnel", write > launch)
                 assertTrue(
                     "$fn: the fence is up before the coroutine that writes at all " +
                         "- the delete's collector rebuilds the set the instant it lands",
