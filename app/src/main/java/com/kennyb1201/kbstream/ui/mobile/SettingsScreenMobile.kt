@@ -149,6 +149,7 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbProbeResult
 import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
 import com.kennyb1201.kbstream.data.tvdb.tvdbAppKeyLine
+import com.kennyb1201.kbstream.data.tvdb.tvdbUnreachableLine
 import com.kennyb1201.kbstream.ui.theme.CUSTOM_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -5660,6 +5661,15 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
             }
         )
     }
+    // Last transport failure class for the stored pair (F3, 2026-12-15).
+    var unreachableReason by remember(loadedValue) {
+        mutableStateOf(
+            TvdbConfig.credentials(context).let { creds ->
+                if (creds.isUser) AppPreferences.tvdbUnreachableClass(context, creds.fingerprint)
+                else null
+            }
+        )
+    }
     // The app key's verdict, on the key card only - the TV card draws its line
     // inside the card for the same reason: it is what a blank or refused pair
     // falls back to. Never the value.
@@ -5672,21 +5682,30 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
         val creds = TvdbConfig.credentials(context)
         if (!creds.isUser) {
             status = TvdbVerifyStatus.UNCHECKED
+            unreachableReason = null
             return
         }
         checking = true
         status = TvdbVerifyStatus.UNCHECKED
         scope.launch {
-            when (TvdbApiClient.probe(creds.apiKey, creds.pin)) {
+            val probe = TvdbApiClient.probe(creds.apiKey, creds.pin)
+            when (probe.result) {
                 TvdbProbeResult.WORKING -> {
                     AppPreferences.markTvdbVerified(context, creds.fingerprint)
+                    unreachableReason = null
                     status = TvdbVerifyStatus.WORKING
                 }
                 TvdbProbeResult.REJECTED -> {
                     AppPreferences.markTvdbRejected(context, creds.fingerprint)
+                    unreachableReason = null
                     status = TvdbVerifyStatus.REJECTED
                 }
-                TvdbProbeResult.UNREACHABLE -> Unit
+                TvdbProbeResult.UNREACHABLE -> {
+                    val reason = probe.errorClass ?: "unknown"
+                    AppPreferences.markTvdbUnreachable(context, creds.fingerprint, reason)
+                    unreachableReason = reason
+                    status = TvdbVerifyStatus.UNCHECKED
+                }
             }
             checking = false
         }
@@ -5808,6 +5827,8 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
             status == TvdbVerifyStatus.WORKING -> "Working — TVDB accepted this key."
             status == TvdbVerifyStatus.REJECTED ->
                 "Rejected — TVDB refused it; orders use the app's key."
+            status == TvdbVerifyStatus.UNCHECKED && unreachableReason != null ->
+                tvdbUnreachableLine(unreachableReason)
             else -> null
         }
         val savedNote = if (pin) {
@@ -5818,7 +5839,9 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
         if (statusLine != null) {
             Text(
                 text = statusLine,
-                color = if (!checking && status == TvdbVerifyStatus.REJECTED) KBTextLo else KBAccent,
+                color = if (!checking && (status == TvdbVerifyStatus.REJECTED ||
+                        (status == TvdbVerifyStatus.UNCHECKED && unreachableReason != null)))
+                    KBTextLo else KBAccent,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )

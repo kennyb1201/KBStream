@@ -44,8 +44,9 @@ import org.json.JSONObject
  * by digest and the app's key with no PIN is used for that and later logins
  * until the pair changes - bad user credentials never take the feature down. A
  * 429 or a transport failure is not a refusal and triggers no fallback. Each
- * login logs one line naming the leg, the fallback and the HTTP answer, never a
- * value.
+ * login attempt logs one line naming the leg, the fallback, the HTTP answer and
+ * the failure class, never a value. A transport failure parks login briefly so
+ * one screen's burst of reads makes one attempt, not one per read (2026-12-15).
  *
  * ## The empty-list trap
  *
@@ -93,6 +94,16 @@ internal object TvdbApiClient {
     /** The fallback park when a 429 names no usable `Retry-After`. */
     private const val DEFAULT_PARK_MS = 60_000L
 
+    /**
+     * Brief park after a transport login failure (spec 2026-12-15, F2).
+     *
+     * One Detail open fans out into several TVDB reads. Without this, each read
+     * that finds no token posts `/login` again, so nine reads became nine login
+     * attempts against the same dead path. Thirty seconds covers one screen's
+     * burst without hiding a recovered connection for long.
+     */
+    private const val LOGIN_FAILURE_PARK_MS = 30_000L
+
     /** One login at a time: every concurrent read waits for the same token. */
     private val loginGate = Mutex()
 
@@ -101,6 +112,14 @@ internal object TvdbApiClient {
 
     @Volatile
     private var parkedUntilMs = 0L
+
+    /** Until when a failed transport login suppresses another attempt. */
+    @Volatile
+    private var loginFailedUntilMs = 0L
+
+    /** Failure class of the last transport login failure, reported while parked. */
+    @Volatile
+    private var loginFailureClass: String = TVDB_ERR_NONE
 
     /**
      * The credential pair (by digest) whose user login TVDB refused (spec
@@ -116,10 +135,12 @@ internal object TvdbApiClient {
     internal fun isParked(nowMs: Long = System.currentTimeMillis()): Boolean =
         parkedUntilMs > nowMs
 
-    /** Test hook: forgets the in-memory token and the park window. */
+    /** Test hook: forgets the in-memory token and the park windows. */
     internal fun resetForTest() {
         memoryToken = null
         parkedUntilMs = 0L
+        loginFailedUntilMs = 0L
+        loginFailureClass = TVDB_ERR_NONE
         fallbackFingerprint = null
     }
 
@@ -138,6 +159,8 @@ internal object TvdbApiClient {
     fun forgetSession(context: Context) {
         memoryToken = null
         parkedUntilMs = 0L
+        loginFailedUntilMs = 0L
+        loginFailureClass = TVDB_ERR_NONE
         fallbackFingerprint = null
         runCatching { TvdbTokenStore(context.applicationContext).clear() }
         // And every show's failure park (spec 2026-12-14, F0): a park recorded
@@ -572,23 +595,34 @@ internal object TvdbApiClient {
     }
 
     /**
-     * One login attempt's outcome (spec 2026-12-14, F1; HTTP code 2026-12-15).
+     * One login attempt's outcome (spec 2026-12-14, F1; HTTP code 2026-12-15;
+     * failure class 2026-12-15 F1).
      *
      * [code] is the HTTP answer of the attempt, carried into the diagnostics
      * line and the `tvdb.orders` reason so a failure names why it failed - a
      * field paste could only say "login-failed". 0 means no HTTP answer
-     * (transport failure).
+     * (transport failure). [errorClass] is the transport class from the actual
+     * exception, or `no-token` for a 2xx without a token; `none` when a real
+     * HTTP answer arrived (including a refusal).
      */
     private sealed interface LoginOutcome {
         val code: Int
+        val errorClass: String
 
-        data class Token(val value: String, override val code: Int) : LoginOutcome
+        data class Token(val value: String, override val code: Int) : LoginOutcome {
+            override val errorClass: String get() = TVDB_ERR_NONE
+        }
 
         /** TVDB refused the credentials (400/401/403). */
-        data class Rejected(override val code: Int) : LoginOutcome
+        data class Rejected(override val code: Int) : LoginOutcome {
+            override val errorClass: String get() = TVDB_ERR_NONE
+        }
 
         /** Anything else: transport (0), 5xx, 429, or a 2xx with no token. */
-        data class Failed(override val code: Int) : LoginOutcome
+        data class Failed(
+            override val code: Int,
+            override val errorClass: String = TVDB_ERR_NONE
+        ) : LoginOutcome
     }
 
     /**
@@ -626,7 +660,7 @@ internal object TvdbApiClient {
                             val token = JSONObject(response.body?.string().orEmpty())
                                 .optJSONObject("data")?.optString("token")?.trim().orEmpty()
                             if (token.isEmpty()) {
-                                LoginOutcome.Failed(response.code)
+                                LoginOutcome.Failed(response.code, TVDB_ERR_NO_TOKEN)
                             } else {
                                 LoginOutcome.Token(token, response.code)
                             }
@@ -648,24 +682,30 @@ internal object TvdbApiClient {
                 }
             }.getOrElse { error ->
                 Log.w(TAG, "TVDB login failed: ${error.javaClass.simpleName}")
-                LoginOutcome.Failed(0)
+                LoginOutcome.Failed(0, tvdbFailureClass(error))
             }
         }
     }
 
     /**
-     * Tests the credential pair a Settings row just saved (spec 2026-12-14, F1).
+     * Tests the credential pair a Settings row just saved (spec 2026-12-14, F1;
+     * failure class 2026-12-15 F3).
      *
      * Never throws and never logs a value: the caller stores the verdict under
-     * the pair's digest and shows Working / Rejected from it.
+     * the pair's digest and shows Working / Rejected / Unreachable from it. The
+     * failure class rides only when no HTTP answer arrived or the 2xx carried no
+     * token; `http-<code>` names any other HTTP failure for the status line.
      */
-    suspend fun probe(apiKey: String, pin: String): TvdbProbeResult {
+    suspend fun probe(apiKey: String, pin: String): TvdbProbeOutcome {
         TvdbForegroundGate.enter()
         try {
-            return when (requestLogin(apiKey, pin)) {
-                is LoginOutcome.Token -> TvdbProbeResult.WORKING
-                is LoginOutcome.Rejected -> TvdbProbeResult.REJECTED
-                is LoginOutcome.Failed -> TvdbProbeResult.UNREACHABLE
+            return when (val outcome = requestLogin(apiKey, pin)) {
+                is LoginOutcome.Token -> TvdbProbeOutcome(TvdbProbeResult.WORKING)
+                is LoginOutcome.Rejected -> TvdbProbeOutcome(TvdbProbeResult.REJECTED)
+                is LoginOutcome.Failed -> TvdbProbeOutcome(
+                    TvdbProbeResult.UNREACHABLE,
+                    outcome.errorClass.takeIf { it != TVDB_ERR_NONE } ?: "http-${outcome.code}"
+                )
             }
         } finally {
             TvdbForegroundGate.exit()
@@ -686,11 +726,13 @@ internal object TvdbApiClient {
      * used to be ignored here, which meant the retry sent the token TVDB had
      * just refused and every read stayed dead until the token expired (F0).
      *
-     * One diagnostics line per login, naming only the leg, the fallback and the
-     * HTTP answer: `tvdb key=user fallback=0 http=0`,
-     * `tvdb key=builtin fallback=1 http=200`,
-     * `tvdb key=builtin fallback=0 http=200`. `http=0` is a transport failure.
-     * No key, PIN or digest is ever printed.
+     * One diagnostics line per login attempt, naming only the leg, the fallback,
+     * the HTTP answer and the failure class: `tvdb key=user fallback=0 http=0
+     * err=timeout`, `tvdb key=builtin fallback=1 http=200 err=none`,
+     * `tvdb key=builtin fallback=0 http=200 err=none`. `http=0` is a transport
+     * failure and `err` names it. A brief transport park suppresses the other
+     * reads in the same burst; those return the remembered failure without a
+     * new line. No key, PIN or digest is ever printed.
      */
     private suspend fun login(
         context: Context,
@@ -715,6 +757,18 @@ internal object TvdbApiClient {
         if (forceLogin) {
             memoryToken = null
             runCatching { store.clear() }
+        }
+        // A transport failure parks the login briefly (spec 2026-12-15, F2):
+        // the other reads in the same Detail open reuse the failure instead of
+        // each posting `/login` again. A forced login (401 retry or credential
+        // change) bypasses the park.
+        val nowMs = System.currentTimeMillis()
+        if (!forceLogin && loginFailedUntilMs > nowMs) {
+            return@withLock LoginOutcome.Failed(0, loginFailureClass)
+        }
+        if (loginFailedUntilMs != 0L && loginFailedUntilMs <= nowMs) {
+            loginFailedUntilMs = 0L
+            loginFailureClass = TVDB_ERR_NONE
         }
 
         val creds = TvdbConfig.credentials(context)
@@ -769,9 +823,28 @@ internal object TvdbApiClient {
             }
         }
 
+        // A transport failure records no Working/Rejected verdict and triggers
+        // no fallback. It records the reachability status (F3) and parks briefly
+        // so the burst of reads in one Detail open cannot hammer `/login` (F2).
+        val transportFailure = outcome is LoginOutcome.Failed &&
+            outcome.code == 0 &&
+            outcome.errorClass != TVDB_ERR_NONE
+        if (transportFailure) {
+            val failed = outcome as LoginOutcome.Failed
+            val failedFingerprint =
+                if (usedLeg == TvdbKeyLeg.BUILTIN) builtIn.fingerprint else creds.fingerprint
+            AppPreferences.markTvdbUnreachable(context, failedFingerprint, failed.errorClass)
+            loginFailureClass = failed.errorClass
+            loginFailedUntilMs = System.currentTimeMillis() + LOGIN_FAILURE_PARK_MS
+        } else if (outcome !is LoginOutcome.Failed || outcome.code != 0) {
+            loginFailedUntilMs = 0L
+            loginFailureClass = TVDB_ERR_NONE
+        }
+
         val token = (outcome as? LoginOutcome.Token)?.value
         val loginLine = "tvdb key=${if (usedLeg == TvdbKeyLeg.USER) "user" else "builtin"} " +
-            "fallback=${if (usedFallback) 1 else 0} http=${outcome.code}"
+            "fallback=${if (usedFallback) 1 else 0} http=${outcome.code} " +
+            "err=${outcome.errorClass}"
         Log.i(TAG, loginLine)
         // The login's leg, fallback and HTTP answer travel in the paste beside
         // tvdb.orders (F0, follow-up 3): logcat alone left a failed login

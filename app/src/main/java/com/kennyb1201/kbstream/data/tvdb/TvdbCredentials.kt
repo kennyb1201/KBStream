@@ -1,6 +1,14 @@
 package com.kennyb1201.kbstream.data.tvdb
 
+import java.io.EOFException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLException
 
 /**
  * Which key a TVDB request uses (spec 2026-12-14, F1).
@@ -48,6 +56,75 @@ public data class TvdbCredentials(
 internal fun tvdbLoginRejectedCode(code: Int): Boolean =
     code == 400 || code == 401 || code == 403
 
+/**
+ * Failure classes for a TVDB login (spec 2026-12-15, F1).
+ *
+ * Each class comes from the actual exception or result, never a guess. They go
+ * into the `tvdb key=... http=... err=...` diagnostics line and Settings status,
+ * and carry no key, PIN, token, URL query or response body.
+ */
+internal const val TVDB_ERR_NONE = "none"
+internal const val TVDB_ERR_DNS = "dns"
+internal const val TVDB_ERR_TLS = "tls"
+internal const val TVDB_ERR_TIMEOUT_CONNECT = "timeout-connect"
+internal const val TVDB_ERR_TIMEOUT_READ = "timeout-read"
+internal const val TVDB_ERR_TIMEOUT = "timeout"
+internal const val TVDB_ERR_REFUSED = "refused"
+internal const val TVDB_ERR_RESET = "reset"
+internal const val TVDB_ERR_NO_TOKEN = "no-token"
+internal const val TVDB_ERR_OTHER_PREFIX = "other:"
+
+/**
+ * Names one transport failure from the exception that reached us.
+ *
+ * A timeout is split by phase when the exception names it; otherwise it stays
+ * plain `timeout`. Anything unrecognised is `other:<simple-name>` - never a
+ * message, because a message can carry a URL or a response fragment.
+ */
+internal fun tvdbFailureClass(error: Throwable): String {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < 5) {
+        classifyTvdbFailure(current)?.let { return it }
+        current = current.cause
+        depth++
+    }
+    val simple = error.javaClass.simpleName.takeIf { it.isNotBlank() } ?: "Throwable"
+    return "$TVDB_ERR_OTHER_PREFIX$simple"
+}
+
+private fun classifyTvdbFailure(error: Throwable): String? {
+    if (error is UnknownHostException) return TVDB_ERR_DNS
+    if (error is SSLException || error is CertificateException) return TVDB_ERR_TLS
+    if (error is SocketTimeoutException) {
+        val message = error.message.orEmpty().lowercase()
+        return when {
+            message.contains("connect") -> TVDB_ERR_TIMEOUT_CONNECT
+            message.contains("read") -> TVDB_ERR_TIMEOUT_READ
+            else -> TVDB_ERR_TIMEOUT
+        }
+    }
+    if (error is ConnectException) return TVDB_ERR_REFUSED
+    if (error is EOFException) return TVDB_ERR_RESET
+    if (error is SocketException) {
+        val message = error.message.orEmpty().lowercase()
+        if (isResetMessage(message)) return TVDB_ERR_RESET
+    }
+    if (error is IOException) {
+        if (isResetMessage(error.message.orEmpty().lowercase())) return TVDB_ERR_RESET
+    }
+    return null
+}
+
+private fun isResetMessage(message: String): Boolean =
+    message.contains("reset") ||
+        message.contains("unexpected end of stream") ||
+        message.contains("eof") ||
+        message.contains("broken pipe") ||
+        message.contains("closed") ||
+        message.contains("shutdown") ||
+        message.contains("aborted")
+
 /** What one probe of a credential pair answered (spec 2026-12-14, F1). */
 public enum class TvdbProbeResult {
     /** TVDB accepted the pair and returned a token. */
@@ -59,6 +136,16 @@ public enum class TvdbProbeResult {
     /** The service could not be asked; the pair is unproven, not refused. */
     UNREACHABLE
 }
+
+/**
+ * A probe's verdict plus, when unreachable, the failure class (spec 2026-12-15,
+ * F3). Settings shows `TVDB unreachable (<class>)` from this, distinct from
+ * Rejected so a network-path problem never looks like a key refusal.
+ */
+public data class TvdbProbeOutcome(
+    val result: TvdbProbeResult,
+    val errorClass: String? = null
+)
 
 /** The remembered verdict for one credential pair (spec 2026-12-14, F1). */
 public enum class TvdbVerifyStatus {
@@ -80,21 +167,24 @@ public enum class TvdbVerifyStatus {
  * looked the same: no status at all. This is the built-in leg's answer, and it
  * is shown whether or not a user key is saved.
  */
-public enum class TvdbAppKeyState {
+public sealed class TvdbAppKeyState {
     /** TVDB accepted the app's key with no PIN. */
-    WORKING,
+    public object WORKING : TvdbAppKeyState()
 
     /** TVDB refused the app's key with no PIN. */
-    REJECTED,
+    public object REJECTED : TvdbAppKeyState()
 
     /** The build carries no app key; only a user key can reach TVDB. */
-    NOT_CONFIGURED,
+    public object NOT_CONFIGURED : TvdbAppKeyState()
 
     /** A probe is in flight. */
-    CHECKING,
+    public object CHECKING : TvdbAppKeyState()
 
     /** No probe has answered yet. */
-    UNCHECKED
+    public object UNCHECKED : TvdbAppKeyState()
+
+    /** A transport failure was named; the key is not refused (F3). */
+    public data class UNREACHABLE(val errorClass: String) : TvdbAppKeyState()
 }
 
 /**
@@ -107,14 +197,22 @@ public enum class TvdbAppKeyState {
 public fun tvdbAppKeyState(
     appKey: String,
     status: TvdbVerifyStatus,
-    checking: Boolean
+    checking: Boolean,
+    unreachableClass: String? = null
 ): TvdbAppKeyState = when {
     appKey.isBlank() -> TvdbAppKeyState.NOT_CONFIGURED
     checking -> TvdbAppKeyState.CHECKING
     status == TvdbVerifyStatus.WORKING -> TvdbAppKeyState.WORKING
     status == TvdbVerifyStatus.REJECTED -> TvdbAppKeyState.REJECTED
+    unreachableClass != null -> TvdbAppKeyState.UNREACHABLE(
+        unreachableClass.trim().ifEmpty { "unknown" }
+    )
     else -> TvdbAppKeyState.UNCHECKED
 }
+
+/** Words for a transport failure; distinct from a key refusal. */
+public fun tvdbUnreachableLine(errorClass: String?): String =
+    "TVDB unreachable (${errorClass?.trim()?.ifEmpty { "unknown" } ?: "unknown"})"
 
 /** The line under the TVDB key row. Names the verdict, never a value. */
 public fun tvdbAppKeyLine(state: TvdbAppKeyState): String = when (state) {
@@ -124,6 +222,8 @@ public fun tvdbAppKeyLine(state: TvdbAppKeyState): String = when (state) {
         "App key: Not configured — this build has no key; enter your own."
     TvdbAppKeyState.CHECKING -> "App key: Checking…"
     TvdbAppKeyState.UNCHECKED -> "App key: Not checked yet."
+    is TvdbAppKeyState.UNREACHABLE ->
+        "App key: ${tvdbUnreachableLine(state.errorClass)}"
 }
 
 /**

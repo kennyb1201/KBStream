@@ -213,6 +213,11 @@ object AppPreferences {
     // them, never a copy of them.
     private const val KEY_TVDB_VERIFIED_FOR = "__tvdb_verified_for__"
     private const val KEY_TVDB_REJECTED_FOR = "__tvdb_rejected_for__"
+    // Last transport failure for a pair (spec 2026-12-15, F3): separate from a
+    // refusal so Settings shows unreachable instead of Rejected or "Not checked
+    // yet". Only the pair's digest and the failure class word are kept.
+    private const val KEY_TVDB_UNREACHABLE_FOR = "__tvdb_unreachable_for__"
+    private const val KEY_TVDB_UNREACHABLE_CLASS = "__tvdb_unreachable_class__"
 
     /**
      * The viewer's own fanart.tv key (`client_key`). Optional, and unlike the
@@ -2880,6 +2885,8 @@ object AppPreferences {
         apiKeyPrefs(context).edit()
             .putString(KEY_TVDB_VERIFIED_FOR, fingerprint)
             .remove(KEY_TVDB_REJECTED_FOR)
+            .remove(KEY_TVDB_UNREACHABLE_FOR)
+            .remove(KEY_TVDB_UNREACHABLE_CLASS)
             .apply()
     }
 
@@ -2888,13 +2895,42 @@ object AppPreferences {
         apiKeyPrefs(context).edit()
             .putString(KEY_TVDB_REJECTED_FOR, fingerprint)
             .remove(KEY_TVDB_VERIFIED_FOR)
+            .remove(KEY_TVDB_UNREACHABLE_FOR)
+            .remove(KEY_TVDB_UNREACHABLE_CLASS)
             .apply()
+    }
+
+    /**
+     * Records a transport failure for [fingerprint] (spec 2026-12-15, F3).
+     *
+     * This is reachability, not a Working/Rejected verdict: it does not clear a
+     * real verdict and does not prove anything about the key.
+     */
+    fun markTvdbUnreachable(context: Context, fingerprint: String, errorClass: String) {
+        if (fingerprint.isBlank()) return
+        val safeClass = errorClass.trim().takeIf { it.isNotEmpty() && it.length <= 64 } ?: "unknown"
+        apiKeyPrefs(context).edit()
+            .putString(KEY_TVDB_UNREACHABLE_FOR, fingerprint)
+            .putString(KEY_TVDB_UNREACHABLE_CLASS, safeClass)
+            .apply()
+    }
+
+    /** The last transport class for [fingerprint], or null when none applies. */
+    fun tvdbUnreachableClass(context: Context, fingerprint: String): String? {
+        if (fingerprint.isBlank()) return null
+        val p = apiKeyPrefs(context)
+        if (p.getString(KEY_TVDB_VERIFIED_FOR, "") == fingerprint) return null
+        if (p.getString(KEY_TVDB_REJECTED_FOR, "") == fingerprint) return null
+        if (p.getString(KEY_TVDB_UNREACHABLE_FOR, "") != fingerprint) return null
+        return p.getString(KEY_TVDB_UNREACHABLE_CLASS, "")?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     fun clearTvdbVerification(context: Context) {
         apiKeyPrefs(context).edit()
             .remove(KEY_TVDB_VERIFIED_FOR)
             .remove(KEY_TVDB_REJECTED_FOR)
+            .remove(KEY_TVDB_UNREACHABLE_FOR)
+            .remove(KEY_TVDB_UNREACHABLE_CLASS)
             .apply()
     }
 

@@ -40,24 +40,44 @@ internal fun rememberTvdbAppKeyVerdict(): TvdbAppKeyState {
             else AppPreferences.tvdbVerifyStatus(context, pair.fingerprint)
         )
     }
+    // Last transport failure class for the app key (F3): shown as TVDB
+    // unreachable instead of "Not checked yet". Cleared by a real verdict.
+    var tvdbAppKeyUnreachable by remember(profileRowKey) {
+        mutableStateOf(
+            if (pair.apiKey.isBlank()) null
+            else AppPreferences.tvdbUnreachableClass(context, pair.fingerprint)
+        )
+    }
     var tvdbAppKeyChecking by remember { mutableStateOf(false) }
     LaunchedEffect(profileRowKey, tvdbAppKeyStatus) {
         if (pair.apiKey.isBlank() || tvdbAppKeyStatus != TvdbVerifyStatus.UNCHECKED) {
             return@LaunchedEffect
         }
         tvdbAppKeyChecking = true
-        when (TvdbApiClient.probe(pair.apiKey, pair.pin)) {
+        val probe = TvdbApiClient.probe(pair.apiKey, pair.pin)
+        when (probe.result) {
             TvdbProbeResult.WORKING -> {
                 AppPreferences.markTvdbVerified(context, pair.fingerprint)
+                tvdbAppKeyUnreachable = null
                 tvdbAppKeyStatus = TvdbVerifyStatus.WORKING
             }
             TvdbProbeResult.REJECTED -> {
                 AppPreferences.markTvdbRejected(context, pair.fingerprint)
+                tvdbAppKeyUnreachable = null
                 tvdbAppKeyStatus = TvdbVerifyStatus.REJECTED
             }
-            TvdbProbeResult.UNREACHABLE -> Unit
+            TvdbProbeResult.UNREACHABLE -> {
+                val reason = probe.errorClass ?: "unknown"
+                AppPreferences.markTvdbUnreachable(context, pair.fingerprint, reason)
+                tvdbAppKeyUnreachable = reason
+            }
         }
         tvdbAppKeyChecking = false
     }
-    return tvdbAppKeyState(pair.apiKey, tvdbAppKeyStatus, tvdbAppKeyChecking)
+    return tvdbAppKeyState(
+        pair.apiKey,
+        tvdbAppKeyStatus,
+        tvdbAppKeyChecking,
+        tvdbAppKeyUnreachable
+    )
 }

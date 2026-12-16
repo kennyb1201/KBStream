@@ -89,6 +89,7 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbProbeResult
 import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
 import com.kennyb1201.kbstream.data.tvdb.tvdbAppKeyLine
+import com.kennyb1201.kbstream.data.tvdb.tvdbUnreachableLine
 import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.HomeExpandDelay
 import com.kennyb1201.kbstream.ui.home.HomeLayout
@@ -927,6 +928,16 @@ fun SettingsScreen(
             TvdbConfig.credentials(context).let { creds ->
                 if (creds.isUser) AppPreferences.tvdbVerifyStatus(context, creds.fingerprint)
                 else TvdbVerifyStatus.UNCHECKED
+            }
+        )
+    }
+    // Last transport failure class for the user pair (F3, 2026-12-15): shown
+    // as TVDB unreachable, distinct from Rejected and from "Not checked yet".
+    var tvdbUnreachableReason by remember(profileRowKey) {
+        mutableStateOf(
+            TvdbConfig.credentials(context).let { creds ->
+                if (creds.isUser) AppPreferences.tvdbUnreachableClass(context, creds.fingerprint)
+                else null
             }
         )
     }
@@ -2421,23 +2432,36 @@ fun SettingsScreen(
                     val creds = TvdbConfig.credentials(context)
                     if (!creds.isUser) {
                         tvdbStatus = TvdbVerifyStatus.UNCHECKED
+                        tvdbUnreachableReason = null
                     } else {
                         tvdbChecking = true
                         tvdbStatus = TvdbVerifyStatus.UNCHECKED
                         tvdbVerifyScope.launch {
-                            when (TvdbApiClient.probe(creds.apiKey, creds.pin)) {
+                            val probe = TvdbApiClient.probe(creds.apiKey, creds.pin)
+                            when (probe.result) {
                                 TvdbProbeResult.WORKING -> {
                                     AppPreferences.markTvdbVerified(context, creds.fingerprint)
+                                    tvdbUnreachableReason = null
                                     tvdbStatus = TvdbVerifyStatus.WORKING
                                 }
                                 TvdbProbeResult.REJECTED -> {
                                     AppPreferences.markTvdbRejected(context, creds.fingerprint)
+                                    tvdbUnreachableReason = null
                                     tvdbStatus = TvdbVerifyStatus.REJECTED
                                 }
                                 // The service could not be asked: the pair is
-                                // unproven, not refused, so the remembered
-                                // verdict is left alone.
-                                TvdbProbeResult.UNREACHABLE -> Unit
+                                // unproven, not refused. Name it unreachable so
+                                // the viewer does not chase key approval (F3).
+                                TvdbProbeResult.UNREACHABLE -> {
+                                    val reason = probe.errorClass ?: "unknown"
+                                    AppPreferences.markTvdbUnreachable(
+                                        context,
+                                        creds.fingerprint,
+                                        reason
+                                    )
+                                    tvdbUnreachableReason = reason
+                                    tvdbStatus = TvdbVerifyStatus.UNCHECKED
+                                }
                             }
                             tvdbChecking = false
                         }
@@ -2491,9 +2515,14 @@ fun SettingsScreen(
                             "Working — TVDB accepted this key."
                         tvdbStatus == TvdbVerifyStatus.REJECTED ->
                             "Rejected — TVDB refused it; orders use the app's key."
+                        tvdbStatus == TvdbVerifyStatus.UNCHECKED && tvdbUnreachableReason != null ->
+                            tvdbUnreachableLine(tvdbUnreachableReason)
                         else -> null
                     },
-                    statusWarning = !tvdbChecking && tvdbStatus == TvdbVerifyStatus.REJECTED,
+                    statusWarning = !tvdbChecking &&
+                        (tvdbStatus == TvdbVerifyStatus.REJECTED ||
+                            (tvdbStatus == TvdbVerifyStatus.UNCHECKED &&
+                                tvdbUnreachableReason != null)),
                     input = tvdbKeyInput,
                     saved = tvdbKeySaved,
                     revealable = !kidsKeysHidden,

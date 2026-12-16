@@ -38,6 +38,7 @@ class TvdbKeyFallbackContractTest {
     private val client by lazy { source(TVDB_API_CLIENT) }
     private val prefs by lazy { source(APP_PREFERENCES) }
     private val settings by lazy { source(TV_SETTINGS_SCREEN) }
+    private val mobile by lazy { source(PHONE_SETTINGS_SCREEN) }
     private val config by lazy { source(TVDB_CONFIG) }
     private val credentials by lazy { source(TVDB_CREDENTIALS) }
 
@@ -133,11 +134,13 @@ class TvdbKeyFallbackContractTest {
         assertTrue("the leg is named", line.contains("user") && line.contains("builtin"))
         assertTrue("the fallback is named", line.contains("fallback="))
         assertTrue("the HTTP code is named", line.contains("http=\${outcome.code}"))
+        assertTrue("the failure class is named", line.contains("err=\${outcome.errorClass}"))
         assertTrue(
-            "the outcomes carry the HTTP code (0 = no answer)",
+            "the outcomes carry the HTTP code (0 = no answer) and the failure class",
             client.contains("val code: Int") &&
+                client.contains("val errorClass: String") &&
                 client.contains("data class Rejected(override val code: Int) : LoginOutcome") &&
-                client.contains("data class Failed(override val code: Int) : LoginOutcome") &&
+                client.contains("override val errorClass: String = TVDB_ERR_NONE") &&
                 client.contains("LoginOutcome.Failed(0)")
         )
         assertFalse(
@@ -160,7 +163,7 @@ class TvdbKeyFallbackContractTest {
         assertTrue(
             "the probe turns Rejected into the Rejected verdict",
             client.substringAfter("suspend fun probe(").substringBefore("private suspend fun login(")
-                .contains("is LoginOutcome.Rejected -> TvdbProbeResult.REJECTED")
+                .contains("is LoginOutcome.Rejected -> TvdbProbeOutcome(TvdbProbeResult.REJECTED)")
         )
         assertTrue(
             "a rejected user pair records the Rejected verdict and falls back",
@@ -175,16 +178,18 @@ class TvdbKeyFallbackContractTest {
         val request = client.substringAfter("private suspend fun requestLogin(")
             .substringBefore("suspend fun probe(")
         assertTrue(
-            "a transport failure is Failed(0), not Rejected",
-            request.contains("LoginOutcome.Failed(0)") &&
+            "a transport failure is Failed(0, class), not Rejected",
+            request.contains("LoginOutcome.Failed(0, tvdbFailureClass(error))") &&
                 !request.substringAfter("getOrElse { error ->")
                     .substringBefore("}")
                     .contains("Rejected")
         )
         assertTrue(
-            "the probe answers UNREACHABLE, which records no verdict",
+            "the probe answers UNREACHABLE with its failure class, which records no verdict",
             client.substringAfter("suspend fun probe(").substringBefore("private suspend fun login(")
-                .contains("is LoginOutcome.Failed -> TvdbProbeResult.UNREACHABLE")
+                .contains("is LoginOutcome.Failed -> TvdbProbeOutcome(") &&
+                client.substringAfter("suspend fun probe(").substringBefore("private suspend fun login(")
+                    .contains("TvdbProbeResult.UNREACHABLE")
         )
         val mark = client.substringAfter("if (builtIn.apiKey.isNotBlank() && usedLeg == TvdbKeyLeg.BUILTIN) {")
             .substringBefore("val token = (outcome")
@@ -200,7 +205,10 @@ class TvdbKeyFallbackContractTest {
             .substringBefore("suspend fun probe(")
         assertFalse("requestLogin must not cache a token", request.contains("memoryToken ="))
         assertFalse("requestLogin must not park the leg", request.contains("parkedUntilMs ="))
-        assertTrue("probe goes through the same request as login", client.contains("when (requestLogin(apiKey, pin))"))
+        assertTrue(
+            "probe goes through the same request as login",
+            client.contains("when (val outcome = requestLogin(apiKey, pin))")
+        )
         assertFalse("the credentials object never logs anything", credentials.contains("Log."))
     }
 
@@ -290,6 +298,100 @@ class TvdbKeyFallbackContractTest {
         assertTrue(tvdbAppKeyLine(TvdbAppKeyState.WORKING).startsWith("App key: Working"))
         assertTrue(tvdbAppKeyLine(TvdbAppKeyState.REJECTED).startsWith("App key: Rejected"))
         assertTrue(tvdbAppKeyLine(TvdbAppKeyState.NOT_CONFIGURED).startsWith("App key: Not configured"))
+        val unreachable = tvdbAppKeyState(
+            "app-key",
+            TvdbVerifyStatus.UNCHECKED,
+            checking = false,
+            unreachableClass = "timeout"
+        )
+        assertEquals(
+            "a transport failure names the class, not Not checked yet",
+            TvdbAppKeyState.UNREACHABLE("timeout"),
+            unreachable
+        )
+        assertEquals(
+            "and the app-key line says unreachable with that class",
+            "App key: TVDB unreachable (timeout)",
+            tvdbAppKeyLine(unreachable)
+        )
+        assertEquals("TVDB unreachable (timeout)", tvdbUnreachableLine("timeout"))
+    }
+
+    @Test
+    fun `transport failures are named from the actual exception and never guess`() {
+        assertEquals("dns", tvdbFailureClass(java.net.UnknownHostException("api4.thetvdb.com")))
+        assertEquals("tls", tvdbFailureClass(javax.net.ssl.SSLHandshakeException("handshake")))
+        assertEquals(
+            "timeout-connect",
+            tvdbFailureClass(java.net.SocketTimeoutException("connect timed out"))
+        )
+        assertEquals(
+            "timeout-read",
+            tvdbFailureClass(java.net.SocketTimeoutException("Read timed out"))
+        )
+        assertEquals("timeout", tvdbFailureClass(java.net.SocketTimeoutException("timeout")))
+        assertEquals("refused", tvdbFailureClass(java.net.ConnectException("refused")))
+        assertEquals("reset", tvdbFailureClass(java.net.SocketException("Connection reset")))
+        assertEquals("reset", tvdbFailureClass(java.io.EOFException()))
+        assertEquals(
+            "reset",
+            tvdbFailureClass(java.io.IOException("unexpected end of stream"))
+        )
+        assertEquals(
+            "other:IllegalStateException",
+            tvdbFailureClass(IllegalStateException("boom secret-key-123"))
+        )
+        assertFalse(
+            "no exception message or credential may ride the class",
+            tvdbFailureClass(IllegalStateException("secret-key-123")).contains("secret")
+        )
+    }
+
+    @Test
+    fun `a transport login failure parks briefly so one Detail open cannot hammer login`() {
+        assertTrue(
+            "the client has a short login failure park",
+            client.contains("LOGIN_FAILURE_PARK_MS = 30_000L") &&
+                client.contains("loginFailedUntilMs = System.currentTimeMillis() + LOGIN_FAILURE_PARK_MS") &&
+                client.contains("if (!forceLogin && loginFailedUntilMs > nowMs) {") &&
+                client.contains("return@withLock LoginOutcome.Failed(0, loginFailureClass)")
+        )
+        assertTrue(
+            "the park is cleared by a credential change and by the test hook",
+            client.substringAfter("fun forgetSession(context: Context) {").substringBefore("// ── Reads")
+                .contains("loginFailedUntilMs = 0L") &&
+                client.contains("loginFailedUntilMs = 0L")
+        )
+        assertTrue(
+            "the transport failure is recorded as unreachable, not as a verdict",
+            client.contains("AppPreferences.markTvdbUnreachable(context, failedFingerprint, failed.errorClass)") &&
+                client.contains("outcome !is LoginOutcome.Failed || outcome.code != 0")
+        )
+    }
+
+    @Test
+    fun `the unreachable status is kept apart from the verified and rejected digests`() {
+        assertTrue(
+            "the store remembers the pair digest and the failure class only",
+            prefs.contains("KEY_TVDB_UNREACHABLE_FOR = \"__tvdb_unreachable_for__\"") &&
+                prefs.contains("KEY_TVDB_UNREACHABLE_CLASS = \"__tvdb_unreachable_class__\"") &&
+                prefs.contains("fun markTvdbUnreachable(context: Context, fingerprint: String, errorClass: String)") &&
+                prefs.contains("fun tvdbUnreachableClass(context: Context, fingerprint: String): String?")
+        )
+        assertTrue(
+            "a real verdict clears the unreachable record",
+            prefs.substringAfter("fun markTvdbVerified(").substringBefore("fun markTvdbRejected") 
+                .contains("remove(KEY_TVDB_UNREACHABLE_FOR)") &&
+                prefs.substringAfter("fun markTvdbRejected(").substringBefore("fun markTvdbUnreachable")
+                    .contains("remove(KEY_TVDB_UNREACHABLE_FOR)")
+        )
+        assertTrue(
+            "the TV and phone status lines both show the unreachable class",
+            settings.contains("tvdbStatus == TvdbVerifyStatus.UNCHECKED && tvdbUnreachableReason != null ->") &&
+                settings.contains("tvdbUnreachableLine(tvdbUnreachableReason)") &&
+                mobile.contains("status == TvdbVerifyStatus.UNCHECKED && unreachableReason != null ->") &&
+                mobile.contains("tvdbUnreachableLine(unreachableReason)")
+        )
     }
 
     @Test
@@ -300,7 +402,8 @@ class TvdbKeyFallbackContractTest {
         assertTrue(
             "the state and the words are computed at the key card's call site",
             settings.contains("val tvdbAppKey = rememberTvdbAppKeyVerdict()") &&
-                appKeyVerdict.contains("return tvdbAppKeyState(pair.apiKey, tvdbAppKeyStatus, tvdbAppKeyChecking)") &&
+                appKeyVerdict.contains("tvdbAppKeyState(") &&
+                appKeyVerdict.contains("tvdbAppKeyUnreachable") &&
                 settings.contains("appKeyLine = tvdbAppKeyLine(tvdbAppKey),") &&
                 settings.contains("appKeyWorking = tvdbAppKey == TvdbAppKeyState.WORKING")
         )
@@ -334,9 +437,11 @@ class TvdbKeyFallbackContractTest {
         )
         assertTrue(
             "the probe tests the built-in leg and stores its verdict by digest",
-            appKeyVerdict.contains("when (TvdbApiClient.probe(pair.apiKey, pair.pin)) {") &&
+            appKeyVerdict.contains("val probe = TvdbApiClient.probe(pair.apiKey, pair.pin)") &&
+                appKeyVerdict.contains("when (probe.result) {") &&
                 appKeyVerdict.contains("AppPreferences.markTvdbVerified(context, pair.fingerprint)") &&
-                appKeyVerdict.contains("AppPreferences.markTvdbRejected(context, pair.fingerprint)")
+                appKeyVerdict.contains("AppPreferences.markTvdbRejected(context, pair.fingerprint)") &&
+                appKeyVerdict.contains("AppPreferences.markTvdbUnreachable(context, pair.fingerprint, reason)")
         )
         assertFalse("the settings screen never logs", settings.contains("Log."))
         assertFalse("the app-key verdict helper never logs", appKeyVerdict.contains("Log."))
@@ -378,6 +483,7 @@ class TvdbKeyFallbackContractTest {
         const val TVDB_CREDENTIALS = "${TVDB}TvdbCredentials.kt"
         const val APP_PREFERENCES = "com/kennyb1201/kbstream/data/settings/AppPreferences.kt"
         const val TV_SETTINGS_SCREEN = "com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt"
+        const val PHONE_SETTINGS_SCREEN = "com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt"
         const val TV_SETTINGS_APP_KEY_VERDICT =
             "com/kennyb1201/kbstream/ui/settings/TvdbAppKeyVerdict.kt"
     }
