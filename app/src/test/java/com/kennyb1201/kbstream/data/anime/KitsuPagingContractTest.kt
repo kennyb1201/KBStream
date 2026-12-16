@@ -43,7 +43,9 @@ class KitsuPagingContractTest {
         )
         assertTrue(
             "the filter is the caller's, so a read asks for one slice of the feed",
-            legs.contains("KitsuClient.libraryEntries(userId, offset = offset, status = slice.wire)")
+            legs.contains("KitsuClient.libraryEntries(") &&
+                legs.contains("status = slice.wire") &&
+                legs.contains("accessToken = authedToken")
         )
         assertTrue(
             "and the read never trusts it blindly: a row of another status is a FAILED read," +
@@ -225,7 +227,8 @@ class KitsuPagingContractTest {
         )
         assertTrue(
             "it stays unfiltered on purpose: all five buckets, and any status Kitsu adds later",
-            lists.contains("KitsuClient.libraryEntries(userId, offset = offset)") &&
+            lists.contains("KitsuClient.libraryEntries(") &&
+                lists.contains("offset = offset") &&
                 rules.contains("no filter: the Library list groups by the entry's own five")
         )
     }

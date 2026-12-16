@@ -27,6 +27,7 @@ import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.anime.AnimeTintRules
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerEntry
+import com.kennyb1201.kbstream.data.anime.AnimeAccountResolver
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerLegs
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerRead
 import com.kennyb1201.kbstream.data.anime.KitsuSlice
@@ -147,7 +148,10 @@ class LibraryCalendarViewModel @Inject constructor(
         val reads =
             listOf(
                 "anilist" to suspend {
-                    AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
+                    AnimeTrackerLegs.readAniList(
+                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                        getApplication()
+                    )
                 },
                 // The COMPLETED slice, paged to exhaustion within the leg's
                 // completion budget (spec 2026-11-29, audit G14): a 40-row mixed
@@ -155,9 +159,10 @@ class LibraryCalendarViewModel @Inject constructor(
                 // AniList-only viewer's whole collection did.
                 "kitsu" to suspend {
                     AnimeTrackerLegs.readKitsu(
-                        AppPreferences.getKitsuUsername(getApplication()),
+                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
                         KitsuSlice.COMPLETED,
-                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                        KitsuSliceRules.COMPLETE_MAX_PAGES,
+                        getApplication()
                     )
                 },
                 // The MAL leg beside the other two (spec 2026-11-13, F2): the
@@ -216,13 +221,17 @@ class LibraryCalendarViewModel @Inject constructor(
         val reads =
             listOf(
                 "anilist" to suspend {
-                    AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
+                    AnimeTrackerLegs.readAniList(
+                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                        getApplication()
+                    )
                 },
                 "kitsu" to suspend {
                     AnimeTrackerLegs.readKitsu(
-                        AppPreferences.getKitsuUsername(getApplication()),
+                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
                         KitsuSlice.CURRENT,
-                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                        KitsuSliceRules.COMPLETE_MAX_PAGES,
+                        getApplication()
                     )
                 },
                 "mal" to suspend {
@@ -287,16 +296,20 @@ class LibraryCalendarViewModel @Inject constructor(
         val reads =
             listOf(
                 "anilist" to suspend {
-                    AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
+                    AnimeTrackerLegs.readAniList(
+                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                        getApplication()
+                    )
                 },
                 // Every status, paged to exhaustion: the tint needs the entries
                 // with progress, whatever their status, so no single slice
                 // describes it (spec 2026-11-29, audit G14 F2's budget).
                 "kitsu" to suspend {
                     AnimeTrackerLegs.readKitsu(
-                        AppPreferences.getKitsuUsername(getApplication()),
+                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
                         KitsuSlice.ALL,
-                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                        KitsuSliceRules.COMPLETE_MAX_PAGES,
+                        getApplication()
                     )
                 },
                 "mal" to suspend {

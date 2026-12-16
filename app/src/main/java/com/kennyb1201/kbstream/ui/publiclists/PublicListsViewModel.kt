@@ -217,12 +217,10 @@ class PublicListsViewModel @Inject constructor(
      */
     private fun storedUsername(vendor: PublicListVendor): String? = when (vendor) {
         PublicListVendor.ANILIST ->
-            com.kennyb1201.kbstream.data.settings.AppPreferences
-                .getAniListUsername(context)
+            com.kennyb1201.kbstream.data.anime.AnimeAccountResolver.aniListUsername(context)
 
         PublicListVendor.KITSU ->
-            com.kennyb1201.kbstream.data.settings.AppPreferences
-                .getKitsuUsername(context)
+            com.kennyb1201.kbstream.data.anime.AnimeAccountResolver.kitsuUsername(context)
 
         else -> null
     }

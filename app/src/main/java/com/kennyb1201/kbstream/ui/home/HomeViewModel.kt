@@ -20,6 +20,7 @@ import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
 import com.kennyb1201.kbstream.data.image.allowBackdropHardware
 import com.kennyb1201.kbstream.data.airdates.TvmazeAirDateRepository
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerEntry
+import com.kennyb1201.kbstream.data.anime.AnimeAccountResolver
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerLegs
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerRead
 import com.kennyb1201.kbstream.data.anime.AnimeTrackerStatus
@@ -12667,7 +12668,8 @@ Log.d(
                                     loadAnimeUpNextItems(
                                         read = {
                                             AnimeTrackerLegs.readAniList(
-                                                AppPreferences.getAniListUsername(getApplication())
+                                                AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                                                getApplication()
                                             )
                                         },
                                         idPrefix = "anilist:next:",
@@ -12698,7 +12700,7 @@ Log.d(
 
                             launch {
                                 val kitsuUsername =
-                                    AppPreferences.getKitsuUsername(getApplication())
+                                    AnimeAccountResolver.ensureKitsuUsername(getApplication())
                                 // The CURRENT slice, read from the server (spec
                                 // 2026-11-29, audit G14): the leg used to read
                                 // 40 MIXED rows and filter them here, so an
@@ -13937,7 +13939,12 @@ Log.d(
     ): AnimeNextUpResult =
         loadAnimeUpNextItems(
             read = {
-                AnimeTrackerLegs.readKitsu(username, KitsuSlice.CURRENT, maxPages)
+                AnimeTrackerLegs.readKitsu(
+                    username,
+                    KitsuSlice.CURRENT,
+                    maxPages,
+                    getApplication()
+                )
             },
             idPrefix = "kitsu:next:",
             resumeSource = ResumeSource.KITSU,
@@ -14064,7 +14071,7 @@ Log.d(
      * pass changes nothing: the fast cards stand.
      */
     private fun requestKitsuCaughtUpCompletion() {
-        val username = AppPreferences.getKitsuUsername(getApplication())
+        val username = AnimeAccountResolver.kitsuUsername(getApplication())
         if (!AnimeTrackerLegs.claimKitsuCompletion(username, KitsuSlice.COMPLETED)) return
 
         viewModelScope.launch {
@@ -14073,7 +14080,8 @@ Log.d(
                     AnimeTrackerLegs.readKitsu(
                         username,
                         KitsuSlice.COMPLETED,
-                        KitsuSliceRules.COMPLETE_MAX_PAGES
+                        KitsuSliceRules.COMPLETE_MAX_PAGES,
+                        getApplication()
                     )
                 }.getOrNull()
 
@@ -14100,15 +14108,19 @@ Log.d(
         val reads =
             listOf(
                 "anilist" to suspend {
-                    AnimeTrackerLegs.readAniList(AppPreferences.getAniListUsername(getApplication()))
+                    AnimeTrackerLegs.readAniList(
+                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                        getApplication()
+                    )
                 },
                 // The COMPLETED slice, read from the server (spec 2026-11-29,
                 // audit G14): the caught-up path filters for COMPLETED, so a
                 // 40-row mixed cut is no longer what it reads.
                 "kitsu" to suspend {
                     AnimeTrackerLegs.readKitsu(
-                        AppPreferences.getKitsuUsername(getApplication()),
-                        KitsuSlice.COMPLETED
+                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
+                        KitsuSlice.COMPLETED,
+                        context = getApplication()
                     )
                 },
                 // MAL is the third anime leg and the only one that needs an

@@ -239,7 +239,6 @@ class ScreensaverGenrePersistenceContractTest {
             listOf(
                 "com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt",
                 "com/kennyb1201/kbstream/ui/settings/AniListConnectDialog.kt",
-                "com/kennyb1201/kbstream/ui/settings/AnimeUsernameDialog.kt",
                 "com/kennyb1201/kbstream/ui/settings/TorBoxReviewDialog.kt",
                 "com/kennyb1201/kbstream/ui/settings/TorBoxCloudListDialog.kt",
                 "com/kennyb1201/kbstream/ui/settings/MalConnectDialog.kt",

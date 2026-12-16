@@ -117,6 +117,13 @@ internal object AniListClient {
             "media { id idMal title { romaji english } format episodes " +
             "nextAiringEpisode { episode airingAt } } } } } }"
 
+    /** The same collection for the authenticated viewer's own id (F4.4). */
+    const val MEDIA_LIST_COLLECTION_AUTHED_QUERY =
+        "query (\$userId: Int) { MediaListCollection(userId: \$userId, type: ANIME) " +
+            "{ lists { name isCustomList status entries { mediaId status progress score " +
+            "media { id idMal title { romaji english } format episodes " +
+            "nextAiringEpisode { episode airingAt } } } } } }"
+
     /** The `Media` object for [showTitle], or null when AniList has no answer. */
     suspend fun mediaByTitle(showTitle: String): JSONObject? {
         val variables = JSONObject().put("search", showTitle.trim())
@@ -171,6 +178,28 @@ internal object AniListClient {
         val variables = JSONObject().put("username", username.trim())
         return post(MEDIA_LIST_COLLECTION_QUERY, variables)?.optJSONObject("data")
             ?.optJSONObject("MediaListCollection")
+    }
+
+    /**
+     * The authenticated viewer's own collection, including a private profile
+     * (F4.4). Uses the stored viewer id when known, else asks the token's
+     * Viewer once. Null on any failure so callers can fall back to public.
+     */
+    suspend fun mediaListCollectionAuthed(accessToken: String, userId: Int?): JSONObject? {
+        if (accessToken.isBlank()) return null
+        var id = userId?.takeIf { it > 0 }
+        if (id == null) {
+            val viewer = viewer(accessToken) ?: return null
+            id = viewer.optInt("id", 0).takeIf { it > 0 } ?: return null
+        }
+        val variables = JSONObject().put("userId", id)
+        return when (
+            val answer = authed(MEDIA_LIST_COLLECTION_AUTHED_QUERY, variables, accessToken)
+        ) {
+            is AniListAnswer.Ok -> answer.json.optJSONObject("data")
+                ?.optJSONObject("MediaListCollection")
+            else -> null
+        }
     }
 
     /**

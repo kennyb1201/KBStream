@@ -103,11 +103,12 @@ internal fun AniListConnectDialog(
             Text(
                 text = "AniList: ${state.label}. " +
                     if (state == AniListConnectionState.Connected) {
-                        "Progress and ratings are written to your AniList list. " +
+                        "Connected reads your list including private, writes progress and " +
+                            "ratings, and feeds Continue Watching, Calendar and Library. " +
                             "Disconnecting stops the writes and keeps everything local."
                     } else {
-                        "Connect to write progress and ratings to your AniList list, " +
-                            "and to read a private list."
+                        "Connect to read your own list including private and to write " +
+                            "progress and ratings. A username-only entry reads a public list only."
                     },
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium

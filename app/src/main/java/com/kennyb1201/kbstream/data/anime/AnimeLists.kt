@@ -127,15 +127,15 @@ internal object AnimeLists {
      */
     suspend fun own(context: Context): OwnLists = coroutineScope {
         val appContext = context.applicationContext
-        val anilistUser = aniListUsername(appContext)
-        val kitsuUser = kitsuUsername(appContext)
+        val anilistUser = AnimeAccountResolver.ensureAniListUsername(appContext)
+        val kitsuUser = AnimeAccountResolver.ensureKitsuUsername(appContext)
 
         // The three services are independent, so they are read together: Kitsu
         // spaces its pages a second apart on purpose, and the Library's refresh
         // must not pay that wait twice over after AniList's request. Each read
         // fails on its own; none can take another down.
-        val anilist = async { anilistUser?.let { readAniListGroups(it) } }
-        val kitsu = async { kitsuUser?.let { readKitsuGroups(it) } }
+        val anilist = async { anilistUser?.let { readAniListGroups(it, appContext) } }
+        val kitsu = async { kitsuUser?.let { readKitsuGroups(it, appContext) } }
         val mal = async { readMalGroups(appContext, username = null) }
 
         val lists = ArrayList<OwnList>()
@@ -178,10 +178,16 @@ internal object AnimeLists {
         val appContext = context.applicationContext
         val read = when (source) {
             LibrarySource.ANILIST_LIST ->
-                readAniListGroups(aniListUsername(appContext).orEmpty())
+                readAniListGroups(
+                    AnimeAccountResolver.ensureAniListUsername(appContext).orEmpty(),
+                    appContext
+                )
 
             LibrarySource.KITSU_LIST ->
-                readKitsuGroups(kitsuUsername(appContext).orEmpty())
+                readKitsuGroups(
+                    AnimeAccountResolver.ensureKitsuUsername(appContext).orEmpty(),
+                    appContext
+                )
 
             LibrarySource.MAL_LIST -> readMalGroups(appContext, username = null)
 
@@ -318,12 +324,30 @@ internal object AnimeLists {
      * parsed by the tracker leg's own parser, so the Library and the rails never
      * disagree about what an AniList entry is.
      */
-    internal suspend fun readAniListGroups(username: String?): AnimeGroupsRead {
+    internal suspend fun readAniListGroups(
+        username: String?,
+        context: Context? = null
+    ): AnimeGroupsRead {
         val name = username?.trim().orEmpty()
         if (name.isEmpty()) return AnimeGroupsRead.NotConfigured
 
-        val collection = runCatching { AniListClient.mediaListCollection(name) }
-            .getOrElse { error -> return AnimeGroupsRead.Failed(error) }
+        val collection = runCatching {
+            if (context != null) {
+                val stored = AniListTokenStore(context).read()
+                val connectedName = stored?.viewerName ?: AniListAuth.viewerName(context)
+                if (connectedName != null && connectedName.equals(name, ignoreCase = true)) {
+                    val token = AniListAuth.accessToken(context)
+                    if (token != null) {
+                        val authed = AniListClient.mediaListCollectionAuthed(
+                            token,
+                            stored?.viewerId
+                        )
+                        if (authed != null) return@runCatching authed
+                    }
+                }
+            }
+            AniListClient.mediaListCollection(name)
+        }.getOrElse { error -> return AnimeGroupsRead.Failed(error) }
             ?: return AnimeGroupsRead.Unreadable("AniList returned no list for '$name'")
 
         val lists = collection.optJSONArray("lists")
@@ -361,11 +385,29 @@ internal object AnimeLists {
      * [AnimeTrackerStatus]: Kitsu's five buckets collapse to three on the rail,
      * and a Library list has to keep them apart.
      */
-    internal suspend fun readKitsuGroups(username: String?): AnimeGroupsRead {
+    internal suspend fun readKitsuGroups(
+        username: String?,
+        context: Context? = null
+    ): AnimeGroupsRead {
         val name = username?.trim().orEmpty()
         if (name.isEmpty()) return AnimeGroupsRead.NotConfigured
 
-        val userId = runCatching { KitsuClient.userIdByName(name) }
+        var authedToken: String? = null
+        var authedUserId: String? = null
+        if (context != null) {
+            val connectedName = com.kennyb1201.kbstream.data.kitsu.KitsuTokenStore(context)
+                .read()?.viewerName ?: com.kennyb1201.kbstream.data.kitsu.KitsuAuth.viewerName(context)
+            if (connectedName != null && connectedName.equals(name, ignoreCase = true)) {
+                authedToken = com.kennyb1201.kbstream.data.kitsu.KitsuAuth.accessToken(context)
+                if (authedToken != null) {
+                    authedUserId = runCatching {
+                        com.kennyb1201.kbstream.data.kitsu.KitsuAuth.viewerId(context)
+                    }.getOrNull()
+                }
+            }
+        }
+
+        val userId = authedUserId ?: runCatching { KitsuClient.userIdByName(name) }
             .getOrElse { error -> return AnimeGroupsRead.Failed(error) }
             ?: return AnimeGroupsRead.Unreadable("Kitsu has no user named '$name'")
 
@@ -382,7 +424,15 @@ internal object AnimeLists {
         for (page in 0 until KitsuSliceRules.COMPLETE_MAX_PAGES) {
             val offset = KitsuSliceRules.pageOffset(page, KitsuClient.PAGE_LIMIT)
             val body = runCatching {
-                KitsuClient.libraryEntries(userId, offset = offset)
+                var page = KitsuClient.libraryEntries(
+                    userId,
+                    offset = offset,
+                    accessToken = authedToken
+                )
+                if (page == null && authedToken != null) {
+                    page = KitsuClient.libraryEntries(userId, offset = offset, accessToken = null)
+                }
+                page
             }.getOrElse { error -> return AnimeGroupsRead.Failed(error) }
                 ?: return AnimeGroupsRead.Unreadable("Kitsu library read failed for '$name'")
 
@@ -603,22 +653,14 @@ internal object AnimeLists {
      * its lists rather than a Settings trip.
      */
     internal fun aniListUsername(context: Context): String? =
-        AppPreferences.getAniListUsername(context)
-            ?: runCatching { AniListAuth.viewerName(context) }.getOrNull()
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
+        AnimeAccountResolver.aniListUsername(context)
 
     /**
      * The Kitsu identity this profile reads: the saved username, else the
      * connected account's name (the same two sources as AniList).
      */
     internal fun kitsuUsername(context: Context): String? =
-        AppPreferences.getKitsuUsername(context)
-            ?: runCatching {
-                com.kennyb1201.kbstream.data.kitsu.KitsuTokenStore(context)
-                    .read()
-                    ?.viewerName
-            }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        AnimeAccountResolver.kitsuUsername(context)
 
     /** Test hook: forgets the remembered TMDB joins. */
     internal fun clearCacheForTest() {

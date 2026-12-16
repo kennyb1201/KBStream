@@ -124,7 +124,8 @@ internal object KitsuClient {
     suspend fun libraryEntries(
         userId: String,
         offset: Int = 0,
-        status: String? = null
+        status: String? = null,
+        accessToken: String? = null
     ): JSONObject? {
         val statusFilter =
             status?.trim()?.takeIf { it.isNotEmpty() }
@@ -137,7 +138,7 @@ internal object KitsuClient {
             "$BASE_URL/library-entries?filter[user_id]=" + animeUrlEncode(userId) +
                 statusFilter +
                 "&include=anime&page[limit]=$PAGE_LIMIT&page[offset]=$offset"
-        return get(url)
+        return get(url, accessToken)
     }
 
     /**
@@ -146,7 +147,7 @@ internal object KitsuClient {
      * Null covers a transport error, a non-2xx and a body that is not JSON: every
      * caller reads it as "Kitsu has nothing to say", never as an empty list.
      */
-    private suspend fun get(url: String): JSONObject? = withContext(Dispatchers.IO) {
+    private suspend fun get(url: String, accessToken: String? = null): JSONObject? = withContext(Dispatchers.IO) {
         // R2: a parked leg fires nothing. The 1s spacing below is not a rate
         // limit and could never stop this - a 429 used to come back as null like
         // any other failure, and the next caller retried a second later.
@@ -159,6 +160,11 @@ internal object KitsuClient {
                 .url(url)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/vnd.api+json")
+                .apply {
+                    if (!accessToken.isNullOrBlank()) {
+                        header("Authorization", "Bearer $accessToken")
+                    }
+                }
                 .get()
                 .build()
 

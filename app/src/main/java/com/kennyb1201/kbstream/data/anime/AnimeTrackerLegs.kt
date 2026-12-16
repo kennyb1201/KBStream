@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.data.anime
 
+import android.content.Context
+import com.kennyb1201.kbstream.data.kitsu.KitsuAuth
+import com.kennyb1201.kbstream.data.kitsu.KitsuTokenStore
 import org.json.JSONObject
 
 /**
@@ -23,13 +26,33 @@ import org.json.JSONObject
  */
 internal object AnimeTrackerLegs {
 
-    /** AniList's answer for [username]'s public anime list. */
-    suspend fun readAniList(username: String?): AnimeTrackerRead {
+    /**
+     * AniList's answer for [username]'s anime list. When [context] is connected
+     * and the username is the connected account, the own-list read is
+     * authenticated so a private list reads too; failure falls back to public.
+     */
+    suspend fun readAniList(username: String?, context: Context? = null): AnimeTrackerRead {
         val name = username?.trim().orEmpty()
         if (name.isEmpty()) return AnimeTrackerRead.NotConfigured
 
         val collection =
-            runCatching { AniListClient.mediaListCollection(name) }.getOrElse { error ->
+            runCatching {
+                if (context != null) {
+                    val stored = AniListTokenStore(context).read()
+                    val connectedName = stored?.viewerName ?: AniListAuth.viewerName(context)
+                    if (connectedName != null && connectedName.equals(name, ignoreCase = true)) {
+                        val token = AniListAuth.accessToken(context)
+                        if (token != null) {
+                            val authed = AniListClient.mediaListCollectionAuthed(
+                                token,
+                                stored?.viewerId
+                            )
+                            if (authed != null) return@runCatching authed
+                        }
+                    }
+                }
+                AniListClient.mediaListCollection(name)
+            }.getOrElse { error ->
                 return AnimeTrackerRead.Failed(error)
             } ?: return AnimeTrackerRead.Unreadable("AniList returned no list for '$name'")
 
@@ -80,7 +103,8 @@ internal object AnimeTrackerLegs {
     suspend fun readKitsu(
         username: String?,
         slice: KitsuSlice = KitsuSlice.ALL,
-        maxPages: Int = KitsuSliceRules.FAST_MAX_PAGES
+        maxPages: Int = KitsuSliceRules.FAST_MAX_PAGES,
+        context: Context? = null
     ): AnimeTrackerRead {
         val name = username?.trim().orEmpty()
         if (name.isEmpty()) return AnimeTrackerRead.NotConfigured
@@ -89,10 +113,22 @@ internal object AnimeTrackerLegs {
             return AnimeTrackerRead.Ok(cached, complete = true)
         }
 
-        val userId =
-            runCatching { KitsuClient.userIdByName(name) }.getOrElse { error ->
-                return AnimeTrackerRead.Failed(error)
-            } ?: return AnimeTrackerRead.Unreadable("Kitsu has no user named '$name'")
+        var authedToken: String? = null
+        var authedUserId: String? = null
+        if (context != null) {
+            val connectedName = KitsuTokenStore(context).read()?.viewerName
+                ?: KitsuAuth.viewerName(context)
+            if (connectedName != null && connectedName.equals(name, ignoreCase = true)) {
+                authedToken = KitsuAuth.accessToken(context)
+                if (authedToken != null) {
+                    authedUserId = runCatching { KitsuAuth.viewerId(context) }.getOrNull()
+                }
+            }
+        }
+
+        val userId = authedUserId ?: runCatching { KitsuClient.userIdByName(name) }
+            .getOrElse { error -> return AnimeTrackerRead.Failed(error) }
+            ?: return AnimeTrackerRead.Unreadable("Kitsu has no user named '$name'")
 
         val entries = ArrayList<AnimeTrackerEntry>()
         var complete = false
@@ -100,11 +136,25 @@ internal object AnimeTrackerLegs {
 
         while (page < maxPages.coerceAtLeast(1)) {
             val offset = KitsuSliceRules.pageOffset(page, KitsuClient.PAGE_LIMIT)
-            val body =
-                runCatching {
-                    KitsuClient.libraryEntries(userId, offset = offset, status = slice.wire)
-                }.getOrElse { error -> return AnimeTrackerRead.Failed(error) }
-                    ?: return AnimeTrackerRead.Unreadable("Kitsu library read failed for '$name'")
+                            val body =
+                    runCatching {
+                        var pageBody = KitsuClient.libraryEntries(
+                            userId,
+                            offset = offset,
+                            status = slice.wire,
+                            accessToken = authedToken
+                        )
+                        if (pageBody == null && authedToken != null) {
+                            pageBody = KitsuClient.libraryEntries(
+                                userId,
+                                offset = offset,
+                                status = slice.wire,
+                                accessToken = null
+                            )
+                        }
+                        pageBody
+                    }.getOrElse { error -> return AnimeTrackerRead.Failed(error) }
+                        ?: return AnimeTrackerRead.Unreadable("Kitsu library read failed for '$name'")
 
             val included = includedAnimeById(body)
             val data = body.optJSONArray("data")

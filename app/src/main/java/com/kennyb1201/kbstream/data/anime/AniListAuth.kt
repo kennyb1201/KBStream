@@ -189,6 +189,10 @@ internal object AniListAuth {
             )
         )
         store.clearPendingState()
+        AnimeAccountResolver.saveAniListOnConnect(
+            context,
+            viewer.optString("name").takeIf { it.isNotBlank() }
+        )
 
         // The session travels now, not on the next bulk push: a sibling should
         // adopt it without the viewer approving on every device. There is no
@@ -366,6 +370,38 @@ internal object AniListAuth {
     /** The row's second line: who is connected, when a name was learned. */
     fun viewerName(context: Context): String? =
         AniListTokenStore(context).read()?.viewerName?.takeIf { it.isNotBlank() }
+
+    /** Cached viewer name, or one authenticated fetch on a miss (F4.3). */
+    suspend fun ensureViewerName(context: Context): String? {
+        val store = AniListTokenStore(context)
+        val current = store.read() ?: return null
+        current.viewerName?.takeIf { it.isNotBlank() }?.let { return it }
+        if (store.needsReconnect()) return null
+        val token = accessToken(context) ?: return null
+        val viewer = AniListClient.viewer(token) ?: return null
+        val name = viewer.optString("name").takeIf { it.isNotBlank() }
+        val id = viewer.optInt("id", 0).takeIf { it > 0 } ?: current.viewerId
+        store.save(current.copy(viewerId = id, viewerName = name ?: current.viewerName))
+        return name
+    }
+
+    /**
+     * Cached viewer name, or one authenticated fetch on a miss (F4.3).
+     * Saves the name (and id when missing) back to the token store so later
+     * reads and the pref backfill do not pay a second request.
+     */
+    suspend fun ensureViewerName(context: Context): String? {
+        val store = AniListTokenStore(context)
+        val current = store.read() ?: return null
+        current.viewerName?.takeIf { it.isNotBlank() }?.let { return it }
+        if (store.needsReconnect()) return null
+        val token = accessToken(context) ?: return null
+        val viewer = AniListClient.viewer(token) ?: return null
+        val name = viewer.optString("name").takeIf { it.isNotBlank() }
+        val id = viewer.optInt("id", 0).takeIf { it > 0 } ?: current.viewerId
+        store.save(current.copy(viewerId = id, viewerName = name ?: current.viewerName))
+        return name
+    }
 
     /** The `data` object of an authenticated call, or null. */
     internal fun dataOf(json: JSONObject): JSONObject? = json.optJSONObject("data")

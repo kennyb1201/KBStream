@@ -89,12 +89,14 @@ internal fun KitsuConnectDialog(
                         ""
                     }) + ". " +
                     if (state == KitsuConnectionState.Connected) {
-                        "Progress and ratings are written to your Kitsu library. " +
+                        "Connected reads your list including private, writes progress and " +
+                            "ratings, and feeds Continue Watching, Calendar and Library. " +
                             "Disconnecting stops the writes and keeps everything local."
                     } else {
-                        "Connecting stores an access token for this profile, encrypted " +
-                            "and synced - the email and password are used once and never " +
-                            "saved."
+                        "Connect to read your own list including private and write " +
+                            "progress and ratings; a username-only entry reads a public list only. " +
+                            "Connecting stores an access token for this profile, encrypted " +
+                            "and synced - the email and password are used once and never saved."
                     },
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium

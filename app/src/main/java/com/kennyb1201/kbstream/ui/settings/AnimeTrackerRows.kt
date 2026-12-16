@@ -121,8 +121,9 @@ internal fun AnimeTrackerRows(
                     "here. The public-profile read still works: enter your AniList " +
                     "username to read a public anime list."
             AniListConnectionState.Connected ->
-                "Progress and ratings are written to your AniList list. Open to " +
-                    "disconnect, or to read a public profile instead."
+                "Connected reads your list including private, writes progress and " +
+                    "ratings, and feeds Continue Watching, Calendar and Library. " +
+                    "Open to disconnect, or to read a public profile instead."
             else -> animeTrackerDescription("AniList", aniListUsername)
         },
         { aniListEditor = true }
@@ -219,7 +220,8 @@ internal fun AnimeTrackerRows(
             animeTrackerRowLabel("Kitsu", kitsuUsername)
         },
         if (kitsuState == KitsuConnectionState.Connected) {
-            "Progress and ratings are written to your Kitsu library. " +
+            "Connected reads your library including private, writes progress and ratings, " +
+                "and feeds Continue Watching, Calendar and Library. " +
                 "Open to disconnect, or to read a public profile instead."
         } else {
             animeTrackerDescription("Kitsu", kitsuUsername)
@@ -302,4 +304,25 @@ internal fun AnimeTrackerRows(
             onDisconnect = { malRevision++ }
         )
     }
+}
+
+/** The Settings row's description for one anime tracker (F4 copy honesty). */
+internal fun animeTrackerDescription(service: String, username: String?): String {
+    val name = username?.trim().orEmpty()
+    if (name.isEmpty()) {
+        return "Not connected. Enter your $service username to read a public " +
+            "anime list only: in-progress anime join Continue Watching and finished ones " +
+            "feed Upcoming. Connect to read your list including private, write progress " +
+            "and ratings, and use it in Calendar and Library."
+    }
+    return "Reading the public anime list of '$name'. In-progress anime join " +
+        "Continue Watching and finished ones feed Upcoming. A private profile " +
+        "needs the connected account; connect to read it and write progress. " +
+        "CLEAR to disconnect."
+}
+
+/** The row label: the service, and which username is connected. */
+internal fun animeTrackerRowLabel(service: String, username: String?): String {
+    val name = username?.trim().orEmpty()
+    return if (name.isEmpty()) service else "$service \u2014 $name"
 }

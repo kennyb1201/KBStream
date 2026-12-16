@@ -1273,6 +1273,10 @@ object AppPreferences {
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
 
+    /** Raw stored value: null never set, "" tombstone, otherwise the name. */
+    fun rawAniListUsername(context: Context): String? =
+        prefs(context).getString(KEY_ANILIST_USERNAME, null)
+
     /**
      * Saves - or, with a blank value, forgets - the AniList username.
      *
@@ -1295,6 +1299,9 @@ object AppPreferences {
         prefs(context).getString(KEY_KITSU_USERNAME, null)
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
+
+    fun rawKitsuUsername(context: Context): String? =
+        prefs(context).getString(KEY_KITSU_USERNAME, null)
 
     /**
      * Saves - or, with a blank value, forgets - the Kitsu username.

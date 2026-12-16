@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.kitsu
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.anime.AnimeAccountResolver
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,7 @@ internal object KitsuAuth {
         if (identity != null) {
             store.saveViewerId(identity.id)
             store.saveViewerName(identity.name)
+            AnimeAccountResolver.saveKitsuOnConnect(context, identity.name)
         }
 
         // The session travels now, not on the next bulk push: a sibling should

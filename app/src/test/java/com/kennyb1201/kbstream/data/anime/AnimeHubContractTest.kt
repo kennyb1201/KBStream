@@ -283,7 +283,7 @@ class AnimeHubContractTest {
         // (spec 2026-11-13: the phone needed the same rows), so the pins follow
         // them there - the row, its label and its dialog are the same code.
         val settings = source(SETTINGS + "AnimeTrackerRows.kt")
-        val dialog = source(SETTINGS + "AnimeUsernameDialog.kt")
+        val dialog = source(SETTINGS + "AnimeTrackerRows.kt")
         val prefs = source("com/kennyb1201/kbstream/data/settings/AppPreferences.kt")
 
         assertTrue(
@@ -303,14 +303,16 @@ class AnimeHubContractTest {
             prefs.contains("KEY_ANILIST_USERNAME") && prefs.contains("KEY_KITSU_USERNAME")
         )
         assertTrue(
-            "the row says PUBLIC list, and says a private profile reads nothing",
+            "the row says public list only, and connected reads including private",
             dialog.contains("animeTrackerDescription(") &&
                 dialog.contains("A private profile ") &&
-                dialog.contains("public anime list")
+                dialog.contains("public anime list") &&
+                dialog.contains("including private")
         )
         assertTrue(
             "disconnecting is one clear, and it removes the leg",
-            dialog.contains("onSave(null)") && dialog.contains("\"CLEAR\"")
+            source(SETTINGS + "AniListConnectDialog.kt").contains("onSaveUsername(null)") &&
+                source(SETTINGS + "AniListConnectDialog.kt").contains("\"CLEAR\"")
         )
     }
 
@@ -350,8 +352,8 @@ class AnimeHubContractTest {
             aniList.windowed(".post(".length).count { it == ".post(" } == 2
         )
         assertTrue(
-            "and the settings row promises nothing is written",
-            source(SETTINGS + "AnimeUsernameDialog.kt").contains("nothing is written to")
+            "and the settings copy names username-only as public only",
+            source(SETTINGS + "AniListConnectDialog.kt").contains("public list only")
         )
     }
 
