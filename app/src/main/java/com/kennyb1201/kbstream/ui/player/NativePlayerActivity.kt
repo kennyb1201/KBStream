@@ -9784,6 +9784,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun markFirstFrameRendered() {
         if (firstFrameRendered) return
         firstFrameRendered = true
+        HostFailureMemory.noteSuccess(
+            hostOf(currentUrl),
+            "exo",
+            android.os.SystemClock.elapsedRealtime()
+        )
         firstFrameRenderedAtMs = System.currentTimeMillis()
         // The first checkpoint: from here a death is a session that had a
         // picture, not one still loading (see PlaybackDeathMarker).
@@ -15809,7 +15814,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // F5 (spec 2026-12-14): the family that refused this link is
             // remembered past this session, so the next press can probe its rows
             // first. Hosts only; the store is per process and expires.
-            HostFailureMemory.note(hostOf(currentUrl), android.os.SystemClock.elapsedRealtime())
+            HostFailureMemory.noteFailure(hostOf(currentUrl), "exo", android.os.SystemClock.elapsedRealtime())
         }
         val attemptLimit = if (unopenable) MAX_UNOPENABLE_RETRY_ATTEMPTS else MAX_RETRY_ATTEMPTS
         if (retryAttempt >= attemptLimit) {

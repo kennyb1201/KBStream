@@ -37,7 +37,21 @@ object MpvHostTally {
         if (trimmed.all { it.isDigit() || it == '.' }) return trimmed
         val labels = trimmed.split('.').filter { it.isNotEmpty() }
         if (labels.size <= 2) return labels.joinToString(".")
-        return labels.takeLast(2).joinToString(".")
+        val lastTwo = labels.takeLast(2).joinToString(".")
+        if (lastTwo in MULTI_LABEL_SUFFIXES && labels.size >= 3) {
+            return labels.takeLast(3).joinToString(".")
+        }
+        return lastTwo
+    }
+
+    /** Public suffixes of two labels, so `x.co.uk` keeps three labels. */
+    private val MULTI_LABEL_SUFFIXES = setOf(
+        "co.uk", "org.uk", "ac.uk", "gov.uk",
+        "com.au", "net.au", "org.au",
+        "co.nz", "co.jp", "ne.jp", "or.jp",
+        "com.br", "com.mx", "com.tr", "com.sg", "com.hk",
+        "co.kr", "co.in", "co.za", "com.ar"
+    )
     }
 
     /**

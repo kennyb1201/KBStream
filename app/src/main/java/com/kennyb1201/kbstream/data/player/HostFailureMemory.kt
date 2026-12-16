@@ -43,9 +43,75 @@ internal object HostFailureMemory {
     /** family -> when it last refused, in elapsed-realtime ms. */
     private val recent = HashMap<String, Long>()
 
+    /** family -> engine that last failed there (`mpv`, `exo`, `probe`). */
+    private val failedEngines = HashMap<String, String>()
+
+    /** family -> engine that last worked there. */
+    private val workedEngines = HashMap<String, String>()
+
     /** Records one refusal of [host]'s family. Returns the family, or null. */
     @Synchronized
-    fun note(host: String?, nowMs: Long): String? = noteIn(recent, host, nowMs)
+    fun note(host: String?, nowMs: Long): String? = noteFailure(host, null, nowMs)
+
+    /** Records a refusal and the engine that failed; keeps the working engine if any. */
+    @Synchronized
+    fun noteFailure(host: String?, engine: String?, nowMs: Long): String? {
+        val family = noteIn(recent, host, nowMs) ?: return null
+        if (!engine.isNullOrBlank()) failedEngines[family] = engine
+        return family
+    }
+
+    /** Records a success: clears the failure stamp and remembers [engine]. */
+    @Synchronized
+    fun noteSuccess(host: String?, engine: String?, nowMs: Long) {
+        val family = MpvHostTally.registrableDomain(host) ?: return
+        recent.remove(family)
+        failedEngines.remove(family)
+        if (!engine.isNullOrBlank()) workedEngines[family] = engine
+    }
+
+    /** The engine that last worked for [host]'s family, or null. */
+    @Synchronized
+    fun workedEngineFor(host: String?): String? {
+        val family = MpvHostTally.registrableDomain(host) ?: return null
+        return workedEngines[family]
+    }
+
+    @Synchronized
+    fun workedEngineForUrl(url: String?): String? = workedEngineFor(hostOfUrl(url))
+
+    /** The engine that last failed for [host]'s family, or null. */
+    @Synchronized
+    fun failedEngineFor(host: String?): String? {
+        val family = MpvHostTally.registrableDomain(host) ?: return null
+        return failedEngines[family]
+    }
+
+    /** True when the URL's family refused inside the window. */
+    @Synchronized
+    fun recentlyFailedUrl(url: String?, nowMs: Long = android.os.SystemClock.elapsedRealtime()): Boolean =
+        recentlyFailed(hostOfUrl(url), nowMs)
+
+    /** One line for COPY DIAGNOSTICS: family counts and the most recent one. */
+    @Synchronized
+    fun statusLine(nowMs: Long = android.os.SystemClock.elapsedRealtime()): String {
+        val live = recent.filterValues { at ->
+            val age = nowMs - at
+            age in 0 until TTL_MS
+        }
+        val family = live.maxByOrNull { it.value }?.key ?: "none"
+        val engine = failedEngines[family] ?: "none"
+        val worked = workedEngines[family] ?: "none"
+        return "failure-memory: failed=${live.size} family=$family failedEngine=$engine workedEngine=$worked"
+    }
+
+    private fun hostOfUrl(url: String?): String? {
+        val trimmed = url?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val withoutScheme = trimmed.substringAfter("://", trimmed)
+        val authority = withoutScheme.substringBefore('/').substringAfter('@')
+        return authority.substringBefore(':').ifBlank { null }
+    }
 
     /** True when [host]'s family refused a link inside the window. */
     @Synchronized
@@ -57,9 +123,13 @@ internal object HostFailureMemory {
     fun lastFamily(): String? =
         recent.maxByOrNull { it.value }?.key
 
-    /** Drops everything: a test's reset, and nothing in the app calls it. */
+    /** Drops everything: a test's reset. */
     @Synchronized
-    fun clear() = recent.clear()
+    fun clear() {
+        recent.clear()
+        failedEngines.clear()
+        workedEngines.clear()
+    }
 
     /**
      * The pure note: stamps [family] with [nowMs] and returns it.

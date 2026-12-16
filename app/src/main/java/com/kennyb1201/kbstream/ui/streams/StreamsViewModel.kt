@@ -1037,6 +1037,16 @@ class StreamsViewModel @Inject constructor(
             val askedHashes = HashSet<String>()
             var cachedChecked = 0
             val answerChecks = mutableListOf<Job>()
+            // F3 (2026-12-16): probe the head inside the grace window, deduped
+            // by URL. Verdicts gate fastNow and feed failure memory.
+            val probeResults = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+            val launchedProbes = HashSet<String>()
+            val probeJobs = mutableListOf<Job>()
+            var probeVerdictWord = "skipped"
+            var probeFamilyWord = "none"
+            var demotedByMemory = 0
+            var probeInFlight = false
+            val probeClient = okhttp3.OkHttpClient()
             try {
             while (collected.size < streamAddons.size) {
                 // The wait-all case (the picker) keeps waiting for every
@@ -1093,7 +1103,48 @@ class StreamsViewModel @Inject constructor(
                 // ranker would have put first.
                 val headReleases = goodHead != null &&
                     headReleasesHold(goodHead, collected, debridAddons)
-                val fastNow = headReleases
+                val headUrl = goodHead?.url?.takeIf { it.isNotBlank() }
+                if (firstResultGraceMs != null && headUrl != null && headUrl !in launchedProbes) {
+                    val remainingGrace = (firstResultGraceMs -
+                        (SystemClock.elapsedRealtime() - loopStartedAtMs)).coerceAtLeast(0L)
+                    if (remainingGrace > 0L) {
+                        launchedProbes += headUrl
+                        val headers = goodHead.requestHeaders ?: emptyMap()
+                        probeFamilyWord = com.kennyb1201.kbstream.ui.player.MpvHostTally
+                            .registrableDomain(com.kennyb1201.kbstream.data.addon.hostOfUrl(headUrl))
+                            ?: "none"
+                        probeVerdictWord = "timeout"
+                        probeInFlight = true
+                        val timeoutMs = remainingGrace.coerceAtMost(
+                            com.kennyb1201.kbstream.ui.player.SourceAddonSession.TIMEOUT_MS
+                        )
+                        probeJobs += viewModelScope.launch(Dispatchers.IO) {
+                            val live = com.kennyb1201.kbstream.ui.player.SourceAddonSession
+                                .rangedGetServable(probeClient, headUrl, headers, timeoutMs)
+                            probeResults[headUrl] = live
+                            if (live) {
+                                probeVerdictWord = "live"
+                            } else {
+                                probeVerdictWord = "dead"
+                                com.kennyb1201.kbstream.data.player.HostFailureMemory.noteFailure(
+                                    com.kennyb1201.kbstream.data.addon.hostOfUrl(headUrl),
+                                    "probe",
+                                    SystemClock.elapsedRealtime()
+                                )
+                                demotedByMemory += 1
+                            }
+                            probeInFlight = false
+                        }
+                    }
+                }
+                val headProbeResult = headUrl?.let { probeResults[it] }
+                val headLive = headUrl == null || headProbeResult == true
+                val fastNow = headReleases && headLive &&
+                    !AutoplayDebridWait.holdOpen(
+                        debridOutstanding = debridOutstandingNow,
+                        hasDebridHead = headReleases,
+                        headIsProbed = headUrl != null && headProbeResult == true
+                    )
                 if (fastNow && fastOpenedAtMs == 0L) {
                     fastOpenedAtMs = SystemClock.elapsedRealtime()
                     if (goodHead != null) {
@@ -1137,7 +1188,9 @@ class StreamsViewModel @Inject constructor(
                     AutoplayDebridWait.holdOpen(
                         debridOutstanding = debridOutstandingNow,
                         hasDebridHead = headReleases,
-                        headIsProbed = goodHead?.url?.isNotBlank() == true
+                        // A URL head releases only after a live probe verdict;
+                        // a hash head has no link yet and stays unprobed.
+                        headIsProbed = headUrl != null && headProbeResult == true
                     )
                 val graceLeftMs = if (graceOpenedAtMs > 0L && firstResultGraceMs != null) {
                     AutoplayDebridWait.graceCloseAtMs(
@@ -1158,6 +1211,8 @@ class StreamsViewModel @Inject constructor(
                 // strong hand earns the viewer's wait and a good-enough row in
                 // it earns the short one, and the press gets the shorter.
                 val leftMs = listOfNotNull(graceLeftMs, fastLeftMs).minOrNull()
+                val probeWaiting = probeInFlight &&
+                    headUrl != null && probeResults[headUrl] == null
                 val next =
                     when {
                         // The window this press was given is spent: stop asking
@@ -1165,11 +1220,25 @@ class StreamsViewModel @Inject constructor(
                         // leftover would be a zero timeout that reads as a
                         // straggler and not as the viewer's own limit.
                         leftMs != null && leftMs <= 0L -> null
+                        probeWaiting -> withTimeoutOrNull(
+                            (leftMs ?: firstResultGraceMs ?: 250L).coerceAtMost(150L)
+                        ) { outcomes.receive() }
                         leftMs != null -> withTimeoutOrNull(leftMs) { outcomes.receive() }
                         else ->
                             withTimeoutOrNull(ADDON_TIMEOUT_MS + 2_000L) { outcomes.receive() }
                     }
                 if (next == null) {
+                    if (probeWaiting && headUrl != null && probeResults[headUrl] == null) {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val graceOpen = graceOpenedAtMs > 0L && firstResultGraceMs != null &&
+                            AutoplayDebridWait.graceCloseAtMs(
+                                graceOpenedAtMs = graceOpenedAtMs,
+                                waitMs = firstResultGraceMs,
+                                pressStartedAtMs = loopStartedAtMs,
+                                hold = debridHeldOpen
+                            ) > nowMs
+                        if (graceOpen) continue
+                    }
                     // An empty or weak hand waited the full window (every add-on
                     // has now either answered or run out its own 15 s), and a
                     // strong hand had its grace. Either way nobody is still
@@ -1241,6 +1310,16 @@ class StreamsViewModel @Inject constructor(
                 // the memo, where the walk and the badge pass read it.
                 answerChecks.forEach { it.cancel() }
             }
+            // F3: consume the probe verdict inside the grace the viewer already
+            // configured, then stop any probe still in flight.
+            if (firstResultGraceMs != null && probeJobs.isNotEmpty()) {
+                val remaining = (loopStartedAtMs + firstResultGraceMs -
+                    SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                if (remaining > 0L) {
+                    withTimeoutOrNull(remaining) { probeJobs.forEach { it.join() } }
+                }
+                probeJobs.forEach { it.cancel() }
+            }
             // The collection is over: this is the one stage of the press's
             // chain that is measured here (spec 2026-12-11, F5).
             collectMs = SystemClock.elapsedRealtime() - loopStartedAtMs
@@ -1291,7 +1370,10 @@ class StreamsViewModel @Inject constructor(
                             poolSize = streamAddons.size
                         ),
                         ranker = AppPreferences.getUseStreamRanker(getApplication()),
-                        torboxKey = if (hasDebridServiceConfigured()) "profile" else "none"
+                        torboxKey = if (hasDebridServiceConfigured()) "profile" else "none",
+                        probe = probeVerdictWord,
+                        family = probeFamilyWord,
+                        demoted = demotedByMemory
                     )
                 )
             }

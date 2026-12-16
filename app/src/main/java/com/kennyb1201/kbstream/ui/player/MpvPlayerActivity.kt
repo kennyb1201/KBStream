@@ -1623,6 +1623,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     SystemClock.elapsedRealtime() + SPURIOUS_PAUSE_GUARD_MS
             }
             firstFrameRendered = true
+            com.kennyb1201.kbstream.data.player.HostFailureMemory.noteSuccess(
+                com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl),
+                "mpv",
+                android.os.SystemClock.elapsedRealtime()
+            )
             applyHdrDim()
             // First checkpoint for the death marker: a picture exists, so a
             // death from here is a running session (see PlaybackDeathMarker).
@@ -8508,7 +8513,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val hostFails = MpvHostTally.noteFailure(mpvHostFails, failedHost)
         // F5 (spec 2026-12-14): the family is remembered past this session, so
         // the next press can probe its rows first and lead with the other engine.
-        HostFailureMemory.note(failedHost, android.os.SystemClock.elapsedRealtime())
+        HostFailureMemory.noteFailure(failedHost, "mpv", android.os.SystemClock.elapsedRealtime())
         // F1: the same link, in the other engine, before this one is written off.
         // An MPV open refusal on a tb-cdn edge is the field's own case: Exo
         // played that kind of row fine. Both engines carry the whole ranked list

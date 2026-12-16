@@ -261,6 +261,17 @@ object PlayerEngine {
         if (prefersMpv(context, isAnime = false)) {
             return true
         }
+        // F3 (2026-12-16): lead with the engine that last WORKED for this host
+        // family. An explicit MPV/Exo-only choice always wins (MPV returned
+        // above; EXO_ONLY refuses MPV below).
+        val chosen = AppPreferences.getPlayerEngine(context)
+        val remembered = streamUrl?.let { HostFailureMemory.workedEngineForUrl(it) }
+        if (remembered == "mpv" && chosen != AppPreferences.PLAYER_ENGINE_EXO_ONLY && isMpvAvailable()) {
+            return true
+        }
+        if (remembered == "exo" && chosen == AppPreferences.PLAYER_ENGINE_EXO) {
+            return false
+        }
         val animeEnabled = mpvForAnimeEnabled(context)
         val filmCadenceEnabled = mpvFor24Fps1080Enabled(context)
         if (!animeEnabled && !filmCadenceEnabled) {

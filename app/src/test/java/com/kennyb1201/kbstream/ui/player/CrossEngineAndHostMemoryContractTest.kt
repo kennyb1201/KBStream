@@ -202,11 +202,11 @@ class CrossEngineAndHostMemoryContractTest {
     fun `both engines remember the family that refused`() {
         assertTrue(
             "MPV notes it on every open failure",
-            source(MPV).contains("HostFailureMemory.note(failedHost, android.os.SystemClock.elapsedRealtime())")
+            source(MPV).contains("HostFailureMemory.noteFailure(failedHost, \"mpv\", android.os.SystemClock.elapsedRealtime())")
         )
         assertTrue(
             "Exo notes it where an unopenable source is judged",
-            source(EXO).contains("HostFailureMemory.note(hostOf(currentUrl)")
+            source(EXO).contains("HostFailureMemory.noteFailure(hostOf(currentUrl), \"exo\"")
         )
     }
 
@@ -232,7 +232,7 @@ class CrossEngineAndHostMemoryContractTest {
         )
         assertTrue(
             "the collection passes the head's own answer, not a guess",
-            source(VIEW_MODEL).contains("headIsProbed = goodHead?.url?.isNotBlank() == true")
+            source(VIEW_MODEL).contains("headIsProbed = headUrl != null && headProbeResult == true")
         )
     }
 

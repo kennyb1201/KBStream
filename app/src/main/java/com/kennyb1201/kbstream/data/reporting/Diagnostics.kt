@@ -283,6 +283,7 @@ object Diagnostics {
         // Auto-play Wait being spent, `all-answered` is every add-on having
         // answered. This is the line a "loading is slow" paste is read from.
         AutoplayGraceTrace.lines().forEach { report.appendLine("autoplay: $it") }
+        report.appendLine(com.kennyb1201.kbstream.data.player.HostFailureMemory.statusLine(generatedAt))
         // What the BingeCat connection last did: connected, the mapped BingeCat
         // profile, when it last revalidated, the last error class and the cached
         // counts. Both halves fail soft (a 429 leaves Library alone, an unmapped

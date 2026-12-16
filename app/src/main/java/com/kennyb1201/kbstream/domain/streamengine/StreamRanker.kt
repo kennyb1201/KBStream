@@ -591,7 +591,9 @@ object StreamRanker {
         /** The whole score, see [score]. */
         val score: Int,
         /** The language tier, see [languageClass] (6918, F3). */
-        val language: Int = LANG_SILENT
+        val language: Int = LANG_SILENT,
+        /** Host family refused recently (F3, 2026-12-16); demotes inside tier. */
+        val failedRecently: Boolean = false
     )
 
     /**
@@ -614,7 +616,8 @@ object StreamRanker {
         val playable: Boolean,
         val knownBad: Boolean,
         val instant: Boolean,
-        val score: Int
+        val score: Int,
+        val failedRecently: Boolean = false
     )
 
     /**
@@ -649,7 +652,9 @@ object StreamRanker {
                     playable = isPlayable(stream),
                     knownBad = isKnownBad(text),
                     instant = INSTANT_HINT.containsMatchIn(text),
-                    score = score(stream, text, dolbyVisionUseful, runtimeMinutes)
+                    score = score(stream, text, dolbyVisionUseful, runtimeMinutes),
+                    failedRecently = com.kennyb1201.kbstream.data.player.HostFailureMemory
+                        .recentlyFailedUrl(stream.url)
                 )
             }
 
@@ -675,7 +680,8 @@ object StreamRanker {
                     knownBad = item.knownBad,
                     instant = item.instant,
                     score = item.score,
-                    language = languageClass(item.stream)
+                    language = languageClass(item.stream),
+                    failedRecently = item.failedRecently
                 )
             }
             .sortedWith(rankOrder)
@@ -699,6 +705,24 @@ object StreamRanker {
      * plain link. Only the proven-cached hash moved, and only when the caller
      * handed the memo's answer in (see [prepare]).
      */
+    /** Language+debrid tier key for within-tier demotion outside the sort. */
+    internal fun withinTierKey(
+        stream: Stream,
+        addonOf: (Stream) -> String?,
+        debridAddons: Set<String>
+    ): Int {
+        val text = searchableText(stream)
+        val proven = stream.url.isNullOrBlank() &&
+            stream.infoHash?.trim()?.lowercase()?.let { hash ->
+                hash.isNotEmpty() && com.kennyb1201.kbstream.data.debrid.TorBoxClient
+                    .knownCached(listOf(hash)).isNotEmpty()
+            } == true
+        val debrid = isDebridServed(stream, text) ||
+            isDebridBackedByAddon(addonOf(stream), debridAddons) ||
+            proven
+        return (languageClass(stream) + 1) * 8 + (if (debrid) 1 else 0)
+    }
+
     private fun classRank(candidate: Candidate): Int = when {
         // A proven-cached hash starts now, so it is startable in the same sense a
         // link is - but a known-bad copy still sinks below an honest one, and a
@@ -737,6 +761,10 @@ object StreamRanker {
         // still decides, which is what the fence below promises.
         .thenByDescending { it.language }
         .thenByDescending { if (it.debridServed || it.provenCached) 1 else 0 }
+        // F3 (2026-12-16): a host family that refused recently sinks inside its
+        // language+debrid tier, before availability and score. It never crosses
+        // tiers and never removes a row.
+        .thenBy { if (it.failedRecently) 1 else 0 }
         // Availability, because it is what the sorted addons sort on
         // first and what the viewer's configuration asked for.
         .thenByDescending { if (it.instant) 1 else 0 }

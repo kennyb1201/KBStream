@@ -411,7 +411,13 @@ internal object AutoPlayQuality {
          * `all`, or `custom(n)` for the viewer's own selection. Counts only -
          * the line must never carry an add-on name or URL.
          */
-        pool: String = "all"
+        pool: String = "all",
+        /** F3 (2026-12-16): `live`, `dead`, `skipped` or `timeout`. */
+        probe: String = "skipped",
+        /** Host family of the probed head, or `none`. */
+        family: String = "none",
+        /** Rows demoted by failure memory this press. */
+        demoted: Int = 0
     ): String = "autoplay.start reason=$reason closeClock=$closeClock " +
         "waited=${waitedMs}ms " +
         "addons=$answered/$addons cachedChecked=$cachedChecked " +
@@ -427,7 +433,7 @@ internal object AutoPlayQuality {
         // language from the played file; this names what the rule saw.
         "headLang=${head?.let { languageWord(it) } ?: "none"} " +
         "ranker=${if (ranker) "on" else "off"} torboxKey=$torboxKey " +
-        "pool=$pool"
+        "pool=$pool probe=$probe family=$family demoted=$demoted"
 
     /** The words [fastClass] and [graceLine] use for a row's class. */
     const val CLASS_DEBRID = "debrid"
