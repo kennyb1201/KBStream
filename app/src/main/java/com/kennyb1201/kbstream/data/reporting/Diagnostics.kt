@@ -607,6 +607,11 @@ object Diagnostics {
         // scrobbles stopped" report could never be answered from.
         report.begin("tracker")
         TrackerHealth.lines().forEach { report.appendLine(it) }
+        // Owed tracker removes (spec 2026-12-16, F1.6): the durable queue's
+        // parked counts and its capped entries, ids only, never titles.
+        com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
+            .statusLines(app, generatedAt)
+            .forEach { report.appendLine(it) }
         // The tail of the last Trakt device-flow attempt: HTTP status, elapsed
         // seconds, code lifetime and resolved state. The release APK carries no
         // debug log and a TV has no logcat, so this is the only way a "code

@@ -68,8 +68,9 @@ object PendingTrackerRemovesStore {
         write(app, current.copy(pending = updated))
         Log.i(
             TAG,
-            "${entry.leg} remove parked for ${entry.title ?: entry.showId} " +
-                "s=${entry.season} eps=${entry.episodes.size}; ${updated.size} pending"
+            "${entry.leg} ${if (entry.isReadd) "readd" else "remove"} parked for " +
+                "${entry.title ?: entry.showId} s=${entry.season} eps=${entry.episodes.size} " +
+                "whole=${entry.isWholeTitle}; ${updated.size} pending"
         )
         return true
     }
@@ -123,29 +124,123 @@ object PendingTrackerRemovesStore {
      * remove is parked, the leg that has not accepted it yet must not paint a
      * tick the viewer has just cleared.
      */
-    fun pendingEpisodes(context: Context, showKeys: Collection<String>): Set<Pair<Int, Int>> {
-        if (showKeys.isEmpty()) return emptySet()
-        val wanted = showKeys.mapNotNull { key -> key.trim().takeIf { it.isNotEmpty() } }.toSet()
-        if (wanted.isEmpty()) return emptySet()
-        return buildSet {
+    fun pendingEpisodes(context: Context, showKeys: Collection<String>): Set<Pair<Int, Int>> =
+        buildSet {
             entries(context).forEach { entry ->
-                if (entry.showId !in wanted) return@forEach
+                if (!PendingTrackerRemoveRules.matchesShow(entry, showKeys)) return@forEach
                 if (entry.season <= 0) return@forEach
                 entry.episodes.forEach { episode -> add(entry.season to episode) }
             }
         }
-    }
+
+    /** True when a whole-title remove for one of [showKeys] is still owed. */
+    fun hasWholeTitlePending(context: Context, showKeys: Collection<String>): Boolean =
+        entries(context).any { entry ->
+            PendingTrackerRemoveRules.masksWholeTitle(entry, showKeys)
+        }
+
+    /** True when any remove or re-add for one of [showKeys] is still owed. */
+    fun hasPendingForShow(context: Context, showKeys: Collection<String>): Boolean =
+        entries(context).any { entry ->
+            entry.allShowIds.any { id -> id in showKeys }
+        }
+
+    /** True when [season]/[episode] is covered by a parked remove. */
+    fun masksEpisode(
+        context: Context,
+        showKeys: Collection<String>,
+        season: Int,
+        episode: Int
+    ): Boolean =
+        entries(context).any { entry ->
+            PendingTrackerRemoveRules.masksEpisode(entry, showKeys, season, episode)
+        }
 
     /** The first parked episode of a show, as the CW seed it was unmarked from. */
-    fun firstPendingEpisode(context: Context, showKeys: Collection<String>): Pair<Int, Int>? {
-        if (showKeys.isEmpty()) return null
-        val wanted = showKeys.mapNotNull { key -> key.trim().takeIf { it.isNotEmpty() } }.toSet()
-        if (wanted.isEmpty()) return null
-        return entries(context)
-            .filter { entry -> entry.showId in wanted && entry.season > 0 }
+    fun firstPendingEpisode(context: Context, showKeys: Collection<String>): Pair<Int, Int>? =
+        entries(context)
+            .filter { entry ->
+                !entry.isReadd &&
+                    PendingTrackerRemoveRules.matchesShow(entry, showKeys) &&
+                    entry.season > 0
+            }
             .flatMap { entry -> entry.episodes.map { episode -> entry.season to episode } }
             .minWithOrNull(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
+
+    /**
+     * A newer explicit mark supersedes parked removes for those episodes:
+     * episode entries lose the marked episodes (and disappear when empty), and
+     * a whole-title remove is dropped because it would delete the new mark too.
+     */
+    @Synchronized
+    fun clearCoveredEpisodes(
+        context: Context,
+        showKeys: Collection<String>,
+        season: Int,
+        episodes: Collection<Int>
+    ) {
+        val app = context.applicationContext
+        val marked = episodes.toSet()
+        if (marked.isEmpty()) return
+        val current = readOrNull(app) ?: return
+        val updated = current.pending.mapNotNull { entry ->
+            if (entry.isReadd || !PendingTrackerRemoveRules.matchesShow(entry, showKeys)) return@mapNotNull entry
+            if (entry.isWholeTitle) return@mapNotNull null
+            if (entry.season != season) return@mapNotNull entry
+            val kept = entry.episodes.filterNot { it in marked }
+            if (kept.isEmpty()) null else entry.copy(episodes = kept)
+        }
+        if (updated != current.pending) write(app, current.copy(pending = updated))
     }
+
+    /** Drops every parked entry for a show after an explicit whole-title mark. */
+    @Synchronized
+    fun clearForShow(context: Context, showKeys: Collection<String>) {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        val updated = current.pending.filterNot { entry ->
+            entry.isReadd && entry.allShowIds.any { id -> id in showKeys }
+        }.filterNot { entry ->
+            !entry.isReadd && PendingTrackerRemoveRules.matchesShow(entry, showKeys)
+        }
+        if (updated != current.pending) write(app, current.copy(pending = updated))
+    }
+
+    /**
+     * The COPY DIAGNOSTICS lines for owed tracker work (headline + capped
+     * entries). Ids and counts only, never titles.
+     */
+    fun statusLines(context: Context, nowMs: Long = System.currentTimeMillis()): List<String> {
+        val all = entries(context)
+        fun count(leg: TrackerRemoveLeg): Int = all.count { it.legOrNull == leg }
+        val oldest = all.minOfOrNull { it.enqueuedAt }?.let { at ->
+            if (at <= 0L) "unknown" else ageLabel((nowMs - at).coerceAtLeast(0L))
+        } ?: "none"
+        val lines = ArrayList<String>()
+        lines += "tracker-removes: parked=${all.size} simkl=${count(TrackerRemoveLeg.SIMKL)} " +
+            "mdblist=${count(TrackerRemoveLeg.MDBLIST)} trakt=${count(TrackerRemoveLeg.TRAKT)} " +
+            "bingecat=${count(TrackerRemoveLeg.BINGECAT)} oldest=$oldest"
+        all.sortedBy { it.enqueuedAt }.take(MAX_DIAGNOSTIC_ENTRIES).forEach { entry ->
+            val target = when {
+                entry.isReadd -> "readd:s${entry.season}:${entry.episodes.take(12)}"
+                entry.isWholeTitle -> "whole:${entry.mediaType.ifBlank { "?" }}"
+                else -> "s${entry.season}:${entry.episodes.take(12)}"
+            }
+            val error = entry.lastError?.takeIf { it.isNotBlank() }?.let { " err=$it" }.orEmpty()
+            lines += "tracker-remove: leg=${entry.leg} show=${entry.showId} target=$target " +
+                "attempts=${entry.attempts} next=${ageLabel((PendingTrackerRemoveRules.dueAt(entry) - nowMs).coerceAtLeast(0L))}$error"
+        }
+        return lines
+    }
+
+    private fun ageLabel(ms: Long): String = when {
+        ms < 60_000L -> "${ms / 1000L}s"
+        ms < 3_600_000L -> "${ms / 60_000L}m"
+        ms < 86_400_000L -> "${ms / 3_600_000L}h"
+        else -> "${ms / 86_400_000L}d"
+    }
+
+    private const val MAX_DIAGNOSTIC_ENTRIES = 8
 
     /** The blob for a READ, falling back to the last copy that parsed. */
     private fun read(context: Context): Store =

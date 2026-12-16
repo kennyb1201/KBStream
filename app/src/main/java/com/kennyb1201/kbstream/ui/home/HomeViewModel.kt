@@ -5309,56 +5309,11 @@ Log.d(
                     removedResumeIds + listOfNotNull(item.historyRowId)
                 )
 
-                // Simkl-backed cards come back from the remote Continue
-                // Watching feed on every load (and after a restart) unless
-                // the title is also removed from Simkl history. Mirror the
-                // local delete with POST /sync/history/remove; the
-                // repository clears its Continue Watching snapshot so the
-                // refresh below sees the updated remote state.
-                if (
-                    simklRepository.isConfigured() &&
-                    simklRepository.hasToken()
-                ) {
-                    val removedFromSimkl =
-                        when (item.parentType?.lowercase()) {
-                            "movie" -> parentId.let {
-                                simklRepository.removeWatchedMovie(
-                                    imdbId = it,
-                                    title = item.title
-                                )
-                            }
-                            "series", "tv" -> parentId.let {
-                                simklRepository.removeWatchedShow(
-                                    showImdbId = it,
-                                    title = item.title
-                                )
-                            }
-                            else -> false
-                        }
-
-                    Log.i(
-                        "HOME_UPNEXT",
-                        "Simkl continue watching removal " +
-                            "title=${item.title} " +
-                            "result=$removedFromSimkl"
-                    )
-
-                }
-
-                // BingeCat, the same removal: a title mounted to the mapped
-                // BingeCat profile is cleared there too, or its own history
-                // would keep the play the rail card was built from. Silent,
-                // like the leg above.
-                runCatchingCancellable {
-                    val bingecat = bingecatRepository
-                    when (item.parentType?.lowercase()) {
-                        "movie" -> bingecat.removeWatchedMovie(imdbId = parentId)
-                        "series", "tv" -> bingecat.removeWatchedShow(showImdbId = parentId)
-                    }
-                }.onFailure { e ->
-                    Log.e("HOME_UPNEXT", "BingeCat removal failed title=${item.title}", e)
-                }
-
+                // Dismiss is not unmark (spec 2026-12-16, F1.4): deleting
+                // resume rows and remembering the local dismissal never
+                // deletes whole-title history from Simkl, BingeCat, or any
+                // other leg. Completed-episode history stays intact; the
+                // dismissal and the local resume clear are the whole action.
                 clearTrackerPlaybackSessions(item, parentId)
 
                 // Keep the TV launcher Continue Watching rail in sync with
@@ -5958,6 +5913,17 @@ Log.d(
                         null
                     }
                 if (unmarkedAt != null) return@forEach
+
+                // Owed removes count too: a show with a parked remove for this
+                // profile is not caught up while the clear is still owed.
+                val removePending =
+                    try {
+                        com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
+                            .hasPendingForShow(getApplication(), idForms)
+                    } catch (_: Exception) {
+                        false
+                    }
+                if (removePending) return@forEach
 
                 val caughtUp =
                     idForms.any { form ->
@@ -15558,7 +15524,11 @@ episodesTotal =
                         forms = showParentIds,
                         type = "series"
                     )
-                }.getOrNull() != null
+                }.getOrNull() != null ||
+                runCatching {
+                    com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
+                        .hasPendingForShow(getApplication(), showParentIds)
+                }.getOrDefault(false)
 
             val watchedEpisodesForShow =
                 if (explicitlyUnmarked) emptySet() else trackerCompletedEpisodes

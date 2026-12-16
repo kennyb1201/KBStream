@@ -34,11 +34,15 @@ enum class TrackerRemoveLeg {
 }
 
 /**
- * One unmark still owed to one leg.
+ * One tracker write still owed to one leg: an unmark remove, or the re-add half
+ * of a whole-show rewrite (`kind = "readd"`).
  *
  * [episodes] is the exact set the viewer cleared, so a retry sends the same
- * request the first attempt did. [season] is 0 for a whole-title remove, which
- * is what `markUnwatchedLocal` writes (a movie, or a show removed outright).
+ * request the first attempt did. [season] is 0 with no episodes for a
+ * whole-title remove, which is what `markUnwatchedLocal` writes (a movie, or a
+ * show removed outright). [mediaType] tells a movie remove from a series one;
+ * [altIds] carries the other id forms resolved when the entry was parked so
+ * the mask matches any rail spelling.
  *
  * [unresolved] is the BingeCat selector case: the leg answered that it could
  * not map the show yet, which is not a failed request. It stays queued and is
@@ -53,6 +57,9 @@ data class PendingTrackerRemove(
     val title: String? = null,
     val season: Int = 0,
     val episodes: List<Int> = emptyList(),
+    val mediaType: String = "",
+    val altIds: List<String> = emptyList(),
+    val kind: String = KIND_REMOVE,
     val profileId: String = "",
     val enqueuedAt: Long = 0L,
     val attempts: Int = 0,
@@ -64,6 +71,18 @@ data class PendingTrackerRemove(
 
     val legOrNull: TrackerRemoveLeg? get() = TrackerRemoveLeg.from(leg)
 
+    /** True when this entry removes the whole title (movie or series). */
+    val isWholeTitle: Boolean
+        get() = season <= 0 && episodes.isEmpty()
+
+    /** True for the re-add half of a whole-show partial-unmark rewrite. */
+    val isReadd: Boolean
+        get() = kind == KIND_READD
+
+    /** Every id spelling this entry can be reached by. */
+    val allShowIds: List<String>
+        get() = (listOf(showId) + altIds).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
     /**
      * Which request this is: the leg, the show and the season - NOT the episode
      * set.
@@ -72,10 +91,16 @@ data class PendingTrackerRemove(
      * unmarks of the same season are one request with both sets unioned (see
      * [PendingTrackerRemoveRules.coalesce]). Keying on the episodes instead
      * left two entries for one season, and the second remove's `false` then
-     * dropped the first one's episodes from the retry.
+     * dropped the first one's episodes from the retry. Re-adds carry their own
+     * kind so they never coalesce into a remove.
      */
     val targetKey: String
-        get() = "$leg|$showId|$season"
+        get() = if (isReadd) "$leg|$showId|$season|readd" else "$leg|$showId|$season"
+
+    companion object {
+        const val KIND_REMOVE = "remove"
+        const val KIND_READD = "readd"
+    }
 }
 
 /** The queue's arithmetic, without Android (see [PendingTrackerRemovesStore]). */
@@ -112,6 +137,34 @@ internal object PendingTrackerRemoveRules {
     /** True when [entry] has spent its attempts and must be dropped instead. */
     fun isSpent(entry: PendingTrackerRemove): Boolean = entry.attempts >= MAX_ATTEMPTS
 
+    /** True when [entry] is a remove owed for one of [showKeys]. */
+    fun matchesShow(entry: PendingTrackerRemove, showKeys: Collection<String>): Boolean {
+        if (entry.isReadd) return false
+        if (showKeys.isEmpty()) return false
+        val wanted = showKeys.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (wanted.isEmpty()) return false
+        return entry.allShowIds.any { id -> id in wanted }
+    }
+
+    /**
+     * True when [entry] says the episode must not paint watched: a whole-title
+     * remove covers every episode, and a season entry covers its own set.
+     */
+    fun masksEpisode(
+        entry: PendingTrackerRemove,
+        showKeys: Collection<String>,
+        season: Int,
+        episode: Int
+    ): Boolean {
+        if (!matchesShow(entry, showKeys)) return false
+        if (entry.isWholeTitle) return true
+        return entry.season == season && episode in entry.episodes
+    }
+
+    /** True when a whole-title remove for one of [showKeys] is still owed. */
+    fun masksWholeTitle(entry: PendingTrackerRemove, showKeys: Collection<String>): Boolean =
+        matchesShow(entry, showKeys) && entry.isWholeTitle
+
     /**
      * [incoming] placed into [pending], replacing anything parked for the same
      * request IN PLACE.
@@ -129,6 +182,7 @@ internal object PendingTrackerRemoveRules {
         return pending.toMutableList().apply {
             this[index] = incoming.copy(
                 episodes = (previous.episodes + incoming.episodes).distinct().sorted(),
+                altIds = (previous.altIds + incoming.altIds).distinct(),
                 attempts = previous.attempts,
                 enqueuedAt = previous.enqueuedAt
             )

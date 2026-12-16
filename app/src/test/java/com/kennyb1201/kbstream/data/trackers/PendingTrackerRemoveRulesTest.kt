@@ -96,6 +96,35 @@ class PendingTrackerRemoveRulesTest {
     }
 
     @Test
+    fun `a whole title remove is season zero with no episodes`() {
+        val whole = entry(episodes = emptyList()).copy(season = 0, mediaType = "movie")
+        assertTrue(whole.isWholeTitle)
+        assertFalse(entry().isWholeTitle)
+        assertTrue(PendingTrackerRemoveRules.masksWholeTitle(whole, listOf("tt1234567")))
+        assertTrue(PendingTrackerRemoveRules.masksEpisode(whole, listOf("tt1234567"), 4, 9))
+    }
+
+    @Test
+    fun `a parked entry matches every id form resolved at park time`() {
+        val parked = entry(episodes = listOf(3)).copy(
+            showId = "tt1234567",
+            altIds = listOf("tt1234567", "tmdb:99")
+        )
+        assertTrue(PendingTrackerRemoveRules.matchesShow(parked, listOf("tmdb:99")))
+        assertTrue(PendingTrackerRemoveRules.masksEpisode(parked, listOf("tmdb:99"), 1, 3))
+        assertFalse(PendingTrackerRemoveRules.masksEpisode(parked, listOf("tmdb:99"), 1, 4))
+    }
+
+    @Test
+    fun `a readd never coalesces into a remove and never masks a tick`() {
+        val remove = entry(episodes = listOf(3))
+        val readd = entry(episodes = listOf(3)).copy(kind = PendingTrackerRemove.KIND_READD)
+        assertTrue(remove.targetKey != readd.targetKey)
+        assertEquals(2, PendingTrackerRemoveRules.coalesce(listOf(remove), readd).size)
+        assertFalse(PendingTrackerRemoveRules.matchesShow(readd, listOf("tt1234567")))
+    }
+
+    @Test
     fun `the key names the leg, the show and the season, not the episode set`() {
         val key = entry(episodes = listOf(5, 3)).targetKey
         assertEquals("BINGECAT|tt1234567|1", key)

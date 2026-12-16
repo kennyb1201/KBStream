@@ -113,16 +113,18 @@ class CwUnmarkInvalidationContractTest {
         }
         assertTrue(
             "and the park happens through the one helper, before the request",
-            unmarkEpisodes.contains("fun parkRemove(leg:")
+            unmarkEpisodes.contains("fun parkEntry(")
         )
         assertTrue(
             "an entry is dropped only on the leg's own true",
-            unmarkEpisodes.contains("if (landed) {") &&
-                unmarkEpisodes.contains("PendingTrackerRemovesStore\n                    .removeEntry(context, parked)")
+            unmarkEpisodes.contains("if (landed) PendingTrackerRemovesStore.removeEntry(context, simklParked)") &&
+                unmarkEpisodes.contains("if (landed) PendingTrackerRemovesStore.removeEntry(context, mdbParked)") &&
+                unmarkEpisodes.contains("if (allLanded) PendingTrackerRemovesStore.removeEntry(context, traktParked)") &&
+                unmarkEpisodes.contains("if (bingeCatLanded) PendingTrackerRemovesStore.removeEntry(context, bingeCatParked)")
         )
         assertTrue(
             "and a remove still parked asks for its own retry",
-            unmarkEpisodes.contains("PendingTrackerRemovesDrain\n            .requestDrain(context)")
+            unmarkEpisodes.contains("PendingTrackerRemovesDrain.requestDrain(context)")
         )
     }
 
@@ -149,12 +151,14 @@ class CwUnmarkInvalidationContractTest {
     fun `a parked remove masks the detail tick`() {
         val detail = source("com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt")
         assertTrue(
-            "the page asks which episodes still owe a remove",
-            detail.contains("PendingTrackerRemovesStore\n                    .pendingEpisodes(getApplication(), showKeys = listOf(parentId))")
+            "the page reads the parked queue for every id-form twin",
+            detail.contains("PendingTrackerRemovesStore\n                    .entries(getApplication())") &&
+                detail.contains("parentId in entry.allShowIds")
         )
         assertTrue(
-            "and the merged keys are what the mask feeds, not the raw union",
-            detail.contains("built = builtAfterParkedRemoves,")
+            "and whole-title plus episode masks feed every publish branch",
+            detail.contains("withoutParkedParked(") &&
+                detail.contains("built = builtAfterParkedRemoves,")
         )
     }
 

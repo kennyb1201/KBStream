@@ -1910,6 +1910,33 @@ class DetailViewModel @Inject constructor(
 
         val rebuildComplete = trackerLegsComplete(parentId)
 
+        // Parked removes cover every id-form twin and whole-title removes.
+        // One store read per publish, then every branch (HOLD and replace)
+        // subtracts the masked keys.
+        val parkedEntries =
+            runCatching {
+                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
+                    .entries(getApplication())
+                    .filter { entry ->
+                        !entry.isReadd && parentId in entry.allShowIds
+                    }
+            }.getOrDefault(emptyList())
+        val parkedShowForms = (listOf(parentId) + parkedEntries.flatMap { it.allShowIds }).distinct()
+        val wholeTitleParked = parkedEntries.any { it.isWholeTitle }
+        val parkedEpisodeKeys = buildSet {
+            parkedEntries.filterNot { it.isWholeTitle }.forEach { entry ->
+                entry.episodes.forEach { ep ->
+                    parkedShowForms.forEach { form -> add("$form:${entry.season}:$ep") }
+                }
+            }
+        }
+        fun withoutParkedParked(keys: Set<String>): Set<String> =
+            if (parkedEntries.isEmpty()) keys
+            else keys.filterNot { key ->
+                (wholeTitleParked && parkedShowForms.any { form -> key.startsWith("$form:") }) ||
+                    key in parkedEpisodeKeys
+            }.toSet()
+
         // HOLD (F1): a rebuild that has not heard from every tracker leg has
         // the local slice and nothing else. Swapping it in is the bug this
         // fixes, so while a complete set is already on screen the only thing
@@ -1926,7 +1953,8 @@ class DetailViewModel @Inject constructor(
             // wrote), and an un-watch made in flight still wins over a history
             // read that predates the delete.
             _watchedEpisodeKeys.value =
-                _watchedEpisodeKeys.value + localSlice - watchedKeyRemovalsInFlight
+                withoutParkedParked(_watchedEpisodeKeys.value + localSlice) -
+                    watchedKeyRemovalsInFlight
             updateBingeEstimate()
             WatchedKeysTrace.notePublish(
                 localRows = localCompletedEntries.size,
@@ -1956,21 +1984,7 @@ class DetailViewModel @Inject constructor(
          * that it still owes the clear, so it masks the key here until the
          * remove lands (see PendingTrackerRemovesDrain).
          */
-        val parkedRemovals =
-            runCatching {
-                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
-                    .pendingEpisodes(getApplication(), showKeys = listOf(parentId))
-            }.getOrDefault(emptySet())
-        val builtAfterParkedRemoves =
-            if (parkedRemovals.isEmpty()) {
-                built
-            } else {
-                built.filterNot { key ->
-                    parkedRemovals.any { (season, episode) ->
-                        key == "$parentId:$season:$episode"
-                    }
-                }.toSet()
-            }
+        val builtAfterParkedRemoves = withoutParkedParked(built)
 
         // F2: the build can predate a local write that landed while it was
         // running, so the marks made meanwhile are unioned in, not overwritten.
@@ -4820,51 +4834,34 @@ for ((metaAddon, response, error) in probeResults) {
             val showTmdbId =
                 _tmdbDetail.value?.id?.takeIf { it > 0 }
 
-            // 1. Local: drop every completed row for this season, under every
-            // id flavor this title is reachable by - a season marked watched
-            // from the other flavor would otherwise survive the unmark.
+            // 1. One unmark funnel (spec 2026-12-16, F1): local tombstone +
+            // delete, override clear + stamp, whole-show rewrite, and the
+            // four-leg park-before-send all live in the repository, the same
+            // core the player picker uses.
             runCatchingCancellable {
-                historyDao.deleteCompletedForParentsSeason(
-                    parentIds = localHistoryParentIds(parentId),
-                    season = season
+                watchedStatusRepository.markEpisodesUnwatchedLocal(
+                    id = parentId,
+                    type = "series",
+                    season = season,
+                    episodes = validEpisodes,
+                    showName = showName,
+                    tmdbId = showTmdbId
                 )
             }.onFailure { e ->
                 Log.e(
                     "KBStream",
-                    "markSeasonUnwatched delete failed s=$season",
+                    "markSeasonUnwatched repository unmark failed s=$season",
                     e
                 )
             }
 
-            // 2. The keys are already out of the set and fenced (the caller
-            // did that before the first write, F1 2026-11-12); what is still
-            // stale here is the tracker slices, and a rebuild would read them
-            // straight back as watched. Bring them in line with the same
-            // removal below.
-
+            // 2. The keys are already out of the set and fenced by the caller;
+            // bring the stale tracker slices in line with the same removal.
             val removePairs =
                 validEpisodes.map { episode ->
                     season to episode
                 }.toSet()
             forgetTrackerPairs(removePairs)
-
-            // 3. A manual whole-show mark cannot be cleared episode by
-            // episode, so a series carrying that override gets its tracker
-            // record rewritten instead. Clearing the override is also what
-            // stops the app's own poster from keeping its checkmark.
-            //
-            // This MUST run before the "started but unfinished" write below:
-            // clearing the override rewrites the cached row as neither
-            // watched NOR partial, so running it afterwards wiped the partial
-            // marker this path had just set - the poster lost its eye and the
-            // badge went bare.
-            val hadWholeShowMark =
-                runCatchingCancellable {
-                    watchedStatusRepository.clearWatchedOverride(
-                        parentId,
-                        "series"
-                    )
-                }.getOrDefault(false)
 
             // The show is no longer completed but still has watched
             // episodes, so record started-but-unfinished: the badge becomes
@@ -4888,107 +4885,12 @@ for ((metaAddon, response, error) in probeResults) {
                 }
             }
 
-            if (hadWholeShowMark) {
-                rewriteTrackersAfterPartialUnmark(
-                    parentId = parentId,
-                    showTmdbId = showTmdbId,
-                    title = showName,
-                    removed = validEpisodes.map { episode ->
-                        season to episode
-                    }.toSet()
-                )
-                // The rewrite carried the removal to the trackers, so this
-                // exit is confirmed just like the full fan-out below (F1).
-                settleRemovedKeys(removeKeys)
-                return@launch
-            }
+            refreshPostersAfterWatchedChange()
+            ContinueWatchingRefreshBus.requestRefresh()
 
-            // 4. Mirror to SIMKL when connected.
-            if (
-                simklRepository.isConfigured() &&
-                simklRepository.hasToken()
-            ) {
-                runCatchingCancellable {
-                    simklRepository.removeWatchedSeason(
-                        showImdbId = parentId,
-                        season = season,
-                        episodes = validEpisodes,
-                        title = showName.takeIf {
-                            it.isNotBlank()
-                        },
-                        tmdbId = showTmdbId
-                    )
-                }.onFailure { e ->
-                    Log.e(
-                        "KBStream",
-                        "markSeasonUnwatched simkl failed s=$season",
-                        e
-                    )
-                }
-            }
-
-            // 5. Mirror the removal to MDBList when a key is set: one
-            // bulk /sync/watched/remove call per batch.
-            if (MdbListClient.isConfigured(getApplication())) {
-                runCatchingCancellable {
-                    MdbListClient.removeWatchedEpisodes(
-                        getApplication(),
-                        imdbId = parentId.takeIf { it.startsWith("tt") },
-                        tmdbId = showTmdbId,
-                        season = season,
-                        episodes = validEpisodes
-                    )
-                }.onFailure { e ->
-                    Log.e(
-                        "KBStream",
-                        "markSeasonUnwatched mdblist failed s=$season",
-                        e
-                    )
-                }
-            }
-
-            // 6. And the same removal on Trakt.
-            val trakt = traktRepository
-            if (trakt.isConfigured() && trakt.hasToken()) {
-                runCatchingCancellable {
-                    validEpisodes.forEach { episode ->
-                        trakt.removeWatchedEpisode(
-                            showId = parentId,
-                            season = season,
-                            episode = episode,
-                            tmdbId = showTmdbId
-                        )
-                    }
-                }.onFailure { e ->
-                    Log.e(
-                        "KBStream",
-                        "markSeasonUnwatched trakt failed s=$season",
-                        e
-                    )
-                }
-            }
-
-            // 7. And the same removal on BingeCat: one seasons[] entry, the
-            // write's mirror of the season mark above.
-            runCatchingCancellable {
-                bingecatRepository.removeWatchedSeason(
-                    showImdbId = parentId,
-                    season = season,
-                    tmdbId = showTmdbId
-                )
-            }.onFailure { e ->
-                Log.e(
-                    "KBStream",
-                    "markSeasonUnwatched bingecat failed s=$season",
-                    e
-                )
-            }
-
-            // Confirmed (F1, 2026-11-12): the local rows are gone and every
-            // tracker this season un-watch touched has answered, so a rebuild
-            // from here reads the removal rather than a snapshot from before
-            // it. Un-fencing earlier is what let the NEXT un-watch resurrect
-            // this one.
+            // Confirmed (F1, 2026-11-12): the unmark funnel has returned and
+            // the owed removes are durably parked, so a rebuild can no longer
+            // read the cleared episodes back from a stale snapshot.
             settleRemovedKeys(removeKeys)
         }
     }
@@ -5905,47 +5807,33 @@ for ((metaAddon, response, error) in probeResults) {
             val showTmdbId =
                 _tmdbDetail.value?.id?.takeIf { it > 0 }
 
-            // 1. Local: drop the completed row(s) for each targeted episode.
-            validEpisodes.forEach { episode ->
-                runCatchingCancellable {
-                    historyDao.deleteCompletedForParentsSeasonEpisode(
-                        parentIds = localHistoryParentIds(parentId),
-                        season = season,
-                        episode = episode
-                    )
-                }.onFailure { e ->
-                    Log.e(
-                        "KBStream",
-                        "markSpecificEpisodesUnwatched delete failed s=$season e=$episode",
-                        e
-                    )
-                }
+            // 1. One unmark funnel (spec 2026-12-16, F1): the repository owns
+            // the tombstone + local delete, the override clear + stamp, the
+            // whole-show rewrite, and the four-leg park-before-send.
+            runCatchingCancellable {
+                watchedStatusRepository.markEpisodesUnwatchedLocal(
+                    id = parentId,
+                    type = "series",
+                    season = season,
+                    episodes = validEpisodes,
+                    showName = showName,
+                    tmdbId = showTmdbId
+                )
+            }.onFailure { e ->
+                Log.e(
+                    "KBStream",
+                    "markSpecificEpisodesUnwatched repository unmark failed s=$season",
+                    e
+                )
             }
 
-            // 2. The keys are already out of the set and fenced (the caller
-            // did that before the first write, F1 2026-11-12); what is still
-            // stale here is the tracker slices, and a rebuild would read them
-            // straight back as watched. Bring them in line with the same
-            // removal below.
-
+            // 2. The keys are already out of the set and fenced by the caller;
+            // bring the stale tracker slices in line with the same removal.
             val removePairs =
                 validEpisodes.map { episode ->
                     season to episode
                 }.toSet()
             forgetTrackerPairs(removePairs)
-
-            // 3. Same whole-show repair as the season path: a manual
-            // whole-show mark on the trackers cannot be cleared episode by
-            // episode, and its local override must go too. Runs BEFORE the
-            // partial write below, which the override clear would
-            // otherwise wipe (see the season path).
-            val hadWholeShowMark =
-                runCatchingCancellable {
-                    watchedStatusRepository.clearWatchedOverride(
-                        parentId,
-                        "series"
-                    )
-                }.getOrDefault(false)
 
             // The show is no longer completed but still has watched
             // episodes, so record started-but-unfinished: the badge becomes
@@ -5969,112 +5857,14 @@ for ((metaAddon, response, error) in probeResults) {
                 }
             }
 
-            if (hadWholeShowMark) {
-                rewriteTrackersAfterPartialUnmark(
-                    parentId = parentId,
-                    showTmdbId = showTmdbId,
-                    title = showName,
-                    removed = validEpisodes.map { episode ->
-                        season to episode
-                    }.toSet()
-                )
-                // The rewrite carried the removal to the trackers, so this
-                // exit is confirmed just like the full fan-out below (F1).
-                settleRemovedKeys(removeKeys)
-                return@launch
-            }
-
-            // 4. Mirror to SIMKL when connected.
-            if (
-                simklRepository.isConfigured() &&
-                simklRepository.hasToken()
-            ) {
-                runCatchingCancellable {
-                    simklRepository.removeWatchedSeason(
-                        showImdbId = parentId,
-                        season = season,
-                        episodes = validEpisodes,
-                        title = showName.takeIf {
-                            it.isNotBlank()
-                        },
-                        tmdbId = showTmdbId
-                    )
-                }.onFailure { e ->
-                    Log.e(
-                        "KBStream",
-                        "markSpecificEpisodesUnwatched simkl failed s=$season",
-                        e
-                    )
-                }
-            }
-
-            // BingeCat, the same removal: the episodes of this season, solved
-            // by the batch rather than one call each.
-            runCatchingCancellable {
-                bingecatRepository.removeWatchedEpisodes(
-                    showImdbId = parentId,
-                    season = season,
-                    episodes = validEpisodes,
-                    tmdbId = showTmdbId
-                )
-            }.onFailure { e ->
-                Log.e(
-                    "KBStream",
-                    "markSpecificEpisodesUnwatched bingecat failed s=$season",
-                    e
-                )
-            }
-
-            // 5. Mirror the removal to MDBList when a key is set: one
-            // bulk /sync/watched/remove call per batch.
-            if (MdbListClient.isConfigured(getApplication())) {
-                runCatchingCancellable {
-                    MdbListClient.removeWatchedEpisodes(
-                        getApplication(),
-                        imdbId = parentId.takeIf { it.startsWith("tt") },
-                        tmdbId = showTmdbId,
-                        season = season,
-                        episodes = validEpisodes
-                    )
-                }.onFailure { e ->
-                    Log.e(
-                        "KBStream",
-                        "markSpecificEpisodesUnwatched mdblist failed s=$season",
-                        e
-                    )
-                }
-            }
-
-            // 6. Trakt, the third tracker.
-            val trakt = traktRepository
-            if (trakt.isConfigured() && trakt.hasToken()) {
-                runCatchingCancellable {
-                    validEpisodes.forEach { episode ->
-                        trakt.removeWatchedEpisode(
-                            showId = parentId,
-                            season = season,
-                            episode = episode,
-                            tmdbId = showTmdbId
-                        )
-                    }
-                }.onFailure { e ->
-                    Log.e(
-                        "KBStream",
-                        "markSpecificEpisodesUnwatched trakt failed s=$season",
-                        e
-                    )
-                }
-            }
-
             refreshPostersAfterWatchedChange()
 
-            // Unmark is symmetric: this path also bypasses the repository, and
-            // the title must return to Continue Watching promptly rather than
-            // minutes later.
+            // Unmark is symmetric: the title must return to Continue Watching
+            // promptly rather than minutes later.
             ContinueWatchingRefreshBus.requestRefresh()
 
-            // Confirmed (F1, 2026-11-12): the local row is gone and every
-            // tracker this un-watch started has answered.
+            // Confirmed (F1, 2026-11-12): the unmark funnel has returned and
+            // the owed removes are durably parked.
             settleRemovedKeys(removeKeys)
         }
     }

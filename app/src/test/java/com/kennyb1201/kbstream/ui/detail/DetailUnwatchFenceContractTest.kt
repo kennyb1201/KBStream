@@ -110,29 +110,29 @@ class DetailUnwatchFenceContractTest {
     fun `the fence is settled when the fan-out returns, on every exit`() {
         val season = body("fun markSeasonUnwatched(")
         assertEquals(
-            "the season path settles on both of its exits - the tracker rewrite " +
-                "branch and the full fan-out",
-            2,
+            "the season path routes through the one repository unmark funnel and settles once",
+            1,
             count(season, "settleRemovedKeys(removeKeys)")
         )
         val episode = body("private fun markSpecificEpisodesUnwatched(")
         assertEquals(
             "and so does the per-episode / previous-episodes path",
-            2,
+            1,
             count(episode, "settleRemovedKeys(removeKeys)")
         )
         assertTrue(
             "the whole-show un-mark settles too",
             body("fun markSeriesUnwatched(").contains("settleRemovedKeys(removedSeriesKeys)")
         )
-        // The last write of each path comes before its settle.
+        // The repository funnel returns before each settle, and it is where
+        // every leg's remove is parked and sent.
         assertTrue(
-            "the season settles after its last tracker write",
-            season.indexOf("settleRemovedKeys(removeKeys)", season.indexOf("removeWatchedSeason(")) > 0
+            "the season settles after the repository funnel returns",
+            season.indexOf("settleRemovedKeys(removeKeys)", season.indexOf("markEpisodesUnwatchedLocal(")) > 0
         )
         assertTrue(
-            "the episode path settles after its last tracker write",
-            episode.indexOf("settleRemovedKeys(removeKeys)", episode.indexOf("trakt.removeWatchedEpisode(")) > 0
+            "the episode path settles after the repository funnel returns",
+            episode.indexOf("settleRemovedKeys(removeKeys)", episode.indexOf("markEpisodesUnwatchedLocal(")) > 0
         )
     }
 

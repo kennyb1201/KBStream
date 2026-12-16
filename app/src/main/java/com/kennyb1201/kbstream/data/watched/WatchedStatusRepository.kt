@@ -13,6 +13,11 @@ import com.kennyb1201.kbstream.data.trakt.TraktIdKeys
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.simkl.SimklSectionChanges
+import com.kennyb1201.kbstream.data.trackers.PendingTrackerRemove
+import com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules
+import com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesDrain
+import com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
 import kotlinx.coroutines.CoroutineScope
@@ -2464,6 +2469,23 @@ class WatchedStatusRepository(
             )
         }
 
+        // 2b. A newer explicit mark supersedes older unmark state for these
+        // episodes: clear the show's explicit-unmark stamp and shrink or drop
+        // parked removes covering the re-marked episodes, so a late drain
+        // cannot delete the fresh mark.
+        runCatchingCancellable {
+            val showForms = (idForms + normalizedId).distinct()
+            clearRemovalStampsForKeys(showForms.map { form -> cacheKey(form, normalizedType) }.toSet())
+            PendingTrackerRemovesStore.clearCoveredEpisodes(
+                context = context,
+                showKeys = showForms,
+                season = season,
+                episodes = wanted
+            )
+        }.onFailure { e ->
+            Log.e("WATCHED_REPO", "mark episodes watched: clear unmark state failed", e)
+        }
+
         // 3. Trackers. The paused playback session is what the remote
         // Continue Watching rail is fed from, so an explicit mark has to
         // close that episode's session whatever its progress.
@@ -2748,6 +2770,12 @@ class WatchedStatusRepository(
         // Continue Watching by a tracker leg that still counts those episodes
         // as watched (F3). Clearing episodes of an unmarked show used to leave
         // no stamp at all, so the rail kept treating it as caught up.
+        val hadWholeShowMark =
+            runCatchingCancellable {
+                val keys = localWatchedOverrideKeys()
+                idForms.any { form -> cacheKey(form, normalizedType) in keys }
+            }.getOrDefault(false)
+
         runCatchingCancellable {
             noteExplicitUnmark(normalizedId, normalizedType)
         }.onFailure { e ->
@@ -2758,7 +2786,10 @@ class WatchedStatusRepository(
             )
         }
 
-        // 3. Trackers, the same four legs the mark fans out to.
+        // 3. Trackers, the same four legs the mark fans out to. Every leg is
+        // parked unconditionally before its request goes out: a failed,
+        // unresolved, or not-yet-configured leg keeps an owed remove that the
+        // drain delivers after a later connect.
         val imdbForm =
             idForms.firstOrNull { it.startsWith("tt") }
 
@@ -2770,28 +2801,28 @@ class WatchedStatusRepository(
                         ?.takeIf { form.startsWith("tmdb:") }
                 }
 
-        /*
-         * F2 of the CW unmark spec (2026-12-13): each leg's remove is PARKED
-         * before it is sent, and the entry goes only when that leg answers
-         * true. The old shape was a `runCatching` that only logged, so a failed
-         * remove - or BingeCat's unresolved selector, which is not a failure at
-         * all - left no record and the tracker's copy of the cleared episodes
-         * came back. The drain retries without the viewer pressing anything
-         * again (see PendingTrackerRemovesDrain).
-         */
-        fun parkRemove(leg: com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg):
-            com.kennyb1201.kbstream.data.trackers.PendingTrackerRemove {
+        val allForms = (idForms + normalizedId).distinct()
+        val profileIdNow =
+            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id.orEmpty()
+
+        fun parkEntry(
+            leg: com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg,
+            seasonValue: Int = season,
+            episodesValue: List<Int> = wanted,
+            kind: String = com.kennyb1201.kbstream.data.trackers.PendingTrackerRemove.KIND_REMOVE
+        ): com.kennyb1201.kbstream.data.trackers.PendingTrackerRemove {
             val entry =
                 com.kennyb1201.kbstream.data.trackers.PendingTrackerRemove(
                     leg = leg.name,
                     showId = imdbForm ?: normalizedId,
                     tmdbId = resolvedTmdbId,
                     title = showName.takeIf { it.isNotBlank() },
-                    season = season,
-                    episodes = wanted,
-                    profileId =
-                        com.kennyb1201.kbstream.data.sync.ProfileManager
-                            .activeProfile.value?.id.orEmpty(),
+                    season = seasonValue,
+                    episodes = episodesValue,
+                    mediaType = normalizedType,
+                    altIds = allForms,
+                    kind = kind,
+                    profileId = profileIdNow,
                     enqueuedAt = now
                 )
             com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
@@ -2799,14 +2830,20 @@ class WatchedStatusRepository(
             return entry
         }
 
-        if (
-            simklRepository.isConfigured() &&
-            simklRepository.hasToken()
-        ) {
-            val parked =
-                parkRemove(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.SIMKL)
-            val landed =
-                runCatchingCancellable {
+        val rewritten = hadWholeShowMark && rewriteTrackersAfterPartialUnmark(
+            parentId = normalizedId,
+            showTmdbId = resolvedTmdbId,
+            title = showName,
+            removed = wanted.map { episode -> season to episode }.toSet(),
+            showType = normalizedType,
+            idForms = allForms
+        )
+        if (rewritten) {
+            PendingTrackerRemovesDrain.requestDrain(context)
+        } else {
+            val simklParked = parkEntry(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.SIMKL)
+            if (simklRepository.isConfigured() && simklRepository.hasToken()) {
+                val landed = runCatchingCancellable {
                     simklRepository.removeWatchedSeason(
                         showImdbId = imdbForm ?: normalizedId,
                         season = season,
@@ -2815,23 +2852,14 @@ class WatchedStatusRepository(
                         tmdbId = resolvedTmdbId
                     )
                 }.onFailure { e ->
-                    Log.e(
-                        "WATCHED_REPO",
-                        "mark episodes unwatched simkl failed s=$season eps=$wanted",
-                        e
-                    )
+                    Log.e("WATCHED_REPO", "mark episodes unwatched simkl failed s=$season eps=$wanted", e)
                 }.getOrDefault(false)
-            if (landed) {
-                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
-                    .removeEntry(context, parked)
+                if (landed) PendingTrackerRemovesStore.removeEntry(context, simklParked)
             }
-        }
 
-        if (MdbListClient.isConfigured(context)) {
-            val parked =
-                parkRemove(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.MDBLIST)
-            val landed =
-                runCatchingCancellable {
+            val mdbParked = parkEntry(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.MDBLIST)
+            if (MdbListClient.isConfigured(context)) {
+                val landed = runCatchingCancellable {
                     MdbListClient.removeWatchedEpisodes(
                         context,
                         imdbId = imdbForm,
@@ -2840,77 +2868,49 @@ class WatchedStatusRepository(
                         episodes = wanted
                     )
                 }.onFailure { e ->
-                    Log.e(
-                        "WATCHED_REPO",
-                        "mark episodes unwatched mdblist failed s=$season eps=$wanted",
-                        e
-                    )
+                    Log.e("WATCHED_REPO", "mark episodes unwatched mdblist failed s=$season eps=$wanted", e)
                 }.getOrDefault(false)
-            if (landed) {
-                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
-                    .removeEntry(context, parked)
+                if (landed) PendingTrackerRemovesStore.removeEntry(context, mdbParked)
             }
-        }
 
-        if (traktMarkRepository().isConfigured() && traktMarkRepository().hasToken()) {
-            val parked =
-                parkRemove(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.TRAKT)
-            var allLanded = wanted.isNotEmpty()
-            runCatchingCancellable {
-                wanted.forEach { episode ->
-                    val landed =
-                        traktMarkRepository().removeWatchedEpisode(
+            val traktParked = parkEntry(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.TRAKT)
+            if (traktMarkRepository().isConfigured() && traktMarkRepository().hasToken()) {
+                var allLanded = wanted.isNotEmpty()
+                runCatchingCancellable {
+                    wanted.forEach { episode ->
+                        val landed = traktMarkRepository().removeWatchedEpisode(
                             showId = imdbForm ?: normalizedId,
                             season = season,
                             episode = episode,
                             tmdbId = resolvedTmdbId
                         )
-                    if (!landed) allLanded = false
+                        if (!landed) allLanded = false
+                    }
+                }.onFailure { e ->
+                    allLanded = false
+                    Log.e("WATCHED_REPO", "mark episodes unwatched trakt failed s=$season eps=$wanted", e)
                 }
-            }.onFailure { e ->
-                allLanded = false
-                Log.e(
-                    "WATCHED_REPO",
-                    "mark episodes unwatched trakt failed s=$season eps=$wanted",
-                    e
-                )
+                if (allLanded) PendingTrackerRemovesStore.removeEntry(context, traktParked)
             }
-            if (allLanded) {
-                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
-                    .removeEntry(context, parked)
+
+            val bingeCatParked = parkEntry(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.BINGECAT)
+            val bingeCat = bingecatRepository()
+            if (bingeCat.isConfigured() && bingeCat.hasToken() && bingeCat.mappedProfileId() != null) {
+                val bingeCatLanded = runCatchingCancellable {
+                    bingeCat.removeWatchedEpisodes(
+                        showImdbId = imdbForm ?: normalizedId,
+                        season = season,
+                        episodes = wanted,
+                        tmdbId = resolvedTmdbId
+                    )
+                }.onFailure { e ->
+                    Log.e("WATCHED_REPO", "mark episodes unwatched BingeCat failed s=$season eps=$wanted", e)
+                }.getOrDefault(false)
+                if (bingeCatLanded) PendingTrackerRemovesStore.removeEntry(context, bingeCatParked)
             }
-        }
 
-        // BingeCat is parked unconditionally: an unconfigured leg answers
-        // true from its own contract, and a false is an unresolved selector
-        // rather than a refusal, so the entry is the record either way and the
-        // drain retries it on the slow schedule.
-        val bingeCatParked =
-            parkRemove(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.BINGECAT)
-        val bingeCatLanded =
-            runCatchingCancellable {
-                bingecatRepository().removeWatchedEpisodes(
-                    showImdbId = imdbForm ?: normalizedId,
-                    season = season,
-                    episodes = wanted,
-                    tmdbId = resolvedTmdbId
-                )
-            }.onFailure { e ->
-                Log.e(
-                    "WATCHED_REPO",
-                    "mark episodes unwatched BingeCat failed s=$season eps=$wanted",
-                    e
-                )
-            }.getOrDefault(false)
-        if (bingeCatLanded) {
-            com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
-                .removeEntry(context, bingeCatParked)
+            PendingTrackerRemovesDrain.requestDrain(context)
         }
-
-        // A remove that is still parked is asked again on its own, without the
-        // viewer pressing anything.
-        com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesDrain
-            .requestDrain(context)
 
         // 4. Anything still watched keeps the title started-but-unfinished, so
         // the poster shows the eye instead of the completed checkmark.
@@ -3315,35 +3315,56 @@ class WatchedStatusRepository(
             "Local watched override removed: $key"
         )
 
-        // 4. Mirror the removal to SIMKL when connected (DELETE history).
-        // removeWatchedMovie / removeWatchedShow already swallow their own
-        // failures; the extra guard keeps a surprise throw from ever undoing
-        // the local unmark above.
-        if (
-            simklRepository.isConfigured() &&
-            simklRepository.hasToken()
-        ) {
-            try {
-                when (
-                    normalizedType
-                ) {
-                    "movie" ->
-                        simklRepository.removeWatchedMovie(
-                            normalizedId
-                        )
+        // 4. Whole-title removes are parked per leg before send, all four
+        // legs unconditionally, and dropped only when that leg answers true.
+        // An unconfigured leg keeps its parked entry so a later connect
+        // delivers the remove: an explicit unmark beats a tracker connected
+        // tomorrow.
+        val allForms = (idForms + normalizedId).distinct()
+        val imdbForm = idForms.firstOrNull { it.startsWith("tt") }
+        val resolvedTmdbId = normalizedId.removePrefix("tmdb:").toIntOrNull()
+            ?.takeIf { normalizedId.startsWith("tmdb:") }
+            ?: idForms.firstNotNullOfOrNull { form ->
+                form.removePrefix("tmdb:").toIntOrNull()?.takeIf { form.startsWith("tmdb:") }
+            }
+        val profileIdNow =
+            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id.orEmpty()
 
-                    "series" ->
-                        simklRepository.removeWatchedShow(
-                            normalizedId
-                        )
+        fun parkWhole(leg: com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg):
+            com.kennyb1201.kbstream.data.trackers.PendingTrackerRemove {
+            val entry = com.kennyb1201.kbstream.data.trackers.PendingTrackerRemove(
+                leg = leg.name,
+                showId = imdbForm ?: normalizedId,
+                tmdbId = resolvedTmdbId,
+                title = null,
+                season = 0,
+                episodes = emptyList(),
+                mediaType = normalizedType,
+                altIds = allForms,
+                profileId = profileIdNow,
+                enqueuedAt = now
+            )
+            com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore.enqueue(context, entry)
+            return entry
+        }
+
+        val simklWhole = parkWhole(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.SIMKL)
+        if (simklRepository.isConfigured() && simklRepository.hasToken()) {
+            val landed = runCatchingCancellable {
+                val ok = when (normalizedType) {
+                    "movie" -> simklRepository.removeWatchedMovie(
+                        imdbId = normalizedId,
+                        tmdbId = resolvedTmdbId
+                    )
+                    else -> simklRepository.removeWatchedShow(
+                        showImdbId = imdbForm ?: normalizedId,
+                        tmdbId = resolvedTmdbId
+                    )
                 }
-
                 // removeWatched* rewrites the HISTORY, but the paused PLAYBACK
                 // session survives it - and Simkl re-promotes a movie left at
                 // ~95% straight back into the watched list from that open
-                // session, which is how the checkmark returned a couple of
-                // minutes after the unmark. Close every open session for the
-                // title as well.
+                // session. Close every open session for the title as well.
                 runCatchingCancellable {
                     simklRepository.deletePlaybackSessionsForParent(
                         parentId = normalizedId,
@@ -3351,107 +3372,75 @@ class WatchedStatusRepository(
                         seasonsEpisodes = null
                     )
                 }.onFailure { e ->
-                    Log.e(
-                        "WATCHED_REPO",
-                        "SIMKL playback-session cleanup failed for $key",
-                        e
+                    Log.e("WATCHED_REPO", "SIMKL playback-session cleanup failed for $key", e)
+                }
+                ok
+            }.getOrDefault(false)
+            if (landed) PendingTrackerRemovesStore.removeEntry(context, simklWhole)
+        }
+
+        val bingeWhole = parkWhole(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.BINGECAT)
+        val bingecat = bingecatRepository()
+        if (bingecat.isConfigured() && bingecat.hasToken() && bingecat.mappedProfileId() != null) {
+            val landed = runCatchingCancellable {
+                when (normalizedType) {
+                    "movie" -> bingecat.removeWatchedMovie(
+                        imdbId = imdbForm ?: normalizedId,
+                        tmdbId = resolvedTmdbId
+                    )
+                    else -> bingecat.removeWatchedShow(
+                        showImdbId = imdbForm ?: normalizedId,
+                        tmdbId = resolvedTmdbId
                     )
                 }
-            } catch (e: Exception) {
-                Log.e(
-                    "WATCHED_REPO",
-                    "SIMKL remove-watched push failed for $key",
-                    e
-                )
-            }
+            }.onFailure { e ->
+                Log.e("WATCHED_REPO", "BingeCat remove-watched push failed for $key", e)
+            }.getOrDefault(false)
+            if (landed) PendingTrackerRemovesStore.removeEntry(context, bingeWhole)
         }
 
-        // BingeCat, the same removal: the id this unmark was made from, in both
-        // spellings when both are known. Silent for the reason above.
-        runCatchingCancellable {
-            val bingecat = bingecatRepository()
-            val bingecatImdbId = normalizedId.takeIf { it.startsWith("tt") }
-            val bingecatTmdbId = normalizedId.removePrefix("tmdb:").toIntOrNull()
-                ?.takeIf { normalizedId.startsWith("tmdb:") }
-            when (normalizedType) {
-                "movie" -> bingecat.removeWatchedMovie(
-                    imdbId = bingecatImdbId ?: normalizedId,
-                    tmdbId = bingecatTmdbId
-                )
-
-                "series" -> bingecat.removeWatchedShow(
-                    showImdbId = bingecatImdbId ?: normalizedId,
-                    tmdbId = bingecatTmdbId
-                )
-            }
-        }.onFailure { e ->
-            Log.e(
-                "WATCHED_REPO",
-                "BingeCat remove-watched push failed for $key",
-                e
-            )
-        }
-
-        // Mirror the removal to MDBList when a key is set (movies and
-        // whole shows — its /sync/watched/remove accepts ids-only entries
-        // for both).
-        com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
-            ?.let { mdbListContext ->
-                if (MdbListClient.isConfigured(mdbListContext)) {
-                    try {
-                        when (normalizedType) {
-                            "movie" -> MdbListClient.removeWatched(
-                                mdbListContext,
-                                mediaType = "movie",
-                                imdbId = normalizedId.takeIf { it.startsWith("tt") },
-                                tmdbId = normalizedId.removePrefix("tmdb:").toIntOrNull()
-                                    ?.takeIf { normalizedId.startsWith("tmdb:") }
-                            )
-
-                            "series" -> MdbListClient.removeWatchedShow(
-                                mdbListContext,
-                                imdbId = normalizedId.takeIf { it.startsWith("tt") },
-                                tmdbId = normalizedId.removePrefix("tmdb:").toIntOrNull()
-                                    ?.takeIf { normalizedId.startsWith("tmdb:") }
-                            )
-                        }
-                    } catch (e: Exception) {
-                        Log.e(
-                            "WATCHED_REPO",
-                            "MDBList remove-watched push failed for $key",
-                            e
-                        )
-                    }
+        val mdbWhole = parkWhole(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.MDBLIST)
+        if (MdbListClient.isConfigured(context)) {
+            val landed = runCatchingCancellable {
+                when (normalizedType) {
+                    "movie" -> MdbListClient.removeWatched(
+                        context,
+                        mediaType = "movie",
+                        imdbId = imdbForm,
+                        tmdbId = resolvedTmdbId
+                    )
+                    else -> MdbListClient.removeWatchedShow(
+                        context,
+                        imdbId = imdbForm,
+                        tmdbId = resolvedTmdbId
+                    )
                 }
-            }
+            }.onFailure { e ->
+                Log.e("WATCHED_REPO", "MDBList remove-watched push failed for $key", e)
+            }.getOrDefault(false)
+            if (landed) PendingTrackerRemovesStore.removeEntry(context, mdbWhole)
+        }
 
-        // Trakt removal, symmetric with the mark above. Without it the tracker
-        // would keep the title watched and the next snapshot refresh would put
-        // the badge straight back.
+        val traktWhole = parkWhole(com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.TRAKT)
         if (traktMarkRepository().isConfigured() && traktMarkRepository().hasToken()) {
-            val traktImdbId = normalizedId.takeIf { it.startsWith("tt") }
-            val traktTmdbId = normalizedId.removePrefix("tmdb:").toIntOrNull()
-                ?.takeIf { normalizedId.startsWith("tmdb:") }
-            try {
+            val landed = runCatchingCancellable {
                 when (normalizedType) {
                     "movie" -> traktMarkRepository().removeWatchedMovie(
-                        parentId = traktImdbId ?: normalizedId,
-                        tmdbId = traktTmdbId
+                        parentId = imdbForm ?: normalizedId,
+                        tmdbId = resolvedTmdbId
                     )
-
-                    "series" -> traktMarkRepository().removeWatchedShow(
-                        showId = traktImdbId ?: normalizedId,
-                        tmdbId = traktTmdbId
+                    else -> traktMarkRepository().removeWatchedShow(
+                        showId = imdbForm ?: normalizedId,
+                        tmdbId = resolvedTmdbId
                     )
                 }
-            } catch (e: Exception) {
-                Log.e(
-                    "WATCHED_REPO",
-                    "Trakt remove-watched push failed for $key",
-                    e
-                )
-            }
+            }.onFailure { e ->
+                Log.e("WATCHED_REPO", "Trakt remove-watched push failed for $key", e)
+            }.getOrDefault(false)
+            if (landed) PendingTrackerRemovesStore.removeEntry(context, traktWhole)
         }
+
+        PendingTrackerRemovesDrain.requestDrain(context)
 
         // Drop the cached Simkl marker sets so the next preload re-reads them
         // instead of resurrecting this title from the pre-unmark snapshot
@@ -3576,6 +3565,198 @@ class WatchedStatusRepository(
         // for this title any more.
         invalidateRemoteWatchSets()
 
+        return true
+    }
+
+    /**
+     * Stamps for a show whose episodes were just explicitly re-marked are
+     * expired: the unmark no longer describes this title's latest intent.
+     * Callers hold the override mutex path when they write overrides; this
+     * only edits the removed-stamp map.
+     */
+    private suspend fun clearRemovalStampsForKeys(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        overridesMutex.withLock {
+            val removed = LinkedHashMap(readOverrideStamps(KEY_OVERRIDE_REMOVED))
+            if (keys.none { key -> key in removed }) return
+            keys.forEach { key -> removed.remove(key) }
+            overridesPrefs.edit()
+                .putString(
+                    KEY_OVERRIDE_REMOVED,
+                    com.kennyb1201.kbstream.data.sync.WatchedOverridesRules.encodeStamps(removed)
+                )
+                .apply()
+        }
+    }
+
+    /**
+     * Parks both halves of a whole-show partial-unmark rewrite - the
+     * whole-title remove and the re-add of what is still watched - per leg.
+     * Returns false when the still-watched set cannot be built from an
+     * answered read, so the caller can fall back to the episode remove
+     * without dropping tracker history.
+     */
+    private suspend fun rewriteTrackersAfterPartialUnmark(
+        parentId: String,
+        showTmdbId: Int?,
+        title: String,
+        removed: Set<Pair<Int, Int>>,
+        showType: String,
+        idForms: List<String>
+    ): Boolean {
+        val localPairs = runCatchingCancellable {
+            historyDao.getCompletedForParents(localHistoryParentIds(parentId))
+        }.getOrDefault(emptyList()).mapNotNull { row ->
+            val s = row.season
+            val e = row.episode
+            if (s != null && e != null) s to e else null
+        }
+        val simklConfigured = simklRepository.isConfigured() && simklRepository.hasToken()
+        val simklPairs = if (simklConfigured) {
+            runCatchingCancellable {
+                simklRepository.getWatchedEpisodesForShowByImdb(imdbId = parentId, tmdbId = showTmdbId)
+            }.getOrNull()
+        } else emptySet()
+        if (simklPairs == null && simklConfigured) {
+            Log.w("WATCHED_REPO", "rewrite skipped: simkl no-answer parent=$parentId")
+            return false
+        }
+        val remainingBySeason = (localPairs + simklPairs.orEmpty())
+            .filterNot { pair -> pair in removed }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, eps) -> eps.distinct().sorted() }
+        val imdbForm = idForms.firstOrNull { it.startsWith("tt") }
+        val titleOrNull = title.takeIf { it.isNotBlank() }
+        val profileIdNow =
+            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id.orEmpty()
+        val now = System.currentTimeMillis()
+
+        fun park(leg: TrackerRemoveLeg, seasonValue: Int, episodesValue: List<Int>, kind: String): PendingTrackerRemove {
+            val entry = PendingTrackerRemove(
+                leg = leg.name,
+                showId = imdbForm ?: parentId,
+                tmdbId = showTmdbId,
+                title = titleOrNull,
+                season = seasonValue,
+                episodes = episodesValue,
+                mediaType = showType,
+                altIds = idForms,
+                kind = kind,
+                profileId = profileIdNow,
+                enqueuedAt = now
+            )
+            PendingTrackerRemovesStore.enqueue(context, entry)
+            return entry
+        }
+
+        val simklRemove = park(TrackerRemoveLeg.SIMKL, 0, emptyList(), PendingTrackerRemove.KIND_REMOVE)
+        val simklAdds = remainingBySeason.map { (s, eps) ->
+            s to park(TrackerRemoveLeg.SIMKL, s, eps, PendingTrackerRemove.KIND_READD)
+        }
+        if (simklConfigured) {
+            val removeOk = runCatchingCancellable {
+                simklRepository.removeWatchedShow(
+                    showImdbId = imdbForm ?: parentId,
+                    title = titleOrNull,
+                    tmdbId = showTmdbId
+                )
+            }.getOrDefault(false)
+            if (removeOk) PendingTrackerRemovesStore.removeEntry(context, simklRemove)
+            simklAdds.forEach { (s, entry) ->
+                val ok = runCatchingCancellable {
+                    simklRepository.pushWatchedSeason(
+                        showImdbId = imdbForm ?: parentId,
+                        season = s,
+                        episodes = entry.episodes,
+                        title = titleOrNull,
+                        tmdbId = showTmdbId
+                    )
+                }.getOrDefault(false)
+                if (ok) PendingTrackerRemovesStore.removeEntry(context, entry)
+            }
+        }
+
+        val mdbConfigured = MdbListClient.isConfigured(context)
+        val mdbRemove = park(TrackerRemoveLeg.MDBLIST, 0, emptyList(), PendingTrackerRemove.KIND_REMOVE)
+        val mdbAdds = remainingBySeason.map { (s, eps) ->
+            s to park(TrackerRemoveLeg.MDBLIST, s, eps, PendingTrackerRemove.KIND_READD)
+        }
+        if (mdbConfigured) {
+            val removeOk = runCatchingCancellable {
+                MdbListClient.removeWatchedShow(context, imdbId = imdbForm, tmdbId = showTmdbId)
+            }.getOrDefault(false)
+            if (removeOk) PendingTrackerRemovesStore.removeEntry(context, mdbRemove)
+            mdbAdds.forEach { (s, entry) ->
+                val ok = runCatchingCancellable {
+                    MdbListClient.pushWatchedEpisodes(
+                        context = context,
+                        imdbId = imdbForm,
+                        tmdbId = showTmdbId,
+                        season = s,
+                        episodes = entry.episodes
+                    )
+                }.getOrDefault(false)
+                if (ok) PendingTrackerRemovesStore.removeEntry(context, entry)
+            }
+        }
+
+        val trakt = traktMarkRepository()
+        val traktConfigured = trakt.isConfigured() && trakt.hasToken()
+        val traktRemove = park(TrackerRemoveLeg.TRAKT, 0, emptyList(), PendingTrackerRemove.KIND_REMOVE)
+        val traktAdds = remainingBySeason.map { (s, eps) ->
+            s to park(TrackerRemoveLeg.TRAKT, s, eps, PendingTrackerRemove.KIND_READD)
+        }
+        if (traktConfigured) {
+            val removeOk = runCatchingCancellable {
+                trakt.removeWatchedShow(showId = imdbForm ?: parentId, tmdbId = showTmdbId)
+            }.getOrDefault(false)
+            if (removeOk) PendingTrackerRemovesStore.removeEntry(context, traktRemove)
+            traktAdds.forEach { (s, entry) ->
+                var all = entry.episodes.isNotEmpty()
+                runCatchingCancellable {
+                    entry.episodes.forEach { ep ->
+                        val ok = trakt.pushWatchedEpisode(
+                            showId = imdbForm ?: parentId,
+                            season = s,
+                            episode = ep,
+                            tmdbId = showTmdbId
+                        )
+                        if (!ok) all = false
+                    }
+                }.onFailure { all = false }
+                if (all) PendingTrackerRemovesStore.removeEntry(context, entry)
+            }
+        }
+
+        val binge = bingecatRepository()
+        val bingeConfigured = binge.isConfigured() && binge.hasToken() && binge.mappedProfileId() != null
+        val bingeRemove = park(TrackerRemoveLeg.BINGECAT, 0, emptyList(), PendingTrackerRemove.KIND_REMOVE)
+        val bingeAdds = remainingBySeason.map { (s, eps) ->
+            s to park(TrackerRemoveLeg.BINGECAT, s, eps, PendingTrackerRemove.KIND_READD)
+        }
+        if (bingeConfigured) {
+            val removeOk = runCatchingCancellable {
+                binge.removeWatchedShow(showImdbId = imdbForm ?: parentId, tmdbId = showTmdbId)
+            }.getOrDefault(false)
+            if (removeOk) PendingTrackerRemovesStore.removeEntry(context, bingeRemove)
+            bingeAdds.forEach { (s, entry) ->
+                val ok = runCatchingCancellable {
+                    binge.pushWatchedEpisodes(
+                        showImdbId = imdbForm ?: parentId,
+                        season = s,
+                        episodes = entry.episodes,
+                        title = titleOrNull,
+                        tmdbId = showTmdbId
+                    )
+                }.getOrDefault(false)
+                if (ok) PendingTrackerRemovesStore.removeEntry(context, entry)
+            }
+        }
+
+        Log.i(
+            "WATCHED_REPO",
+            "rewrite parked parent=$parentId seasons=${remainingBySeason.size} removed=${removed.size}"
+        )
         return true
     }
 
@@ -3769,6 +3950,13 @@ class WatchedStatusRepository(
         val localOverrideKeys =
             expandOverrideTwins(localWatchedOverrideKeys())
 
+        // One read per resolve: parked removes and explicit-unmark stamps that
+        // say which titles' remote tallies must not paint a badge.
+        val parkedEntries = runCatching {
+            PendingTrackerRemovesStore.entries(context)
+        }.getOrDefault(emptyList())
+        val removedStampKeys = readOverrideStamps(KEY_OVERRIDE_REMOVED)
+
         return items.map { (id, normalizedType) ->
 
             val key =
@@ -3779,6 +3967,12 @@ class WatchedStatusRepository(
 
             val manuallyWatched =
                 key in localOverrideKeys
+
+            val parkedForItem = parkedEntries.filter { entry ->
+                !entry.isReadd &&
+                    PendingTrackerRemoveRules.matchesShow(entry, listOf(id))
+            }
+            val unmarkActive = key in removedStampKeys || parkedForItem.isNotEmpty()
 
             // One read of this profile's own rows for a series, shared by the
             // check and the eye. Kept lazy: a show a tracker already resolves
@@ -3816,9 +4010,7 @@ class WatchedStatusRepository(
 
                         manuallyWatched ||
                             localWatched ||
-                            simklWatched ||
-                            mdbListWatched ||
-                            traktWatched
+                            (!unmarkActive && (simklWatched || mdbListWatched || traktWatched))
                     }
 
                     "series" -> {
@@ -3835,15 +4027,18 @@ class WatchedStatusRepository(
                          * below, which is exactly what "started" means.
                          */
                         manuallyWatched ||
-                            id in remoteSnapshot.simklShowKeys ||
-                            id in remoteSnapshot.simklShowTmdbKeys ||
-                            // Trakt's own answer (2026-12-03): every aired
-                            // episode has a play there. Canonicalised like the
-                            // Trakt movie set, because a rail's id may be the
-                            // bare TMDB number the snapshot does not carry.
-                            id in remoteSnapshot.traktCompletedShowKeys ||
-                            TraktIdKeys.canonical(id)
-                                ?.let { key -> key in remoteSnapshot.traktCompletedShowKeys } == true ||
+                            (!unmarkActive && (
+                                id in remoteSnapshot.simklShowKeys ||
+                                    id in remoteSnapshot.simklShowTmdbKeys ||
+                                    // Trakt's own answer (2026-12-03): every aired
+                                    // episode has a play there. Canonicalised like
+                                    // the Trakt movie set, because a rail's id may
+                                    // be the bare TMDB number the snapshot does
+                                    // not carry.
+                                    id in remoteSnapshot.traktCompletedShowKeys ||
+                                    TraktIdKeys.canonical(id)
+                                        ?.let { key -> key in remoteSnapshot.traktCompletedShowKeys } == true
+                                )) ||
                             // The local half (spec 2026-11-17): finished per
                             // TMDB and every aired episode in this profile's
                             // completed rows. Short-circuits, so a show a
@@ -3873,14 +4068,16 @@ class WatchedStatusRepository(
                 normalizedType == "series" &&
                     !watched &&
                     (
-                        id in remoteSnapshot.simklPartialShowKeys ||
-                            id in remoteSnapshot.simklPartialShowTmdbKeys ||
-                            id in remoteSnapshot.mdbListStartedShowKeys ||
-                            id in remoteSnapshot.traktStartedShowKeys ||
-                            (
-                                TraktIdKeys.canonical(id)
-                                    ?.let { key -> key in remoteSnapshot.traktStartedShowKeys } == true
-                                ) ||
+                        (!unmarkActive && (
+                            id in remoteSnapshot.simklPartialShowKeys ||
+                                id in remoteSnapshot.simklPartialShowTmdbKeys ||
+                                id in remoteSnapshot.mdbListStartedShowKeys ||
+                                id in remoteSnapshot.traktStartedShowKeys ||
+                                (
+                                    TraktIdKeys.canonical(id)
+                                        ?.let { key -> key in remoteSnapshot.traktStartedShowKeys } == true
+                                    )
+                            )) ||
                             localSeriesEvidenceOnce().started
                         )
 
@@ -4058,6 +4255,50 @@ class WatchedStatusRepository(
 
         fun invalidateAllCaches() {
             globalCacheEpoch += 1L
+        }
+
+        /**
+         * Stamp expiry: clears the explicit-unmark stamp for [forms] once no
+         * leg still owes a remove for the show. Called by the drain after a
+         * landed remove, so tracker tallies are trusted again only after the
+         * owed removes settle.
+         */
+        fun clearExplicitUnmarkStamps(
+            context: Context,
+            forms: Collection<String>,
+            type: String
+        ) {
+            val normalized = when (type.lowercase()) {
+                "movie" -> "movie"
+                "series", "show", "tv" -> "series"
+                else -> type.lowercase()
+            }
+            val keys = forms.map { it.trim() }.filter { it.isNotEmpty() }
+                .map { form -> "$normalized::$form" }.toSet()
+            if (keys.isEmpty()) return
+            runCatching {
+                val app = context.applicationContext
+                val prefs = Prefs.file(
+                    app,
+                    com.kennyb1201.kbstream.data.sync.ProfileStorage
+                        .prefsName(app, "kbstream_watched_overrides")
+                )
+                val removed = LinkedHashMap(
+                    com.kennyb1201.kbstream.data.sync.WatchedOverridesRules
+                        .decodeStamps(prefs.getString(KEY_OVERRIDE_REMOVED, null))
+                )
+                if (keys.none { key -> key in removed }) return
+                keys.forEach { key -> removed.remove(key) }
+                prefs.edit()
+                    .putString(
+                        KEY_OVERRIDE_REMOVED,
+                        com.kennyb1201.kbstream.data.sync.WatchedOverridesRules
+                            .encodeStamps(removed)
+                    )
+                    .apply()
+            }.onFailure { e ->
+                Log.w("WATCHED_REPO", "clear unmark stamp failed: ${e.message}")
+            }
         }
     }
 }
