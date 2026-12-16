@@ -1726,6 +1726,14 @@ fun AppRoot(
     var onboardingEmail by remember { mutableStateOf("") }
     var onboardingPassword by remember { mutableStateOf("") }
 
+    // Leaving first-run onboarding for any setup screen drops the typed
+    // password, so it cannot survive an Add-ons/Simkl/Trakt/Guide round trip.
+    LaunchedEffect(onboardingComplete, screen) {
+        if (!onboardingComplete && screen !is Screen.Home && onboardingPassword.isNotEmpty()) {
+            onboardingPassword = ""
+        }
+    }
+
     // ----------------------------------------------------------------- launch
     // splash (see LaunchSplash / launchSplashVisible)
     //
@@ -3163,32 +3171,17 @@ fun AppRoot(
                 onEmailChange = { onboardingEmail = it },
                 password = onboardingPassword,
                 onPasswordChange = { onboardingPassword = it },
-                onOpenAddons = {
-                    onboardingPassword = ""
-                    screen = Screen.Addons(returnTo = Screen.Home)
-                },
-                onOpenSimkl = {
-                    onboardingPassword = ""
-                    screen = Screen.Simkl(returnTo = Screen.Home)
-                },
+                onOpenAddons = { screen = Screen.Addons(returnTo = Screen.Home) },
+                onOpenSimkl = { screen = Screen.Simkl(returnTo = Screen.Home) },
                 // m8: the tracker the first run never offered, beside the one it
                 // did - the same page Settings → Trackers opens.
-                onOpenTrakt = {
-                    onboardingPassword = ""
-                    screen = Screen.Trakt(returnTo = Screen.Home)
-                },
+                onOpenTrakt = { screen = Screen.Trakt(returnTo = Screen.Home) },
                 // The two connectors a first run never offered (spec audit
                 // 2026-11-18, Onboarding L2). BingeCat has its own page, exactly
                 // as Settings opens it; the anime trackers are one dialog on the
                 // page itself.
-                onOpenBingeCat = {
-                    onboardingPassword = ""
-                    screen = Screen.BingeCat(returnTo = Screen.Home)
-                },
-                onOpenGuide = {
-                    onboardingPassword = ""
-                    screen = Screen.Guide
-                },
+                onOpenBingeCat = { screen = Screen.BingeCat(returnTo = Screen.Home) },
+                onOpenGuide = { screen = Screen.Guide },
                 onFinish = finishOnboarding
             )
             return
@@ -3198,26 +3191,11 @@ fun AppRoot(
             onEmailChange = { onboardingEmail = it },
             password = onboardingPassword,
             onPasswordChange = { onboardingPassword = it },
-            onOpenAddons = {
-                onboardingPassword = ""
-                screen = Screen.Addons(returnTo = Screen.Home)
-            },
-            onOpenSimkl = {
-                onboardingPassword = ""
-                screen = Screen.Simkl(returnTo = Screen.Home)
-            },
-            onOpenTrakt = {
-                onboardingPassword = ""
-                screen = Screen.Trakt(returnTo = Screen.Home)
-            },
-            onOpenBingeCat = {
-                onboardingPassword = ""
-                screen = Screen.BingeCat(returnTo = Screen.Home)
-            },
-            onOpenGuide = {
-                onboardingPassword = ""
-                screen = Screen.Guide
-            },
+            onOpenAddons = { screen = Screen.Addons(returnTo = Screen.Home) },
+            onOpenSimkl = { screen = Screen.Simkl(returnTo = Screen.Home) },
+            onOpenTrakt = { screen = Screen.Trakt(returnTo = Screen.Home) },
+            onOpenBingeCat = { screen = Screen.BingeCat(returnTo = Screen.Home) },
+            onOpenGuide = { screen = Screen.Guide },
             onFinish = finishOnboarding
         )
         return
