@@ -245,8 +245,7 @@ Notes/fail lines: ______________________________________________
 
 Decision owner: **Kenny**. This is a gating owner checklist, not legal advice.
 No public release with AniList writes enabled until the record line is filled.
-The in-code comment in `AniListWrites.kt` now says the gate is pending, matching
-this record.
+The in-code comment in `AniListWrites.kt` records the decision below.
 
 1. Read AniList's current API docs/terms page at check time. Specifically check
    clauses on: competing tracker/list services, commercial use, attribution.
@@ -263,6 +262,8 @@ this record.
    (public/private reads + scores stay; progress/rating writes and progress
    removals stop); no rewrite is needed.
 
-Record: terms page read on ______ ; URL/version ____________________ ; conclusion
-____________________ ; answer/acceptance (circle one) dated ______ ;
-writes enabled for public release: yes/no ______ ; fallback flag verified on ______.
+Record: terms page read on **2026-12-16** ; URL/version
+`https://docs.anilist.co/guide/terms-of-use` ; conclusion **allowed** (owner
+confirmed KBStream's AniList use is permitted) ; answer/acceptance **owner
+decision (Kenny)** dated **2026-12-16** ; writes enabled for public release:
+**yes** ; fallback flag verified on **2026-12-16** (`ANILIST_WRITES_ENABLED = true`).
