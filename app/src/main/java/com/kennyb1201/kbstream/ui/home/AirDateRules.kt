@@ -154,6 +154,26 @@ internal fun isKnownAired(
     return date.isBefore(today)
 }
 
+internal fun hasKnownAirDateSchedule(airDate: String?): Boolean {
+
+    val value =
+        airDate
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return false
+
+    val date =
+        try {
+            LocalDate.parse(value)
+        } catch (_: Exception) {
+            return false
+        }
+
+    if (date == LocalDate.of(1970, 1, 1)) return false
+
+    return true
+}
+
 internal fun parseReleaseDate(raw: String): LocalDate? {
 
     return runCatching {

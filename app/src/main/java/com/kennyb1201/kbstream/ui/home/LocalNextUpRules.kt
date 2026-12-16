@@ -336,6 +336,61 @@ internal fun shouldOmitLocalAdvanceCard(
 }
 
 /**
+ * Whether this profile's OWN completed rows cover every aired episode the
+ * show detail names - the positive local half of F2's removal rule.
+ *
+ * F2 (spec 2026-12-15): a show with local watched episodes and an aired
+ * episode still ahead stays in Continue Watching until the show's aired
+ * frontier is covered by local history and every season the detail declares up
+ * to that frontier is accounted for. A missing/undated frontier, a declared
+ * season with more episodes than the furthest local completion, or a latest
+ * aired episode still ahead of the local rows all answer false, so the caller
+ * HOLDS the card at the next episode instead of dropping the show.
+ */
+internal fun localHistoryProvesCaughtUp(
+    furthestCompleted: Pair<Int, Int>?,
+    lastAiredSeason: Int?,
+    lastAiredEpisode: Int?,
+    declaredSeasons: List<CwSeasonDecl>?
+): Boolean {
+
+    val floor = furthestCompleted ?: return false
+    val lastSeason = lastAiredSeason?.takeIf { it >= 1 } ?: return false
+    val lastEpisode = lastAiredEpisode?.takeIf { it >= 1 } ?: return false
+
+    if (
+        lastSeason > floor.first ||
+        (lastSeason == floor.first && lastEpisode > floor.second)
+    ) {
+        return false
+    }
+
+    val declared = declaredSeasons.orEmpty()
+    if (declared.isEmpty()) return false
+
+    val declaredMaxToAired =
+        declared
+            .asSequence()
+            .filter { season -> season.number in 1..lastSeason }
+            .mapNotNull { season ->
+                season.episodeCount
+                    ?.takeIf { count -> count > 0 }
+                    ?.let { count -> season.number to count }
+            }
+            .maxWithOrNull(
+                compareBy<Pair<Int, Int>> { pair -> pair.first }
+                    .thenBy { pair -> pair.second }
+            )
+            ?: return false
+
+    return declaredMaxToAired.first < floor.first ||
+        (
+            declaredMaxToAired.first == floor.first &&
+                declaredMaxToAired.second <= floor.second
+        )
+}
+
+/**
  * Whether an advance card's target sits at or BEFORE the furthest episode this
  * device has completed - the case the single-row ghost rule cannot see.
  *

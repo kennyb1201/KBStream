@@ -6172,8 +6172,9 @@ Log.d(
      * episode numbers only - the line carries no title text, like every other
      * trace.
      *
-     * Bounded by [MAX_CW_SKIP_LINES]: a kids profile filtering a whole feed must
-     * not push the rail's own load lines out of the ring.
+     * Every dropped card is named (F3, spec 2026-12-15). The ring in
+     * [CwLoadTrace.noteSkip] already dedupes repeats and keeps its own bound, so
+     * a cap here only hid the one card the viewer was asking about.
      */
     private fun noteCwSuppressed(
         kept: List<UpNextItem>,
@@ -6184,7 +6185,6 @@ Log.d(
         val keptIds = kept.mapTo(HashSet(kept.size)) { it.id }
         before.asSequence()
             .filterNot { it.id in keptIds }
-            .take(MAX_CW_SKIP_LINES)
             .forEach { item ->
                 val cardEpisode = item.season?.let { season ->
                     item.episode?.let { episode -> "S${season}E${episode}" }
@@ -6194,6 +6194,49 @@ Log.d(
                         "card=$cardEpisode reason=$reason"
                 )
             }
+    }
+
+    /**
+     * F3 (spec 2026-12-15): every card an ADVANCE or FEED publish removes is
+     * named in the trace, with its show id, old card episode and why it left.
+     *
+     * The paste that prompted this had `cwload advance changed=+1 -2` and no
+     * line saying which two cards went. A replacement of the same card id at a
+     * new episode logs `-replaced`; a card that vanished logs `-removed`.
+     * [CwLoadTrace.noteSkip] dedupes and bounds the ring, and the shape matches
+     * the existing `cw.skip:` lines (`show=... card=... reason=...`).
+     */
+    private fun noteCwPublishRemovals(
+        before: List<UpNextItem>,
+        after: List<UpNextItem>,
+        source: String
+    ) {
+        if (before.isEmpty()) return
+        if (source != "advance" && !source.startsWith("feed")) return
+
+        val keptKeys = HashSet<String>(after.size)
+        for (item in after) {
+            keptKeys.add("${item.id}|${item.season}|${item.episode}")
+        }
+        val keptIds = after.mapTo(HashSet(after.size)) { it.id }
+        val prefix =
+            when (source) {
+                "advance" -> "advance-publish"
+                else -> source.replace(':', '-').lowercase() + "-publish"
+            }
+        for (item in before) {
+            val key = "${item.id}|${item.season}|${item.episode}"
+            if (key in keptKeys) continue
+            val cardEpisode =
+                item.season?.let { season ->
+                    item.episode?.let { episode -> "S${season}E${episode}" }
+                } ?: "unknown"
+            val change = if (item.id in keptIds) "replaced" else "removed"
+            CwLoadTrace.noteSkip(
+                "show=${upNextGroupingKeys(item).firstOrNull() ?: "unknown"} " +
+                    "card=$cardEpisode reason=$prefix-$change"
+            )
+        }
     }
 
     /**
@@ -8318,6 +8361,16 @@ Log.d(
         )
         spans.preloadMs += clockMs() - preloadStartedMs
 
+        val declaredSeasonDecls =
+            detail?.seasons?.map { season ->
+                CwSeasonDecl(season.seasonNumber, season.episodeCount)
+            }
+        val declaredSeasonsForShow =
+            cwSeasonsToWalk(
+                seasons = declaredSeasonDecls,
+                nextEpisodeSeason = detail?.nextEpisodeToAir?.seasonNumber
+            )
+
         spans.resolveStartedMs = clockMs()
         val resolved =
             resolveSeriesTargetFromSharedWatchedState(
@@ -8338,14 +8391,7 @@ Log.d(
                 // fix; the local next-up build was written a day later and
                 // inherited the null. Same shape, same helper, so the set of
                 // seasons asked for cannot drift between the two paths.
-                declaredSeasons =
-                    cwSeasonsToWalk(
-                        seasons =
-                            detail?.seasons?.map { season ->
-                                CwSeasonDecl(season.seasonNumber, season.episodeCount)
-                            },
-                        nextEpisodeSeason = detail?.nextEpisodeToAir?.seasonNumber
-                    ),
+                declaredSeasons = declaredSeasonsForShow,
                 // The resolver preloads again inside itself; without this it
                 // would load the very snapshot the preload above declined to
                 // wait for, on this candidate's clock. NOT nearPositionOnly:
@@ -8359,7 +8405,62 @@ Log.d(
         // the retry instead of to the attempt that spent it.
         spans.closeResolve(clockMs())
 
+        // F2 (spec 2026-12-15): local history is the positive half of the
+        // caught-up proof. A tracker leg that was rate-blocked (Simkl
+        // no-answer) or returned stale data must never make a local advance
+        // card disappear while the aired frontier is still ahead of this
+        // device's completed rows. False means HOLD, not drop.
+        val localCaughtUp =
+            localHistoryProvesCaughtUp(
+                furthestCompleted = furthestCompleted,
+                lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
+                lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
+                declaredSeasons = declaredSeasonDecls
+            )
+
         if (resolved == null) {
+            if (!localCaughtUp) {
+                // The resolver could not find the next episode because a leg or
+                // season listing was cold/partial, not because the show ended.
+                // Hold at the listing's next aired episode after the furthest
+                // local completion instead of dropping the card.
+                val floorPair =
+                    advanceFloorPair(
+                        rowSeason = row.season,
+                        rowEpisode = row.episode,
+                        furthestCompleted = furthestCompleted
+                    ) ?: return null
+
+                spans.resolveStartedMs = clockMs()
+                val heldTarget =
+                    when (
+                        val walk =
+                            resolveEpisodeAfterCompletedRow(
+                                parentId = parentId,
+                                tmdbId = tmdbId,
+                                rowSeason = floorPair.first,
+                                rowEpisode = floorPair.second
+                            )
+                    ) {
+                        is AfterRowWalk.Aired -> walk.target
+                        is AfterRowWalk.Unconfirmed ->
+                            ResolvedHomeSeriesTarget(
+                                season = walk.season,
+                                episode = walk.episode
+                            )
+                        AfterRowWalk.NothingLeft -> return null
+                    }
+                spans.closeResolve(clockMs())
+
+                return localAdvanceItem(
+                    parentId = parentId,
+                    row = row,
+                    detail = showDetail,
+                    target = heldTarget,
+                    tmdbId = tmdbId
+                )
+            }
+
             // F3 (spec 2026-11-29): a "finished" verdict read from cached
             // detail can be a month stale. Ask once before believing it, and
             // rebuild the card against the fresh answer when it differs.
@@ -8416,14 +8517,15 @@ Log.d(
                     trackerWatchedEpisodesByShow[parentId].orEmpty()
             }
 
-        if (
+        val latestAiredWatched =
             latestAiredEpisodeWatched(
                 latestSeason = showDetail.lastEpisodeToAir?.seasonNumber,
                 latestEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
                 mergedWatchedKeys = mergedWatchedKeys,
                 trackerWatchedEpisodes = trackerWatchedEpisodes
             )
-        ) {
+
+        if (latestAiredWatched && localCaughtUp) {
             // F3 (spec 2026-11-29): the same stale-verdict re-ask. A cached
             // detail whose last aired episode is the one the viewer watched
             // reads as finished until the next fetch - which is exactly the
@@ -8500,6 +8602,9 @@ Log.d(
 
         val target =
             if (
+                resolved.season == null ||
+                resolved.episode == null ||
+                (latestAiredWatched && !localCaughtUp) ||
                 shouldOmitLocalAdvanceCard(
                     targetSeason = resolved.season,
                     targetEpisode = resolved.episode,
@@ -10993,6 +11098,10 @@ Log.d(
             noteCwPublishSkipped(previousItems.size)
             return
         }
+
+        // F3 (spec 2026-12-15): name every card an advance/feed publish drops
+        // before the new list takes its place (the trace is read from pastes).
+        noteCwPublishRemovals(previousItems, items, source)
 
         _upNext.value = items
 
@@ -15732,6 +15841,12 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // walk.failed). A walk with a hole in it is not evidence about the show.
     var seasonWalkFailed = false
 
+    // F2 (spec 2026-12-15): also covers a season read that failed OUTSIDE the
+    // near/full walk (the inline current/future scans below, or a declared
+    // season that came back empty). A hole in the season data is never proof
+    // that nothing is left to watch, so caught-up cannot fire on it.
+    var seasonReadFailed = false
+
     // F5e: the walk asks for the seasons the detail declared, in small
     // concurrent batches, and never probes past them. The old probe (1..50,
     // stopping when a whole batch came back empty) spent four requests per
@@ -15772,6 +15887,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
 
     seasonEpisodesBySeason.putAll(walk.episodesBySeason)
     seasonWalkFailed = walk.failed
+    if (seasonWalkFailed) seasonReadFailed = true
 
 
     // Publish the walked season map for other rows of the same show. Only
@@ -16424,6 +16540,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                 )
             }
         } catch (_: Exception) {
+            seasonReadFailed = true
             emptyList()
         }
 
@@ -16455,6 +16572,15 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
             }
 
     if (firstUnwatchedInSeason != null && !isKnownAired(firstUnwatchedInSeason.airDate)) {
+        // F2 (spec 2026-12-15): an episode with NO date at all is incomplete
+        // season data, not proof the show is caught up. Hold at that episode.
+        // A real future date still stops the walk (Animal Control's E10).
+        if (!hasKnownAirDateSchedule(firstUnwatchedInSeason.airDate)) {
+            return ResolvedHomeSeriesTarget(
+                season = startingSeason,
+                episode = firstUnwatchedInSeason.episodeNumber
+            )
+        }
         // Animal Control's case: the first unwatched is E10, three weeks out.
         // Nothing later (in this season or a later one) can be next up.
         return null
@@ -16609,10 +16735,16 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                     )
                 }
             } catch (_: Exception) {
+                seasonReadFailed = true
                 emptyList()
             }
 
         if (seasonEpisodes.isEmpty()) {
+            // A declared season that came back empty is incomplete data (F2,
+            // spec 2026-12-15), not proof the show ended before it.
+            if (lastDeclaredSeason != null && futureSeason <= lastDeclaredSeason) {
+                seasonReadFailed = true
+            }
             // First empty season = end of the show (TMDB season
             // listings are contiguous). The old continue kept
             // scanning up to MAX_FORWARD_SEASON_LOOKAHEAD empty
@@ -16643,6 +16775,12 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
             }
 
         if (firstUnwatched != null && !isKnownAired(firstUnwatched.airDate)) {
+            if (!hasKnownAirDateSchedule(firstUnwatched.airDate)) {
+                return ResolvedHomeSeriesTarget(
+                    season = futureSeason,
+                    episode = firstUnwatched.episodeNumber
+                )
+            }
             return null
         }
 
@@ -16782,6 +16920,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         // evidence, so a failed season keeps the known pair below.
         if (!seasonWalkFailed) return null
     } else if (
+        !seasonReadFailed &&
         hasNothingLeftToWatch(
             simklSeason = simklSeason,
             simklEpisode = simklEpisode,

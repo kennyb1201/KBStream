@@ -1547,8 +1547,10 @@ internal fun trackerCardJustCompletedByProfile(
     // The tracker's own answer: a show it records as finished has nothing left
     // to watch, so a "next up" card for it is stale whatever this device's
     // history does or does not say (F2).
-    if (caughtUpShowKeys.isNotEmpty() &&
-        upNextStrongIdentityKeys(item).any { key -> key in caughtUpShowKeys }
+    if (
+        caughtUpShowKeys.isNotEmpty() &&
+        upNextStrongIdentityKeys(item).any { key -> key in caughtUpShowKeys } &&
+        !localCompletedLeavesCardAhead(item, completed)
     ) {
         return true
     }
@@ -1716,6 +1718,51 @@ internal fun dropTrackerCardsForCompletedTargets(
 }
 
 /**
+ * True when this show's OWN completed rows sit strictly BEFORE the card's
+ * episode - the local contradiction to a tracker's caught-up verdict (F2,
+ * spec 2026-12-15).
+ *
+ * A tracker leg that is stale, rate-blocked or merged from another account
+ * can answer "caught up" while this device's history still holds a watched
+ * episode and an aired episode after it. The local row is the viewer's own
+ * write and outranks that verdict, so the tracker drop must not fire and the
+ * card stays until the next episode is really watched or the viewer dismisses
+ * it. A card with no matching local rows (a tracker-only show) is untouched.
+ */
+internal fun localCompletedLeavesCardAhead(
+    item: UpNextItem,
+    completed: List<CompletedTitleMark>
+): Boolean {
+    if (completed.isEmpty()) return false
+
+    val cardSeason = namedEpisodeNumber(item.season) ?: return false
+    val cardEpisode = namedEpisodeNumber(item.episode) ?: return false
+    val cardIds = upNextStrongIdentityKeys(item)
+    if (cardIds.isEmpty()) return false
+
+    val matching =
+        completed.filter { mark ->
+            mark.keys.any { key ->
+                !key.startsWith(TITLE_KEY_PREFIX) && key in cardIds
+            }
+        }
+    if (matching.isEmpty()) return false
+
+    val furthest =
+        matching.mapNotNull { mark ->
+            val season = namedEpisodeNumber(mark.season) ?: return@mapNotNull null
+            val episode = namedEpisodeNumber(mark.episode) ?: return@mapNotNull null
+            season to episode
+        }.maxWithOrNull(
+            compareBy<Pair<Int, Int>> { pair -> pair.first }
+                .thenBy { pair -> pair.second }
+        ) ?: return false
+
+    return cardSeason > furthest.first ||
+        (cardSeason == furthest.first && cardEpisode > furthest.second)
+}
+
+/**
  * The completed rows as [CompletedTitleMark]s - one construction, so the drop
  * above and the carried-card gate beside it cannot read the same rows two
  * different ways.
@@ -1800,7 +1847,8 @@ internal fun provisionalAdvanceVerdicts(
                     ProvisionalAdvanceHold.UNAIRED
 
                 caughtUpShowKeys.isNotEmpty() &&
-                    upNextStrongIdentityKeys(item).any { key -> key in caughtUpShowKeys } ->
+                    upNextStrongIdentityKeys(item).any { key -> key in caughtUpShowKeys } &&
+                    !localCompletedLeavesCardAhead(item, completed) ->
                     ProvisionalAdvanceHold.CAUGHT_UP
 
                 provisionalAdvanceCompletedTarget(item, completed) ->
@@ -2125,6 +2173,22 @@ internal fun collapseDuplicateUpNextCards(
             .flatMap { item -> upNextEpisodeKeys(item) }
             .toSet()
 
+    // F2 (spec 2026-12-15): a LOCAL advance card is this device's own next
+    // episode, not a redundant tracker suggestion. A tracker resume card for an
+    // older episode (or one Simkl left behind before it was rate-blocked) must
+    // not collapse the local advance away in the dedupe pass - the local target
+    // wins the cluster when the episodes disagree, and the tracker card may be
+    // in-progress for an episode that is already finished.
+    val localResumeKeys =
+        items
+            .filter { item ->
+                item.historyRowId != null &&
+                    !isLocalAdvanceCard(item) &&
+                    hasSomethingToResume(item)
+            }
+            .flatMap { item -> upNextIdentityKeys(item) }
+            .toSet()
+
     if (resumeKeys.isEmpty() && localEpisodeKeys.isEmpty()) {
         return items
     }
@@ -2134,9 +2198,14 @@ internal fun collapseDuplicateUpNextCards(
             upNextIdentityKeys(item)
                 .any { key -> key in resumeKeys }
 
+        val keptLocalAdvanceBesideTrackerResume =
+            isLocalAdvanceCard(item) &&
+                upNextIdentityKeys(item).none { key -> key in localResumeKeys }
+
         val redundantSuggestion =
             !hasSomethingToResume(item) &&
-                matchesAnInProgressShow
+                matchesAnInProgressShow &&
+                !keptLocalAdvanceBesideTrackerResume
 
         // A remote card that is the authoritative resume source is NOT a
         // redundant twin of this device's card for the same episode: the
