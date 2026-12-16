@@ -52,7 +52,6 @@ object MpvHostTally {
         "com.br", "com.mx", "com.tr", "com.sg", "com.hk",
         "co.kr", "co.in", "co.za", "com.ar"
     )
-    }
 
     /**
      * Records one open failure on [host] and returns how many this domain now
