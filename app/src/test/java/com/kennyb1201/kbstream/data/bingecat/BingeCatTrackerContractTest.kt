@@ -235,10 +235,10 @@ class BingeCatTrackerContractTest {
             assertTrue("the detail mark paths must carry $call", detail.contains(call))
         }
 
-        assertTrue(
-            "and the Continue Watching removal clears it too",
+        assertFalse(
+            "Continue Watching dismiss keeps BingeCat history (F1, 2026-12-16)",
             squash(source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt"))
-                .contains("bingecat.removeWatchedShow(showImdbId = parentId)")
+                .contains("bingecat.removeWatched")
         )
     }
 

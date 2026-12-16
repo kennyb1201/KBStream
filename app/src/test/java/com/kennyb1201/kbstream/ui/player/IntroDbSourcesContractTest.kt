@@ -152,8 +152,8 @@ class IntroDbSourcesContractTest {
         assertTrue(
             "AniList first, Kitsu second, Jikan last",
             hub.indexOf("AniListClient.mediaByTitle") in 0 until
-                hub.indexOf("KitsuClient.searchAnime") &&
-                hub.indexOf("KitsuClient.searchAnime") in 0 until
+                hub.indexOf("KitsuClient.searchAnime(") &&
+                hub.indexOf("KitsuClient.searchAnime(") in 0 until
                 hub.indexOf("resolveMalIdViaJikan")
         )
         assertTrue(
