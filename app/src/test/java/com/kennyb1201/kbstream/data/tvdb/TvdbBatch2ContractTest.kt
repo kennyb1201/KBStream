@@ -127,7 +127,7 @@ class TvdbBatch2ContractTest {
     fun `F3 tvdb rows resolve through TVDB remote ids and the existing external-id bridge`() {
         assertTrue(
             "the client reads /series/{id}/extended remoteIds",
-            client.contains("\"\$TvdbConfig.API_BASE/series/\$id/extended\"") &&
+            client.contains("\"\${TvdbConfig.API_BASE}/series/\$id/extended\"") &&
                 client.contains("parseRemoteIds") &&
                 client.contains("optJSONArray(\"remoteIds\")")
         )
@@ -165,7 +165,7 @@ class TvdbBatch2ContractTest {
     fun `F4 TVDB artwork is the last rung after TMDB and Fanart, cached URLs only`() {
         assertTrue(
             "the client calls /series/{id}/artworks and parses rows",
-            client.contains("\"\$TvdbConfig.API_BASE/series/\$id/artworks\"") &&
+            client.contains("\"\${TvdbConfig.API_BASE}/series/\$id/artworks\"") &&
                 source("${tvdb}TvdbArtworkJson.kt").contains("parseTvdbArtworks")
         )
         assertTrue(
@@ -211,7 +211,7 @@ class TvdbBatch2ContractTest {
     fun `F5 updates refresh is bounded, tracked-only, and invalidates only the changed series caches`() {
         assertTrue(
             "the client reads /updates?since=...&type=series&page=N",
-            client.contains("\"\$TvdbConfig.API_BASE/updates?since=\$sinceSeconds&type=series&page=\$page\"") &&
+            client.contains("\"\${TvdbConfig.API_BASE}/updates?since=\$sinceSeconds&type=series&page=\$page\"") &&
                 client.contains("recordType") && client.contains("recordId")
         )
         assertTrue(

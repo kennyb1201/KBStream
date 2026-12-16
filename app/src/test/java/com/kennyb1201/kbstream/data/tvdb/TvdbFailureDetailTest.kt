@@ -121,6 +121,41 @@ class TvdbFailureDetailTest {
     }
 
     @Test
+    fun `every TVDB URL template is braced and builds the real endpoint`() {
+        val base = "https://api4.thetvdb.com/v4"
+        val loginTemplate = "\${TvdbConfig.API_BASE}/login"
+        assertTrue(
+            "the login request uses the braced constant",
+            client.contains(".url(\"$loginTemplate\")")
+        )
+        assertEquals(
+            "the login URL is the real TVDB endpoint",
+            "$base/login",
+            loginTemplate.replace("\${TvdbConfig.API_BASE}", base)
+        )
+        val getTemplate = "\${TvdbConfig.API_BASE}/series/\$id/extended"
+        assertTrue(
+            "a representative GET uses the braced constant",
+            client.contains("\"$getTemplate\"")
+        )
+        assertEquals(
+            "the GET URL is the real TVDB endpoint",
+            "$base/series/78874/extended",
+            getTemplate.replace("\${TvdbConfig.API_BASE}", base).replace("\$id", "78874")
+        )
+        val bad = Regex("""\$[A-Z][A-Za-z0-9_]*\.[A-Z][A-Z0-9_]*""")
+        val hits = repoFile("app/src/main/java").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, line ->
+                    if (bad.containsMatchIn(line)) "${file.name}:${index + 1}:$line" else null
+                }
+            }
+            .toList()
+        assertTrue("unbraced object constant templates remain: $hits", hits.isEmpty())
+    }
+
+    @Test
     fun `the client wires the frame, sanitized message, host and request guards`() {
         assertTrue(
             "the throwing frame and sanitized message ride LoginOutcome.Failed",

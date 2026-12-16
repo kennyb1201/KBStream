@@ -261,7 +261,7 @@ class TvdbOrderWiringContractTest {
     fun `the paginating endpoint is used, not the translated one whose page is ignored`() {
         assertTrue(
             "the request is /series/{id}/episodes/{type}?page=N",
-            client.contains("\"\$TvdbConfig.API_BASE/series/\$id/episodes/\$type?page=\$page\"")
+            client.contains("\"\${TvdbConfig.API_BASE}/series/\$id/episodes/\$type?page=\$page\"")
         )
         assertFalse(
             "the {seasonType}/{lang} variant is not used (thetvdb/v4-api#74)",

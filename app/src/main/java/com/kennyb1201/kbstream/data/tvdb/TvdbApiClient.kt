@@ -205,7 +205,7 @@ internal object TvdbApiClient {
         return when (
             val got = authorizedGet(
                 context,
-                "$TvdbConfig.API_BASE/series/$id/extended",
+                "${TvdbConfig.API_BASE}/series/$id/extended",
                 background = background
             )
         ) {
@@ -252,7 +252,7 @@ internal object TvdbApiClient {
             if (isParked()) return TvdbEpisodesRead.Parked
 
             val url =
-                "$TvdbConfig.API_BASE/series/$id/episodes/$type?page=$page"
+                "${TvdbConfig.API_BASE}/series/$id/episodes/$type?page=$page"
             val got = authorizedGet(context, url, allowPark = true, background = background)
             if (got is Get.Yielded) return TvdbEpisodesRead.Yielded
             val body = (got as? Get.Ok)?.body
@@ -301,7 +301,7 @@ internal object TvdbApiClient {
         if (!TvdbConfig.isConfigured(context)) return null
         return authorizedJson(
             context,
-            "$TvdbConfig.API_BASE/series/$id/extended?meta=translations",
+            "${TvdbConfig.API_BASE}/series/$id/extended?meta=translations",
             background = background
         )?.optJSONObject("data")
     }
@@ -316,7 +316,7 @@ internal object TvdbApiClient {
         if (!TvdbConfig.isConfigured(context)) return null
         return authorizedJson(
             context,
-            "$TvdbConfig.API_BASE/movies/$id/extended?meta=translations",
+            "${TvdbConfig.API_BASE}/movies/$id/extended?meta=translations",
             background = background
         )?.optJSONObject("data")
     }
@@ -332,7 +332,7 @@ internal object TvdbApiClient {
         return when (
             val got = authorizedGet(
                 context,
-                "$TvdbConfig.API_BASE/movies/$id/artworks",
+                "${TvdbConfig.API_BASE}/movies/$id/artworks",
                 background = background
             )
         ) {
@@ -351,7 +351,7 @@ internal object TvdbApiClient {
         if (!TvdbConfig.isConfigured(context)) return null
         return authorizedJson(
             context,
-            "$TvdbConfig.API_BASE/episodes/$id/extended?meta=translations",
+            "${TvdbConfig.API_BASE}/episodes/$id/extended?meta=translations",
             background = background
         )?.optJSONObject("data")
     }
@@ -366,7 +366,7 @@ internal object TvdbApiClient {
         if (!TvdbConfig.isConfigured(context)) return null
         return authorizedJson(
             context,
-            "$TvdbConfig.API_BASE/lists/$id/extended",
+            "${TvdbConfig.API_BASE}/lists/$id/extended",
             background = background
         )?.optJSONObject("data")
     }
@@ -385,7 +385,7 @@ internal object TvdbApiClient {
         return when (
             val got = authorizedGet(
                 context,
-                "$TvdbConfig.API_BASE/series/$id/artworks",
+                "${TvdbConfig.API_BASE}/series/$id/artworks",
                 background = background
             )
         ) {
@@ -407,7 +407,7 @@ internal object TvdbApiClient {
         return when (
             val got = authorizedGet(
                 context,
-                "$TvdbConfig.API_BASE/series/$id/extended",
+                "${TvdbConfig.API_BASE}/series/$id/extended",
                 background = background
             )
         ) {
@@ -430,7 +430,7 @@ internal object TvdbApiClient {
         background: Boolean = false
     ): TvdbUpdatesPage? {
         if (!TvdbConfig.isConfigured(context) || sinceSeconds <= 0L) return null
-        val url = "$TvdbConfig.API_BASE/updates?since=$sinceSeconds&type=series&page=$page"
+        val url = "${TvdbConfig.API_BASE}/updates?since=$sinceSeconds&type=series&page=$page"
         return when (
             val got = authorizedGet(context, url, background = background)
         ) {
@@ -673,7 +673,7 @@ internal object TvdbApiClient {
                 // (Sentry ANDROID-1E - this is the exact frame that crashed).
                 val request =
                     Request.Builder()
-                        .url("$TvdbConfig.API_BASE/login")
+                        .url("${TvdbConfig.API_BASE}/login")
                         .header("User-Agent", userAgent)
                         .header("Accept", "application/json")
                         .post(payload.toString().toRequestBody(JSON))
