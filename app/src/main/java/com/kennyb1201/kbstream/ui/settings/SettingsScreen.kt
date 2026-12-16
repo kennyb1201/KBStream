@@ -3061,9 +3061,14 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 NavigationRow(
                     label = "TorBox cloud files",
-                    description = "See every finished file in your TorBox cloud, and play it - " +
-                        "or open the title it belongs to",
-                    onClick = { torboxCloudOpen = true }
+                    description = if (torboxKeySaved) {
+                        "See everything in your TorBox cloud, play finished files, and " +
+                            "delete what you don't need."
+                    } else {
+                        "Add a TorBox API key first."
+                    },
+                    enabled = torboxKeySaved,
+                    onClick = { if (torboxKeySaved) torboxCloudOpen = true }
                 )
                 if (torboxCloudOpen) {
                     TorBoxCloudListDialog(
@@ -8591,15 +8596,17 @@ private fun NavigationRow(
      * bound by its own [label], so every existing call site became searchable
      * without being touched.
      */
-    searchKey: String? = null
+    searchKey: String? = null,
+    enabled: Boolean = true
 ) {
     val searchEntry = searchKey?.let { SettingsSearchIndex.entryFor(it) }
         ?: SettingsSearchIndex.entryForLabel(label)
     val flashing = isFlashingSetting(searchEntry)
     KBCard(
-        onClick = onClick,
+        onClick = { if (enabled) onClick() },
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
             .searchAnchor(searchEntry)
     ) {
         // Same rhythm as ToggleRow: one row primitive, one shape, one padding.
@@ -8619,7 +8626,7 @@ private fun NavigationRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
-                    color = KBTextHi,
+                    color = if (enabled) KBTextHi else KBTextLo,
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(

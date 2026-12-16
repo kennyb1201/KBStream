@@ -74,6 +74,7 @@ internal object TorBoxResolve {
     private const val MYLIST_URL = "https://api.torbox.app/v1/api/torrents/mylist"
     private const val CREATE_URL = "https://api.torbox.app/v1/api/torrents/createtorrent"
     private const val REQUEST_DL_URL = "https://api.torbox.app/v1/api/torrents/requestdl"
+    private const val WEB_REQUEST_DL_URL = "https://api.torbox.app/v1/api/webdl/requestdl"
 
     /** A hash shorter than this cannot be a torrent infohash. */
     private const val MIN_HASH_LENGTH = 32
@@ -412,6 +413,31 @@ internal object TorBoxResolve {
     }
 
     /**
+     * Forgets everything remembered for one deleted torrent's [hash] (spec F1):
+     * its minted link, the in-memory single-flight answer (dropped by key), and
+     * its persisted account memo entry. Fail-soft.
+     */
+    fun forgetHash(context: Context, hash: String) {
+        val clean = normalizedHash(hash) ?: return
+        links.remove(clean)
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (apiKey.isBlank()) return
+        runCatching {
+            val key = TorBoxResolveMemo.entryKey(
+                apiKey,
+                ProfileStorage.activeProfileId(context),
+                clean
+            )
+            TorBoxResolveMemoStore.write(
+                context,
+                TorBoxResolveMemo.forget(TorBoxResolveMemoStore.read(context), key)
+            )
+        }.onFailure {
+            Log.w(TAG, "resolve memo forget failed: ${it.javaClass.simpleName}")
+        }
+    }
+
+    /**
      * Remembers the link just minted. Never throws: a memo that fails is a spent
      * resolve, not a failed play, so nothing here may reach the caller.
      */
@@ -503,13 +529,28 @@ internal object TorBoxResolve {
             // throwaway story keeps the mint on the one retrying path without
             // printing a `torbox.resolve` line for a play that never looked a
             // hash up.
-            val url = requestDownloadUrl(
-                apiKey,
-                ref.torrentId,
-                ref.fileId,
-                ResolveStory()
+            val url = if (ref.isWeb) {
+                requestWebDownloadUrl(
+                    apiKey,
+                    ref.torrentId,
+                    ref.fileId,
+                    ResolveStory()
+                )
+            } else {
+                requestDownloadUrl(
+                    apiKey,
+                    ref.torrentId,
+                    ref.fileId,
+                    ResolveStory()
+                )
+            }
+            TorBoxTrace.note(
+                if (ref.isWeb) {
+                    "cloud · playing web file ${ref.fileId} of web download ${ref.torrentId}"
+                } else {
+                    "cloud · playing file ${ref.fileId} of torrent ${ref.torrentId}"
+                }
             )
-            TorBoxTrace.note("cloud · playing file ${ref.fileId} of torrent ${ref.torrentId}")
             playable(stream, url)
         }.onFailure {
             val reason = reasonOf(it)
@@ -952,6 +993,47 @@ internal object TorBoxResolve {
             }
             return parseDownloadUrl(text)
                 ?: throw Rejection("requestdl body had no link")
+        }
+    }
+
+    /** Web-download twin of [requestDownloadUrl]; `web_id` is the documented param. */
+    private suspend fun requestWebDownloadUrl(
+        apiKey: String,
+        webId: Long,
+        fileId: Int,
+        story: ResolveStory
+    ): String {
+        val startedAt = System.currentTimeMillis()
+        var lastFailure: Throwable? = null
+        try {
+            repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
+                story.dlAttempts = attempt + 1
+                if (attempt > 0) delay(TorBoxBackoff.delayMs(attempt))
+                runCatching { requestWebDownloadOnce(apiKey, webId, fileId) }
+                    .onSuccess { return it }
+                    .onFailure { lastFailure = it }
+            }
+            throw lastFailure ?: IllegalStateException("webdl requestdl failed")
+        } finally {
+            story.dlMs += System.currentTimeMillis() - startedAt
+        }
+    }
+
+    private suspend fun requestWebDownloadOnce(
+        apiKey: String,
+        webId: Long,
+        fileId: Int
+    ): String {
+        val request = Request.Builder()
+            .url("$WEB_REQUEST_DL_URL?token=$apiKey&web_id=$webId&file_id=$fileId&redirect=false")
+            .build()
+        client.newCall(request).awaitResponse().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw Rejection(failureName("webdl requestdl", response.code, text))
+            }
+            return parseDownloadUrl(text)
+                ?: throw Rejection("webdl requestdl body had no link")
         }
     }
 

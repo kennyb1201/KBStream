@@ -22,7 +22,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Asks TorBox which torrent hashes it already holds, so a source the viewer's
@@ -358,7 +360,25 @@ internal object TorBoxClient {
         /** 0..1 as the API reports it, when it says anything. */
         val progress: Double = 0.0,
         /** The torrent's files; empty when the response listed none. */
-        val files: List<CloudFile> = emptyList()
+        val files: List<CloudFile> = emptyList(),
+        /** Torrent size in bytes; falls back to the sum of file sizes. */
+        val size: Long = 0L,
+        /** Raw download_state word, for the management row's state label. */
+        val state: String = "",
+        /** Parsed created_at, for newest-first ordering across list types. */
+        val createdAtMs: Long = 0L
+    )
+
+    /** One web download in the account, as `/webdl/mylist` lists it. */
+    data class CloudWebDownload(
+        val id: Long,
+        val name: String,
+        val complete: Boolean = false,
+        val progress: Double = 0.0,
+        val files: List<CloudFile> = emptyList(),
+        val size: Long = 0L,
+        val state: String = "",
+        val createdAtMs: Long = 0L
     )
 
     /**
@@ -386,6 +406,75 @@ internal object TorBoxClient {
             runCatching { queryLibrary(apiKey) }
                 .onFailure { Log.w(TAG, "mylist failed: ${it.message}") }
                 .getOrNull()
+        }
+
+    /** The account's web downloads, or null for no key / a failed request. */
+    suspend fun cloudWebDownloadsOrNull(context: Context): List<CloudWebDownload>? =
+        withContext(Dispatchers.IO) {
+            val apiKey = AppPreferences.getTorboxApiKey(context)
+            if (apiKey.isBlank()) return@withContext null
+            runCatching { queryWebDownloads(apiKey) }
+                .onFailure { Log.w(TAG, "webdl mylist failed: ${it.message}") }
+                .getOrNull()
+        }
+
+    /**
+     * Deletes one torrent or web download (spec F1). One explicit POST, no
+     * automatic retry, and never `all: true`. On success the cloud cache, the
+     * resolve memo for a torrent's hash, and library-sync state for its title
+     * are invalidated so the picker and Library stop offering it at once.
+     */
+    suspend fun deleteAccountItem(context: Context, item: TorBoxItem): TorBoxWriteResult =
+        withContext(Dispatchers.IO) {
+            val apiKey = AppPreferences.getTorboxApiKey(context)
+            if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
+            val url = if (item.kind == TorBoxItemKind.TORRENT) {
+                CONTROL_TORRENT_URL
+            } else {
+                CONTROL_WEB_URL
+            }
+            val payload = if (item.kind == TorBoxItemKind.TORRENT) {
+                TorBoxManageRules.controlTorrentDeleteBody(item.id)
+            } else {
+                TorBoxManageRules.controlWebDeleteBody(item.id)
+            }
+            runCatching {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $apiKey")
+                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val text = response.body?.string().orEmpty()
+                    val success = response.isSuccessful && parseEnvelopeSuccess(text)
+                    if (!success) {
+                        val code = TorBoxResolve.errorCodeOf(text)
+                            ?: "HTTP ${response.code}"
+                        Log.w(TAG, "delete HTTP ${response.code}")
+                        return@use TorBoxWriteResult.Refused(code)
+                    }
+                    val remaining = TorBoxCloudCache.snapshot()
+                        .orEmpty()
+                        .filterNot { item.kind == TorBoxItemKind.TORRENT && it.id == item.id }
+                        .map { it.name } +
+                        TorBoxCloudCache.snapshotWebDownloads()
+                            .orEmpty()
+                            .filterNot { item.kind == TorBoxItemKind.WEB && it.id == item.id }
+                            .map { it.name }
+                    TorBoxCloudCache.invalidate()
+                    if (item.kind == TorBoxItemKind.TORRENT && item.hash.isNotBlank()) {
+                        TorBoxResolve.forgetHash(context, item.hash)
+                    }
+                    TorBoxCloudStore(context).forgetProcessed(
+                        if (item.kind == TorBoxItemKind.TORRENT) item.id else -item.id
+                    )
+                    TorBoxLibrarySync.forgetDeleted(context, item.name, remaining)
+                    TorBoxWriteResult.Ok
+                }
+            }.getOrElse { error ->
+                Log.w(TAG, "delete failed: ${error.javaClass.simpleName}")
+                TorBoxWriteResult.Refused("NETWORK")
+            }
         }
 
     /**
@@ -497,22 +586,53 @@ internal object TorBoxClient {
     }
 
     private fun queryLibrary(apiKey: String): List<CloudTorrent> {
-        // The documented query parameter is bypass_cache (snake_case): the old
-        // camelCase spelling was silently ignored and rode TorBox's 600 s cache.
-        val request = Request.Builder()
-            .url("$MYLIST_URL?bypass_cache=true&limit=$PAGE_LIMIT&offset=0")
-            .header("Authorization", "Bearer $apiKey")
-            .build()
-        client.newCall(request).execute().use { response ->
-            // Throws rather than answering empty: a failed request and an empty
-            // cloud are different facts, and [cloudTorrentsOrNull] is what the
-            // cloud-file cache reads to tell them apart.
-            if (!response.isSuccessful) {
-                Log.w(TAG, "mylist HTTP ${response.code}")
-                throw IllegalStateException("mylist HTTP ${response.code}")
+        val out = mutableListOf<CloudTorrent>()
+        var offset = 0
+        repeat(MAX_PAGES) {
+            // The documented query parameter is bypass_cache (snake_case): the
+            // old camelCase spelling was silently ignored and rode TorBox's
+            // 600 s cache.
+            val request = Request.Builder()
+                .url("$MYLIST_URL?bypass_cache=true&limit=$PAGE_LIMIT&offset=$offset&files=true")
+                .header("Authorization", "Bearer $apiKey")
+                .build()
+            client.newCall(request).execute().use { response ->
+                // Throws rather than answering empty: a failed request and an
+                // empty cloud are different facts, and [cloudTorrentsOrNull]
+                // is what the cloud-file cache reads to tell them apart.
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "mylist HTTP ${response.code}")
+                    throw IllegalStateException("mylist HTTP ${response.code}")
+                }
+                val page = parseCloudTorrents(response.body?.string().orEmpty())
+                out += page
+                if (page.size < PAGE_LIMIT) return out
+                offset += PAGE_LIMIT
             }
-            return parseCloudTorrents(response.body?.string().orEmpty())
         }
+        return out
+    }
+
+    private fun queryWebDownloads(apiKey: String): List<CloudWebDownload> {
+        val out = mutableListOf<CloudWebDownload>()
+        var offset = 0
+        repeat(MAX_PAGES) {
+            val request = Request.Builder()
+                .url("$WEBLIST_URL?bypass_cache=true&limit=$PAGE_LIMIT&offset=$offset&files=true")
+                .header("Authorization", "Bearer $apiKey")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "webdl mylist HTTP ${response.code}")
+                    throw IllegalStateException("webdl mylist HTTP ${response.code}")
+                }
+                val page = parseCloudWebDownloads(response.body?.string().orEmpty())
+                out += page
+                if (page.size < PAGE_LIMIT) return out
+                offset += PAGE_LIMIT
+            }
+        }
+        return out
     }
 
     /**
@@ -533,6 +653,11 @@ internal object TorBoxClient {
             val id = (obj["id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return@mapNotNull null
             val name = (obj["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
             if (name.isBlank()) return@mapNotNull null
+            val files = parseCloudFiles(obj["files"])
+            val size = (obj["size"] as? JsonPrimitive)
+                ?.content?.trim()?.toLongOrNull()
+                ?.takeIf { it > 0L }
+                ?: files.sumOf { it.size }
             CloudTorrent(
                 id = id,
                 name = name,
@@ -541,9 +666,56 @@ internal object TorBoxClient {
                 complete = isCloudComplete(obj),
                 progress = (obj["progress"] as? JsonPrimitive)
                     ?.content?.trim()?.toDoubleOrNull() ?: 0.0,
-                files = parseCloudFiles(obj["files"])
+                files = files,
+                size = size,
+                state = (obj["download_state"] as? JsonPrimitive)?.content?.trim().orEmpty(),
+                createdAtMs = TorBoxManageRules.parseTimestamp(
+                    (obj["created_at"] as? JsonPrimitive)?.content
+                )
             )
         }
+    }
+
+    /** Reads `/webdl/mylist`; identity/link fields are never kept. */
+    internal fun parseCloudWebDownloads(body: String): List<CloudWebDownload> {
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            ?: return emptyList()
+        val data = root["data"] as? JsonArray ?: return emptyList()
+        return data.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = ((obj["id"] as? JsonPrimitive)?.content
+                ?: (obj["webdl_id"] as? JsonPrimitive)?.content
+                ?: (obj["web_id"] as? JsonPrimitive)?.content)
+                ?.trim()?.toLongOrNull() ?: return@mapNotNull null
+            val files = parseCloudFiles(obj["files"])
+            val name = (obj["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                .ifBlank { files.firstOrNull()?.name.orEmpty() }
+                .ifBlank { "Web download" }
+            val size = (obj["size"] as? JsonPrimitive)
+                ?.content?.trim()?.toLongOrNull()
+                ?.takeIf { it > 0L }
+                ?: files.sumOf { it.size }
+            CloudWebDownload(
+                id = id,
+                name = name,
+                complete = isCloudComplete(obj),
+                progress = (obj["progress"] as? JsonPrimitive)
+                    ?.content?.trim()?.toDoubleOrNull() ?: 0.0,
+                files = files,
+                size = size,
+                state = (obj["download_state"] as? JsonPrimitive)?.content?.trim().orEmpty(),
+                createdAtMs = TorBoxManageRules.parseTimestamp(
+                    (obj["created_at"] as? JsonPrimitive)?.content
+                )
+            )
+        }
+    }
+
+    private fun parseEnvelopeSuccess(body: String): Boolean {
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            ?: return false
+        val success = root["success"] as? JsonPrimitive ?: return false
+        return success.content.trim().equals("true", ignoreCase = true)
     }
 
     /**
@@ -596,6 +768,9 @@ internal object TorBoxClient {
             )
         }
     }
+
+    private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+    private const val MAX_PAGES = 50
 
     /** `download_state` words that mean the files are ready to stream. */
     private val COMPLETE_STATES = setOf("completed", "complete", "cached", "finished", "uploaded")

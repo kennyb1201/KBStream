@@ -1370,6 +1370,9 @@ private fun IntegrationsPaneMobile(
             onSave = { key -> AppPreferences.setOpensubtitlesApiKey(context, key) },
             savedDescription = "Saved — subtitle search is available in the player."
         )
+        var torboxKeyPresent by remember {
+            mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
+        }
         KeyCardMobile(
             title = "TorBox API Key",
             description = "Your TorBox API key, from torbox.app under Account.",
@@ -1378,6 +1381,7 @@ private fun IntegrationsPaneMobile(
             onSave = { key ->
                 val changed = key != AppPreferences.getTorboxApiKey(context)
                 AppPreferences.setTorboxApiKey(context, key)
+                torboxKeyPresent = key.isNotBlank()
                 // A key entered AFTER the sync was switched on is the moment the
                 // round first becomes possible: the toggle's own call skipped it
                 // while the key was blank, and nothing else looks again until the
@@ -1626,12 +1630,17 @@ private fun IntegrationsPaneMobile(
         var torboxCloudOpen by remember { mutableStateOf(false) }
         KBButton(
             label = "TORBOX CLOUD FILES",
+            enabled = torboxKeyPresent,
             modifier = Modifier.fillMaxWidth(),
-            onClick = { torboxCloudOpen = true }
+            onClick = { if (torboxKeyPresent) torboxCloudOpen = true }
         )
         SettingsCaptionMobile(
-            "Every finished file in your TorBox cloud. Tap one to play it - or to open " +
-                "the title it belongs to."
+            if (torboxKeyPresent) {
+                "See everything in your TorBox cloud, play finished files, and delete " +
+                    "what you don't need."
+            } else {
+                "Add a TorBox API key first."
+            }
         )
         if (torboxCloudOpen) {
             TorBoxCloudListDialog(

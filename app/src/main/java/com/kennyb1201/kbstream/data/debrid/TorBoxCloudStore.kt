@@ -76,6 +76,20 @@ internal class TorBoxCloudStore(context: Context) {
     }
 
     /**
+     * Removes one deleted item's processed mark and retry streaks (spec F1),
+     * so an id added again under the same account is looked at fresh.
+     */
+    @Synchronized
+    fun forgetProcessed(itemMarkId: Long) {
+        val updated = processed() - itemMarkId
+        prefs.edit()
+            .putStringSet(KEY_PROCESSED, updated.map { it.toString() }.toSet())
+            .apply()
+        clearEmptySearch(itemMarkId)
+        clearNoMatch(itemMarkId)
+    }
+
+    /**
      * Forgets EVERY mark and retry streak this device holds.
      *
      * The manual Resync's half of the cure (see [TorBoxLibrarySync]), and the

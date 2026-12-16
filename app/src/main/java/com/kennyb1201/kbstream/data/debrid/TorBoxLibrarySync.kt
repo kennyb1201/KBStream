@@ -350,6 +350,32 @@ internal object TorBoxLibrarySync {
     }
 
     /**
+     * Drops library-sync rows for a TorBox item that was just deleted (spec F1),
+     * unless another remaining account item names the same title. Only rows the
+     * sync itself stamped are removed; a manual add stays. Tombstoning happens
+     * through [LocalLibraryStore.removeMyListEntries], so a later pull cannot
+     * put the title back.
+     */
+    fun forgetDeleted(
+        context: Context,
+        removedName: String,
+        remainingNames: List<String>
+    ): Int {
+        val parsed = TorBoxCloudRules.parseName(removedName) ?: return 0
+        val identity = titleIdentityName(parsed.title) ?: return 0
+        val stillInCloud = remainingNames.any { other ->
+            val otherParsed = TorBoxCloudRules.parseName(other) ?: return@any false
+            titleIdentityName(otherParsed.title) == identity
+        }
+        if (stillInCloud) return 0
+        val doomed = LocalLibraryStore.myList(context).filter { entry ->
+            entry.origin == LibraryOrigin.TORBOX_SYNC &&
+                titleIdentityName(entry.title) == identity
+        }
+        return LocalLibraryStore.removeMyListEntries(context, doomed)
+    }
+
+    /**
      * The one-time cleanup of the contamination this sync caused before it
      * stepped outside the account it was reading.
      *
