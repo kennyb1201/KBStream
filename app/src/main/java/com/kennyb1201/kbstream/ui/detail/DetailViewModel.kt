@@ -10,6 +10,7 @@ import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.anime.AnimeIdHub
 import com.kennyb1201.kbstream.data.anime.AnimeIdentity
+import com.kennyb1201.kbstream.data.anime.AnimeProgressReader
 import com.kennyb1201.kbstream.data.animethemes.AnimeTheme
 import com.kennyb1201.kbstream.data.animethemes.AnimeThemeRules
 import com.kennyb1201.kbstream.data.animethemes.AnimeThemesClient

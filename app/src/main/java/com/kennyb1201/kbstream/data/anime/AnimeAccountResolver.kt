@@ -36,9 +36,11 @@ internal object AnimeAccountResolver {
     suspend fun ensureAniListUsername(context: Context): String? {
         val raw = AppPreferences.rawAniListUsername(context)
         if (raw != null) return raw.trim().takeIf { it.isNotEmpty() }
-        val name = runCatching { AniListAuth.ensureViewerName(context) }.getOrNull()
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        val name = try {
+            AniListAuth.ensureViewerName(context)
+        } catch (error: Exception) {
+            null
+        }?.trim()?.takeIf { it.isNotEmpty() }
         if (name != null) AppPreferences.setAniListUsername(context, name)
         return name
     }

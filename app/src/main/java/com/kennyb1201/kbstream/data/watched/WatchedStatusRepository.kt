@@ -3658,7 +3658,7 @@ class WatchedStatusRepository(
         idForms: List<String>
     ): Boolean {
         val localPairs = runCatchingCancellable {
-            historyDao.getCompletedForParents(localHistoryParentIds(parentId))
+            historyDao.getCompletedForParents((idForms + parentId).distinct())
         }.getOrDefault(emptyList()).mapNotNull { row ->
             val s = row.season
             val e = row.episode

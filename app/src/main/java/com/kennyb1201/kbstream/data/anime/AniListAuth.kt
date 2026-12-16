@@ -371,20 +371,6 @@ internal object AniListAuth {
     fun viewerName(context: Context): String? =
         AniListTokenStore(context).read()?.viewerName?.takeIf { it.isNotBlank() }
 
-    /** Cached viewer name, or one authenticated fetch on a miss (F4.3). */
-    suspend fun ensureViewerName(context: Context): String? {
-        val store = AniListTokenStore(context)
-        val current = store.read() ?: return null
-        current.viewerName?.takeIf { it.isNotBlank() }?.let { return it }
-        if (store.needsReconnect()) return null
-        val token = accessToken(context) ?: return null
-        val viewer = AniListClient.viewer(token) ?: return null
-        val name = viewer.optString("name").takeIf { it.isNotBlank() }
-        val id = viewer.optInt("id", 0).takeIf { it > 0 } ?: current.viewerId
-        store.save(current.copy(viewerId = id, viewerName = name ?: current.viewerName))
-        return name
-    }
-
     /**
      * Cached viewer name, or one authenticated fetch on a miss (F4.3).
      * Saves the name (and id when missing) back to the token store so later

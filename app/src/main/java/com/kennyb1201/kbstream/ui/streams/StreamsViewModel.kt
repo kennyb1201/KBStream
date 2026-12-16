@@ -1116,10 +1116,10 @@ class StreamsViewModel @Inject constructor(
                         probeVerdictWord = "timeout"
                         probeInFlight = true
                         val timeoutMs = remainingGrace.coerceAtMost(
-                            com.kennyb1201.kbstream.ui.player.SourceAddonSession.TIMEOUT_MS
+                            com.kennyb1201.kbstream.ui.player.SourcePlaybackProbe.TIMEOUT_MS
                         )
                         probeJobs += viewModelScope.launch(Dispatchers.IO) {
-                            val live = com.kennyb1201.kbstream.ui.player.SourceAddonSession
+                            val live = com.kennyb1201.kbstream.ui.player.SourcePlaybackProbe
                                 .rangedGetServable(probeClient, headUrl, headers, timeoutMs)
                             probeResults[headUrl] = live
                             if (live) {

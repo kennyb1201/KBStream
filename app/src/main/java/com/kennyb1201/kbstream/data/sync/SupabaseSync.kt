@@ -5095,12 +5095,12 @@ object SupabaseSync {
         authRequest("/auth/v1/user", "GET", token = accessToken, body = null)
             ?.optString("email")?.takeIf { it.isNotBlank() }
 
-    private fun postKeyRingWithToken(accessToken: String, wrapped: String): Boolean {
+    private fun postKeyRingWithToken(accessToken: String, wrapped: JsonObject): Boolean {
         val url = BuildConfig.SUPABASE_URL.trimEnd('/') +
             "/rest/v1/$TABLE_KEYS?on_conflict=user_id,pref_key"
         val body = JSONObject()
             .put("pref_key", KEYRING_ROW)
-            .put("payload", wrapped)
+            .put("payload", JSONObject(wrapped.toString()))
             .toString()
         val request = Request.Builder()
             .url(url)
@@ -5119,7 +5119,7 @@ object SupabaseSync {
         account: String,
         dek: ByteArray,
         newPassword: String
-    ): String? = withContext(Dispatchers.Default) {
+    ): JsonObject? = withContext(Dispatchers.Default) {
         val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
         val salt = crypto.newSalt()
         val kid = crypto.newKeyId()

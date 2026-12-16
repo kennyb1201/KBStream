@@ -14,7 +14,6 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListSaveOutcome
 import com.kennyb1201.kbstream.data.publiclists.PublicListTitle
 import com.kennyb1201.kbstream.data.publiclists.PublicListVendor
 import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
-import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
 import java.util.concurrent.ConcurrentHashMap
