@@ -1266,7 +1266,10 @@ object Diagnostics {
                 com.kennyb1201.kbstream.data.sync.secret.syncSecretsLine(
                     com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.counts(),
                     com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateWord(),
-                    com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.lockedSkipCount()
+                    com.kennyb1201.kbstream.data.sync.secret.SyncSecretTrace.lockedSkipCount(),
+                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.restoreOutcomeWord(),
+                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.restoreRetryCount(),
+                    com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.persistFailed()
                 )
             )
             // One word per SECRET row this device has seen (field 2026-12-13):

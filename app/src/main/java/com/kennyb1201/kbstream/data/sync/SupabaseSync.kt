@@ -4827,8 +4827,10 @@ object SupabaseSync {
      * The signed-in Supabase user id, or null when this process has no session
      * (or the session restore has not delivered one yet).
      */
-    private fun currentUserId(): String? =
-        runCatching { client?.auth?.currentUserOrNull()?.id }.getOrNull()
+    private fun currentUserId(): String? = runCatching {
+        client?.auth?.currentUserOrNull()?.id
+            ?: client?.auth?.currentSessionOrNull()?.user?.id
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     // ── Secret-blob key ring (release blocker spec 2026-12-11, F1) ───
 

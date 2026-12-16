@@ -118,11 +118,14 @@ internal object SyncSecretTrace {
 }
 
 /**
- * `sync secrets: secretBlobs=plain:N,enc:M ring=... pushed=... failed=... skipped=N`
+  * `sync secrets: secretBlobs=plain:N,enc:M ring=... pushed=... failed=... skipped=N (this run) ring restore=... retries=N`
  *
  * `plain` is what the field check must see reach 0; `enc` is what proves the
  * reader is decrypting rather than skipping; `ring` separates "converged"
- * from "this device never had a key".
+ * from "this device never had a key". The final `ring restore=...` segment
+ * names the last restore outcome (`unlocked`, `locked-no-key` or
+ * `locked-read-failed`) and how many bounded retries it used; `ring
+ * persist=failed` appears only when the local key write could not be verified.
  *
  * `skipped` is the count the locked branch adds, and it was invisible until
  * 2026-12-13: Dad's Fire Stick held the account's tracker keys in the cloud and
@@ -134,7 +137,10 @@ internal object SyncSecretTrace {
 internal fun syncSecretsLine(
     counts: SyncSecretTrace.Counts,
     ringState: String,
-    skippedLocked: Int
+    skippedLocked: Int,
+    restoreOutcome: String = SyncRingRestoreRules.Outcome.LOCKED_NO_KEY.word,
+    restoreRetries: Int = 0,
+    persistFailed: Boolean = false
 ): String = "sync secrets: secretBlobs=plain=${counts.plain},enc=${counts.enc} " +
     "ring=$ringState pushed=${counts.pushed} failed=${counts.failed} " +
     // `this run`, because every number here is this process's: the counters are
@@ -142,4 +148,9 @@ internal fun syncSecretsLine(
     // working push and looked like a device that had never published
     // (2026-12-13). The line's other half - what the cloud holds - is the row
     // verdicts below it, which are answered from what this run actually saw.
-    "skipped=$skippedLocked (this run)"
+    "skipped=$skippedLocked (this run) " +
+    // F2/F3 (spec 2026-12-15): name the restore outcome, its bounded retry
+    // count, and a failed local persist. Words and counts only - never a key,
+    // an account id or a stored value.
+    "ring restore=$restoreOutcome retries=$restoreRetries" +
+    (if (persistFailed) " ring persist=failed" else "")

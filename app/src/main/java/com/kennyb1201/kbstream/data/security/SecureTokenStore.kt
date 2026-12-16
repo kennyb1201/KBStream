@@ -253,6 +253,42 @@ object SecureTokenStore {
      */
     fun mode(name: String): StoreMode? = modes[name]
 
+    /**
+     * True when [name] has a non-empty file on disk in either format.
+     *
+     * Used by the key-ring restore to tell a genuinely fresh device (no file,
+     * no key) from a stored key that could not be read this time. No value is
+     * read here.
+     */
+    internal fun hasPersistedData(context: Context, name: String): Boolean {
+        val dir = File(context.applicationContext.filesDir, DIR)
+        fun nonEmpty(file: File): Boolean = file.isFile && file.length() > 0L
+        return nonEmpty(File(dir, "$name$ENCRYPTED_SUFFIX")) ||
+            nonEmpty(File(dir, "$name$PLAIN_SUFFIX"))
+    }
+
+    /**
+     * Drops the cached store for [name] without deleting its files, and clears
+     * a process-wide keyset failure so the next open tries the KeyStore again.
+     *
+     * Called between bounded key-ring restore retries: a keyset call that
+     * failed once on the first launch after an update must not turn an intact
+     * stored key into "no key" for the whole process.
+     */
+    internal fun reopenForRetry(context: Context, name: String): SharedPreferences {
+        val appContext = context.applicationContext
+        synchronized(cache) {
+            cache.remove(name)?.prefs?.close()
+            sessions.remove(name)
+            modes.remove(name)
+        }
+        if (!encryptionAvailable) {
+            encryptionAvailable = true
+            keyFailure = null
+        }
+        return prefs(appContext, name)
+    }
+
     /** True when any store this process opened is not encrypted. */
     fun isFallingBack(): Boolean = modes.values.any { it != StoreMode.ENCRYPTED }
 
@@ -456,9 +492,16 @@ object SecureTokenStore {
         // opened through the same encrypted-or-plain factory so its format is
         // whatever the build that wrote it used.
         val reader = plain(context, name)
-        val entries: Map<String, *> = runCatching { reader.all }.getOrNull().orEmpty()
-        val copied = copyInto(target, entries)
+        val read = runCatching { reader.all }
         reader.close()
+        if (read.isFailure) {
+            // A failed read is not an empty store: keep the file so the next
+            // open retries instead of deleting the only copy of the key.
+            Log.w(TAG, "could not read the plaintext fallback for '$name'; will retry")
+            return
+        }
+        val entries: Map<String, *> = read.getOrNull().orEmpty()
+        val copied = copyInto(target, entries)
         if (!copied) return
         runCatching { file.delete() }
         marker.edit().putBoolean(key, true).apply()

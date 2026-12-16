@@ -103,6 +103,19 @@ internal object SyncKeyRing {
             _restoreSettled.value = value
         }
 
+    /** Outcome of the last restore/persist answer, for the sync secrets line. */
+    @Volatile
+    private var restoreOutcome: SyncRingRestoreRules.Outcome =
+        SyncRingRestoreRules.Outcome.LOCKED_NO_KEY
+
+    /** How many bounded read retries the last restore used. */
+    @Volatile
+    private var restoreRetriesUsed: Int = 0
+
+    /** True when the last local key write could not be verified durable. */
+    @Volatile
+    private var persistFailure: Boolean = false
+
     /** True when SECRET blobs may be read and published for [account]. */
     fun isUnlockedFor(account: String?): Boolean =
         state == State.UNLOCKED && account != null && accountId == account && dek != null
@@ -130,16 +143,36 @@ internal object SyncKeyRing {
         this.state = State.UNLOCKED
         // A key in hand is the settled answer: never a transient state.
         this.restoreSettled = true
-        runCatching {
-            SecureTokenStore.prefs(context.applicationContext, STORE).edit()
-                .putString(KEY_DEK, Base64.getEncoder().encodeToString(dek))
+        this.restoreOutcome = SyncRingRestoreRules.Outcome.UNLOCKED
+        this.restoreRetriesUsed = 0
+
+        val encoded = Base64.getEncoder().encodeToString(dek)
+        val appContext = context.applicationContext
+        val persisted = runCatching {
+            val prefs = SecureTokenStore.prefs(appContext, STORE)
+            // F3: commit and read back. An apply() queued write can be lost
+            // when the update restarts the process, and a session-only store
+            // cannot survive a restart at all.
+            val committed = prefs.edit()
+                .putString(KEY_DEK, encoded)
                 .putString(KEY_KID, kid)
                 .putString(KEY_ACCOUNT, accountId)
-                .apply()
-        }.onFailure { e ->
+                .commit()
+            val readBack = prefs.getString(KEY_DEK, null) == encoded &&
+                prefs.getString(KEY_KID, null) == kid &&
+                prefs.getString(KEY_ACCOUNT, null) == accountId
+            val durableMode =
+                SecureTokenStore.mode(STORE) != SecureTokenStore.StoreMode.SESSION_ONLY
+            committed && readBack && durableMode
+        }.getOrElse { e ->
             // The cloud row still holds the wrapped key, so losing the local copy
             // costs a password prompt, not the data. Never a plaintext file.
             Log.w(TAG, "could not persist the data key: ${e.javaClass.simpleName}")
+            false
+        }
+        persistFailure = !persisted
+        if (!persisted) {
+            Log.w(TAG, "data key persistence could not be verified; persist=failed")
         }
     }
 
@@ -148,31 +181,121 @@ internal object SyncKeyRing {
      *
      * No password needed: the local copy is already this device's, protected by
      * the KeyStore like the session token next to it. False means LOCKED.
+     * A failed or empty read with a store file present is retried a bounded
+     * number of times first, because the first key-store read after an update
+     * can fail while the stored key is intact (spec 2026-12-15, F2).
      */
     fun restore(context: Context, accountId: String): Boolean {
+        if (accountId.isBlank()) {
+            // No account id yet is not evidence of a missing key. Leave the
+            // restore unsettled so a prompt cannot draw on a false LOCKED.
+            Log.w(TAG, "key ring restore skipped: account id is not available")
+            return false
+        }
         if (isUnlockedFor(accountId)) {
+            restoreOutcome = SyncRingRestoreRules.Outcome.UNLOCKED
+            restoreRetriesUsed = 0
             restoreSettled = true
             return true
         }
-        val restored = runCatching {
-            val prefs = SecureTokenStore.prefs(context.applicationContext, STORE)
-            val storedAccount = prefs.getString(KEY_ACCOUNT, null)
-            val stored = prefs.getString(KEY_DEK, null)
-            if (storedAccount != accountId || stored.isNullOrBlank()) {
-                false
-            } else {
-                dek = Base64.getDecoder().decode(stored)
-                keyId = prefs.getString(KEY_KID, "").orEmpty()
-                this.accountId = accountId
-                state = State.UNLOCKED
-                true
-            }
-        }.getOrElse { false }
+        val appContext = context.applicationContext
+        var result = readStoredKey(appContext, accountId, reopen = false)
+        var retries = 0
+        while (result is RingRead.ReadFailed &&
+            SyncRingRestoreRules.shouldRetry(SyncRingRestoreRules.ReadResult.READ_FAILED, retries)
+        ) {
+            retries++
+            runCatching { Thread.sleep(SyncRingRestoreRules.retryDelayMs(retries)) }
+            result = readStoredKey(appContext, accountId, reopen = true)
+        }
         // EVERY outcome settles, including "no key for this account": that is
         // the Fire Stick case this prompt exists for, and it must still ask.
         restoreSettled = true
-        return restored
+        restoreRetriesUsed = retries
+        return when (result) {
+            is RingRead.Unlocked -> {
+                dek = result.dek.copyOf()
+                keyId = result.kid
+                this.accountId = accountId
+                state = State.UNLOCKED
+                restoreOutcome = SyncRingRestoreRules.Outcome.UNLOCKED
+                persistFailure = false
+                true
+            }
+            RingRead.NoKey -> {
+                restoreOutcome = SyncRingRestoreRules.Outcome.LOCKED_NO_KEY
+                false
+            }
+            RingRead.ReadFailed -> {
+                restoreOutcome = SyncRingRestoreRules.Outcome.LOCKED_READ_FAILED
+                false
+            }
+        }
     }
+
+    private sealed class RingRead {
+        class Unlocked(val dek: ByteArray, val kid: String) : RingRead()
+        object NoKey : RingRead()
+        object ReadFailed : RingRead()
+    }
+
+    /** One bounded read attempt; never logs a key, an account id or a value. */
+    private fun readStoredKey(
+        appContext: Context,
+        accountId: String,
+        reopen: Boolean
+    ): RingRead {
+        val prefs = try {
+            if (reopen) SecureTokenStore.reopenForRetry(appContext, STORE)
+            else SecureTokenStore.prefs(appContext, STORE)
+        } catch (e: Exception) {
+            Log.w(TAG, "key ring store open failed: ${e.javaClass.simpleName}")
+            return RingRead.ReadFailed
+        }
+        val hasDisk = runCatching {
+            SecureTokenStore.hasPersistedData(appContext, STORE)
+        }.getOrDefault(false)
+        val storedAccount: String?
+        val storedKid: String?
+        val storedDek: String?
+        try {
+            storedAccount = prefs.getString(KEY_ACCOUNT, null)
+            storedKid = prefs.getString(KEY_KID, null)
+            storedDek = prefs.getString(KEY_DEK, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "key ring read failed: ${e.javaClass.simpleName}")
+            return RingRead.ReadFailed
+        }
+        if (storedAccount == null && storedDek == null) {
+            // An empty answer beside a non-empty store file is a failed read,
+            // not a fresh device: retry before calling it locked-no-key.
+            return if (hasDisk) RingRead.ReadFailed else RingRead.NoKey
+        }
+        if (storedAccount != null && storedAccount != accountId) {
+            return RingRead.NoKey
+        }
+        if (storedAccount == null || storedDek.isNullOrBlank()) {
+            return RingRead.ReadFailed
+        }
+        val bytes = try {
+            Base64.getDecoder().decode(storedDek)
+        } catch (e: Exception) {
+            Log.w(TAG, "stored key could not be decoded: ${e.javaClass.simpleName}")
+            return RingRead.ReadFailed
+        }
+        if (bytes.isEmpty()) return RingRead.ReadFailed
+        return RingRead.Unlocked(bytes, storedKid.orEmpty())
+    }
+
+    /** Diagnostics only: `unlocked` / `locked-no-key` / `locked-read-failed`. */
+    fun restoreOutcomeWord(): String = restoreOutcome.word
+
+    /** Diagnostics only: bounded retries used by the last restore. */
+    fun restoreRetryCount(): Int = restoreRetriesUsed
+
+    /** Diagnostics only: true when the local key write could not be verified. */
+    fun persistFailed(): Boolean = persistFailure
+
 
     /**
      * An explicit unlock ATTEMPT answered, whatever its answer was (2026-12-13).
@@ -208,8 +331,11 @@ internal object SyncKeyRing {
         // A wiped device knows it holds nothing; a sign-out is not a restore in
         // flight.
         restoreSettled = true
+        restoreOutcome = SyncRingRestoreRules.Outcome.LOCKED_NO_KEY
+        restoreRetriesUsed = 0
+        persistFailure = false
         runCatching {
-            SecureTokenStore.prefs(context.applicationContext, STORE).edit().clear().apply()
+            SecureTokenStore.prefs(context.applicationContext, STORE).edit().clear().commit()
         }
     }
 
