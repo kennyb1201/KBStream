@@ -206,7 +206,7 @@ class PlayerLiveSeekRowContractTest {
         assertTrue(
             "it still declares its own progress bar - that is the only thing " +
                 "showing where the viewer is in the current programme (F3)",
-            xml.contains("android:id=\"@+id/live_program_progress\"")
+            xml.contains("android:id=\"@+id/live_osd_progress\"")
         )
 
         val chrome = source(CHROME)
@@ -214,7 +214,7 @@ class PlayerLiveSeekRowContractTest {
         assertFalse(
             "and hiding the scrub row never reaches the programme indicator - " +
                 "it only touches the seek row",
-            setter.contains("liveProgramProgress") || setter.contains("live_program_progress")
+            setter.contains("liveOsd") || setter.contains("live_osd_progress")
         )
     }
 

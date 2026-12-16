@@ -1869,14 +1869,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var streamWidth = 0
     private var streamHeight = 0
 
-    /**
-     * The zap banner's identity line ("CH 101  •  LIVE  •  SPORT") without the
-     * resolution. Kept so the line can be rebuilt the moment the new stream
-     * tells the player its size: the banner paints at zap time, before the new
-     * channel has a video track, and the outgoing channel's resolution must
-     * never be shown against it.
-     */
-    private var zapLabelParts: List<String> = emptyList()
     private var streamBitrate = 0
 
     /**
@@ -2348,41 +2340,46 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var trailerRefusalResumed = false
 
-    // Zap banner (CH+/CH- channel info overlay) — bound in bindViews(),
-    // populated by showZapBanner() during a live-channel zap.
+    /** The views of one compact live OSD instance (spec 2026-12-15). */
+    private class LiveOsdBinding(val root: View) {
+        val logo: ImageView = root.findViewById(R.id.live_osd_logo)
+        val content: View = root.findViewById(R.id.live_osd_content)
+        val title: TextView = root.findViewById(R.id.live_osd_title)
+        val now: TextView = root.findViewById(R.id.live_osd_now)
+        val metaRow: View = root.findViewById(R.id.live_osd_meta_row)
+        val time: TextView = root.findViewById(R.id.live_osd_time)
+        val progress: ProgressBar = root.findViewById(R.id.live_osd_progress)
+        val remaining: TextView = root.findViewById(R.id.live_osd_remaining)
+        val quality: TextView = root.findViewById(R.id.live_osd_quality)
+        val desc: TextView = root.findViewById(R.id.live_osd_desc)
+        val next: TextView = root.findViewById(R.id.live_osd_next)
+        var logoSet = false
+        var logoUrl: String? = null
+        var lastProgress = -1
+        var lastRemainingMinute = -1
+    }
+
+    // Compact redundant guide OSD (channel-change banner / Info press).
     private var zapBanner: View? = null
-    private var zapLogo: ImageView? = null
-    private var zapChannelLabel: TextView? = null
-    private var zapChannelName: TextView? = null
+    private var zapOsd: LiveOsdBinding? = null
 
     /**
-     * The channel the visible zap banner is about, by GUIDE ID.
+     * The channel the visible zap overlay is about, by GUIDE ID.
      *
-     * The id, not the name on [zapChannelName]: a lineup can hold two entries
-     * with the same name (a duplicated local feed, the same network from two
-     * groups), and a slow EPG read that guarded on the name could repaint the
-     * banner with the OTHER entry's now/next (audit E-I7, 2026-10-27). Null
-     * until a zap has raised a banner.
+     * A lineup can hold two entries with the same name (a duplicated local feed,
+     * the same network from two groups), and a slow EPG read that guarded on the
+     * name could repaint the banner with the OTHER entry's now/next (audit
+     * E-I7, 2026-10-27). Null until a zap has raised the overlay.
      */
     private var zapChannelId: String? = null
-    private var zapNowTitle: TextView? = null
-    private var zapNowMeta: TextView? = null
-    private var zapNowProgress: ProgressBar? = null
-    private var zapNowDesc: TextView? = null
-    private var zapNextTitle: TextView? = null
 
     /**
-     * Live-only program block inside the controls overlay: what is on NOW
-     * (title, air window, elapsed progress, synopsis) and what is next, from
-     * the same guide rows the zap banner reads. Gone for VOD, where the
-     * episode row carries instead.
+     * The same compact OSD inside the controls overlay for a live channel,
+     * inflated into the shared chrome's `chrome_extra_top` slot. Gone for VOD,
+     * where the episode row carries instead.
      */
     private var liveProgramBlock: View? = null
-    private var liveProgramStatus: TextView? = null
-    private var liveProgramTitle: TextView? = null
-    private var liveProgramProgress: ProgressBar? = null
-    private var liveProgramDesc: TextView? = null
-    private var liveProgramNext: TextView? = null
+    private var liveProgramOsd: LiveOsdBinding? = null
 
     /**
      * True once the arrival banner for this live channel has been shown, so a
@@ -2494,14 +2491,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
-     * "LIVE  •  CH 5  •  SPORTS" prefix of the block's status line. Kept
-     * beside the program's own air window because the prefix describes the
-     * channel (fixed for as long as it plays) while the window changes with
-     * every program.
-     */
-    private var liveProgramScope = "LIVE"
-
-    /**
      * Channel-number entry HUD and its pending commits. Typing digits while
      * watching live TV tunes directly, the way a set-top box does, so this
      * lives alongside the zap state.
@@ -2520,7 +2509,28 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Defensive: after onDestroy the callback can still sit in the
         // looper queue for a few seconds; touching the detached view is
         // harmless but pointless, so skip it once the activity is gone.
-        if (!isDestroyed) KbViewMotion.fadeOut(zapBanner)
+        if (!isDestroyed) {
+            zapHandler.removeCallbacks(zapOsdTickRunnable)
+            KbViewMotion.fadeOut(zapBanner)
+        }
+    }
+
+    /**
+     * Advances the channel-change OSD's progress once per second while it is
+     * visible (spec 2026-12-15, F2). It only reads the cached EPG snapshot and
+     * updates an int; no query, no per-frame allocation.
+     */
+    private val zapOsdTickRunnable = object : Runnable {
+        override fun run() {
+            if (isDestroyed || zapBanner?.visibility != View.VISIBLE) return
+            val binding = zapOsd
+            val channel = currentZapChannel()
+            val now = channel?.let { zapEpgCache[zapEpgCacheKey(it)]?.now }
+            if (binding != null && now != null) {
+                updateLiveOsdProgress(binding, now, System.currentTimeMillis())
+            }
+            zapHandler.postDelayed(this, 1_000L)
+        }
     }
 
     /**
@@ -2762,35 +2772,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
-     * Transient channel-info banner: channel identity + the NOW program
-     * (with a progress bar) and NEXT. EPG data comes from the same Room DB
-     * the guide uses, keyed off the channel's resolved guide id.
+     * Transient compact guide OSD: channel logo, program title + Now, time
+     * range, thin progress, minutes left, quality, one-line description and
+     * the next program. EPG data comes from the same Room DB the guide uses,
+     * keyed off the channel's resolved guide id (spec 2026-12-15, F1/F2).
      */
     private fun showZapBanner(channel: LiveChannelZapRegistry.ZapChannel) {
         val banner = zapBanner ?: return
+        if (zapOsd == null) return
 
-        // The lineup is the group the guide was browsing, not the whole
-        // playlist, so name that group: it explains where UP/DOWN is moving
-        // through (and why a channel that lives elsewhere won't come up).
-        val scopeLabel = LiveChannelZapRegistry.browsingGroup()
-            ?.takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
-            ?.uppercase()
-        zapLabelParts = buildList {
-            if (channel.chno?.isNotBlank() == true) add("CH ${channel.chno}")
-            add("LIVE")
-            scopeLabel?.let(::add)
-        }
-        renderZapChannelLabel()
-        zapChannelName?.text = channel.name
         zapChannelId = channel.channelId
-        if (channel.logoUrl.isNullOrBlank()) {
-            zapLogo?.setImageDrawable(null)
-        } else {
-            // A channel logo is transparent art: 8888 (see [logoRequest]).
-            zapLogo?.let { view ->
-                view.load(logoRequest(view.context, channel.logoUrl))
-            }
-        }
 
         // One key per channel and source set, shared with the overlay's
         // program block: read through the same accessor, so a channel the
@@ -2799,7 +2790,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val cached = zapEpgCache[cacheKey]
 
         // Synchronous paint with whatever we already know.
-        applyZapEpg(cached)
+        applyZapEpg(channel, cached)
         // Rises and fades on every zap: channel-surfing is the surface this
         // shows up on, and each hop used to hard-cut the banner in.
         KbViewMotion.fadeIn(banner)
@@ -2808,6 +2799,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // mid-press.
         zapHandler.removeCallbacks(zapBannerHideRunnable)
         zapHandler.postDelayed(zapBannerHideRunnable, ZAP_BANNER_VISIBLE_MS)
+        zapHandler.removeCallbacks(zapOsdTickRunnable)
+        zapHandler.postDelayed(zapOsdTickRunnable, 1_000L)
 
         scope?.launch {
             val info = resolveZapEpg(channel, cached)
@@ -2823,7 +2816,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 zapChannelId == channel.channelId &&
                 currentUrl == channel.streamUrl
             ) {
-                applyZapEpg(info)
+                applyZapEpg(channel, info)
             }
         }
     }
@@ -2936,61 +2929,189 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         normalizeResolution(streamWidth, streamHeight)
             .takeIf { it != "—" }
 
-    /** Zap banner identity line, resolution included once it is known. */
-    private fun renderZapChannelLabel() {
-        if (zapLabelParts.isEmpty()) return
-        zapChannelLabel?.text = buildList {
-            addAll(zapLabelParts)
-            streamResolutionLabel()?.let(::add)
-        }.joinToString("  •  ")
+    /** Binds one compact OSD instance and installs its edge-fading scrim. */
+    private fun bindLiveOsd(root: View): LiveOsdBinding {
+        root.background = LiveOsdScrimDrawable()
+        return LiveOsdBinding(root)
     }
 
     /**
-     * Repaints the live overlays that carry the resolution when it arrives or
-     * changes (a channel switch, or an adaptive ladder step). No-ops when the
-     * banner or the block is not on screen.
+     * Repaints the live overlays that carry the quality tag when the stream's
+     * resolution arrives or changes (a channel switch, or an adaptive ladder
+     * step). No-ops when the banner or the block is not on screen.
      */
     private fun refreshResolutionLabels() {
         if (!isLiveChannel) return
-        if (zapBanner?.visibility == View.VISIBLE) renderZapChannelLabel()
+        if (zapBanner?.visibility == View.VISIBLE) {
+            currentZapChannel()?.let { channel ->
+                applyZapEpg(channel, zapEpgCache[zapEpgCacheKey(channel)])
+            }
+        }
         if (liveProgramBlock?.visibility == View.VISIBLE) refreshLiveProgramBlock()
     }
 
-    private fun applyZapEpg(info: ZapEpgInfo?) {
+    private fun applyZapEpg(
+        channel: LiveChannelZapRegistry.ZapChannel,
+        info: ZapEpgInfo?
+    ) {
+        zapOsd?.let { binding -> renderLiveOsd(binding, channel, info) }
+    }
+
+    /**
+     * Paints the compact guide OSD from one now/next snapshot. Missing EPG
+     * lines are hidden one by one; no placeholder text is ever written.
+     */
+    private fun renderLiveOsd(
+        binding: LiveOsdBinding,
+        channel: LiveChannelZapRegistry.ZapChannel,
+        info: ZapEpgInfo?
+    ) {
+        bindLiveOsdLogo(binding, channel.logoUrl)
         val now = info?.now
-        if (now == null) {
-            // Distinguish "still loading" from "this channel has no guide":
-            // the async lookup paints the real state within a beat.
-            zapNowTitle?.text = if (info == null) "…" else "No guide data"
-            zapNowMeta?.text = ""
-            zapNowProgress?.visibility = View.GONE
-            zapNowDesc?.visibility = View.GONE
-            zapNextTitle?.text = ""
-            return
+        val nowMs = System.currentTimeMillis()
+        val title = now?.title?.trim().orEmpty().ifBlank { channel.name.trim() }
+        val live = now != null &&
+            LiveOsdRules.isLive(nowMs, now.startUtcMillis, now.endUtcMillis)
+
+        binding.title.text = title
+        binding.title.visibility = if (title.isEmpty()) View.GONE else View.VISIBLE
+        binding.now.visibility = if (live) View.VISIBLE else View.GONE
+
+        val timeRange = now?.let {
+            LiveOsdRules.timeRange(
+                zapTime(it.startUtcMillis),
+                zapTime(it.endUtcMillis)
+            )
+        }
+        binding.time.text = timeRange.orEmpty()
+        binding.time.visibility = if (timeRange == null) View.GONE else View.VISIBLE
+
+        val progressVisible = now != null && now.endUtcMillis > now.startUtcMillis
+        binding.progress.visibility = if (progressVisible) View.VISIBLE else View.GONE
+        binding.remaining.visibility = if (progressVisible) View.VISIBLE else View.GONE
+        if (now != null && progressVisible) {
+            updateLiveOsdProgress(binding, now, nowMs, forceRemaining = true)
+        } else {
+            binding.remaining.text = ""
+            binding.lastProgress = -1
+            binding.lastRemainingMinute = -1
         }
 
-        zapNowTitle?.text = now.title
-        zapNowMeta?.text = buildString {
-            append(zapTime(now.startUtcMillis))
-            append(" – ")
-            append(zapTime(now.endUtcMillis))
-            now.category?.takeIf { it.isNotBlank() }?.let { append("  •  ").append(it) }
+        val quality = streamResolutionLabel().orEmpty()
+        binding.quality.text = quality
+        binding.quality.visibility = if (quality.isBlank()) View.GONE else View.VISIBLE
+        binding.metaRow.visibility = if (
+            timeRange != null || progressVisible || quality.isNotBlank()
+        ) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
 
-        val span = (now.endUtcMillis - now.startUtcMillis).coerceAtLeast(1L)
-        val elapsed = (System.currentTimeMillis() - now.startUtcMillis)
-            .coerceIn(0L, span)
-        val synopsis = now.description?.trim().orEmpty()
-        zapNowDesc?.text = synopsis
-        zapNowDesc?.visibility = if (synopsis.isEmpty()) View.GONE else View.VISIBLE
+        val description = now?.description?.trim().orEmpty()
+        binding.desc.text = description
+        binding.desc.visibility = if (description.isEmpty()) View.GONE else View.VISIBLE
 
-        zapNowProgress?.visibility = View.VISIBLE
-        zapNowProgress?.max = 1000
-        zapNowProgress?.progress = ((elapsed * 1000L) / span).toInt()
+        val next = info?.next?.takeIf { it.title.isNotBlank() }
+        val nextLine = next?.let {
+            LiveOsdRules.nextLine(
+                zapTime(it.startUtcMillis),
+                zapTime(it.endUtcMillis),
+                it.title
+            )
+        }.orEmpty()
+        binding.next.text = nextLine
+        binding.next.visibility = if (nextLine.isEmpty()) View.GONE else View.VISIBLE
 
-        zapNextTitle?.text = info?.next?.let { next ->
-            "Next  " + zapTime(next.startUtcMillis) + "  " + next.title
-        } ?: ""
+        fitLiveOsdWidth(binding)
+    }
+
+    private fun bindLiveOsdLogo(binding: LiveOsdBinding, logoUrl: String?) {
+        val normalized = logoUrl?.takeIf { it.isNotBlank() }
+        if (binding.logoSet && binding.logoUrl == normalized) return
+        binding.logoSet = true
+        binding.logoUrl = normalized
+        if (normalized == null) {
+            binding.logo.setImageDrawable(null)
+            binding.logo.visibility = View.GONE
+        } else {
+            // A channel logo is transparent art: 8888 (see [logoRequest]).
+            binding.logo.visibility = View.VISIBLE
+            binding.logo.load(logoRequest(binding.logo.context, normalized))
+        }
+        val lp = binding.content.layoutParams as? ViewGroup.MarginLayoutParams
+        if (lp != null) {
+            lp.marginStart = if (normalized == null) {
+                0
+            } else {
+                (12f * binding.root.resources.displayMetrics.density).toInt()
+            }
+            binding.content.layoutParams = lp
+        }
+    }
+
+    /** One-second progress update; no view allocation and no query. */
+    private fun updateLiveOsdProgress(
+        binding: LiveOsdBinding,
+        now: EpgProgramRow,
+        nowMs: Long,
+        forceRemaining: Boolean = false
+    ) {
+        val progress = LiveOsdRules.progress(nowMs, now.startUtcMillis, now.endUtcMillis)
+        if (binding.lastProgress != progress) {
+            binding.lastProgress = progress
+            binding.progress.progress = progress
+        }
+        val minutes = LiveOsdRules.remainingMinutes(nowMs, now.endUtcMillis)
+        if (forceRemaining || binding.lastRemainingMinute != minutes) {
+            binding.lastRemainingMinute = minutes
+            binding.remaining.text = LiveOsdRules.remainingLabel(minutes)
+        }
+    }
+
+    /** Hugs the longest line, capped at about half the TV width. */
+    private fun fitLiveOsdWidth(binding: LiveOsdBinding) {
+        val root = binding.root
+        val display = root.resources.displayMetrics
+        val edgeMarginPx = (96f * display.density).toInt()
+        val maxWidth = minOf(
+            LiveOsdRules.maxWidthPx(
+                display.widthPixels,
+                com.kennyb1201.kbstream.FormFactor.isTv
+            ),
+            (display.widthPixels - edgeMarginPx).coerceAtLeast(1)
+        ).coerceAtLeast(1)
+        val horizontalPadding = root.paddingLeft + root.paddingRight
+        val logoWidth = if (binding.logo.visibility == View.VISIBLE) {
+            binding.logo.layoutParams?.width?.takeIf { it > 0 }
+                ?: (64f * display.density).toInt()
+        } else {
+            0
+        }
+        val contentGap =
+            (binding.content.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+        val nowArea = if (binding.now.visibility == View.VISIBLE) {
+            binding.now.measure(
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val nowLp = binding.now.layoutParams as? ViewGroup.MarginLayoutParams
+            binding.now.measuredWidth + (nowLp?.marginStart ?: 0)
+        } else {
+            0
+        }
+        binding.title.maxWidth = (maxWidth - horizontalPadding - logoWidth - contentGap - nowArea)
+            .coerceAtLeast(0)
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val targetWidth = root.measuredWidth.coerceAtMost(maxWidth)
+        val lp = root.layoutParams ?: return
+        if (lp.width != targetWidth) {
+            lp.width = targetWidth
+            root.requestLayout()
+        }
     }
 
     private fun trimZapEpgCache() {
@@ -3031,6 +3152,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun refreshLiveProgramBlock() {
         val block = liveProgramBlock ?: return
+        val binding = liveProgramOsd ?: return
         if (!isLiveChannel) {
             block.visibility = View.GONE
             return
@@ -3043,19 +3165,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             return
         }
 
-        val scopeLabel = LiveChannelZapRegistry.browsingGroup()
-            ?.takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
-            ?.uppercase()
-        liveProgramScope = buildList {
-            add("LIVE")
-            channel.chno?.takeIf { it.isNotBlank() }?.let { add("CH $it") }
-            scopeLabel?.let(::add)
-        }.joinToString("  \u2022  ")
-
         val cacheKey = zapEpgCacheKey(channel)
         val cached = zapEpgCache[cacheKey]
         // Instant paint with what we already know, then re-read if stale.
-        applyLiveEpg(cached, channel.name)
+        renderLiveOsd(binding, channel, cached)
         block.visibility = View.VISIBLE
 
         scope?.launch {
@@ -3068,75 +3181,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 isLiveChannel &&
                 currentZapChannel()?.channelId == channel.channelId
             ) {
-                applyLiveEpg(info, channel.name, fresh = true)
+                renderLiveOsd(binding, channel, info)
             }
         }
-    }
-
-    /**
-     * One now/next snapshot into the overlay's live block: program title,
-     * its air window (start and end), a progress bar for how far in we are,
-     * the synopsis, and what follows.
-     */
-    private fun applyLiveEpg(
-        info: ZapEpgInfo?,
-        channelName: String,
-        fresh: Boolean = false
-    ) {
-        val now = info?.now
-        if (now == null) {
-            // "…" only reads as loading while a read is still in flight;
-            // otherwise the channel genuinely has no guide rows.
-            liveProgramTitle?.text = if (info == null) {
-                "\u2026"
-            } else if (channelName.isNotBlank()) {
-                channelName
-            } else {
-                "No program data"
-            }
-            liveProgramStatus?.text = buildList {
-                add(liveProgramScope)
-                streamResolutionLabel()?.let(::add)
-            }.joinToString("  •  ")
-            liveProgramProgress?.visibility = View.GONE
-            liveProgramDesc?.visibility = View.GONE
-            liveProgramDesc?.text = ""
-            liveProgramNext?.text = if (info == null) "" else "No guide data for this channel"
-            return
-        }
-
-        liveProgramTitle?.text = now.title
-        liveProgramStatus?.text = buildList {
-            add(liveProgramScope)
-            streamResolutionLabel()?.let(::add)
-            add(
-                zapTime(now.startUtcMillis) +
-                    " \u2013 " +
-                    zapTime(now.endUtcMillis)
-            )
-            now.category?.takeIf { it.isNotBlank() }?.let(::add)
-        }.joinToString("  \u2022  ")
-
-        val span = (now.endUtcMillis - now.startUtcMillis).coerceAtLeast(1L)
-        val elapsed = (System.currentTimeMillis() - now.startUtcMillis)
-            .coerceIn(0L, span)
-        liveProgramProgress?.visibility = View.VISIBLE
-        liveProgramProgress?.max = 1000
-        liveProgramProgress?.progress = ((elapsed * 1000L) / span).toInt()
-
-        val synopsis = now.description?.trim().orEmpty()
-        liveProgramDesc?.text = synopsis
-        liveProgramDesc?.visibility = if (synopsis.isEmpty()) View.GONE else View.VISIBLE
-
-        liveProgramNext?.text = info.next?.let { next ->
-            "Up next  " + zapTime(next.startUtcMillis) + "  " + next.title
-        } ?: if (fresh) "No guide data for what follows" else ""
     }
 
     /**
      * Per-second tick while the overlay is up: advance the program progress
-     * bar, and roll the block over to the next program once the current one
-     * ends (the rows are re-read, never guessed from the clock).
+     * bar and remaining-minutes label, and roll the block over to the next
+     * program once the current one ends (the rows are re-read, never guessed
+     * from the clock).
      */
     private fun tickLiveProgramBlock() {
         if (!isLiveChannel || liveProgramBlock?.visibility != View.VISIBLE) return
@@ -3146,9 +3200,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val nowMs = System.currentTimeMillis()
 
         if (now != null && nowMs < now.endUtcMillis) {
-            val span = (now.endUtcMillis - now.startUtcMillis).coerceAtLeast(1L)
-            liveProgramProgress?.progress =
-                (((nowMs - now.startUtcMillis).coerceIn(0L, span) * 1000L) / span).toInt()
+            liveProgramOsd?.let { binding ->
+                updateLiveOsdProgress(binding, now, nowMs)
+            }
             return
         }
 
@@ -5378,11 +5432,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         liveSlot.addView(liveBlock)
         liveSlot.visibility = View.VISIBLE
         liveProgramBlock = liveBlock
-        liveProgramStatus = liveBlock.findViewById(R.id.live_program_status)
-        liveProgramTitle = liveBlock.findViewById(R.id.live_program_title)
-        liveProgramProgress = liveBlock.findViewById(R.id.live_program_progress)
-        liveProgramDesc = liveBlock.findViewById(R.id.live_program_desc)
-        liveProgramNext = liveBlock.findViewById(R.id.live_program_next)
+        liveProgramOsd = bindLiveOsd(liveBlock)
         val channelSlot = findViewById<LinearLayout>(R.id.chrome_extra_controls)
         val channelBar = layoutInflater.inflate(
             R.layout.player_exo_channel_buttons,
@@ -5416,9 +5466,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val moved = chromeThemeMoved(this)
         if (!moved && !liveChromeThemed) return
         val accent = themeAccentColor(this)
-        // The two accent-coloured elements of the live block.
-        liveProgramStatus?.setTextColor(accent)
-        liveProgramProgress?.progressTintList = ColorStateList.valueOf(accent)
+        // The Now marker, quality tag and program bar take the theme accent.
+        listOfNotNull(zapOsd, liveProgramOsd).forEach { osd ->
+            osd.now.setTextColor(accent)
+            osd.quality.setTextColor(accent)
+            osd.progress.progressTintList = ColorStateList.valueOf(accent)
+        }
         // The shared seek bar is themed by the walk; it is re-pinned here
         // because this pass also runs on every show (S3).
         seekbar.progressTintList = ColorStateList.valueOf(accent)
@@ -5438,15 +5491,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         subtitleAssImage = findViewById(R.id.custom_subtitle_image)
         p5VideoGlesView = findViewById(R.id.p5_video_gles_view)
         liveBadge = findViewById(R.id.live_badge)
-        zapBanner = findViewById(R.id.zap_banner)
-        zapLogo = findViewById(R.id.zap_logo)
-        zapChannelLabel = findViewById(R.id.zap_channel_label)
-        zapChannelName = findViewById(R.id.zap_channel_name)
-        zapNowTitle = findViewById(R.id.zap_now_title)
-        zapNowMeta = findViewById(R.id.zap_now_meta)
-        zapNowProgress = findViewById(R.id.zap_now_progress)
-        zapNowDesc = findViewById(R.id.zap_now_desc)
-        zapNextTitle = findViewById(R.id.zap_next_title)
+        zapBanner = findViewById(R.id.zap_banner) ?: findViewById(R.id.live_osd_root)
+        zapBanner?.let { banner ->
+            (banner.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
+                lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
+                val edge = (32f * resources.displayMetrics.density).toInt()
+                lp.marginStart = edge
+                lp.bottomMargin = edge
+                banner.layoutParams = lp
+            }
+            zapOsd = bindLiveOsd(banner)
+        }
         // The live-only chrome is NOT inflated here (m20): bindLiveViews() does
         // that, and only for a channel session. It used to happen on every
         // session including VOD, adding the program block and the channel
@@ -6556,6 +6611,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // remotes have no dedicated channel keys: UP/DOWN step through the
             // lineup in order, while LEFT/RIGHT are the previous-channel
             // toggle.
+            // Remote Info key: raise the same compact guide OSD as a channel
+            // change, with the same auto-hide timing. Live channels only.
+            KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_TV_INFO -> {
+                if (isLiveChannel) {
+                    if ((event?.repeatCount ?: 0) == 0) {
+                        currentZapChannel()?.let { showZapBanner(it) }
+                    }
+                    return true
+                }
+            }
             KeyEvent.KEYCODE_CHANNEL_UP -> {
                 if (isLiveChannel) { zapByOffset(+1); return true }
             }

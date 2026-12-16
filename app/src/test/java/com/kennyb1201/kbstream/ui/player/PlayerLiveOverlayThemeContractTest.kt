@@ -73,12 +73,12 @@ class PlayerLiveOverlayThemeContractTest {
         val themeLive = between(activity, "private fun themeLiveChrome(", "private fun bindViews(")
 
         assertTrue(
-            "the \"LIVE • group\" status line - the gold one in the report",
-            themeLive.contains("liveProgramStatus?.setTextColor(accent)")
+            "the Now marker takes the accent",
+            themeLive.contains("osd.now.setTextColor(accent)")
         )
         assertTrue(
             "and the programme progress bar",
-            themeLive.contains("liveProgramProgress?.progressTintList = ColorStateList.valueOf(accent)")
+            themeLive.contains("osd.progress.progressTintList = ColorStateList.valueOf(accent)")
         )
         assertTrue(
             "both read the ONE accent the rest of the app paints",
