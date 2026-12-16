@@ -168,8 +168,8 @@ internal object TvdbEpisodeGapRepository {
             if (index < 0) continue
             val episode = out[index]
             val credits = tvdbEpisodeCreditsFill(
-                tmdbCastNames = emptyList(),
-                tmdbDirectors = emptyList(),
+                tmdbCastNames = episode.guestStars,
+                tmdbDirectors = episode.directors,
                 characters = extras.characters,
                 crewNames = extras.directors
             )
@@ -182,8 +182,10 @@ internal object TvdbEpisodeGapRepository {
             val updated = episode.copy(
                 name = translation?.name ?: episode.name,
                 overview = translation?.overview ?: episode.overview,
-                guestStars = credits?.guestStars ?: episode.guestStars,
-                directors = credits?.directors ?: episode.directors,
+                guestStars = credits?.guestStars?.takeIf { it.isNotEmpty() }
+                    ?: episode.guestStars,
+                directors = credits?.directors?.takeIf { it.isNotEmpty() }
+                    ?: episode.directors,
                 finaleMarker = tvdbFinaleFill(episode.finaleMarker, extras.finaleType)
                     ?: episode.finaleMarker
             )

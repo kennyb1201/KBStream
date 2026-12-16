@@ -82,7 +82,8 @@ class EpisodeRatingFallbackContractTest {
         assertTrue(
             "omdb answers only the episodes series-graph left blank, and never overwrites it",
             viewModelText.contains("it.episodeNumber !in seriesGraphSeason") &&
-                viewModelText.contains("(season to (seriesGraphSeason + ratings))")
+                viewModelText.contains("val existing = _episodeRatings.value[season].orEmpty()") &&
+                viewModelText.contains("(season to (existing + ratings + seriesGraphSeason))")
         )
     }
 
@@ -91,7 +92,8 @@ class EpisodeRatingFallbackContractTest {
         assertTrue(
             "its own flow, so a title's MAL scores never stand in for its IMDb fallback",
             viewModel.contains("private val _episodeMalRatings =") &&
-                viewModel.contains("_episodeMalRatings.value = _episodeMalRatings.value + scores.mal")
+                viewModel.contains("mergedMal[s] = mergedMal[s].orEmpty() + map") &&
+                viewModel.contains("_episodeMalRatings.value = mergedMal")
         )
         assertTrue(
             "and it is cleared with the title's other scores",

@@ -143,9 +143,10 @@ fun SyncSection() {
 
             Text(
                 text = "Syncs watch history, resume positions, watched status, " +
-                    "add-ons, IPTV sources, Simkl sign-in, display settings, and " +
+                    "add-ons, IPTV sources, Trakt session, display settings, and " +
                     "your subtitle style + audio/subtitle language choices. " +
-                    "Decoder settings stay per-device.",
+                    "Each device connects Simkl separately. Decoder settings " +
+                    "stay per-device.",
                 color = KBTextLo,
                 modifier = Modifier.padding(top = 6.dp)
             )

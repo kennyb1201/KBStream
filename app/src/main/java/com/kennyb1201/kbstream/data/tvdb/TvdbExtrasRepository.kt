@@ -206,52 +206,6 @@ internal object TvdbExtrasRepository {
         return fill
     }
 
-    /**
-     * F11: episode credits gap-fill (names only). Fetches the episode extended
-     * record only when the caller has an episode id and thin TMDB credits.
-     */
-    suspend fun episodeCreditsFor(
-        context: Context,
-        episodeId: Int?,
-        tmdbCastNames: List<String>,
-        tmdbDirectors: List<String>,
-        background: Boolean = false
-    ): TvdbEpisodeCreditsFill? {
-        val extras = episodeExtras(context, episodeId, background = background) ?: return null
-        return tvdbEpisodeCreditsFill(
-            tmdbCastNames = tmdbCastNames,
-            tmdbDirectors = tmdbDirectors,
-            characters = extras.characters,
-            crewNames = extras.directors
-        )
-    }
-
-    /**
-     * F19: the TVDB person image for [personName] only where the existing
-     * TMDB actor image is missing. Existing actor flow only; no person page.
-     */
-    fun personImageFill(
-        tmdbImage: String?,
-        characters: List<TvdbCharacterCredit>,
-        personName: String
-    ): String? {
-        return tvdbPersonImageFill(tmdbImage, tvdbPersonImageFor(personName, characters))
-    }
-
-    /** F10: the cached TVDB season poster URL for one season, if any. */
-    suspend fun seasonPoster(
-        context: Context,
-        tvdbId: Int?,
-        season: Int,
-        background: Boolean = false
-    ): String? {
-        if (season < 0) return null
-        return seriesExtras(context, tvdbId, background = background)
-            ?.seasonImages
-            ?.get(season)
-            ?.takeIf { it.isNotBlank() }
-    }
-
     // ── F12: local alias index ────────────────────────────────────────────
 
     private fun loadAliasEntries(context: Context): MutableList<TvdbAliasEntry> {

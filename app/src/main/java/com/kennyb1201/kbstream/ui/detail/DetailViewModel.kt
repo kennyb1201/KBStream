@@ -4295,10 +4295,18 @@ for ((metaAddon, response, error) in probeResults) {
                 }.getOrDefault(SeriesGraphScores(emptyMap(), emptyMap()))
                 if (imdbId != requestedFor) return@launch
                 if (!scores.isEmpty) {
-                    _episodeRatings.value = _episodeRatings.value + scores.imdb
+                    val mergedImdb = _episodeRatings.value.toMutableMap()
+                    for ((s, map) in scores.imdb) {
+                        mergedImdb[s] = mergedImdb[s].orEmpty() + map
+                    }
+                    _episodeRatings.value = mergedImdb
                     // The MAL plates are filed with the same answer: they are
                     // not a fallback, so nothing downstream asks for them.
-                    _episodeMalRatings.value = _episodeMalRatings.value + scores.mal
+                    val mergedMal = _episodeMalRatings.value.toMutableMap()
+                    for ((s, map) in scores.mal) {
+                        mergedMal[s] = mergedMal[s].orEmpty() + map
+                    }
+                    _episodeMalRatings.value = mergedMal
                     seriesGraphSeason = scores.imdb[season].orEmpty()
                     // A season with no episode left blank needs no second leg.
                     val hasGap = _episodes.value.any {
@@ -4319,9 +4327,11 @@ for ((metaAddon, response, error) in probeResults) {
                 omdbRepository.episodeRatingsFor(imdb, season)
             }.getOrDefault(emptyMap())
             if (ratings.isEmpty() || imdbId != requestedFor) return@launch
-            // SeriesGraph's answer for an episode wins; OMDb fills the blanks.
+            // SeriesGraph's answer for an episode wins; OMDb fills the blanks,
+            // and scores already held outside both maps are kept.
+            val existing = _episodeRatings.value[season].orEmpty()
             _episodeRatings.value = _episodeRatings.value +
-                (season to (seriesGraphSeason + ratings))
+                (season to (existing + ratings + seriesGraphSeason))
         }
     }
 

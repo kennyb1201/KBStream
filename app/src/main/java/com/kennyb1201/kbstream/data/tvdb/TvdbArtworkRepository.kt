@@ -83,12 +83,6 @@ internal object TvdbArtworkRepository {
         background: Boolean = false
     ): String? = art(context, tvdbId, background)?.background
 
-    /** Poster URL only, for the poster's last-rung fallback. */
-    suspend fun poster(
-        context: Context,
-        tvdbId: Int?,
-        background: Boolean = false
-    ): String? = art(context, tvdbId, background)?.poster
 
     /** A structured log line with ids only - never a credential. */
     internal fun noteUsed(tvdbId: Int?, hasPoster: Boolean, hasBackground: Boolean) {

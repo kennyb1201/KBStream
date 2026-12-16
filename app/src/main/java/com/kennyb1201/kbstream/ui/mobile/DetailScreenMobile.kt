@@ -147,6 +147,7 @@ import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchLinkChip
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
+import com.kennyb1201.kbstream.ui.detail.DetailMediaArt
 import com.kennyb1201.kbstream.ui.detail.DetailMediaRow
 import com.kennyb1201.kbstream.ui.detail.DetailRatingEnrichment
 import com.kennyb1201.kbstream.ui.detail.DetailTabChain
@@ -1632,8 +1633,46 @@ fun DetailScreenMobile(
         }
 
         val mediaVideos = tmdbDetail?.videos?.results.orEmpty()
-        val mediaBackdrops = tmdbDetail?.images?.backdrops.orEmpty()
-        val mediaPosters = tmdbDetail?.images?.posters.orEmpty()
+        // Media parity with TV (F8): Fanart and TVDB artwork append after
+        // TMDB's, the same merged projection the TV Media row uses.
+        var fanartMediaArt by remember(normalizedType, id) {
+            mutableStateOf<com.kennyb1201.kbstream.data.fanart.FanartArt?>(null)
+        }
+        LaunchedEffect(tmdbDetail?.id, normalizedType) {
+            val artId = tmdbDetail?.id ?: return@LaunchedEffect
+            val isMovie = normalizedType == "movie"
+            val fanartTwin = if (isMovie) {
+                artId
+            } else {
+                runCatching {
+                    TmdbRepository.getInstance(context).resolveTvdbId(artId, "series")
+                }.getOrNull()
+            }
+            fanartMediaArt = com.kennyb1201.kbstream.data.fanart.FanartArtRepository
+                .getInstance(context)
+                .art(
+                    kind = if (isMovie) {
+                        com.kennyb1201.kbstream.data.fanart.FanartKind.Movie
+                    } else {
+                        com.kennyb1201.kbstream.data.fanart.FanartKind.Tv
+                    },
+                    id = fanartTwin
+                )
+        }
+        val mediaBackdrops = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
+            DetailMediaArt.backdrops(
+                tmdb = tmdbDetail?.images?.backdrops.orEmpty(),
+                fanart = fanartMediaArt,
+                tvdb = tvdbArt
+            )
+        }
+        val mediaPosters = remember(tmdbDetail?.images, fanartMediaArt, tvdbArt) {
+            DetailMediaArt.posters(
+                tmdb = tmdbDetail?.images?.posters.orEmpty(),
+                fanart = fanartMediaArt,
+                tvdb = tvdbArt
+            )
+        }
         // The theme video has no still of its own, so its card draws the
         // title's backdrop - the same one the hero shows.
         val mediaThemeArt = remember(tmdbDetail?.backdropPath, initialBackdrop) {
@@ -1662,8 +1701,8 @@ fun DetailScreenMobile(
         ) {
             when (activeMediaTab) {
                 MediaTab.TRAILERS -> DetailMediaRow.trailers(mediaVideos)
-                MediaTab.BACKDROPS -> DetailMediaRow.backdrops(mediaBackdrops)
-                MediaTab.POSTERS -> DetailMediaRow.posters(mediaPosters)
+                MediaTab.BACKDROPS -> mediaBackdrops
+                MediaTab.POSTERS -> mediaPosters
                 MediaTab.THEMES -> DetailMediaRow.themes(animeThemes, mediaThemeArt)
                 null -> emptyList()
             }

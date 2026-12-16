@@ -119,6 +119,11 @@ class UiUniformityBatchCContractTest {
             .forEach { label ->
                 assertTrue("Sync's \"$label\" button lost its casing", sync.contains(label))
             }
+        assertTrue(
+            "Simkl sessions are per-device, not synced",
+            sync.contains("Each device connects Simkl separately.") &&
+                !sync.contains("Simkl sign-in, display settings")
+        )
         val profile = source("ui/profiles/ProfileEditScreen.kt")
         listOf("SAVE", "CANCEL", "REMOVE PHOTO", "DELETE").forEach { label ->
             assertTrue(

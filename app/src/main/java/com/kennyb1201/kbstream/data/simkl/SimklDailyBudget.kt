@@ -21,13 +21,14 @@ import java.time.ZoneId
  *
  * ## The three numbers, and honesty about them
  *
- * [SIMKL_DAILY_ENVELOPE_REQUESTS] is a CALIBRATION VALUE, not a documented
+ * [SimklDailyBudget.ENVELOPE_REQUESTS] is a CALIBRATION VALUE, not a documented
  * limit. No documented Simkl daily limit exists in-tree, and none is asserted
  * here; the only ground truth is the 429 body, which is still owed (the V7
  * field check). The starting value is derived from the post-cut TTLs: ~2 CW
  * reads/hour of Home use per device, four devices x 8 h ~= 130/day; library +
- * movies at their TTLs ~= 100-200/day; writes ~= 50-100 on a heavy day. 600
- * covers a heavy normal day. The learning rule below corrects it within one
+ * movies at their TTLs ~= 100-200/day; writes ~= 50-100 on a heavy day. 500
+ * caps the pre-observation envelope at Simkl Free's daily allowance; a paid
+ * tier is learned from server headers. The learning rule below corrects it within one
  * daily 429; a clean week creeps it up. Neither is a guess dressed as a fact.
  *
  * ## What counts
@@ -74,14 +75,14 @@ internal object SimklDailyBudget {
      * The day's envelope: CALIBRATION, not a documented limit. See the class
      * comment for the derivation and for the learning rule that replaces it.
      */
-    const val ENVELOPE_REQUESTS = 600
+    const val ENVELOPE_REQUESTS = 500
 
     /** Refetchable reads stop here, keeping the rest of the day for writes. */
-    const val READ_BUDGET = 480
+    const val READ_BUDGET = 400
 
     /** Even essential writes queue here, short of the envelope, so a 429 is
      * never what stops us (the MDBList 980-vs-1000 rule). */
-    const val TOTAL_CEILING = 580
+    const val TOTAL_CEILING = 480
 
     /** A learned envelope never drops below this (a daily 429 is evidence, but
      * one freak 429 must not freeze a device forever). */
@@ -90,7 +91,7 @@ internal object SimklDailyBudget {
     /**
      * The requests [TOTAL_CEILING] keeps back from the envelope, so an
      * envelope is honoured at any size rather than only at the calibration
-     * value: 600 - 20 = the 580 above.
+     * value: 500 - 20 = the 480 above.
      */
     const val WRITE_RESERVE_REQUESTS = 20
 
@@ -315,7 +316,7 @@ internal object SimklDailyBudget {
     fun allows(leg: SimklBudgetLeg): Boolean = tryAcquire(leg)
 
     /**
-     * The read stop an envelope of this size allows: the same 480/600 split, so
+     * The read stop an envelope of this size allows: the same 400/500 split, so
      * the calibration value answers exactly [READ_BUDGET] and a learned 200
      * answers 160.
      *

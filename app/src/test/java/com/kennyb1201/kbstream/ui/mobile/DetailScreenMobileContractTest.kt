@@ -315,8 +315,10 @@ class DetailScreenMobileContractTest {
             "the pages come from the same rule object the TV row uses",
             mobile.contains("DetailMediaRow.tabs(") &&
                 mobile.contains("DetailMediaRow.trailers(mediaVideos)") &&
-                mobile.contains("DetailMediaRow.backdrops(mediaBackdrops)") &&
-                mobile.contains("DetailMediaRow.posters(mediaPosters)")
+                mobile.contains("MediaTab.BACKDROPS -> mediaBackdrops") &&
+                mobile.contains("MediaTab.POSTERS -> mediaPosters") &&
+                mobile.contains("DetailMediaArt.backdrops(") &&
+                mobile.contains("DetailMediaArt.posters(")
         )
         assertTrue(
             "the pages are the payload the detail call already carries",

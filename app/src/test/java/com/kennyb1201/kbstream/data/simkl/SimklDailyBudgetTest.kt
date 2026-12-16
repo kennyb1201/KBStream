@@ -45,9 +45,9 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `the three numbers are ordered read-under-total-under-envelope`() {
-        assertEquals(600, SimklDailyBudget.ENVELOPE_REQUESTS)
-        assertEquals(480, SimklDailyBudget.READ_BUDGET)
-        assertEquals(580, SimklDailyBudget.TOTAL_CEILING)
+        assertEquals(500, SimklDailyBudget.ENVELOPE_REQUESTS)
+        assertEquals(400, SimklDailyBudget.READ_BUDGET)
+        assertEquals(480, SimklDailyBudget.TOTAL_CEILING)
         assertTrue(
             "a ceiling at or above the envelope leaves a 429 to be the thing that stops us",
             SimklDailyBudget.READ_BUDGET < SimklDailyBudget.TOTAL_CEILING &&
@@ -57,9 +57,9 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `the soft thresholds are the spec's fractions of the read budget`() {
-        assertEquals(192, SimklDailyBudget.readLimitFor(SimklBudgetLeg.WATCHLIST))
-        assertEquals(264, SimklDailyBudget.readLimitFor(SimklBudgetLeg.DETAIL_PLAYBACK))
-        assertEquals(408, SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_TALLIES))
+        assertEquals(160, SimklDailyBudget.readLimitFor(SimklBudgetLeg.WATCHLIST))
+        assertEquals(220, SimklDailyBudget.readLimitFor(SimklBudgetLeg.DETAIL_PLAYBACK))
+        assertEquals(340, SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_TALLIES))
         assertEquals(
             "the CW core runs to the whole read budget - it is the last read to go",
             SimklDailyBudget.READ_BUDGET,
@@ -90,18 +90,18 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `a refetchable leg is refused at its soft threshold, not at the read budget`() {
-        // Detail playback is ONE request, so 263 is the last spend at which it
-        // fits under the 264 threshold - 264 already needs one request more
+        // Detail playback is ONE request, so 219 is the last spend at which it
+        // fits under the 220 threshold - 220 already needs one request more
         // than the leg has left, and the gate is inclusive of the cost it is
         // asked about.
-        SimklDailyBudget.charge(263, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.charge(219, SimklBudgetLeg.LIBRARY)
         assertTrue(
-            "263 + detail playback's 1 fits exactly at its 55% threshold",
+            "219 + detail playback's 1 fits exactly at its 55% threshold",
             SimklDailyBudget.allows(SimklBudgetLeg.DETAIL_PLAYBACK)
         )
         SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
         assertFalse(
-            "264 + 1 would cross 264: a refetchable leg stops at its own soft stop",
+            "220 + 1 would cross 220: a refetchable leg stops at its own soft stop",
             SimklDailyBudget.allows(SimklBudgetLeg.DETAIL_PLAYBACK)
         )
         assertTrue(
@@ -116,30 +116,30 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `the movies pair stops at the read budget, like the library and the counters`() {
-        // TWO requests per refresh, so 478 is the last spend at which the pair
-        // fits under the 480 read stop.
-        SimklDailyBudget.charge(478, SimklBudgetLeg.LIBRARY)
+        // TWO requests per refresh, so 398 is the last spend at which the pair
+        // fits under the 400 read stop.
+        SimklDailyBudget.charge(398, SimklBudgetLeg.LIBRARY)
         assertTrue(
-            "478 + the pair's 2 fits exactly at the read stop",
+            "398 + the pair's 2 fits exactly at the read stop",
             SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
         )
         SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
         assertFalse(
-            "479 + 2 would cross the read stop: even the counters' pair yields to it",
+            "399 + 2 would cross the read stop: even the counters' pair yields to it",
             SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
         )
         SimklDailyBudget.charge(1, SimklBudgetLeg.LIBRARY)
         assertFalse(
-            "and 480 is the read stop for the library walk too",
+            "and 400 is the read stop for the library walk too",
             SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)
         )
     }
 
     @Test
     fun `the CW core keeps acquiring at 90 percent of the read budget`() {
-        SimklDailyBudget.charge(432, SimklBudgetLeg.CW_CORE)
+        SimklDailyBudget.charge(360, SimklBudgetLeg.CW_CORE)
         assertTrue(
-            "the rail is the last read to go: 432 + 2 is inside 480",
+            "the rail is the last read to go: 360 + 2 is inside 400",
             SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
         )
         assertFalse(
@@ -147,11 +147,11 @@ class SimklDailyBudgetTest {
             SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)
         )
         assertTrue(
-            "the pair behind the counters runs to the read budget: 432 + 2 is inside 480",
+            "the pair behind the counters runs to the read budget: 360 + 2 is inside 400",
             SimklDailyBudget.allows(SimklBudgetLeg.MOVIES)
         )
         assertTrue(
-            "the library walk runs to the read budget: 432 + 1 is inside 480",
+            "the library walk runs to the read budget: 360 + 1 is inside 400",
             SimklDailyBudget.allows(SimklBudgetLeg.LIBRARY)
         )
         assertTrue(
@@ -168,7 +168,7 @@ class SimklDailyBudgetTest {
             SimklDailyBudget.allows(SimklBudgetLeg.CW_CORE)
         )
         assertTrue(
-            "writes keep the rest of the day - a completion must not be refused at 480",
+            "writes keep the rest of the day - a completion must not be refused at 400",
             SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)
         )
         SimklDailyBudget.charge(SimklDailyBudget.TOTAL_CEILING - SimklDailyBudget.READ_BUDGET, SimklBudgetLeg.COMPLETIONS)
@@ -345,25 +345,25 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `a clean day at 80 percent steps the envelope up ten percent`() {
-        SimklDailyBudget.charge(480, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.charge(400, SimklBudgetLeg.LIBRARY)
         nowMs = DAY_2_NOON
         assertEquals(
-            "480 of 600 is a clean 80% day: the starting value was too conservative",
-            660,
+            "400 of 500 is a clean 80% day: the starting value was too conservative",
+            550,
             SimklDailyBudget.envelopeToday()
         )
     }
 
     @Test
     fun `a clean day under 80 percent does not step the envelope`() {
-        SimklDailyBudget.charge(400, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.charge(300, SimklBudgetLeg.LIBRARY)
         nowMs = DAY_2_NOON
-        assertEquals(600, SimklDailyBudget.envelopeToday())
+        assertEquals(500, SimklDailyBudget.envelopeToday())
     }
 
     @Test
     fun `the envelope never steps past its cap`() {
-        SimklDailyBudget.charge(480, SimklBudgetLeg.LIBRARY)
+        SimklDailyBudget.charge(400, SimklBudgetLeg.LIBRARY)
         var day = 2L
         repeat(10) {
             nowMs = DAY_1_NOON + day * DAY_MS
@@ -482,8 +482,8 @@ class SimklDailyBudgetTest {
         SimklDailyBudget.charge(18, SimklBudgetLeg.CW_CORE)
         SimklDailyBudget.charge(128, SimklBudgetLeg.MOVIES)
         val line = SimklDailyBudget.line(use24Hour = true)
-        assertTrue("total and envelope: $line", line.contains("spent=146/600"))
-        assertTrue("the thresholds: $line", line.contains("(reads stop 480, writes stop 580)"))
+        assertTrue("total and envelope: $line", line.contains("spent=146/500"))
+        assertTrue("the thresholds: $line", line.contains("(reads stop 400, writes stop 480)"))
         assertTrue("the day: $line", line.contains("day=2026-12-01"))
         assertTrue("the breakdown attributes the burn: $line", line.contains("cw=18"))
         assertTrue(line.contains("mov=128"))
@@ -553,7 +553,7 @@ class SimklDailyBudgetTest {
 
         assertEquals(SimklDailyBudget.ENVELOPE_FLOOR, SimklDailyBudget.envelopeToday())
         assertEquals(
-            "480/600 of a 200 envelope is 160, and the CW core runs to that",
+            "400/500 of a 200 envelope is 160, and the CW core runs to that",
             160,
             SimklDailyBudget.readLimitFor(SimklBudgetLeg.CW_CORE)
         )
@@ -612,16 +612,16 @@ class SimklDailyBudgetTest {
 
     @Test
     fun `the server's allowance replaces the calibration`() {
-        assertEquals("starts at the calibration", 600, SimklDailyBudget.envelopeToday())
-        SimklDailyBudget.observeServerQuota(limit = 500, remaining = 480)
+        assertEquals("starts at the calibration", 500, SimklDailyBudget.envelopeToday())
+        SimklDailyBudget.observeServerQuota(limit = 1000, remaining = 980)
         assertEquals(
-            "a Free account allows 500, and that is the number now",
-            500,
+            "a PRO account allows 1000, and that is the number now",
+            1000,
             SimklDailyBudget.envelopeToday()
         )
         assertEquals(
             "every derived stop scales with the real allowance",
-            400,
+            800,
             SimklDailyBudget.readBudgetFor(SimklDailyBudget.envelopeToday())
         )
     }

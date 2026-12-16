@@ -427,7 +427,7 @@ class TvdbRound2Round3Test {
             "the client endpoints carry the extended, movie, episode and list reads",
             api.contains("seriesExtrasRaw(") &&
                 api.contains("movieExtrasRaw(") &&
-                api.contains("movieArtworks(") &&
+                !api.contains("movieArtworks(") &&
                 api.contains("episodeExtrasRaw(") &&
                 api.contains("listRaw(") &&
                 api.contains("/movies/\$id/extended?meta=translations")
@@ -469,6 +469,10 @@ class TvdbRound2Round3Test {
                 gapRepo.contains("episodeIdsForSeason(") &&
                 gapRepo.contains("TvdbExtrasRepository.episodeExtras(context, episodeId, background = background)") &&
                 gapRepo.contains("tvdbTranslationGap(") &&
+                gapRepo.contains("tmdbCastNames = episode.guestStars") &&
+                gapRepo.contains("tmdbDirectors = episode.directors") &&
+                gapRepo.contains("credits?.guestStars?.takeIf { it.isNotEmpty() }") &&
+                gapRepo.contains("credits?.directors?.takeIf { it.isNotEmpty() }") &&
                 detailVm.contains("TvdbEpisodeGapRepository.fillSeasonExtras(") &&
                 json.contains("job.contains(\"director\", ignoreCase = true)") &&
                 detailScreen.contains("tvdbEpisodeCreditLine(ep.guestStars, ep.directors)") &&

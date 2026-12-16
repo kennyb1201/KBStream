@@ -321,26 +321,6 @@ internal object TvdbApiClient {
         )?.optJSONObject("data")
     }
 
-    /** The movie artwork rows (spec 2026-12-14, F17): `GET /movies/{id}/artworks`. */
-    suspend fun movieArtworks(
-        context: Context,
-        tvdbId: Int?,
-        background: Boolean = false
-    ): List<TvdbArtwork>? {
-        val id = tvdbId?.takeIf { it > 0 } ?: return null
-        if (!TvdbConfig.isConfigured(context)) return null
-        return when (
-            val got = authorizedGet(
-                context,
-                "${TvdbConfig.API_BASE}/movies/$id/artworks",
-                background = background
-            )
-        ) {
-            is Get.Ok -> parseTvdbArtworks(got.body.optJSONObject("data"))
-            else -> null
-        }
-    }
-
     /** One episode's extended record (spec 2026-12-14, F9/F11/F19). */
     suspend fun episodeExtrasRaw(
         context: Context,
