@@ -597,6 +597,10 @@ private fun OnboardingAccountPanel(
                         SupabaseSync.signUp(context, email, password)
                     }
                 }
+                com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
+                    email = email,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
                 blockedNote?.let { note ->
                     Text(
                         text = note,

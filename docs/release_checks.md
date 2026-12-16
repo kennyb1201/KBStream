@@ -140,3 +140,39 @@ diagnostics paste of a device that reports it) and confirm:
 
 Record: healthy device reads `encrypted` on ______ ; fallback seen on ______ and
 the restart kept the session ______.
+
+## F10 — Password reset, recovery and keyring re-wrap (spec 2026-12-16, F5)
+
+Phone-only steps for the Supabase dashboard (no computer, no CLI):
+
+1. Open the Supabase dashboard in the phone browser → your KBStream project.
+2. Tap Authentication → URL Configuration.
+3. In **Redirect URLs**, tap Add URL and enter
+   `kbstream://auth/recovery` (exactly, lowercase). Save.
+4. Tap Authentication → Email Templates → Reset Password. Confirm the
+   `{{ .ConfirmationURL }}` link is present; save if changed.
+5. Tap Authentication → Rate Limits. Confirm email rate limits are the project
+   defaults (or tighter); record the reset-request limit shown.
+
+App checks (throwaway account where stated):
+
+1. Signed out: Settings → Account → enter the email → FORGOT PASSWORD?.
+   Pass: generic "If that email has an account, a reset link is on its way."
+   appears; pressing again inside a minute shows the countdown; no wording
+   reveals whether the email exists.
+2. Tap the email link on the phone → KBStream opens "Set a new password".
+   Enter the new password twice → SET PASSWORD → signed in with the new
+   password. Pass: trackers/keys still present when this phone held the DEK.
+3. Tap an old/used link → "Reset link expired" and request a new one.
+4. Signed in on TV: Settings → Sync → FORGOT PASSWORD? with the remote only
+   (email prefilled if known). Complete the reset on the phone. Pass: D-pad
+   reaches the button, Back returns focus.
+5. Signed in on phone with a device that holds no DEK: after reset + sign-in,
+   the notice must offer the honest "Start fresh?" confirmation, never
+   "Sign out, then sign in again". Confirm: sync works again, other devices
+   are told to sign in again.
+6. Signed in: Settings → Account → change password with a wrong current
+   password (must refuse), then the right one. Pass: other device unlocks with
+   the new password and SECRET data is readable.
+
+Record: redirect URL + template + rate limit set on ______ ; reset link completed in-app on ______ ; keys survived on DEK-holding device ______ ; expired link copy verified ______ ; TV request verified ______ ; no-DEK fresh-start notice verified ______ ; change password verified ______.

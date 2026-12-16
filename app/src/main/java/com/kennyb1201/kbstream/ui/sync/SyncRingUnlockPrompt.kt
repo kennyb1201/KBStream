@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -243,11 +244,17 @@ fun SyncRingUnlockPrompt() {
  */
 @Composable
 fun SyncRingReconnectNotice() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
     val restoreSettled by SyncKeyRing.restoreSettledFlow.collectAsStateWithLifecycle()
     val launchDialogHeld by LaunchDialogGate.updateDialogShowing.collectAsStateWithLifecycle()
     var dismissed by rememberSaveable { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirmStart by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
 
     val signedIn = authState is SupabaseSync.AuthState.SignedIn
     // Same two gates as the prompt above: a restore must have answered, and the
@@ -263,19 +270,73 @@ fun SyncRingReconnectNotice() {
     if (!showing) return
 
     AlertDialog(
-        onDismissRequest = { dismissed = true },
+        onDismissRequest = { if (!busy) dismissed = true },
         title = { Text(text = "Sync key could not be opened", color = KBTextHi) },
         text = {
-            Text(
-                text = "This account's sync key does not open on this device, so " +
-                    "profiles and synced settings are not shown. That happens after a " +
-                    "password change. Sign out in Settings, then sign in again to set " +
-                    "up a new key. Nothing in your account was deleted.",
-                color = KBTextLo
-            )
+            Column {
+                Text(
+                    text = "Your synced keys and sign-ins were locked with your old " +
+                        "password and can't be recovered. Start fresh? This device's " +
+                        "current sign-ins and keys will be re-saved under your new " +
+                        "password; other devices will need to sign in again.",
+                    color = KBTextLo
+                )
+                if (confirmStart) {
+                    KBSecretField(
+                        value = password,
+                        onValueChange = { password = it; failed = false },
+                        placeholder = "New password",
+                        keepFocusOnDone = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                    )
+                    Text(
+                        text = "This abandons the old encrypted data in your account. " +
+                            "Nothing is started without your final press below.",
+                        color = KBDanger,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                if (failed) {
+                    Text(
+                        text = "Could not start fresh. Check your connection and try again.",
+                        color = KBDanger,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
         },
         confirmButton = {
-            KBButton(label = "OK", onClick = { dismissed = true })
+            if (!confirmStart) {
+                KBButton(
+                    label = "START FRESH…",
+                    onClick = { confirmStart = true }
+                )
+            } else {
+                KBButton(
+                    label = if (busy) "STARTING…" else "START FRESH NOW",
+                    enabled = !busy && password.length >= 6,
+                    onClick = {
+                        busy = true
+                        failed = false
+                        scope.launch {
+                            runCatching {
+                                SupabaseSync.startFreshSecretKeyRing(context, password)
+                            }
+                            busy = false
+                            password = ""
+                            dismissed = true
+                        }
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            KBButton(
+                label = "NOT NOW",
+                enabled = !busy,
+                onClick = { dismissed = true }
+            )
         }
     )
 }

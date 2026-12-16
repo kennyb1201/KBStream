@@ -137,6 +137,10 @@ fun SyncSection() {
                 }
             }
 
+            com.kennyb1201.kbstream.ui.sync.ChangePasswordControl(
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
+            )
+
             Text(
                 text = "Syncs watch history, resume positions, watched status, " +
                     "add-ons, IPTV sources, Simkl sign-in, display settings, and " +
@@ -318,6 +322,10 @@ fun SyncSection() {
                     enabled = !busy && credentialsValid
                 )
             }
+            com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
+                email = email,
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth()
+            )
 
             Text(
                 text = "One account keeps every device in step. New here? " +

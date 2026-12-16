@@ -328,6 +328,19 @@
                     android:host="oauth"
                     android:pathPrefix="/anilist" />
             </intent-filter>
+            <!-- Supabase password recovery landing (spec 2026-12-16, F5):
+                 kbstream://auth/recovery#access_token=…&type=recovery. Handled
+                 by MainActivity's PasswordRecoveryHost dialog; BROWSABLE lets
+                 the email link hand it back, DEFAULT makes it resolvable. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="kbstream"
+                    android:host="auth"
+                    android:pathPrefix="/recovery" />
+            </intent-filter>
             <!-- The QR setup transfer (spec 2026-12-08): the already-set-up
                  device scans the new device's code with its CAMERA app, and the
                  camera hands this scheme to VIEW. BROWSABLE is what lets that

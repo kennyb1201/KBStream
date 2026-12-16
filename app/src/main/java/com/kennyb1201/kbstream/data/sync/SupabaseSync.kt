@@ -41,6 +41,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import com.kennyb1201.kbstream.BuildConfig
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.reporting.CrashReporter
@@ -5000,6 +5005,209 @@ object SupabaseSync {
      * tell the user which trackers need reconnecting - rather than claim they
      * were recovered.
      */
+    // ── Password reset / change (spec 2026-12-16, F5) ───────────────
+
+    const val RECOVERY_REDIRECT = "kbstream://auth/recovery"
+    const val RESET_GENERIC_MESSAGE =
+        "If that email has an account, a reset link is on its way."
+    private const val RESET_COOLDOWN_MS = 60_000L
+    private val resetRequestedAt = ConcurrentHashMap<String, Long>()
+    private val authHttp = OkHttpClient()
+
+    /** Remaining client-side cooldown for [email], for the honest countdown. */
+    fun resetCooldownRemainingMs(email: String, nowMs: Long = System.currentTimeMillis()): Long {
+        val key = email.trim().lowercase()
+        val last = resetRequestedAt[key] ?: return 0L
+        return (last + RESET_COOLDOWN_MS - nowMs).coerceAtLeast(0L)
+    }
+
+    /**
+     * Requests a reset email. Client-side rate limit is one request per minute
+     * per email; the copy never reveals whether an account exists.
+     */
+    suspend fun requestPasswordReset(email: String): Result<String> {
+        val key = email.trim().lowercase()
+        if (key.isEmpty() || !key.contains('@')) {
+            return Result.failure(IllegalStateException("Enter your email first."))
+        }
+        val now = System.currentTimeMillis()
+        val wait = resetCooldownRemainingMs(key, now)
+        if (wait > 0L) {
+            val seconds = ((wait + 999L) / 1000L).coerceAtLeast(1L)
+            return Result.failure(
+                IllegalStateException("Please wait ${seconds}s before asking again.")
+            )
+        }
+        resetRequestedAt[key] = now
+        val c = client ?: return Result.failure(
+            IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+        )
+        return try {
+            c.auth.resetPasswordForEmail(key, redirectUrl = RECOVERY_REDIRECT)
+            Result.success(RESET_GENERIC_MESSAGE)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "reset request failed: ${Redaction.text(e.message)}")
+            // Same generic copy: never reveal account existence.
+            Result.success(RESET_GENERIC_MESSAGE)
+        }
+    }
+
+    private fun authRequest(path: String, method: String, token: String?, body: JSONObject?): JSONObject? {
+        val url = BuildConfig.SUPABASE_URL.trimEnd('/') + path
+        val builder = Request.Builder()
+            .url(url)
+            .header("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+        if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer $token")
+        val text = body?.toString()
+        when (method) {
+            "GET" -> builder.get()
+            "PUT" -> builder.put((text ?: "{}").toRequestBody("application/json".toMediaType()))
+            else -> builder.post((text ?: "{}").toRequestBody("application/json".toMediaType()))
+        }
+        return runCatching {
+            authHttp.newCall(builder.build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                JSONObject(response.body?.string().orEmpty())
+            }
+        }.getOrNull()
+    }
+
+    private fun authUserId(email: String, password: String): String? =
+        authRequest(
+            "/auth/v1/token?grant_type=password",
+            "POST",
+            token = null,
+            body = JSONObject().put("email", email).put("password", password)
+        )?.optString("access_token")?.takeIf { it.isNotBlank() }
+
+    private fun authUpdateUser(accessToken: String, newPassword: String): Boolean =
+        authRequest(
+            "/auth/v1/user",
+            "PUT",
+            token = accessToken,
+            body = JSONObject().put("password", newPassword)
+        ) != null
+
+    private fun authUserEmail(accessToken: String): String? =
+        authRequest("/auth/v1/user", "GET", token = accessToken, body = null)
+            ?.optString("email")?.takeIf { it.isNotBlank() }
+
+    private fun postKeyRingWithToken(accessToken: String, wrapped: String): Boolean {
+        val url = BuildConfig.SUPABASE_URL.trimEnd('/') +
+            "/rest/v1/$TABLE_KEYS?on_conflict=user_id,pref_key"
+        val body = JSONObject()
+            .put("pref_key", KEYRING_ROW)
+            .put("payload", wrapped)
+            .toString()
+        val request = Request.Builder()
+            .url(url)
+            .header("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=merge-duplicates")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        return runCatching {
+            authHttp.newCall(request).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    private suspend fun wrapSameDekUnderNewPassword(
+        account: String,
+        dek: ByteArray,
+        newPassword: String
+    ): String? = withContext(Dispatchers.Default) {
+        val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
+        val salt = crypto.newSalt()
+        val kid = crypto.newKeyId()
+        val kek = crypto.deriveKek(newPassword, salt)
+        crypto.wrapDek(kek, account, kid, dek, salt)
+    }
+
+    /**
+     * Finishes a recovery deep link in-app. Updates the password with the
+     * recovery token, re-wraps this device's held DEK under the new password
+     * (so SECRET data survives), then signs in with the new password. The
+     * caller shows the returned message; failure means expired/used link.
+     */
+    suspend fun completePasswordRecovery(
+        accessToken: String,
+        refreshToken: String?,
+        newPassword: String
+    ): Result<String> {
+        if (accessToken.isBlank()) {
+            return Result.failure(IllegalStateException(EXPIRED_RESET_LINK_MESSAGE))
+        }
+        if (newPassword.length < 6) {
+            return Result.failure(IllegalStateException("Use a password of 6+ characters."))
+        }
+        val updated = withContext(Dispatchers.IO) { authUpdateUser(accessToken, newPassword) }
+        if (!updated) {
+            return Result.failure(IllegalStateException(EXPIRED_RESET_LINK_MESSAGE))
+        }
+        val email = withContext(Dispatchers.IO) { authUserEmail(accessToken) }
+        val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+        val heldAccount = ring.account()
+        val heldDek = heldAccount?.let { ring.dekFor(it) }
+        if (heldAccount != null && heldDek != null) {
+            val wrapped = wrapSameDekUnderNewPassword(heldAccount, heldDek, newPassword)
+            if (wrapped != null) {
+                val posted = withContext(Dispatchers.IO) {
+                    postKeyRingWithToken(accessToken, wrapped)
+                }
+                if (posted) {}
+            }
+        }
+        val ctx = appContextRef?.get()
+        if (ctx != null && email != null) {
+            signIn(ctx, email, newPassword)
+            return Result.success("Password changed. Signing you in…")
+        }
+        return Result.success("Password changed. Sign in with your new password.")
+    }
+
+    const val EXPIRED_RESET_LINK_MESSAGE =
+        "This reset link is expired or already used. Request a new one."
+
+    /**
+     * In-app password change for a signed-in viewer; requires the current
+     * password and re-wraps the same DEK under the new one.
+     */
+    suspend fun changePassword(
+        context: Context,
+        currentPassword: String,
+        newPassword: String
+    ): Result<String> {
+        if (newPassword.length < 6) {
+            return Result.failure(IllegalStateException("Use a password of 6+ characters."))
+        }
+        val email = (_authState.value as? AuthState.SignedIn)?.email
+            ?: syncPrefs(context).getString(KEY_EMAIL, null)
+        if (email.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("Sign in first."))
+        }
+        val oldToken = withContext(Dispatchers.IO) {
+            authUserId(email, currentPassword)
+        } ?: return Result.failure(IllegalStateException("Current password is wrong."))
+        val updated = withContext(Dispatchers.IO) { authUpdateUser(oldToken, newPassword) }
+        if (!updated) return Result.failure(IllegalStateException("Could not change password."))
+        val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+        val account = ring.account() ?: currentUserId()
+        val dek = account?.let { ring.dekFor(it) }
+        if (account != null && dek != null) {
+            val wrapped = wrapSameDekUnderNewPassword(account, dek, newPassword)
+            val newToken = withContext(Dispatchers.IO) { authUserId(email, newPassword) }
+            if (wrapped != null && newToken != null) {
+                withContext(Dispatchers.IO) { postKeyRingWithToken(newToken, wrapped) }
+            }
+        }
+        signIn(context, email, newPassword)
+        return Result.success("Password changed.")
+    }
+
     suspend fun startFreshSecretKeyRing(context: Context, password: String) {
         val c = client ?: return
         val account = currentUserId() ?: return

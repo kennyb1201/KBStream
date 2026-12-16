@@ -4822,6 +4822,10 @@ private fun SyncPaneMobile() {
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { SupabaseSync.signOut(context) }
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    com.kennyb1201.kbstream.ui.sync.ChangePasswordControl(
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                     // Deletion, not disconnect. Offered where signing out is,
                     // and gated behind the password plus a typed email: a
@@ -4957,6 +4961,11 @@ private fun SyncPaneMobile() {
                             onClick = { SupabaseSync.signUp(context, email, password) }
                         )
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
+                        email = email,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     SettingsCaptionMobile(
                         "One account keeps every device in step. New here? Create an " +
                             "account with any email + password (6+ chars)."

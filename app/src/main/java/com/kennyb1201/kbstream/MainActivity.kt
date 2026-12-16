@@ -2845,6 +2845,9 @@ fun AppRoot(
         // OAuth ones, and it answers false for any other link - so the order
         // here cannot swallow a callback meant for them.
         SetupTransfer.offerLink(context, incomingIntent?.data?.toString())
+        com.kennyb1201.kbstream.ui.sync.PasswordRecovery.offerLink(
+            incomingIntent?.data?.toString()
+        )
         // AniList first: the MAL router returns early when there is no link, and
         // a link that is not MAL's must still reach the AniList router.
         routeAniListLink(incomingIntent?.data?.toString())
@@ -2881,6 +2884,9 @@ fun AppRoot(
         // A setup QR can start the app cold just as easily as a tracker's
         // callback (the camera hands it to VIEW), so the cold door routes it too.
         SetupTransfer.offerLink(context, hostActivity?.intent?.data?.toString())
+        com.kennyb1201.kbstream.ui.sync.PasswordRecovery.offerLink(
+            hostActivity?.intent?.data?.toString()
+        )
         routeMalLink(hostActivity?.intent?.data?.toString())
         routeAniListLink(hostActivity?.intent?.data?.toString())
 
@@ -3086,6 +3092,7 @@ fun AppRoot(
         // own window while the veil is up.
         com.kennyb1201.kbstream.ui.sync.SyncRingUnlockPrompt()
         com.kennyb1201.kbstream.ui.sync.SyncRingReconnectNotice()
+        com.kennyb1201.kbstream.ui.sync.PasswordRecoveryHost()
 
         // Play's restart is the viewer's choice now (spec 2026-11-25). The
         // download finishing opens this prompt instead of handing the update to
