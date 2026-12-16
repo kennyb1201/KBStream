@@ -3035,9 +3035,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             binding.logo.setImageDrawable(null)
             binding.logo.visibility = View.GONE
         } else {
-            // A channel logo is transparent art: 8888 (see [logoRequest]).
+            // Builder-block form, like every other player logo slot (see
+            // [loadLogo]): a pre-built request can stall when the first
+            // channel-change banner paints before the window attaches. The
+            // logo is transparent art and loads as 8888 through [logoArt].
             binding.logo.visibility = View.VISIBLE
-            binding.logo.load(logoRequest(binding.logo.context, normalized))
+            binding.logo.loadLogo(normalized, surface = "live-osd")
         }
         val lp = binding.content.layoutParams as? ViewGroup.MarginLayoutParams
         if (lp != null) {

@@ -16,18 +16,26 @@ import android.graphics.drawable.Drawable
  * change, never per frame, and drawing is one rect with no allocations.
  */
 internal class LiveOsdScrimDrawable : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        isDither = true
+    }
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         val width = bounds.width().coerceAtLeast(1).toFloat()
         val height = bounds.height().coerceAtLeast(1).toFloat()
+        // A broad dark plateau behind the text, then a soft fade to zero at
+        // every edge (F2, field 2026-12-15 night): the first landing faded too
+        // early for text on the outer rows to get any scrim. The last stop is
+        // fully transparent, so no rectangle edge is visible and the video
+        // stays visible through the block.
         val colors = intArrayOf(
-            0x99000000.toInt(),
-            0x55000000,
+            0xB3000000.toInt(),
+            0x80000000.toInt(),
             0x00000000
         )
-        val stops = floatArrayOf(0f, 0.55f, 1f)
+        val stops = floatArrayOf(0f, 0.62f, 1f)
         val shader = RadialGradient(
             0f,
             0f,
@@ -41,6 +49,7 @@ internal class LiveOsdScrimDrawable : Drawable() {
         matrix.postTranslate(bounds.left + width / 2f, bounds.top + height / 2f)
         shader.setLocalMatrix(matrix)
         paint.shader = shader
+        invalidateSelf()
     }
 
     override fun draw(canvas: Canvas) {
