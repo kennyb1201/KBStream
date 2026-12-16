@@ -6613,7 +6613,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // toggle.
             // Remote Info key: raise the same compact guide OSD as a channel
             // change, with the same auto-hide timing. Live channels only.
-            KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_TV_INFO -> {
+            KeyEvent.KEYCODE_INFO -> {
                 if (isLiveChannel) {
                     if ((event?.repeatCount ?: 0) == 0) {
                         currentZapChannel()?.let { showZapBanner(it) }
