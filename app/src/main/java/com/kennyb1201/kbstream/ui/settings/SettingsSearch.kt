@@ -292,6 +292,12 @@ internal object SettingsSearchIndex {
                 "open browse"
         ),
         SettingSearchEntry(
+            "integrations.torbox-account-status",
+            SettingsPane.INTEGRATIONS,
+            "TorBox account status",
+            "torbox account status plan premium free expiry expires cooldown key verify"
+        ),
+        SettingSearchEntry(
             "integrations.badges-above",
             SettingsPane.INTEGRATIONS,
             "Badges above the file name",

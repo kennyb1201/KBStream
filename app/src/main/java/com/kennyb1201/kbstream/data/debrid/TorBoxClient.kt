@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.debrid
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.reporting.TorBoxDiagnostics
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -52,6 +53,15 @@ internal object TorBoxClient {
 
     /** The account's own TorBox library: everything in its cloud. */
     private const val MYLIST_URL = "https://api.torbox.app/v1/api/torrents/mylist"
+
+    /** Account plan, expiry and cooldown; no `settings` query is sent. */
+    private const val ACCOUNT_URL = "https://api.torbox.app/v1/api/user/me"
+    private const val WEBLIST_URL = "https://api.torbox.app/v1/api/webdl/mylist"
+    private const val WEB_HOSTERS_URL = "https://api.torbox.app/v1/api/webdl/hosters"
+    private const val CONTROL_TORRENT_URL = "https://api.torbox.app/v1/api/torrents/controltorrent"
+    private const val CONTROL_WEB_URL = "https://api.torbox.app/v1/api/webdl/controlwebdownload"
+    private const val CREATE_WEB_URL = "https://api.torbox.app/v1/api/webdl/createwebdownload"
+    private const val PAGE_LIMIT = 1000
 
     /** The API caps a query at ~100 hashes; larger lists are split into chunks. */
     internal const val BATCH_SIZE = 100
@@ -392,39 +402,105 @@ internal object TorBoxClient {
      * that the library side has something to sync at all.
      */
     suspend fun verifyKey(context: Context): Pair<String?, String?> {
-        val apiKey = AppPreferences.getTorboxApiKey(context)
-        if (apiKey.isBlank()) return null to "No key pasted yet"
-        return withContext(Dispatchers.IO) {
+        if (AppPreferences.getTorboxApiKey(context).isBlank()) {
+            return null to "No key pasted yet"
+        }
+        return when (val result = checkAccount(context)) {
+            is TorBoxAccountResult.Ok ->
+                TorBoxAccountRules.verifySummary(result.account) to null
+            is TorBoxAccountResult.Rejected -> null to result.message
+            is TorBoxAccountResult.Unreachable -> null to TORBOX_UNREACHABLE_LINE
+        }
+    }
+
+    /**
+     * Reads `/user/me` for plan, expiry and cooldown (spec F3).
+     *
+     * Only the fields in [TorBoxAccount] are parsed. The identity fields in the
+     * same response are never read, stored, logged or shown. A good answer is
+     * cached per profile under the current key fingerprint. A 401/403 is the
+     * key-rejected state and clears the cache; any other failure keeps the last
+     * good answer for the status line.
+     */
+    suspend fun checkAccount(context: Context): TorBoxAccountResult =
+        withContext(Dispatchers.IO) {
+            val apiKey = AppPreferences.getTorboxApiKey(context)
+            if (apiKey.isBlank()) {
+                return@withContext TorBoxAccountResult.Unreachable(null)
+            }
             runCatching {
                 val request = Request.Builder()
-                    .url("$MYLIST_URL?bypassCache=true")
+                    .url(ACCOUNT_URL)
                     .header("Authorization", "Bearer $apiKey")
                     .build()
                 client.newCall(request).execute().use { response ->
                     when {
                         response.isSuccessful -> {
-                            val count = parseCloudTorrents(response.body?.string().orEmpty()).size
-                            val what = if (count == 1) "1 torrent" else "$count torrents"
-                            "$what in your TorBox cloud" to null
+                            val account = TorBoxAccountRules.parse(
+                                response.body?.string().orEmpty()
+                            )
+                            if (account == null) {
+                                accountFailure(context, "unreachable")
+                            } else {
+                                val at = System.currentTimeMillis()
+                                AppPreferences.saveTorboxAccountStatus(
+                                    context,
+                                    CachedTorBoxAccount(account, at)
+                                )
+                                TorBoxDiagnostics.account(
+                                    TorBoxAccountRules.diagnosticLine(account, "ok", at)
+                                )
+                                TorBoxAccountResult.Ok(account, at)
+                            }
                         }
-                        response.code == 401 || response.code == 403 ->
-                            null to "Key rejected — check it on torbox.app → Account → API"
-                        else -> null to "TorBox error HTTP ${response.code}"
+                        response.code == 401 || response.code == 403 -> {
+                            AppPreferences.clearTorboxAccountStatus(context)
+                            TorBoxDiagnostics.account(
+                                TorBoxAccountRules.diagnosticLine(null, "rejected")
+                            )
+                            TorBoxAccountResult.Rejected()
+                        }
+                        else -> {
+                            Log.w(TAG, "user/me HTTP ${response.code}")
+                            accountFailure(context, "unreachable")
+                        }
                     }
                 }
-            }.getOrElse { e ->
-                // Never the key itself: it travels in the Authorization header,
-                // not the URL, so an IO message cannot carry it.
-                null to (e.message ?: "Network error reaching torbox.app")
+            }.getOrElse { error ->
+                Log.w(TAG, "user/me failed: ${error.javaClass.simpleName}")
+                accountFailure(context, "unreachable")
             }
         }
+
+    /** The one-line Settings status, using the cache when `/user/me` fails. */
+    suspend fun accountStatusLine(context: Context): String =
+        when (val result = checkAccount(context)) {
+            is TorBoxAccountResult.Ok ->
+                TorBoxAccountRules.line(result.account, result.fetchedAtMs)
+            is TorBoxAccountResult.Rejected -> result.message
+            is TorBoxAccountResult.Unreachable ->
+                TorBoxAccountRules.failureLine(result.cached)
+        }
+
+    private fun accountFailure(
+        context: Context,
+        check: String
+    ): TorBoxAccountResult {
+        val cached = AppPreferences.getCachedTorboxAccountStatus(context)
+        TorBoxDiagnostics.account(
+            TorBoxAccountRules.diagnosticLine(
+                cached?.account,
+                if (cached != null) "cached" else check
+            )
+        )
+        return TorBoxAccountResult.Unreachable(cached)
     }
 
     private fun queryLibrary(apiKey: String): List<CloudTorrent> {
-        // bypassCache so a torrent just added shows up immediately instead of
-        // waiting out TorBox's own 600 s cache.
+        // The documented query parameter is bypass_cache (snake_case): the old
+        // camelCase spelling was silently ignored and rode TorBox's 600 s cache.
         val request = Request.Builder()
-            .url("$MYLIST_URL?bypassCache=true")
+            .url("$MYLIST_URL?bypass_cache=true&limit=$PAGE_LIMIT&offset=0")
             .header("Authorization", "Bearer $apiKey")
             .build()
         client.newCall(request).execute().use { response ->

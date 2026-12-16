@@ -2767,6 +2767,10 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            TorBoxAccountStatusLine(
+                                key = AppPreferences.getTorboxApiKey(context),
+                                refreshToken = torboxVerify
+                            )
                         }
                         KeyRefusalLine(torboxKeyRefused)
                     }

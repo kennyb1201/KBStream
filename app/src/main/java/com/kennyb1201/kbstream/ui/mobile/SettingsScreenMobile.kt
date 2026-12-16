@@ -134,6 +134,7 @@ import com.kennyb1201.kbstream.ui.settings.RatedFilter
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_FLASH_MS
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_MAX_RESULTS
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_SCROLL_BUDGET_MS
+import com.kennyb1201.kbstream.ui.settings.TorBoxAccountStatusLine
 import com.kennyb1201.kbstream.ui.settings.TorBoxCloudListDialog
 import com.kennyb1201.kbstream.ui.settings.SettingSearchEntry
 import com.kennyb1201.kbstream.ui.settings.SettingsSearchIndex
@@ -1401,7 +1402,8 @@ private fun IntegrationsPaneMobile(
                 } else {
                     AppPreferences.clearTorboxVerification(context)
                 }
-            }
+            },
+            torboxAccountStatus = true
         )
 
         // TheTVDB key + subscriber PIN (follow-up 4, 2026-12-15): the TV pane
@@ -5472,7 +5474,9 @@ private fun KeyCardMobile(
     alreadyVerified: Boolean = false,
     // Called with the probe's verdict, so the caller can remember it - the card
     // itself has nowhere to keep it: this composable dies with the screen.
-    onVerifyFinished: (Boolean) -> Unit = {}
+    onVerifyFinished: (Boolean) -> Unit = {},
+    // TorBox only: draws the /user/me account status line under the key row.
+    torboxAccountStatus: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     // Seeded from the caller's stored value and re-seeded when THAT changes: the
@@ -5609,6 +5613,12 @@ private fun KeyCardMobile(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
+            if (torboxAccountStatus) {
+                TorBoxAccountStatusLine(
+                    key = if (saved) stored else "",
+                    refreshToken = verifyResult
+                )
+            }
             if (verify != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

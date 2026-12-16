@@ -272,6 +272,7 @@ object Diagnostics {
         // this line is the only place a capture can tell "no source had a
         // hash" from "the key was rejected" (see TorBoxTrace).
         TorBoxTrace.lines().forEach { report.appendLine("torbox: $it") }
+        TorBoxDiagnostics.lines().forEach { report.appendLine(it) }
         // The Instant funnel for this process (spec F4): rows seen, distinct
         // hashes, hashes the check asked about, how many TorBox held, and how
         // many resolves got a torrent and a link. Absent until a list with a

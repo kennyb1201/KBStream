@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.data.settings
 import android.content.Context
 import android.content.SharedPreferences
 import com.kennyb1201.kbstream.BuildConfig
+import com.kennyb1201.kbstream.data.debrid.CachedTorBoxAccount
+import com.kennyb1201.kbstream.data.debrid.TorBoxAccountRules
 import com.kennyb1201.kbstream.data.debrid.torboxKeyFingerprint
 import com.kennyb1201.kbstream.data.security.SecureTokenStore
 import com.kennyb1201.kbstream.data.tvdb.TvdbVerifyStatus
@@ -254,6 +256,11 @@ object AppPreferences {
     // scoped store: it is a fact about that credential, and the Settings row is
     // the only reader.
     private const val KEY_TORBOX_VERIFIED_FOR = "__torbox_verified_for__"
+    // The last good /user/me answer, scoped to the key it was read for (spec
+    // 2026-12-16, F3). Device-local and profile-scoped; no identity field is
+    // stored here.
+    private const val KEY_TORBOX_ACCOUNT_FOR = "__torbox_account_for__"
+    private const val KEY_TORBOX_ACCOUNT_STATUS = "__torbox_account_status__"
     // The account-copy stamp of the synced service credentials (see
     // SYNCED_API_KEYS), kept beside them in the encrypted, profile-scoped store.
     private const val KEY_API_KEYS_SYNCED_AT = "__api_keys_synced_at__"
@@ -2804,6 +2811,7 @@ object AppPreferences {
         prefs(context).edit().remove(KEY_TORBOX_API_KEY).apply()
         if (normalized != previous) {
             clearTorboxVerification(context)
+            clearTorboxAccountStatus(context)
         }
         stampApiKeyEdit(context, KEY_TORBOX_API_KEY, System.currentTimeMillis())
         pushApiKeysBlob()
@@ -2846,6 +2854,39 @@ object AppPreferences {
         val remembered =
             apiKeyPrefs(context).getString(KEY_TORBOX_VERIFIED_FOR, "").orEmpty()
         return remembered.isNotEmpty() && remembered == torboxKeyFingerprint(key)
+    }
+
+    // ── TorBox account status, cached per profile and key ──────────────
+
+    /** The last good `/user/me` answer for the CURRENT key, or null. */
+    fun getCachedTorboxAccountStatus(context: Context): CachedTorBoxAccount? {
+        val key = storedApiKey(context, KEY_TORBOX_API_KEY)
+        if (key.isBlank()) return null
+        val secure = apiKeyPrefs(context)
+        val remembered = secure.getString(KEY_TORBOX_ACCOUNT_FOR, "").orEmpty()
+        if (remembered.isEmpty() || remembered != torboxKeyFingerprint(key)) return null
+        return TorBoxAccountRules.decodeCached(secure.getString(KEY_TORBOX_ACCOUNT_STATUS, null))
+    }
+
+    /** Saves a good account answer under the fingerprint of the current key. */
+    fun saveTorboxAccountStatus(
+        context: Context,
+        status: CachedTorBoxAccount
+    ) {
+        val key = storedApiKey(context, KEY_TORBOX_API_KEY)
+        if (key.isBlank()) return
+        apiKeyPrefs(context).edit()
+            .putString(KEY_TORBOX_ACCOUNT_FOR, torboxKeyFingerprint(key))
+            .putString(KEY_TORBOX_ACCOUNT_STATUS, TorBoxAccountRules.encodeCached(status))
+            .apply()
+    }
+
+    /** Forgets the cached account answer (key rejected or key changed). */
+    fun clearTorboxAccountStatus(context: Context) {
+        apiKeyPrefs(context).edit()
+            .remove(KEY_TORBOX_ACCOUNT_FOR)
+            .remove(KEY_TORBOX_ACCOUNT_STATUS)
+            .apply()
     }
 
     // ── TheTVDB key and subscriber PIN (alternate episode orders) ────
