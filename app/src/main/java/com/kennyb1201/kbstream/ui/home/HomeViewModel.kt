@@ -111,6 +111,8 @@ import com.kennyb1201.kbstream.data.tmdb.displayRuntime
 import com.kennyb1201.kbstream.data.tmdb.displayRuntimeMinutes
 import com.kennyb1201.kbstream.data.tmdb.episodeCountForSeason
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
+import com.kennyb1201.kbstream.data.tmdb.statusLabelFor
+import com.kennyb1201.kbstream.data.tmdb.yearRangeFor
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import kotlin.math.round
@@ -3785,7 +3787,10 @@ Log.d(
             // mapped by the launcher from the id beside it.
             imdbId = com.kennyb1201.kbstream.data.imdb.ImdbTrailerData.imdbIdOf(id),
             tmdbId = detail?.id,
-            settled = true
+            settled = true,
+            // Formatted strings only: the page must not pin a whole detail.
+            yearRange = detail?.yearRangeFor(type),
+            statusLabel = detail?.statusLabelFor(type)
         )
     }
 

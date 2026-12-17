@@ -3,9 +3,11 @@ package com.kennyb1201.kbstream.ui.mobile
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.certification
 import com.kennyb1201.kbstream.data.tmdb.displayRuntimeMinutes
+import com.kennyb1201.kbstream.data.tmdb.movieYear
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
+import com.kennyb1201.kbstream.data.tmdb.seriesStatusLabel
+import com.kennyb1201.kbstream.data.tmdb.seriesYearRange
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
-import com.kennyb1201.kbstream.ui.detail.formatSeriesYearRange
 import com.kennyb1201.kbstream.ui.detail.formatUsd
 import java.util.Locale
 
@@ -26,8 +28,8 @@ internal fun detailFactsTitle(isMovie: Boolean): String =
  * The facts the phone's details block prints, in the order it prints them.
  *
  * The values come from the shared `TmdbDetail` helpers the TV meta line already
- * reads (`certification`, `releaseYear`, `displayRuntimeMinutes`) plus the TV's
- * own [formatSeriesYearRange], so the two layouts cannot disagree about what a
+ * reads (`certification`, `releaseYear`, `displayRuntimeMinutes`) plus the shared
+ * series year/status formatter, so the two layouts cannot disagree about what a
  * title's certification or span is - only about how they are laid out. Rows
  * with nothing behind them are dropped rather than shown empty: a title with no
  * certification has no Certification row instead of a dash.
@@ -59,7 +61,7 @@ internal fun detailFacts(
         if (isMovie) {
             null
         } else {
-            seriesStatusLabel(detail.status)?.let { DetailFact("Status", it) }
+            detail.seriesStatusLabel()?.let { DetailFact("Status", it) }
         },
         releaseInfo(detail, isMovie)?.let { DetailFact("Release Info", it) },
         detail.displayRuntimeMinutes()
@@ -88,44 +90,15 @@ internal fun detailFacts(
 }
 
 /**
- * `2022-` while a series still runs, `2019-2023` once it has ended; a film's
- * release year.
- *
- * The TV meta line prefers this same span over a bare `releaseYear()`, so the
- * phone does too, with the same fallback when TMDB sent no first-air date.
+ * `2022–` while a series still runs, `2019–2023` once it has ended; a film's
+ * release year. Uses the shared formatter (spec 2026-12-17, F1/F3).
  */
 internal fun releaseInfo(detail: TmdbDetail, isMovie: Boolean): String? =
     if (isMovie) {
-        detail.releaseYear()
+        detail.movieYear()
     } else {
-        formatSeriesYearRange(
-            detail.firstAirDate,
-            detail.lastEpisodeToAir?.airDate,
-            detail.status
-        ) ?: detail.releaseYear()
+        detail.seriesYearRange() ?: detail.releaseYear()
     }
-
-/**
- * TMDB's status, worded the way a viewer reads it: "Returning Series" is what
- * the API calls a show that is still going, not what a person calls it.
- *
- * The TV page's own `seriesStatusTag` prints the same states as an uppercase
- * badge on the hero; this is the rows block's title-case form, and an unknown
- * status is passed through rather than swallowed.
- */
-internal fun seriesStatusLabel(status: String?): String? {
-    val normalized = status?.trim().orEmpty()
-    if (normalized.isEmpty()) return null
-    return when {
-        normalized.equals("Returning Series", ignoreCase = true) -> "Ongoing"
-        normalized.equals("In Production", ignoreCase = true) -> "In production"
-        normalized.equals("Planned", ignoreCase = true) -> "Planned"
-        normalized.equals("Pilot", ignoreCase = true) -> "Pilot"
-        normalized.equals("Canceled", ignoreCase = true) -> "Canceled"
-        normalized.equals("Ended", ignoreCase = true) -> "Ended"
-        else -> normalized
-    }
-}
 
 /**
  * The Origin Country row: TMDB's ISO codes as country names, capped at three

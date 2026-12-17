@@ -79,7 +79,11 @@ data class BillboardPage(
      */
     val tmdbId: Int? = null,
     /** True once this page's resolve has published everything above together. */
-    val settled: Boolean
+    val settled: Boolean,
+    /** The formatted TMDB year/range from this page's resolved detail (F1/F2). */
+    val yearRange: String? = null,
+    /** The formatted TMDB status label from this page's resolved detail (F1/F2). */
+    val statusLabel: String? = null
 )
 
 /**

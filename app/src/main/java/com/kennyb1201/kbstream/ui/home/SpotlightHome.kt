@@ -465,6 +465,9 @@ internal fun SpotlightPreviewHost(
      * untouched.
      */
     settledSeasonEpisodeCount: String? = null,
+    /** The SETTLED title's formatted year/range and status (spec 2026-12-17). */
+    settledYearRange: String? = null,
+    settledStatusLabel: String? = null,
     /**
      * The SETTLED title's TMDB English clearlogo, or null (spec 2026-11-15).
      *
@@ -711,6 +714,12 @@ internal fun SpotlightPreviewHost(
             seasonEpisodeCount = panel.heroTitleKey()
                 ?.takeIf { it == settledTitleKey }
                 ?.let { settledSeasonEpisodeCount },
+            yearRange = panel.heroTitleKey()
+                ?.takeIf { it == settledTitleKey }
+                ?.let { settledYearRange },
+            statusLabel = panel.heroTitleKey()
+                ?.takeIf { it == settledTitleKey }
+                ?.let { settledStatusLabel },
             // ...and the settled title's wordmark under the same gate (F1): the
             // panel draws it in the title's box, or draws the text title.
             logoUrl = panel.heroTitleKey()

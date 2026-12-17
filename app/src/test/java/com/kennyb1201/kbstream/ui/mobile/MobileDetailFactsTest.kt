@@ -7,6 +7,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbMovieReleaseDates
 import com.kennyb1201.kbstream.data.tmdb.TmdbMovieReleaseDatesResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbTvContentRating
 import com.kennyb1201.kbstream.data.tmdb.TmdbTvContentRatings
+import com.kennyb1201.kbstream.data.tmdb.seriesStatusLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -142,7 +143,7 @@ class MobileDetailFactsTest {
             facts.map { it.label }
         )
         assertEquals("Ongoing", facts.first { it.label == "Status" }.value)
-        assertEquals("2022-", facts.first { it.label == "Release Info" }.value)
+        assertEquals("2022\u2013", facts.first { it.label == "Release Info" }.value)
         assertEquals("26m", facts.first { it.label == "Runtime" }.value)
         assertEquals("TV-MA", facts.first { it.label == "Certification" }.value)
     }
@@ -151,7 +152,7 @@ class MobileDetailFactsTest {
     fun `a finished series closes its span on the last aired year`() {
         val facts = detailFacts("series", series(status = "Ended", lastAirDate = "2023-05-05"))
         assertEquals("Ended", facts.first { it.label == "Status" }.value)
-        assertEquals("2022-2023", facts.first { it.label == "Release Info" }.value)
+        assertEquals("2022\u20132023", facts.first { it.label == "Release Info" }.value)
     }
 
     @Test
@@ -176,12 +177,12 @@ class MobileDetailFactsTest {
     }
 
     @Test
-    fun `an unknown or missing status is passed through, never invented`() {
-        assertNull(seriesStatusLabel(null))
-        assertNull(seriesStatusLabel("   "))
-        assertEquals("Pilot", seriesStatusLabel("Pilot"))
-        assertEquals("In production", seriesStatusLabel("In Production"))
-        assertEquals("Something New", seriesStatusLabel("Something New"))
+    fun `an unknown or missing status is dropped, never invented`() {
+        assertNull(series(status = null).seriesStatusLabel())
+        assertNull(series(status = "   ").seriesStatusLabel())
+        assertEquals("Pilot", series(status = "Pilot").seriesStatusLabel())
+        assertEquals("In Production", series(status = "In Production").seriesStatusLabel())
+        assertNull(series(status = "Something New").seriesStatusLabel())
         assertTrue(
             "no Status row when the API sent none",
             detailFacts("series", series(status = null)).none { it.label == "Status" }

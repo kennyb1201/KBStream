@@ -104,8 +104,13 @@ class SpotlightSeasonEpisodeContractTest {
     fun `the panel passes the counts into the line and keeps its two lines`() {
         val preview = source(PREVIEW)
         assertTrue(
-            "the panel's line takes the counts",
-            preview.contains("spotlightMetaLine(meta, seasonEpisodeCount)")
+            "the panel's line takes the counts and the shared year/status",
+            preview.contains("spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel)")
+        )
+        assertTrue(
+            "the year/range and status ride the settled-title gate too",
+            preview.contains("yearRange: String? = null") &&
+                preview.contains("statusLabel: String? = null")
         )
         val lineCall = preview.substringAfter("Text(\n            text = when {\n                metaFailed")
             .substringBefore("val overview =")

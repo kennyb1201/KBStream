@@ -210,6 +210,8 @@ import com.kennyb1201.kbstream.ui.home.UpNextBadge
 import com.kennyb1201.kbstream.ui.home.UpNextItem
 import com.kennyb1201.kbstream.ui.home.UpcomingEpisode
 import com.kennyb1201.kbstream.ui.home.formatTimeLeft
+import com.kennyb1201.kbstream.ui.home.heroMetaLineParts
+import com.kennyb1201.kbstream.ui.home.sanitizedYear
 import com.kennyb1201.kbstream.ui.home.upNextChipLabel
 import com.kennyb1201.kbstream.ui.home.upNextMediaType
 import com.kennyb1201.kbstream.ui.home.upNextContinueWatchingDecision
@@ -2287,6 +2289,9 @@ private fun MobileTopBar() {
 @Composable
 private fun MobileHero(
     meta: Meta,
+    /** Resolved year/range and status from the page's TMDB detail (F1/F2). */
+    yearRange: String? = null,
+    statusLabel: String? = null,
     backdropUrl: String?,
     logoUrl: String?,
     /**
@@ -2638,7 +2643,7 @@ private fun MobileHero(
                 )
             }
             Text(
-                text = heroMetaLine(meta),
+                text = heroMetaLine(meta, yearRange, statusLabel),
                 // Near-white rather than the secondary gray: with the plot block
                 // gone this line is the only copy left on the art, so it carries
                 // the hero's identity instead of annotating it.
@@ -3860,6 +3865,8 @@ internal fun MobileBillboard(
                 val sweep = remember(index) { billboardSweep(index) }
                 MobileHero(
                     meta = page.meta,
+                    yearRange = page.yearRange,
+                    statusLabel = page.statusLabel,
                     // The page's own art, or - when it has none at all - the art
                     // it was first dealt, so the hero is never a black frame
                     // (spec 2026-11-12, B4) and never changes under the viewer
@@ -4850,13 +4857,17 @@ private fun upNextEpisodeLabel(item: UpNextItem): String? =
         ?: item.episodeTitle?.takeIf { it.isNotBlank() }
         ?: item.subtitle?.takeIf { it.isNotBlank() }
 
-/** The one-line meta under the hero's title. */
-private fun heroMetaLine(meta: Meta): String =
-    listOfNotNull(
-        meta.releaseInfo?.takeIf { it.isNotBlank() },
-        meta.imdbRating?.takeIf { it.isNotBlank() }?.let { "★ $it" },
-        meta.type.replaceFirstChar { it.uppercase() }
-    ).joinToString("  ·  ")
+/** The one-line meta under the hero's title: year/range · status · ★ rating · type. */
+internal fun heroMetaLine(
+    meta: Meta,
+    yearRange: String? = null,
+    statusLabel: String? = null
+): String = heroMetaLineParts(
+    year = yearRange?.takeIf { it.isNotBlank() } ?: sanitizedYear(meta.releaseInfo),
+    status = statusLabel,
+    rating = meta.imdbRating,
+    type = meta.type
+)
 
 /**
  * The title one of the app's own Home rows draws: the viewer's rename from the

@@ -290,6 +290,9 @@ internal fun SpotlightPreviewPanel(
      * landed - and in all three the meta line is exactly today's line.
      */
     seasonEpisodeCount: String? = null,
+    /** The settled title's formatted year/range and status (spec 2026-12-17). */
+    yearRange: String? = null,
+    statusLabel: String? = null,
     /**
      * The SETTLED title's TMDB English clearlogo, or null (spec 2026-11-15).
      *
@@ -529,7 +532,7 @@ internal fun SpotlightPreviewPanel(
             text = when {
                 metaFailed -> "DETAILS UNAVAILABLE"
                 metaLoading -> "LOADING DETAILS…"
-                else -> spotlightMetaLine(meta, seasonEpisodeCount)
+                else -> spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel)
             },
             color = KBTextLo,
             style = androidx.tv.material3.MaterialTheme.typography.labelSmall,
@@ -581,13 +584,18 @@ internal fun SpotlightPreviewPanel(
  */
 internal fun spotlightMetaLine(
     meta: Meta?,
-    seasonEpisodeCount: String? = null
+    seasonEpisodeCount: String? = null,
+    yearRange: String? = null,
+    statusLabel: String? = null
 ): String {
     if (meta == null) return ""
     // The assembly itself is [spotlightMetaLineParts]: pure strings, so the
-    // order and the blank-part rule are pinned without a Composable.
+    // order and the blank-part rule are pinned without a Composable. Year range
+    // and status come from the same resolved TMDB detail as billboard/hero.
     return spotlightMetaLineParts(
-        year = meta.releaseInfo?.trim()?.take(4),
+        year = yearRange?.trim()?.takeIf { it.isNotEmpty() }
+            ?: sanitizedYear(meta.releaseInfo),
+        status = statusLabel,
         length = seasonEpisodeCount,
         runtime = meta.runtime,
         rating = meta.imdbRating,

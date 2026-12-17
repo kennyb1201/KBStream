@@ -101,6 +101,32 @@ class SpotlightMetaLinePartsTest {
     }
 
     @Test
+    fun `status sits between year and length and an absent status leaves no gap`() {
+        assertEquals(
+            "2024\u2013 \u00b7 Ongoing \u00b7 8 Seasons \u00b7 164 Episodes \u00b7 1h 12min \u00b7 \u2605 8.3 \u00b7 Drama",
+            spotlightMetaLineParts(
+                year = "2024\u2013",
+                status = "Ongoing",
+                length = "8 Seasons \u00b7 164 Episodes",
+                runtime = "1h 12min",
+                rating = "8.3",
+                genre = "Drama"
+            )
+        )
+        assertEquals(
+            "2014 \u00b7 2h 10min \u00b7 \u2605 8.3 \u00b7 Drama",
+            spotlightMetaLineParts(
+                year = "2014",
+                status = "   ",
+                length = null,
+                runtime = "2h 10min",
+                rating = "8.3",
+                genre = "Drama"
+            )
+        )
+    }
+
+    @Test
     fun `nothing at all is an empty line, not separators`() {
         assertEquals(
             "",

@@ -265,7 +265,9 @@ class SpotlightHomeContractTest {
         // is what this pins.
         assertTrue(
             "meta line",
-            preview.contains("spotlightMetaLine(meta, seasonEpisodeCount)")
+            preview.contains(
+                "spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel)"
+            )
         )
         assertTrue(
             "the overview is capped at two lines, never a wall of text",

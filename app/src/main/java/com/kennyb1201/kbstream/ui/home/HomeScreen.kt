@@ -150,6 +150,11 @@ import com.kennyb1201.kbstream.data.tmdb.BlendPick
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.certification
 import com.kennyb1201.kbstream.data.tmdb.movieStatusTag
+import com.kennyb1201.kbstream.data.tmdb.movieYear
+import com.kennyb1201.kbstream.data.tmdb.seriesStatusLabel
+import com.kennyb1201.kbstream.data.tmdb.seriesYearRange
+import com.kennyb1201.kbstream.data.tmdb.statusLabelFor
+import com.kennyb1201.kbstream.data.tmdb.yearRangeFor
 import com.kennyb1201.kbstream.data.youtube.HeroTrailerResume
 import com.kennyb1201.kbstream.data.youtube.HeroTrailerResumeVerdict
 import com.kennyb1201.kbstream.data.youtube.InnerTubeExtractor
@@ -2377,65 +2382,14 @@ private fun HomeHero(
         return true
     }
 
-    val year = if (preview.type == "movie") {
-        tmdbDetail?.releaseYear()
-            ?: meta?.releaseInfo
-                ?.let {
-                    Regex("""\b(?:19|20)\d{2}\b""")
-                        .find(it)
-                        ?.value
-                }
+    // F1/F3 (spec 2026-12-17): one shared formatter; before TMDB detail lands,
+    // fall back to a sanitized four-digit year from the add-on's releaseInfo.
+    val year = if (preview.type.equals("movie", ignoreCase = true)) {
+        tmdbDetail?.movieYear() ?: sanitizedYear(meta?.releaseInfo)
     } else {
-        val startYear =
-            tmdbDetail?.firstAirDate
-                ?.take(4)
-                ?.takeIf {
-                    it.length == 4 &&
-                        it.all(Char::isDigit)
-                }
-                ?: tmdbDetail?.releaseYear()
-
-        val endYear =
-            tmdbDetail?.lastEpisodeToAir
-                ?.airDate
-                ?.take(4)
-                ?.takeIf {
-                    it.length == 4 &&
-                        it.all(Char::isDigit)
-                }
-
-        val isStillRunning =
-            when (
-                tmdbDetail?.status
-                    ?.trim()
-                    ?.lowercase()
-            ) {
-                "returning series",
-                "in production",
-                "planned" -> true
-
-                else -> false
-            }
-
-        when {
-            startYear == null -> null
-
-            isStillRunning -> "$startYear–"
-
-            !endYear.isNullOrBlank() &&
-                endYear != startYear ->
-                "$startYear–$endYear"
-
-            tmdbDetail?.status
-                ?.trim()
-                ?.equals(
-                    "ended",
-                    ignoreCase = true
-                ) == true ->
-                startYear
-
-            else -> startYear
-        }
+        tmdbDetail?.seriesYearRange()
+            ?: sanitizedYear(meta?.releaseInfo)
+            ?: tmdbDetail?.releaseYear()
     }
 
     val rating =
@@ -2465,19 +2419,7 @@ private fun HomeHero(
         if (preview.type.equals("movie", ignoreCase = true)) {
             tmdbDetail?.movieStatusTag()
         } else {
-            when (
-                tmdbDetail?.status
-                    ?.trim()
-                    ?.lowercase()
-            ) {
-                "returning series" -> "Ongoing"
-                "ended" -> "Ended"
-                "canceled",
-                "cancelled" -> "Canceled"
-                "in production" -> "In Production"
-                "planned" -> "Planned"
-                else -> null
-            }
+            tmdbDetail?.seriesStatusLabel()
         }
 
     val imdb =
@@ -9408,6 +9350,12 @@ fun HomeScreen(
                 // fetched here and nothing waits.
                 settledSeasonEpisodeCount =
                     heroTmdbDetailState.value?.displaySeasonEpisodeCount(),
+                // Same resolved hero detail as the counts: no new fetch, and
+                // the host gates these on the settle key like the backdrop.
+                settledYearRange = heroTmdbDetailState.value
+                    ?.yearRangeFor(heroMetaState.value?.type),
+                settledStatusLabel = heroTmdbDetailState.value
+                    ?.statusLabelFor(heroMetaState.value?.type),
                 // The settled title's TMDB English wordmark (spec 2026-11-15): the
                 // same null the hero draws its plain title on, so the panel's
                 // fallback and the hero's agree by construction. The hero's own

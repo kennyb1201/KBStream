@@ -149,6 +149,9 @@ import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
 import com.kennyb1201.kbstream.data.tmdb.bestReleaseDate
 import com.kennyb1201.kbstream.data.tmdb.certification
 import com.kennyb1201.kbstream.data.tmdb.movieStatusTag
+import com.kennyb1201.kbstream.data.tmdb.movieYear
+import com.kennyb1201.kbstream.data.tmdb.seriesStatusLabel
+import com.kennyb1201.kbstream.data.tmdb.seriesYearRange
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.tmdb.director
@@ -7558,14 +7561,11 @@ fun DetailScreen(
                         ) {
                             val yearInfo =
                                 if (normalizedType == "series") {
-                                    formatSeriesYearRange(
-                                        tmdbDetail?.firstAirDate,
-                                        tmdbDetail?.lastEpisodeToAir?.airDate,
-                                        tmdbDetail?.status
-                                    ) ?: tmdbDetail?.releaseYear()
+                                    tmdbDetail?.seriesYearRange()
+                                        ?: tmdbDetail?.releaseYear()
                                         ?: m.releaseInfo
                                 } else {
-                                    tmdbDetail?.releaseYear()
+                                    tmdbDetail?.movieYear()
                                         ?: m.releaseInfo
                                 }
 
@@ -7579,9 +7579,9 @@ fun DetailScreen(
                                         "series",
                                         ignoreCase = true
                                     ) ->
-                                        seriesStatusTag(
-                                            tmdbDetail?.status
-                                        )
+                                        tmdbDetail
+                                            ?.seriesStatusLabel()
+                                            ?.uppercase()
 
                                     type.equals(
                                         "movie",
@@ -12669,77 +12669,6 @@ private val UsdFormat: ThreadLocal<NumberFormat> =
 internal fun formatUsd(
     amount: Long
 ): String = UsdFormat.get().format(amount)
-
-private fun extractYear(
-    value: String?
-): String? =
-    value
-        ?.takeIf { it.isNotBlank() }
-        ?.take(4)
-        ?.takeIf {
-            it.length == 4 &&
-                it.all(Char::isDigit)
-        }
-
-/**
- * `2022-` while a series is still running, `2019-2023` once it has stopped.
- *
- * Internal rather than private because the phone's Show Details block prints
- * the same span under its Release Info row: one rule, two layouts.
- */
-internal fun formatSeriesYearRange(
-    firstAirDate: String?,
-    lastAirDate: String?,
-    status: String?
-): String? {
-    val startYear =
-        extractYear(firstAirDate)
-
-    val endYear =
-        extractYear(lastAirDate)
-
-    val normalizedStatus =
-        status?.trim().orEmpty()
-
-    if (startYear == null) {
-        return null
-    }
-
-    return when {
-        normalizedStatus.equals(
-            "Returning Series",
-            ignoreCase = true
-        ) ||
-            normalizedStatus.equals(
-                "In Production",
-                ignoreCase = true
-            ) ->
-            "$startYear-"
-
-        !endYear.isNullOrBlank() &&
-            endYear != startYear ->
-            "$startYear-$endYear"
-
-        !endYear.isNullOrBlank() ->
-            endYear
-
-        else ->
-            "$startYear-"
-    }
-}
-
-private fun seriesStatusTag(status: String?): String? {
-    val normalizedStatus = status?.trim().orEmpty()
-    return when {
-        normalizedStatus.equals("Returning Series", ignoreCase = true) -> "ONGOING"
-        normalizedStatus.equals("In Production", ignoreCase = true) -> "IN PRODUCTION"
-        normalizedStatus.equals("Planned", ignoreCase = true) -> "PLANNED"
-        normalizedStatus.equals("Canceled", ignoreCase = true) ||
-        normalizedStatus.equals("Canceled", ignoreCase = true) -> "CANCELED"
-        normalizedStatus.equals("Ended", ignoreCase = true) -> "ENDED"
-        else -> null
-    }
-}
 
 /**
  * The Media row's tab strip: the row's pages as a row of pills, the active
