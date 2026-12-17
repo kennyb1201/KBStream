@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Field fix for the compact live OSD (spec 2026-12-15 night): the first
+ * Field fix for the live OSD (spec 2026-12-15 night; full-width 2026-12-16 F2): the first
  * landing looked right but showed no visible scrim and no channel logo.
  *
  * Pins the wiring: the block's background is the edge-fading scrim drawable (no

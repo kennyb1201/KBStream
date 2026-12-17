@@ -79,8 +79,8 @@ class GuideGridEntryFocusContractTest {
                 )
         )
         assertEquals(
-            "F1a: nothing else arms it - not the toggle, not a recomposition",
-            1,
+            "F1a/F3: the once-per-open grab plus the overlay's playing-channel re-arm",
+            2,
             screen.countOccurrences("gridEntryFocusArmed = true")
         )
         assertTrue(

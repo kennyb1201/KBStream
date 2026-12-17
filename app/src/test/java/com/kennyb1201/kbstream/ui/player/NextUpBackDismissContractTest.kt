@@ -37,7 +37,7 @@ class NextUpBackDismissContractTest {
         )
         // The card's branch sits ahead of the other panel branches.
         val card = n.indexOf("dismissNextUpPanel()")
-        val guide = n.indexOf("isGuideShowing -> { dismissChannelGuide(); showControls(); return }")
+        val guide = n.indexOf("isGuideOverlayShowing -> { dismissChannelGuide(); showControls(); return }")
         assertTrue("the card's branch must come before the guide's", card in 0 until guide)
     }
 

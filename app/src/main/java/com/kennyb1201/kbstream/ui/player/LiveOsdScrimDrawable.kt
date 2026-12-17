@@ -2,18 +2,21 @@ package com.kennyb1201.kbstream.ui.player
 
 import android.graphics.Canvas
 import android.graphics.ColorFilter
-import android.graphics.Matrix
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 
 /**
- * The compact OSD's only background: a soft elliptical dark scrim that fades
- * to fully transparent at every edge. The shader is built when the bounds
- * change, never per frame, and drawing is one rect with no allocations.
+ * The full-width OSD's only background: a soft vertical dark scrim that keeps
+ * a plateau across the full width behind the text and fades to fully
+ * transparent at the top and bottom edges. A linear gradient is used because
+ * the OSD is wide and short (spec 2026-12-16 F2); a radial gradient stretched
+ * into that aspect left the outer text under-faded. The shader is built when
+ * the bounds change, never per frame, and drawing is one rect with no
+ * allocations.
  */
 internal class LiveOsdScrimDrawable : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -23,32 +26,26 @@ internal class LiveOsdScrimDrawable : Drawable() {
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
-        val width = bounds.width().coerceAtLeast(1).toFloat()
         val height = bounds.height().coerceAtLeast(1).toFloat()
-        // A broad dark plateau behind the text, then a soft fade to zero at
-        // every edge (F2, field 2026-12-15 night): the first landing faded too
-        // early for text on the outer rows to get any scrim. The last stop is
-        // fully transparent, so no rectangle edge is visible and the video
-        // stays visible through the block.
+        // Bottom-up: a short transparent lead-in keeps the bottom edge from
+        // reading as a rectangle, the plateau covers the text across the full
+        // width, and the top fades to zero so the video shows through.
         val colors = intArrayOf(
+            0x00000000,
             0xB3000000.toInt(),
-            0x80000000.toInt(),
+            0x99000000.toInt(),
             0x00000000
         )
-        val stops = floatArrayOf(0f, 0.62f, 1f)
-        val shader = RadialGradient(
+        val stops = floatArrayOf(0f, 0.10f, 0.62f, 1f)
+        paint.shader = LinearGradient(
             0f,
+            bounds.bottom.toFloat(),
             0f,
-            1f,
+            bounds.top.toFloat(),
             colors,
             stops,
             Shader.TileMode.CLAMP
         )
-        val matrix = Matrix()
-        matrix.setScale(width / 2f, height / 2f)
-        matrix.postTranslate(bounds.left + width / 2f, bounds.top + height / 2f)
-        shader.setLocalMatrix(matrix)
-        paint.shader = shader
         invalidateSelf()
     }
 

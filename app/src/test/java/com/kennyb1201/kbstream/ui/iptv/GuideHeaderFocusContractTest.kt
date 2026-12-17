@@ -80,11 +80,12 @@ class GuideHeaderFocusContractTest {
     fun `the grid's up-to-header is an ask that retries`() {
         val grid = source(GRID)
         assertEquals(
-            "each Up exit must go through the one ask",
+            "each Up exit must go through the one ask (the three grid exits plus " +
+                "the preview's Up/fallback paths)",
             Regex("^\\s+askHeaderFocus\\(\\)$", RegexOption.MULTILINE)
                 .findAll(grid)
                 .count(),
-            3
+            4
         )
         assertTrue(
             "the ask must be synchronous first - a press that works should not " +

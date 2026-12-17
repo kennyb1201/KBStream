@@ -1,17 +1,18 @@
 package com.kennyb1201.kbstream.ui.player
 
 /**
- * Pure rules for the compact live-TV guide OSD (spec 2026-12-15, F1/F2).
+ * Pure rules for the full-width live-TV guide OSD (spec 2026-12-15, F1/F2).
  *
  * The block is presentation only: these rules decide the progress, the
- * remaining-minutes label, the time range and the width cap, so both the
- * channel-change banner and the controls-overlay block paint the same answer.
+ * remaining-minutes label and the time range, so both the channel-change
+ * banner and the controls-overlay block paint the same answer. Both instances
+ * are full width (spec 2026-12-16 F2); there is no width cap.
  */
 internal object LiveOsdRules {
     const val PROGRESS_MAX = 1000
     const val MINUTE_MS = 60_000L
-    private const val TV_MAX_WIDTH_FRACTION = 0.5f
-    private const val PHONE_MAX_WIDTH_FRACTION = 0.86f
+    /** Upper bound for the progress bar's share of the full-width OSD. */
+    const val PROGRESS_MAX_WIDTH_DP = 240f
 
     /** The program is live at [nowMs] only while it is between its start and end. */
     fun isLive(nowMs: Long, startMs: Long, endMs: Long): Boolean =
@@ -45,12 +46,5 @@ internal object LiveOsdRules {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return ""
         return "${timeRange(start, end)}  $trimmed"
-    }
-
-    /** Width cap: about half the TV width, a little wider on a phone. */
-    fun maxWidthPx(screenWidthPx: Int, isTv: Boolean): Int {
-        val width = screenWidthPx.coerceAtLeast(0)
-        val fraction = if (isTv) TV_MAX_WIDTH_FRACTION else PHONE_MAX_WIDTH_FRACTION
-        return (width * fraction).toInt()
     }
 }

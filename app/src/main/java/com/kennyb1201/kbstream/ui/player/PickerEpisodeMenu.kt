@@ -19,9 +19,9 @@ import com.kennyb1201.kbstream.ui.theme.themeVoidWindowColor
  * The episode picker's long-press menu, as the player's View-side twin of
  * Compose's `PosterContextMenu` (spec 2026-11-13).
  *
- * The player is a View-based Activity on purpose (see `ChannelGuideAdapter`:
- * a ComposeView here would mean a second composition and a second set of focus
- * rules inside one screen), so the menu cannot BE the Compose component. What
+ * The player is a View-based Activity on purpose (its chrome is Views; the
+ * guide overlay is the one ComposeView), so the menu cannot BE the Compose
+ * component. What
  * it is instead is the same menu in the player's own world: the caller builds a
  * [PosterContextAction] list - the shared model, not a second one - and this
  * draws it with the picker rows' own plate (`picker_item_bg`, so a focused row

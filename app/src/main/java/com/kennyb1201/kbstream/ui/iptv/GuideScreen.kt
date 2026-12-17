@@ -165,6 +165,13 @@ private const val MAX_GUIDE_CHANNEL_REQUEST_SIZE = 48
  */
 private const val PROGRAM_HIT_CLOCK_MS = 30_000L
 
+/**
+ * F3 (2026-12-16): the full guide overlay's dark surface alpha. Alpha only -
+ * no blur - so the playing video stays visible behind the grid while the
+ * cells keep their own opaque contrast treatment.
+ */
+private const val OVERLAY_GUIDE_BACKGROUND_ALPHA = 0.88f
+
 @Composable
 // debounce() (the channel-prefetch window below) is still a @FlowPreview API.
 @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -197,11 +204,23 @@ fun GuideScreen(
      * phone guide has no preview and does not read it.
      */
     playerActive: Boolean = false,
+    /**
+     * F3 (2026-12-16): hosted as the transparent full-guide overlay inside the
+     * player. Forces the grid, hides setup/sports/playlist editing and the
+     * corner preview, and lands on the playing channel's now-cell with the
+     * sidebar collapsed. The phone player shares NativePlayerActivity's chrome,
+     * so overlay mode uses this same grid on phone too.
+     */
+    overlayMode: Boolean = false,
+    /** The playing channel's key, for the overlay entry landing. */
+    overlayPlayingChannelKey: String? = null,
 ) {
     // Phase 2's screen rule: one branch at the entry, the phone layout in a
     // separate tv-free file, the same ViewModel and callbacks behind both. The
-    // D-pad guide below is untouched by the port.
-    if (!FormFactor.isTv) {
+    // D-pad guide below is untouched by the port. The player overlay is the
+    // one exception: the phone player shares NativePlayerActivity's chrome, so
+    // it hosts the same full grid overlay rather than the phone guide screen.
+    if (!FormFactor.isTv && !overlayMode) {
         GuideScreenMobile(
             onBack = onBack,
             onPlayChannel = onPlayChannel,
@@ -319,16 +338,22 @@ fun GuideScreen(
      * the timeline here. A stored choice always wins, so a viewer who opens this
      * screen every day keeps the shape they left it in.
      */
-    var guideView by remember(activeProfileId) {
+    var guideView by remember(activeProfileId, overlayMode) {
         mutableStateOf(
-            GuideViewMode.fromPref(
-                guidePreferences.getString("guide_view", null),
-                // F1b: the television opens on the grid - a D-pad guide with a
-                // timeline is what the whole screen is built around, and the
-                // list is the fallback a viewer picks from the toggle. A stored
-                // choice, either way, still wins (F1c).
-                default = GuideViewMode.GRID,
-            )
+            if (overlayMode) {
+                // F3: the player overlay is always the grid; the list is not a
+                // second surface over live video.
+                GuideViewMode.GRID
+            } else {
+                GuideViewMode.fromPref(
+                    guidePreferences.getString("guide_view", null),
+                    // F1b: the television opens on the grid - a D-pad guide with a
+                    // timeline is what the whole screen is built around, and the
+                    // list is the fallback a viewer picks from the toggle. A stored
+                    // choice, either way, still wins (F1c).
+                    default = GuideViewMode.GRID,
+                )
+            }
         )
     }
     // F3a: the shared ESPN score poll runs while - and only while - the grid is
@@ -343,7 +368,9 @@ fun GuideScreen(
     // the header names the current group while it is hidden. Owned here (not
     // inside the grid) so the header can read it and so switching to the list
     // and back does not leave it hidden with no way to see the title.
-    var gridSidebarVisible by remember(activeProfileId) { mutableStateOf(true) }
+    var gridSidebarVisible by remember(activeProfileId, overlayMode) {
+        mutableStateOf(!overlayMode)
+    }
     // Bumped by the header's Down, so the grid can return focus to the home it
     // left (F1e).
     var gridReturnFocusSignal by remember { mutableStateOf(0) }
@@ -399,6 +426,7 @@ fun GuideScreen(
             GuideTrace.note("guide entry skipped fromPlayback=true")
         } else if (guideView == GuideViewMode.GRID) {
             GuideTrace.note("guide entry armed view=GRID")
+            if (overlayMode) GuideTrace.note("guide entry armed view=GRID overlay=true")
         }
     }
     // F4a: nothing reads the grid's span any more - it is fixed at
@@ -790,7 +818,20 @@ fun GuideScreen(
         saveGroupOrder(moveGroupOrder(ordered, index, direction))
     }
 
-    var selectedGroup by remember(activeProfileId) { mutableStateOf(savedGroup?.takeIf { it.isNotBlank() } ?: "All") }
+    val overlayPlayingItem = remember(unhiddenChannels, overlayPlayingChannelKey) {
+        overlayPlayingChannelKey?.let { key ->
+            unhiddenChannels.firstOrNull { channelKey(it) == key }
+        }
+    }
+    val overlayInitialGroup = remember(overlayPlayingItem) {
+        overlayPlayingItem?.channel?.groupTitle?.trim().orEmpty().ifBlank { "All" }
+    }
+    var selectedGroup by remember(activeProfileId, overlayMode) {
+        mutableStateOf(
+            if (overlayMode) overlayInitialGroup
+            else savedGroup?.takeIf { it.isNotBlank() } ?: "All"
+        )
+    }
 
     val groupedChannels = remember(unhiddenChannels, selectedGroup, favorites, recentChannelKeys) {
         groupChannels(selectedGroup)
@@ -800,9 +841,10 @@ fun GuideScreen(
     // queue the guide already keeps per profile - and not the focused one, so
     // moving around the grid never re-tunes it. Null when nothing has been
     // played yet, or when that channel is no longer in the playlist.
-    val gridPreviewChannel = remember(visibleChannels, recentChannelKeys) {
+    val gridPreviewChannel = remember(visibleChannels, recentChannelKeys, overlayMode) {
+        if (overlayMode) return@remember null
         val key = recentChannelKeys.firstOrNull() ?: return@remember null
-        visibleChannels.firstOrNull { channelKey(it) == key }?.channel
+        visibleChannels.firstOrNull { channelKey(it) == key }
     }
 
     // The grid's hard right edge: the newest program the guide has actually
@@ -942,7 +984,22 @@ fun GuideScreen(
     LaunchedEffect(groups) {
         groupChipFocusRequesters.keys.retainAll(groups.toHashSet())
     }
-    var selectedChannelId by remember { mutableStateOf<String?>(null) }
+    var selectedChannelId by remember(overlayMode, overlayPlayingItem) {
+        mutableStateOf(if (overlayMode) overlayPlayingItem?.channel?.id else null)
+    }
+    // F3: the overlay is an entry on every open and follows a zap behind it:
+    // land in the playing channel's group, on its now-cell, sidebar collapsed.
+    LaunchedEffect(overlayMode, overlayPlayingChannelKey, overlayPlayingItem?.channel?.id) {
+        if (!overlayMode) return@LaunchedEffect
+        val item = overlayPlayingItem
+        if (item != null) {
+            val targetGroup = item.channel.groupTitle?.trim().orEmpty().ifBlank { "All" }
+            if (targetGroup != selectedGroup) selectedGroup = targetGroup
+            selectedChannelId = item.channel.id
+        }
+        gridSidebarVisible = false
+        gridEntryFocusArmed = true
+    }
     // Memoized: the index is asked for on every recomposition (the grid reads
     // it per row), and an O(n) scan of the whole channel list on each of them
     // is work the selection did not change. Recomputed only when the selection
@@ -1001,6 +1058,12 @@ fun GuideScreen(
             .target(unhiddenChannels.map { item -> item.channel.tvgChno }, entry)
             .let { index -> unhiddenChannels.getOrNull(index) }
             ?: return
+        if (overlayMode) {
+            // F3: typed channel number tunes directly behind the overlay, as
+            // the old in-player guide did; the callback closes the overlay.
+            latestOnPlayChannel?.invoke(target)
+            return
+        }
         pendingChannelKey = channelKey(target)
         pendingFocusChannel = true
         val targetGroup = target.channel.groupTitle?.trim().orEmpty().ifBlank { "All" }
@@ -1024,6 +1087,9 @@ fun GuideScreen(
     // flag now means only what its name says - the viewer asked for the panel.
     var showSetup by remember { mutableStateOf(false) }
     var showHiddenManager by remember { mutableStateOf(false) }
+    LaunchedEffect(overlayMode) {
+        if (overlayMode) showSetup = false
+    }
     val groupRowState = rememberLazyListState()
 
     val dismissSetup = {
@@ -1125,7 +1191,7 @@ fun GuideScreen(
             }
         }
     }
-    BackHandler(enabled = showSearch || showSetup || playlist == null) {
+    BackHandler(enabled = overlayMode || showSearch || showSetup || playlist == null) {
         handleGuideBack()
     }
 
@@ -1695,10 +1761,15 @@ LaunchedEffect(channelListState, groupedChannelIds) {
         )
     }
 
+    val guideBackground = if (overlayMode) {
+        KBVoid.copy(alpha = OVERLAY_GUIDE_BACKGROUND_ALPHA)
+    } else {
+        KBVoid
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(KBVoid)
+            .background(guideBackground)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
@@ -1749,11 +1820,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
         // like a different app from the browse screens behind it). See
         // KBVoid in Theme.kt - and note the guide's own rows and panels still
         // sit on their own raised surfaces.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(KBVoid)
-        )
+        Box(modifier = Modifier.fillMaxSize())
 
         when {
             isLoading && playlist == null -> {
@@ -1790,7 +1857,8 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                         // F3: no "49 in MLB.tv" on grid - every sidebar row
                         // already carries its own count.
                         showMeta = guideView != GuideViewMode.GRID,
-                        previewEnabled = gridPreviewEnabled,
+                        previewEnabled = gridPreviewEnabled && !overlayMode,
+                        showPreviewToggle = !overlayMode,
                         onTogglePreview = if (guideView == GuideViewMode.GRID) {
                             {
                                 val next = !gridPreviewEnabled
@@ -1802,9 +1870,11 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                         } else {
                             null
                         },
+                        showSetupButton = !overlayMode,
                         onSetupClick = { showSetup = !showSetup },
                         onSearchClick = { showSearch = true },
-                        onSportsClick = onOpenSports,
+                        onSportsClick = if (overlayMode) null else onOpenSports,
+                        showViewToggle = !overlayMode,
                         guideView = guideView,
                         // The List/Grid toggle, and the grid's preview toggle
                         // beside it (F13d). Jump to now is gone (round-2 F7 /
@@ -1859,7 +1929,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    if (playlist == null) {
+                    if (playlist == null && !overlayMode) {
                         // Same treatment as the overlay placement below:
                         // cap the height and let the panel scroll. With no
                         // playlist loaded this inline panel is the whole
@@ -1903,9 +1973,11 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             headerGainSignal = gridHeaderFocusSignal,
                             sidebarVisible = gridSidebarVisible,
                             onSidebarVisibleChange = { gridSidebarVisible = it },
-                            previewEnabled = gridPreviewEnabled,
+                            previewEnabled = gridPreviewEnabled && !overlayMode,
                             previewChannel = gridPreviewChannel,
                             playerActive = playerActive,
+                            overlayMode = overlayMode,
+                            overlayLandingChannelKey = overlayPlayingChannelKey,
                             headerFocusRequester = viewToggleFocusRequester,
                             onPlay = { item ->
                                 selectedChannelId = item.channel.id
@@ -2248,7 +2320,7 @@ Spacer(modifier = Modifier.height(14.dp))
                                                 KBCard(
                                                     onClick = {
                                                         when {
-                                                            emptyPlaylist -> showSetup = true
+                                                            emptyPlaylist -> if (!overlayMode) showSetup = true
                                                             allHidden -> showHiddenManager = true
                                                             else -> selectedGroup = "All"
                                                         }
@@ -2328,7 +2400,7 @@ Spacer(modifier = Modifier.height(14.dp))
                     )
                 }
 
-                if (showSetup && playlist != null) {
+                if (showSetup && playlist != null && !overlayMode) {
                     // Overlay placement: once the diagnostics block appears
                     // the panel is taller than the screen allows, so cap its
                     // height and let the content scroll — otherwise the
@@ -3273,10 +3345,13 @@ private fun GuideHeader(
      * the list has no preview to show or hide.
      */
     previewEnabled: Boolean = true,
+    showPreviewToggle: Boolean = true,
     onTogglePreview: (() -> Unit)? = null,
-    onSetupClick: () -> Unit,
+    showSetupButton: Boolean = true,
+    onSetupClick: (() -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
     onSportsClick: (() -> Unit)? = null,
+    showViewToggle: Boolean = true,
     /**
      * Which view the toggle will switch AWAY from. The button's label is the
      * view you are in, so a viewer always knows what they are looking at.
@@ -3388,7 +3463,7 @@ private fun GuideHeader(
             // footprint does not move, and a TalkBack name because an icon-only
             // button is silent otherwise. It sits first so the D-pad reaches it
             // before anything that navigates away.
-            if (onToggleView != null) {
+            if (onToggleView != null && showViewToggle) {
                 KBCard(
                     onClick = onToggleView,
                     modifier = if (viewToggleRequester != null) {
@@ -3421,7 +3496,7 @@ private fun GuideHeader(
             // F13d: the preview's only control. The eye is filled while the
             // preview is playing and struck through while it is off, so the
             // button says the state as well as the action.
-            if (onTogglePreview != null) {
+            if (onTogglePreview != null && showPreviewToggle) {
                 KBCard(onClick = onTogglePreview, modifier = downReturn.then(buttonGain)) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -3478,7 +3553,15 @@ private fun GuideHeader(
                 }
             }
             if (onSearchClick != null) {
-                KBCard(onClick = onSearchClick, modifier = downReturn.then(buttonGain)) {
+                // In the player overlay the view toggle is hidden, so the
+                // header's focus requester lands on SEARCH instead - the first
+                // visible header action there.
+                val searchRequester = if (!showViewToggle && viewToggleRequester != null) {
+                    Modifier.focusRequester(viewToggleRequester)
+                } else {
+                    Modifier
+                }
+                KBCard(onClick = onSearchClick, modifier = searchRequester.then(downReturn).then(buttonGain)) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
@@ -3492,19 +3575,21 @@ private fun GuideHeader(
                     }
                 }
             }
-            // SETUP is never omitted, unlike the two above: setup is always
-            // available, they are not.
-            KBCard(onClick = onSetupClick, modifier = downReturn.then(buttonGain)) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = "Playlist setup",
-                        tint = KBTextHi,
-                        modifier = Modifier.size(24.dp)
-                    )
+            // SETUP is hidden in the player overlay (F3): playlist editing is
+            // not reachable over video. Standalone it is always available.
+            if (onSetupClick != null && showSetupButton) {
+                KBCard(onClick = onSetupClick, modifier = downReturn.then(buttonGain)) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "Playlist setup",
+                            tint = KBTextHi,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
 

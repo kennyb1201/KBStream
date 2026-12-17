@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Compact live-TV guide OSD (spec 2026-12-15, F1/F2).
+<!-- Live-TV guide OSD (spec 2026-12-15 F1/F2; full-width 2026-12-16 F2).
 
-     Used in two places: included at activity_player's bottom-left as the
-     channel-change/info overlay, and inflated into the shared chrome's
-     `chrome_extra_top` slot for the controls overlay on a live channel.
+     Used in two places: included at activity_player's bottom as the
+     channel-change/info overlay (match_parent minus 32dp side margins), and
+     inflated into the shared chrome's `chrome_extra_top` slot for the controls
+     overlay on a live channel (match_parent, edge to edge inside the chrome's
+     own padding). Both instances are full width; the content column takes the
+     remaining width and the progress bar takes a bounded share of it.
 
      No solid panel: the scrim is a soft gradient installed by the player and
-     fades to transparent at every edge, so the picture shows through. Text
-     carries a soft shadow for bright scenes. Width hugs the longest line and
-     is capped to about half the screen on TV by the player. -->
+     fades to transparent at the top and bottom edges, so the picture shows
+     through. Text carries a soft shadow for bright scenes. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/live_osd_root"
-    android:layout_width="wrap_content"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@android:color/transparent"
     android:gravity="center_vertical"
@@ -32,22 +34,24 @@
 
     <LinearLayout
         android:id="@+id/live_osd_content"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
+        android:layout_weight="1"
         android:orientation="vertical">
 
         <LinearLayout
             android:id="@+id/live_osd_title_row"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="bottom"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/live_osd_title"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:fontFamily="@font/inter_bold"
                 android:maxLines="1"
@@ -77,7 +81,7 @@
 
         <LinearLayout
             android:id="@+id/live_osd_meta_row"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:gravity="center_vertical"
@@ -103,6 +107,7 @@
                 android:layout_width="64dp"
                 android:layout_height="3dp"
                 android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
                 android:max="1000"
                 android:progressBackgroundTint="#40FFFFFF"
                 android:progressTint="@color/kb_accent" />
@@ -138,7 +143,7 @@
 
         <TextView
             android:id="@+id/live_osd_desc"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="5dp"
             android:ellipsize="end"
@@ -153,7 +158,7 @@
 
         <TextView
             android:id="@+id/live_osd_next"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:ellipsize="end"

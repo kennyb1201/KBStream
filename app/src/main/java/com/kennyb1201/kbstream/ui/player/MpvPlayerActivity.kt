@@ -124,7 +124,9 @@ private const val MAX_ADDON_SUBTITLE_BYTES = 8 * 1024 * 1024
  *
  * What is deliberately NOT here, because it belongs to ExoPlayer or to the
  * box: the Dolby Vision compat layer and the P5 GPU correction (mpv has no DV
- * path), and the live-TV chrome (mpv has no IPTV path). Everything else is
+ * path), and the live-TV chrome (mpv has no IPTV path). Live channels route
+ * through [NativePlayerActivity], which hosts the full guide overlay; this
+ * activity never hosts that overlay. Everything else is
  * mirrored rather than approximated: the overlaid chrome is the main player's
  * (clear logo or name, episode row, synopsis, the source badge chips, the cast
  * band, the seekbar with position/duration, play/pause, next episode, SOURCES,

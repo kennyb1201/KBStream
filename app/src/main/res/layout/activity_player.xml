@@ -353,51 +353,15 @@
             android:paddingBottom="16dp" />
     </LinearLayout>
 
-    <!-- Channel guide overlay (side panel, hidden by default). The browsable
-         live lineup: every channel in the group the guide handed the player,
-         with the NOW/NEXT rows read from the same EPG tables the guide screen
-         uses. Focus a row and press OK to tune; Back closes it. Declared after
-         the scrim so it paints above it. -->
-    <LinearLayout
-        android:id="@+id/channel_guide_container"
-        android:layout_width="420dp"
+    <!-- Full guide overlay (F3, 2026-12-16): the standalone GuideScreen in
+         overlayMode, hosted in a ComposeView above the video and below the
+         settings panel. Hidden by default; the player shows it on long-press
+         OK, the GUIDE button, or the hardware Guide key. -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/guide_overlay_host"
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_gravity="end"
-        android:layout_margin="24dp"
-        android:background="@drawable/panel_bg"
-        android:focusable="true"
-        android:focusableInTouchMode="true"
-        android:orientation="vertical"
-        android:padding="16dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/channel_guide_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="@font/inter_medium"
-            android:text="GUIDE"
-            android:textColor="@color/kb_accent"
-            android:textSize="16sp" />
-
-        <TextView
-            android:id="@+id/channel_guide_hint"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:fontFamily="@font/inter_medium"
-            android:text="OK to watch  •  Back to close"
-            android:textColor="@color/kb_text_lo"
-            android:textSize="11sp" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/channel_guide_list"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_marginTop="10dp"
-            android:clipToPadding="false"
-            android:paddingBottom="16dp" />
-    </LinearLayout>
+        android:visibility="gone" />
 
     <!-- Settings panel (side panel, hidden by default) -->
     <ScrollView
@@ -1101,13 +1065,14 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Compact transparent guide OSD (spec 2026-12-15): bottom-left over the
-         picture on channel change and Info press. The shared layout carries no
-         solid panel; the player installs the soft edge-fading scrim. -->
+    <!-- Full-width transparent guide OSD (spec 2026-12-16 F2): bottom over the
+         picture on channel change and Info press, match_parent minus 32dp side
+         margins (set in code). The shared layout carries no solid panel; the
+         player installs the soft edge-fading scrim. -->
     <include
         android:id="@+id/zap_banner"
         layout="@layout/player_exo_live_program"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
     <!-- Channel-number entry HUD: the digits typed on the remote while

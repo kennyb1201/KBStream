@@ -64,9 +64,16 @@ class GuideGridHeaderTrapContractTest {
             "onSearchClick" to "search",
             "onSetupClick" to "setup"
         ).forEach { (callback, name) ->
+            val expected = if (callback == "onSearchClick") {
+                // F3: SEARCH also carries the header requester when the view
+                // toggle is hidden in the player overlay.
+                "KBCard(onClick = onSearchClick, modifier = searchRequester.then(downReturn).then(buttonGain))"
+            } else {
+                "KBCard(onClick = $callback, modifier = downReturn.then(buttonGain))"
+            }
             assertTrue(
                 "F1a: the $name button carries the same DOWN handler",
-                header.contains("KBCard(onClick = $callback, modifier = downReturn.then(buttonGain))")
+                header.contains(expected)
             )
         }
         assertTrue(

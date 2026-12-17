@@ -5,8 +5,8 @@ package com.kennyb1201.kbstream.ui.player
  *
  * The menu is Detail's episode menu - the same four actions, the same toggle
  * labels, the same descriptions - shown on the picker's own rows. The player is
- * a View-based Activity (see `ChannelGuideAdapter`'s note on why its panels are
- * Views), so the menu is the View twin of Compose's `PosterContextMenu`: it
+ * a View-based Activity (its chrome is Views; the guide overlay is the one
+ * ComposeView), so the menu is the View twin of Compose's `PosterContextMenu`: it
  * renders the same actions with the same wording, and the wording is spelled
  * once, here, where both engines and the contract tests can reach it.
  *

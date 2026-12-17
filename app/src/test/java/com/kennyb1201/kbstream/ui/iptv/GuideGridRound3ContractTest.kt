@@ -18,7 +18,7 @@ import org.junit.Test
  *    zoom control left anywhere (T2),
  *  - the preview is the last channel played, toggled from the header and never
  *    driven by focus (T3-T5),
- *  - the D-pad chain is untouched and the preview is not a focus stop (T6),
+ *  - the preview is one D-pad stop when drawn, with OK opening it (F1, T6),
  *  - the top block's heights are fixed and the block never resizes with focus
  *    (T7-T9).
  *
@@ -139,12 +139,14 @@ class GuideGridRound3ContractTest {
         )
         assertTrue(
             "and that is what the grid is handed - there is no focused-item wiring",
-            grid.contains("previewChannel: IptvChannel?") &&
+            grid.contains("previewChannel: IptvChannelWithEpg?") &&
                 screen.contains("previewChannel = gridPreviewChannel")
         )
-        assertFalse(
-            "the preview reads no focus state",
-            preview.contains("focused")
+        assertTrue(
+            "F1: the preview is focusable and carries its own focus ring/hint",
+            preview.contains("focusRequester(focusRequester)") &&
+                preview.contains("onPreviewKeyEvent") &&
+                preview.contains("OK to watch")
         )
     }
 
@@ -245,16 +247,17 @@ class GuideGridRound3ContractTest {
     // ── T6: the focus chain is untouched ───────────────────────────────────
 
     @Test
-    fun `the preview is not a focus stop and the arrows still reach the header`() {
+    fun `the preview is one focus stop and the arrows still reach the header`() {
         assertTrue(
-            "UP from the first row still reaches the header (round 2's F3g)",
-            grid.contains("runCatching { headerFocusRequester.requestFocus() }")
+            "UP from the first row reaches the preview when drawn, else the header",
+            grid.contains("askPreviewOrHeaderFocus()") &&
+                grid.contains("runCatching { headerFocusRequester.requestFocus() }")
         )
-        assertFalse(
-            "the preview has no focus machinery of any kind",
-            preview.contains("focusable(") ||
-                preview.contains("focusRequester(") ||
-                preview.contains("onPreviewKeyEvent")
+        assertTrue(
+            "F1: the preview has focus machinery and returns Down to the prior home",
+            preview.contains("focusRequester(") &&
+                preview.contains("onPreviewKeyEvent") &&
+                grid.contains("fun returnFromPreview()")
         )
         assertFalse(
             "nor does the detail block",

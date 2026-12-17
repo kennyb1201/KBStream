@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The compact live-TV guide OSD's pure rules (spec 2026-12-15, F1/F2). */
+/** The full-width live-TV guide OSD's pure rules (spec 2026-12-15, F1/F2). */
 class LiveOsdRulesTest {
     @Test
     fun `the live marker is shown only inside the programme window`() {
@@ -41,9 +41,7 @@ class LiveOsdRulesTest {
     }
 
     @Test
-    fun `the width cap is about half the screen on TV`() {
-        assertEquals(960, LiveOsdRules.maxWidthPx(1920, isTv = true))
-        assertTrue(LiveOsdRules.maxWidthPx(1920, isTv = false) > 960)
-        assertEquals(0, LiveOsdRules.maxWidthPx(0, isTv = true))
+    fun `the progress bar has a bounded maximum width`() {
+        assertEquals(240f, LiveOsdRules.PROGRESS_MAX_WIDTH_DP, 0f)
     }
 }

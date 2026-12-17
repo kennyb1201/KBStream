@@ -269,11 +269,12 @@ class GuideTraceDiagnosticsContractTest {
         )
         assertTrue(
             "the screen adds no logcat line either, only its trace notes - the two " +
-                "arming decisions, since m10 the list's entry grab, and since 2026-12-06 " +
-                "the chips row's Up-to-header ask (the grid's landed/exhausted " +
-                "vocabulary, trace-only so logcat volume is unchanged)",
+                "arming decisions, since m10 the list's entry grab, since 2026-12-06 " +
+                "the chips row's Up-to-header ask, and since 2026-12-16 the overlay " +
+                "entry marker (the grid's landed/exhausted vocabulary, trace-only so " +
+                "logcat volume is unchanged)",
             !screen.contains("\"GUIDE\",") &&
-                screen.count("GuideTrace.note(") == 4
+                screen.count("GuideTrace.note(") == 5
         )
     }
 

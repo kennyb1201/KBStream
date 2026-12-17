@@ -169,7 +169,7 @@ class GuideSidebarDownEntryContractTest {
                 // The ask moved behind askHeaderFocus (2026-12-06) so a press on a
                 // frame where the header is not attached is retried rather than
                 // dying; the target is the same node.
-                sidebar.contains("askHeaderFocus()") &&
+                sidebar.contains("askPreviewOrHeaderFocus()") &&
                 grid.contains("headerFocusRequester.requestFocus()") &&
                 sidebar.contains("val previous = groups.getOrNull(index - 1)")
         )

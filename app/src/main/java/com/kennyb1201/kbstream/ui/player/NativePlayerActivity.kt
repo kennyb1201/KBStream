@@ -27,11 +27,14 @@ import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import android.content.ComponentCallbacks2
 import android.app.ActivityManager
@@ -82,9 +85,11 @@ import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.download.DownloadsManager
+import com.kennyb1201.kbstream.data.iptv.CatchupProgram
 import com.kennyb1201.kbstream.data.iptv.ChannelRecall
 import com.kennyb1201.kbstream.data.iptv.EpgWriteGate
 import com.kennyb1201.kbstream.data.iptv.GuideRevision
+import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
@@ -92,6 +97,7 @@ import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.network.PlaybackSocketTuning
 import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget
+import com.kennyb1201.kbstream.data.reporting.GuideTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackEngineTrace
@@ -105,6 +111,8 @@ import com.kennyb1201.kbstream.data.youtube.isYouTubeIdentityBlocked
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import com.kennyb1201.kbstream.data.iptv.db.IptvDatabase
+import com.kennyb1201.kbstream.ui.iptv.GuideScreen
+import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
 import com.kennyb1201.kbstream.ui.player.PickerAdapter.Companion.bindBadgeRow
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
@@ -503,30 +511,6 @@ private const val ZAP_EPG_TTL_MS = 60_000L
  * feel like the remote has stopped responding.
  */
 private const val CHANNEL_GUIDE_LONG_PRESS_MS = 600L
-
-/**
- * Programs to keep per channel for the guide overlay. Two is exactly the
- * now/next pair the rows show; the DAO's window already excludes everything
- * that has finished.
- */
-private const val CHANNEL_GUIDE_ROWS_PER_CHANNEL = 2
-
-/**
- * How often an open guide overlay checks whether the imported guide changed
- * ([GuideRevision]). The signal is a process-local counter, so the check is
- * cheap; the interval only has to be short enough that a guide that lands
- * mid-view fills in before the viewer gives up on it.
- */
-private const val CHANNEL_GUIDE_WATCH_MS = 2_500L
-
-/**
- * The row text while the guide is still being matched or read, as opposed to a
- * channel the guide was queried for and has nothing on. The Guide screen has
- * made this distinction since it was written; the overlay called both "No
- * guide data", which is why an overlay opened early looked like a permanent
- * loss (build 262, F3).
- */
-private const val CHANNEL_GUIDE_LOADING = "Loading guide…"
 
 @AndroidEntryPoint
 class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
@@ -1432,7 +1416,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             currentChannelId = { currentZapChannel()?.channelId },
             // Only meaningful while the guide is up on a live session: a row
             // focus anywhere else is not a tune waiting to happen.
-            canFire = { isGuideShowing && isLiveChannel }
+            canFire = { isGuideOverlayShowing && isLiveChannel }
         )
     }
     // Discovers Stremio-addon subtitles and merges them into the player as
@@ -2342,7 +2326,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var trailerRefusalResumed = false
 
-    /** The views of one compact live OSD instance (spec 2026-12-15). */
+    /** The views of one full-width live OSD instance (spec 2026-12-15; 2026-12-16 F2). */
     private class LiveOsdBinding(val root: View) {
         val logo: ImageView = root.findViewById(R.id.live_osd_logo)
         val content: View = root.findViewById(R.id.live_osd_content)
@@ -2376,7 +2360,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var zapChannelId: String? = null
 
     /**
-     * The same compact OSD inside the controls overlay for a live channel,
+     * The same full-width OSD inside the controls overlay for a live channel,
      * inflated into the shared chrome's `chrome_extra_top` slot. Gone for VOD,
      * where the episode row carries instead.
      */
@@ -2407,61 +2391,42 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var liveChromeThemed = false
 
     /**
-     * The in-player channel guide: a browsable overlay of the zap lineup with
-     * each channel's now/next. A side panel like the picker, so it shares the
-     * picker's scrim and its focus hand-back on close.
+     * F3 (2026-12-16): the full guide overlay hosted inside the player. The
+     * ComposeView is the same GuideScreen the standalone guide uses, in
+     * overlayMode; the player's own video stays visible behind its translucent
+     * surface. The old 420dp side panel and its separate EPG read path are
+     * deleted - this is the one guide surface in the player.
      */
-    private var channelGuideContainer: LinearLayout? = null
-    private var channelGuideTitle: TextView? = null
-    private var channelGuideList: RecyclerView? = null
-    private var isGuideShowing = false
-    private var channelGuideJob: kotlinx.coroutines.Job? = null
+    private var guideOverlayHost: ComposeView? = null
+    private var isGuideOverlayShowing = false
+    private val guideOverlayVisible = mutableStateOf(false)
+    private val guideOverlayPlayingKey = mutableStateOf<String?>(null)
+    private var guideOverlayContentSet = false
 
     /**
-     * Re-reads the guide while the overlay is open, whenever the guide data
-     * changes underneath it.
-     *
-     * The overlay paints once. A viewer who opens it before the guide import
-     * that was already running has finished — the case where they clicked into
-     * a channel straight from a guide that was still filling in — used to keep
-     * that first, empty paint for as long as the overlay stayed up, so the
-     * guide looked permanently blank even after the data landed a minute
-     * later. Watching [GuideRevision] (bumped only by a successful import) and
-     * re-reading on a change fills the rows in place instead of making the
-     * viewer close and reopen the guide.
+     * Activity-scoped and created lazily on the first guide open: sessions that
+     * never open the guide never construct it, and repeat opens reuse the same
+     * retained repository snapshot and grid window cache.
      */
-    private var channelGuideWatchJob: kotlinx.coroutines.Job? = null
+    private val iptvViewModel: IptvViewModel by viewModels()
 
     /**
      * Guide channel ids this player resolved itself, keyed by lineup channel
      * id, for entries the guide screen published with no match (it had not
      * matched them to an imported guide yet). Cleared and retried whenever a
-     * new guide import bumps [GuideRevision].
+     * new guide import bumps [GuideRevision]. Shared by the zap banner's
+     * now/next read (see [guideChannelIdFor]).
      */
     private val guideResolvedChannelIds = HashMap<String, String>()
 
     /**
-     * Lineup channels already resolved at [guideResolveRevision].
-     *
-     * A DEDUPE within one resolution pass, not a verdict: a pass that ran before
-     * the imported guide landed resolves nothing, and the watcher's fills clear
-     * this before each retry so that attempt is not taken as final (F2).
+     * Lineup channels already resolved at [guideResolveRevision]. A DEDUPE
+     * within one resolution pass, not a verdict: a pass that ran before the
+     * imported guide landed resolves nothing and is retried after a revision
+     * bump.
      */
     private val guideMatchAttempted = HashSet<String>()
     private var guideResolveRevision = -1L
-
-    /** The last NOW/NEXT read, repainted when the fill budget runs out (S3). */
-    private var channelGuidePrograms: Map<String, ChannelNowNext> = emptyMap()
-
-    /** Fills the watcher has spent on this overlay; reset when it opens or data lands. */
-    private var channelGuideFillTicks = 0
-
-    /**
-     * True once the fill budget is spent: a row still without a match then reads
-     * "No guide data" rather than "Loading guide…", and the watcher stops
-     * re-reading it.
-     */
-    private var channelGuideSettled = false
 
     /**
      * Used to resolve a missing guide match; reads the guide database and the
@@ -2638,6 +2603,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             return
         }
         zapChannelIndex = index
+        if (isGuideOverlayShowing) guideOverlayPlayingKey.value = channel.channelId
 
         // Diagnostics: was this channel warmed by the guide prefetch? The hit
         // rate (warm zaps / all zaps) is the whole point of tracking it - see
@@ -2723,7 +2689,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             !controlsVisible &&
             !showSettingsPanel &&
             !isPickerShowing &&
-            !isGuideShowing &&
+            !isGuideOverlayShowing &&
             infoPanel.visibility != View.VISIBLE &&
             errorContainer.visibility != View.VISIBLE &&
             btnSkipIntro.visibility != View.VISIBLE &&
@@ -2774,7 +2740,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
-     * Transient compact guide OSD: channel logo, program title + Now, time
+     * Transient full-width guide OSD: channel logo, program title + Now, time
      * range, thin progress, minutes left, quality, one-line description and
      * the next program. EPG data comes from the same Room DB the guide uses,
      * keyed off the channel's resolved guide id (spec 2026-12-15, F1/F2).
@@ -2931,7 +2897,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         normalizeResolution(streamWidth, streamHeight)
             .takeIf { it != "—" }
 
-    /** Binds one compact OSD instance and installs its edge-fading scrim. */
+    /** Binds one full-width OSD instance and installs its edge-fading scrim. */
     private fun bindLiveOsd(root: View): LiveOsdBinding {
         root.background = LiveOsdScrimDrawable()
         return LiveOsdBinding(root)
@@ -2960,7 +2926,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
-     * Paints the compact guide OSD from one now/next snapshot. Missing EPG
+     * Paints the full-width guide OSD from one now/next snapshot. Missing EPG
      * lines are hidden one by one; no placeholder text is ever written.
      */
     private fun renderLiveOsd(
@@ -3025,7 +2991,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         binding.next.text = nextLine
         binding.next.visibility = if (nextLine.isEmpty()) View.GONE else View.VISIBLE
 
-        fitLiveOsdWidth(binding)
+        fitLiveOsdProgressWidth(binding)
     }
 
     private fun bindLiveOsdLogo(binding: LiveOsdBinding, logoUrl: String?) {
@@ -3074,48 +3040,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
     }
 
-    /** Hugs the longest line, capped at about half the TV width. */
-    private fun fitLiveOsdWidth(binding: LiveOsdBinding) {
+    /**
+     * The OSD is full width (spec 2026-12-16 F2); only the progress bar's
+     * width is bounded so it reads as a bar without taking the whole meta row.
+     */
+    private fun fitLiveOsdProgressWidth(binding: LiveOsdBinding) {
         val root = binding.root
         val display = root.resources.displayMetrics
-        val edgeMarginPx = (96f * display.density).toInt()
-        val maxWidth = minOf(
-            LiveOsdRules.maxWidthPx(
-                display.widthPixels,
-                com.kennyb1201.kbstream.FormFactor.isTv
-            ),
-            (display.widthPixels - edgeMarginPx).coerceAtLeast(1)
-        ).coerceAtLeast(1)
-        val horizontalPadding = root.paddingLeft + root.paddingRight
-        val logoWidth = if (binding.logo.visibility == View.VISIBLE) {
-            binding.logo.layoutParams?.width?.takeIf { it > 0 }
-                ?: (64f * display.density).toInt()
-        } else {
-            0
-        }
-        val contentGap =
-            (binding.content.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
-        val nowArea = if (binding.now.visibility == View.VISIBLE) {
-            binding.now.measure(
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val nowLp = binding.now.layoutParams as? ViewGroup.MarginLayoutParams
-            binding.now.measuredWidth + (nowLp?.marginStart ?: 0)
-        } else {
-            0
-        }
-        binding.title.maxWidth = (maxWidth - horizontalPadding - logoWidth - contentGap - nowArea)
-            .coerceAtLeast(0)
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        val targetWidth = root.measuredWidth.coerceAtMost(maxWidth)
-        val lp = root.layoutParams ?: return
-        if (lp.width != targetWidth) {
-            lp.width = targetWidth
-            root.requestLayout()
+        val contentWidth = (root.width.takeIf { it > 0 }
+            ?: display.widthPixels).toFloat()
+        val maxProgress = LiveOsdRules.PROGRESS_MAX_WIDTH_DP * display.density
+        val share = (contentWidth * 0.35f).coerceAtLeast(48f * display.density)
+        val target = minOf(maxProgress, share).toInt().coerceAtLeast(1)
+        val lp = binding.progress.layoutParams ?: return
+        if (lp.width != target) {
+            lp.width = target
+            binding.progress.layoutParams = lp
         }
     }
 
@@ -3140,7 +3080,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             !controlsVisible &&
             !showSettingsPanel &&
             !isPickerShowing &&
-            !isGuideShowing &&
+            !isGuideOverlayShowing &&
             errorContainer.visibility != View.VISIBLE &&
             btnSkipIntro.visibility != View.VISIBLE &&
             LiveChannelZapRegistry.zapEnabled()
@@ -4433,6 +4373,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
         }
+        // Hardware Guide key: same open as long-press OK and the GUIDE button.
+        // The old side panel never handled it; the full overlay does.
+        if (event.keyCode == KeyEvent.KEYCODE_GUIDE &&
+            event.action == KeyEvent.ACTION_DOWN
+        ) {
+            if (!isGuideOverlayShowing) showChannelGuide()
+            return true
+        }
+        // The full guide overlay owns the D-pad (grid time navigation and
+        // focus). CH+/CH- and typed numbers are handled by onKeyDown and the
+        // overlay itself; never let an unhandled press reach the video scrub
+        // or previous-channel recall logic below. LEFT/RIGHT are grid time
+        // navigation now - the old LEFT/RIGHT group switch was deleted with
+        // the side panel; group switching lives in the guide's sidebar.
+        if (isGuideOverlayShowing) {
+            return super.dispatchKeyEvent(event)
+        }
         // LEFT/RIGHT seek the video directly while nothing but the video (or a
         // skip prompt) is on screen, and raise nothing while doing it. This
         // hangs off the activity rather than the video surface's key listener
@@ -4446,18 +4403,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // and toggles back, which is why it must not be swallowed here.
         val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
             event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-        // The open channel guide owns LEFT/RIGHT: they step through the guide
-        // groups. Resolved here, ahead of the scrub, because the guide can be
-        // up while the controls are hidden - [plainPlaybackForeground] says
-        // nothing about it - and a group change must never seek the video.
-        if (isGuideShowing && horizontal) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                switchChannelGuideGroup(
-                    if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
-                )
-            }
-            return true
-        }
         // The credits recommendations own the D-pad while they are up - every
         // press that could be a browse press - and that rule cannot sit behind
         // [plainPlaybackForeground]: the panel is drawn over the video while the
@@ -4764,7 +4709,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         showControls()
                         return
                     }
-                    isGuideShowing -> { dismissChannelGuide(); showControls(); return }
+                    isGuideOverlayShowing -> { dismissChannelGuide(); showControls(); return }
                     isPickerShowing -> { dismissPicker(); showControls(); return }
                     showSettingsPanel -> { dismissSettingsPanel(); showControls(); return }
                     infoPanel.visibility == View.VISIBLE -> { hideInfoPanel(); showControls(); return }
@@ -4787,7 +4732,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // swallowed into an exit: that card is not the session.
                     if (::nextUpPanel.isInitialized && nextUpPanel.visibility == View.VISIBLE) {
                         dismissNextUpPanel(); showControls(); true
-                    } else if (isGuideShowing || isPickerShowing || showSettingsPanel || controlsVisible) {
+                    } else if (isGuideOverlayShowing || isPickerShowing || showSettingsPanel || controlsVisible) {
                         // Only consume Back when there's actually something to
                         // dismiss (a panel, the settings sheet, or visible
                         // controls). Otherwise let it fall through to
@@ -5530,9 +5475,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         zapBanner = findViewById(R.id.zap_banner) ?: findViewById(R.id.live_osd_root)
         zapBanner?.let { banner ->
             (banner.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
-                lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
+                lp.gravity = android.view.Gravity.BOTTOM
                 val edge = (32f * resources.displayMetrics.density).toInt()
                 lp.marginStart = edge
+                lp.marginEnd = edge
                 lp.bottomMargin = edge
                 banner.layoutParams = lp
             }
@@ -5542,9 +5488,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // that, and only for a channel session. It used to happen on every
         // session including VOD, adding the program block and the channel
         // buttons to a layout that already carries 115 views.
-        channelGuideContainer = findViewById(R.id.channel_guide_container)
-        channelGuideTitle = findViewById(R.id.channel_guide_title)
-        channelGuideList = findViewById(R.id.channel_guide_list)
+        guideOverlayHost = findViewById(R.id.guide_overlay_host)
         channelNumberHud = findViewById(R.id.channel_number_hud)
         bufferingSpinner = findViewById(R.id.buffering_spinner)
         reconnectingContainer = findViewById(R.id.reconnecting_container)
@@ -5815,30 +5759,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
             if (keyCode == KeyEvent.KEYCODE_BACK) {
                 dismissPicker(); showControls(); true
-            } else false
-        }
-
-        // Channel guide overlay. Same shape as the picker: rows inflated on
-        // demand, focus handed to the list, Back closes it.
-        channelGuideList?.layoutManager = LinearLayoutManager(this)
-        channelGuideList?.isFocusable = true
-        channelGuideList?.isFocusableInTouchMode = true
-        channelGuideList?.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        channelGuideList?.addOnChildAttachStateChangeListener(
-            object : androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener {
-                override fun onChildViewAttachedToWindow(view: View) {
-                    if (chromeThemeMoved(this@NativePlayerActivity)) {
-                        refillPlayerChrome(view)
-                    }
-                }
-
-                override fun onChildViewDetachedFromWindow(view: View) = Unit
-            }
-        )
-        channelGuideList?.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            if (keyCode == KeyEvent.KEYCODE_BACK) {
-                dismissChannelGuide(); showControls(); true
             } else false
         }
 
@@ -6372,7 +6292,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // the D-pad and Back closes it. A key reaching the surface anyway
             // (focus not yet on the list) must not zap or raise the overlay
             // under the panel the viewer is browsing.
-            if (isGuideShowing) return@setOnKeyListener false
+            if (isGuideOverlayShowing) return@setOnKeyListener false
 
             // Channel-number entry: digits typed with the overlay hidden tune
             // straight to a channel, and OK confirms a partly typed number
@@ -6576,8 +6496,33 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * when a panel is up so Back-driven dismiss flows stay intact.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (isGuideShowing ||
-            isPickerShowing ||
+        if (isGuideOverlayShowing) {
+            // CH+/CH- still zap behind the overlay; the overlay's landing row
+            // follows via guideOverlayPlayingKey. Volume/mute/media keys pass
+            // through untouched.
+            if (isLiveChannel &&
+                (keyCode == KeyEvent.KEYCODE_CHANNEL_UP ||
+                    keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN)
+            ) {
+                if ((event?.repeatCount ?: 0) == 0) {
+                    zapByOffset(if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) +1 else -1)
+                }
+                return true
+            }
+            // Media transport keys still reach the activity fallback below;
+            // volume/mute keys go to the system. Everything else (D-pad, Info,
+            // previous-channel) belongs to the overlay, never the video.
+            val mediaKey = keyCode == KeyEvent.KEYCODE_MEDIA_PLAY ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_NEXT ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_REWIND ||
+                keyCode == KeyEvent.KEYCODE_MEDIA_STOP
+            if (!mediaKey) return super.onKeyDown(keyCode, event)
+        }
+        if (isPickerShowing ||
             showSettingsPanel ||
             infoPanel.visibility == View.VISIBLE
         ) {
@@ -6647,7 +6592,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // remotes have no dedicated channel keys: UP/DOWN step through the
             // lineup in order, while LEFT/RIGHT are the previous-channel
             // toggle.
-            // Remote Info key: raise the same compact guide OSD as a channel
+            // Remote Info key: raise the same full-width guide OSD as a channel
             // change, with the same auto-hide timing. Live channels only.
             KeyEvent.KEYCODE_INFO -> {
                 if (isLiveChannel) {
@@ -6781,7 +6726,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             playerView,
             object : PlayerTouchGestures.Callbacks {
                 override fun gesturesAllowed(): Boolean =
-                    !showSettingsPanel && !isPickerShowing && !isGuideShowing
+                    !showSettingsPanel && !isPickerShowing && !isGuideOverlayShowing
 
                 override fun toggleChrome() {
                     if (controlsVisible) hideControls() else showControls()
@@ -14665,7 +14610,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * hand back to the chrome is superseded by that.
      */
     private fun closePanelsForEndCard() {
-        if (isGuideShowing) dismissChannelGuide()
+        if (isGuideOverlayShowing) dismissChannelGuide()
         if (isPickerShowing) dismissPicker()
         if (showSettingsPanel) dismissSettingsPanel()
         if (infoPanel.visibility == View.VISIBLE) hideInfoPanel()
@@ -15327,305 +15272,157 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun lineupChannels(): List<LiveChannelZapRegistry.ZapChannel> =
         LiveChannelZapRegistry.snapshot()
 
-    /** True where a press could actually open the guide. */
+    /** True where a press could actually open the guide overlay. */
     private fun channelGuideCanOpen(): Boolean =
         isLiveChannel &&
             LiveChannelZapRegistry.zapEnabled() &&
-            !isGuideShowing &&
+            !isGuideOverlayShowing &&
             !isPickerShowing &&
             !showSettingsPanel &&
             infoPanel.visibility != View.VISIBLE &&
             errorContainer.visibility != View.VISIBLE
 
     /**
-     * Opens the guide overlay on the channel playing now.
+     * Opens the full guide overlay on the channel playing now (F3, 2026-12-16).
      *
-     * The rows go up from the lineup alone (numbers and names) and the EPG read
-     * fills in NOW/NEXT a beat later - the same two-step the zap banner uses,
-     * because a guide that waited on the database before painting anything
-     * would open onto an empty panel on a slow box.
+     * The overlay is the standalone [GuideScreen] in overlayMode, hosted in a
+     * ComposeView above the video. The old 420dp side panel and its separate
+     * EPG read path are gone: the guide's own retained snapshot and grid window
+     * cache are the only read path. The ViewModel is created lazily on the
+     * first open and retained for the activity's life; closing only hides the
+     * ComposeView, so the player is never paused or rebuffered.
      */
     private fun showChannelGuide() {
         if (!channelGuideCanOpen()) return
-        isGuideShowing = true
         // The picker and the settings sheet are the same "one panel at a time"
-        // slot; opening the guide over one of them would stack two scrims.
+        // slot; opening the guide over one of them would stack two overlays.
+        // hideControls() calls dismissAllPanels(), so it runs BEFORE the overlay
+        // flag is raised - otherwise it would dismiss the guide it is opening.
         dismissPicker()
         dismissSettingsPanel()
-        channelGuideTitle?.text = channelGuideTitleText()
-        // The GUIDE title's accent resolved @color/kb_accent at inflation, so
-        // re-apply the chosen accent each time the overlay opens (the rows do
-        // the same as they are created) - the outline and the title then track
-        // the theme together.
-        channelGuideContainer?.let { retintAccentChrome(it, this) }
-        KbViewMotion.fadeIn(scrim)
-        KbViewMotion.slideFadeIn(
-            channelGuideContainer,
-            24f * resources.displayMetrics.density
-        )
         removeAutoHide()
-        // A fresh open starts a fresh fill budget: the overlay that just closed
-        // may have spent the last one, and this open may be the one that lands
-        // after the matching.
-        channelGuideFillTicks = 0
-        channelGuideSettled = false
-        publishChannelGuideRows(programs = emptyMap(), loading = true)
-        focusChannelGuideCurrent()
-        loadChannelGuidePrograms()
-        startChannelGuideWatcher()
-    }
-
-    /**
-     * The overlay's header: the browsed group, and its position when there is
-     * more than one to browse - LEFT/RIGHT are the only way to move between
-     * them, so the count is what tells the viewer they exist.
-     */
-    private fun channelGuideTitleText(): String {
-        val label =
-            LiveChannelZapRegistry.browsingGroup()
-                ?.takeIf { it.isNotBlank() }
-                ?.uppercase()
-                ?: return "GUIDE"
-        val position = LiveChannelZapRegistry.groupPosition()
-        return if (position != null && position.second > 1) {
-            "GUIDE  \u2022  $label  (${position.first}/${position.second})"
-        } else {
-            "GUIDE  \u2022  $label"
+        hideControls()
+        isGuideOverlayShowing = true
+        val host = guideOverlayHost
+        if (host == null) {
+            isGuideOverlayShowing = false
+            return
         }
+        if (!guideOverlayContentSet) {
+            guideOverlayContentSet = true
+            host.setContent {
+                if (guideOverlayVisible.value) {
+                    GuideScreen(
+                        viewModel = iptvViewModel,
+                        overlayMode = true,
+                        overlayPlayingChannelKey = guideOverlayPlayingKey.value,
+                        onBack = {
+                            dismissChannelGuide()
+                            showControls()
+                        },
+                        onPlayChannel = { item -> tuneToChannelFromOverlay(item) },
+                        onPlayCatchup = { item, program ->
+                            playCatchupFromOverlay(item, program)
+                        },
+                        onOpenSports = null,
+                        playerActive = false,
+                        defaultPlaylistUrl = "",
+                        defaultEpgUrl = "",
+                        defaultPlaylistName = "Live TV"
+                    )
+                }
+            }
+        }
+        guideOverlayPlayingKey.value = currentZapChannel()?.channelId ?: parentId
+        guideOverlayVisible.value = true
+        host.visibility = View.VISIBLE
+        GuideTrace.note("guide overlay open channel=${guideOverlayPlayingKey.value}")
     }
 
-    /**
-     * Moves the in-guide group by [direction] and repaints.
-     *
-     * The rows are rebuilt from the new group's lineup (the identity pass
-     * first, so the overlay never blanks) and the EPG read re-runs for it; the
-     * registry's active group is what UP/DOWN and a typed channel number walk,
-     * so the overlay and the zapping stay on the same list. A press with
-     * nowhere to go is a no-op (see the registry's offsetGroup).
-     */
-    private fun switchChannelGuideGroup(direction: Int) {
-        if (!isGuideShowing) return
-        if (!LiveChannelZapRegistry.offsetGroup(direction)) return
-        // The zap anchor is an INDEX INTO THE LINEUP, and this press just swapped
-        // that lineup for another group's, so the index no longer names the
-        // channel being watched. Left alone it did two things: the guide named
-        // whatever now sits at that position as "playing" (and the next zap
-        // moved relative to the wrong anchor), and when the new group is shorter
-        // than the old index, currentZapChannel() answered null forever - it
-        // only resolves while the index is `< 0` - so CH+/CH- was dead for the
-        // rest of the player session without a word. Invalidating it makes the
-        // next zap re-resolve from parentId/currentUrl inside the group now
-        // active, or find nothing and stay put.
-        zapChannelIndex = -1
-        channelGuideTitle?.text = channelGuideTitleText()
-        publishChannelGuideRows(programs = emptyMap(), loading = true)
-        focusChannelGuideCurrent()
-        loadChannelGuidePrograms()
-    }
-
-    /** Closes the guide and gives the D-pad back where it came from. */
+    /** Closes the guide overlay and gives the D-pad back where it came from. */
     private fun dismissChannelGuide() {
-        if (!isGuideShowing) return
-        isGuideShowing = false
+        if (!isGuideOverlayShowing) return
+        isGuideOverlayShowing = false
+        guideOverlayVisible.value = false
+        guideOverlayHost?.visibility = View.GONE
         liveChannelPrefetch.release()
-        channelGuideJob?.cancel()
-        channelGuideJob = null
-        channelGuideWatchJob?.cancel()
-        channelGuideWatchJob = null
-        KbViewMotion.slideFadeOut(channelGuideContainer)
-        if (!isPickerShowing && !showSettingsPanel) KbViewMotion.fadeOut(scrim)
+        GuideTrace.note("guide overlay close")
         restoreControlsFocus()
     }
 
     /**
-     * Tunes to a row and closes the guide. Re-picking the channel already
-     * playing is not a channel change: a "zap" to itself would only rebuild
-     * the player and flash the banner, so that press just returns to the
-     * picture.
+     * Tunes to a channel picked in the overlay and closes it. Re-picking the
+     * channel already playing is not a channel change: just close the overlay.
      */
-    private fun tuneToChannelFromGuide(index: Int) {
-        val channel = LiveChannelZapRegistry.channelAt(index) ?: return
-        val alreadyPlaying = channel.channelId == currentZapChannel()?.channelId
+    private fun tuneToChannelFromOverlay(item: IptvChannelWithEpg) {
+        val channelKey = item.channel.id.ifBlank { item.channel.streamUrl }
+        val index = LiveChannelZapRegistry.indexOfChannel(channelKey)
+        val channel = if (index >= 0) LiveChannelZapRegistry.channelAt(index) else null
         dismissChannelGuide()
+        if (channel == null) {
+            // Not in the published lineup (a channel from a group the registry
+            // does not carry): launch it as a fresh live session.
+            launchChannelFromOverlay(item)
+            return
+        }
+        val alreadyPlaying = channel.channelId == currentZapChannel()?.channelId
         if (alreadyPlaying) {
             showControls()
             return
         }
-        // A pick IS a channel change, so the overlay comes down with the guide:
-        // the viewer wants the picture, and the zap banner names what they
-        // landed on.
         hideControls()
         tuneToChannel(index, channel)
     }
 
-    /**
-     * Paints the rows. Three states, as the Guide screen has:
-     *  - [loading]: no read has produced this paint yet (the identity pass on
-     *    open) - "Loading guide…",
-     *  - a row whose guide match has not resolved while the fill budget is
-     *    still live - "Loading guide…" (F3),
-     *  - everything else, including a channel the guide was queried for and has
-     *    nothing on - "No guide data".
-     */
-    private fun publishChannelGuideRows(
-        programs: Map<String, ChannelNowNext>,
-        loading: Boolean
-    ) {
-        val list = channelGuideList ?: return
-        val now = System.currentTimeMillis()
-        val currentId = currentZapChannel()?.channelId
-        // One row object per VISIBLE row, not per channel: the source answers a
-        // position when RecyclerView binds it. Materialising the whole lineup
-        // here was the in-player guide's ANR - opening it on a long IPTV group
-        // built tens of thousands of rows on the main thread before the overlay
-        // could take input (ANDROID-Z), and the EPG pass did it again.
-        val rows: List<ChannelGuideRow> = ChannelGuideRowSource(
-            count = LiveChannelZapRegistry.size()
-        ) { index ->
-            val channel = LiveChannelZapRegistry.channelAt(index)
-                ?: return@ChannelGuideRowSource ChannelGuideRow(
-                    channelNumber = null,
-                    name = "",
-                    nowTitle = null,
-                    nowTime = null,
-                    nowProgressPermille = null,
-                    nextTitle = null,
-                    isCurrent = false,
-                    onClick = {}
+    /** Fallback for a channel the zap registry does not carry. */
+    private fun launchChannelFromOverlay(item: IptvChannelWithEpg) {
+        val channel = item.channel
+        val channelName = channel.displayName.ifBlank { "Live Channel" }
+        val intent = Intent(this, NativePlayerActivity::class.java).apply {
+            putExtra("stream_url", channel.streamUrl)
+            putExtra("parent_id", channel.id.ifBlank { channel.streamUrl })
+            putExtra("parent_type", "channel")
+            putExtra("episode_stream_id", channel.id)
+            putExtra("item_name", channelName)
+            putExtra("display_name", channelName)
+            putExtra("start_position_ms", 0L)
+            if (channel.headers.isNotEmpty()) {
+                putExtra(
+                    EXTRA_HEADERS,
+                    channel.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
                 )
-            val entry = guideChannelIdFor(channel)
-                ?.let { programs[epgProgramChannelKey(it)] }
-            // m7: the programme inside a surviving channel is unvetted text a
-            // playlist author writes. On a kid-locked-live-TV profile a title
-            // the signal list rejects reads as "no guide data" rather than as
-            // the programme's own name; the timing bar stays, because when a
-            // block runs is not content.
-            val nowProgram = entry?.now?.takeIf { program ->
-                !KidsLiveTvFilter.programHidden(program.title, program.description)
-            }
-            val nextProgram = entry?.next?.takeIf { program ->
-                !KidsLiveTvFilter.programHidden(program.title, program.description)
-            }
-            ChannelGuideRow(
-                channelNumber = channel.chno?.trim()?.takeIf { it.isNotEmpty() },
-                name = channel.name,
-                nowTitle = when {
-                    nowProgram != null -> nowProgram.title
-                    loading -> CHANNEL_GUIDE_LOADING
-                    !channelGuideSettled && stillResolvingGuide(channel) ->
-                        CHANNEL_GUIDE_LOADING
-                    else -> null
-                },
-                nowTime = nowProgram?.let {
-                    zapTime(it.startUtcMillis) +
-                        " – " + zapTime(it.endUtcMillis)
-                },
-                nowProgressPermille = nowProgram?.let { guideProgressPermille(it, now) },
-                nextTitle = nextProgram?.let {
-                    "Next  " + zapTime(it.startUtcMillis) + "  " + it.title
-                },
-                isCurrent = channel.channelId == currentId,
-                onClick = { tuneToChannelFromGuide(index) }
-            )
-        }
-        val adapter = list.adapter as? ChannelGuideAdapter
-        if (adapter == null) {
-            list.adapter = ChannelGuideAdapter().also {
-                // Focus the viewer rests on warms that channel's playlist before
-                // the press lands (see LiveChannelPrefetch).
-                it.onRowFocused = { index ->
-                    liveChannelPrefetch.onChannelFocused(LiveChannelZapRegistry.channelAt(index))
-                }
-                it.submit(rows)
-            }
-        } else {
-            // The EPG pass repaints the rows the viewer is already browsing. A
-            // full rebind can hand the D-pad back to the list, so the row that
-            // had focus takes it back - otherwise the guide would appear to
-            // jump to the top the instant the guide data arrived.
-            val focused = list.getFocusedChild()?.let(list::getChildAdapterPosition)
-            adapter.submit(rows)
-            if (focused != null && focused != RecyclerView.NO_POSITION) {
-                list.post {
-                    if (!isGuideShowing) return@post
-                    list.findViewHolderForAdapterPosition(focused)?.itemView?.requestFocus()
-                }
             }
         }
-    }
-
-    /** Elapsed fraction of a program across its own air window, in 0..1000. */
-    private fun guideProgressPermille(program: EpgProgramRow, nowMillis: Long): Int {
-        val span = (program.endUtcMillis - program.startUtcMillis).coerceAtLeast(1L)
-        val elapsed = (nowMillis - program.startUtcMillis).coerceIn(0L, span)
-        return ((elapsed * 1000L) / span).toInt()
+        startActivity(intent)
+        finish()
     }
 
     /**
-     * Reads NOW/NEXT for the whole lineup: one query per source per batch (see
-     * [planGuideQueries]), bucketed by channel (see [nowNextByChannel]). A read
-     * that fails leaves the identity paint standing rather than blanking the
-     * panel.
-     *
-     * The Lite projection on purpose: these rows carry only a title and an air
-     * window, so pulling every synopsis of every channel in the lineup would be
-     * the largest read the app makes for text it never draws.
+     * Catch-up from the overlay: close the guide and launch the recording as a
+     * fresh player session, matching the standalone guide's catch-up launch.
      */
-    private fun loadChannelGuidePrograms(retryStalled: Boolean = false) {
-        channelGuideJob?.cancel()
-        channelGuideJob = scope?.launch {
-            val channels = lineupChannels()
-            // Fill in any guide match the published lineup lacks before
-            // planning. An entry the guide screen had not matched yet (it had
-            // no imported guide to match against) carries a null epgChannelId,
-            // and [planGuideQueries] skips those channels outright - which is
-            // why the overlay read nothing and stayed blank.
-            resolveMissingGuideMatches(channels, retryStalled = retryStalled)
-            // The resolved ids are handed over as a lookup rather than copied
-            // onto every entry: that copy was one more full-lineup allocation
-            // per pass on the guide's open path.
-            val queries = planGuideQueries(
-                channels,
-                guideIdOf = { channel -> guideChannelIdFor(channel) }
-            )
-            if (queries.isEmpty()) {
-                // Nothing to read for any row (no guide configured, or nothing
-                // matched yet). Say which it is: while the fill budget is live
-                // the rows stay "Loading guide…", and once it is spent they are
-                // "No guide data" (F3/S3). A guide import or a fresh lineup
-                // publication that lands later re-runs this (see the watcher).
-                if (isGuideShowing) {
-                    publishChannelGuideRows(
-                        programs = emptyMap(),
-                        loading = !channelGuideSettled
-                    )
-                }
-                return@launch
+    private fun playCatchupFromOverlay(item: IptvChannelWithEpg, program: CatchupProgram) {
+        val channel = item.channel
+        val channelName = channel.displayName.ifBlank { "Live Channel" }
+        val programName = program.title.ifBlank { "Catch-up" }
+        dismissChannelGuide()
+        val intent = Intent(this, NativePlayerActivity::class.java).apply {
+            putExtra("stream_url", program.url)
+            putExtra("parent_id", channel.id.ifBlank { channel.streamUrl })
+            putExtra("parent_type", "channel")
+            putExtra("episode_stream_id", channel.id)
+            putExtra("item_name", "$channelName \u2014 $programName")
+            putExtra("display_name", "$channelName \u2014 $programName")
+            putExtra("start_position_ms", 0L)
+            if (channel.headers.isNotEmpty()) {
+                putExtra(
+                    EXTRA_HEADERS,
+                    channel.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+                )
             }
-            val now = System.currentTimeMillis()
-            val programs = HashMap<String, ChannelNowNext>()
-            for (query in queries) {
-                val rows = runCatchingCancellable {
-                    withContext(Dispatchers.IO) {
-                        IptvDatabase.getInstance(applicationContext).iptvDao()
-                            .getProgramsForChannelsInWindowLite(
-                                sourceUrl = query.sourceUrl,
-                                channelIds = query.channelIds,
-                                windowStart = now,
-                                windowEnd = now + ZAP_EPG_LOOKAHEAD_MS,
-                                perChannelLimit = CHANNEL_GUIDE_ROWS_PER_CHANNEL
-                            )
-                    }
-                }.getOrElse { t ->
-                    Log.w(TAG, "CHANNEL GUIDE EPG read failed: ${t.message}")
-                    emptyList()
-                }
-                programs.putAll(nowNextByChannel(rows, now))
-            }
-            channelGuidePrograms = programs
-            // A slow read must not repaint a guide the viewer already closed.
-            if (isGuideShowing) publishChannelGuideRows(programs, loading = false)
         }
+        startActivity(intent)
+        finish()
     }
 
     /**
@@ -15645,11 +15442,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * The whole set is re-attempted whenever a successful import bumps
      * [GuideRevision] - the imported guide is exactly what matching was missing.
      *
-     * [retryStalled] is the watcher's fill: it re-attempts entries this
-     * revision already attempted, so a match that ran BEFORE the guide data
-     * landed (and therefore found nothing) is not taken as final for the
-     * session (F2). It still dedupes within one pass, and the watcher bounds it
-     * to [CHANNEL_GUIDE_FILL_TICKS] passes.
+     * [retryStalled] re-attempts entries this revision already attempted, so a
+     * match that ran BEFORE the guide data landed (and therefore found nothing)
+     * is not taken as final for the session. It still dedupes within one pass.
      */
     private suspend fun resolveMissingGuideMatches(
         channels: List<LiveChannelZapRegistry.ZapChannel>,
@@ -15710,122 +15505,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             pending.forEach { guideMatchAttempted.remove(it.channelId) }
         }
         guideResolvedChannelIds.putAll(resolved)
-    }
-
-    /**
-     * Re-reads the guide while the overlay is open and any row is still blank.
-     *
-     * F1 (2026-11-12): a revision-only trigger is not enough. [GuideRevision] is
-     * bumped by a successful IMPORT, but the Guide screen's batch MATCHING -
-     * resolving playlist channels to guide channels, in batches as the viewer
-     * scrolls - is not an import. An overlay opened before that matching
-     * finished therefore never re-read and stayed blank for good (build 262).
-     * Three things trigger a read now:
-     *  - a new import ([GuideRevision] changed),
-     *  - a new lineup publication ([LiveChannelZapRegistry.publication]) -
-     *    how the guide screen's matching lands, and
-     *  - blank rows, until [CHANNEL_GUIDE_FILL_TICKS] fills are spent (S1, S2).
-     *
-     * The blank-row tick stops once every row has data or the budget is spent,
-     * so a channel that genuinely has no guide is not re-resolved every tick
-     * (S4); at that point its row is repainted "No guide data" (S3).
-     */
-    private fun startChannelGuideWatcher() {
-        channelGuideWatchJob?.cancel()
-        channelGuideWatchJob = scope?.launch {
-            var lastRevision = GuideRevision.total()
-            var lastPublication = LiveChannelZapRegistry.publication()
-            while (isGuideShowing) {
-                delay(CHANNEL_GUIDE_WATCH_MS)
-                if (!isGuideShowing) break
-                // A read still in flight is judged by the NEXT tick, and a
-                // change that lands meanwhile must not be swallowed - both
-                // signals stay untouched until one is actually compared. Firing
-                // over a running read would cancel it (loadChannelGuidePrograms
-                // replaces the job), and on a slow box the resolve plus read can
-                // outlast one tick, so a busy overlay would never finish one.
-                if (channelGuideJob?.isActive == true) continue
-                val revision = GuideRevision.total()
-                val publication = LiveChannelZapRegistry.publication()
-                val changed = revision != lastRevision || publication != lastPublication
-                lastRevision = revision
-                lastPublication = publication
-                // The budget's rules are pure and tested separately (see
-                // channelGuideFillPlan): new data buys a fresh one, blank rows
-                // spend it, and a spent budget settles the blanks as final.
-                val plan = channelGuideFillPlan(
-                    changed = changed,
-                    incomplete = channelGuideStillBlank(),
-                    ticksSpent = channelGuideFillTicks,
-                    settled = channelGuideSettled
-                )
-                channelGuideFillTicks = plan.ticksSpent
-                channelGuideSettled = plan.settled
-                if (plan.read) {
-                    // retryStalled: an attempt that ran before the data landed
-                    // must not strand the channel (F2).
-                    loadChannelGuidePrograms(retryStalled = true)
-                } else if (plan.repaint) {
-                    // Budget spent and rows are still blank: the guide really
-                    // has nothing for them. Stop saying "Loading guide…" (S3).
-                    publishChannelGuideRows(channelGuidePrograms, loading = false)
-                }
-            }
-        }
-    }
-
-    /**
-     * Whether any row still has nothing to show: an entry whose guide match is
-     * unresolved, or a matched channel with neither a NOW nor a NEXT program in
-     * the last read.
-     */
-    private fun channelGuideStillBlank(): Boolean {
-        val channels = lineupChannels()
-        if (channels.isEmpty()) return false
-        for (channel in channels) {
-            val id = guideChannelIdFor(channel)
-            if (id == null) {
-                if (needsGuideMatch(channel)) return true
-                continue
-            }
-            val entry = channelGuidePrograms[epgProgramChannelKey(id)]
-            if (entry?.now == null && entry?.next == null) return true
-        }
-        return false
-    }
-
-    /**
-     * A row that is empty because its guide match has not resolved yet, as
-     * opposed to one the guide was queried for and has nothing on (F3).
-     */
-    private fun stillResolvingGuide(channel: LiveChannelZapRegistry.ZapChannel): Boolean =
-        needsGuideMatch(channel) && guideChannelIdFor(channel) == null
-
-    /**
-     * Parks focus on the channel playing now, scrolled into view, so the guide
-     * opens where the viewer already is instead of at the top of the lineup -
-     * on a long playlist that is the difference between "browse" and "scroll
-     * hunting for your own channel". Falls back to the list itself (which hands
-     * focus to its first row) when that row has not been laid out yet.
-     */
-    private fun focusChannelGuideCurrent() {
-        val list = channelGuideList ?: return
-        // The lineup's own index, not a scan of it: this runs on the open path,
-        // which is where the ANR was.
-        val index = currentZapChannel()?.channelId
-            ?.let(LiveChannelZapRegistry::indexOfChannel)
-            ?: -1
-        list.post {
-            if (!isGuideShowing) return@post
-            if (index >= 0) list.scrollToPosition(index)
-            // One more frame: scrollToPosition only lays the target out on the
-            // next pass, so the holder for [index] does not exist yet.
-            list.post {
-                if (!isGuideShowing) return@post
-                val holder = if (index >= 0) list.findViewHolderForAdapterPosition(index) else null
-                (holder?.itemView ?: list).requestFocus()
-            }
-        }
     }
 
     private fun dismissAllPanels() {
@@ -20155,7 +19834,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!isLiveChannel && exoPlayer?.isPlaying == false) return false
         // Don't auto-hide while a panel is open: hiding the overlay mid-
         // navigation tears down the panel's focus and drops the user's spot.
-        if (showSettingsPanel || isPickerShowing || isGuideShowing) return false
+        if (showSettingsPanel || isPickerShowing || isGuideOverlayShowing) return false
         return true
     }
 
@@ -20167,7 +19846,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun chromeMayTakeFocus(): Boolean =
-        infoPanel.visibility != View.VISIBLE && !showSettingsPanel && !isPickerShowing
+        infoPanel.visibility != View.VISIBLE &&
+            !showSettingsPanel &&
+            !isPickerShowing &&
+            !isGuideOverlayShowing
 
     override fun chromeSeekBarScrubbable(): Boolean = !isLiveChannel
 

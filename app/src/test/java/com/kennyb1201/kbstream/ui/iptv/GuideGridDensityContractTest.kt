@@ -189,8 +189,8 @@ class GuideGridDensityContractTest {
                 band.contains("if (channel != null) GRID_BAND_WITH_PREVIEW else GRID_BAND_TEXT_HEIGHT")
         )
         assertTrue(
-            "T3: nothing in the preview became focusable - it is display only",
-            !preview.contains("focusable") && !preview.contains("FocusRequester")
+            "F1: the preview is one D-pad stop when drawn",
+            preview.contains("focusRequester(") && preview.contains("onPreviewKeyEvent")
         )
     }
 

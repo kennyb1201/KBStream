@@ -1,0 +1,332 @@
+package com.kennyb1201.kbstream.ui.detail
+
+import androidx.compose.runtime.Composable
+import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
+import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
+import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
+import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+
+/**
+ * The episode card's long-press menu, extracted from [DetailScreen] so the
+ * screen composable stays under the JVM method-size limit.
+ */
+@Composable
+private fun DetailEpisodeMenuOverlay(
+    target: EpisodeMenuTarget,
+    id: String,
+    type: String,
+    displayName: String,
+    poster: String?,
+    description: String?,
+    backdropUrl: String?,
+    clearLogoUrl: String?,
+    cast: List<TmdbCastMember>,
+    airedEpisodesInSeason: Int,
+    spoilerFreeEnabled: Boolean,
+    wholeSeriesWatched: Boolean,
+    wholeSeriesEpisodeNumbers: List<Pair<Int, List<Int>>>,
+    simklWatchedEpisodes: Set<Pair<Int, Int>>,
+    watchedEpisodeKeys: Set<String>,
+    inProgressByStreamId: Map<String, WatchHistoryEntity>,
+    resumeInfo: WatchHistoryEntity?,
+    viewModel: DetailViewModel,
+    onNavigateStreams: (
+        StreamsTarget,
+        String,
+        String,
+        String?,
+        String?,
+        String?,
+        String?,
+        List<TmdbCastMember>
+    ) -> Unit,
+    onClose: () -> Unit,
+    onDismiss: () -> Unit,
+    onHandFocusBack: () -> Unit
+) {
+    val seasonWatchedSet =
+        WatchedEpisodeState
+            .effectiveWatchedEpisodesForSeason(
+                parentId = id,
+                season = target.season,
+                simklWatchedEpisodes =
+                    simklWatchedEpisodes,
+                watchedEpisodeKeys =
+                    watchedEpisodeKeys
+            )
+    val isEpisodeWatched =
+        target.episode in seasonWatchedSet
+    val isSeasonWatched =
+        target.seasonEpisodeNumbers.isNotEmpty() &&
+            target.seasonEpisodeNumbers.all {
+                it in seasonWatchedSet
+            }
+
+    val menuActions =
+        buildList {
+            add(
+                PosterContextAction(
+                    label = if (isEpisodeWatched) {
+                        "Mark as Unwatched"
+                    } else {
+                        "Mark as Watched"
+                    }
+                ) {
+                    val selected = target
+                    onClose()
+                    if (isEpisodeWatched) {
+                        viewModel.markEpisodeUnwatched(
+                            selected.season,
+                            selected.episode
+                        )
+                    } else {
+                        // The stream id is this episode's
+                        // progress-row identity, so the
+                        // cleanup matches even if the
+                        // numbers disagree with the source.
+                        viewModel.markEpisodeWatched(
+                            selected.season,
+                            selected.episode,
+                            selected.streamId
+                        )
+                    }
+                    onHandFocusBack()
+                }
+            )
+
+            if (target.episode > 1) {
+                add(
+                    PosterContextAction(
+                        label = if (isEpisodeWatched) {
+                            "Mark Previous as Unwatched"
+                        } else {
+                            "Mark Previous as Watched"
+                        }
+                    ) {
+                        val selected = target
+                        onClose()
+                        if (isEpisodeWatched) {
+                            viewModel.markPreviousUnwatched(
+                                selected.season,
+                                selected.episode
+                            )
+                        } else {
+                            viewModel.markPreviousWatched(
+                                selected.season,
+                                selected.episode
+                            )
+                        }
+                        onHandFocusBack()
+                    }
+                )
+            }
+
+            add(
+                PosterContextAction(
+                    label = if (isSeasonWatched) {
+                        "Mark Season as Unwatched"
+                    } else {
+                        "Mark Season as Watched"
+                    }
+                ) {
+                    val selected = target
+                    onClose()
+                    if (isSeasonWatched) {
+                        viewModel.markSeasonUnwatched(
+                            selected.season,
+                            selected.seasonEpisodeNumbers
+                        )
+                    } else {
+                        viewModel.markSeasonWatched(
+                            selected.season,
+                            selected.seasonEpisodeNumbers
+                        )
+                    }
+                    onHandFocusBack()
+                }
+            )
+
+            add(
+                PosterContextAction(
+                    label = if (wholeSeriesWatched) {
+                        "Mark Entire Series as Unwatched"
+                    } else {
+                        "Mark Entire Series as Watched"
+                    },
+                    description = if (wholeSeriesWatched) {
+                        "Clear every season on this device and your trackers"
+                    } else {
+                        "Every season at once, not just this one"
+                    }
+                ) {
+                    onClose()
+                    if (wholeSeriesWatched) {
+                        viewModel.markSeriesUnwatched()
+                    } else {
+                        viewModel.markSeriesWatched(
+                            wholeSeriesEpisodeNumbers
+                        )
+                    }
+                    onHandFocusBack()
+                }
+            )
+
+            add(
+                PosterContextAction(
+                    label = "Play from Beginning",
+                    description =
+                        "Start this episode over from the beginning"
+                ) {
+                    val selected = target
+                    onClose()
+
+                    val epSuffix =
+                        selected.episodeTitle?.let {
+                            " • $it"
+                        } ?: ""
+
+                    // The same target the row below plays, with the
+                    // one difference that matters: position 0, plus
+                    // the flag that stops the player falling back to
+                    // the saved watch history.
+                    onNavigateStreams(
+                        StreamsTarget(
+                            contentType = "series",
+                            streamId =
+                                selected.streamId,
+                            title =
+                                "$displayName S${selected.season} E${selected.episode}$epSuffix",
+                            displayName =
+                                displayName,
+                            season =
+                                selected.season,
+                            episode =
+                                selected.episode,
+                            resumePositionMs = 0L,
+                            startFromBeginning = true,
+                            totalEpisodesInSeason = airedEpisodesInSeason,
+                            runtimeMinutes =
+                                selected.runtimeMinutes
+                                    ?.takeIf {
+                                        it > 0
+                                    }
+                        ),
+                        id,
+                        type,
+                        poster,
+                        backdropUrl,
+                        clearLogoUrl,
+                        selected.overview
+                            ?: description,
+                        cast
+                    )
+                }
+            )
+
+            add(
+                PosterContextAction(
+                    label = "Play Manually"
+                ) {
+                    val selected = target
+                    onClose()
+                    // Same rule as the episode card's click: resume
+                    // from whatever the progress bar showed for this
+                    // episode, not just the newest resume row.
+                    val resumeRow =
+                        inProgressByStreamId[selected.streamId]
+                            ?: resumeInfo
+                                ?.takeIf {
+                                    it.episodeStreamId ==
+                                        selected.streamId
+                                }
+
+                    val epSuffix =
+                        selected.episodeTitle?.let {
+                            " • $it"
+                        } ?: ""
+
+                    // Named apart from this screen's own
+                    // `playTarget`: this one is a single
+                    // episode row's id, already rooted by the
+                    // season listing, and never the target the
+                    // Play button paints.
+                    val episodePlayTarget =
+                        StreamsTarget(
+                            contentType = "series",
+                            streamId =
+                                selected.streamId,
+                            title =
+                                "$displayName S${selected.season} E${selected.episode}$epSuffix",
+                            displayName =
+                                displayName,
+                            season =
+                                selected.season,
+                            episode =
+                                selected.episode,
+                            resumePositionMs =
+                                resumeRow
+                                    ?.positionMs
+                                    ?: 0L,
+                            totalEpisodesInSeason = airedEpisodesInSeason,
+                            runtimeMinutes =
+                                resumeRow
+                                    ?.durationMs
+                                    ?.div(60_000L)
+                                    ?.toInt()
+                                    ?.takeIf {
+                                        it > 0
+                                    }
+                                    ?: selected.runtimeMinutes
+                                        ?.takeIf {
+                                            it > 0
+                                        }
+                        )
+
+                    onNavigateStreams(
+                        episodePlayTarget,
+                        id,
+                        type,
+                        poster,
+                        backdropUrl,
+                        clearLogoUrl,
+                        selected.overview
+                            ?: description,
+                        cast
+                    )
+                }
+            )
+        }
+
+    // Spoiler-free: the card that opened this menu draws an
+    // unstarted episode without its own name, and the heading has
+    // to agree - a heading carrying the real name is the same
+    // reveal, with the screen reader announcing it on top. The
+    // name stays on the target for the stream picker's label,
+    // which is built only after the viewer chose to play it.
+    val hidesEpisodeMenuTitle = SpoilerFree.hidesIdentity(
+        enabled = spoilerFreeEnabled,
+        watched = isEpisodeWatched,
+        started = inProgressByStreamId[target.streamId] != null ||
+            resumeInfo?.episodeStreamId == target.streamId
+    )
+    PosterContextMenu(
+        title = if (hidesEpisodeMenuTitle) {
+            SpoilerFree.episodeLabel(
+                hidden = true,
+                episodeNumber = target.episode,
+                realTitle = null
+            )
+        } else {
+            target.episodeTitle
+                ?.ifBlank { null }
+                ?: "Episode ${target.episode}"
+        },
+        subtitle = "S${target.season.toString().padStart(2, '0')} · E${target.episode.toString().padStart(2, '0')}",
+        actions = menuActions,
+        onDismiss = {
+            onDismiss()
+        }
+    )
+}
