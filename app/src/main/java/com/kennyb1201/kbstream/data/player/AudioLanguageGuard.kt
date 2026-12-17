@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.data.player
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import java.util.concurrent.ConcurrentHashMap
 
@@ -155,7 +157,10 @@ object AudioLanguageMismatchMemory {
     private val PREFS_FILE = PREFS
 
     private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        Prefs.file(
+            context.applicationContext,
+            ProfileStorage.prefsName(context.applicationContext, PREFS_FILE)
+        )
 
     fun remember(
         context: Context,

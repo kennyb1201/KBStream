@@ -197,12 +197,13 @@ class SourceSwitchSplashContractTest {
             "the rebuffer downshift must mark its switch automatic",
             mpvDownshift.contains("switchToSource(next, isAutoRecovery = true)")
         )
-        assertFalse(
-            "the error card's next-source button stays a manual switch",
+        assertTrue(
+            "the error card's next-source retry keeps the launch's auto-recovery flag " +
+                "(spec 2026-12-17, F2): dropping it turned an autoplay retry into a manual switch",
             readSource(MPV)
                 .substringAfter("private fun tryNextSource(tab: String?) {")
                 .substringBefore("\n    }")
-                .contains("isAutoRecovery")
+                .contains("switchToSource(next, isAutoRecovery = true)")
         )
     }
 

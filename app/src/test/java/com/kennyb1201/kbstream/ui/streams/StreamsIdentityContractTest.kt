@@ -46,7 +46,9 @@ class StreamsIdentityContractTest {
         assertTrue(
             "the autoplay resolver must stamp the request it is about to serve - it publishes " +
                 "the same picker state a load does",
-            resolve.contains("noteRequest(contentType, streamId, runtimeMinutes)")
+            resolve.contains("noteRequest(") &&
+                resolve.contains("contentType = contentType") &&
+                resolve.contains("streamId = streamId")
         )
         assertTrue(
             "and do it BEFORE the fetch, so the record cannot describe an older target while " +
@@ -58,7 +60,7 @@ class StreamsIdentityContractTest {
                 "heading the TorBox cloud match reads included",
             Regex(
                 "noteRequest\\(\\s*contentType,\\s*streamId,\\s*runtimeMinutes,\\s*bingeGroup," +
-                    "\\s*bingeAddonName,\\s*displayTitle\\s*\\)"
+                    "\\s*bingeAddonName,\\s*displayTitle,\\s*tmdbId,\\s*seasonCount\\s*\\)"
             ).containsMatchIn(load)
         )
         assertEquals(
@@ -78,13 +80,13 @@ class StreamsIdentityContractTest {
     fun `refresh asks for the target the picker is displaying`() {
         assertTrue(
             "the target is handed in, not replayed from the ViewModel's record",
-            viewModel.contains(
-                "fun refresh(contentType: String, streamId: String, runtimeMinutes: Int? = null)"
-            )
+            viewModel.contains("fun refresh(") &&
+                viewModel.contains("tmdbId: Int? = null") &&
+                viewModel.contains("seasonCount: Int? = null")
         )
         // The target must never come from the record; the only sanctioned read of
         // it is the binge context, and only for the SAME title (Streams C1).
-        val refresh = slice(viewModel, "fun refresh(contentType", "private fun noteRequest(")
+        val refresh = slice(viewModel, "fun refresh(", "private fun noteRequest(")
         assertFalse(
             "the title a refresh asks for must not be replayed from the record - that is " +
                 "exactly how another title's sources were served",

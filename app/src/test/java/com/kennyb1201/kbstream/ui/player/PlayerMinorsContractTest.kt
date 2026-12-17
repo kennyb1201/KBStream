@@ -130,9 +130,10 @@ class PlayerMinorsContractTest {
     @Test
     fun `a blank effective language leaves the file's own choice alone`() {
         assertTrue(
-            "F2: \"Auto\" with no global default is a blank language",
+            "F2: the effective language falls back from the remembered signature to the per-title " +
+                "language and then the global preference (spec 2026-12-17)",
             bridge.contains(
-                "private fun effectiveAudioLanguage(): String = audioLanguage.ifBlank { globalAudioLanguage }"
+                "private fun effectiveAudioLanguage(): String = LanguageMatch.playbackLanguage("
             )
         )
         assertTrue(

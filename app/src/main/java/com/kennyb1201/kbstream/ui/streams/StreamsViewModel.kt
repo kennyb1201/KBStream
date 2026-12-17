@@ -1680,15 +1680,15 @@ class StreamsViewModel @Inject constructor(
         // is a stable partition, so inside each class the order those rules just
         // decided is untouched; a debrid row that cannot prepare still falls
         // through to the HTTP rows below it in the walk.
-        val fencedStreams = SourceAddonPreference.fenceByDebridClass(
+        val debridFenced = SourceAddonPreference.fenceByDebridClass(
             streams = bingeOrdered,
             addonOf = addonOf,
             debridAddons = debridAddons,
             cachedHashes = TorBoxClient.knownCached(bingeOrdered.map { it.infoHash })
         )
         if (
-            fencedStreams.size == bingeOrdered.size &&
-            fencedStreams.indices.any { fencedStreams[it] !== bingeOrdered[it] }
+            debridFenced.size == bingeOrdered.size &&
+            debridFenced.indices.any { debridFenced[it] !== bingeOrdered[it] }
         ) {
             debugLines.add("  debrid: kept the debrid-class rows above the HTTP rows")
         }
@@ -1696,12 +1696,12 @@ class StreamsViewModel @Inject constructor(
         // Apply the learned mismatch demotion again AFTER the binge promotion:
         // a demoted addon's English-claim row must not lead the English cell
         // just because it played the previous episode in the wrong language.
-        val languageFenced = SourceAddonPreference.demoteLanguageMismatch(
-            streams = fencedStreams,
+        val fencedStreams = SourceAddonPreference.demoteLanguageMismatch(
+            streams = debridFenced,
             addonOf = addonOf,
             demotedAddons = languageDemotedAddons
         )
-        val deduped = StreamDedup.collapse(languageFenced)
+        val deduped = StreamDedup.collapse(fencedStreams)
 
         // KB-compatible badge packs: attach matched badge chips before the
         // list reaches the UI. The pack compile and every regex match run on

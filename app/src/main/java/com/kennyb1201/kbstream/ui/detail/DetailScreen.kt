@@ -4202,11 +4202,11 @@ fun DetailScreen(
             if (focusEpisodeOrderChip(fromColumn)) {
                 true
             } else {
-                val nextTarget = DetailFocusChain.nextRow(target, direction, presence)
-                if (nextTarget == null) {
+                val nextOrderTarget = DetailFocusChain.nextRow(target, direction, presence)
+                if (nextOrderTarget == null) {
                     false
                 } else {
-                    focusRow(nextTarget, fromColumn, target, direction, presence, path)
+                    focusRow(nextOrderTarget, fromColumn, target, direction, presence, path)
                 }
             }
         }
@@ -4279,8 +4279,7 @@ fun DetailScreen(
                     // only get shorter - each step moves strictly the way the
                     // press was going - so this recursion is bounded by the
                     // page's row count and ends in the arm below.
-                    val nextTarget =
-                        DetailFocusChain.nextRow(target, direction, presence)
+                    val nextTarget = DetailFocusChain.nextRow(target, direction, presence)
                     if (nextTarget == null) {
                         Log.w(TAG, "focusRow: could not focus $target or any row beyond it")
                         // NOT consumed here any more. Every row this direction

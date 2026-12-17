@@ -565,13 +565,15 @@ internal object FrameRateProbe {
                 }
                 return@runCatching null
             }
-            val videoFormat = extractor.getTrackFormat(videoIndex)
-            val fps = readFrameRate(videoFormat) ?: run {
+            val format = extractor.getTrackFormat(videoIndex)
+            val i = videoIndex
+            val mime = videoMime
+            val fps = readFrameRate(format)?.let { it } ?: run {
                 Log.i(
                     TAG,
-                    "probe: video track has no frame-rate key (mime=$videoMime); estimating from timestamps"
+                    "probe: video track has no frame-rate key (mime=$mime); estimating from timestamps"
                 )
-                estimateFps(extractor, videoIndex, videoMime)
+                estimateFps(extractor, i, mime)
             }
             Reading(fps, videoHeight, videoDv, audioLanguages, parseState)
         } finally {

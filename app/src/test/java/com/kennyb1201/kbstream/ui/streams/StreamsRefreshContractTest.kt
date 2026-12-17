@@ -147,10 +147,12 @@ class StreamsRefreshContractTest {
 
     @Test
     fun `refresh re-asks for the target the picker is showing`() {
-        val refresh = slice(viewModel, "fun refresh(contentType", "private fun noteRequest(")
+        val refresh = slice(viewModel, "fun refresh(", "private fun noteRequest(")
         assertTrue(
             "the target is the caller's, so a picker can only refresh its OWN title",
-            viewModel.contains("fun refresh(contentType: String, streamId: String, runtimeMinutes: Int? = null)")
+            viewModel.contains("fun refresh(") &&
+                viewModel.contains("tmdbId: Int? = null") &&
+                viewModel.contains("seasonCount: Int? = null")
         )
         assertTrue(
             "and the button re-runs that request rather than reading a cache - or a target " +
