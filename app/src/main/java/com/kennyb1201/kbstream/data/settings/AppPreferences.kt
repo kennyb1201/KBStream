@@ -2915,7 +2915,7 @@ object AppPreferences {
     // ── TorBox account status, cached per profile and key ──────────────
 
     /** The last good `/user/me` answer for the CURRENT key, or null. */
-    fun getCachedTorboxAccountStatus(context: Context): CachedTorBoxAccount? {
+    internal fun getCachedTorboxAccountStatus(context: Context): CachedTorBoxAccount? {
         val key = storedApiKey(context, KEY_TORBOX_API_KEY)
         if (key.isBlank()) return null
         val secure = apiKeyPrefs(context)
@@ -2925,7 +2925,7 @@ object AppPreferences {
     }
 
     /** Saves a good account answer under the fingerprint of the current key. */
-    fun saveTorboxAccountStatus(
+    internal fun saveTorboxAccountStatus(
         context: Context,
         status: CachedTorBoxAccount
     ) {

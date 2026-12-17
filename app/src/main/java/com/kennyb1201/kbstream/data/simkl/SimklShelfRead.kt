@@ -73,7 +73,7 @@ object SimklShelfReadRules {
         if (raw.isEmpty()) return null
         return runCatching {
             val root = org.json.JSONTokener(raw).nextValue()
-            val array: JSONArray? = when (root) {
+            val array: JSONArray = when (root) {
                 is JSONArray -> root
                 is JSONObject -> root.optJSONArray("lists")
                     ?: root.optJSONArray("data")
@@ -124,7 +124,7 @@ object SimklShelfReadRules {
         if (raw.isEmpty()) return null
         return runCatching {
             val root = org.json.JSONTokener(raw).nextValue()
-            val array: JSONArray? = when (root) {
+            val array: JSONArray = when (root) {
                 is JSONArray -> root
                 is JSONObject -> root.optJSONArray("items")
                     ?: root.optJSONArray("data")

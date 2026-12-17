@@ -958,12 +958,6 @@ class PlayerChrome(
                     skipLongFired = false
                     true
                 }
-                KeyEvent.ACTION_CANCEL -> {
-                    skipHoldRunnable?.let(view::removeCallbacks)
-                    skipHoldRunnable = null
-                    skipLongFired = false
-                    true
-                }
                 else -> true
             }
         }

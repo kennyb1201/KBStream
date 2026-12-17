@@ -67,6 +67,7 @@ internal fun mergeTraktCollectionEntries(
     .flatten()
     .distinctBy(::traktShelfEntryKey)
     .sortedByDescending { it.collectedAt.orEmpty() }
+    .toList()
 
 /**
  * The ids-only add body the collection/favorites writes share. Null when no
@@ -100,3 +101,4 @@ internal fun orderTraktFavoriteEntries(
     .sortedWith(
         compareBy<TraktListEntry> { it.rank == null }.thenBy { it.rank ?: 0 }
     )
+    .toList()

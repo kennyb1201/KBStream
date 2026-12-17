@@ -9196,11 +9196,6 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         if (!skipLongPressFired) performSkip()
                         skipLongPressFired = false
                     }
-                    KeyEvent.ACTION_CANCEL -> {
-                        skipLongPressRunnable?.let(handler::removeCallbacks)
-                        skipLongPressRunnable = null
-                        skipLongPressFired = false
-                    }
                 }
                 return true
             }

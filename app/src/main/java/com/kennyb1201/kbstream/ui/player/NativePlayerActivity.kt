@@ -4568,11 +4568,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             }
                             skipLongPressFired = false
                         }
-                        KeyEvent.ACTION_CANCEL -> {
-                            skipLongPressRunnable?.let(handler::removeCallbacks)
-                            skipLongPressRunnable = null
-                            skipLongPressFired = false
-                        }
                     }
                     return true
                 }

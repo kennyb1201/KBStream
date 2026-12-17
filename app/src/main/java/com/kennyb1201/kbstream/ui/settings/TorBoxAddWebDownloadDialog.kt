@@ -65,7 +65,7 @@ internal fun TorBoxAddWebDownloadDialog(
     val cancelFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        repeat(12) {
+        for (attempt in 0 until 12) {
             withFrameNanos { }
             if (runCatching { cancelFocus.requestFocus() }.getOrDefault(false)) break
         }
