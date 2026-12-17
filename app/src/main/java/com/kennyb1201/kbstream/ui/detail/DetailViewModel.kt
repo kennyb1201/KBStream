@@ -41,6 +41,8 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.WatchProviders
+import com.kennyb1201.kbstream.data.tmdb.WatchProvidersTelemetry
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.tmdb.BlendParams
@@ -674,6 +676,15 @@ class DetailViewModel @Inject constructor(
     private val _collection = MutableStateFlow<TmdbCollectionDetail?>(null)
     val collection: StateFlow<TmdbCollectionDetail?> = _collection.asStateFlow()
 
+    /**
+     * Where to Watch for the loaded title (spec 2026-12-16, F1/F2). Null means
+     * no row: toggle off, no TMDB id, empty, failed or parked. Fetched lazily
+     * after the Detail's own details are published, never appended to the
+     * Detail request.
+     */
+    private val _watchProviders = MutableStateFlow<WatchProviders?>(null)
+    val watchProviders: StateFlow<WatchProviders?> = _watchProviders.asStateFlow()
+
     private val _mdbListRatings = MutableStateFlow<MdbListRatings?>(null)
     val mdbListRatings: StateFlow<MdbListRatings?> = _mdbListRatings.asStateFlow()
 
@@ -737,6 +748,35 @@ class DetailViewModel @Inject constructor(
 
     /** The stable show key TVDB caches are filed under for this Detail (F2/F6). */
     private var resolvedStableShowId: String? = null
+
+    init {
+        // A synced episode-order choice pulled from another device must re-resolve
+        // the show currently on Detail (spec 2026-12-16, F4). Local picks already
+        // update the flow in selectEpisodeOrder, so the busy guard skips those.
+        viewModelScope.launch {
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier.revision.collect {
+                if (_episodeOrderBusy.value) return@collect
+                val stable = resolvedStableShowId ?: return@collect
+                val chosen = TvdbOrderRepository.chosen(getApplication(), stable)
+                if (chosen == _episodeOrder.value) return@collect
+                val detail = _tmdbDetail.value
+                val tmdbId = detail?.id?.takeIf { it > 0 }
+                val seasons = detail?.seasons?.map { it.seasonNumber }?.filter { it > 0 }.orEmpty()
+                if (chosen != null && tmdbId != null) {
+                    val tvdbId = resolveTvdbIdOnce(tmdbId)
+                    TvdbOrderRepository.ensureCatalogue(
+                        getApplication(),
+                        stable,
+                        tvdbId,
+                        tmdbId,
+                        seasons
+                    )
+                }
+                _episodeOrder.value = chosen
+                _loadedSeason.value?.let { season -> loadEpisodesForSeason(season) }
+            }
+        }
+    }
 
     /** TVDB series artwork fallback, only where TMDB poster/backdrop are missing (F4). */
     private val _tvdbArt = MutableStateFlow<TvdbArt?>(null)
@@ -2278,6 +2318,14 @@ class DetailViewModel @Inject constructor(
          * playback is the one thing that plausibly changed while the screen
          * was away; everything remote keeps until the window expires.
          */
+        // Toggle OFF = no fetch, no row, no attribution (F2 invariant). Checked
+        // on every load, including the fresh-revisit fast path, so toggling in
+        // Settings takes effect on the next Detail open without a restart.
+        if (!AppPreferences.getWatchProvidersEnabled(app)) {
+            _watchProviders.value = null
+            WatchProvidersTelemetry.noteOff()
+        }
+
         if (isFreshDetailLoad(detailKey)) {
             Log.e(
                 "KBStream",
@@ -2307,6 +2355,16 @@ class DetailViewModel @Inject constructor(
                     tmdbId = _tmdbDetail.value?.id
                 )
                 publishWatchedEpisodeKeys(id, localCompletedEntries)
+            }
+            if (AppPreferences.getWatchProvidersEnabled(app) &&
+                _watchProviders.value == null &&
+                !_isSyntheticDetail.value
+            ) {
+                _tmdbDetail.value?.id
+                    ?.takeIf { it > 0 }
+                    ?.let { tmdbId ->
+                        loadWatchProviders(normalizedType, tmdbId, id)
+                    }
             }
             return
         }
@@ -2342,6 +2400,7 @@ class DetailViewModel @Inject constructor(
         watchProgressJob?.cancel()
         latestEpisodeSeasonRequest = initialSeason
         _collection.value = null
+        _watchProviders.value = null
         // Ratings the last visit fetched are painted on the FIRST frame, not
         // after this load's own round trip (spec 2026-12-06, see
         // [MdbListRatingsCache]). The fetch below still runs and replaces them,
@@ -3152,6 +3211,17 @@ for ((metaAddon, response, error) in probeResults) {
                     // a change to one rail.
                     _tmdbDetail.value = detail
                     _recommendations.value = shownRecommendations
+                    // Where to Watch rides its own lazy per-title request after
+                    // the page paints. Add-on-only/synthetic details have no
+                    // TMDB id, so they never attempt a lookup.
+                    if (detail != null && detail.id > 0 && !_isSyntheticDetail.value) {
+                        if (AppPreferences.getWatchProvidersEnabled(app)) {
+                            loadWatchProviders(normalizedType, detail.id, id)
+                        } else {
+                            _watchProviders.value = null
+                            WatchProvidersTelemetry.noteOff()
+                        }
+                    }
                     // F7-F21: the extended record gap-fills the Detail (series
                     // and movies), lazy and cached; never blocks first paint.
                     if (detail != null) loadTvdbExtras(detail, normalizedType)
@@ -3373,6 +3443,36 @@ for ((metaAddon, response, error) in probeResults) {
                 }
                 Log.e("KBStream", "detail load finished type=$type id=$id")
             }
+        }
+    }
+
+    /**
+     * Lazy Where to Watch lookup. Gate checked here again so a toggle flipped
+     * off after the Detail load started can never paint the row; the repository
+     * caches per (type, id, region) and rides the shared TMDB 429 park.
+     */
+    private fun loadWatchProviders(
+        mediaType: String,
+        tmdbId: Int,
+        loadId: String
+    ) {
+        if (tmdbId <= 0) return
+        if (!AppPreferences.getWatchProvidersEnabled(app)) {
+            _watchProviders.value = null
+            WatchProvidersTelemetry.noteOff()
+            return
+        }
+        viewModelScope.launch {
+            val result = runCatchingCancellable {
+                tmdbRepository.watchProviders(mediaType, tmdbId)
+            }.getOrNull()
+            if (imdbId != loadId) return@launch
+            if (!AppPreferences.getWatchProvidersEnabled(app)) {
+                _watchProviders.value = null
+                WatchProvidersTelemetry.noteOff()
+                return@launch
+            }
+            _watchProviders.value = result
         }
     }
 

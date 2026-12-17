@@ -294,6 +294,13 @@ object PrefsPayloadBuilder {
         "home_rail_show_addon_name",
         "search_rail_show_catalog_type",
         "search_rail_show_addon_name",
+        // Per-profile wrong-timing skip suppressions (spec 2026-12-16, F4):
+        // newline-separated parentId|season|episode|kind|source keys, primitive-only.
+        "hidden_skip_segments",
+        // Per-profile episode-order choices (spec 2026-12-16, F4): a JSON string
+        // of per-show choices + timestamps + tombstones, primitive-only. The
+        // catalogue and every other TVDB cache stay device-local.
+        "episode_order_choices",
         // `max_auto_play_quality` is deliberately absent too (decision,
         // 2026-10-20): a decode ceiling is a property of the box that has to
         // decode the source, so a stick's 1080p answer must not become the
@@ -380,6 +387,8 @@ object PrefsPayloadBuilder {
         "auto_fetch_subtitles",              // subtitle auto-fetch: a viewing preference
         "spoiler_free",                      // spoiler-free browsing: how much of a show's
                                              // own episode list the viewer wants to see
+        "detail_watch_providers",            // Where to Watch on Detail: per-profile, synced
+                                             // (absent = on, so older blobs adopt safely)
         // The sports hub's arrangement follows the viewer's account: which
         // leagues are on, the tab order they were dragged into, and who they
         // follow are all viewing choices, not device capabilities - so the
@@ -1275,7 +1284,12 @@ object PrefsPayloadBuilder {
         // simply absent from the blob, which is what makes its billboard
         // settings unable to travel.
         fun stored(key: String): Any? =
-            if (key in TV_SCOPED_SYNC_KEYS &&
+            if (key == "episode_order_choices") {
+                // Built from the profile's episode-order store so pre-sync local
+                // picks are adopted into the payload on the first build (F4).
+                com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
+                    .syncedChoicesJson(context)
+            } else if (key in TV_SCOPED_SYNC_KEYS &&
                 !com.kennyb1201.kbstream.FormFactor.isTv
             ) {
                 null
@@ -1298,7 +1312,15 @@ object PrefsPayloadBuilder {
                 timestamps = readDisplayTimestamps(prefs),
                 now = now,
                 hadSnapshot = prefs.contains(DISPLAY_SNAPSHOT_KEY)
-            )
+            ).toMutableMap()
+        // Pre-sync episode-order choices are adopted on the first build even when
+        // there is no snapshot yet (F4): without a stamp the receiving device
+        // would skip the key as one this pusher has no opinion on.
+        if (current.containsKey("episode_order_choices") &&
+            timestamps["episode_order_choices"] == null
+        ) {
+            timestamps["episode_order_choices"] = now
+        }
 
         // Remember what was just observed: the next build diffs against this,
         // so a key only counts as a local edit when its VALUE moved.
@@ -3154,10 +3176,28 @@ object PrefsPayloadApplier {
             // which is what let a fresh profile's defaults win on each sibling;
             // a legacy whole-blob (no timestamps map at all) still falls back to
             // its own updatedAt.
+            val isOrderChoices = key == "episode_order_choices"
             val editsAt =
-                if (remoteTimestamps.isNotEmpty()) remoteTimestamps[key] else fallbackTs
+                if (isOrderChoices) {
+                    // The per-show timestamps inside the payload are authoritative;
+                    // the whole-key stamp is only bookkeeping, so a missing one
+                    // must not drop the whole key.
+                    remoteTimestamps[key] ?: fallbackTs
+                } else if (remoteTimestamps.isNotEmpty()) {
+                    remoteTimestamps[key]
+                } else {
+                    fallbackTs
+                }
             if (editsAt == null) return@forEach
-            if (!DisplayPrefsRules.remoteWins(editsAt, localTimestamps[key] ?: 0L)) {
+            if (isOrderChoices) {
+                // Per-show LWW inside the payload (F4): the whole-key timestamp
+                // must not let one show's newer edit hide another show's choice.
+                com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
+                    .mergeSyncedChoices(context, profileId, content)
+            }
+            if (!isOrderChoices &&
+                !DisplayPrefsRules.remoteWins(editsAt, localTimestamps[key] ?: 0L)
+            ) {
                 return@forEach
             }
 

@@ -71,6 +71,14 @@ class SyncScopeTest {
     }
 
     @Test
+    fun `episode order choices sync per profile`() {
+        assertTrue(
+            "episode_order_choices must sync (spec 2026-12-16, F4)",
+            "episode_order_choices" in PrefsPayloadBuilder.SYNCED_PREF_KEYS
+        )
+    }
+
+    @Test
     fun `spoiler-free browsing syncs`() {
         // How much of a show's own episode list a viewer wants to see is a
         // viewing preference, so it follows the profile onto the other TV - and

@@ -355,7 +355,7 @@ class TvdbOrderWiringContractTest {
     }
 
     @Test
-    fun `the choice is per profile and device-local, keyed like the scheme store`() {
+    fun `the choice is per profile and synced, keyed like the scheme store`() {
         assertTrue(
             "one store, named as documented",
             store.contains("const val PREFS = \"kbstream_episode_order\"")
@@ -369,14 +369,29 @@ class TvdbOrderWiringContractTest {
             detailVm.contains("EpisodeSchemeStore.stableShowId(rootId, tmdbId)") &&
                 tmdb.contains("EpisodeSchemeStore.stableShowId(streamRootId, tvId)")
         )
-        assertFalse(
-            "and never synced: an order picked on the TV must not renumber a phone",
-            store.contains("SYNCED_API_KEYS")
+        assertTrue(
+            "the choice syncs per profile (Kenny, 2026-12-16, F4)",
+            store.contains("AppPreferences.syncDisplayPrefsBlob(context)") &&
+                store.contains("TvdbOrderSyncRules") &&
+                store.contains("KEY_CHOICE_TOMBSTONE_PREFIX")
         )
         assertTrue(
-            "clearing writes no entry at all",
+            "the doc comment says the choice is synced and the caches stay local",
+            store.contains("The choice is per profile and synced") &&
+                store.contains("stay\n * device-local") &&
+                !store.contains("The choice is per profile and device-local")
+        )
+        assertTrue(
+            "clearing writes a tombstone and drops the catalogue",
             store.contains("KEY_ORDER_PREFIX + key)") &&
-                store.contains("remove(KEY_CATALOGUE_PREFIX + key)")
+                store.contains("remove(KEY_CATALOGUE_PREFIX + key)") &&
+                store.contains("putBoolean(KEY_CHOICE_TOMBSTONE_PREFIX + key, true)")
+        )
+        assertTrue(
+            "the synced key is allowlisted in the display-prefs blob",
+            prefs.contains("syncDisplayPrefsBlob(context)") &&
+                source("com/kennyb1201/kbstream/data/sync/SyncPrefsPayload.kt")
+                    .contains("\"episode_order_choices\"")
         )
     }
 

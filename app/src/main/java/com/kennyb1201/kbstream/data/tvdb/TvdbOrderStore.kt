@@ -1,8 +1,11 @@
 package com.kennyb1201.kbstream.data.tvdb
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,14 +15,23 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  * A show's chosen episode order, and the cached answers TVDB gave about it
  * (spec 2026-11-13, F1/F2).
  *
- * ## The choice is per profile and device-local
+ * ## The choice is per profile and synced
  *
- * Which numbering a viewer reads by is a viewing preference, not account state -
- * the same reasoning the device-local poster prefs use. It is stored under the
- * active profile's own prefs file (`<profileId>.kbstream_episode_order`), so one
- * profile picking DVD order cannot renumber another profile's screens, and it
- * does not ride the sync blob: an order picked on the TV must not silently
- * rewrite the numbering on a phone where the files are numbered the aired way.
+ * Kenny reversed the original device-local decision on 2026-12-16 (F4): the
+ * chosen order follows the profile across devices. Only the choice travels -
+ * per show `stableShowId` -> season type (or a tombstone when cleared back to
+ * aired) plus its last-writer timestamp and device id - under the profile's
+ * display-prefs key `episode_order_choices`. The built catalogue, season-type
+ * lists, failure parks, episode gap cache, TVDB ids and artwork stay
+ * device-local and rebuild lazily on the receiving device through the existing
+ * TTL/failure paths, so a sync pull never starts a TVDB fetch storm.
+ *
+ * Choices are still stored under the active profile's own prefs file
+ * (`<profileId>.kbstream_episode_order`), so one profile picking DVD order
+ * cannot renumber another profile's screens; kids profiles sync their own
+ * choices separately. The synced payload is merged per show (not whole-blob),
+ * with tombstones so a stale device cannot resurrect an order cleared on
+ * another device.
  *
  * ## What a choice stores
  *
@@ -47,6 +59,10 @@ internal object TvdbOrderStore {
     const val PREFS = "kbstream_episode_order"
 
     private const val KEY_ORDER_PREFIX = "order_"
+    private const val KEY_CHOICE_TS_PREFIX = "choice_ts_"
+    private const val KEY_CHOICE_BY_PREFIX = "choice_by_"
+    private const val KEY_CHOICE_TOMBSTONE_PREFIX = "choice_tombstone_"
+    private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_CATALOGUE_PREFIX = "catalogue_"
     private const val KEY_TYPES_PREFIX = "types_"
     private const val KEY_FAILURE_PREFIX = "failure_"
@@ -85,14 +101,19 @@ internal object TvdbOrderStore {
      * cached TVDB answer cross into another profile with different credentials.
      */
     private fun memKey(context: Context?, key: String): String =
-        (context?.let { ProfileStorage.activeProfileId(it) } ?: "global") + "::" + key
+        memKeyForProfile(context, null, key)
 
     // ── The choice ────────────────────────────────────────────────────────
 
     /** The chosen season type for [stableShowId], or null for the aired order. */
     fun chosen(context: Context?, stableShowId: String?): String? {
         val key = keyFor(stableShowId) ?: return null
-        val raw = runCatching { prefs(context)?.getString(KEY_ORDER_PREFIX + key, null) }
+        val store = prefs(context) ?: return null
+        val tombstone = runCatching {
+            store.getBoolean(KEY_CHOICE_TOMBSTONE_PREFIX + key, false)
+        }.getOrDefault(false)
+        if (tombstone) return null
+        val raw = runCatching { store.getString(KEY_ORDER_PREFIX + key, null) }
             .getOrNull()
             ?.trim()
         return raw?.takeIf { it.isNotEmpty() && !TvdbOrders.isOfficial(it) }
@@ -101,25 +122,35 @@ internal object TvdbOrderStore {
     /**
      * Stores the choice, replacing any catalogue built for the previous one.
      *
-     * Clearing (the aired order) removes the entry entirely rather than writing
-     * "official": "no entry" is how this store spells the zero-state, the same
-     * way EpisodeSchemeStore spells 1:1.
+     * Clearing (the aired order) writes a tombstone rather than merely removing
+     * the entry: the tombstone is what syncs, so a stale device cannot resurrect
+     * the old order. The local choice and its timestamp are mirrored into the
+     * profile's display-prefs blob immediately (spec 2026-12-16, F4).
      */
     fun setChosen(context: Context?, stableShowId: String?, seasonType: String?) {
         val key = keyFor(stableShowId) ?: return
         val normalised = TvdbOrders.normalise(seasonType)
         val store = prefs(context) ?: return
+        val now = System.currentTimeMillis()
+        val device = deviceId(context)
         runCatching {
+            val edit = store.edit()
+                .putLong(KEY_CHOICE_TS_PREFIX + key, now)
+                .putString(KEY_CHOICE_BY_PREFIX + key, device)
             if (normalised == null) {
-                store.edit()
-                    .remove(KEY_ORDER_PREFIX + key)
+                edit.remove(KEY_ORDER_PREFIX + key)
                     .remove(KEY_CATALOGUE_PREFIX + key)
-                    .apply()
+                    .putBoolean(KEY_CHOICE_TOMBSTONE_PREFIX + key, true)
             } else {
-                store.edit().putString(KEY_ORDER_PREFIX + key, normalised).apply()
+                edit.putString(KEY_ORDER_PREFIX + key, normalised)
+                    .remove(KEY_CHOICE_TOMBSTONE_PREFIX + key)
             }
+            edit.apply()
         }.onFailure { Log.w(TAG, "could not store order: ${it.javaClass.simpleName}") }
         if (normalised == null) memoryCatalogue.remove(memKey(context, key))
+        if (context != null) {
+            runCatching { AppPreferences.syncDisplayPrefsBlob(context) }
+        }
     }
 
     // ── The built catalogue ───────────────────────────────────────────────
@@ -332,6 +363,15 @@ internal object TvdbOrderStore {
         }
     }
 
+    /** The stored TVDB id for [stableShowId], or null when this profile has none. */
+    fun tvdbId(context: Context?, stableShowId: String?): Int? {
+        val key = keyFor(stableShowId) ?: return null
+        val stored = runCatching {
+            prefs(context)?.getInt(KEY_TVDB_ID_PREFIX + key, 0)
+        }.getOrNull()
+        return stored?.takeIf { it > 0 } ?: trackedShows(context)[key]
+    }
+
     /** Every show this profile tracks for TVDB updates: show key -> TVDB id. */
     fun trackedShows(context: Context?): Map<String, Int> {
         val store = prefs(context) ?: return emptyMap()
@@ -429,10 +469,183 @@ internal object TvdbOrderStore {
     private fun keyFor(stableShowId: String?): String? =
         stableShowId?.trim()?.takeIf { it.isNotBlank() }
 
-    private fun prefs(context: Context?) = context?.let { ctx ->
-        val app = ctx.applicationContext
-        Prefs.file(app, ProfileStorage.prefsName(app, PREFS))
+    private fun prefs(context: Context?) = prefsFor(context, null)
+
+    private fun prefsFor(context: Context?, profileId: String?): SharedPreferences? =
+        context?.let { ctx ->
+            val app = ctx.applicationContext
+            val name = if (profileId == null) {
+                ProfileStorage.prefsName(app, PREFS)
+            } else {
+                ProfileStorage.prefsName(profileId, PREFS)
+            }
+            Prefs.file(app, name)
+        }
+
+    private fun deviceId(context: Context?, profileId: String? = null): String {
+        val store = prefsFor(context, profileId) ?: return "unknown"
+        val existing = runCatching { store.getString(KEY_DEVICE_ID, null) }
+            .getOrNull()
+            ?.trim()
+        if (!existing.isNullOrEmpty()) return existing
+        val generated = UUID.randomUUID().toString()
+        runCatching { store.edit().putString(KEY_DEVICE_ID, generated).apply() }
+        return generated
     }
+
+    /**
+     * This profile's choices, including tombstones, for the synced payload.
+     *
+     * Pre-sync local choices have no timestamp: they are adopted with [nowMs]
+     * and persisted, so the first pull cannot wipe a pick made before sync
+     * existed and the timestamp does not move on every build.
+     */
+    internal fun localChoices(
+        context: Context?,
+        profileId: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        adoptMissingTimestamps: Boolean = true
+    ): Map<String, TvdbOrderChoice> {
+        val store = prefsFor(context, profileId) ?: return emptyMap()
+        val device = deviceId(context, profileId)
+        val all = runCatching { store.all }.getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, TvdbOrderChoice>()
+        val edit = if (adoptMissingTimestamps) store.edit() else null
+        var changed = false
+
+        fun timestampFor(showId: String): Pair<Long, String> {
+            val rawAt = (all[KEY_CHOICE_TS_PREFIX + showId] as? Number)?.toLong() ?: 0L
+            val rawBy = (all[KEY_CHOICE_BY_PREFIX + showId] as? String)?.trim().orEmpty()
+            val at = if (rawAt > 0L) rawAt else nowMs
+            val by = rawBy.ifEmpty { device }
+            if (rawAt <= 0L && edit != null) {
+                edit.putLong(KEY_CHOICE_TS_PREFIX + showId, at)
+                edit.putString(KEY_CHOICE_BY_PREFIX + showId, by)
+                changed = true
+            }
+            return at to by
+        }
+
+        all.forEach { (prefKey, value) ->
+            if (!prefKey.startsWith(KEY_ORDER_PREFIX)) return@forEach
+            val showId = prefKey.removePrefix(KEY_ORDER_PREFIX)
+            if (showId.isBlank()) return@forEach
+            val type = TvdbOrders.normalise(value as? String) ?: return@forEach
+            val (at, by) = timestampFor(showId)
+            out[showId] = TvdbOrderChoice(showId, type, at, by)
+        }
+        all.forEach { (prefKey, value) ->
+            if (!prefKey.startsWith(KEY_CHOICE_TOMBSTONE_PREFIX)) return@forEach
+            if (value != true) return@forEach
+            val showId = prefKey.removePrefix(KEY_CHOICE_TOMBSTONE_PREFIX)
+            if (showId.isBlank()) return@forEach
+            val (at, by) = timestampFor(showId)
+            out[showId] = TvdbOrderChoice(showId, null, at, by)
+        }
+        if (changed) runCatching { edit?.apply() }
+        return out
+    }
+
+    /** The JSON string the display-prefs blob carries, or null when empty. */
+    fun syncedChoicesJson(
+        context: Context?,
+        profileId: String? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): String? {
+        val choices = localChoices(context, profileId, nowMs, adoptMissingTimestamps = true)
+        return if (choices.isEmpty()) null else TvdbOrderSyncRules.encode(choices)
+    }
+
+    /**
+     * Merges a pulled `episode_order_choices` payload into [profileId]'s store.
+     *
+     * Only the choice is applied; no catalogue is fetched here. A changed choice
+     * drops that show's cached catalogue so the next Detail/CW/add-on read
+     * rebuilds it lazily through the existing path.
+     */
+    fun mergeSyncedChoices(
+        context: Context?,
+        profileId: String?,
+        remoteJson: String?,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val store = prefsFor(context, profileId) ?: return
+        val remote = TvdbOrderSyncRules.decode(remoteJson)
+        if (remote.isEmpty()) return
+        val local = localChoices(context, profileId, nowMs, adoptMissingTimestamps = true)
+        val merged = TvdbOrderSyncRules.merge(local, remote)
+        val changed = merged.filter { (showId, choice) -> local[showId] != choice }
+        if (changed.isEmpty()) return
+        runCatching {
+            val edit = store.edit()
+            changed.forEach { (showId, choice) ->
+                val typeChanged = local[showId]?.seasonType != choice.seasonType
+                if (choice.seasonType == null) {
+                    edit.remove(KEY_ORDER_PREFIX + showId)
+                        .remove(KEY_CATALOGUE_PREFIX + showId)
+                        .putBoolean(KEY_CHOICE_TOMBSTONE_PREFIX + showId, true)
+                } else {
+                    edit.putString(KEY_ORDER_PREFIX + showId, choice.seasonType)
+                        .remove(KEY_CHOICE_TOMBSTONE_PREFIX + showId)
+                    if (typeChanged) edit.remove(KEY_CATALOGUE_PREFIX + showId)
+                }
+                edit.putLong(KEY_CHOICE_TS_PREFIX + showId, choice.updatedAtMs)
+                edit.putString(KEY_CHOICE_BY_PREFIX + showId, choice.deviceId)
+                if (typeChanged || choice.seasonType == null) {
+                    memoryCatalogue.remove(memKeyForProfile(context, profileId, showId))
+                }
+            }
+            edit.apply()
+        }.onFailure { Log.w(TAG, "could not merge synced orders: ${it.javaClass.simpleName}") }
+    }
+
+    /** Counts-only stats for the `tvdb.orders synced=...` diagnostics line. */
+    fun syncStats(context: Context?, profileId: String? = null): TvdbOrderSyncStats {
+        val store = prefsFor(context, profileId) ?: return TvdbOrderSyncStats(0, 0)
+        var synced = 0
+        var tombstones = 0
+        runCatching {
+            store.all.forEach { (key, value) ->
+                if (key.startsWith(KEY_ORDER_PREFIX)) {
+                    val showId = key.removePrefix(KEY_ORDER_PREFIX)
+                    if (showId.isNotBlank() && TvdbOrders.normalise(value as? String) != null) {
+                        synced += 1
+                    }
+                } else if (key.startsWith(KEY_CHOICE_TOMBSTONE_PREFIX) && value == true) {
+                    if (key.removePrefix(KEY_CHOICE_TOMBSTONE_PREFIX).isNotBlank()) {
+                        tombstones += 1
+                    }
+                }
+            }
+        }
+        return TvdbOrderSyncStats(synced, tombstones)
+    }
+
+    /** One counts-only line, no show ids (spec 2026-12-16, F4). */
+    fun syncDiagnosticsLine(
+        context: Context?,
+        lastPullAtMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        val stats = syncStats(context)
+        val age = when {
+            lastPullAtMs <= 0L -> "never"
+            else -> {
+                val ageMs = (nowMs - lastPullAtMs).coerceAtLeast(0L)
+                when {
+                    ageMs < 60_000L -> "${ageMs / 1000L}s"
+                    ageMs < 3_600_000L -> "${ageMs / 60_000L}m"
+                    ageMs < 86_400_000L -> "${ageMs / 3_600_000L}h"
+                    else -> "${ageMs / 86_400_000L}d"
+                }
+            }
+        }
+        return "tvdb.orders synced=${stats.synced} tombstones=${stats.tombstones} lastPull=$age"
+    }
+
+    private fun memKeyForProfile(context: Context?, profileId: String?, key: String): String =
+        (profileId ?: context?.let { ProfileStorage.activeProfileId(it) } ?: "global") +
+            "::" + key
 
     private fun decodeTypes(raw: String): List<TvdbSeasonType>? = runCatching {
         val rows = JSONObject(raw).optJSONArray("types") ?: return null

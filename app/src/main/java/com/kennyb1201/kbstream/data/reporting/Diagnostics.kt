@@ -533,6 +533,14 @@ object Diagnostics {
         // unchanged.
         if (TvdbTrace.lines().isNotEmpty()) {
             report.begin("tvdb")
+            // Counts only, no show ids (spec 2026-12-16, F4): how many choices
+            // and tombstones this profile holds, and how old the last pull is.
+            report.appendLine(
+                com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore.syncDiagnosticsLine(
+                    app,
+                    SupabaseSync.lastPullAtMs.value
+                )
+            )
             TvdbTrace.lines().forEach { report.appendLine(it) }
         }
         // What the review rail's two legs last did, in one line per Detail open
