@@ -7,6 +7,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,29 +95,120 @@ internal object SyncRingDialogRules {
 }
 
 /**
- * The launch window's one-dialog rule (2026-12-13, F2).
+ * The launch window's one-dialog arbiter (spec 2026-12-17, F4).
  *
- * The kids time lock already taught the shell that two windows must not answer
- * the same launch (see the `timeLocked` gate in MainActivity): a Dialog is its own
- * window, so nothing inside the app can cover it. [UpdateAvailablePopup] holds
- * this while it shows a phase, and both ring dialogs read it and stand down. When
- * the update dialog goes - Later, Hide, or install complete - the flag clears and
- * the password prompt may draw if its own condition still holds.
+ * The kids time lock is already handled outside the gate (nothing here composes
+ * while the veil is up). Among the remaining launch dialogs, the order is:
  *
- * Deliberately not a general dialog framework: two dialogs answer one launch and
- * one of them is older.
+ *  1. Sync ring unlock / reconnect / sync password gate (functional)
+ *  2. Setup-transfer approval (a person is waiting on the other end)
+ *  3. Post-update OPEN / DISMISS confirmation
+ *  4. Update Offer popup
+ *
+ * Each dialog registers a request while its own condition is eligible; [decide]
+ * is pure and picks the highest-priority request. Only the holder composes its
+ * Dialog, so two windows never stack and a queued dialog consumes nothing.
  */
 internal object LaunchDialogGate {
 
+    enum class Priority(val rank: Int) {
+        KIDS_TIME_LOCK(1),
+        SYNC_KEYS(2),
+        SETUP_APPROVAL(3),
+        POST_UPDATE_POPUP(4),
+        UPDATE_OFFER(5)
+    }
+
+    /** One launch dialog's claim on the slot; ordinal breaks same-priority ties. */
+    enum class Request(val priority: Priority, val diagnosticName: String) {
+        SYNC_UNLOCK(Priority.SYNC_KEYS, "sync-unlock"),
+        SYNC_RECONNECT(Priority.SYNC_KEYS, "sync-reconnect"),
+        SYNC_PASSWORD_GATE(Priority.SYNC_KEYS, "sync-password"),
+        SETUP_APPROVAL(Priority.SETUP_APPROVAL, "setup"),
+        POST_UPDATE_POPUP(Priority.POST_UPDATE_POPUP, "post-update"),
+        UPDATE_OFFER(Priority.UPDATE_OFFER, "offer")
+    }
+
+    /** Pure arbitration: the highest-priority eligible request wins. */
+    fun decide(eligible: Set<Request>): Request? =
+        eligible.minWithOrNull(compareBy<Request>({ it.priority.rank }, { it.ordinal }))
+
+    private val _requests = MutableStateFlow<Map<Request, Int>>(emptyMap())
+    val activeRequests: StateFlow<Map<Request, Int>> = _requests.asStateFlow()
+
+    private val _holder = MutableStateFlow<Request?>(null)
+    val holder: StateFlow<Request?> = _holder.asStateFlow()
+
     private val _updateDialogShowing = MutableStateFlow(false)
 
-    /** True while the update popup is drawing a phase of its own. */
+    /** Legacy boolean for the Offer-only holder; the arbiter above is the rule. */
     val updateDialogShowing: StateFlow<Boolean> = _updateDialogShowing.asStateFlow()
 
-    /** Called from the update popup's composition: it is showing, or it is gone. */
-    fun noteUpdateDialog(showing: Boolean) {
-        _updateDialogShowing.value = showing
+    val holderDiagnosticName: String get() = _holder.value?.diagnosticName ?: "none"
+
+    fun request(request: Request) {
+        synchronized(this) {
+            val next = _requests.value.toMutableMap()
+            next[request] = (next[request] ?: 0) + 1
+            _requests.value = next
+            recompute(next)
+        }
     }
+
+    fun release(request: Request) {
+        synchronized(this) {
+            val next = _requests.value.toMutableMap()
+            val count = (next[request] ?: 0) - 1
+            if (count > 0) next[request] = count else next.remove(request)
+            _requests.value = next
+            recompute(next)
+        }
+    }
+
+    private fun recompute(requests: Map<Request, Int>) {
+        val active = requests.filterValues { it > 0 }
+        _holder.value = decide(active.keys)
+        _updateDialogShowing.value = (active[Request.UPDATE_OFFER] ?: 0) > 0
+    }
+
+    fun granted(request: Request): Boolean = _holder.value == request
+
+    /** True when another request at [priority] or above holds/wants the slot. */
+    fun heldAtOrAbove(
+        priority: Priority,
+        except: Request? = null,
+        requests: Map<Request, Int> = _requests.value
+    ): Boolean = requests.any { (request, count) ->
+        count > 0 && request != except && request.priority.rank <= priority.rank
+    }
+
+    /** Gate holder at the popup's first composition, for the diagnostics line. */
+    fun queueHolderName(except: Request): String {
+        val active = _requests.value.filter { (request, count) ->
+            count > 0 && request != except &&
+                request.priority.rank <= except.priority.rank
+        }
+        return decide(active.keys)?.diagnosticName ?: "none"
+    }
+
+    /** Legacy entry point for the Offer popup's old hold flag. */
+    fun noteUpdateDialog(showing: Boolean) {
+        if (showing) request(Request.UPDATE_OFFER) else release(Request.UPDATE_OFFER)
+    }
+}
+
+/** Registers one launch dialog's claim and reports whether it owns the slot. */
+@Composable
+internal fun LaunchDialogAdmission(
+    request: LaunchDialogGate.Request,
+    active: Boolean = true
+): Boolean {
+    val holder by LaunchDialogGate.holder.collectAsStateWithLifecycle()
+    DisposableEffect(request, active) {
+        if (active) LaunchDialogGate.request(request)
+        onDispose { if (active) LaunchDialogGate.release(request) }
+    }
+    return active && holder == request
 }
 
 /**
@@ -150,7 +242,12 @@ fun SyncRingUnlockPrompt() {
     val restoreSettled by SyncKeyRing.restoreSettledFlow.collectAsStateWithLifecycle()
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
     val skippedLocked by SyncSecretTrace.skippedLockedFlow.collectAsStateWithLifecycle()
-    val launchDialogHeld by LaunchDialogGate.updateDialogShowing.collectAsStateWithLifecycle()
+    val launchDialogRequests by LaunchDialogGate.activeRequests.collectAsStateWithLifecycle()
+    val launchDialogHeld = LaunchDialogGate.heldAtOrAbove(
+        priority = LaunchDialogGate.Priority.SYNC_KEYS,
+        except = LaunchDialogGate.Request.SYNC_UNLOCK,
+        requests = launchDialogRequests
+    )
     val postAuthGateActive by SupabaseSync.postAuthGate.collectAsStateWithLifecycle()
     val postAuthSkipped by SupabaseSync.postAuthSkipped.collectAsStateWithLifecycle()
 
@@ -180,6 +277,7 @@ fun SyncRingUnlockPrompt() {
             postAuthSkipped = postAuthSkipped
         )
     if (!needsPassword) return
+    if (!LaunchDialogAdmission(LaunchDialogGate.Request.SYNC_UNLOCK)) return
 
     AlertDialog(
         onDismissRequest = { /* Explicit buttons only: this is a decision. */ },
@@ -269,7 +367,12 @@ fun SyncRingReconnectNotice() {
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
     val restoreSettled by SyncKeyRing.restoreSettledFlow.collectAsStateWithLifecycle()
-    val launchDialogHeld by LaunchDialogGate.updateDialogShowing.collectAsStateWithLifecycle()
+    val launchDialogRequests by LaunchDialogGate.activeRequests.collectAsStateWithLifecycle()
+    val launchDialogHeld = LaunchDialogGate.heldAtOrAbove(
+        priority = LaunchDialogGate.Priority.SYNC_KEYS,
+        except = LaunchDialogGate.Request.SYNC_RECONNECT,
+        requests = launchDialogRequests
+    )
     val postAuthGateActive by SupabaseSync.postAuthGate.collectAsStateWithLifecycle()
     val postAuthSkipped by SupabaseSync.postAuthSkipped.collectAsStateWithLifecycle()
     var dismissed by rememberSaveable { mutableStateOf(false) }
@@ -292,6 +395,7 @@ fun SyncRingReconnectNotice() {
             postAuthSkipped = postAuthSkipped
         )
     if (!showing) return
+    if (!LaunchDialogAdmission(LaunchDialogGate.Request.SYNC_RECONNECT)) return
 
     AlertDialog(
         onDismissRequest = { if (!busy) dismissed = true },

@@ -114,8 +114,8 @@ class UpdatePopupMobileInputContractTest {
                 mobileDismiss.contains("AppUpdater.dismissPopup(context, offer)")
         )
         assertTrue(
-            "Installed and Failed: acknowledge(), the DONE and CLOSE actions",
-            mobileDismiss.contains("UpdatePhase.Installed, UpdatePhase.Failed -> AppUpdater.acknowledge()")
+            "Failed: acknowledge(), the CLOSE action (Installed moved to PostUpdatePopup)",
+            mobileDismiss.contains("UpdatePhase.Failed -> AppUpdater.acknowledge()")
         )
         assertTrue(
             "Downloading and Installing: a no-op, so a stray Back cannot orphan " +

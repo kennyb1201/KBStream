@@ -18,7 +18,6 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sports.SportsGame
 import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
-import com.kennyb1201.kbstream.data.update.AppUpdater
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,30 +44,6 @@ internal object NotificationCenter {
     const val CHANNEL_LIVE_REMINDERS = "live_reminders"
     const val CHANNEL_GAME_REMINDERS = "game_reminders"
     const val CHANNEL_UPDATES = "updates"
-
-    /**
-     * One notification, so a second install replaces the first rather than stacking.
-     *
-     * Filed under the app's own band (audit 2026-12-10), not left at the bare
-     * 4001 it shipped as: a new-episode alert's id is a show key's raw 29-bit
-     * hash, so 4001 was inside that kind's space and a show hashing there would
-     * have posted over this alert (and this alert over that show's). See
-     * [NotificationIdBands].
-     */
-    private val UPDATE_INSTALLED_ID = NotificationIdBands.app(4001)
-
-    /**
-     * The id this alert used before it was given a band.
-     *
-     * Cancelled when the alert is posted, so an install that upgraded from a
-     * build still carrying 4001 does not keep a stale alert in the tray for the
-     * life of the device.
-     */
-    private const val LEGACY_UPDATE_INSTALLED_ID = 4001
-
-    /** CLOSE on the install-complete alert; handled by [AppUpdater.InstallStatusReceiver]. */
-    const val ACTION_UPDATE_ALERT_CLOSE =
-        "com.kennyb1201.kbstream.action.UPDATE_ALERT_CLOSE"
 
     /**
      * Extras on the guide deep link: which channel a reminder tap should tune
@@ -329,95 +304,6 @@ internal object NotificationCenter {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }
         }.getOrNull()
-    }
-
-    /**
-     * "Update installed - Open or Close", the sideloaded updater's install-complete
-     * prompt, raised where the viewer actually is: the launcher.
-     *
-     * It used to be an activity started from the installer's success callback, with
-     * this notification as the fallback for a refused start. Android does not refuse
-     * that start - on API 29+ a background activity start from a receiver is DROPPED
-     * silently, so `startActivity` returned normally, the fallback never fired, and
-     * the only way to see the prompt was to open the app later (field 2026-12-03:
-     * "only shows when I open the app later"). A notification cannot be dropped that
-     * way and needs no window of ours, so it is the prompt now.
-     *
-     * OPEN opens the app itself: there is nothing to decide, the install already
-     * happened, and the running build will be the new one the next launch reads.
-     * CLOSE dismisses the alert and nothing else - the announcement has been made,
-     * which is the difference between this and the in-app dialog's Close.
-     */
-    // See programReminder: canPost() gates this, and the runCatching below
-    // catches the SecurityException of a grant revoked in the gap.
-    @SuppressLint("MissingPermission")
-    fun updateInstalled(context: Context): Boolean {
-        ensureChannels(context)
-        if (!canPost(context)) {
-            Log.i(TAG, "update-installed alert skipped: notifications disabled")
-            return false
-        }
-
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val tap = PendingIntent.getActivity(
-            context,
-            UPDATE_INSTALLED_ID,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val body = "Update installed — open it now, or close this."
-        val notification = NotificationCompat.Builder(context, CHANNEL_UPDATES)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("KBStream updated")
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setContentIntent(tap)
-            .addAction(R.drawable.ic_notification, "OPEN", tap)
-            .addAction(R.drawable.ic_notification, "CLOSE", closeUpdateAlert(context))
-            .build()
-
-        return runCatching {
-            // The id this alert had before it was given a band: dropped here so
-            // an upgrade cannot leave one behind (see LEGACY_UPDATE_INSTALLED_ID).
-            NotificationManagerCompat.from(context)
-                .cancel(LEGACY_UPDATE_INSTALLED_ID)
-            NotificationManagerCompat.from(context)
-                .notify(UPDATE_INSTALLED_ID, notification)
-            true
-        }.getOrElse {
-            Log.w(TAG, "could not post the update alert: ${it.message}")
-            false
-        }
-    }
-
-    /**
-     * Dismisses the install-complete alert.
-     *
-     * Reached from the alert's own CLOSE action, through the updater's declared
-     * receiver: the intent is explicit, so the manifest filter is not a party to
-     * it and no second component is needed for one dismissal.
-     */
-    fun cancelUpdateInstalled(context: Context) {
-        runCatching {
-            NotificationManagerCompat.from(context).cancel(UPDATE_INSTALLED_ID)
-        }
-    }
-
-    /** CLOSE's PendingIntent: a broadcast the updater's receiver handles. */
-    private fun closeUpdateAlert(context: Context): PendingIntent {
-        val intent = Intent(context, AppUpdater.InstallStatusReceiver::class.java).apply {
-            action = ACTION_UPDATE_ALERT_CLOSE
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            UPDATE_INSTALLED_ID,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
     }
 
     /**

@@ -307,7 +307,7 @@ class UpdateTapPathTest {
     @Test
     fun `6 - a file waiting for the box is never announced as installing`() {
         val installing = activity.substringAfter("UpdatePhase.Installing ->")
-            .substringBefore("UpdatePhase.Installed ->")
+            .substringBefore("UpdatePhase.Failed ->")
         assertTrue(
             "the waiting state says it is ready and offers the press",
             installing.contains("if (s.waitingForIdle)") &&

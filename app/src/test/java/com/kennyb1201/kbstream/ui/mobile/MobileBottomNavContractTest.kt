@@ -226,6 +226,26 @@ class MobileBottomNavContractTest {
     }
 
     @Test
+    fun `a television composes neither the pill nor the rail`() {
+        val main = activity()
+        assertTrue(
+            "TV must not derive a bottom-bar destination",
+            main.contains(
+                "val mobileNavDestination = if (FormFactor.isTv) null else " +
+                    "mobileNavSelection(screen)"
+            )
+        )
+        assertTrue(
+            "and the rail must be gated on that same destination",
+            main.contains("val navigationRail = mobileNavDestination != null &&")
+        )
+        assertTrue(
+            "while the pill host is gated on it too",
+            main.contains("visible = mobileNavDestination != null && !navigationRail && !imeVisible")
+        )
+    }
+
+    @Test
     fun `the selection is derived from the screen, so Back relights the right item`() {
         val main = activity()
         assertTrue(
@@ -291,19 +311,15 @@ class MobileBottomNavContractTest {
      * that was supposed to close the screen Box closed it one line too early.
      */
     @Test
-    fun `the bar is the shell column's last child, so the column puts it at the bottom`() {
-        // The bar's host is now an AnimatedVisibility (it slides and shrinks
-        // rather than resizing the screen in one frame), so the host marker is
-        // its `visible` line rather than the old `let`. The bar is composed
-        // inside the host's content lambda, one level down per wrapping lambda
-        // - the exact depth is measured below rather than assumed.
-        val host = "visible = mobileNavDestination != null"
+    fun `the bar is a bottom-center overlay inside the shell screen Box`() {
+        // The bar is no longer a layout sibling of the screen. It is emitted
+        // inside the shell's screen Box before the splash, aligned BottomCenter.
+        val host = "visible = mobileNavDestination != null && !navigationRail && !imeVisible"
+        val raw = rawActivity()
         val depths = braceDepths(
-            rawActivity(),
+            raw,
             listOf(
                 "Column(modifier = Modifier.fillMaxSize())",
-                // F2 of the adaptive-layout spec: the rail and the screen share
-                // this row, which takes the height the bar does not use.
                 "Row(modifier = Modifier.weight(1f).fillMaxWidth())",
                 "Box(modifier = Modifier.weight(1f).fillMaxHeight()",
                 "LaunchSplash()",
@@ -318,44 +334,49 @@ class MobileBottomNavContractTest {
         val barHost = depths.getValue(host)
         val bar = depths.getValue("MobileBottomNav(")
 
-        // A column's children are one level deeper than the line that opens it
-        // (the extra levels are wrapping lambdas, a Box child, etc.).
         assertEquals(
-            "the weighted row must be the column's own child, so weight(1f) " +
-                "hands the bar the space it does not use",
+            "the weighted row must be the column's own child",
             column + 1,
             row
         )
         assertEquals(
-            "and the screen Box sits one level inside that row, where weight(1f) " +
-                "gives it the width the navigation rail does not use - measured at " +
-                "the column's own level instead, the screen and the bar would be " +
-                "siblings and the bar would take a slot above the screen",
+            "the screen Box sits one level inside that row",
             row + 1,
             screenBox
         )
-        // Deeper than the Box itself: the splash is inside the Box (and inside
-        // its `if (splashVisible)` block), which is what makes it cover the
-        // screen and appear without re-laying out the screen.
-        assertTrue(
-            "the launch splash must overlay inside that Box, as its last child, so " +
-                "it covers the screen instead of taking a slot in the column (its " +
-                "depth $splash must be inside the Box at depth $screenBox)",
-            splash > screenBox
-        )
         assertEquals(
-            "the bar's host must be the column's own child - the sibling of the " +
-                "weighted screen Box - so the column hands it the bottom of the " +
-                "window. Measured at the column's own level instead, the bar is " +
-                "OUTSIDE the column: a sibling of it in the shell's stacking host, " +
-                "which is what drew the five items across the TOP of the phone",
-            column + 1,
+            "the bar host must overlay inside the screen Box, not take a column slot",
+            screenBox + 1,
             barHost
         )
         assertTrue(
-            "and the bar itself is composed inside that host's content lambda " +
-                "(host at $barHost, bar at $bar)",
+            "and the bar itself is composed inside that host's content lambda",
             bar > barHost
+        )
+        assertTrue(
+            "the splash must stay above the bar in z-order, as a later child of the Box",
+            splash > screenBox && raw.indexOf(host) < raw.indexOf("LaunchSplash()")
+        )
+        val main = activity()
+        assertTrue(
+            "the overlay is aligned bottom-center",
+            main.contains("modifier = Modifier.align(Alignment.BottomCenter)")
+        )
+        assertTrue(
+            "and it lives inside the padded shell box with no second nav inset call",
+            !main.contains("navigationBarsPadding()")
+        )
+        assertTrue(
+            "the overlay hides while the IME is visible",
+            main.contains("WindowInsets.ime.getBottom(LocalDensity.current) > 0") &&
+                main.contains("visible = mobileNavDestination != null && !navigationRail && !imeVisible")
+        )
+        assertTrue(
+            "the overlay animates with fade and a full-height slide only - no expand/shrink",
+            main.contains("slideInVertically(tween(barMotionMs)) { it }") &&
+                main.contains("slideOutVertically(tween(barMotionMs)) { it }") &&
+                !main.contains("expandVertically") &&
+                !main.contains("shrinkVertically")
         )
     }
 
@@ -513,11 +534,12 @@ class MobileBottomNavContractTest {
         )
         assertTrue(
             "the five items keep equal shares of what the avatar leaves",
-            bar.contains("NavigationBar( modifier = Modifier.weight(1f)")
+            bar.contains(".weight(1f)") &&
+                bar.contains("MobileNavDestination.entries.forEach")
         )
         assertTrue(
-            "the avatar takes a fixed slot of its own - a share would make it a sixth item",
-            button.contains(".width(56.dp)") && button.contains(".height(80.dp)")
+            "the avatar takes a fixed 48dp slot of its own - a share would make it a sixth item",
+            button.contains(".width(48.dp)") && button.contains(".height(64.dp)")
         )
         assertTrue(
             "it is not a destination: no NavigationBarItem, no selected state, no label",
@@ -526,7 +548,123 @@ class MobileBottomNavContractTest {
         assertTrue(
             "it draws the active profile's avatar at the bar's scale",
             button.contains("ProfileAvatarCircleMobile(") &&
-                button.contains("size = 30.dp")
+                button.contains("size = 32.dp")
+        )
+        assertTrue(
+            "it carries an accessible name and button role",
+            button.contains("Switch profile, ") &&
+                button.contains("Role.Button")
+        )
+    }
+
+    @Test
+    fun `the avatar door is separated by a 1dp hairline inside the pill`() {
+        val bar = bar()
+        assertTrue(
+            "a 1dp vertical hairline separates Settings from the avatar",
+            bar.contains(".width(1.dp)") && bar.contains(".height(32.dp)") &&
+                bar.contains("KBTextLo.copy(alpha = 0.18f)")
+        )
+    }
+
+    @Test
+    fun `the phone pill uses the exact floating geometry and surface tokens`() {
+        val bar = bar()
+        assertTrue("pill height is 64dp", bar.contains(".height(64.dp)"))
+        assertTrue("pill uses the capsule shape", bar.contains("KBShapePill"))
+        assertTrue("horizontal margins are 16dp", bar.contains("start = 16.dp") && bar.contains("end = 16.dp"))
+        assertTrue("bottom margin is 12dp above the nav inset", bar.contains("bottom = 12.dp"))
+        assertTrue("inner padding is 6dp", bar.contains(".padding(6.dp)"))
+        assertTrue("avatar slot is 48dp", bar.contains(".width(48.dp)"))
+        assertTrue("icon is 24dp", bar.contains(".size(24.dp)"))
+        assertTrue("label is 11sp, single-line with ellipsis", bar.contains("11.sp") && bar.contains("maxLines = 1") && bar.contains("TextOverflow.Ellipsis"))
+        assertTrue(
+            "selected label is SemiBold and unselected is Medium",
+            bar.contains("FontWeight.SemiBold") && bar.contains("FontWeight.Medium")
+        )
+        assertTrue(
+            "raised translucent fill, 1dp border and 12dp shadow",
+            bar.contains("KBSurfaceRaised.copy(alpha = 0.82f)") &&
+                bar.contains("border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)") &&
+                bar.contains("shadow(12.dp, KBShapePill)")
+        )
+        assertTrue(
+            "selected indicator is 18% accent with a 35% accent border",
+            bar.contains("KBAccent.copy(alpha = 0.18f)") &&
+                bar.contains("KBAccent.copy(alpha = 0.35f)")
+        )
+        assertTrue(
+            "the 24dp scrim fades KBVoid 0.35 to zero",
+            bar.contains("height(24.dp)") &&
+                bar.contains("Brush.verticalGradient") &&
+                bar.contains("KBVoid.copy(alpha = 0.35f)") &&
+                bar.contains("KBVoid.copy(alpha = 0f)")
+        )
+        assertTrue("no literal colors in the new code", !bar.contains("Color."))
+        assertTrue("no backdrop blur dependency", !bar.contains(".blur(") && !bar.contains("RenderEffect"))
+    }
+
+    @Test
+    fun `the indicator slides and every icon has a filled and outlined pair`() {
+        val bar = bar()
+        listOf("Icons.Outlined.Home", "Icons.Outlined.Search", "Icons.Outlined.LiveTv", "Icons.Outlined.VideoLibrary", "Icons.Outlined.Settings").forEach { icon ->
+            assertTrue("the unselected pair must include $icon", bar.contains(icon))
+        }
+        listOf("Icons.Filled.Home", "Icons.Filled.Search", "Icons.Filled.LiveTv", "Icons.Filled.VideoLibrary", "Icons.Filled.Settings").forEach { icon ->
+            assertTrue("the selected pair must include $icon", bar.contains(icon))
+        }
+        assertTrue(
+            "the enum carries both icon variants",
+            bar.contains("selectedIcon") && bar.contains("unselectedIcon")
+        )
+        assertTrue(
+            "the indicator slides between slots on the app tempo",
+            bar.contains("animateIntOffsetAsState(") &&
+                bar.contains("rememberMotionMs(220)") &&
+                bar.contains("KB_EASE") &&
+                bar.contains("Crossfade(")
+        )
+        assertTrue(
+            "press feedback uses the press spring at 0.96 scale",
+            bar.contains("KB_PRESS_SPRING") && bar.contains("0.96f")
+        )
+        assertTrue(
+            "items expose Role.Tab, selected state and no duplicate icon read",
+            bar.contains("Role.Tab") &&
+                bar.contains("selectable(") &&
+                bar.contains("selected = isSelected") &&
+                bar.contains("contentDescription = null")
+        )
+    }
+
+    @Test
+    fun `all five top-level screens reserve the shared 92dp nav clearance`() {
+        assertTrue(
+            "MobileNavClearanceDp is defined once as 92dp beside the bar",
+            bar().contains("val MobileNavClearanceDp = 92.dp")
+        )
+        listOf(
+            "ui/mobile/HomeScreenMobile.kt",
+            "ui/mobile/SearchScreenMobile.kt",
+            "ui/mobile/GuideScreenMobile.kt",
+            "ui/mobile/LibraryScreenMobile.kt",
+            "ui/mobile/SettingsScreenMobile.kt"
+        ).forEach { path ->
+            val screen = source("com/kennyb1201/kbstream/$path")
+            assertTrue(
+                "$path must use MobileNavClearanceDp at its bottom content edge",
+                screen.contains("MobileNavClearanceDp")
+            )
+            assertTrue(
+                "$path must not keep the old 28dp bottom padding",
+                !screen.contains("bottom = 28.dp")
+            )
+        }
+        val settings = source("com/kennyb1201/kbstream/ui/mobile/SettingsScreenMobile.kt")
+        assertEquals(
+            "Settings' three lists all use the shared clearance",
+            3,
+            Regex("bottom = MobileNavClearanceDp").findAll(settings).count()
         )
     }
 
@@ -595,47 +733,37 @@ class MobileBottomNavContractTest {
     // ------------------------------------------------------------------- styling
 
     @Test
-    fun `the bar wears the app's own plate and accent`() {
+    fun `the bar uses the hand-rolled capsule and theme tokens, not the stock strip`() {
         val bar = bar()
         assertTrue(
             "the bar must be composed in the phone theme so it shares the brand type scale",
             bar.contains("MobileTheme {")
         )
-        assertTrue("the plate is the brand surface", bar.contains("KBSurface"))
         assertTrue(
-            "the selected item is drawn in the accent, icon and label",
-            bar.contains("selectedIconColor = KBAccent") &&
-                bar.contains("selectedTextColor = KBAccent")
+            "the hand-rolled items replace the stock Material bar",
+            !bar.contains("NavigationBarItem(") &&
+                bar.contains("MobileNavDestination.entries.forEach")
         )
+        assertTrue("the plate is the raised floating surface", bar.contains("KBSurfaceRaised"))
         assertTrue(
-            "the unselected items stay on the secondary text tone",
-            bar.contains("unselectedIconColor = KBTextLo") &&
-                bar.contains("unselectedTextColor = KBTextLo")
-        )
-        assertTrue(
-            "the selected state is more than a tint: it carries its indicator",
-            bar.contains("indicatorColor = KBAccent.copy(")
-        )
-        assertTrue(
-            "labels sit under the icons, as a bottom bar is read",
-            bar.indexOf("icon = {") in 0 until bar.indexOf("label = {")
-        )
-        assertTrue(
-            "a hairline separates the plate from the content scrolling behind it, " +
-                "at the app's one divider weight",
-            bar.contains("MobileDivider()")
-        )
-        assertTrue(
-            "the phone's bottom system inset is respected",
-            bar.contains("navigationBarsPadding()")
+            "the selected and unselected tones are the accent and secondary text",
+            bar.contains("KBAccent") && bar.contains("KBTextLo")
         )
         assertTrue(
             "and every item is a tap target, not a focus surface",
-            bar.contains("NavigationBarItem(") && bar.contains("onClick = { onSelect(")
+            bar.contains("onClick = { onSelect(")
         )
         assertTrue(
             "the bar is a touch widget: it must not import the TV widget layer",
             !bar.contains("import androidx.tv.material3.")
+        )
+        val rail = bar.substringAfter("fun MobileNavRail(")
+        assertTrue(
+            "the expanded-window rail keeps its geometry and colors, only adopting the icon pair",
+            rail.contains("NavigationRailItemDefaults.colors(") &&
+                rail.contains("indicatorColor = KBAccent.copy(alpha = 0.16f)") &&
+                rail.contains("destination.selectedIcon") &&
+                rail.contains("destination.unselectedIcon")
         )
     }
 

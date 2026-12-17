@@ -130,23 +130,23 @@ class SyncRingLaunchDialogContractTest {
     // ── F2: one launch dialog at a time ────────────────────────────────────
 
     @Test
-    fun `the update offer keeps the launch window from the password prompt`() {
+    fun `a higher-or-equal dialog holds the password prompt`() {
         assertTrue(
             "its own condition holds",
             prompt(profileCount = 0)
         )
         assertFalse(
-            "but the update dialog is already up, so it waits",
+            "a higher-or-equal holder keeps the slot, so it waits",
             prompt(profileCount = 0, launchDialogHeld = true)
         )
         assertTrue(
-            "and draws once the update dialog goes",
+            "and draws once the holder goes",
             prompt(profileCount = 0, launchDialogHeld = false)
         )
     }
 
     @Test
-    fun `the update offer keeps the launch window from the reconnect notice`() {
+    fun `a higher-or-equal dialog holds the reconnect notice`() {
         assertTrue(notice())
         assertFalse(notice(launchDialogHeld = true))
     }
@@ -171,6 +171,86 @@ class SyncRingLaunchDialogContractTest {
             "a dialog that stopped drawing must not keep the window",
             LaunchDialogGate.updateDialogShowing.value
         )
+    }
+
+    @Test
+    fun `the gate orders sync keys before setup before post-update before offer`() {
+        val all = setOf(
+            LaunchDialogGate.Request.UPDATE_OFFER,
+            LaunchDialogGate.Request.POST_UPDATE_POPUP,
+            LaunchDialogGate.Request.SETUP_APPROVAL,
+            LaunchDialogGate.Request.SYNC_UNLOCK
+        )
+        assertEquals(
+            "sync keys outrank everything below",
+            LaunchDialogGate.Request.SYNC_UNLOCK,
+            LaunchDialogGate.decide(all)
+        )
+        assertEquals(
+            "setup approval outranks the post-update popup and the offer",
+            LaunchDialogGate.Request.SETUP_APPROVAL,
+            LaunchDialogGate.decide(all - LaunchDialogGate.Request.SYNC_UNLOCK)
+        )
+        assertEquals(
+            "the post-update popup outranks the offer",
+            LaunchDialogGate.Request.POST_UPDATE_POPUP,
+            LaunchDialogGate.decide(
+                setOf(
+                    LaunchDialogGate.Request.UPDATE_OFFER,
+                    LaunchDialogGate.Request.POST_UPDATE_POPUP
+                )
+            )
+        )
+        assertEquals(
+            "the offer draws when nothing higher is eligible",
+            LaunchDialogGate.Request.UPDATE_OFFER,
+            LaunchDialogGate.decide(setOf(LaunchDialogGate.Request.UPDATE_OFFER))
+        )
+        assertEquals("nothing eligible means no dialog", null, LaunchDialogGate.decide(emptySet()))
+    }
+
+    @Test
+    fun `the gate grants one request and releases to the next`() {
+        try {
+            LaunchDialogGate.request(LaunchDialogGate.Request.UPDATE_OFFER)
+            LaunchDialogGate.request(LaunchDialogGate.Request.POST_UPDATE_POPUP)
+            assertTrue(LaunchDialogGate.granted(LaunchDialogGate.Request.POST_UPDATE_POPUP))
+            assertFalse(LaunchDialogGate.granted(LaunchDialogGate.Request.UPDATE_OFFER))
+
+            LaunchDialogGate.request(LaunchDialogGate.Request.SYNC_UNLOCK)
+            assertTrue(LaunchDialogGate.granted(LaunchDialogGate.Request.SYNC_UNLOCK))
+            assertTrue(
+                "a lower dialog sees the higher-or-equal holder",
+                LaunchDialogGate.heldAtOrAbove(LaunchDialogGate.Priority.POST_UPDATE_POPUP)
+            )
+            assertFalse(
+                "the holder excludes itself when reading the gate",
+                LaunchDialogGate.heldAtOrAbove(
+                    LaunchDialogGate.Priority.SYNC_KEYS,
+                    except = LaunchDialogGate.Request.SYNC_UNLOCK
+                )
+            )
+
+            LaunchDialogGate.release(LaunchDialogGate.Request.SYNC_UNLOCK)
+            assertTrue(
+                "dismissing the higher dialog releases the slot in the same launch",
+                LaunchDialogGate.granted(LaunchDialogGate.Request.POST_UPDATE_POPUP)
+            )
+            LaunchDialogGate.release(LaunchDialogGate.Request.POST_UPDATE_POPUP)
+            assertTrue(LaunchDialogGate.granted(LaunchDialogGate.Request.UPDATE_OFFER))
+            LaunchDialogGate.release(LaunchDialogGate.Request.UPDATE_OFFER)
+            assertEquals(null, LaunchDialogGate.holder.value)
+        } finally {
+            listOf(
+                LaunchDialogGate.Request.UPDATE_OFFER,
+                LaunchDialogGate.Request.POST_UPDATE_POPUP,
+                LaunchDialogGate.Request.SYNC_UNLOCK
+            ).forEach { request ->
+                while ((LaunchDialogGate.activeRequests.value[request] ?: 0) > 0) {
+                    LaunchDialogGate.release(request)
+                }
+            }
+        }
     }
 
     @Test

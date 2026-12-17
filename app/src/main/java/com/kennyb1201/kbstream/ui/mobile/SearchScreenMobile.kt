@@ -388,7 +388,7 @@ fun SearchScreenMobile(
                         }
                     )
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(bottom = MobileNavClearanceDp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "searchbar") {

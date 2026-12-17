@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -61,6 +63,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -223,8 +226,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import com.kennyb1201.kbstream.data.youtube.InnerTubeExtractor
@@ -2843,25 +2844,6 @@ fun AppRoot(
         }
     }
 
-    // The sideloaded updater's install-complete prompt (spec 2026-11-25). An
-    // install replaces the process that started it, so the only thing that can
-    // tell the viewer it landed is the installer session's own success callback:
-    // it starts this activity with an extra (see
-    // AppUpdater.InstallStatusReceiver), and the prompt is drawn from here, over
-    // Home, with the new build already on disk.
-    //
-    // Read at composition, not in an effect: `UpdateAvailablePopup` draws the
-    // Installed phase for the very same `Updated` state this launch raised, so a
-    // flag that arrived a frame late would flash that dialog first. Set from
-    // either door a launch can use - the cold intent here, `onNewIntent` below.
-    //
-    // Saveable so a re-create (a theme or density change) does not resurrect a
-    // prompt the viewer has already answered: the intent still carries the
-    // extra, and the answer is this value.
-    var installedUpdatePrompt by rememberSaveable {
-        mutableStateOf(AppUpdater.requestsInstalledPrompt(hostActivity?.intent))
-    }
-
     fun routeAniListLink(link: String?) {
         if (link == null) return
         if (!AniListLinks.isCallback(link)) {
@@ -2924,9 +2906,6 @@ fun AppRoot(
     // app forward.
     LaunchedEffect(incomingIntent) {
         val intent = incomingIntent ?: return@LaunchedEffect
-        if (AppUpdater.requestsInstalledPrompt(intent)) {
-            installedUpdatePrompt = true
-        }
         applyLaunchIntentExtras(intent)
         // Cleared through the activity, so the same intent cannot be routed
         // again if this shell re-enters composition.
@@ -3131,31 +3110,10 @@ fun AppRoot(
     val timeLocked by com.kennyb1201.kbstream.data.sync.KidsTimeGuard.state
         .collectAsStateWithLifecycle()
 
-    // Update popup on every screen except Settings (Settings has the full
-    // updater row; everywhere else the user would otherwise never know a new
-    // build exists until they happen to visit Settings). Shown when the
-    // launch check found a newer release that hasn't been dismissed for this
-    // version. Covers Home/Search/Detail/Player/Guide/Library/Profiles.
-    if (screen !is Screen.Settings && !timeLocked.locked) {
-        UpdateAvailablePopup(
-            isPlaying = screen is Screen.Player,
-            // The install-complete prompt below says the same thing, with the
-            // Open/Close the Installed phase does not have. Two dialogs stacked
-            // on one another is worse than either.
-            installedPrompt = installedUpdatePrompt
-        )
-    }
-
     if (!timeLocked.locked) {
-        // The two dialogs a signed-in device with no data key needs: an empty app
-        // with no explanation was the Fire Stick report (2026-12-12). They live
-        // HERE, at the shell, and not inside renderScreen (2026-12-13, F1/F2):
-        // an AnimatedContent transition composes the outgoing and the incoming
-        // screen at once, so a dialog composed per screen had two instances for
-        // the length of every transition - one of them the "keeps showing up in
-        // the background" dialog of the phone report. The time lock outranks them
-        // by the same m5 rule the update popup follows: nothing composable as its
-        // own window while the veil is up.
+        // Priority 2: the dialogs a signed-in device with no data key needs
+        // (2026-12-13, F1/F2). They live HERE, at the shell, so a transition
+        // cannot compose two instances. The time lock outranks them (m5).
         com.kennyb1201.kbstream.ui.sync.SyncRingUnlockPrompt()
         com.kennyb1201.kbstream.ui.sync.SyncRingReconnectNotice()
         com.kennyb1201.kbstream.ui.sync.PasswordRecoveryHost()
@@ -3163,40 +3121,32 @@ fun AppRoot(
         com.kennyb1201.kbstream.ui.sync.EmptyAccountNoticeHost()
         com.kennyb1201.kbstream.ui.sync.TvPairingApprovalHost()
 
-        // Play's restart is the viewer's choice now (spec 2026-11-25). The
-        // download finishing opens this prompt instead of handing the update to
-        // Play on the spot, which restarted the app unannounced - and, on the
-        // devices this was reported from, did not bring it back at all.
-        PlayUpdatePrompt()
-
-        // A scanned setup code waiting for Approve/Deny (spec 2026-12-08). Drawn
-        // here rather than in Settings because a QR is scanned with a camera app,
-        // so the link can arrive over any screen - and the payload is built only
-        // after APPROVE, so this dialog is the transfer's one gate.
+        // Priority 3: a scanned setup code waiting for Approve/Deny. Drawn at
+        // the shell because the link can arrive over any screen, and the
+        // payload is built only after APPROVE.
         val setupApproval by SetupTransfer.approval.collectAsStateWithLifecycle()
         if (setupApproval != null) {
-            SetupApprovalDialog(onDismiss = { SetupTransfer.dismissApproval() })
+            if (com.kennyb1201.kbstream.ui.sync.LaunchDialogAdmission(
+                    com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.SETUP_APPROVAL
+                )
+            ) {
+                SetupApprovalDialog(onDismiss = { SetupTransfer.dismissApproval() })
+            }
         }
 
-        if (installedUpdatePrompt) {
-            UpdateInstalledPrompt(
-                onOpen = {
-                    installedUpdatePrompt = false
-                    // The install has been announced; the viewer is opening it.
-                    AppUpdater.acknowledge()
-                },
-                onClose = { notes ->
-                    installedUpdatePrompt = false
-                    // Close is not "announced": the viewer closed the prompt
-                    // without opening the app, and the launch that carried it
-                    // already spent the pending-install marker. Re-arm it so the
-                    // next manual launch still shows the Installed phase, exactly
-                    // as it did before this prompt existed.
-                    AppUpdater.rearmInstallAnnouncement(context, notes)
-                    AppUpdater.acknowledge()
-                    hostActivity?.finish()
-                }
-            )
+        // Out of scope for this spec: Play's pre-install restart prompt stays
+        // where it was.
+        PlayUpdatePrompt()
+
+        // Priority 4: the post-update OPEN / DISMISS confirmation. Shows on
+        // every screen including Settings; queues during playback and behind
+        // higher launch dialogs, keeping the pending code set until answered.
+        PostUpdatePopup(isPlaying = screen is Screen.Player)
+
+        // Priority 5: the Update Offer popup keeps its Settings exclusion
+        // (Settings has the full updater row) and waits behind the confirmation.
+        if (screen !is Screen.Settings) {
+            UpdateAvailablePopup(isPlaying = screen is Screen.Player)
         }
     }
 
@@ -6052,6 +6002,42 @@ fun AppRoot(
         }
     }
 
+    // The phone's floating pill is an OVERLAY in this screen Box, not a layout
+    // sibling of the screen. It is aligned bottom-center above the screen and
+    // emitted before the splash so the splash and kids lock stay on top of it.
+    // It lives inside the shell's already-padded safe-area box, so the pill's
+    // bottom margin is 12dp only and no second nav-inset padding is applied.
+    // The destination is remembered because during the exit the bar is no
+    // longer `visible` and `mobileNavDestination` is already null then; drawn
+    // from that value the bar would blink out and animate an empty box.
+    val barDestination = remember { mutableStateOf<MobileNavDestination?>(null) }
+    if (mobileNavDestination != null) barDestination.value = mobileNavDestination
+    val barMotionMs = rememberMotionMs(KB_SCREEN_TRANSITION_MS)
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    AnimatedVisibility(
+        // The rail is the same navigation on a wide window, so the bar withdraws
+        // there rather than stacking a second copy of the five items. While the
+        // IME is up the pill hides too: navigation is not the task while typing,
+        // and a pill riding the keyboard top collides with suggestion strips.
+        visible = mobileNavDestination != null && !navigationRail && !imeVisible,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        // Fade and slide only: nothing resizes now that the pill is an overlay.
+        // It slides by its own height plus bottom margin (64.dp + 12.dp = 76.dp),
+        // fully off screen.
+        enter = fadeIn(tween(barMotionMs)) +
+            slideInVertically(tween(barMotionMs)) { it },
+        exit = fadeOut(tween(barMotionMs)) +
+            slideOutVertically(tween(barMotionMs)) { it }
+    ) {
+        barDestination.value?.let { destination ->
+            MobileBottomNav(
+                selected = destination,
+                onSelect = onMobileNavSelect,
+                onSwitchProfile = onMobileSwitchProfile
+            )
+        }
+    }
+
     val splashExitMs = rememberMotionMs(200)
 
     // Emitted LAST - after the screen-transition container, so it is the
@@ -6089,49 +6075,9 @@ fun AppRoot(
     // the shell is a stacking host there, so the bar drew across the top of
     // the window rather than at the bottom of it, and the launch splash took
     // a layout slot instead of covering the screen.
-    } // closes the screen Box above the bottom bar
+    } // closes the screen Box after the splash (and the bar overlay)
     } // closes the content row the rail shares with the screen
-
-    // The bar, on the phone's five top-level destinations and nowhere else.
-    // It is a CHILD of this column and the column's last one: the screen above
-    // holds `weight(1f)`, so the bar takes its own height off the bottom of
-    // the window instead of being stacked over the screen. Emitting it outside
-    // this column is what drew the five items along the top of the display.
-    //
-    // The bar slides and shrinks rather than vanishing by layout cut. It lives
-    // inside the shell column and the screen above it holds `weight(1f)`, so
-    // before this the bar's removal resized the entire screen in the same frame
-    // it disappeared from - a jump with two causes at once. Animating the
-    // bar's own height keeps the content box following it smoothly.
-    //
-    // The destination is remembered because during the exit the bar is no
-    // longer `visible`, and `mobileNavDestination` is already null then; drawn
-    // from that value the bar would blink out and animate an empty box. Held in
-    // a MutableState and updated during composition so the exit still has the
-    // last destination to paint.
-    val barDestination = remember { mutableStateOf<MobileNavDestination?>(null) }
-    if (mobileNavDestination != null) barDestination.value = mobileNavDestination
-    val barMotionMs = rememberMotionMs(KB_SCREEN_TRANSITION_MS)
-    AnimatedVisibility(
-        // The rail is the same navigation on a wide window, so the bar withdraws
-        // there rather than stacking a second copy of the five items.
-        visible = mobileNavDestination != null && !navigationRail,
-        enter = fadeIn(tween(barMotionMs)) +
-            slideInVertically(tween(barMotionMs)) { it / 2 } +
-            expandVertically(tween(barMotionMs)),
-        exit = fadeOut(tween(barMotionMs)) +
-            slideOutVertically(tween(barMotionMs)) { it / 2 } +
-            shrinkVertically(tween(barMotionMs))
-    ) {
-        barDestination.value?.let { destination ->
-            MobileBottomNav(
-                selected = destination,
-                onSelect = onMobileNavSelect,
-                onSwitchProfile = onMobileSwitchProfile
-            )
-        }
-    }
-    } // closes the shell Column - after the bar, so the bar is inside it
+    } // closes the shell Column
     } // closes HeroTransitionHost
     } // closes AppRoot
 }
@@ -6365,15 +6311,7 @@ private fun KidsTimeLockOverlay() {
 }
 
 @Composable
-private fun UpdateAvailablePopup(
-    isPlaying: Boolean,
-    /**
-     * True while the sideloaded updater's install-complete prompt is up (see
-     * [UpdateInstalledPrompt]). The Installed phase would say the same thing
-     * under this dialog, and two dialogs at once is worse than either.
-     */
-    installedPrompt: Boolean = false
-) {
+private fun UpdateAvailablePopup(isPlaying: Boolean) {
     val context = LocalContext.current
     val updateState by AppUpdater.state.collectAsStateWithLifecycle()
 
@@ -6431,45 +6369,28 @@ private fun UpdateAvailablePopup(
 
     val downloading = updateState as? AppUpdater.UpdateState.Downloading
     val installing = updateState as? AppUpdater.UpdateState.ReadyToInstall
-    val installed = updateState as? AppUpdater.UpdateState.Updated
     val failed = updateState as? AppUpdater.UpdateState.Failed
     // A failure only reaches the viewer when it is one they caused: a
     // launch-time check that cannot reach GitHub is reported in Settings, in
     // the row it belongs to. Throwing a dialog at someone who pressed nothing
-    // is what this filter is for.
+    // is what this filter is for. The old Installed phase is gone: Settings
+    // still reads UpdateState.Updated for its "Updated to …" copy, but the one
+    // install confirmation is PostUpdatePopup (priority 4, ahead of this).
     val phase = when {
         downloading != null -> UpdatePhase.Downloading
         installing != null -> UpdatePhase.Installing
-        installed != null && !installedPrompt -> UpdatePhase.Installed
         installStarted && failed != null -> UpdatePhase.Failed
         available != null && !hidden && !suppressForPlayback -> UpdatePhase.Offer
         else -> null
     } ?: return
 
-    // F2 (2026-12-13): this dialog is its own WINDOW, so nothing inside the app
-    // can cover it - the sync password prompt drew behind and around it on the
-    // phone report ("keeps showing up in the background ... only shows up during
-    // the update dialog"). The update keeps the launch window while a phase is
-    // up; the sync prompt and the reconnect notice wait for it to go. The effect
-    // leaves with this composable, so a dialog that stops drawing clears the
-    // flag even when the phase went away without a dismissal (installed).
-    DisposableEffect(Unit) {
-        com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.noteUpdateDialog(true)
-        onDispose {
-            com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.noteUpdateDialog(false)
-        }
-    }
-
-    // A landed install says so and goes (spec 2026-12-08): success is not a
-    // question, so it asks for no press. Failures keep their TRY AGAIN and
-    // CLOSE below, because a failure does need one.
-    LaunchedEffect(phase, installed?.versionCode) {
-        if (phase == UpdatePhase.Installed) {
-            delay(UPDATE_INSTALLED_DISMISS_MS)
-            AppUpdater.acknowledge()
-        }
-    }
-
+    // Priority 5: this dialog waits behind the sync dialogs, setup approval and
+    // the post-update confirmation. While queued it draws nothing and consumes
+    // nothing; dismissal of a higher dialog frees the slot in the same launch.
+    if (!com.kennyb1201.kbstream.ui.sync.LaunchDialogAdmission(
+            com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.UPDATE_OFFER
+        )
+    ) return
     // A phone draws this dialog with a finger, a television with a D-pad. The
     // report this branch answers: INSTALL/LATER could not be TAPPED (they were
     // built from the TV card, whose clicks are focus-driven) and Back did
@@ -6484,7 +6405,7 @@ private fun UpdateAvailablePopup(
     //  - Offer: exactly LATER, i.e. a per-version dismissal that survives a
     //    relaunch (the reason force-stopping did not help before was that the
     //    offer was never dismissed, only escaped from).
-    //  - Installed / Failed: acknowledge(), the DONE and CLOSE actions.
+    //  - Failed: acknowledge(), the CLOSE action.
     //  - Downloading / Installing: a no-op - the download must not be
     //    orphaned, and Installing still has its HIDE button.
     // On TV the dialog stays a barrier: its buttons work and Back does nothing.
@@ -6495,7 +6416,7 @@ private fun UpdateAvailablePopup(
                     hidden = true
                     AppUpdater.dismissPopup(context, offer)
                 }
-                UpdatePhase.Installed, UpdatePhase.Failed -> AppUpdater.acknowledge()
+                UpdatePhase.Failed -> AppUpdater.acknowledge()
                 UpdatePhase.Downloading, UpdatePhase.Installing -> Unit
             }
         }
@@ -6662,24 +6583,6 @@ private fun UpdateAvailablePopup(
                     }
                 }
 
-                UpdatePhase.Installed -> installed?.let { s ->
-                    UpdateDialogTitle("UPDATE INSTALLED")
-                    UpdateDialogBody(
-                        "KBStream ${s.versionName} (build ${s.versionCode}) is " +
-                            "installed and running."
-                    )
-                    // The build that landed says what it changed, carried across
-                    // the install in the updater's pending marker (audit 3.4):
-                    // the offer showed these notes, and this confirmation used
-                    // to be the one screen in the flow that could not.
-                    UpdateDialogNotes(s.notes)
-                    // No DONE plate (spec 2026-12-08): success is not a question
-                    // and does not need an answer. The confirmation says what
-                    // landed and goes away by itself; a failure below keeps its
-                    // TRY AGAIN and CLOSE, because that one needs a decision.
-                    UpdateDialogFootnote("This closes by itself.")
-                }
-
                 UpdatePhase.Failed -> failed?.let { s ->
                     UpdateDialogTitle("UPDATE FAILED")
                     UpdateDialogBody(s.message)
@@ -6807,44 +6710,53 @@ private fun PlayUpdatePrompt() {
 }
 
 /**
- * The sideloaded updater's install-complete prompt (spec 2026-11-25).
+ * The one post-update confirmation (spec 2026-12-17, F3).
  *
- * An install replaces the process that started it, so neither the app that
- * handed the APK over nor the receiver can show anything after it lands. The
- * session callback's STATUS_SUCCESS starts this activity with
- * [AppUpdater.EXTRA_UPDATE_INSTALLED] and the barrel is cleared by the time it
- * composes: this prompt is the app's first chance to say the new build is
- * installed, and the only one that does not need a trip to the launcher.
- *
- * Open just dismisses it - the running process IS the new build, so there is
- * nothing to launch. Close dismisses it, re-arms the launch-after announcement
- * (the launch that carried the prompt already spent the pending-install marker)
- * and finishes the activity, so the viewer lands where they were going.
- *
- * A television gets the offer dialog's rules: D-pad buttons that work and a Back
- * that does nothing, because a barrier is better than a prompt someone walks
- * past without opening the app they just updated. A phone can Back / tap the
- * scrim, which is Close.
+ * Shown on every screen including Settings, queued behind the higher launch
+ * dialogs and suppressed during playback without consuming the pending code.
+ * OPEN and DISMISS both close into the app and clear the pending code; neither
+ * finishes the activity. There is no auto-dismiss and no release notes.
  */
 @Composable
-private fun UpdateInstalledPrompt(
+private fun PostUpdatePopup(isPlaying: Boolean) {
+    val pending by AppUpdater.postUpdatePopupPending.collectAsStateWithLifecycle()
+    if (!pending) return
+    val context = LocalContext.current
+    // Diagnostics F6: record the gate holder at the popup's first composition.
+    LaunchedEffect(Unit) {
+        AppUpdater.notePostUpdatePopupQueued(
+            com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.queueHolderName(
+                com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.POST_UPDATE_POPUP
+            )
+        )
+    }
+    // Playback queues the popup: the pending code stays set and the dialog
+    // draws once the player exits. It never draws over the player.
+    if (isPlaying) return
+    if (!com.kennyb1201.kbstream.ui.sync.LaunchDialogAdmission(
+            com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.POST_UPDATE_POPUP
+        )
+    ) return
+    PostUpdatePopupDialog(
+        onOpen = { AppUpdater.dismissPostUpdatePopup(context) },
+        onDismiss = { AppUpdater.dismissPostUpdatePopup(context) }
+    )
+}
+
+@Composable
+private fun PostUpdatePopupDialog(
     onOpen: () -> Unit,
-    onClose: (notes: String) -> Unit
+    onDismiss: () -> Unit
 ) {
     val mobile = !FormFactor.isTv
-    val updateState by AppUpdater.state.collectAsStateWithLifecycle()
-    // The notes the launch-after announcement would have shown: they are already
-    // downloaded with the release, and Close hands them to the marker so the
-    // next launch's Installed phase still reads the whole thing.
-    val notes = (updateState as? AppUpdater.UpdateState.Updated)?.notes.orEmpty()
-    val build = BuildConfig.VERSION_NAME
-    val version = if (build.isBlank()) {
-        "Build ${BuildConfig.VERSION_CODE}"
-    } else {
-        "KBStream $build (build ${BuildConfig.VERSION_CODE})"
+    val openFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // TV: OPEN takes initial focus; Left/Right moves between the plates.
+        if (!mobile) runCatching { openFocus.requestFocus() }
     }
-
-    Dialog(onDismissRequest = if (mobile) { { onClose(notes) } } else { {} }) {
+    // Back = DISMISS on TV and phone; scrim tap = DISMISS on phone. This is the
+    // deliberate change from the old TV barrier rule.
+    Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .then(
@@ -6862,16 +6774,10 @@ private fun UpdateInstalledPrompt(
                 .padding(22.dp)
         ) {
             UpdateDialogTitle("UPDATE INSTALLED")
-            UpdateDialogBody("$version is installed and running. Open it now, or close this.")
-            UpdateDialogNotes(notes)
-            // No press is required (spec 2026-12-08): OPEN stays as an option,
-            // and the prompt closes itself after the same dwell the in-app
-            // confirmation uses. Closing keeps the update - the next launch
-            // still says it installed.
-            LaunchedEffect(Unit) {
-                delay(UPDATE_INSTALLED_DISMISS_MS)
-                onClose(notes)
-            }
+            UpdateDialogBody(
+                "KBStream ${BuildConfig.VERSION_NAME} " +
+                    "(build ${BuildConfig.VERSION_CODE}) is installed."
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -6880,13 +6786,26 @@ private fun UpdateInstalledPrompt(
             ) {
                 DialogPlate(
                     mobile = mobile,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .then(
+                            if (!mobile) Modifier.focusRequester(openFocus) else Modifier
+                        ),
                     onClick = onOpen
                 ) {
                     UpdateDialogButton("OPEN", KBAccent, bold = true)
                 }
+                DialogPlate(
+                    mobile = mobile,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                    onClick = onDismiss
+                ) {
+                    UpdateDialogButton("DISMISS", KBTextHi)
+                }
             }
-            UpdateDialogFootnote("This closes by itself — the update is already installed.")
         }
     }
 }
@@ -6938,16 +6857,7 @@ private fun browseShortcutScreen(
 }
 
 /** Which face the update dialog is showing. */
-private enum class UpdatePhase { Offer, Downloading, Installing, Installed, Failed }
-
-/**
- * How long an install confirmation stays up before it closes itself (spec
- * 2026-12-08: "i have to click install too many times").
- *
- * Long enough to read the version line and see that it worked, short enough
- * that leaving the room does not come back to a dialog waiting for a press.
- */
-private const val UPDATE_INSTALLED_DISMISS_MS = 4_000L
+private enum class UpdatePhase { Offer, Downloading, Installing, Failed }
 
 @Composable
 private fun UpdateDialogTitle(text: String) {

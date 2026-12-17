@@ -939,7 +939,7 @@ fun GuideScreenMobile(
                                     )
                                     LazyColumn(
                                         modifier = Modifier.fillMaxHeight(),
-                                        contentPadding = PaddingValues(bottom = 16.dp)
+                                        contentPadding = PaddingValues(bottom = MobileNavClearanceDp)
                                     ) {
                                         // Same list, same counts as the TV sidebar
                                         // (F2k-e): the side panel turned sideways.
@@ -1043,7 +1043,7 @@ fun GuideScreenMobile(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)
+                        contentPadding = PaddingValues(top = 4.dp, bottom = MobileNavClearanceDp)
                     ) {
                         if (query.isNotBlank() && programHits.isNotEmpty()) {
                             item(key = "programsHeader") {
@@ -1750,7 +1750,8 @@ private fun MobileGuideStatus(message: String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(24.dp)
+            .padding(bottom = MobileNavClearanceDp),
         contentAlignment = Alignment.Center
     ) {
         Text(

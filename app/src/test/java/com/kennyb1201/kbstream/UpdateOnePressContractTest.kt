@@ -41,15 +41,6 @@ class UpdateOnePressContractTest {
         activity.substring(start, end)
     }
 
-    /** The dialog's Installed phase, whitespace-collapsed. */
-    private val installed by lazy {
-        val start = activity.indexOf("UpdatePhase.Installed -> installed?.let { s ->")
-        assertTrue("the Installed phase must exist", start >= 0)
-        val end = activity.indexOf("UpdatePhase.Failed -> failed?.let { s ->", start)
-        assertTrue("the Installed phase must be bounded", end > start)
-        activity.substring(start, end)
-    }
-
     /** The dialog's Failed phase, whitespace-collapsed. */
     private val failed by lazy {
         val start = activity.indexOf("UpdatePhase.Failed -> failed?.let { s ->")
@@ -133,16 +124,23 @@ class UpdateOnePressContractTest {
     }
 
     @Test
-    fun `4 - success closes itself and failure keeps its presses`() {
-        assertTrue(
-            "the installed confirmation dismisses itself",
-            activity.contains("LaunchedEffect(phase, installed?.versionCode)") &&
-                activity.contains("delay(UPDATE_INSTALLED_DISMISS_MS)") &&
-                activity.contains("if (phase == UpdatePhase.Installed) { delay(UPDATE_INSTALLED_DISMISS_MS) AppUpdater.acknowledge() }")
+    fun `4 - the old auto-dismiss is gone and failure keeps its presses`() {
+        assertFalse(
+            "the 4s auto-dismiss must stay deleted",
+            activity.contains("UPDATE_INSTALLED_DISMISS_MS")
         )
         assertFalse(
-            "and offers no DONE to press",
-            installed.contains("UpdateDialogButton(\"DONE\"")
+            "the old Installed phase must stay deleted",
+            activity.contains("UpdatePhase.Installed")
+        )
+        assertFalse(
+            "the old receiver prompt must stay deleted",
+            activity.contains("UpdateInstalledPrompt")
+        )
+        assertTrue(
+            "the one confirmation has OPEN and DISMISS plates",
+            activity.contains("UpdateDialogButton(\"OPEN\", KBAccent, bold = true)") &&
+                activity.contains("UpdateDialogButton(\"DISMISS\", KBTextHi)")
         )
         assertTrue(
             "a failure still needs an answer: TRY AGAIN and CLOSE",

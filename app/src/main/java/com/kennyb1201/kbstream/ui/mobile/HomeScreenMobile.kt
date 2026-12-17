@@ -834,7 +834,7 @@ fun HomeScreenMobile(
                     )
                     .fillMaxWidth(),
                 state = listState,
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(bottom = MobileNavClearanceDp),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
                 // Every item declares its content type: without one Compose

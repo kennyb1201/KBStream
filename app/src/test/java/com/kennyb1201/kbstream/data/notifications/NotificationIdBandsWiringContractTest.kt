@@ -43,20 +43,18 @@ class NotificationIdBandsWiringContractTest {
     }
 
     @Test
-    fun `the app's own alert is filed under the app band`() {
-        assertTrue(
-            center.contains("NotificationIdBands.app(4001)")
+    fun `the old install alert announcement stays deleted`() {
+        assertFalse(
+            "the notification announcement arm must not come back",
+            center.contains("NotificationIdBands.app(4001)") ||
+                center.contains("UPDATE_INSTALLED_ID") ||
+                center.contains("LEGACY_UPDATE_INSTALLED_ID")
         )
         assertFalse(
-            "the bare id that collided with the episode band must not come back",
-            // The legacy constant keeps the number on purpose, so this looks for
-            // the declaration that POSTS with it, not for the digits.
-            center.contains("const val UPDATE_INSTALLED_ID = 4001")
-        )
-        assertTrue(
-            "and an upgrade must drop the alert a pre-fix build left behind",
-            center.contains("LEGACY_UPDATE_INSTALLED_ID") &&
-                center.contains("cancel(LEGACY_UPDATE_INSTALLED_ID)")
+            "its post and cancel functions must stay deleted",
+            center.contains("fun updateInstalled(") ||
+                center.contains("fun cancelUpdateInstalled(") ||
+                center.contains("ACTION_UPDATE_ALERT_CLOSE")
         )
     }
 

@@ -1,69 +1,112 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Home as HomeFilled
+import androidx.compose.material.icons.filled.LiveTv as LiveTvFilled
+import androidx.compose.material.icons.filled.Search as SearchFilled
+import androidx.compose.material.icons.filled.Settings as SettingsFilled
+import androidx.compose.material.icons.filled.VideoLibrary as VideoLibraryFilled
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.Screen
 import com.kennyb1201.kbstream.data.sync.ProfileManager
-import com.kennyb1201.kbstream.ui.components.touch.MobileDivider
+import com.kennyb1201.kbstream.ui.components.KB_EASE
+import com.kennyb1201.kbstream.ui.components.KB_PRESS_SPRING
+import com.kennyb1201.kbstream.ui.components.rememberMotionMs
+import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
+ * Bottom content clearance for the five phone top-level screens.
+ *
+ * 92dp = the 64dp pill + 12dp bottom margin + 16dp breathing room. Every
+ * scrollable top-level list uses this one constant so its last row can scroll
+ * fully clear of the floating pill. A future mobile snackbar or FAB must add
+ * its own height to this clearance rather than sit behind the pill.
+ */
+val MobileNavClearanceDp = 92.dp
+
+/**
  * The five top-level destinations a phone reaches from its bottom bar.
  *
- * This is the phone's navigation, in the order the bar draws it. The four
- * screens Home's header used to hide behind icons (Search, Live TV, Library,
- * Settings) are all here, so the header no longer has to carry them - and
- * because the bar is hosted by the shell rather than by a screen, it is still
- * there after you use it.
+ * This is the phone's navigation, in the order the bar draws it. Each
+ * destination carries its filled selected icon and its outlined unselected
+ * icon, so the bar and the expanded-window rail cannot drift apart.
  */
 enum class MobileNavDestination(
     val label: String,
-    val icon: ImageVector
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
 ) {
-    Home("Home", Icons.Filled.Home),
-    Search("Search", Icons.Filled.Search),
-    LiveTv("Live TV", Icons.Filled.LiveTv),
-    Library("Library", Icons.Filled.VideoLibrary),
-    Settings("Settings", Icons.Filled.Settings)
+    Home("Home", Icons.Filled.HomeFilled, Icons.Outlined.Home),
+    Search("Search", Icons.Filled.SearchFilled, Icons.Outlined.Search),
+    LiveTv("Live TV", Icons.Filled.LiveTvFilled, Icons.Outlined.LiveTv),
+    Library("Library", Icons.Filled.VideoLibraryFilled, Icons.Outlined.VideoLibrary),
+    Settings("Settings", Icons.Filled.SettingsFilled, Icons.Outlined.Settings)
 }
 
 /**
@@ -126,30 +169,21 @@ object MobileHomeTopRequest {
 }
 
 /**
- * The phone's persistent bottom navigation: labeled, thumb-reachable, and the
- * app's own surface rather than a stock Material bar.
+ * The phone's floating navigation pill.
  *
- * It is drawn by the shell (`MainActivity`) outside the screen switch, so it
- * survives moving between the five destinations instead of being rebuilt by
- * each of them - the one property the concept design called for and a per-screen
- * bar cannot have. It is also a *layout sibling* of the screens there rather
- * than an overlay, which is why no top-level screen needed a bottom inset added:
- * the switch is given the space above the bar, so the last row of every rail
- * ends where the bar begins.
+ * The shell composes this as a bottom-center overlay above the screen, inside
+ * the shell's already-padded safe-area box. That box already reserves the
+ * navigation-bar inset, so the pill adds only its 12dp bottom margin - no
+ * second nav-inset padding is applied here. The pill floats over scrolling
+ * content, and the five top-level screens reserve [MobileNavClearanceDp] at the
+ * bottom of their lists for it.
  *
- * Styling follows the phone theme: [KBSurface] plate under a hairline, labels
- * under the icons, and the selected item's icon, label and indicator pill in
- * [KBAccent] while the rest stay [KBTextLo]. Every item gets an equal share of
- * the width the profile avatar leaves, so each is well past the 48dp minimum
- * touch target.
- *
- * The right end carries the active profile's avatar: a door to the picker, not
- * a sixth destination (see [MobileProfileButton]).
- *
- * The bottom system inset is reserved by the shell already (the root Box pads
- * `systemBars` on a phone), which means [NavigationBar]'s own inset is zero
- * here; the explicit [navigationBarsPadding] is a guard for the day this bar is
- * ever composed outside that box, not a second padding.
+ * The surface is a translucent raised capsule with a 1dp border and a soft
+ * shadow (not a colored glow). There is no backdrop-blur dependency: the 0.82
+ * alpha fill over moving posters is the frosted look at zero per-frame GPU
+ * cost, with a 24dp scrim strip above the pill so bright art does not fight
+ * the labels. All colors read the live theme tokens, so accent, AMOLED and
+ * dynamic-color changes repaint it with the rest of the app.
  */
 @Composable
 fun MobileBottomNav(
@@ -159,69 +193,201 @@ fun MobileBottomNav(
     modifier: Modifier = Modifier
 ) {
     MobileTheme {
-        Column(
+        Box(
             modifier = modifier
                 .fillMaxWidth()
-                // The fill comes before the inset padding on purpose: the plate
-                // runs to the window edge, only the items are lifted off it.
-                .background(KBSurface)
-                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
         ) {
-            // The edge the bar needs against a poster rail scrolling behind it:
-            // without it the plate and the screen are the same colour and the
-            // bar reads as a gap in the content.
-            MobileDivider()
-            // The item row: the five destinations, then the profile door in a
-            // fixed slot of its own. The NavigationBar keeps `weight(1f)` so
-            // the five still split what the avatar does not take - adding the
-            // sixth element must not squeeze them or give one of them the
-            // avatar's width.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NavigationBar(
-                    modifier = Modifier.weight(1f),
-                    containerColor = KBSurface,
-                    contentColor = KBTextLo,
-                    tonalElevation = 0.dp,
-                    // The Column above already reserved the navigation bar; letting
-                    // the component reserve it again would double the gap.
-                    windowInsets = WindowInsets(0, 0, 0, 0)
-                ) {
-                    MobileNavDestination.entries.forEach { destination ->
-                        NavigationBarItem(
-                            selected = destination == selected,
-                            onClick = { onSelect(destination) },
-                            icon = {
-                                Icon(
-                                    imageVector = destination.icon,
-                                    // The label below is the item's accessible name;
-                                    // a description here would read it twice.
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = destination.label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = KBAccent,
-                                selectedTextColor = KBAccent,
-                                indicatorColor = KBAccent.copy(alpha = 0.16f),
-                                unselectedIconColor = KBTextLo,
-                                unselectedTextColor = KBTextLo
+            // Scrim assist: sits directly above/behind the pill's top edge and
+            // fades to nothing upward, so bright poster art does not fight the
+            // labels. It is part of the overlay, never painted by the screens.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-24).dp)
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                KBVoid.copy(alpha = 0f),
+                                KBVoid.copy(alpha = 0.35f)
                             )
                         )
-                    }
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .shadow(12.dp, KBShapePill)
+                    .clip(KBShapePill)
+                    .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapePill)
+                    .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
+            ) {
+                MobileNavPillContent(
+                    selected = selected,
+                    onSelect = onSelect,
+                    onSwitchProfile = onSwitchProfile
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileNavPillContent(
+    selected: MobileNavDestination,
+    onSelect: (MobileNavDestination) -> Unit,
+    onSwitchProfile: () -> Unit
+) {
+    val motionMs = rememberMotionMs(220)
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(6.dp)
+    ) {
+        val slotWidth =
+            (maxWidth - 48.dp) / MobileNavDestination.entries.size.toFloat()
+        val destinationsWidth = maxWidth - 48.dp
+        val indicatorOffset by animateIntOffsetAsState(
+            targetValue = IntOffset(
+                with(density) {
+                    (slotWidth * selected.ordinal.toFloat() + 2.dp).roundToPx()
+                },
+                0
+            ),
+            animationSpec = tween(motionMs, easing = KB_EASE),
+            label = "mobileNavIndicator"
+        )
+        // One indicator capsule slides between equal item slots. Its y and
+        // height fill the inner 52dp row; only its x offset animates.
+        Box(
+            modifier = Modifier
+                .offset { indicatorOffset }
+                .width(slotWidth - 4.dp)
+                .height(52.dp)
+                .background(KBAccent.copy(alpha = 0.18f), KBShapePill)
+                .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapePill)
+        )
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                MobileNavDestination.entries.forEach { destination ->
+                    MobileNavItem(
+                        destination = destination,
+                        isSelected = destination == selected,
+                        onClick = { onSelect(destination) },
+                        motionMs = motionMs,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .width(48.dp)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
                 MobileProfileButton(onClick = onSwitchProfile)
             }
         }
+        // A 1dp hairline separates the avatar door from Settings. It sits over
+        // the slot boundary rather than taking width from the five equal slots.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = destinationsWidth - 1.dp)
+                .width(1.dp)
+                .height(32.dp)
+                .background(KBTextLo.copy(alpha = 0.18f))
+        )
+    }
+}
+
+@Composable
+private fun MobileNavItem(
+    destination: MobileNavDestination,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    motionMs: Int,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion) 0.96f else 1f,
+        animationSpec = if (reducedMotion) {
+            tween(durationMillis = 0)
+        } else {
+            KB_PRESS_SPRING
+        },
+        label = "mobileNavPress"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isSelected) KBAccent else KBTextLo,
+        animationSpec = tween(motionMs, easing = KB_EASE),
+        label = "mobileNavItemColor"
+    )
+    Column(
+        modifier = modifier
+            .clip(KBShapePill)
+            .semantics(mergeDescendants = true) {}
+            .selectable(
+                selected = isSelected,
+                role = Role.Tab,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+    ) {
+        Crossfade(
+            targetState = isSelected,
+            animationSpec = tween(motionMs, easing = KB_EASE),
+            label = "mobileNavIcon-${destination.name}"
+        ) { filled ->
+            Icon(
+                imageVector = if (filled) {
+                    destination.selectedIcon
+                } else {
+                    destination.unselectedIcon
+                },
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Text(
+            text = destination.label,
+            color = contentColor,
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                textAlign = TextAlign.Center
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp)
+        )
     }
 }
 
@@ -230,14 +396,8 @@ fun MobileBottomNav(
  *
  * Same list, same callbacks, same selected item - [MobileNavDestination.entries]
  * and `onSelect` are what the bar uses, so the two hosts cannot drift apart: a
- * sixth destination would appear on both or on neither. What changes is only
- * where the row sits. A bar along the bottom of a 1280dp window is a phone
- * control stretched thin; a rail on its left edge keeps the five items a thumb
- * length apart and hands the screen the width they used to take from its height.
- *
- * The profile door moves to the rail's foot rather than its head: at the top it
- * would read as a header of the destinations, and this rail has no header.
- *
+ * sixth destination would appear on both or on neither. The rail now uses the
+ * same filled/outline icon pairing; its geometry and colors otherwise stay.
  * [MainActivity] only composes this where it would compose the bar, so a
  * television and every pushed screen (Detail, a grid, the player) see neither.
  */
@@ -271,7 +431,11 @@ fun MobileNavRail(
                             onClick = { onSelect(destination) },
                             icon = {
                                 Icon(
-                                    imageVector = destination.icon,
+                                    imageVector = if (destination == selected) {
+                                        destination.selectedIcon
+                                    } else {
+                                        destination.unselectedIcon
+                                    },
                                     // The label is the item's accessible name;
                                     // a description here would read it twice.
                                     contentDescription = null,
@@ -314,16 +478,11 @@ fun MobileNavRail(
 /**
  * The profile door at the bar's right end.
  *
- * Deliberately NOT a sixth destination: it has no selected state and no label,
- * it sits in a fixed slot rather than a share of the row, and `selected` never
- * reaches it - switching identity is not somewhere the app goes. What it shows
- * is the active profile's avatar, read from the same [ProfileManager] flow the
- * Home top bar used to read, so a switch re-renders it on every top-level
- * screen at once.
- *
- * Tapping it opens the picker, whose rules (the PIN and exit gates, the kids
- * restrictions) are untouched by this move: the button only reaches the door
- * Home's chip already opened.
+ * Deliberately NOT a sixth tab: it has no lit state and no label, it sits in a
+ * fixed 48dp slot rather than a share of the row, and the bar's active tab
+ * never reaches it - switching identity is not somewhere the app goes. It
+ * shows the active profile's 32dp avatar from [ProfileManager], and carries
+ * the accessible name "Switch profile, <name>" while the row is hand-rolled.
  */
 @Composable
 private fun MobileProfileButton(onClick: () -> Unit) {
@@ -332,11 +491,13 @@ private fun MobileProfileButton(onClick: () -> Unit) {
 
     Box(
         modifier = Modifier
-            // A fixed 56dp slot with the bar's own height, so the touch target
-            // is the full height rather than the 30dp circle drawn inside it.
-            .width(56.dp)
-            .height(80.dp)
-            .clickable(onClick = onClick),
+            .width(48.dp)
+            .height(64.dp)
+            .clip(KBShapePill)
+            .semantics {
+                contentDescription = "Switch profile, $name"
+            }
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         ProfileAvatarCircleMobile(
@@ -345,7 +506,7 @@ private fun MobileProfileButton(onClick: () -> Unit) {
             // also what this door means when no profile is active yet.
             avatarIndex = activeProfile?.avatarIndex ?: -1,
             customAvatarUrl = activeProfile?.customAvatarUrl ?: activeProfile?.avatarData,
-            size = 30.dp
+            size = 32.dp
         )
     }
 }

@@ -52,6 +52,8 @@ fun SyncPasswordGateHost() {
     var confirm by remember(current) { mutableStateOf("") }
     var busy by remember(current) { mutableStateOf(false) }
 
+    if (!LaunchDialogAdmission(LaunchDialogGate.Request.SYNC_PASSWORD_GATE)) return
+
     AlertDialog(
         onDismissRequest = { /* Explicit buttons only: this is a decision. */ },
         title = {

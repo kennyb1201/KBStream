@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
@@ -13,7 +14,6 @@ import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import com.kennyb1201.kbstream.BuildConfig
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
-import com.kennyb1201.kbstream.data.notifications.NotificationCenter
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.settings.NetworkMetering
@@ -23,6 +23,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -172,6 +174,15 @@ object AppUpdater {
     private const val KEY_PENDING_INSTALL_NAME = "pending_install_name"
     private const val KEY_PENDING_INSTALL_AT = "pending_install_at"
     private const val KEY_PENDING_INSTALL_NOTES = "pending_install_notes"
+
+    /**
+     * Device-local post-update confirmation state (spec 2026-12-17, F1/F2).
+     * Not synced and not per-profile: this is one device event, so four profiles
+     * must not mean four popups. Written with commit() before the dialog draws
+     * so a crash cannot lose an unanswered update.
+     */
+    private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
+    private const val KEY_POST_UPDATE_POPUP_PENDING_CODE = "post_update_popup_pending_code"
 
     /**
      * The offer, persisted (spec 2026-12-08, F2).
@@ -388,18 +399,10 @@ object AppUpdater {
      * process is being killed - so the install-complete alert is posted from
      * here, which is the last moment anything can be said), anything else is a
      * failure.
-     * Must be a declared receiver (the system targets it explicitly). This is
-     * also the target of the alert's own CLOSE action.
+     * Must be a declared receiver (the system targets it explicitly).
      */
     class InstallStatusReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            // The install-complete alert's own CLOSE action, which targets this
-            // receiver explicitly so one dismissal costs no second component.
-            if (intent.action == NotificationCenter.ACTION_UPDATE_ALERT_CLOSE) {
-                NotificationCenter.cancelUpdateInstalled(context)
-                return
-            }
-
             val status =
                 intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
             // The session answered, so the viewer's attempt is over and the
@@ -462,26 +465,11 @@ object AppUpdater {
                     }
                 }
                 PackageInstaller.STATUS_SUCCESS -> {
-                    // The install landed and the process was replaced, so this
-                    // callback is the ONLY thing that can announce it.
-                    //
-                    // The ALERT comes first, because it is the only one that
-                    // can appear without opening anything: a dialog of ours
-                    // needs one of our windows, so the prompt used to drag the
-                    // app to the front. Android then blocked that start from a
-                    // receiver WITHOUT throwing (API 29+ background starts are
-                    // dropped), which meant `startInstalledPrompt` returned
-                    // true, no alert was posted, and the viewer only met the
-                    // prompt by opening the app later - the exact field report
-                    // of 2026-12-03.
-                    //
-                    // The activity start stays as the fallback for a device
-                    // that has notifications off: a prompt in the app is worse
-                    // than one over Home, and a silent install is worse than
-                    // both.
-                    if (!NotificationCenter.updateInstalled(context)) {
-                        startInstalledPrompt(context)
-                    }
+                    // The install landed. The next launch announces it from its
+                    // versionCode comparison (checkPostUpdatePopup), so the
+                    // receiver has no notification or activity to start here:
+                    // its job ends at the bookkeeping above.
+                    Log.i(TAG, "install session reported success")
                 }
                 // The two ways a user-facing install stops short. Both are
                 // the user's own action (or the device's policy), so they get
@@ -516,47 +504,6 @@ object AppUpdater {
 
     private const val TAG = "AppUpdater"
 
-    /**
-     * Extra on [com.kennyb1201.kbstream.MainActivity]'s intent: the sideloaded
-     * updater's install landed, so show the Open/Close prompt.
-     */
-    const val EXTRA_UPDATE_INSTALLED = "com.kennyb1201.kbstream.extra.UPDATE_INSTALLED"
-
-    /**
-     * Whether this launch's intent is the install-complete prompt. Read by the
-     * shell at both doors a launch can use (the cold intent and `onNewIntent`),
-     * because a prompt is a one-intent request either way.
-     */
-    fun requestsInstalledPrompt(intent: Intent?): Boolean =
-        intent?.getBooleanExtra(EXTRA_UPDATE_INSTALLED, false) == true
-
-    /**
-     * Opens the install-complete prompt: this app's own activity, carrying
-     * [EXTRA_UPDATE_INSTALLED], which the shell draws as the Open/Close dialog
-     * over Home.
-     *
-     * The FALLBACK now, not the prompt: it is only reached when the alert could
-     * not be posted (notifications off), because a dialog needs one of our
-     * windows and so brings the app to the front - which is what the viewer
-     * reported as "it pops up after the app's been reopened". Its `false` return
-     * cannot be trusted as "nothing was shown" either way: API 29+ drops a
-     * background activity start from a receiver without throwing, which is why
-     * this can no longer be the first arm.
-     */
-    internal fun startInstalledPrompt(context: Context): Boolean {
-        val intent = Intent(context, com.kennyb1201.kbstream.MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_UPDATE_INSTALLED, true)
-        }
-        return try {
-            context.startActivity(intent)
-            true
-        } catch (t: Throwable) {
-            Log.w(TAG, "install-complete prompt could not start", t)
-            false
-        }
-    }
-
     /** Where a downloaded APK waits for the installer. */
     private const val UPDATES_DIR = "updates"
 
@@ -588,6 +535,20 @@ object AppUpdater {
     )
 
     val state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+
+    /** True while the one post-update OPEN / DISMISS dialog is waiting to draw. */
+    private val _postUpdatePopupPending = MutableStateFlow(false)
+    val postUpdatePopupPending: StateFlow<Boolean> = _postUpdatePopupPending.asStateFlow()
+
+    private data class PostUpdateDiagnostic(
+        val decision: String,
+        val lastSeen: Long,
+        val current: Long,
+        val pending: Long,
+        val queued: String
+    )
+
+    private val _postUpdateDiagnostic = MutableStateFlow<PostUpdateDiagnostic?>(null)
 
     /**
      * The latest release's changelog, kept even when this build is already
@@ -1369,15 +1330,158 @@ object AppUpdater {
     }
 
     /**
+     * The launch-time post-update check (spec 2026-12-17, F1/F2).
+     *
+     * Runs before [confirmInstallOnLaunch] so the pending-install marker can
+     * still prove the seed case (first build carrying this feature, arrived via
+     * the in-app updater). Compares the running versionCode with the device's
+     * last-seen code, so an update by Play or sideload is caught too.
+     *
+     * A package-manager failure seeds nothing and shows nothing: an unreadable
+     * version is not proof of an increase. On SHOW, both keys are committed
+     * synchronously before the shell can compose the dialog, so a crash in the
+     * next frame still leaves the pending code behind and the next launch asks
+     * again.
+     */
+    fun checkPostUpdatePopup(context: Context) {
+        val info = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
+        if (info == null) {
+            checkPostUpdatePopup(
+                context = context,
+                current = 0L,
+                firstInstallTime = 0L,
+                lastUpdateTime = 0L,
+                packageReadable = false
+            )
+        } else {
+            checkPostUpdatePopup(
+                context = context,
+                current = versionCodeOf(info),
+                firstInstallTime = info.firstInstallTime,
+                lastUpdateTime = info.lastUpdateTime,
+                packageReadable = true
+            )
+        }
+    }
+
+    internal fun checkPostUpdatePopup(
+        context: Context,
+        current: Long,
+        firstInstallTime: Long,
+        lastUpdateTime: Long,
+        packageReadable: Boolean = true
+    ) {
+        val prefs = Prefs.file(context, PREFS)
+        val lastSeen = prefs.getLong(KEY_LAST_SEEN_VERSION_CODE, 0L)
+        val pendingPopup = prefs.getLong(KEY_POST_UPDATE_POPUP_PENDING_CODE, 0L)
+        if (!packageReadable) {
+            _postUpdatePopupPending.value = false
+            recordPostUpdateDiagnostic(
+                decision = PostUpdatePopupRules.Decision.NONE,
+                lastSeen = lastSeen,
+                current = 0L,
+                pending = pendingPopup
+            )
+            return
+        }
+        val marker = prefs.getLong(KEY_PENDING_INSTALL_CODE, 0L)
+        val decision = PostUpdatePopupRules.decide(
+            lastSeen = lastSeen,
+            pendingPopup = pendingPopup,
+            current = current,
+            firstInstallTime = firstInstallTime,
+            lastUpdateTime = lastUpdateTime,
+            pendingInstallCode = marker
+        )
+        when (decision) {
+            PostUpdatePopupRules.Decision.SHOW -> {
+                // commit(), not apply(): this must survive the process dying in
+                // the next frame, before the dialog is even drawn.
+                prefs.edit()
+                    .putLong(KEY_LAST_SEEN_VERSION_CODE, current)
+                    .putLong(KEY_POST_UPDATE_POPUP_PENDING_CODE, current)
+                    .commit()
+                _postUpdatePopupPending.value = true
+            }
+            PostUpdatePopupRules.Decision.SEED,
+            PostUpdatePopupRules.Decision.DOWNGRADE -> {
+                prefs.edit()
+                    .putLong(KEY_LAST_SEEN_VERSION_CODE, current)
+                    .commit()
+                _postUpdatePopupPending.value = false
+            }
+            PostUpdatePopupRules.Decision.NONE -> {
+                _postUpdatePopupPending.value = false
+            }
+        }
+        val pendingAfter = when (decision) {
+            PostUpdatePopupRules.Decision.SHOW -> current
+            else -> pendingPopup
+        }
+        recordPostUpdateDiagnostic(decision, lastSeen, current, pendingAfter)
+    }
+
+    /**
+     * Clears the queued popup after OPEN, DISMISS, Back or a scrim tap. The
+     * last-seen code already equals the running build, so this version never
+     * asks again and no path can show it twice after an answer.
+     */
+    fun dismissPostUpdatePopup(context: Context) {
+        Prefs.file(context, PREFS).edit()
+            .remove(KEY_POST_UPDATE_POPUP_PENDING_CODE)
+            .commit()
+        _postUpdatePopupPending.value = false
+    }
+
+    private fun recordPostUpdateDiagnostic(
+        decision: PostUpdatePopupRules.Decision,
+        lastSeen: Long,
+        current: Long,
+        pending: Long
+    ) {
+        _postUpdateDiagnostic.value = PostUpdateDiagnostic(
+            decision = decision.diagnosticWord,
+            lastSeen = lastSeen,
+            current = current,
+            pending = pending,
+            queued = "none"
+        )
+    }
+
+    /** Captured at the popup's first composition; diagnostics only. */
+    internal fun notePostUpdatePopupQueued(queued: String) {
+        val current = _postUpdateDiagnostic.value ?: return
+        if (current.queued == "none") {
+            _postUpdateDiagnostic.value = current.copy(queued = queued.ifBlank { "none" })
+        }
+    }
+
+    /** One line for the diagnostics paste (F6), never version names or notes. */
+    internal fun postUpdatePopupDiagnosticLine(): String {
+        val d = _postUpdateDiagnostic.value ?: PostUpdateDiagnostic(
+            decision = PostUpdatePopupRules.Decision.NONE.diagnosticWord,
+            lastSeen = 0L,
+            current = BuildConfig.VERSION_CODE.toLong(),
+            pending = 0L,
+            queued = "none"
+        )
+        val pendingWord = if (d.pending > 0L) d.pending.toString() else "none"
+        return "update.popup: decision=${d.decision} lastSeen=${d.lastSeen} " +
+            "current=${d.current} pending=$pendingWord queued=${d.queued}"
+    }
+
+    /**
      * Called once per launch, before any update check: if the running build is
-     * at least the one that was handed to the installer, that install landed —
-     * raise a one-shot [UpdateState.Updated] so the UI can say so, and clear
-     * the marker.
+     * at least the one that was handed to the installer, that install landed,
+     * raise [UpdateState.Updated] for Settings' copy, and clear the marker.
      *
      * Silent when the handoff is still pending (the prompt is waiting, or the
      * user waved it away) and when the marker is older than
      * [PENDING_INSTALL_TTL_MS]. Reads the package manager, so a failure there
-     * leaves the marker alone rather than guessing.
+     * leaves the marker alone rather than guessing. It no longer drives a
+     * dialog; [checkPostUpdatePopup] owns the one launch confirmation.
      */
     fun confirmInstallOnLaunch(context: Context) {
         val prefs = Prefs.file(context, PREFS)
@@ -1395,40 +1499,8 @@ object AppUpdater {
         state.value = UpdateState.Updated(
             versionName = versionName.ifBlank { "build $pendingCode" },
             versionCode = installed,
-            // What the offer promised, from the marker: the launch after an
-            // install is the only place its success can be reported, so this is
-            // the only place those notes can still be shown.
             notes = prefs.getString(KEY_PENDING_INSTALL_NOTES, null).orEmpty()
         )
-    }
-
-    /**
-     * Re-arms the launch-after announcement for the build that is already
-     * running.
-     *
-     * The install-complete prompt is raised by the launch that the installer's
-     * success callback started, and that launch's [confirmInstallOnLaunch] has
-     * already consumed the pending-install marker - so without this, closing the
-     * prompt would mean the update was never announced again. Close is not "the
-     * announcement was made": the viewer closed it without opening the app, and
-     * the next manual launch still has to say the install landed (the Installed
-     * phase of the update dialog, exactly as it read before this prompt existed).
-     *
-     * The running build is the installed one here - STATUS_SUCCESS is what this
-     * is called after - so the package manager is the honest source for both
-     * numbers, not the marker that just went away.
-     */
-    internal fun rearmInstallAnnouncement(context: Context, notes: String = "") {
-        val code = runCatching { installedVersionCode(context) }.getOrNull() ?: return
-        val name = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty()
-        Prefs.file(context, PREFS).edit()
-            .putLong(KEY_PENDING_INSTALL_CODE, code)
-            .putString(KEY_PENDING_INSTALL_NAME, name)
-            .putLong(KEY_PENDING_INSTALL_AT, System.currentTimeMillis())
-            .putString(KEY_PENDING_INSTALL_NOTES, clampNotes(notes))
-            .apply()
     }
 
     /**
@@ -1530,11 +1602,12 @@ object AppUpdater {
         return removed
     }
 
-    private fun installedVersionCode(context: Context): Long {
-        val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+    private fun installedVersionCode(context: Context): Long =
+        versionCodeOf(context.packageManager.getPackageInfo(context.packageName, 0))
+
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
         else @Suppress("DEPRECATION") info.versionCode.toLong()
-    }
 
     /**
      * The release's asset objects, skipping anything malformed.

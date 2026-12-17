@@ -150,6 +150,11 @@ object Diagnostics {
         // code and the sha and nothing else.
         report.appendLine("build: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) " +
             "sha ${BuildConfig.GIT_SHA.take(7)}")
+        // F6 (spec 2026-12-17): the launch's post-update popup decision, so the
+        // next field report is decidable from the paste alone.
+        report.appendLine(
+            com.kennyb1201.kbstream.data.update.AppUpdater.postUpdatePopupDiagnosticLine()
+        )
 
         report.appendLine(deviceLine(app))
         report.appendLine(memoryLine())
