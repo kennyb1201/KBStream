@@ -113,6 +113,55 @@ internal fun isFanartArtworkUrl(url: String?): Boolean =
     url != null && url.contains("fanart.tv/")
 
 /**
+ * Whether a URL is a Fanart BANNER (the ~5.4:1 strip), as opposed to a 16:9
+ * thumb. Derived from the path segment so a user-chosen banner override gets
+ * the same letterboxed render as an automatic last-resort banner.
+ */
+internal fun isFanartBannerUrl(url: String?): Boolean {
+    if (!isFanartArtworkUrl(url)) return false
+    val path = url!!.substringBefore('?').substringBefore('#').lowercase()
+    return path.split('/').any { segment -> segment.contains("banner") }
+}
+
+/**
+ * The automatic landscape chain (spec 2026-12-17, Batch A):
+ * thumb -> TMDB backdrop -> banner -> add-on (which `landscapeArtEntry` adds).
+ *
+ * A thumb is 16:9 and purpose-built for the card; TMDB's alternate backdrop is
+ * also card-shaped; the wide banner is the last resort before the add-on so it
+ * still draws (letterboxed) rather than showing nothing.
+ */
+internal fun mergeFanartLandscapeArt(
+    tmdbArt: Pair<String?, String?>,
+    fanartThumb: String?,
+    fanartBanner: String?,
+    request: LandscapeArtRequest
+): Pair<String?, String?> {
+    if (isCollectionArtType(request.type) || request.tmdbOnly) return tmdbArt
+    return when {
+        !fanartThumb.isNullOrBlank() -> fanartThumb to null
+        !tmdbArt.first.isNullOrBlank() -> tmdbArt
+        !fanartBanner.isNullOrBlank() -> fanartBanner to null
+        else -> tmdbArt
+    }
+}
+
+/** The winning source name for the landscape telemetry line. */
+internal fun landscapeArtWinningSource(
+    tmdbArt: Pair<String?, String?>,
+    fanartThumb: String?,
+    fanartBanner: String?,
+    request: LandscapeArtRequest
+): String = when {
+    request.tmdbOnly || isCollectionArtType(request.type) ->
+        if (tmdbArt.first.isNullOrBlank()) "addon" else "tmdb"
+    !fanartThumb.isNullOrBlank() -> "thumb"
+    !tmdbArt.first.isNullOrBlank() -> "tmdb"
+    !fanartBanner.isNullOrBlank() -> "banner"
+    else -> "addon"
+}
+
+/**
  * One item to resolve artwork for.
  *
  * The two screens hold different item types (Home's [MetaPreview], the folder
@@ -233,13 +282,14 @@ internal fun landscapeArtEntry(
 
 
 /**
- * F1/F2: the one Fanart landscape-card rung for the rail/folder resolvers.
+ * The landscape-card rung for the rail/folder resolvers.
  *
- * Chain order is user override -> Fanart banner -> Fanart thumb -> TMDB ->
- * add-on. The caller has already resolved [tmdbArt] (which carries the user
- * override and TMDB fallback); this adds the scoped Fanart exception above
- * TMDB and below the viewer's explicit choice. A title with no TVDB id skips
- * the Fanart leg silently; a failed/empty lookup returns [tmdbArt] unchanged.
+ * Chain order (spec 2026-12-17, Batch A): user override -> Fanart thumb ->
+ * TMDB backdrop -> Fanart banner -> add-on. The caller has already resolved
+ * [tmdbArt] (TMDB's automatic pair); the user's explicit override is applied
+ * live by the card helper on top. A pinned `tmdbOnly` rail never consults
+ * Fanart. A title with no TVDB/TMDB id skips the Fanart leg silently; a
+ * failed/empty lookup leaves the TMDB answer as-is.
  */
 internal suspend fun resolveFanartLandscapeArt(
     fanart: FanartArtRepository,
@@ -247,13 +297,11 @@ internal suspend fun resolveFanartLandscapeArt(
     request: LandscapeArtRequest,
     tmdbArt: Pair<String?, String?>
 ): Pair<String?, String?> {
-    if (isCollectionArtType(request.type)) return tmdbArt
-    // Resolvers cache the AUTOMATIC chain (Fanart -> TMDB -> add-on). The
-    // user's explicit landscape override is applied live by the card helper on
-    // top of this fallback, so setting or resetting it never leaves a stale
-    // override baked into a resolver memo.
+    if (isCollectionArtType(request.type) || request.tmdbOnly) {
+        return mergeFanartLandscapeArt(tmdbArt, null, null, request)
+    }
     val tmdbId = ImageOverrides.tmdbIdOf(request.id) ?: detail?.id
-    val fanartUrl = if (detail == null) {
+    val candidates = if (detail == null) {
         null
     } else {
         runCatchingCancellable {
@@ -264,18 +312,21 @@ internal suspend fun resolveFanartLandscapeArt(
                 detail.externalIds?.tvdbId?.takeIf { it > 0 }
             }
             if (fanartId != null && fanartId > 0) {
-                fanart.landscapeArt(
+                fanart.landscapeArtCandidates(
                     kind = if (movie) FanartKind.Movie else FanartKind.Tv,
                     id = fanartId
-                )?.url
+                )
             } else {
                 null
             }
         }.getOrNull()
     }
-    if (!fanartUrl.isNullOrBlank()) return fanartUrl to null
-    FanartArtTelemetry.noteLandscape(if (tmdbArt.first.isNullOrBlank()) "addon" else "tmdb")
-    return tmdbArt
+    val thumbUrl = candidates?.thumb?.url
+    val bannerUrl = candidates?.banner?.url
+    FanartArtTelemetry.noteLandscape(
+        landscapeArtWinningSource(tmdbArt, thumbUrl, bannerUrl, request)
+    )
+    return mergeFanartLandscapeArt(tmdbArt, thumbUrl, bannerUrl, request)
 }
 
 /**

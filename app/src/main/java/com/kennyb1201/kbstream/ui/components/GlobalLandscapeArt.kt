@@ -250,40 +250,44 @@ internal object GlobalLandscapeArtCache {
             // is applied by the card helper on top, so Reset restores
             // this fallback instead of a stale memoized override.
             val tmdbUrls = resolvedDetail.landscapeArtUrls(overrides = emptyMap())
-            // F1/F2: a Fanart banner (or thumb when no banner exists)
-            // is purpose-built for the landscape shape, so it is the one
-            // approved rung above TMDB's alternate backdrop, BELOW the
-            // user's own override. Pinned `tmdbOnly` rails allow it
-            // too: it is not add-on promo art.
-            val fanartUrl = runCatchingCancellable {
-                val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
-                // Movies use their TMDB id; TV uses the TVDB id already
-                // carried by the detail response. No tvdb id = skip the
-                // Fanart leg silently, never a separate guess lookup.
-                val fanartId = when {
-                    movie -> tmdbId ?: resolvedDetail?.id
-                    else -> resolvedDetail?.externalIds?.tvdbId?.takeIf { it > 0 }
-                }
-                if (fanartId != null && fanartId > 0) {
-                    gated {
-                        FanartArtRepository.getInstance(context.applicationContext)
-                            .landscapeArt(
-                                kind = if (movie) FanartKind.Movie else FanartKind.Tv,
-                                id = fanartId
-                            )?.url
-                    }
-                } else {
-                    null
-                }
-            }.getOrNull()
-            tmdbArt = if (fanartUrl.isNullOrBlank()) {
-                com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.noteLandscape(
-                    if (tmdbUrls.first.isNullOrBlank()) "addon" else "tmdb"
-                )
-                tmdbUrls
+            // Batch A (spec 2026-12-17): thumb -> TMDB backdrop -> banner.
+            // A pinned `tmdbOnly` rail never consults Fanart at all.
+            val candidates = if (request.tmdbOnly) {
+                null
             } else {
-                fanartUrl to null
+                runCatchingCancellable {
+                    val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
+                    // Movies use their TMDB id; TV uses the TVDB id already
+                    // carried by the detail response. No tvdb id = skip the
+                    // Fanart leg silently, never a separate guess lookup.
+                    val fanartId = when {
+                        movie -> tmdbId ?: resolvedDetail?.id
+                        else -> resolvedDetail?.externalIds?.tvdbId?.takeIf { it > 0 }
+                    }
+                    if (fanartId != null && fanartId > 0) {
+                        gated {
+                            FanartArtRepository.getInstance(context.applicationContext)
+                                .landscapeArtCandidates(
+                                    kind = if (movie) FanartKind.Movie else FanartKind.Tv,
+                                    id = fanartId
+                                )
+                        }
+                    } else {
+                        null
+                    }
+                }.getOrNull()
             }
+            val thumbUrl = candidates?.thumb?.url
+            val bannerUrl = candidates?.banner?.url
+            tmdbArt = mergeFanartLandscapeArt(
+                tmdbArt = tmdbUrls,
+                fanartThumb = thumbUrl,
+                fanartBanner = bannerUrl,
+                request = request
+            )
+            com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.noteLandscape(
+                landscapeArtWinningSource(tmdbUrls, thumbUrl, bannerUrl, request)
+            )
         }
 
         // Write-through, and only for an answer the lookup actually

@@ -311,6 +311,7 @@ internal object FanartArtTelemetry {
     @Volatile var characterCount: Int = 0
     @Volatile var discCount: Int = 0
     @Volatile var lastLandscapeSource: String = "none"
+    private val landscapeCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     fun noteArt(art: FanartArt?) {
         bannerCount = (art?.banners?.size ?: 0) + (art?.movieArt?.size ?: 0) +
@@ -322,11 +323,20 @@ internal object FanartArtTelemetry {
     }
 
     fun noteLandscape(source: String) {
-        lastLandscapeSource = if (source in setOf("override", "banner", "thumb", "tmdb", "addon")) {
+        val normalized = if (source in setOf("override", "banner", "thumb", "tmdb", "addon")) {
             source
         } else {
             "tmdb"
         }
+        lastLandscapeSource = normalized
+        landscapeCounts.merge(normalized, 1, Int::plus)
+    }
+
+    /** Counts of winning landscape sources in this process, so a paste can count strips. */
+    fun landscapeCountsLine(): String {
+        val order = listOf("override", "thumb", "tmdb", "banner", "addon")
+        return "fanart landscape counts " +
+            order.joinToString(" ") { key -> "$key=${landscapeCounts[key] ?: 0}" }
     }
 
     fun line(): String =
@@ -334,6 +344,7 @@ internal object FanartArtTelemetry {
             "character=$characterCount disc=$discCount landscape=$lastLandscapeSource"
 
     fun resetForTest() {
+        landscapeCounts.clear()
         bannerCount = 0
         thumbCount = 0
         clearartCount = 0

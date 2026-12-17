@@ -1436,6 +1436,9 @@ internal fun GuideGridView(
     // runs while rows are still empty; the original grab above keeps owning
     // the rows-present and cell/channel fallback cases.
     LaunchedEffect(entryFocusArmed, rows, sidebarVisible) {
+        if (sidebarVisible && !overlayMode) {
+            GuideEntryTrace.markElapsed("sidebarCompose")
+        }
         if (!entryFocusArmed || rows.isNotEmpty()) return@LaunchedEffect
         if (overlayMode || !sidebarVisible || groups.isEmpty()) return@LaunchedEffect
         val groupKey = groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))

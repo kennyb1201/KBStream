@@ -106,6 +106,8 @@ fun LandscapeCard(
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
     val overridePaths = rememberImageOverridePaths()
     val bakedTitle = artHasBakedTitle || isFanartArtworkUrl(backdropUrl)
+    // Fit ONLY for a wide Fanart banner; a 16:9 thumb is cropped like TMDB art.
+    val fitBanner = isFanartBannerUrl(backdropUrl)
     val logo = if (logoOverrideId != null) {
         imageOverrideLogoUrl(
             paths = overridePaths,
@@ -149,7 +151,7 @@ fun LandscapeCard(
                             .build()
                     },
                     contentDescription = contentDescription,
-                    contentScale = if (bakedTitle) ContentScale.Fit else ContentScale.Crop,
+                    contentScale = if (fitBanner) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     onError = { state ->
                         hasError = true

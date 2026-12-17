@@ -68,9 +68,9 @@ class GuideEntryRound3Test {
         assertTrue(vm.contains("GuideEntryFirstPaint.split(channels).first"))
         assertTrue(vm.contains("headOnly = true"))
         val headAt = vm.indexOf("val answeredByCachedHead = readChunk(headIds, cachedOnly = true")
-        val gateAt = vm.indexOf("if (headOnly) return@launch")
-        val fillAt = vm.indexOf("readChunk(fillIds, cachedOnly = false")
-        assertTrue(headAt in 0 until gateAt && gateAt < fillAt)
+        val gateAt = vm.indexOf("if (headOnly) {")
+        val fillInHead = vm.indexOf("readChunk(fillIds, cachedOnly = false", gateAt)
+        assertTrue(headAt in 0 until gateAt && fillInHead > gateAt)
         assertTrue(source("com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt")
             .contains("viewModel.onGuideEntryIntent()"))
     }

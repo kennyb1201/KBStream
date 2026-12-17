@@ -1238,6 +1238,12 @@ class IptvRepository(
          */
         chunk: String = "head",
         /**
+         * F4 (spec 2026-12-17): the entry request identity for the head read
+         * and the fill serving its head channels. Reads with this identity may
+         * write the entry line; scroll and tail reads pass null.
+         */
+        entryRequestId: String? = null,
+        /**
          * The identity the durable no-match key names (spec F3).
          *
          * Defaults to THIS playlist's channels, which is right for the lineup
@@ -1307,8 +1313,8 @@ class IptvRepository(
         }
         guideGridWindowCache[windowKey]?.let { cached ->
             if (cached.revision == revisionNow) {
-                GuideEntryTrace.markFlag("window=cached")
-                GuideEntryTrace.markStage("query", 0L, chunk = chunk)
+                GuideEntryTrace.markFlag("window=cached", chunk, entryRequestId)
+                GuideEntryTrace.markStage("query", 0L, chunk, entryRequestId)
                 return@withContext cached.answers
             }
             guideGridWindowCache.remove(windowKey)
@@ -1341,7 +1347,8 @@ class IptvRepository(
             playlistChannelIds = channelIds.filterNot { it in cachedMatches }
         )
 
-        GuideEntryTrace.markStage("matchCache", SystemClock.elapsedRealtime() - stageAtMs, chunk)
+        val matchCacheMs = SystemClock.elapsedRealtime() - stageAtMs
+        GuideEntryTrace.markStage("matchCache", matchCacheMs, chunk, entryRequestId)
         stageAtMs = SystemClock.elapsedRealtime()
 
         // The snapshot is an 18k-channel read, and it is needed only to RESOLVE
@@ -1371,28 +1378,42 @@ class IptvRepository(
             emptyList()
         } else {
             guideUrls.mapNotNull { url ->
-                val snapshot = getOrCreateGuideSnapshot(url)
+                val snapshot = getOrCreateGuideSnapshot(
+                    url,
+                    traceChunk = chunk,
+                    entryRequestId = entryRequestId
+                )
                 snapshot.takeIf { it.guideChannels.isNotEmpty() }
             }
         }
         if (!skipResolve && unresolved.isNotEmpty() && snapshots.isEmpty()) {
-            GuideEntryTrace.markStage("query", 0L, chunk = chunk)
+            GuideEntryTrace.markStage("query", 0L, chunk, entryRequestId)
             return@withContext emptyMap()
         }
         if (skipResolve) {
             // Named `deferred`, not a small number: a paste must say the head
             // read did no snapshot and no fuzzy pass, not that they were cheap.
-            GuideEntryTrace.markFlag("snapshot=deferred", chunk = chunk)
-            GuideEntryTrace.markFlag("resolve=deferred", chunk = chunk)
+            GuideEntryTrace.markFlag("snapshot=deferred", chunk, entryRequestId)
+            GuideEntryTrace.markFlag("resolve=deferred", chunk, entryRequestId)
         } else {
-            GuideEntryTrace.markStage("snapshot", SystemClock.elapsedRealtime() - stageAtMs, chunk)
+            val snapshotMs = SystemClock.elapsedRealtime() - stageAtMs
+            GuideEntryTrace.markStage("snapshot", snapshotMs, chunk, entryRequestId)
+            if (chunk == "fill") {
+                GuideEntryTrace.markStage(
+                    "deferredSnapshot",
+                    snapshotMs,
+                    chunk,
+                    entryRequestId
+                )
+            }
             GuideEntryTrace.markFlag(
                 when {
                     unresolved.isEmpty() -> "snapshot=skipped"
                     snapshotsWarm -> "warm=hit"
                     else -> "warm=miss(${warmMissReason(guideUrls)})"
                 },
-                chunk = chunk
+                chunk,
+                entryRequestId
             )
         }
         stageAtMs = SystemClock.elapsedRealtime()
@@ -1439,7 +1460,11 @@ class IptvRepository(
             }
         }
         if (!skipResolve) {
-            GuideEntryTrace.markStage("resolve", SystemClock.elapsedRealtime() - stageAtMs, chunk)
+            val resolveMs = SystemClock.elapsedRealtime() - stageAtMs
+            GuideEntryTrace.markStage("resolve", resolveMs, chunk, entryRequestId)
+            if (chunk == "fill") {
+                GuideEntryTrace.markStage("deferredResolve", resolveMs, chunk, entryRequestId)
+            }
         }
         stageAtMs = SystemClock.elapsedRealtime()
 
@@ -1451,7 +1476,7 @@ class IptvRepository(
             playlistIdByProgramKey.putIfAbsent(epgProgramChannelKey(rawId), playlistChannelId)
         }
         if (playlistIdByProgramKey.isEmpty()) {
-            GuideEntryTrace.markStage("query", 0L, chunk = chunk)
+            GuideEntryTrace.markStage("query", 0L, chunk, entryRequestId)
             return@withContext emptyMap()
         }
 
@@ -1485,7 +1510,8 @@ class IptvRepository(
             }
         }
 
-        GuideEntryTrace.markStage("query", SystemClock.elapsedRealtime() - stageAtMs, chunk)
+        val queryMs = SystemClock.elapsedRealtime() - stageAtMs
+        GuideEntryTrace.markStage("query", queryMs, chunk, entryRequestId)
 
         val seen = HashSet<ProgramKey>(rows.size)
         rows.forEach { row ->
@@ -1534,7 +1560,11 @@ class IptvRepository(
         return if (held) "stale" else "dropped"
     }
 
-    private suspend fun getOrCreateGuideSnapshot(epgUrl: String): GuideSnapshot {
+    private suspend fun getOrCreateGuideSnapshot(
+        epgUrl: String,
+        traceChunk: String = "warm",
+        entryRequestId: String? = null
+    ): GuideSnapshot {
         val normalizedGuideUrl = epgUrl.trim()
         if (normalizedGuideUrl.isBlank()) {
             return GuideSnapshot(
@@ -1549,7 +1579,16 @@ class IptvRepository(
             ?.takeIf { it.revision == revision }
             ?.let { return it.snapshot }
 
+        val lockWaitStart = SystemClock.elapsedRealtime()
         return guideSnapshotMutex.withLock {
+            // F5.3 (spec 2026-12-17): name lock-wait separately so a paste can
+            // clear or convict an unrelated warm/import holding the snapshot lock.
+            GuideEntryTrace.markStage(
+                "snapshotLockWait",
+                SystemClock.elapsedRealtime() - lockWaitStart,
+                traceChunk,
+                entryRequestId
+            )
             guideSnapshots[normalizedGuideUrl]
                 ?.takeIf { it.revision == revision }
                 ?.let { return@withLock it.snapshot }

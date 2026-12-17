@@ -77,8 +77,9 @@ class GuideEntryCachePathContractTest {
     @Test
     fun `only the head request writes the entry line`() {
         assertTrue(
-            "the trace filters by chunk",
-            trace.contains("if (chunk != CHUNK_HEAD) return")
+            "the trace filters by entry request identity (head + its fill), not only chunk",
+            trace.contains("entryRequestId == activeRequestId") &&
+                trace.contains("chunk == CHUNK_HEAD")
         )
         assertTrue(
             "and the interactive line needs the rows and the focus",

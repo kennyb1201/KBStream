@@ -12701,7 +12701,7 @@ Log.d(
                                     clockMs = cwClockMs,
                                     completedRowsSnapshot = completedRowsSnapshot,
                                     onPartial = { partial ->
-                                        arrivals.arriveLocalAdvance(partial)
+                                        arrivals.arriveLocalAdvance(partial, settled = false)
                                     }
                                 ).also { fresh ->
                                     if (fresh != null) {

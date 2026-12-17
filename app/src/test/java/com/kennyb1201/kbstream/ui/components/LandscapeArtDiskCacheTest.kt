@@ -46,7 +46,7 @@ class LandscapeArtDiskCacheTest {
             LANDSCAPE_ART_DISK_PREFIX + request.key,
             landscapeArtDiskKey(request.key)
         )
-        assertEquals("landscape_art_v1:", LANDSCAPE_ART_DISK_PREFIX)
+        assertEquals("landscape_art_v2:", LANDSCAPE_ART_DISK_PREFIX)
     }
 
     @Test

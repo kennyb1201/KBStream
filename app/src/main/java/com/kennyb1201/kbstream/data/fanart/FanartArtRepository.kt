@@ -420,27 +420,49 @@ class FanartArtRepository private constructor(context: Context) {
     }
 
     /**
-     * The best banner for a landscape card, or the best thumb when the title
-     * has no banner. Returned at card size (`bigpreview`).
+     * The best thumb and the best banner for a landscape card, from the one
+     * bundle fetch (`art` already loads both lists). Returned at card size
+     * (`bigpreview`).
+     *
+     * Both candidates are exposed separately so the card-art merge can rank a
+     * 16:9 thumb above TMDB and keep the wide banner as a last resort (spec
+     * 2026-12-17, Batch A).
      */
-    suspend fun landscapeArt(kind: FanartKind, id: Int?): FanartLandscapeArt? {
+    suspend fun landscapeArtCandidates(
+        kind: FanartKind,
+        id: Int?
+    ): FanartLandscapeCandidates? {
         val bundle = art(kind, id) ?: return null
-        val banner = pickFanartImage(bundle.banners)
-        if (banner != null) {
-            FanartArtTelemetry.noteLandscape("banner")
-            return FanartLandscapeArt(
-                url = fanartBigPreviewUrl(banner.url),
-                originalUrl = banner.url,
+        val thumb = pickFanartImage(bundle.thumbs)?.let { image ->
+            FanartLandscapeArt(
+                url = fanartBigPreviewUrl(image.url),
+                originalUrl = image.url,
+                source = FanartLandscapeArt.Source.Thumb
+            )
+        }
+        val banner = pickFanartImage(bundle.banners)?.let { image ->
+            FanartLandscapeArt(
+                url = fanartBigPreviewUrl(image.url),
+                originalUrl = image.url,
                 source = FanartLandscapeArt.Source.Banner
             )
         }
-        val thumb = pickFanartImage(bundle.thumbs) ?: return null
-        FanartArtTelemetry.noteLandscape("thumb")
-        return FanartLandscapeArt(
-            url = fanartBigPreviewUrl(thumb.url),
-            originalUrl = thumb.url,
-            source = FanartLandscapeArt.Source.Thumb
+        if (thumb == null && banner == null) return null
+        return FanartLandscapeCandidates(thumb = thumb, banner = banner)
+    }
+
+    /**
+     * The best thumb, or the best banner when the title has no thumb. Kept for
+     * callers that only want one URL; the landscape-card chain uses
+     * [landscapeArtCandidates] so it can place TMDB between thumb and banner.
+     */
+    suspend fun landscapeArt(kind: FanartKind, id: Int?): FanartLandscapeArt? {
+        val candidates = landscapeArtCandidates(kind, id) ?: return null
+        val chosen = candidates.thumb ?: candidates.banner ?: return null
+        FanartArtTelemetry.noteLandscape(
+            if (chosen.source == FanartLandscapeArt.Source.Thumb) "thumb" else "banner"
         )
+        return chosen
     }
 
     /** Drops the session memo (memory pressure, same as the other caches). */
@@ -456,6 +478,12 @@ class FanartArtRepository private constructor(context: Context) {
     ) {
         enum class Source { Banner, Thumb }
     }
+
+    /** Both landscape candidates from one bundle: 16:9 thumb and wide banner. */
+    data class FanartLandscapeCandidates(
+        val thumb: FanartLandscapeArt?,
+        val banner: FanartLandscapeArt?
+    )
 
     companion object {
         /**

@@ -32,7 +32,7 @@ import com.squareup.moshi.Moshi
  * New generation: no row with this prefix has ever been written, so there is
  * nothing to migrate.
  */
-internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v1:"
+internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v2:"
 
 /**
  * How long an entry WITH artwork is trusted: 30 days, the hero artwork cache's

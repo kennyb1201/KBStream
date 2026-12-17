@@ -58,6 +58,44 @@ internal object GuideEntryTrace {
     private val marks = HashSet<String>()
 
     /**
+     * Elapsed-from-entry boundary stamps (spec 2026-12-17, F4). One currency
+     * for the closed line: every stage boundary stamps when it was reached,
+     * and [onFirstRows] computes `unaccounted = leg - lastBoundary`.
+     */
+    private val boundaries = LinkedHashMap<String, Long>()
+
+    /**
+     * The request identity of the current entry (head + the fill serving its
+     * head channels). Reads carrying this id may write the entry line; scroll
+     * and tail reads carry none and write nothing.
+     */
+    private var activeRequestId: String? = null
+
+    /** Attaches the entry's request identity (head -> fill survives on it). */
+    fun attachRequest(id: String) {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return
+            activeRequestId = id
+        }
+    }
+
+    private fun acceptsLocked(chunk: String, entryRequestId: String?): Boolean {
+        if (entryAtMs <= 0L || reported) return false
+        return if (entryRequestId != null) {
+            entryRequestId == activeRequestId
+        } else {
+            chunk == CHUNK_HEAD
+        }
+    }
+
+    private fun stampBoundaryLocked(name: String, atMs: Long = clockMs()) {
+        if (entryAtMs <= 0L || reported) return
+        if (!boundaries.containsKey(name)) {
+            boundaries[name] = (atMs - entryAtMs).coerceAtLeast(0L)
+        }
+    }
+
+    /**
      * What the first window read spent its time in, in the order it spent it
      * (2026-12-07, the 0.9.692 paste).
      *
@@ -72,20 +110,33 @@ internal object GuideEntryTrace {
      * Recorded only while an entry is open and not yet reported, so a scroll's
      * window read costs two clock reads and writes nothing.
      */
-    fun markStage(name: String, ms: Long, chunk: String = CHUNK_HEAD) {
-        // F7: only the entry's own head read may write the entry line. A tail,
-        // fill or scroll read used to be able to contribute a stage to an entry
-        // it did not own (fact 7 of the 2026-12-10 spec), because `marks` had no
-        // request identity at all.
-        if (chunk != CHUNK_HEAD) return
+    fun markStage(name: String, ms: Long, chunk: String = CHUNK_HEAD) =
+        markStage(name, ms, chunk, entryRequestId = null)
+
+    fun markStage(
+        name: String,
+        ms: Long,
+        chunk: String,
+        entryRequestId: String?
+    ) {
         synchronized(lock) {
-            if (entryAtMs <= 0L || reported) return
-            if (!marks.add(name)) return
+            if (!acceptsLocked(chunk, entryRequestId)) return
+            val displayName = when {
+                chunk == "fill" && name == "snapshot" -> "fillSnapshot"
+                chunk == "fill" && name == "resolve" -> "fillResolve"
+                chunk == "fill" && name == "query" -> "fillQuery"
+                chunk == "fill" && name == "publish" -> "fillPublish"
+                else -> name
+            }
+            if (!marks.add(displayName)) return
             val span = ms.coerceAtLeast(0L)
-            stages.append(name).append('=').append(span).append("ms ")
-            lastMark = name
-            if (name == "publish") publishAtMs = clockMs()
-            noteSpanLocked(name, span)
+            stages.append(displayName).append('=').append(span).append("ms ")
+            lastMark = displayName
+            stampBoundaryLocked(displayName)
+            if (displayName == "publish" || displayName == "fillPublish") {
+                publishAtMs = clockMs()
+            }
+            noteSpanLocked(displayName, span)
             noteInteractivePendingLocked()
             noteStalledEntryLocked()
         }
@@ -124,13 +175,32 @@ internal object GuideEntryTrace {
      * halves the entry then paid. The flag rides in the same `stages[...]` list,
      * so the line it lands on already exists.
      */
-    fun markFlag(name: String, chunk: String = CHUNK_HEAD) {
-        if (chunk != CHUNK_HEAD) return
+    fun markFlag(name: String, chunk: String = CHUNK_HEAD) =
+        markFlag(name, chunk, entryRequestId = null)
+
+    fun markFlag(name: String, chunk: String, entryRequestId: String?) {
         synchronized(lock) {
-            if (entryAtMs <= 0L || reported) return
+            if (!acceptsLocked(chunk, entryRequestId)) return
             if (!marks.add(name)) return
             stages.append(name).append(' ')
             lastMark = name
+            noteInteractivePendingLocked()
+            noteStalledEntryLocked()
+        }
+    }
+
+    /**
+     * F4: how many of the head channels the cache-only head answered. Printed
+     * on the entry line so a paste separates "cold match table" (0/8) from a
+     * partial match (7/8).
+     */
+    fun markHeadAnswered(answered: Int, total: Int) {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return
+            if (!marks.add("headAnswered")) return
+            stages.append("headAnswered=").append(answered).append('/').append(total).append(' ')
+            stampBoundaryLocked("headAnswered")
+            lastMark = "headAnswered"
             noteInteractivePendingLocked()
             noteStalledEntryLocked()
         }
@@ -152,6 +222,7 @@ internal object GuideEntryTrace {
             focusLandedAtMs = atMs
             focusLanding = landing
             focusSpanMs = (atMs - entryAtMs).coerceAtLeast(0L)
+            stampBoundaryLocked("focusGrab", atMs)
             noteInteractiveLocked()
         }
         // F1.2 (spec 2026-12-17): focus is a span of its own when it lands
@@ -303,9 +374,11 @@ internal object GuideEntryTrace {
         synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
             if (!marks.add(name)) return
-            val span = (clockMs() - entryAtMs).coerceAtLeast(0L)
+            val now = clockMs()
+            val span = (now - entryAtMs).coerceAtLeast(0L)
             stages.append(name).append('=').append(span).append("ms ")
             lastMark = name
+            stampBoundaryLocked(name, now)
             noteSpanLocked(name, span)
             noteInteractivePendingLocked()
             noteStalledEntryLocked()
@@ -350,9 +423,11 @@ internal object GuideEntryTrace {
             if (entryAtMs <= 0L || reported) return
             if (intentAtMs <= 0L) intentAtMs = entryAtMs
             if (!marks.add("intent")) return
-            val span = (clockMs() - intentAtMs).coerceAtLeast(0L)
+            val now = clockMs()
+            val span = (now - intentAtMs).coerceAtLeast(0L)
             stages.append("intent").append('=').append(span).append("ms ")
             lastMark = "intent"
+            stampBoundaryLocked("intent", now)
             noteSpanLocked("intent", span)
             noteInteractivePendingLocked()
             noteStalledEntryLocked()
@@ -388,6 +463,8 @@ internal object GuideEntryTrace {
             intentAtMs = atMs
             publishAtMs = 0L
             focusSpanMs = -1L
+            activeRequestId = null
+            boundaries.clear()
             marks.clear()
             stages.setLength(0)
             // A new entry's top cost is its own: an 18k-lineup entry must not
@@ -418,17 +495,31 @@ internal object GuideEntryTrace {
             reported = true
             (atMs - startedAt).coerceAtLeast(0L)
         }
-        val (stageText, topText) = synchronized(lock) {
+        val (stageText, topText, boundaryText, unaccounted) = synchronized(lock) {
             val text = stages.toString().trim().also { stages.setLength(0) }
             val top = if (topMs < 0L) "" else " top=$topName=${topMs}ms"
-            text to top
+            val bounds = boundaries.entries.joinToString(" ") { (name, elapsed) ->
+                "$name@t=${elapsed}ms"
+            }
+            val lastBoundary = boundaries.values.maxOrNull() ?: 0L
+            val gap = (leg - lastBoundary).coerceAtLeast(0L)
+            Quad(text, top, bounds, gap)
         }
         PerfTrace.record("guide.entry", leg)
         GuideTrace.note(
             "guide.entry first-row=${leg}ms channels=$channels programs=$programs " +
                 "scope=window match=entry-cached" +
                 (if (stageText.isEmpty()) "" else " stages[$stageText]") +
+                (if (boundaryText.isEmpty()) "" else " accounts[$boundaryText]") +
+                " unaccounted=${unaccounted}ms" +
                 topText
         )
     }
+
+    private data class Quad(
+        val stageText: String,
+        val topText: String,
+        val boundaryText: String,
+        val unaccounted: Long
+    )
 }

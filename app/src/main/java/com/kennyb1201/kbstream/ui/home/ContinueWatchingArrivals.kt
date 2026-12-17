@@ -240,12 +240,42 @@ internal class ContinueWatchingArrivals(
      * still an answer and clears the slot; a failed walk does not call this at
      * all (see the caller), so no answer never empties it.
      */
-    suspend fun arriveLocalAdvance(items: List<UpNextItem>) {
+    suspend fun arriveLocalAdvance(
+        items: List<UpNextItem>,
+        /**
+         * False for an incremental partial answer: cards this leg has not
+         * re-derived yet are HELD from the previous publish until the final
+         * settled answer replaces the slot (spec 2026-12-17, Batch C).
+         */
+        settled: Boolean = true
+    ) {
         arrivals.withLock {
             // The walk's own cards are NOT provisional (F1): they are the fresh
             // answer the gate was waiting for, so the mark is cleared here even
             // if a carried card somehow reaches this call already wearing it.
-            localAdvance = items.map { card -> card.copy(advanceProvisional = false) }
+            val fresh = items.map { card -> card.copy(advanceProvisional = false) }
+            if (settled) {
+                localAdvance = fresh
+            } else {
+                val freshById = LinkedHashMap<String, UpNextItem>(fresh.size)
+                fresh.forEach { card -> freshById[card.id] = card }
+                val merged = ArrayList<UpNextItem>(maxOf(localAdvance.size, fresh.size))
+                val heldIds = HashSet<String>()
+                localAdvance.forEach { existing ->
+                    val replacement = freshById.remove(existing.id)
+                    if (replacement != null) {
+                        merged += replacement
+                    } else {
+                        merged += existing
+                        heldIds += existing.id
+                    }
+                }
+                freshById.values.forEach { card -> merged += card }
+                localAdvance = merged
+                if (heldIds.isNotEmpty()) {
+                    trace("advance held=${heldIds.size}")
+                }
+            }
             publishNow("advance")
         }
     }
@@ -260,7 +290,23 @@ internal class ContinueWatchingArrivals(
         items: List<UpNextItem>
     ) {
         arrivals.withLock {
-            feeds[feed] = items
+            val previous = feeds[feed].orEmpty()
+            val freshById = LinkedHashMap<String, UpNextItem>(items.size)
+            items.forEach { card -> freshById[card.id] = card }
+            val merged = ArrayList<UpNextItem>(maxOf(previous.size, items.size))
+            var held = 0
+            previous.forEach { existing ->
+                val replacement = freshById.remove(existing.id)
+                if (replacement != null) {
+                    merged += replacement
+                } else {
+                    merged += existing
+                    held += 1
+                }
+            }
+            freshById.values.forEach { card -> merged += card }
+            feeds[feed] = merged
+            if (held > 0) trace("feed:${feed.name} held=$held")
             publishNow("feed:${feed.name}")
         }
     }
@@ -332,6 +378,10 @@ internal class ContinueWatchingArrivals(
             locallyFinished(
                 MERGE_ORDER.flatMap { feed -> feeds[feed].orEmpty() }
             )
+        // Positive evidence (locally-finished) applies to held advance cards too:
+        // a card Kenny just finished must never resurrect while a partial leg
+        // carries it (spec 2026-12-17, Batch C).
+        val advanceCards = locallyFinished(localAdvance)
 
         // The advance slot sits INSIDE the local half, after the resume slices
         // and before the tracker cards - exactly where the walk's fresh cards sit
@@ -340,7 +390,7 @@ internal class ContinueWatchingArrivals(
         // contents are unchanged for the same inputs. Only the timing moved.
         val merged =
             dedupeAndSortUpNext(
-                localCards + localAdvance + trackerCards,
+                localCards + advanceCards + trackerCards,
                 resumeAuthority
             )
 
@@ -349,8 +399,8 @@ internal class ContinueWatchingArrivals(
         val result =
             when {
                 merged.isNotEmpty() -> merged
-                localCards.isNotEmpty() || localAdvance.isNotEmpty() ->
-                    dedupeAndSortUpNext(localCards + localAdvance, resumeAuthority)
+                localCards.isNotEmpty() || advanceCards.isNotEmpty() ->
+                    dedupeAndSortUpNext(localCards + advanceCards, resumeAuthority)
                 else -> emptyList()
             }
 

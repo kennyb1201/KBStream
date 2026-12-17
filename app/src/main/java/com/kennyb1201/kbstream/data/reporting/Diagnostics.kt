@@ -658,6 +658,9 @@ object Diagnostics {
             ?.let { report.appendLine(it) }
         // Fanart art counts + the most recent landscape resolve source (counts only).
         report.appendLine(com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.line())
+        report.appendLine(
+            com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.landscapeCountsLine()
+        )
         // Where to Watch state: counts/region only, never title ids, URLs or keys.
         report.appendLine(
             com.kennyb1201.kbstream.data.tmdb.WatchProvidersTelemetry.line(

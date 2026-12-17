@@ -51,7 +51,7 @@ class CwProvisionalAdvanceContractTest {
             "the fresh answer is not provisional, even if a card reached it " +
                 "wearing the mark",
             arrivalsSource.contains(
-                "localAdvance = items.map { card -> card.copy(advanceProvisional = false) }"
+                "val fresh = items.map { card -> card.copy(advanceProvisional = false) }"
             )
         )
         assertTrue(
