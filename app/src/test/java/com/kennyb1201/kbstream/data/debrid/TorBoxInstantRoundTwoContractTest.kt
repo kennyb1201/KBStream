@@ -76,7 +76,7 @@ class TorBoxInstantRoundTwoContractTest {
         assertTrue("the hash path goes through the single flight", body.contains("flights.run("))
         assertTrue(
             "the flight wraps the whole resolve, not just the link call",
-            body.contains("resolveHash(context, stream, hash, premint)")
+            body.contains("resolveHash(context, stream, hash, request, premint)")
         )
         assertTrue(
             "a joined run is reported as the pre-mint hit",

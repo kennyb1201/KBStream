@@ -127,9 +127,13 @@ class MdbListBudgetBlockTest {
             block.contains("val stale = cachedSnapshot?.takeIf { cachedSnapshotKey == apiKey }")
         )
         assertTrue(
-            "and its timestamp is refreshed, so the TTL suppresses the next " +
-                "attempts too",
-            block.contains("if (stale != null) cachedSnapshotAt = now")
+            "a stale fallback is labelled, so the badge leg does not re-stamp " +
+                "it as fresh (F1.5, spec 2026-12-16)",
+            block.contains("lastWatchedSnapshotStale = true")
+        )
+        assertFalse(
+            "and its timestamp is NOT refreshed as if it were a fresh fetch",
+            block.contains("cachedSnapshotAt = now")
         )
         assertTrue(
             "no snapshot: the read says it did not answer rather than \"nothing " +

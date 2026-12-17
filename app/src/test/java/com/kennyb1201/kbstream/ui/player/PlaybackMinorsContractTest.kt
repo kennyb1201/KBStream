@@ -87,9 +87,9 @@ class PlaybackMinorsContractTest {
 
     @Test
     fun `the per-row check and the chipless rows are untouched`() {
-        val body = torbox.substringAfter("suspend fun playableStream(")
+        val body = torbox.substringAfter("private suspend fun prepare(")
         assertTrue(
-            "F1: playableStream still asks per row - the prefetch makes it a memo hit",
+            "F1: the resolve still asks per row - the prefetch makes it a memo hit",
             body.contains("TorBoxClient.checkCached(context, listOf(hash))")
         )
         assertTrue(
@@ -98,8 +98,8 @@ class PlaybackMinorsContractTest {
         )
         assertTrue(
             "F1: a chipless row is not a hash row and never reaches the check",
-            body.contains("if (!isUnresolved(stream)) return@withContext null") &&
-                body.contains("val hash = normalizedHash(stream.infoHash) ?: return@withContext null")
+            body.contains("if (!isUnresolved(stream)) return@withContext PlayableResult(null, \"skipped\")") &&
+                body.contains("val hash = normalizedHash(stream.infoHash) ?: return@withContext PlayableResult(null, \"skipped\")")
         )
         assertTrue(
             "F1: a cloud row is prepared from the account, before any cached check",

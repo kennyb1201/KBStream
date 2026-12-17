@@ -2087,13 +2087,7 @@ class LibraryViewModel @Inject constructor(
             enrich(
                 canonicalAll,
                 version,
-                // F4 (spec 2026-12-16): seed the BingeCat hint from the disk
-                // snapshot before the first row publish when this pass has not
-                // read a live snapshot yet.
-                bingeCatWatched = heldBingeCatHint(
-                    bingecatSnapshot?.watched
-                        ?: bingecatRepository.cachedSnapshot()?.watched
-                ),
+                bingeCatWatched = heldBingeCatHint(bingecatSnapshot?.watched),
                 bingeCatEpisodes = bingeCatEpisodes
             )
 
@@ -2708,6 +2702,11 @@ class LibraryViewModel @Inject constructor(
      */
     private fun heldBingeCatHint(read: Set<String>?): Set<String> {
         if (read != null) bingeCatWatchedHint = read
+        // F4 (spec 2026-12-16): seed from the disk snapshot when this pass
+        // did not read a live one, so cold badges paint before the walk.
+        else runCatching { bingecatRepository.cachedSnapshot()?.watched }
+            .getOrNull()
+            ?.let { bingeCatWatchedHint = it }
         return bingeCatWatchedHint
     }
 

@@ -158,7 +158,7 @@ class PlayerDeepDiveContractTest {
             val resolver = functionBody(src, "private fun resolveAndSwitch(stream: Stream) {")
             assertTrue(
                 "$who must ask TorBox for the CDN link",
-                resolver.contains("TorBoxResolve.playableStream(")
+                resolver.contains("TorBoxResolve.playableResult(")
             )
             assertTrue(
                 "$who must keep the picker open and say why when the resolve fails",

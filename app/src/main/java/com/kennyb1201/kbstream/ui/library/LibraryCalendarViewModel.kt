@@ -329,23 +329,22 @@ class LibraryCalendarViewModel @Inject constructor(
         val entries = ArrayList<AnimeTrackerEntry>()
 
         for ((source, read) in reads) {
-            val legEntries =
+            val answer =
                 try {
-                    when (val answer = read()) {
-                        is AnimeTrackerRead.Ok -> {
-                            animeHeldEntries[source] = answer.entries
-                            answer.entries
-                        }
-                        AnimeTrackerRead.NotConfigured -> {
-                            animeHeldEntries.remove(source)
-                            emptyList()
-                        }
-                        else -> animeHeldEntries[source].orEmpty()
-                    }
+                    read()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "$source watched read failed: ${e.message}", e)
+                    null
+                }
+            val ok = answer as? AnimeTrackerRead.Ok
+            val legEntries =
+                if (ok != null) {
+                    animeHeldEntries[source] = ok.entries
+                    ok.entries
+                } else {
+                    if (answer is AnimeTrackerRead.NotConfigured) animeHeldEntries.remove(source)
                     animeHeldEntries[source].orEmpty()
                 }
 
