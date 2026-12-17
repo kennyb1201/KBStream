@@ -6014,7 +6014,10 @@ fun AppRoot(
     if (mobileNavDestination != null) barDestination.value = mobileNavDestination
     val barMotionMs = rememberMotionMs(KB_SCREEN_TRANSITION_MS)
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    AnimatedVisibility(
+    // The block form, not the ColumnScope/RowScope extension: this sits in the
+    // shell's stacking Box inside the content Row, where the scope-specific
+    // overload does not apply (same rule as the splash below).
+    androidx.compose.animation.AnimatedVisibility(
         // The rail is the same navigation on a wide window, so the bar withdraws
         // there rather than stacking a second copy of the five items. While the
         // IME is up the pill hides too: navigation is not the task while typing,
