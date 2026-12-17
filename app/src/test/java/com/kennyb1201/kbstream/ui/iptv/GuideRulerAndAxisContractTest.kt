@@ -40,7 +40,7 @@ class GuideRulerAndAxisContractTest {
 
     /** The axis refresh and both of its callers. */
     private val refresh = grid.slice(
-        "fun refreshAxisOnEntry(why: String)",
+        "fun refreshAxisOnEntry(why: String, landed: String)",
         "// ENTRY-FOCUS F1b/F1c:"
     )
 
@@ -94,11 +94,22 @@ class GuideRulerAndAxisContractTest {
     fun `entry and the sidebar collapse refresh the axis to now`() {
         assertTrue(
             "F3: guide entry calls the refresh before it lands focus",
-            grab.contains("refreshAxisOnEntry(\"guide-entry\")")
+            grab.contains("refreshAxisOnEntry(\"guide-entry\", \"live\")")
+        )
+        assertTrue(
+            "F1: entry is a new session, so a page from an earlier visit is cleared " +
+                "before the refresh",
+            grab.indexOf("pagedByViewer = false") in 0 until
+                grab.indexOf("refreshAxisOnEntry(\"guide-entry\", \"live\")")
         )
         assertTrue(
             "F3: the sidebar -> grid collapse calls it too",
-            enterGrid.contains("refreshAxisOnEntry(\"sidebar-right\")")
+            enterGrid.contains("refreshAxisOnEntry(\"sidebar-right\", \"channel\")")
+        )
+        assertTrue(
+            "F1: sidebar-Right is a new session too",
+            enterGrid.indexOf("pagedByViewer = false") in 0 until
+                enterGrid.indexOf("refreshAxisOnEntry(\"sidebar-right\", \"channel\")")
         )
     }
 
@@ -109,13 +120,27 @@ class GuideRulerAndAxisContractTest {
             refresh.contains("if (pagedByViewer)")
         )
         assertTrue(
-            "F3: the window only moves forward, to the hour that is live now",
+            "F3/F1: the window anchors to the hour that is live now, even when a " +
+                "previous session paged it forward",
             refresh.contains("val opening = GridWindow.opening(now)") &&
-                refresh.contains("if (opening.startUtcMillis > window.startUtcMillis)")
+                refresh.contains("if (opening != window)")
         )
         assertTrue(
             "F3: the left edge goes back to the live hour, so the first cell is live",
             refresh.contains("timeScroll.scrollTo(0)")
+        )
+        assertTrue(
+            "F1: a stale landing is dropped and the previous axis scroll cancelled " +
+                "before the new scroll-to-0 runs",
+            refresh.contains("pendingFocus = null") &&
+                refresh.contains("axisScrollJob?.cancel()") &&
+                refresh.indexOf("axisScrollJob?.cancel()") in 0 until
+                refresh.indexOf("timeScroll.scrollTo(0)")
+        )
+        assertTrue(
+            "F1: a landing scroll aimed at a cell outside the new window is ignored",
+            grid.contains("cell.endUtcMillis <= window.startUtcMillis") &&
+                grid.contains("cell.startUtcMillis >= window.endUtcMillis")
         )
     }
 
@@ -129,6 +154,18 @@ class GuideRulerAndAxisContractTest {
         assertTrue(
             "F3: and a kept (paged) axis says so",
             refresh.contains("grid axis kept why=\$why paged=true window=\${window.startUtcMillis}")
+        )
+        assertTrue(
+            "F1: the diagnostics line names why, now, window, paged, scroll and landed",
+            refresh.contains("\"guide.axis why=\$why now=\$nowLabel \"") &&
+                refresh.contains("\"paged=\$pagedByViewer scroll=\${timeScroll.value} landed=\$landed\"")
+        )
+        assertTrue(
+            "F1: the phone grid gets the same entry re-anchor",
+            source("com/kennyb1201/kbstream/ui/mobile/GuideGridMobileView.kt")
+                .contains("guide.axis why=entry now=") &&
+                source("com/kennyb1201/kbstream/ui/mobile/GuideGridMobileView.kt")
+                    .contains("window = GridWindow.opening(now)")
         )
     }
 

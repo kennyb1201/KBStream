@@ -47,6 +47,8 @@ import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.ui.iptv.GridCell
 import com.kennyb1201.kbstream.ui.iptv.GridCellScore
 import com.kennyb1201.kbstream.ui.iptv.GridProgram
+import com.kennyb1201.kbstream.data.format.DateFormats
+import com.kennyb1201.kbstream.data.reporting.GuideAxisTrace
 import com.kennyb1201.kbstream.data.reporting.GuideGeometryTrace
 import com.kennyb1201.kbstream.ui.iptv.GridWindow
 import com.kennyb1201.kbstream.ui.iptv.GuideGrid
@@ -146,6 +148,19 @@ internal fun GuideGridMobileView(
     val timeScroll = rememberScrollState()
     val listState = rememberLazyListState()
     var selected by remember { mutableStateOf<Pair<IptvChannelWithEpg, GridCell>?>(null) }
+
+    // Entry is a fresh anchor on the phone too (spec 2026-12-16, F1): the
+    // window goes to the live hour and the viewport returns to its left edge.
+    LaunchedEffect(Unit) {
+        val now = System.currentTimeMillis()
+        window = GridWindow.opening(now)
+        timeScroll.scrollTo(0)
+        GuideAxisTrace.note(
+            "guide.axis why=entry now=${DateFormats.time(now, DateFormats.CLOCK_24H)} " +
+                "window=${DateFormats.time(window.startUtcMillis, DateFormats.CLOCK_24H)} " +
+                "paged=false scroll=${timeScroll.value} landed=live"
+        )
+    }
 
     // F1a/F2a: the TV grid's follow, on this screen's own 30s tick - the SAME
     // [autoFollowWindow] rule, not a mobile fork of it. Only a window the clock

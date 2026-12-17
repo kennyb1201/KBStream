@@ -173,6 +173,7 @@ object Diagnostics {
         // surface started counting.
         RecompositionTrace.lines().forEach { report.appendLine(it) }
         report.appendLine(accountLine())
+        report.appendLine(SupabaseSync.authDiagnosticsLine())
         report.appendLine(profileLine())
         report.appendLine(cleanupLine(app))
         // What each repeating poll is doing, and when it last fired (spec
@@ -251,6 +252,12 @@ object Diagnostics {
         // are paying for a missing index. Plans only - never a row read.
         report.begin("guide-plan")
         guideQueryPlanLine(app)?.let { report.appendLine(it) }
+        // The axis anchor decisions (spec 2026-12-16, F1): one line per entry
+        // and sidebar-Right, so a stale axis can be read without a full paste.
+        if (GuideAxisTrace.lines().isNotEmpty()) {
+            report.begin("guide-axis")
+            GuideAxisTrace.lines().forEach { report.appendLine(it) }
+        }
         // ...and what the guide's FOCUS did on the way in: whether the entry grab
         // was armed at all, whether it landed or exhausted, which guard stood it
         // down, and whether a sidebar collapse hid the sidebar with it. The
@@ -364,6 +371,13 @@ object Diagnostics {
         HeroLaneWorkTrace.line()?.let { report.appendLine(it) }
         playbackLine()?.let { report.appendLine(it) }
         searchLine()?.let { report.appendLine(it) }
+        // Merged TVDB search leg: one counts-only search.tvdb line per wave.
+        com.kennyb1201.kbstream.data.reporting.TvdbSearchDiagnostics.line()
+            ?.let { report.appendLine(it) }
+        // Skip-segment lookups: counts-only intro.lookup line(s), one per playback
+        // lookup (spec 2026-12-16, §6).
+        com.kennyb1201.kbstream.data.reporting.IntroDbLookupDiagnostics.lines()
+            .forEach { report.appendLine(it) }
         // The recovery ladder in between the two lines around it: which decoder
         // failure happened, and whether the session changed engines. Absent on a
         // session whose player never had a decoder problem (see
@@ -620,6 +634,20 @@ object Diagnostics {
         // expired" report travels with what Trakt actually answered. Status
         // and state only - never the device code, the user code or a token.
         TraktPollTrace.lines().forEach { report.appendLine(it) }
+        com.kennyb1201.kbstream.data.trakt.TraktShelfDiagnostics.line()
+            ?.let { report.appendLine(it) }
+        com.kennyb1201.kbstream.data.simkl.SimklStatusDiagnostics.line()
+            ?.let { report.appendLine(it) }
+        com.kennyb1201.kbstream.data.simkl.SimklListsDiagnostics.line()
+            ?.let { report.appendLine(it) }
+        // Fanart art counts + the most recent landscape resolve source (counts only).
+        report.appendLine(com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.line())
+        // Where to Watch state: counts/region only, never title ids, URLs or keys.
+        report.appendLine(
+            com.kennyb1201.kbstream.data.tmdb.WatchProvidersTelemetry.line(
+                AppPreferences.getWatchProvidersEnabled(app)
+            )
+        )
         // The trailer pipeline's PO-token layer: per context, whether the last
         // mint produced a token, whether it came from the cache, or the class of
         // what went wrong, plus whether the last resolve's URLs carried `pot`.

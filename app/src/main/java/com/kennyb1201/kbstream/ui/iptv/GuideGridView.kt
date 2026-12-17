@@ -100,6 +100,8 @@ import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
+import com.kennyb1201.kbstream.data.format.DateFormats
+import com.kennyb1201.kbstream.data.reporting.GuideAxisTrace
 import com.kennyb1201.kbstream.data.reporting.GuideGeometryTrace
 import com.kennyb1201.kbstream.data.reporting.GuideTrace
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
@@ -115,6 +117,7 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -317,6 +320,7 @@ internal fun GuideGridView(
     // The direct handoffs scroll the time axis from a key handler, which cannot
     // suspend: the scroll is a frame's work posted ahead of the focus request.
     val scope = rememberCoroutineScope()
+    var axisScrollJob by remember { mutableStateOf<Job?>(null) }
 
     var window by remember { mutableStateOf(GridWindow.opening(nowMs)) }
     var focusedRow by remember { mutableStateOf(0) }
@@ -486,6 +490,13 @@ internal fun GuideGridView(
      * guide cells is still a little wonky").
      */
     suspend fun scrollTimeTo(row: GridRowModel, cell: GridCell, animate: Boolean) {
+        // A stale landing from before an axis re-anchor must not drag the axis
+        // back to a cell the new window no longer shows (spec 2026-12-16, F1).
+        if (cell.endUtcMillis <= window.startUtcMillis ||
+            cell.startUtcMillis >= window.endUtcMillis
+        ) {
+            return
+        }
         val startDp = row.cells.takeWhile { it.id != cell.id }
             .sumOf { cellWidthDp(it.startUtcMillis, it.endUtcMillis) }
         val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
@@ -1139,19 +1150,36 @@ internal fun GuideGridView(
      * It is not run on every press - entry and the collapse are the moments that
      * have to be current.
      */
-    fun refreshAxisOnEntry(why: String) {
+    fun refreshAxisOnEntry(why: String, landed: String) {
+        val now = System.currentTimeMillis()
+        val nowLabel = DateFormats.time(now, DateFormats.CLOCK_24H)
         if (pagedByViewer) {
             GuideTrace.note("grid axis kept why=$why paged=true window=${window.startUtcMillis}")
+            GuideAxisTrace.note(
+                "guide.axis why=$why now=$nowLabel " +
+                    "window=${DateFormats.time(window.startUtcMillis, DateFormats.CLOCK_24H)} " +
+                    "paged=true scroll=${timeScroll.value} landed=kept"
+            )
             return
         }
-        val now = System.currentTimeMillis()
         val opening = GridWindow.opening(now)
-        if (opening.startUtcMillis > window.startUtcMillis) {
+        // Entry and sidebar-Right are fresh anchors: the window goes to the live
+        // hour even when a previous session paged it forward (spec 2026-12-16, F1).
+        if (opening != window) {
             window = opening
-            // The left edge of the axis is now the live hour, so the first cell is
-            // the live one. The scroll is what made the visible cell disagree with
-            // the window even when the window itself was right.
-            scope.launch { timeScroll.scrollTo(0) }
+        }
+        // Drop any stale landing and cancel the previous axis scroll so the
+        // scroll-to-0 below is ordered before any landing scroll.
+        pendingFocus = null
+        pendingScrollCellId = null
+        axisScrollJob?.cancel()
+        axisScrollJob = scope.launch {
+            timeScroll.scrollTo(0)
+            GuideAxisTrace.note(
+                "guide.axis why=$why now=$nowLabel " +
+                    "window=${DateFormats.time(window.startUtcMillis, DateFormats.CLOCK_24H)} " +
+                    "paged=$pagedByViewer scroll=${timeScroll.value} landed=$landed"
+            )
         }
         GuideTrace.note(
             "grid axis why=$why now=$now window=${window.startUtcMillis} " +
@@ -1214,7 +1242,8 @@ internal fun GuideGridView(
         // F3 (2026-12-12): entry is the first of the two moments the axis has to be
         // current - the reporter's guide was composed two hours before he pressed
         // Right, and the first cell was still noon.
-        refreshAxisOnEntry("guide-entry")
+        pagedByViewer = false
+        refreshAxisOnEntry("guide-entry", "live")
 
         // A hidden sidebar or an empty group list has no row to hold focus, so
         // those entries keep the F6 landing on the channel column. Down-from-header
@@ -1428,7 +1457,10 @@ internal fun GuideGridView(
         val row = rows.getOrNull(rowIndex) ?: return
         // F3: collapsing the sidebar with RIGHT is the other moment the axis has
         // to be live - the same stale window that made entry open on 12 PM.
-        refreshAxisOnEntry("sidebar-right")
+        // Entry/sidebar-Right is a new session: a page from an earlier visit
+        // must not pin a stale axis forever (spec 2026-12-16, F1).
+        pagedByViewer = false
+        refreshAxisOnEntry("sidebar-right", "channel")
         val requester = channelRequesters[row.channelKey]
         val direct = requester != null &&
             runCatching { requester.requestFocus() }.getOrDefault(false)
