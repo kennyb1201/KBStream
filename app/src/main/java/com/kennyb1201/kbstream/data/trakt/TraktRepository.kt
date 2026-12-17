@@ -282,6 +282,10 @@ class TraktRepository private constructor(private val context: Context?) {
     @Volatile
     private var cachedSnapshot: TraktWatchedSnapshot? = null
 
+    /** True when the last snapshot read was served from a stale fallback. */
+    @Volatile
+    internal var lastWatchedSnapshotStale: Boolean = false
+
     @Volatile
     private var cachedSnapshotAt: Long = 0L
 
@@ -1241,9 +1245,10 @@ class TraktRepository private constructor(private val context: Context?) {
      * comes back non-null and the caller may set its marker on it
      * (spec 2026-11-23, F1).
      */
-    private suspend fun watchedSnapshotOrNull(
+    internal suspend fun watchedSnapshotOrNull(
         forceRefresh: Boolean = false
     ): TraktWatchedSnapshot? {
+        lastWatchedSnapshotStale = false
         if (!TraktConfig.isConfigured) return null
         val token = validAccessToken() ?: return null
 
@@ -1324,7 +1329,10 @@ class TraktRepository private constructor(private val context: Context?) {
                     fetch = { page, limit ->
                         api.watchedShows(authorization, page = page, limit = limit)
                     }
-                ) ?: return@withLock previous
+                ) ?: run {
+                    lastWatchedSnapshotStale = previous != null
+                    return@withLock previous
+                }
             } else {
                 null
             }
@@ -1336,7 +1344,10 @@ class TraktRepository private constructor(private val context: Context?) {
                     fetch = { page, limit ->
                         api.watchedMovies(authorization, page = page, limit = limit)
                     }
-                ) ?: return@withLock previous
+                ) ?: run {
+                    lastWatchedSnapshotStale = previous != null
+                    return@withLock previous
+                }
             } else {
                 null
             }
@@ -1599,7 +1610,7 @@ class TraktRepository private constructor(private val context: Context?) {
      * catch up would be a moment of visibly stale resume rows for a write we
      * just made.
      */
-    private fun invalidateWatchedSnapshot() {
+    internal fun invalidateWatchedSnapshot() {
         cachedSnapshot = null
         cachedSnapshotAt = 0L
         cachedSnapshotKey = null

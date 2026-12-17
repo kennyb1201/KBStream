@@ -915,6 +915,9 @@ object MdbListClient {
     @Volatile private var budgetBlockedAt = 0L
     @Volatile private var budgetBlockedKey = ""
 
+    /** True when the last watched snapshot was a stale fallback (F1/F2). */
+    @Volatile internal var lastWatchedSnapshotStale: Boolean = false
+
     /**
      * Per-title audience ratings, keyed "<apiKey>|<mediaType>|<id>".
      *
@@ -2398,6 +2401,7 @@ object MdbListClient {
     ): MdbListWatchedSnapshot? {
         val apiKey = apiKey(context)
         if (apiKey.isBlank()) return null
+        lastWatchedSnapshotStale = false
 
         // A budget block means the day's allowance is gone: the interceptor
         // answers every attempt with the same synthetic 429, so re-entering
@@ -2412,6 +2416,7 @@ object MdbListClient {
         if (budgetBlockedKey == apiKey &&
             isBudgetBlockActive(budgetBlockedAt, System.currentTimeMillis(), SNAPSHOT_TTL_MS)
         ) {
+            lastWatchedSnapshotStale = true
             return cachedSnapshot?.takeIf { cachedSnapshotKey == apiKey }
         }
 
@@ -2578,6 +2583,7 @@ object MdbListClient {
                 if (blockedByLocalBudget) return@withContext null
 
                 if (failedMidWalk) {
+                    lastWatchedSnapshotStale = true
                     // A PARTIAL snapshot is not an option - a key that is not
                     // in it reads as "not watched", so half a history flips
                     // badges the wrong way. Serve the last good copy instead:
@@ -2613,7 +2619,9 @@ object MdbListClient {
                 // the fetch was in flight has already nulled (or re-keyed)
                 // the cache, so this reads empty and the invalidation stands.
                 val stale = cachedSnapshot?.takeIf { cachedSnapshotKey == apiKey }
-                if (stale != null) cachedSnapshotAt = now
+                lastWatchedSnapshotStale = true
+                // Do not re-stamp the stale copy as fresh (F1.5): the block
+                // stamp above already short-circuits retries for its window.
                 return@withLock stale
             }
 

@@ -298,6 +298,9 @@ class LibraryCalendarViewModel @Inject constructor(
      * error is the same statement as a Trakt snapshot that never arrived, and an
      * entry with no exact TMDB title match contributes nothing.
      */
+    /** Last answered entries per anime leg; a failed pass holds them (F1.3). */
+    private val animeHeldEntries = mutableMapOf<String, List<AnimeTrackerEntry>>()
+
     private suspend fun animeWatchedPairs(): Map<String, Set<Pair<Int, Int>>> {
         val reads =
             listOf(
@@ -328,12 +331,22 @@ class LibraryCalendarViewModel @Inject constructor(
         for ((source, read) in reads) {
             val legEntries =
                 try {
-                    (read() as? AnimeTrackerRead.Ok)?.entries.orEmpty()
+                    when (val answer = read()) {
+                        is AnimeTrackerRead.Ok -> {
+                            animeHeldEntries[source] = answer.entries
+                            answer.entries
+                        }
+                        AnimeTrackerRead.NotConfigured -> {
+                            animeHeldEntries.remove(source)
+                            emptyList()
+                        }
+                        else -> animeHeldEntries[source].orEmpty()
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "$source watched read failed: ${e.message}", e)
-                    emptyList()
+                    animeHeldEntries[source].orEmpty()
                 }
 
             entries += AnimeTintRules.watchedEntries(legEntries)

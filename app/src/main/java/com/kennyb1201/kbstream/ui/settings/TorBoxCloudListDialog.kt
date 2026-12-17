@@ -392,7 +392,7 @@ private fun TorBoxAccountBody(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(rows, key = { item -> item.key }) { item ->
-                    val focuser = focusers.getOrPut(item.key) { FocusRequester() }
+                    val focuser = remember(item.key) { focusers.getOrPut(item.key) { FocusRequester() } }
                     TorBoxItemRow(
                         item = item,
                         touch = touch,

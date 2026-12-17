@@ -336,7 +336,8 @@ class SimklDiskServeWhileParkedContractTest {
             repository.contains(
                 "?: completedMovieKeysFromDiskLocked(\n" +
                     "                            accessToken = accessToken,\n" +
-                    "                            now = now\n" +
+                    "                            now = now,\n" +
+                    "                            allowExpired = true\n" +
                     "                        )"
             )
         )

@@ -1862,23 +1862,59 @@ object Diagnostics {
             // this line exists: "connected here, false there" is what tells
             // "never connected on this device" apart from "connected but not
             // syncing" (spec 2026-11-13, F6.1). Connected yes/no only.
+            val stats = watchedCacheStats(context, profile.id)
+            val legSnapshot =
+                com.kennyb1201.kbstream.data.watched.MarkerLegRegistry.snapshot(profile.id)
             lines += "  marker$marker${profileLabel(profiles, profile.id)}: " +
                 "simkl=${simklConnected(context, profile.id)}" +
                 " kitsu=${kitsuConnected(context, profile.id)}" +
                 " mal=${malConnected(context, profile.id)}" +
                 " anilist=${anilistConnected(context, profile.id)}" +
                 " overrides=${overridesCount(context, profile.id)}" +
-                " cache=${watchedCacheCounts(context, profile.id)}"
+                " removedStamps=${removedStampsCount(context, profile.id)}" +
+                " cache=${stats?.cache ?: "unreadable"}" +
+                " stalePos=${stats?.stalePos ?: 0}" +
+                " held=${legSnapshot?.held ?: 0}"
+            legSnapshot?.legs?.forEach { leg ->
+                val answer =
+                    when {
+                        !leg.configured -> "unconfigured"
+                        leg.answered && leg.stale -> "stale"
+                        leg.answered -> "fresh"
+                        else -> "no"
+                    }
+                val sets =
+                    if (leg.leg == com.kennyb1201.kbstream.data.watched.MarkerLeg.SIMKL_MOVIES) {
+                        "m:${leg.movieKeys}"
+                    } else {
+                        "s:${leg.showKeys}${if (leg.episodeKeys > 0) "/${leg.episodeKeys}" else ""}"
+                    }
+                lines += "    leg ${leg.leg.id}${leg.leg.name.removePrefix("SIMKL_").lowercase().takeIf { leg.leg.name.startsWith("SIMKL_") }?.let { "[$it]" }.orEmpty()}: " +
+                    "configured=${leg.configured} answered=$answer" +
+                    (leg.reason?.let { " reason=$it" } ?: "") +
+                    (if (leg.answered && leg.answerAtMs > 0L) {
+                        " age=${com.kennyb1201.kbstream.data.watched.MarkerLegGate.formatAge(System.currentTimeMillis() - leg.answerAtMs)}"
+                    } else {
+                        ""
+                    }) +
+                    " sets=$sets"
+            }
         }
         lines
     }
 
-    /** "watched/eye/total" rows in a profile's own watched-status cache. */
-    private fun watchedCacheCounts(context: Context, profileId: String): String = runCatching {
+    private data class WatchedCacheStats(
+        val cache: String,
+        val stalePos: Int
+    )
+
+    /** Fresh/stale counts from a profile's own watched-status cache. */
+    private fun watchedCacheStats(context: Context, profileId: String): WatchedCacheStats? = runCatching {
         val file = context.getDatabasePath(
             ProfileStorage.dbName(profileId, "kbstream_watch_history")
         )
-        if (!file.exists()) return@runCatching "none"
+        if (!file.exists()) return@runCatching WatchedCacheStats("none", 0)
+        val staleBefore = System.currentTimeMillis() - 6L * 60L * 60L * 1000L
         // Read-write, not read-only: a read-only open of a WAL database can
         // fail outright when the -wal/-shm pair needs recovery. The
         // existence check above is what keeps this from CREATING a database.
@@ -1886,15 +1922,30 @@ object Diagnostics {
             db.rawQuery(
                 "SELECT COUNT(*), " +
                     "SUM(CASE WHEN isWatched THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN isPartiallyWatched THEN 1 ELSE 0 END) " +
+                    "SUM(CASE WHEN isPartiallyWatched THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN (isWatched = 1 OR isPartiallyWatched = 1) " +
+                    "AND updatedAt < ? THEN 1 ELSE 0 END) " +
                     "FROM watched_status_cache",
-                null
+                arrayOf(staleBefore.toString())
             ).use { cursor ->
-                if (!cursor.moveToFirst()) return@use "empty"
-                "${cursor.getInt(1)}/${cursor.getInt(2)}/${cursor.getInt(0)}"
+                if (!cursor.moveToFirst()) return@use WatchedCacheStats("empty", 0)
+                WatchedCacheStats(
+                    cache = "${cursor.getInt(1)}/${cursor.getInt(2)}/${cursor.getInt(0)}",
+                    stalePos = cursor.getInt(3)
+                )
             }
         }
-    }.getOrElse { "unreadable" }
+    }.getOrNull()
+
+    private fun removedStampsCount(context: Context, profileId: String): Int = runCatching {
+        Prefs.file(context, ProfileStorage.prefsName(profileId, "kbstream_watched_overrides"))
+            .getString(
+                com.kennyb1201.kbstream.data.sync.WatchedOverridesRules.REMOVED_KEY,
+                null
+            )
+            ?.let { com.kennyb1201.kbstream.data.sync.WatchedOverridesRules.decodeStamps(it).size }
+            ?: 0
+    }.getOrDefault(0)
 
     /** Manual "Mark as Watched" keys — they override everything from Simkl. */
     private fun overridesCount(context: Context, profileId: String): Int = runCatching {

@@ -47,7 +47,14 @@ interface WatchedStatusDao {
     @Query("DELETE FROM watched_status_cache WHERE key = :key")
     suspend fun deleteByKey(key: String)
 
-    @Query("DELETE FROM watched_status_cache WHERE updatedAt < :minUpdatedAt")
+    // F2 (spec 2026-12-16): the 14-day prune never deletes a positive proof.
+    // A positive row is lowered only by an answered clear (which overwrites it
+    // with a negative) or an explicit unmark; age alone cannot blank a badge.
+    @Query(
+        "DELETE FROM watched_status_cache " +
+            "WHERE updatedAt < :minUpdatedAt " +
+            "AND isWatched = 0 AND isPartiallyWatched = 0"
+    )
     suspend fun deleteOlderThan(minUpdatedAt: Long)
 
     @Query("DELETE FROM watched_status_cache")

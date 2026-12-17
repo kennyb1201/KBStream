@@ -20473,6 +20473,21 @@ private suspend fun calculateEpisodesRemaining(
                     return@launch
                 }
 
+                // F4 (spec 2026-12-16): paint from disk (including stale
+                // positives) before the slow tracker legs run.
+                val (seededWatched, seededPartial) =
+                    watchedStatusRepository.seedWatchedKeysFromCache(preloadItems)
+                val seedCurrent =
+                    watchedRefreshMutex
+                        .withLock {
+                            requestVersion ==
+                                watchedRefreshVersion
+                        }
+                if (seedCurrent) {
+                    _watchedKeys.value = seededWatched
+                    _partialWatchedKeys.value = seededPartial - seededWatched
+                }
+
                 // F2 (spec 2026-12-01, the movies-pair gate): ONE preload for
                 // both badge halves. The two sequential calls each ran a full
                 // preload - two remote-set decisions, two activities polls, and

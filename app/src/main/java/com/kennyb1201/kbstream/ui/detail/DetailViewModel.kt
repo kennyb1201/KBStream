@@ -537,9 +537,29 @@ class DetailViewModel @Inject constructor(
                     title = title,
                     season = progressSeason
                 )
-                _animeWatchedEpisodes.value = evidence.pairs
-                animeKeysReadFor = imdbId.ifBlank {
-                    _tmdbDetail.value?.id?.takeIf { it > 0 }?.let { id -> "tmdb:$id" }.orEmpty()
+                // F1.3 (spec 2026-12-16): a configured anime leg that did not
+                // answer holds the previous ticks. Only an answered read moves
+                // the set and marks the leg complete; an unconfigured leg is
+                // answered (nothing to ask) and contributes an empty set.
+                if (evidence.answered) {
+                    _animeWatchedEpisodes.value = evidence.pairs
+                    animeKeysReadFor = imdbId.ifBlank {
+                        _tmdbDetail.value?.id?.takeIf { it > 0 }?.let { id -> "tmdb:$id" }.orEmpty()
+                    }
+                    if (imdbId.isNotBlank() && imdbId == this@DetailViewModel.imdbId) {
+                        val localCompleted =
+                            runCatching {
+                                refreshLocalWatchState(
+                                    parentId = imdbId,
+                                    normalizedType = "series",
+                                    tmdbId = _tmdbDetail.value?.id,
+                                    cloudResumeFallback = false
+                                )
+                            }.getOrNull()
+                        if (localCompleted != null) {
+                            publishWatchedEpisodeKeys(imdbId, localCompleted)
+                        }
+                    }
                 }
                 val malId = identity.malId ?: return@withContext
                 val themes = AnimeThemesClient.fetchThemes(malId, title)
@@ -639,6 +659,7 @@ class DetailViewModel @Inject constructor(
      */
     private var watchedKeysParentId: String? = null
     private var watchedKeysComplete = false
+    private var lastLocalCompletedEntries: List<WatchHistoryEntity> = emptyList()
 
     /**
      * Local marks made while a rebuild is in flight (F2). The rebuild's read of
@@ -1573,6 +1594,7 @@ class DetailViewModel @Inject constructor(
         }
         logWatchedLeg("simkl", parentId, episodes, cause)
         publishHistoryPresence(parentId)
+        republishForLeg(parentId)
     }
 
     private fun applyMdbListLeg(
@@ -1590,6 +1612,7 @@ class DetailViewModel @Inject constructor(
         }
         logWatchedLeg("mdblist", parentId, episodes, cause)
         publishHistoryPresence(parentId)
+        republishForLeg(parentId)
     }
 
     private fun applyTraktLeg(
@@ -1607,6 +1630,7 @@ class DetailViewModel @Inject constructor(
         }
         logWatchedLeg("trakt", parentId, episodes, cause)
         publishHistoryPresence(parentId)
+        republishForLeg(parentId)
     }
 
     /** BingeCat's leg, on the four legs' one rule: an answered read moves state. */
@@ -1637,6 +1661,14 @@ class DetailViewModel @Inject constructor(
             origin = if (episodes != null) bingecatAnswerOrigin else null
         )
         publishHistoryPresence(parentId)
+        republishForLeg(parentId)
+    }
+
+    /** F1.4: each answering leg republishes immediately, not on the slowest leg. */
+    private fun republishForLeg(parentId: String) {
+        if (parentId == imdbId && watchedKeysParentId == parentId) {
+            publishWatchedEpisodeKeys(parentId, lastLocalCompletedEntries)
+        }
     }
 
     /**
@@ -1913,6 +1945,7 @@ class DetailViewModel @Inject constructor(
         // legs, which are per active profile too (see
         // [publishWatchedEpisodeKeys] for why nothing is withheld any more).
         _completedEpisodeIds.value = completedEntries.map { it.id }.toSet()
+        lastLocalCompletedEntries = completedEntries
 
         publishWatchedEpisodeKeys(parentId, completedEntries)
     }

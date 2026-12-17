@@ -476,7 +476,17 @@ class WatchedStatusRepository(
         cacheMutex.withLock {
             diskEntries.forEach { entry ->
 
+                // F2 (spec 2026-12-16): stale positives are served too. Age
+                // alone never blanks a badge; only an answered clear or an
+                // explicit unmark lowers it. Negatives keep their short TTL.
+                val positive =
+                    MarkerLegGate.isPositive(
+                        entry.isWatched,
+                        entry.isPartiallyWatched
+                    )
+
                 if (
+                    positive ||
                     now - entry.updatedAt <
                     ttlMsFor(
                         entry.isWatched,
@@ -537,21 +547,23 @@ class WatchedStatusRepository(
         // Simkl sets so badges merge both trackers. Fetched BEFORE the
         // Simkl early-return below — a user with only an MDBList key set
         // (no Simkl auth) must still get MDBList-backed badges.
-        refreshMdbListSetsIfNeeded(
-            appContext = appContext,
-            now = now,
-            force = forceRemoteRefresh,
-            profileAtStart = profileAtStart
-        )
+        val mdbListLeg =
+            refreshMdbListSetsIfNeeded(
+                appContext = appContext,
+                now = now,
+                force = forceRemoteRefresh,
+                profileAtStart = profileAtStart
+            )
 
         // And Trakt's, on the same terms: before the Simkl early return, so a
         // profile that connected only Trakt still gets its badges.
-        refreshTraktSetsIfNeeded(
-            appContext = appContext,
-            now = now,
-            force = forceRemoteRefresh,
-            profileAtStart = profileAtStart
-        )
+        val traktLeg =
+            refreshTraktSetsIfNeeded(
+                appContext = appContext,
+                now = now,
+                force = forceRemoteRefresh,
+                profileAtStart = profileAtStart
+            )
 
         if (
             !simklConfigured
@@ -561,6 +573,19 @@ class WatchedStatusRepository(
                 "Skipping SIMKL watched preload: " +
                     "not authenticated"
             )
+
+            // F3 (spec 2026-12-16): unconfigured is no leg at all. Zero its
+            // sets for resolving (a lost token must not keep proving titles)
+            // while persisted positives stand under F2 until an answered leg
+            // or an explicit unmark settles them.
+            cacheMutex.withLock {
+                completedMovieKeys = emptySet()
+                completedShowImdbIds = emptySet()
+                partialShowImdbIds = emptySet()
+                completedShowTmdbKeys = emptySet()
+                partialShowTmdbKeys = emptySet()
+                simklSetsFetchedAt = 0L
+            }
 
             // Still resolve + persist: with only an MDBList key set (no
             // Simkl auth) this is the ONLY remote badge source.
@@ -572,16 +597,26 @@ class WatchedStatusRepository(
                 return
             }
 
+            val legs =
+                listOf(
+                    MarkerLegAnswer.unconfigured(MarkerLeg.SIMKL_MOVIES),
+                    MarkerLegAnswer.unconfigured(MarkerLeg.SIMKL_SHOWS),
+                    mdbListLeg,
+                    traktLeg
+                )
             val mdbListOnlyEntities =
                 resolveWithMergedRemoteSets(
                     items = needsLookup,
                     now = now
                 )
 
-            persistResolvedEntities(
+            val held = persistResolvedEntities(
                 entities = mdbListOnlyEntities,
-                now = now
+                now = now,
+                legs = legs
             )
+
+            recordMarkerLegs(legs, held = held, now = now)
 
             _watchedStateVersion.value =
                 System.currentTimeMillis()
@@ -661,12 +696,34 @@ class WatchedStatusRepository(
         val refreshShowSets =
             forceRemoteRefresh || remoteSetsCold || remoteSetsStale || sectionChanges.shows
 
-        // Hoisted out of the block below: whether the marker sets could be read
-        // also decides what this pass may PERSIST (see persistResolvedEntities).
+        // F1 (spec 2026-12-16): every leg reports configured / answered /
+        // fresh-or-stale / answer mint time. A leg that did not answer holds
+        // clears; it never contributes an empty set.
         var refreshFailed = false
-        // Only the SHOW sets: a movie failure says nothing about a series, and
-        // withholding series clears for it would keep an unmark on screen.
+        var movieSetsUnreadable = false
         var showSetsUnreadable = false
+        var simklMovieLeg: MarkerLegAnswer =
+            if (simklSetsFetchedAtBefore > 0L && !refreshMovieSets) {
+                MarkerLegAnswer.answered(
+                    MarkerLeg.SIMKL_MOVIES,
+                    atMs = simklSetsFetchedAtBefore,
+                    stale = now - simklSetsFetchedAtBefore >= REMOTE_SET_TTL_MS,
+                    movieKeys = previousCompletedMovieKeys.size
+                )
+            } else {
+                MarkerLegAnswer.notAnswered(MarkerLeg.SIMKL_MOVIES, "cold")
+            }
+        var simklShowLeg: MarkerLegAnswer =
+            if (simklSetsFetchedAtBefore > 0L && !refreshShowSets) {
+                MarkerLegAnswer.answered(
+                    MarkerLeg.SIMKL_SHOWS,
+                    atMs = simklSetsFetchedAtBefore,
+                    stale = now - simklSetsFetchedAtBefore >= REMOTE_SET_TTL_MS,
+                    showKeys = previousCompletedShowImdbIds.size
+                )
+            } else {
+                MarkerLegAnswer.notAnswered(MarkerLeg.SIMKL_SHOWS, "cold")
+            }
 
         if (
             shouldRefreshRemoteSets
@@ -682,7 +739,7 @@ class WatchedStatusRepository(
             ) {
                 val failure = attempt.failure ?: return
                 refreshFailed = true
-                if (showSet) showSetsUnreadable = true
+                if (showSet) showSetsUnreadable = true else movieSetsUnreadable = true
                 Log.e(
                     "WATCHED_REPO",
                     "$what failed: " +
@@ -702,6 +759,20 @@ class WatchedStatusRepository(
                     }
                 noteFailure("getCompletedMovieKeys", movieAttempt)
                 refreshedMovieKeys = movieAttempt.keys
+                simklMovieLeg =
+                    if (movieAttempt.failure != null) {
+                        MarkerLegAnswer.notAnswered(MarkerLeg.SIMKL_MOVIES, "failure")
+                    } else {
+                        val at =
+                            simklRepository.cachedCompletedMovieKeysFetchedAt
+                                .takeIf { it > 0L } ?: now
+                        MarkerLegAnswer.answered(
+                            MarkerLeg.SIMKL_MOVIES,
+                            atMs = at,
+                            stale = now - at >= REMOTE_SET_TTL_MS,
+                            movieKeys = refreshedMovieKeys.size
+                        )
+                    }
             }
 
             // This reads one cached/all-show SIMKL response, not one request
@@ -756,6 +827,25 @@ class WatchedStatusRepository(
                     }
                 noteFailure("getPartiallyWatchedShowTmdbKeys", partialTmdbAttempt, showSet = true)
                 refreshedPartialShowTmdbKeys = partialTmdbAttempt.keys
+
+                simklShowLeg =
+                    if (showAttempt.failure != null ||
+                        partialAttempt.failure != null ||
+                        showTmdbAttempt.failure != null ||
+                        partialTmdbAttempt.failure != null
+                    ) {
+                        MarkerLegAnswer.notAnswered(MarkerLeg.SIMKL_SHOWS, "failure")
+                    } else {
+                        val at =
+                            simklRepository.cachedAllShowItemsBlobUpdatedAt
+                                .takeIf { it > 0L } ?: now
+                        MarkerLegAnswer.answered(
+                            MarkerLeg.SIMKL_SHOWS,
+                            atMs = at,
+                            stale = now - at >= REMOTE_SET_TTL_MS,
+                            showKeys = refreshedShowImdbIds.size
+                        )
+                    }
             }
 
             cacheMutex.withLock {
@@ -779,7 +869,7 @@ class WatchedStatusRepository(
                 // stamping them as fresh is what turned one timeout into 15
                 // minutes of missing Simkl checkmarks with a retry storm on
                 // top — see [SimklMarkerRefreshRules].
-                if (!refreshFailed) {
+                if (!movieSetsUnreadable && !showSetsUnreadable) {
                     simklSetsFetchedAt =
                         now
                 }
@@ -794,6 +884,13 @@ class WatchedStatusRepository(
             )
         }
 
+        val legs =
+            listOf(
+                simklMovieLeg,
+                simklShowLeg,
+                mdbListLeg,
+                traktLeg
+            )
         val resolvedEntities =
             if (profileChanged()) {
                 Log.i(
@@ -808,15 +905,18 @@ class WatchedStatusRepository(
                 )
             }
 
-        persistResolvedEntities(
+        val held = persistResolvedEntities(
             entities = resolvedEntities,
             now = now,
-            holdUnprovenSeriesClears = showSetsUnreadable
+            legs = legs
         )
+        recordMarkerLegs(legs, held = held, now = now)
 
         if (
-            forceRemoteRefresh ||
-            activityChanged
+            (forceRemoteRefresh ||
+                activityChanged) &&
+            !movieSetsUnreadable &&
+            !showSetsUnreadable
         ) {
             try {
                 simklRepository
@@ -886,6 +986,61 @@ class WatchedStatusRepository(
      * The order is the callers' contract: watched first, partial second, exactly
      * the two sets the two calls returned, so a checkmark still wins the corner.
      */
+    /**
+     * F4 (spec 2026-12-16): seed the marker cache from disk before any tracker
+     * leg runs, including stale positives, so Home's first paint already has
+     * every badge proof on disk. Negatives keep the short TTL.
+     */
+    suspend fun seedWatchedKeysFromCache(
+        items: List<Pair<String, String>>
+    ): Pair<Set<String>, Set<String>> {
+        val now = System.currentTimeMillis()
+        val normalized =
+            items
+                .asSequence()
+                .mapNotNull { (id, type) ->
+                    val trimmed = id.trim()
+                    if (trimmed.isBlank()) null else trimmed to normalizeType(type)
+                }
+                .distinct()
+                .toList()
+        if (normalized.isEmpty()) return emptySet<String>() to emptySet()
+
+        val rows =
+            try {
+                normalized
+                    .map { (id, type) -> cacheKey(id, type) }
+                    .chunked(SQLITE_MAX_QUERY_VARIABLES)
+                    .flatMap { chunk -> watchedStatusDao.getByKeys(chunk) }
+            } catch (e: Exception) {
+                Log.e("WATCHED_REPO", "seed disk lookup failed: ${e.message}", e)
+                emptyList()
+            }
+
+        cacheMutex.withLock {
+            rows.forEach { entry ->
+                val positive =
+                    MarkerLegGate.isPositive(entry.isWatched, entry.isPartiallyWatched)
+                if (positive || now - entry.updatedAt < NEGATIVE_CACHE_TTL_MS) {
+                    val existing = cache[entry.key]
+                    val keepExisting =
+                        existing != null &&
+                            (existing.first >= entry.updatedAt ||
+                                (MarkerLegGate.isPositive(
+                                    existing.second.isWatched,
+                                    existing.second.isPartiallyWatched
+                                ) && !positive))
+                    if (!keepExisting) {
+                        cache[entry.key] =
+                            entry.updatedAt to
+                                WatchedCacheEntry(entry.isWatched, entry.isPartiallyWatched)
+                    }
+                }
+            }
+        }
+        return watchedKeysFromCache(normalized) to partialWatchedKeysFromCache(normalized)
+    }
+
     suspend fun preloadAndGetWatchedAndPartialKeys(
         items: List<Pair<String, String>>
     ): Pair<Set<String>, Set<String>> {
@@ -962,6 +1117,13 @@ class WatchedStatusRepository(
             // to MDBList was overwritten on the next read by the pre-unmark
             // snapshot - the checkmark came back after the unmark.
             mdbListFetchedAt = 0L
+            // F7 gap (spec 2026-12-16): Trakt too, so a post-unmark resolve
+            // cannot use a pre-write Trakt copy for the next 15 minutes.
+            traktFetchedAt =
+                    0L
+        }
+        runCatching {
+            TraktRepository.getInstance(context).invalidateWatchedSnapshot()
         }
 
         _watchedStateVersion.value =
@@ -3844,19 +4006,29 @@ class WatchedStatusRepository(
         now: Long,
         force: Boolean,
         profileAtStart: String?
-    ) {
+    ): MarkerLegAnswer {
         if (appContext == null) {
-            return
+            return MarkerLegAnswer.unconfigured(MarkerLeg.MDBLIST)
         }
 
         if (!MdbListClient.isConfigured(appContext)) {
-            return
+            return MarkerLegAnswer.unconfigured(MarkerLeg.MDBLIST)
         }
 
-        val stale = now - mdbListFetchedAt >= REMOTE_SET_TTL_MS
+        val previousAt = mdbListFetchedAt
+        val stale = now - previousAt >= REMOTE_SET_TTL_MS
 
-        if (!force && !stale) {
-            return
+        if (!force && !stale && previousAt > 0L) {
+            return cacheMutex.withLock {
+                MarkerLegAnswer.answered(
+                    MarkerLeg.MDBLIST,
+                    atMs = previousAt,
+                    stale = false,
+                    movieKeys = mdbListMovieKeys.size,
+                    showKeys = mdbListStartedShowKeys.size,
+                    episodeKeys = mdbListEpisodeKeys.size
+                )
+            }
         }
 
         val snapshot =
@@ -3873,8 +4045,28 @@ class WatchedStatusRepository(
                 null
             }
 
+        // An empty snapshot is not adopted (failure-collapsed and genuinely
+        // empty are indistinguishable here): keep it as not-answered, per F1.3(b).
         if (snapshot == null || snapshot.isEmpty) {
-            return
+            return MarkerLegAnswer.notAnswered(MarkerLeg.MDBLIST, "empty-or-failed")
+        }
+
+        // A stale fallback (budget block / failed mid-walk) may serve or hold
+        // markers but must not re-stamp the leg as fresh (F1.5).
+        if (MdbListClient.lastWatchedSnapshotStale) {
+            cacheMutex.withLock {
+                mdbListMovieKeys = snapshot.movieKeys
+                mdbListEpisodeKeys = snapshot.episodeKeys
+                mdbListStartedShowKeys = snapshot.startedShowKeys
+            }
+            return MarkerLegAnswer.answered(
+                MarkerLeg.MDBLIST,
+                atMs = previousAt,
+                stale = true,
+                movieKeys = snapshot.movieKeys.size,
+                showKeys = snapshot.startedShowKeys.size,
+                episodeKeys = snapshot.episodeKeys.size
+            )
         }
 
         // Drop the result if the profile switched during the fetch: the
@@ -3889,7 +4081,7 @@ class WatchedStatusRepository(
                 "WATCHED_REPO",
                 "MDBList snapshot dropped: profile switched mid-fetch"
             )
-            return
+            return MarkerLegAnswer.notAnswered(MarkerLeg.MDBLIST, "profile-switch")
         }
 
         cacheMutex.withLock {
@@ -3906,6 +4098,14 @@ class WatchedStatusRepository(
                 "episodes=${snapshot.episodeKeys.size}, " +
                 "shows=${snapshot.startedShowKeys.size}"
         )
+        return MarkerLegAnswer.answered(
+            MarkerLeg.MDBLIST,
+            atMs = now,
+            stale = false,
+            movieKeys = snapshot.movieKeys.size,
+            showKeys = snapshot.startedShowKeys.size,
+            episodeKeys = snapshot.episodeKeys.size
+        )
     }
 
     /**
@@ -3919,16 +4119,30 @@ class WatchedStatusRepository(
         now: Long,
         force: Boolean,
         profileAtStart: String?
-    ) {
-        val context = appContext ?: return
+    ): MarkerLegAnswer {
+        val context = appContext ?: return MarkerLegAnswer.unconfigured(MarkerLeg.TRAKT)
         val traktRepository = TraktRepository.getInstance(context)
-        if (!traktRepository.isConfigured() || !traktRepository.hasToken()) return
+        if (!traktRepository.isConfigured() || !traktRepository.hasToken()) {
+            return MarkerLegAnswer.unconfigured(MarkerLeg.TRAKT)
+        }
 
-        val stale = now - traktFetchedAt >= REMOTE_SET_TTL_MS
-        if (!force && !stale) return
+        val previousAt = traktFetchedAt
+        val stale = now - previousAt >= REMOTE_SET_TTL_MS
+        if (!force && !stale && previousAt > 0L) {
+            return cacheMutex.withLock {
+                MarkerLegAnswer.answered(
+                    MarkerLeg.TRAKT,
+                    atMs = previousAt,
+                    stale = false,
+                    movieKeys = traktMovieKeys.size,
+                    showKeys = traktStartedShowKeys.size,
+                    episodeKeys = traktCompletedShowKeys.size
+                )
+            }
+        }
 
         val snapshot = try {
-            traktRepository.watchedSnapshot(forceRefresh = force)
+            traktRepository.watchedSnapshotOrNull(forceRefresh = force)
         } catch (e: Exception) {
             Log.e(
                 "WATCHED_REPO",
@@ -3938,7 +4152,22 @@ class WatchedStatusRepository(
             null
         }
 
-        if (snapshot == null || snapshot.isEmpty) return
+        if (snapshot == null || snapshot.isEmpty) {
+            return MarkerLegAnswer.notAnswered(MarkerLeg.TRAKT, "empty-or-failed")
+        }
+
+        if (traktRepository.lastWatchedSnapshotStale) {
+            return cacheMutex.withLock {
+                MarkerLegAnswer.answered(
+                    MarkerLeg.TRAKT,
+                    atMs = if (previousAt > 0L) previousAt else now,
+                    stale = true,
+                    movieKeys = traktMovieKeys.size,
+                    showKeys = traktStartedShowKeys.size,
+                    episodeKeys = traktCompletedShowKeys.size
+                )
+            }
+        }
 
         // Same mid-fetch profile rule as the other two: the snapshot was read
         // with the OLD profile's token, and adopting it would badge the new
@@ -3950,7 +4179,7 @@ class WatchedStatusRepository(
                 "WATCHED_REPO",
                 "Trakt snapshot dropped: profile switched mid-fetch"
             )
-            return
+            return MarkerLegAnswer.notAnswered(MarkerLeg.TRAKT, "profile-switch")
         }
 
         cacheMutex.withLock {
@@ -3966,6 +4195,14 @@ class WatchedStatusRepository(
                 "movies=${snapshot.movieKeys.size}, " +
                 "shows=${snapshot.startedShowKeys.size}, " +
                 "finished=${snapshot.completedShowKeys.size}"
+        )
+        return MarkerLegAnswer.answered(
+            MarkerLeg.TRAKT,
+            atMs = now,
+            stale = false,
+            movieKeys = snapshot.movieKeys.size,
+            showKeys = snapshot.startedShowKeys.size,
+            episodeKeys = snapshot.completedShowKeys.size
         )
     }
 
@@ -4167,29 +4404,62 @@ class WatchedStatusRepository(
         entities: List<WatchedStatusEntity>,
         now: Long,
         /**
-         * The Simkl show sets could not be read this pass, so a series that
-         * resolves to "nothing" resolved it against sets that were not there.
-         *
-         * Those clears are DROPPED rather than written: the un-watched answer is
-         * unproven, and writing it is what made a Simkl outage degrade the
-         * persisted rows permanently (2026-12-03, the checkmarks that "keep
-         * missing" - each pass wrote false over the good rows, so the badges
-         * stayed gone even after the next build or restart). A clear proven by
-         * the local rows still writes: only the remote half is withheld, and a
-         * successful read on the next preload re-resolves every held title.
+         * F1/F2 (spec 2026-12-16): the leg outcomes for this resolve. When
+         * non-null, a clear persists only if every configured leg that could
+         * prove the title answered, and no stale answer is older than the
+         * positive proof it would erase. Null is used by the local mark/unmark
+         * write paths, where explicit user intent is the proof.
          */
-        holdUnprovenSeriesClears: Boolean = false
-    ) {
-        val writable =
-            if (holdUnprovenSeriesClears) {
-                entities.filterNot { entity ->
-                    entity.mediaType == "series" &&
-                        !entity.isWatched &&
-                        !entity.isPartiallyWatched
-                }
-            } else {
-                entities
+        legs: List<MarkerLegAnswer>? = null
+    ): Int {
+        val existingPositiveAt = mutableMapOf<String, Long>()
+        val clearEntities =
+            entities.filter { entity ->
+                !MarkerLegGate.isPositive(entity.isWatched, entity.isPartiallyWatched)
             }
+
+        if (legs != null && clearEntities.isNotEmpty()) {
+            cacheMutex.withLock {
+                clearEntities.forEach { entity ->
+                    val entry = cache[entity.key]
+                    if (entry != null &&
+                        MarkerLegGate.isPositive(entry.second.isWatched, entry.second.isPartiallyWatched)
+                    ) {
+                        existingPositiveAt[entity.key] = entry.first
+                    }
+                }
+            }
+            try {
+                watchedStatusDao
+                    .getByKeys(clearEntities.map { it.key })
+                    .forEach { row ->
+                        if (MarkerLegGate.isPositive(row.isWatched, row.isPartiallyWatched)) {
+                            existingPositiveAt[row.key] =
+                                maxOf(existingPositiveAt[row.key] ?: 0L, row.updatedAt)
+                        }
+                    }
+            } catch (e: Exception) {
+                Log.e(
+                    "WATCHED_REPO",
+                    "existing-proof lookup failed: " + e.message,
+                    e
+                )
+            }
+        }
+
+        val writable =
+            if (legs == null) {
+                entities
+            } else {
+                entities.filter { entity ->
+                    MarkerLegGate.shouldPersist(
+                        entity = entity,
+                        existingPositiveAtMs = existingPositiveAt[entity.key] ?: 0L,
+                        legs = legs
+                    )
+                }
+            }
+        val held = entities.size - writable.size
 
         cacheMutex.withLock {
             writable.forEach { entity ->
@@ -4227,6 +4497,21 @@ class WatchedStatusRepository(
                 e
             )
         }
+        return held
+    }
+
+    private fun recordMarkerLegs(
+        legs: List<MarkerLegAnswer>,
+        held: Int,
+        now: Long
+    ) {
+        val profileId =
+            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
+                ?: "default"
+        MarkerLegRegistry.record(
+            profileId,
+            MarkerLegSnapshot(legs = legs, held = held, atMs = now)
+        )
     }
 
     /**

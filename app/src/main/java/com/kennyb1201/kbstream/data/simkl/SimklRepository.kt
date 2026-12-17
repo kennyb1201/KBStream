@@ -3348,7 +3348,10 @@ class SimklRepository(
          * must not answer it. The REFUSAL path leaves it 0 - it cannot fetch, so
          * a pre-write pair beats no pair.
          */
-        notBeforeMs: Long = 0L
+        notBeforeMs: Long = 0L,
+        /** F2 (spec 2026-12-16): serve the last blob past 12h when the leg
+         * cannot fetch, matching the show library's expired-serving rule. */
+        allowExpired: Boolean = false
     ): Set<String>? {
         val diskCached =
             readSimklJsonFromDisk(
@@ -3358,7 +3361,7 @@ class SimklRepository(
                 )
             ) ?: return null
 
-        if (now - diskCached.updatedAt >= COMPLETED_MOVIES_DISK_TTL_MS) return null
+        if (!allowExpired && now - diskCached.updatedAt >= COMPLETED_MOVIES_DISK_TTL_MS) return null
 
         if (diskCached.updatedAt < notBeforeMs) return null
 
@@ -3372,7 +3375,9 @@ class SimklRepository(
             }.getOrNull() ?: return null
 
         cachedCompletedMovieKeys = parsed
-        cachedCompletedMovieKeysFetchedAt = now
+        // Mint time, not read time (F1.1/F2.2): a near-expiry disk read must
+        // not re-arm the 15-minute window or look fresher than it is.
+        cachedCompletedMovieKeysFetchedAt = diskCached.updatedAt
         cachedCompletedMovieKeysToken = accessToken
         return parsed
     }
@@ -3433,8 +3438,15 @@ class SimklRepository(
             // TTL/disk checks; do not move it above this gate). The leg line
             // counts network fetches, and a parked answer is not one.
             if (readsAreParked()) {
-                return@withLock cached
-                    ?.takeIf { cachedCompletedMovieKeysToken == accessToken }
+                return@withLock (
+                    cached
+                        ?.takeIf { cachedCompletedMovieKeysToken == accessToken }
+                        ?: completedMovieKeysFromDiskLocked(
+                            accessToken = accessToken,
+                            now = now,
+                            allowExpired = true
+                        )
+                    )
             }
 
             // F3 (spec 2026-12-01): a pair that FAILED inside the window answers
@@ -3448,8 +3460,15 @@ class SimklRepository(
                     nowMs = now
                 )
             ) {
-                return@withLock cached
-                    ?.takeIf { cachedCompletedMovieKeysToken == accessToken }
+                return@withLock (
+                    cached
+                        ?.takeIf { cachedCompletedMovieKeysToken == accessToken }
+                        ?: completedMovieKeysFromDiskLocked(
+                            accessToken = accessToken,
+                            now = now,
+                            allowExpired = true
+                        )
+                    )
             }
 
             // F5 (2026-12-03): the same pre-write guard the library blob got.
@@ -3501,7 +3520,8 @@ class SimklRepository(
                     cached
                         ?: completedMovieKeysFromDiskLocked(
                             accessToken = accessToken,
-                            now = now
+                            now = now,
+                            allowExpired = true
                         )
                 )
             }
@@ -3604,7 +3624,14 @@ class SimklRepository(
                 lastMoviesPairFailedAtMs =
                     System.currentTimeMillis()
             }
-            return@withLock cached
+            return@withLock (
+                cached
+                    ?: completedMovieKeysFromDiskLocked(
+                        accessToken = accessToken,
+                        now = now,
+                        allowExpired = true
+                    )
+                )
         }
 
         fun extractKeys(
