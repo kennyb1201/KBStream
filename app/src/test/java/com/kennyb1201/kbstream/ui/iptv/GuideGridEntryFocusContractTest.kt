@@ -42,7 +42,8 @@ class GuideGridEntryFocusContractTest {
     /** The grid's grab effect and its retry loop. */
     private val grab = grid.slice(
         "LaunchedEffect(entryFocusArmed, rows)",
-        "/**\n     * F1a/F1b: delivers one in-grid move"
+        // F1.4 adds a separate sidebar effect after the grab; stop before it.
+        "// F1.4 (spec 2026-12-17): entry focus lands on the group sidebar"
     )
 
     /** The screen's call into the grid: what it passes down. */
