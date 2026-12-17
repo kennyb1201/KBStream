@@ -258,7 +258,7 @@ class UpcomingNextAirDerivationTest {
         )
         assertTrue(
             "the fetch is gated like every other TMDB lookup on this path",
-            derive.indexOf("tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN)") in 0 until
+            derive.indexOf("tmdbLookupGate.withPermit(TmdbLane.BACKGROUND)") in 0 until
                 derive.indexOf("getSeasonEpisodes(")
         )
     }

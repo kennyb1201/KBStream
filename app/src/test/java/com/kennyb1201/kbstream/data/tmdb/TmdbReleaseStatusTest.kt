@@ -102,7 +102,6 @@ class TmdbReleaseStatusTest {
         assertEquals("2026", movie.movieYear())
         assertEquals(movie.movieStatusTag(), movie.statusLabelFor("movie"))
         assertEquals("2026", movie.yearRangeFor("movie"))
-        assertEquals(movie.movieStatusTag(), movie.statusLabelFor("movie"))
     }
 
     @Test

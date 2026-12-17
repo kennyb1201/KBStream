@@ -348,8 +348,9 @@ class CwLoadBoundsContractTest {
             "S5: the build phase is bracketed around the whole await",
             body.contains("val buildStartedMs = clockMs()") &&
                 body.contains("val results = arrayOfNulls<UpNextItem>(candidates.size)") &&
-                body.indexOf("val buildStartedMs = clockMs()") <
-                body.indexOf("coroutineScope {") &&
+                body.indexOf("val results = arrayOfNulls<UpNextItem>(candidates.size)") in
+                body.indexOf("val buildStartedMs = clockMs()") until
+                body.indexOf("coroutineScope {", body.indexOf("val buildStartedMs = clockMs()")) &&
                 body.contains("val built = results.filterNotNull()") &&
                 body.contains("buildMs = clockMs() - buildStartedMs")
         )

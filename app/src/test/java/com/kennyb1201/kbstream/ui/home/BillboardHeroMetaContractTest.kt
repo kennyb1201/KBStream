@@ -98,7 +98,7 @@ class BillboardHeroMetaContractTest {
             )
         )
         assertEquals(
-            "2024 \u00b7 45min",
+            "2024 \u00b7 45min \u00b7 \u2605 8.3 \u00b7 Drama",
             spotlightMetaLine(
                 meta = meta,
                 seasonEpisodeCount = null,
@@ -159,7 +159,7 @@ class BillboardHeroMetaContractTest {
             "com/kennyb1201/kbstream/ui/home/HomeViewModelModels.kt"
         )
         val page = models.substringAfter("data class BillboardPage(")
-            .substringBefore(")")
+            .substringBefore("\n)")
         assertTrue(page.contains("val yearRange: String? = null"))
         assertTrue(page.contains("val statusLabel: String? = null"))
         assertFalse(page.contains("TmdbDetail"))

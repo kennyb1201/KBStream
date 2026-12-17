@@ -367,9 +367,9 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "the paused leg's concurrency, and no count cap (spec 2026-11-29): " +
-                "the semaphore bounds parallelism, never how many shows the leg " +
-                "may contribute",
-            loader.contains("Semaphore(TRAKT_UP_NEXT_CONCURRENCY)") &&
+                "the batch helper bounds parallelism, never how many shows the " +
+                "leg may contribute",
+            loader.contains("concurrency = TRAKT_UP_NEXT_CONCURRENCY") &&
                 !loader.contains(".take(")
         )
         assertTrue(
@@ -413,8 +413,9 @@ class ContinueWatchingTrackerLegsTest {
             loader.split("watchedHistorySnapshot()").size - 1
         )
         assertTrue(
-            "the same concurrency as the other legs",
-            loader.contains("Semaphore(BINGECAT_UP_NEXT_CONCURRENCY)")
+            "the same concurrency helper as the other legs",
+            loader.contains("buildInRecencyBatches(") &&
+                loader.contains("concurrency = BINGECAT_UP_NEXT_CONCURRENCY")
         )
         // The count cap came back (2026-12-13): `no count cap` was right for a
         // history of thirty shows and cost 113 seconds on this account's 227
