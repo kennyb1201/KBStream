@@ -174,10 +174,9 @@ class SyncRingLaunchDialogContractTest {
     }
 
     @Test
-    fun `the gate orders sync keys before setup before post-update before offer`() {
+    fun `the gate orders sync keys before setup before offer`() {
         val all = setOf(
             LaunchDialogGate.Request.UPDATE_OFFER,
-            LaunchDialogGate.Request.POST_UPDATE_POPUP,
             LaunchDialogGate.Request.SETUP_APPROVAL,
             LaunchDialogGate.Request.SYNC_UNLOCK
         )
@@ -187,19 +186,9 @@ class SyncRingLaunchDialogContractTest {
             LaunchDialogGate.decide(all)
         )
         assertEquals(
-            "setup approval outranks the post-update popup and the offer",
+            "setup approval outranks the offer",
             LaunchDialogGate.Request.SETUP_APPROVAL,
             LaunchDialogGate.decide(all - LaunchDialogGate.Request.SYNC_UNLOCK)
-        )
-        assertEquals(
-            "the post-update popup outranks the offer",
-            LaunchDialogGate.Request.POST_UPDATE_POPUP,
-            LaunchDialogGate.decide(
-                setOf(
-                    LaunchDialogGate.Request.UPDATE_OFFER,
-                    LaunchDialogGate.Request.POST_UPDATE_POPUP
-                )
-            )
         )
         assertEquals(
             "the offer draws when nothing higher is eligible",
@@ -213,15 +202,15 @@ class SyncRingLaunchDialogContractTest {
     fun `the gate grants one request and releases to the next`() {
         try {
             LaunchDialogGate.request(LaunchDialogGate.Request.UPDATE_OFFER)
-            LaunchDialogGate.request(LaunchDialogGate.Request.POST_UPDATE_POPUP)
-            assertTrue(LaunchDialogGate.granted(LaunchDialogGate.Request.POST_UPDATE_POPUP))
+            LaunchDialogGate.request(LaunchDialogGate.Request.SETUP_APPROVAL)
+            assertTrue(LaunchDialogGate.granted(LaunchDialogGate.Request.SETUP_APPROVAL))
             assertFalse(LaunchDialogGate.granted(LaunchDialogGate.Request.UPDATE_OFFER))
 
             LaunchDialogGate.request(LaunchDialogGate.Request.SYNC_UNLOCK)
             assertTrue(LaunchDialogGate.granted(LaunchDialogGate.Request.SYNC_UNLOCK))
             assertTrue(
                 "a lower dialog sees the higher-or-equal holder",
-                LaunchDialogGate.heldAtOrAbove(LaunchDialogGate.Priority.POST_UPDATE_POPUP)
+                LaunchDialogGate.heldAtOrAbove(LaunchDialogGate.Priority.UPDATE_OFFER)
             )
             assertFalse(
                 "the holder excludes itself when reading the gate",
@@ -234,16 +223,16 @@ class SyncRingLaunchDialogContractTest {
             LaunchDialogGate.release(LaunchDialogGate.Request.SYNC_UNLOCK)
             assertTrue(
                 "dismissing the higher dialog releases the slot in the same launch",
-                LaunchDialogGate.granted(LaunchDialogGate.Request.POST_UPDATE_POPUP)
+                LaunchDialogGate.granted(LaunchDialogGate.Request.SETUP_APPROVAL)
             )
-            LaunchDialogGate.release(LaunchDialogGate.Request.POST_UPDATE_POPUP)
+            LaunchDialogGate.release(LaunchDialogGate.Request.SETUP_APPROVAL)
             assertTrue(LaunchDialogGate.granted(LaunchDialogGate.Request.UPDATE_OFFER))
             LaunchDialogGate.release(LaunchDialogGate.Request.UPDATE_OFFER)
             assertEquals(null, LaunchDialogGate.holder.value)
         } finally {
             listOf(
                 LaunchDialogGate.Request.UPDATE_OFFER,
-                LaunchDialogGate.Request.POST_UPDATE_POPUP,
+                LaunchDialogGate.Request.SETUP_APPROVAL,
                 LaunchDialogGate.Request.SYNC_UNLOCK
             ).forEach { request ->
                 while ((LaunchDialogGate.activeRequests.value[request] ?: 0) > 0) {

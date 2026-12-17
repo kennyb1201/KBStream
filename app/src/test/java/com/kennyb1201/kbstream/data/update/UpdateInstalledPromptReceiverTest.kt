@@ -16,9 +16,9 @@ import org.robolectric.annotation.Config
 /**
  * The installer receiver's job ends at bookkeeping (spec 2026-12-17, F5).
  *
- * The old notification and background-activity arms are gone; the one
- * post-update confirmation is the launch-time dialog driven by
- * [AppUpdater.checkPostUpdatePopup].
+ * The old notification and background-activity arms are gone. Success needs no
+ * announcement: the system installer screen already said it (manual) or
+ * Settings' Updated copy records it (idle).
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = UpdateInstalledPromptReceiverTest.NoopApplication::class)

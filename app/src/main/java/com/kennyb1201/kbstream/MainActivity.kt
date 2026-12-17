@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
@@ -3138,13 +3137,9 @@ fun AppRoot(
         // where it was.
         PlayUpdatePrompt()
 
-        // Priority 4: the post-update OPEN / DISMISS confirmation. Shows on
-        // every screen including Settings; queues during playback and behind
-        // higher launch dialogs, keeping the pending code set until answered.
-        PostUpdatePopup(isPlaying = screen is Screen.Player)
-
-        // Priority 5: the Update Offer popup keeps its Settings exclusion
-        // (Settings has the full updater row) and waits behind the confirmation.
+        // Priority 4: the Update Offer popup keeps its Settings exclusion
+        // (Settings has the full updater row) and waits behind the sync dialogs
+        // and setup approval.
         if (screen !is Screen.Settings) {
             UpdateAvailablePopup(isPlaying = screen is Screen.Player)
         }
@@ -6377,8 +6372,9 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
     // launch-time check that cannot reach GitHub is reported in Settings, in
     // the row it belongs to. Throwing a dialog at someone who pressed nothing
     // is what this filter is for. The old Installed phase is gone: Settings
-    // still reads UpdateState.Updated for its "Updated to …" copy, but the one
-    // install confirmation is PostUpdatePopup (priority 4, ahead of this).
+    // still reads UpdateState.Updated for its "Updated to …" copy; the system
+    // installer screen is the announcement and the pending-install marker
+    // (confirmInstallOnLaunch) is the record.
     val phase = when {
         downloading != null -> UpdatePhase.Downloading
         installing != null -> UpdatePhase.Installing
@@ -6387,9 +6383,9 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
         else -> null
     } ?: return
 
-    // Priority 5: this dialog waits behind the sync dialogs, setup approval and
-    // the post-update confirmation. While queued it draws nothing and consumes
-    // nothing; dismissal of a higher dialog frees the slot in the same launch.
+    // Priority 4: this dialog waits behind the sync dialogs and setup approval.
+    // While queued it draws nothing and consumes nothing; dismissal of a higher
+    // dialog frees the slot in the same launch.
     if (!com.kennyb1201.kbstream.ui.sync.LaunchDialogAdmission(
             com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.UPDATE_OFFER
         )
@@ -6708,105 +6704,6 @@ private fun PlayUpdatePrompt() {
                 "Closing keeps the download — the prompt returns on the next launch, " +
                     "and from Settings / About."
             )
-        }
-    }
-}
-
-/**
- * The one post-update confirmation (spec 2026-12-17, F3).
- *
- * Shown on every screen including Settings, queued behind the higher launch
- * dialogs and suppressed during playback without consuming the pending code.
- * OPEN and DISMISS both close into the app and clear the pending code; neither
- * finishes the activity. There is no auto-dismiss and no release notes.
- */
-@Composable
-private fun PostUpdatePopup(isPlaying: Boolean) {
-    val pending by AppUpdater.postUpdatePopupPending.collectAsStateWithLifecycle()
-    if (!pending) return
-    val context = LocalContext.current
-    // Diagnostics F6: record the gate holder at the popup's first composition.
-    LaunchedEffect(Unit) {
-        AppUpdater.notePostUpdatePopupQueued(
-            com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.queueHolderName(
-                com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.POST_UPDATE_POPUP
-            )
-        )
-    }
-    // Playback queues the popup: the pending code stays set and the dialog
-    // draws once the player exits. It never draws over the player.
-    if (isPlaying) return
-    if (!com.kennyb1201.kbstream.ui.sync.LaunchDialogAdmission(
-            com.kennyb1201.kbstream.ui.sync.LaunchDialogGate.Request.POST_UPDATE_POPUP
-        )
-    ) return
-    PostUpdatePopupDialog(
-        onOpen = { AppUpdater.dismissPostUpdatePopup(context) },
-        onDismiss = { AppUpdater.dismissPostUpdatePopup(context) }
-    )
-}
-
-@Composable
-private fun PostUpdatePopupDialog(
-    onOpen: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val mobile = !FormFactor.isTv
-    val openFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        // TV: OPEN takes initial focus; Left/Right moves between the plates.
-        if (!mobile) runCatching { openFocus.requestFocus() }
-    }
-    // Back = DISMISS on TV and phone; scrim tap = DISMISS on phone. This is the
-    // deliberate change from the old TV barrier rule.
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .then(
-                    if (mobile) {
-                        Modifier
-                            .widthIn(max = 560.dp)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    } else {
-                        Modifier.width(560.dp)
-                    }
-                )
-                .background(KBSurface, KBShapePanel)
-                .border(1.dp, KBAccent.copy(alpha = 0.38f), KBShapePanel)
-                .padding(22.dp)
-        ) {
-            UpdateDialogTitle("UPDATE INSTALLED")
-            UpdateDialogBody(
-                "KBStream ${BuildConfig.VERSION_NAME} " +
-                    "(build ${BuildConfig.VERSION_CODE}) is installed."
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 18.dp)
-            ) {
-                DialogPlate(
-                    mobile = mobile,
-                    modifier = Modifier.weight(1f)
-                        .heightIn(min = 48.dp)
-                        .then(
-                            if (!mobile) Modifier.focusRequester(openFocus) else Modifier
-                        ),
-                    onClick = onOpen
-                ) {
-                    UpdateDialogButton("OPEN", KBAccent, bold = true)
-                }
-                DialogPlate(
-                    mobile = mobile,
-                    modifier = Modifier.weight(1f)
-                        .heightIn(min = 48.dp),
-                    onClick = onDismiss
-                ) {
-                    UpdateDialogButton("DISMISS", KBTextHi)
-                }
-            }
         }
     }
 }

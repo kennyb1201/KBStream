@@ -91,6 +91,20 @@ class UpdateInstallConfirmationTest {
     }
 
     @Test
+    fun `an intent-route handoff with no callback confirms from the marker alone`() {
+        // The system installer activity reports nothing back: the marker written
+        // before the handoff is the only proof the install landed.
+        AppUpdater.recordPendingInstall(context, staged("9.9.9", installed))
+
+        AppUpdater.confirmInstallOnLaunch(context)
+
+        assertEquals(
+            AppUpdater.UpdateState.Updated(versionName = "9.9.9", versionCode = installed),
+            AppUpdater.state.value
+        )
+    }
+
+    @Test
     fun `the confirmation is one-shot`() {
         AppUpdater.recordPendingInstall(context, staged("9.9.9", installed))
         AppUpdater.confirmInstallOnLaunch(context)

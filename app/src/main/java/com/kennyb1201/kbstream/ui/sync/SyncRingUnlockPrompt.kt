@@ -102,8 +102,7 @@ internal object SyncRingDialogRules {
  *
  *  1. Sync ring unlock / reconnect / sync password gate (functional)
  *  2. Setup-transfer approval (a person is waiting on the other end)
- *  3. Post-update OPEN / DISMISS confirmation
- *  4. Update Offer popup
+ *  3. Update Offer popup
  *
  * Each dialog registers a request while its own condition is eligible; [decide]
  * is pure and picks the highest-priority request. Only the holder composes its
@@ -115,8 +114,7 @@ internal object LaunchDialogGate {
         KIDS_TIME_LOCK(1),
         SYNC_KEYS(2),
         SETUP_APPROVAL(3),
-        POST_UPDATE_POPUP(4),
-        UPDATE_OFFER(5)
+        UPDATE_OFFER(4)
     }
 
     /** One launch dialog's claim on the slot; ordinal breaks same-priority ties. */
@@ -125,7 +123,6 @@ internal object LaunchDialogGate {
         SYNC_RECONNECT(Priority.SYNC_KEYS, "sync-reconnect"),
         SYNC_PASSWORD_GATE(Priority.SYNC_KEYS, "sync-password"),
         SETUP_APPROVAL(Priority.SETUP_APPROVAL, "setup"),
-        POST_UPDATE_POPUP(Priority.POST_UPDATE_POPUP, "post-update"),
         UPDATE_OFFER(Priority.UPDATE_OFFER, "offer")
     }
 
@@ -180,15 +177,6 @@ internal object LaunchDialogGate {
         requests: Map<Request, Int> = _requests.value
     ): Boolean = requests.any { (request, count) ->
         count > 0 && request != except && request.priority.rank <= priority.rank
-    }
-
-    /** Gate holder at the popup's first composition, for the diagnostics line. */
-    fun queueHolderName(except: Request): String {
-        val active = _requests.value.filter { (request, count) ->
-            count > 0 && request != except &&
-                request.priority.rank <= except.priority.rank
-        }
-        return decide(active.keys)?.diagnosticName ?: "none"
     }
 
     /** Legacy entry point for the Offer popup's old hold flag. */

@@ -608,15 +608,9 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 }
             }
             // Self-update: if an install was handed to the system installer
-            // before this process existed, say whether it landed. Runs first
-            // so the confirmation outranks the 12h check below (which is a
-            // no-op while that confirmation is the current update state).
+            // before this process existed, record it for Settings' Updated
+            // copy. Runs first so the record outranks the 12h check below.
             startupStep("startup.updateConfirm", "app_create_update_confirm") {
-                // Read the pending-install marker BEFORE confirmInstallOnLaunch
-                // consumes it: it is the seed proof for the first build that
-                // carries the post-update popup.
-                com.kennyb1201.kbstream.data.update.AppUpdater
-                    .checkPostUpdatePopup(this@MainApplication)
                 com.kennyb1201.kbstream.data.update.AppUpdater
                     .confirmInstallOnLaunch(this@MainApplication)
             }

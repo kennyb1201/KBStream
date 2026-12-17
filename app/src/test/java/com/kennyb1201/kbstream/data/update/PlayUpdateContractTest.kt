@@ -160,6 +160,27 @@ class PlayUpdateContractTest {
     }
 
     @Test
+    fun `the main manifest declares both install permissions and the play overlay strips both`() {
+        val main = source("src/main/AndroidManifest.xml")
+        val play = source("src/play/AndroidManifest.xml")
+        listOf(
+            "android.permission.REQUEST_INSTALL_PACKAGES",
+            "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"
+        ).forEach { permission ->
+            assertTrue(
+                "the sideloaded build needs $permission",
+                main.contains("android:name=\"$permission\"")
+            )
+            assertTrue(
+                "the Play build must not carry $permission",
+                Regex(
+                    "android:name=\"${Regex.escape(permission)}\"\\s+tools:node=\"remove\""
+                ).containsMatchIn(play)
+            )
+        }
+    }
+
+    @Test
     fun `a download that finished while the app was closed is adopted at launch`() {
         val app = source("src/main/java/com/kennyb1201/kbstream/MainApplication.kt")
         assertTrue(

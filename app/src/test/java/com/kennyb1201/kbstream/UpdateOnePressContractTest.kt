@@ -137,10 +137,9 @@ class UpdateOnePressContractTest {
             "the old receiver prompt must stay deleted",
             activity.contains("UpdateInstalledPrompt")
         )
-        assertTrue(
-            "the one confirmation has OPEN and DISMISS plates",
-            activity.contains("UpdateDialogButton(\"OPEN\", KBAccent, bold = true)") &&
-                activity.contains("UpdateDialogButton(\"DISMISS\", KBTextHi)")
+        assertFalse(
+            "the in-app post-update OPEN / DISMISS confirmation must stay gone",
+            activity.contains("UPDATE INSTALLED")
         )
         assertTrue(
             "a failure still needs an answer: TRY AGAIN and CLOSE",

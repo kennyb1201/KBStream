@@ -23,8 +23,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -51,18 +49,16 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  * above the published one AND the published commit is already contained in the
  * commit being published.
  *
- * Install strategy: a PackageInstaller session first (silently replaces the
- * app when this install owns the package, e.g. after the first in-app
- * update). The session's status callback is delivered as a broadcast to
- * [InstallStatusReceiver]: when Android answers EXTRA_STATUS_PENDING_USER_ACTION
- * (the normal case — it wants the user to confirm the install), the receiver
- * launches the confirmation dialog. Without it the "handing to installer"
- * state would hang forever, because commit()'s IntentSender is ONLY the
- * status callback — it is never shown to the user. If the system denies the
- * session (Android 12+ update-ownership rule when the app was last installed
- * via adb), it falls back to the system ACTION_INSTALL_PACKAGE prompt. On
- * success the system relaunches KBStream — the app process is killed during
- * an install, and the confirmation activity relaunches us afterward.
+ * Install strategy: a manual press goes to the system installer activity
+ * (ACTION_INSTALL_PACKAGE), which owns the whole flow - confirm, progress and
+ * the "App installed" screen with Open / Done. It reports nothing back, so
+ * the press's guard is released at the handoff. A PackageInstaller session is
+ * the fallback when no installer activity resolves or it fails to start, and
+ * is the only route for the idle leg: there it requests no user action on
+ * API 31+, and the session's status callback goes to [InstallStatusReceiver],
+ * which stages and waits whenever Android declines the silent install. On a
+ * session success the system relaunches KBStream; the process is killed
+ * during an install.
  *
  * Reporting an install is therefore split across two launches, because the
  * process that starts one never lives to see how it ended: before the handoff
@@ -174,15 +170,6 @@ object AppUpdater {
     private const val KEY_PENDING_INSTALL_NAME = "pending_install_name"
     private const val KEY_PENDING_INSTALL_AT = "pending_install_at"
     private const val KEY_PENDING_INSTALL_NOTES = "pending_install_notes"
-
-    /**
-     * Device-local post-update confirmation state (spec 2026-12-17, F1/F2).
-     * Not synced and not per-profile: this is one device event, so four profiles
-     * must not mean four popups. Written with commit() before the dialog draws
-     * so a crash cannot lose an unanswered update.
-     */
-    private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
-    private const val KEY_POST_UPDATE_POPUP_PENDING_CODE = "post_update_popup_pending_code"
 
     /**
      * The offer, persisted (spec 2026-12-08, F2).
@@ -465,10 +452,10 @@ object AppUpdater {
                     }
                 }
                 PackageInstaller.STATUS_SUCCESS -> {
-                    // The install landed. The next launch announces it from its
-                    // versionCode comparison (checkPostUpdatePopup), so the
-                    // receiver has no notification or activity to start here:
-                    // its job ends at the bookkeeping above.
+                    // The install landed. Success needs no announcement: the
+                    // system installer screen already said it (manual) or
+                    // Settings' Updated copy records it (idle). The receiver
+                    // has no notification or activity to start here.
                     Log.i(TAG, "install session reported success")
                 }
                 // The two ways a user-facing install stops short. Both are
@@ -535,20 +522,6 @@ object AppUpdater {
     )
 
     val state = MutableStateFlow<UpdateState>(UpdateState.Idle)
-
-    /** True while the one post-update OPEN / DISMISS dialog is waiting to draw. */
-    private val _postUpdatePopupPending = MutableStateFlow(false)
-    val postUpdatePopupPending: StateFlow<Boolean> = _postUpdatePopupPending.asStateFlow()
-
-    private data class PostUpdateDiagnostic(
-        val decision: String,
-        val lastSeen: Long,
-        val current: Long,
-        val pending: Long,
-        val queued: String
-    )
-
-    private val _postUpdateDiagnostic = MutableStateFlow<PostUpdateDiagnostic?>(null)
 
     /**
      * The latest release's changelog, kept even when this build is already
@@ -1293,8 +1266,18 @@ object AppUpdater {
     }
 
     /**
-     * Installs a downloaded APK. PackageInstaller session first; falls back to
-     * the system install prompt when the session is denied (update-ownership).
+     * Installs a downloaded APK.
+     *
+     * Manual press (`silent = false`): the system installer activity is the
+     * primary route because its activity owns the Open / Done completion
+     * screen. If no handler resolves or it fails to start, the PackageInstaller
+     * session is the fallback (confirm dialog, no Open / Done). If the session
+     * is denied (update-ownership), the intent is tried once if it was not
+     * already the failure.
+     *
+     * Idle leg (`silent = true`): session route only. An intent must never be
+     * fired from the background. The session requests no user action on API 31+,
+     * and when Android declines, the receiver leaves the APK staged and offered.
      */
     fun installApk(
         context: Context,
@@ -1320,156 +1303,37 @@ object AppUpdater {
         recordPendingInstall(context, apk, notes = notes)
         noteCommit()
         silentInstallInFlight = silent
-        try {
-            sessionInstall(context, apk)
-        } catch (denied: SecurityException) {
-            intentInstall(context, apk)
-        } catch (denied: IllegalStateException) {
-            intentInstall(context, apk)
-        }
-    }
-
-    /**
-     * The launch-time post-update check (spec 2026-12-17, F1/F2).
-     *
-     * Runs before [confirmInstallOnLaunch] so the pending-install marker can
-     * still prove the seed case (first build carrying this feature, arrived via
-     * the in-app updater). Compares the running versionCode with the device's
-     * last-seen code, so an update by Play or sideload is caught too.
-     *
-     * A package-manager failure seeds nothing and shows nothing: an unreadable
-     * version is not proof of an increase. On SHOW, both keys are committed
-     * synchronously before the shell can compose the dialog, so a crash in the
-     * next frame still leaves the pending code behind and the next launch asks
-     * again.
-     */
-    fun checkPostUpdatePopup(context: Context) {
-        val info = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0)
-        }.getOrNull()
-        if (info == null) {
-            checkPostUpdatePopup(
-                context = context,
-                current = 0L,
-                firstInstallTime = 0L,
-                lastUpdateTime = 0L,
-                packageReadable = false
-            )
-        } else {
-            checkPostUpdatePopup(
-                context = context,
-                current = versionCodeOf(info),
-                firstInstallTime = info.firstInstallTime,
-                lastUpdateTime = info.lastUpdateTime,
-                packageReadable = true
-            )
-        }
-    }
-
-    internal fun checkPostUpdatePopup(
-        context: Context,
-        current: Long,
-        firstInstallTime: Long,
-        lastUpdateTime: Long,
-        packageReadable: Boolean = true
-    ) {
-        val prefs = Prefs.file(context, PREFS)
-        val lastSeen = prefs.getLong(KEY_LAST_SEEN_VERSION_CODE, 0L)
-        val pendingPopup = prefs.getLong(KEY_POST_UPDATE_POPUP_PENDING_CODE, 0L)
-        if (!packageReadable) {
-            _postUpdatePopupPending.value = false
-            recordPostUpdateDiagnostic(
-                decision = PostUpdatePopupRules.Decision.NONE,
-                lastSeen = lastSeen,
-                current = 0L,
-                pending = pendingPopup
-            )
+        if (silent) {
+            sessionInstall(context, apk, silent = true)
             return
         }
-        val marker = prefs.getLong(KEY_PENDING_INSTALL_CODE, 0L)
-        val decision = PostUpdatePopupRules.decide(
-            lastSeen = lastSeen,
-            pendingPopup = pendingPopup,
-            current = current,
-            firstInstallTime = firstInstallTime,
-            lastUpdateTime = lastUpdateTime,
-            pendingInstallCode = marker
-        )
-        when (decision) {
-            PostUpdatePopupRules.Decision.SHOW -> {
-                // commit(), not apply(): this must survive the process dying in
-                // the next frame, before the dialog is even drawn.
-                prefs.edit()
-                    .putLong(KEY_LAST_SEEN_VERSION_CODE, current)
-                    .putLong(KEY_POST_UPDATE_POPUP_PENDING_CODE, current)
-                    .commit()
-                _postUpdatePopupPending.value = true
+        val intent = installIntent(context, apk)
+        var intentTried = false
+        if (context.packageManager.resolveActivity(intent, 0) != null) {
+            intentTried = true
+            try {
+                context.startActivity(intent)
+                Log.i(TAG, "manual install: handed to the system installer activity")
+                // The installer activity reports nothing back, so the press's
+                // guard ends here; otherwise a canceled install would wedge the
+                // background pipeline for the rest of the process lifetime.
+                finishManualInstall()
+                return
+            } catch (t: Exception) {
+                Log.w(TAG, "manual install: installer activity failed; trying session", t)
             }
-            PostUpdatePopupRules.Decision.SEED,
-            PostUpdatePopupRules.Decision.DOWNGRADE -> {
-                prefs.edit()
-                    .putLong(KEY_LAST_SEEN_VERSION_CODE, current)
-                    .commit()
-                _postUpdatePopupPending.value = false
-            }
-            PostUpdatePopupRules.Decision.NONE -> {
-                _postUpdatePopupPending.value = false
-            }
+        } else {
+            Log.i(TAG, "manual install: no installer activity handler; trying session")
         }
-        val pendingAfter = when (decision) {
-            PostUpdatePopupRules.Decision.SHOW -> current
-            else -> pendingPopup
+        try {
+            sessionInstall(context, apk, silent = false)
+        } catch (denied: SecurityException) {
+            if (intentTried) throw denied
+            intentInstall(context, apk)
+        } catch (denied: IllegalStateException) {
+            if (intentTried) throw denied
+            intentInstall(context, apk)
         }
-        recordPostUpdateDiagnostic(decision, lastSeen, current, pendingAfter)
-    }
-
-    /**
-     * Clears the queued popup after OPEN, DISMISS, Back or a scrim tap. The
-     * last-seen code already equals the running build, so this version never
-     * asks again and no path can show it twice after an answer.
-     */
-    fun dismissPostUpdatePopup(context: Context) {
-        Prefs.file(context, PREFS).edit()
-            .remove(KEY_POST_UPDATE_POPUP_PENDING_CODE)
-            .commit()
-        _postUpdatePopupPending.value = false
-    }
-
-    private fun recordPostUpdateDiagnostic(
-        decision: PostUpdatePopupRules.Decision,
-        lastSeen: Long,
-        current: Long,
-        pending: Long
-    ) {
-        _postUpdateDiagnostic.value = PostUpdateDiagnostic(
-            decision = decision.diagnosticWord,
-            lastSeen = lastSeen,
-            current = current,
-            pending = pending,
-            queued = "none"
-        )
-    }
-
-    /** Captured at the popup's first composition; diagnostics only. */
-    internal fun notePostUpdatePopupQueued(queued: String) {
-        val current = _postUpdateDiagnostic.value ?: return
-        if (current.queued == "none") {
-            _postUpdateDiagnostic.value = current.copy(queued = queued.ifBlank { "none" })
-        }
-    }
-
-    /** One line for the diagnostics paste (F6), never version names or notes. */
-    internal fun postUpdatePopupDiagnosticLine(): String {
-        val d = _postUpdateDiagnostic.value ?: PostUpdateDiagnostic(
-            decision = PostUpdatePopupRules.Decision.NONE.diagnosticWord,
-            lastSeen = 0L,
-            current = BuildConfig.VERSION_CODE.toLong(),
-            pending = 0L,
-            queued = "none"
-        )
-        val pendingWord = if (d.pending > 0L) d.pending.toString() else "none"
-        return "update.popup: decision=${d.decision} lastSeen=${d.lastSeen} " +
-            "current=${d.current} pending=$pendingWord queued=${d.queued}"
     }
 
     /**
@@ -1480,8 +1344,8 @@ object AppUpdater {
      * Silent when the handoff is still pending (the prompt is waiting, or the
      * user waved it away) and when the marker is older than
      * [PENDING_INSTALL_TTL_MS]. Reads the package manager, so a failure there
-     * leaves the marker alone rather than guessing. It no longer drives a
-     * dialog; [checkPostUpdatePopup] owns the one launch confirmation.
+     * leaves the marker alone rather than guessing. It owns the Settings
+     * record, full stop.
      */
     fun confirmInstallOnLaunch(context: Context) {
         val prefs = Prefs.file(context, PREFS)
@@ -1853,11 +1717,13 @@ object AppUpdater {
         }
     }
 
-    private fun sessionInstall(context: Context, apk: File) {
+    private fun sessionInstall(context: Context, apk: File, silent: Boolean) {
         val installer = context.packageManager.packageInstaller
-        val sessionId = installer.createSession(
-            PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        )
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        if (silent && Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
             apk.inputStream().use { input ->
                 session.openWrite("kbstream.apk", 0, apk.length()).use { output ->
@@ -1880,20 +1746,32 @@ object AppUpdater {
         }
     }
 
-    // ACTION_INSTALL_PACKAGE is deprecated (the PackageInstaller session above
-    // is the modern path) but it is the only fallback when a session could not
-    // be created, and it still works on every API this app ships to.
+    // ACTION_INSTALL_PACKAGE is deprecated since API 29, but it is the manual
+    // route because it is the only route whose system activity owns the
+    // Open / Done completion screen. It works on every API this app ships to
+    // (floor 26) and installs a single APK, which is all KBStream ships.
+    // Do not ask the installer for a result: asking for one short-circuits the
+    // completion screen on some OEM installers, and the pending-install marker
+    // is the result. Intent installs record the system installer as
+    // installer-of-record; self-update still qualifies as "updating itself", so
+    // the idle session's silent eligibility is unaffected.
     @Suppress("DEPRECATION")
-    private fun intentInstall(context: Context, apk: File) {
+    private fun installIntent(context: Context, apk: File): Intent {
         val uri = FileProvider.getUriForFile(
             context, "${context.packageName}.updateprovider", apk
         )
-        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
-            .setData(uri)
+        return Intent(Intent.ACTION_INSTALL_PACKAGE)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     Intent.FLAG_ACTIVITY_NEW_TASK
             )
-        context.startActivity(intent)
+            .putExtra(Intent.EXTRA_ALLOW_REPLACE, true)
+    }
+
+    // Session-denial fallback: the intent was not the failure, so try it once.
+    @Suppress("DEPRECATION")
+    private fun intentInstall(context: Context, apk: File) {
+        context.startActivity(installIntent(context, apk))
     }
 }
