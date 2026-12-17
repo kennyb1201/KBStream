@@ -25,7 +25,6 @@ import com.kennyb1201.kbstream.data.library.animeListShelfId
 import com.kennyb1201.kbstream.data.library.libraryHomeRailId
 import com.kennyb1201.kbstream.data.library.libraryHomeRailLiveList
 import com.kennyb1201.kbstream.data.library.libraryHomeRailPinFor
-import com.kennyb1201.kbstream.data.library.libraryListsWithTraktShelves
 import com.kennyb1201.kbstream.data.library.likedListRow
 import com.kennyb1201.kbstream.data.library.placementOf
 import com.kennyb1201.kbstream.data.library.sameListAs
