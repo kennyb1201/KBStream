@@ -131,6 +131,13 @@ class ResolveStoryTest {
     }
 
     @Test
+    fun `a resolve names the file pick verdict and the no-match failure`() {
+        assertTrue(ResolveStory(pick = "match", outcome = "played").line().contains("pick=match"))
+        assertTrue(ResolveStory(pick = "none", outcome = "no-file-match").line().contains("pick=none"))
+        assertTrue("paths that never pick keep the old line", !ResolveStory(outcome = "played").line().contains("pick="))
+    }
+
+    @Test
     fun `a resolve that never looked at the memo says nothing about it`() {
         // The cloud-file path builds a throwaway story; its line must read as it
         // did before this round.

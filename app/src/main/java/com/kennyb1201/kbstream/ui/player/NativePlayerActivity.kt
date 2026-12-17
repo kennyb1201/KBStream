@@ -14174,14 +14174,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun resolveAndSwitch(stream: Stream) {
         lifecycleScope.launch {
-            val resolved = runCatching { TorBoxResolve.playableStream(this@NativePlayerActivity, stream) }
-                .getOrNull()
+            val torBoxRequest = TorBoxResolve.TorBoxRequest(
+                season = season,
+                episode = episode,
+                runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                parentId = parentId.takeIf { it.isNotBlank() }
+            )
+            val result = runCatching {
+                TorBoxResolve.playableResult(this@NativePlayerActivity, stream, torBoxRequest)
+            }.getOrNull()
+            val resolved = result?.stream
             if (resolved == null || resolved.url.isNullOrBlank()) {
-                Toast.makeText(
-                    this@NativePlayerActivity,
-                    "This source needs TorBox — it could not be prepared from its hash",
-                    Toast.LENGTH_SHORT
-                ).show()
+                val message = if (result?.noFileMatch == true && torBoxRequest.isEpisode) {
+                    "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                } else {
+                    "This source needs TorBox — it could not be prepared from its hash"
+                }
+                Toast.makeText(this@NativePlayerActivity, message, Toast.LENGTH_SHORT).show()
                 return@launch
             }
             // The resolved row replaces the hash row in this session's list, so
@@ -16610,7 +16619,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 episode = targetSeason to nextFileEpisodeFor(targetSeason, targetEpisode),
                 contentType = parentType,
                 streamId = streamId,
-                repository = addonRepository
+                repository = addonRepository,
+                request = TorBoxResolve.TorBoxRequest(
+                    season = targetSeason,
+                    episode = targetEpisode,
+                    runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                    parentId = parentId.takeIf { it.isNotBlank() }
+                )
             )
         }
     }

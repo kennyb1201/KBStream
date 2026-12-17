@@ -210,7 +210,7 @@ class TorBoxCloudTapAutoplayContractTest {
         )
         assertTrue(
             "the tapped file goes through a cloud row's preparation, not a hash's",
-            main.contains("TorBoxResolve.playableStream(context, row)")
+            main.contains("TorBoxResolve.playableStream(context, row, torBoxRequest)")
         )
     }
 

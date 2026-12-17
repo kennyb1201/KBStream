@@ -321,7 +321,13 @@ object DownloadsManager {
         // uses - and a resolve that fails is this download's failure, with the
         // resolver's own words (spec §5).
         val resolved = if (gate.needsResolve) {
-            runCatching { TorBoxResolve.playableStream(app, stream) }.getOrNull()
+            val request = TorBoxResolve.TorBoxRequest(
+                season = target.season,
+                episode = target.episode,
+                runtimeMinutes = target.runtimeMinutes,
+                parentId = target.parentId.takeIf { it.isNotBlank() }
+            )
+            runCatching { TorBoxResolve.playableStream(app, stream, request) }.getOrNull()
                 ?: return DownloadEnqueueResult.Refused(DownloadFailureReasons.RESOLVE_FAILED)
         } else {
             stream
@@ -891,7 +897,9 @@ data class DownloadTarget(
     /** The picked row's quality label - shown on the download row as the choice made. */
     val qualityLabel: String,
     /** The episode's stream id, so a downloaded play files the same history row. */
-    val episodeStreamId: String? = null
+    val episodeStreamId: String? = null,
+    /** The episode's runtime, for the resolver's segment guard. */
+    val runtimeMinutes: Int? = null
 )
 
 /** The outcome of asking for a download, so the caller can say the right thing. */

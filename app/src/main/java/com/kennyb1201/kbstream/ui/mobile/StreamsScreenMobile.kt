@@ -172,6 +172,15 @@ fun StreamsScreenMobile(
         // episode while the feature is switched off (spec F4c).
         val cloudOffer by viewModel.cloudOffer.collectAsStateWithLifecycle()
         val context = LocalContext.current
+        val torBoxRequest = remember(season, episode, runtimeMinutes, parentId, tmdbId, streamId) {
+            TorBoxResolve.TorBoxRequest(
+                season = season,
+                episode = episode,
+                runtimeMinutes = runtimeMinutes,
+                parentId = parentId ?: EpisodeMatch.seriesRootFrom(streamId),
+                tmdbId = tmdbId
+            )
+        }
         val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
         // This phone's downloads for the profile on screen. The rows read their
         // own download state from here - queued, transferring with its own
@@ -228,13 +237,15 @@ fun StreamsScreenMobile(
                 return
             }
             resolveScope.launch {
-                val resolved = TorBoxResolve.playableStream(context, selected)
+                val result = TorBoxResolve.playableResult(context, selected, torBoxRequest)
+                val resolved = result.stream
                 if (resolved == null) {
-                    Toast.makeText(
-                        context,
-                        "TorBox could not prepare this source",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
+                        "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                    } else {
+                        "TorBox could not prepare this source"
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
                 rememberManualPick(selected)
@@ -315,7 +326,7 @@ fun StreamsScreenMobile(
                 val start = AutoplayWalk.start(
                     candidates = ordered,
                     pick = { remaining -> autoplayPickFrom(remaining) },
-                    resolve = { TorBoxResolve.playableStream(context, it) },
+                    resolve = { TorBoxResolve.playableStream(context, it, torBoxRequest) },
                     // Spec round 2, F2: the phone's half of the race rule.
                     canRace = { first, second ->
                         TorBoxInstantRules.canRace(first, second, walkCached) { row ->
@@ -629,7 +640,8 @@ fun StreamsScreenMobile(
                             season = season,
                             episode = episode,
                             posterUrl = route?.posterUrl,
-                            episodeStreamId = streamId
+                            episodeStreamId = streamId,
+                            runtimeMinutes = runtimeMinutes
                         )
                         MobileStreamCard(
                             stream = stream,

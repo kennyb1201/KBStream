@@ -2141,6 +2141,12 @@ fun AppRoot(
             // in front of the cap.
             Log.i(TAG, "played-link replay is above the auto-play ceiling; resolving")
         }
+        val torBoxRequest = TorBoxResolve.TorBoxRequest(
+            season = pending.target.season,
+            episode = pending.target.episode,
+            runtimeMinutes = pending.target.runtimeMinutes,
+            parentId = pending.parentId
+        )
         val resolved = streamsViewModel.resolve(
             pending.target.contentType,
             pending.target.streamId,
@@ -2153,7 +2159,7 @@ fun AppRoot(
             // collection grace, on THIS press's scope. The walk below joins it
             // (one resolve per hash), and the splash's Back press cancels the
             // effect this launch belongs to, so it stops with the screen.
-            onPremintHead = { row -> launch { TorBoxResolve.premint(context, row) } }
+            onPremintHead = { row -> launch { TorBoxResolve.premint(context, row, torBoxRequest) } }
         )
         // A Back press cancels this effect - the splash's own BackHandler clears
         // `pendingAutoPlay`, which is this LaunchedEffect's key - but the
@@ -2318,7 +2324,7 @@ fun AppRoot(
             candidates = walkOrdered,
             pick = autoplayPick,
             resolve = { row ->
-                val prepared = TorBoxResolve.playableStream(context, row)
+                val prepared = TorBoxResolve.playableStream(context, row, torBoxRequest)
                 // The tapped file gets a cloud row's preparation, not a hash
                 // one: the walk mints its link through the same `requestdl`
                 // call and counts the attempt against the budget.

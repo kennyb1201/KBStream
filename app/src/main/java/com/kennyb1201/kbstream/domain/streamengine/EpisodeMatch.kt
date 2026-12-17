@@ -170,27 +170,43 @@ object EpisodeMatch {
      */
     fun declared(stream: Stream): Declared? {
         for (text in textFields(stream)) {
-            SEASON_EPISODE.find(text)?.let { match ->
-                return Declared(
-                    season = match.groupValues[1].toInt(),
-                    episode = match.groupValues[2].toInt()
-                )
-            }
-            SEASON_WORD_EPISODE.find(text)?.let { match ->
-                return Declared(
-                    season = match.groupValues[1].toInt(),
-                    episode = match.groupValues[2].toInt()
-                )
-            }
-            SEASON_X_EPISODE.find(text)?.let { match ->
-                return Declared(
-                    season = match.groupValues[1].toInt(),
-                    episode = match.groupValues[2].toInt()
-                )
-            }
-            BARE_EPISODE.find(text)?.let { match ->
-                return Declared(season = null, episode = match.groupValues[1].toInt())
-            }
+            declaredNormalized(text)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * The episode a plain filename declares, using the exact same patterns as
+     * [declared]. This is the pack-file half of the same rule: a TorBox file
+     * name is text just like a stream title, so filename and stream parsing
+     * cannot drift into two different answers.
+     */
+    fun declaredIn(name: String?): Declared? {
+        val text = name?.takeIf { it.isNotBlank() } ?: return null
+        return declaredNormalized(SEPARATORS.replace(text.lowercase(), " "))
+    }
+
+    private fun declaredNormalized(text: String): Declared? {
+        SEASON_EPISODE.find(text)?.let { match ->
+            return Declared(
+                season = match.groupValues[1].toInt(),
+                episode = match.groupValues[2].toInt()
+            )
+        }
+        SEASON_WORD_EPISODE.find(text)?.let { match ->
+            return Declared(
+                season = match.groupValues[1].toInt(),
+                episode = match.groupValues[2].toInt()
+            )
+        }
+        SEASON_X_EPISODE.find(text)?.let { match ->
+            return Declared(
+                season = match.groupValues[1].toInt(),
+                episode = match.groupValues[2].toInt()
+            )
+        }
+        BARE_EPISODE.find(text)?.let { match ->
+            return Declared(season = null, episode = match.groupValues[1].toInt())
         }
         return null
     }
@@ -220,13 +236,16 @@ object EpisodeMatch {
      * The declaration in the form the picker and the diagnostics report show
      * it: "S03E15", or "E15" when the source named no season.
      */
-    fun declaredLabel(stream: Stream): String? =
-        declared(stream)?.let { declared ->
-            val season = declared.season
+    fun declaredLabel(stream: Stream): String? = declaredLabel(declared(stream))
+
+    /** The same paste-safe label for a declaration already parsed. */
+    fun declaredLabel(declared: Declared?): String? =
+        declared?.let {
+            val season = it.season
             if (season == null) {
-                "E%02d".format(declared.episode)
+                "E%02d".format(it.episode)
             } else {
-                "S%02dE%02d".format(season, declared.episode)
+                "S%02dE%02d".format(season, it.episode)
             }
         }
 

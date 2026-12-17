@@ -64,7 +64,7 @@ class TorBoxInstantRoundTwoContractTest {
         val activity = source(MAIN_ACTIVITY)
         assertTrue(
             "the resolve is handed the hook",
-            activity.contains("onPremintHead = { row -> launch { TorBoxResolve.premint(context, row) } }")
+            activity.contains("onPremintHead = { row -> launch { TorBoxResolve.premint(context, row, torBoxRequest) } }")
         )
     }
 

@@ -96,7 +96,8 @@ internal object NextEpisodeHeadStart {
         episode: Pair<Int, Int>?,
         contentType: String,
         streamId: String,
-        repository: AddonRepository
+        repository: AddonRepository,
+        request: TorBoxResolve.TorBoxRequest? = null
     ): Boolean {
         if (landings.isEmpty()) return false
         // The read-ahead cache is the ExoPlayer engine's; a session that will be
@@ -142,7 +143,7 @@ internal object NextEpisodeHeadStart {
             // Cancellable, not plain runCatching: leaving the player must end
             // this resolve rather than swallow the cancel and keep a request
             // alive for a screen nobody is looking at.
-            runCatchingCancellable { TorBoxResolve.playableStream(context, candidate) }
+            runCatchingCancellable { TorBoxResolve.playableStream(context, candidate, request) }
                 .getOrNull() ?: return false
         }
         if (!direct && !fillBytes) {
@@ -161,7 +162,7 @@ internal object NextEpisodeHeadStart {
         // answer so the handoff asks it again instead of reusing it, and drop a
         // minted debrid link for the same reason - the handoff would otherwise
         // hit the memo and play the corpse.
-        if (!direct) TorBoxResolve.forgetLink(context, candidate)
+        if (!direct) TorBoxResolve.forgetLink(context, candidate, request)
         val owner = landings.firstOrNull { landing -> landing.streams.contains(candidate) }
         if (owner != null) {
             Log.i(TAG, "next-episode link unreadable; re-resolving ${owner.baseUrl}")

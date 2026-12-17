@@ -87,11 +87,11 @@ class NextEpisodeHeadStartContractTest {
         val headStart = source(HEAD_START)
         assertTrue(
             "the torrent half must go through the resolver",
-            headStart.contains("TorBoxResolve.playableStream(context, candidate)")
+            headStart.contains("TorBoxResolve.playableStream(context, candidate, request)")
         )
         assertTrue(
             "a link that read nothing must be forgotten, not handed on",
-            headStart.contains("TorBoxResolve.forgetLink(context, candidate)")
+            headStart.contains("TorBoxResolve.forgetLink(context, candidate, request)")
         )
     }
 

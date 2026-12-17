@@ -63,7 +63,14 @@ internal data class ResolveStory(
      */
     var memo: String = "-",
     /** The age of the memo entry a [memo] hit used, in hours. */
-    var memoAgeHours: Long = 0L
+    var memoAgeHours: Long = 0L,
+    /**
+     * Which file the pick chose (spec F4): `match`, `equivalent`, `hint`,
+     * `index`, `single`, `movie`, or `none` on a pack that has no matching
+     * file. Null for paths that never pick (cloud files), so their line stays
+     * exactly as it was.
+     */
+    var pick: String? = null
 ) {
 
     /**
@@ -101,7 +108,8 @@ internal data class ResolveStory(
                 "hit" -> " memo=hit age=${memoAgeHours}h"
                 "miss" -> " memo=miss"
                 else -> ""
-            }
+            } +
+            (pick?.let { " pick=$it" } ?: "")
         val slow = slowStage() ?: return text
         // The stage times only when the resolve was felt (spec 2026-12-11, F4):
         // a fast line stays exactly the line it always was, and a slow one says

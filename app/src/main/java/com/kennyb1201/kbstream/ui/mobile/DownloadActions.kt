@@ -110,7 +110,8 @@ internal fun downloadTargetFor(
     season: Int? = null,
     episode: Int? = null,
     posterUrl: String? = null,
-    episodeStreamId: String? = null
+    episodeStreamId: String? = null,
+    runtimeMinutes: Int? = null
 ): DownloadTarget = DownloadTarget(
     parentType = parentType,
     parentId = parentId,
@@ -120,7 +121,8 @@ internal fun downloadTargetFor(
     episode = episode,
     posterUrl = posterUrl,
     qualityLabel = qualityLabel,
-    episodeStreamId = episodeStreamId
+    episodeStreamId = episodeStreamId,
+    runtimeMinutes = runtimeMinutes
 )
 
 /**

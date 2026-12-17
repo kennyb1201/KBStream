@@ -3,6 +3,11 @@ package com.kennyb1201.kbstream.data.debrid
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.player.EpisodeScheme
+import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
+import com.kennyb1201.kbstream.data.player.SchemeKind
+import com.kennyb1201.kbstream.data.player.bundledEpisodeNumbers
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.network.awaitResponse
 import com.kennyb1201.kbstream.data.reporting.ResolveStory
@@ -95,6 +100,9 @@ internal object TorBoxResolve {
     /** Ceiling on the link memo. One entry per preloaded episode is a handful. */
     private const val MAX_LINKS = 16
 
+    /** Cap on the declared labels named in a no-match diagnostic (paste hygiene). */
+    private const val MAX_DECLARED_LABELS = 8
+
     private val client by lazy {
         BaseHttpClient.derived {
             connectTimeout(10, TimeUnit.SECONDS)
@@ -117,6 +125,46 @@ internal object TorBoxResolve {
     data class Torrent(val id: Long, val files: List<TorrentFile>)
 
     /**
+     * What the viewer asked for, threaded through the resolver.
+     *
+     * One small context object instead of four loose parameters: [season] and
+     * [episode] are the requested episode in TMDB numbering, [runtimeMinutes] is
+     * its runtime (the factor-2 segment guard), and [parentId]/[tmdbId] are the
+     * show identity the persisted [EpisodeScheme] is looked up under. A movie
+     * or cloud request has no episode and keeps the old behaviour.
+     */
+    data class TorBoxRequest(
+        val season: Int? = null,
+        val episode: Int? = null,
+        val runtimeMinutes: Int? = null,
+        val parentId: String? = null,
+        val tmdbId: Int? = null
+    ) {
+        val isEpisode: Boolean get() = season != null && episode != null
+
+        /** The requested episode in the label diagnostics and copy use. */
+        val seasonEpisodeLabel: String
+            get() = "S%02dE%02d".format(season ?: 0, episode ?: 0)
+    }
+
+    /** The outcome of one preparation, including the pick-failure reason. */
+    data class PlayableResult(
+        val stream: Stream?,
+        val outcome: String,
+        val pick: String? = null
+    ) {
+        val noFileMatch: Boolean get() = outcome == OUTCOME_NO_FILE_MATCH
+    }
+
+    const val OUTCOME_NO_FILE_MATCH = "no-file-match"
+
+    data class PickResult(
+        val file: TorrentFile,
+        val verdict: String,
+        val declared: EpisodeMatch.Declared?
+    )
+
+    /**
      * The link minted for a hash, with the file it was minted for.
      *
      * [fileIdx] is kept so a caller that names no file still matches (it would
@@ -131,7 +179,9 @@ internal object TorBoxResolve {
         val profile: String?,
         val atMs: Long,
         /** Whether a collection pre-mint produced it (spec F1/F4). */
-        val premint: Boolean = false
+        val premint: Boolean = false,
+        /** The pick verdict that chose this file, for the reused-link line. */
+        val pick: String? = null
     )
 
     /**
@@ -156,7 +206,7 @@ internal object TorBoxResolve {
      * the two together answer "one resolve per hash per press" for both the
      * running and the finished case.
      */
-    private val flights = TorBoxSingleFlight<Stream?>()
+    private val flights = TorBoxSingleFlight<PlayableResult>()
 
     /**
      * A link for [stream], or null when this source cannot be served from the
@@ -166,8 +216,22 @@ internal object TorBoxResolve {
      * playable as it is and must never be routed through debrid, which would
      * spend an account write to replace a working link.
      */
-    suspend fun playableStream(context: Context, stream: Stream): Stream? =
-        prepare(context, stream, premint = false)
+    suspend fun playableStream(
+        context: Context,
+        stream: Stream,
+        request: TorBoxRequest?
+    ): Stream? = playableResult(context, stream, request).stream
+
+    /**
+     * [playableStream] with its outcome kept, so a manual picker can tell an
+     * honest `no-file-match` failure from any other failure.
+     */
+    suspend fun playableResult(
+        context: Context,
+        stream: Stream,
+        request: TorBoxRequest?
+    ): PlayableResult =
+        prepare(context, stream, request, premint = false)
 
     /**
      * Starts [playableStream]'s work before the walk reaches the row (spec round
@@ -180,8 +244,11 @@ internal object TorBoxResolve {
      * (see TorBoxInstantRules.shouldPremint): a pre-mint must never put a
      * torrent in the viewer's account for a row they may not end up playing.
      */
-    suspend fun premint(context: Context, stream: Stream): Stream? =
-        prepare(context, stream, premint = true)
+    suspend fun premint(
+        context: Context,
+        stream: Stream,
+        request: TorBoxRequest?
+    ): Stream? = prepare(context, stream, request, premint = true).stream
 
     /** Records a race outcome on the resolve line (spec F2/F4). */
     fun noteRace(outcome: String) {
@@ -224,39 +291,48 @@ internal object TorBoxResolve {
     private suspend fun prepare(
         context: Context,
         stream: Stream,
+        request: TorBoxRequest?,
         premint: Boolean
-    ): Stream? = withContext(Dispatchers.IO) {
+    ): PlayableResult = withContext(Dispatchers.IO) {
             // A cloud row names a file in the account rather than a hash, and
             // its link is minted from exactly the same `requestdl` call: the
             // row is playable for the same reason a matched one is, with no
             // add-on and no cached check in between (spec F1b).
             TorBoxCloudPicker.refOf(stream.url)?.let { ref ->
-                return@withContext playCloudFile(context, stream, ref)
+                val played = playCloudFile(context, stream, ref)
+                return@withContext PlayableResult(played, if (played != null) "played" else "cloud-failed")
             }
-            if (!isUnresolved(stream)) return@withContext null
-            val hash = normalizedHash(stream.infoHash) ?: return@withContext null
+            if (!isUnresolved(stream)) return@withContext PlayableResult(null, "skipped")
+            val hash = normalizedHash(stream.infoHash) ?: return@withContext PlayableResult(null, "skipped")
             // The next-episode preload resolves this row a few seconds before
             // the handoff asks for it, and round 2's pre-mint starts one during
             // the collection grace. Answering from the memo is the whole point
             // of both - and it is deliberately BELOW the cloud-row branch above:
             // a cloud row names a file, never a hash.
-            rememberedLink(context, hash, stream.fileIdx)?.let { entry ->
+            rememberedLink(context, hash, stream.fileIdx, request)?.let { entry ->
                 TorBoxTrace.note("resolve · reusing the preloaded link")
                 // `hit` only when a PRE-MINT produced it: a next-episode
                 // preload is an earlier resolve, not this round's overlap.
                 if (entry.premint) {
-                    TorBoxTrace.note(ResolveStory(premint = "hit", outcome = "played").line())
+                    TorBoxTrace.note(
+                        ResolveStory(
+                            premint = "hit",
+                            outcome = "played",
+                            pick = entry.pick
+                        ).line()
+                    )
                     // The funnel counts what reached a watch, so the play is
                     // counted HERE when the pre-mint's link is the one used.
                     TorBoxFunnel.played()
                 }
-                return@withContext playable(stream, entry.url)
+                return@withContext PlayableResult(playable(stream, entry.url), "played", entry.pick)
             }
-            val joined = flights.run(flightKey(context, hash, stream.fileIdx)) {
-                resolveHash(context, stream, hash, premint)
+            val joined = flights.run(flightKey(context, hash, stream.fileIdx, request)) {
+                resolveHash(context, stream, hash, request, premint)
             }
             if (joined.joined) {
-                val url = joined.value
+                val result = joined.value
+                val url = result.stream
                 // The walk's own line, near zero: the work was already running
                 // when it asked (spec F4). `miss` says the pre-mint ran but
                 // produced no link, so the row is treated exactly as it was.
@@ -264,16 +340,43 @@ internal object TorBoxResolve {
                 TorBoxTrace.note(
                     ResolveStory(
                         premint = if (url != null) "hit" else "miss",
-                        outcome = if (url != null) "played" else "premint-failed"
+                        outcome = when {
+                            url != null -> "played"
+                            result.noFileMatch -> OUTCOME_NO_FILE_MATCH
+                            else -> "premint-failed"
+                        },
+                        pick = if (url != null) result.pick else if (result.noFileMatch) "none" else null
                     ).line()
                 )
             }
             joined.value
         }
 
-    /** The flight key: one resolve per hash, file and profile. */
-    private fun flightKey(context: Context, hash: String, fileIdx: Int?): String =
-        "${ProfileStorage.activeProfileId(context).orEmpty()}:$hash:${fileIdx ?: "-"}"
+    /**
+     * The requested episode part of a link/flight key. Null for a movie or a
+     * context-less request, which keeps the old key exactly as it was.
+     */
+    private fun episodeKey(request: TorBoxRequest?): String? =
+        request?.takeIf { it.isEpisode }?.let { "s${it.season}e${it.episode}" }
+
+    /** The flight key: one resolve per hash, file, requested episode and profile. */
+    private fun flightKey(
+        context: Context,
+        hash: String,
+        fileIdx: Int?,
+        request: TorBoxRequest?
+    ): String =
+        "${ProfileStorage.activeProfileId(context).orEmpty()}:$hash:${fileIdx ?: "-"}" +
+            (episodeKey(request)?.let { ":$it" } ?: "")
+
+    /**
+     * Link memo key (spec F3): the requested S/E is part of the key for an
+     * episode request, so a link minted for S01E01 can never be replayed for
+     * S01E05 of the same pack. A movie/context-less request keeps the plain
+     * hash key it always had.
+     */
+    internal fun linkKey(hash: String, request: TorBoxRequest?): String =
+        episodeKey(request)?.let { "$hash:$it" } ?: hash
 
     /**
      * The network half of a hash resolve: the cached check, the account, and
@@ -284,10 +387,11 @@ internal object TorBoxResolve {
         context: Context,
         stream: Stream,
         hash: String,
+        request: TorBoxRequest?,
         premint: Boolean
-    ): Stream? {
+    ): PlayableResult {
             val apiKey = AppPreferences.getTorboxApiKey(context)
-            if (apiKey.isBlank()) return null
+            if (apiKey.isBlank()) return PlayableResult(null, "failed:no-key")
             val allowCreate = AppPreferences.getTorboxResolveCreate(context)
 
             // Shares the badge pass's memo: when the chip is already on screen
@@ -313,7 +417,7 @@ internal object TorBoxResolve {
                             outcome = "uncached-unknown"
                         ).line()
                     )
-                    return null
+                    return PlayableResult(null, "uncached-unknown")
                 }
             }
             if (hash !in cached) {
@@ -325,7 +429,7 @@ internal object TorBoxResolve {
                         outcome = "not-cached"
                     ).line()
                 )
-                return null
+                return PlayableResult(null, "not-cached")
             }
 
             // One line per resolve (spec F7): every stage named, so a cold play
@@ -348,7 +452,7 @@ internal object TorBoxResolve {
             // pressed Back on the "Finding sources" splash, spending the
             // budget for a result nobody will see (spec 2026-12-01, V4).
             val played = runCatchingCancellable {
-                resolve(context, apiKey, stream, hash, allowCreate, story, premint)
+                resolve(context, apiKey, stream, hash, allowCreate, story, premint, request)
             }
                 .onFailure {
                     // Never the key or the hash, and never a raw exception message:
@@ -367,7 +471,7 @@ internal object TorBoxResolve {
             // taken by the caller that uses the link (see [prepare]), so a
             // superseded pre-mint cannot inflate the funnel.
             if (played != null && !premint) TorBoxFunnel.played()
-            return played
+            return PlayableResult(played, story.outcome, story.pick)
         }
 
     /**
@@ -385,10 +489,16 @@ internal object TorBoxResolve {
      * The link [hash] was resolved to, when one was minted recently enough and
      * by THIS profile.
      */
-    private fun rememberedLink(context: Context, hash: String, fileIdx: Int?): LinkAt? {
-        val entry = links[hash] ?: return null
+    private fun rememberedLink(
+        context: Context,
+        hash: String,
+        fileIdx: Int?,
+        request: TorBoxRequest?
+    ): LinkAt? {
+        val key = linkKey(hash, request)
+        val entry = links[key] ?: return null
         if (System.currentTimeMillis() - entry.atMs >= LINK_TTL_MS) {
-            links.remove(hash, entry)
+            links.remove(key, entry)
             return null
         }
         if (entry.profile != ProfileStorage.activeProfileId(context)) return null
@@ -403,12 +513,19 @@ internal object TorBoxResolve {
      * handoff asking the same row would otherwise hit the memo and play a dead
      * link instead of resolving a live one.
      */
-    fun forgetLink(context: Context, stream: Stream) {
-        normalizedHash(stream.infoHash)?.let { hash ->
-            val entry = links[hash] ?: return@let
+    fun forgetLink(context: Context, stream: Stream, request: TorBoxRequest? = null) {
+        val hash = normalizedHash(stream.infoHash) ?: return
+        val keys = if (request != null) {
+            listOf(linkKey(hash, request))
+        } else {
+            links.keys.filter { it == hash || it.startsWith("$hash:") }
+        }
+        val profile = ProfileStorage.activeProfileId(context)
+        for (key in keys) {
+            val entry = links[key] ?: continue
             // Only the entry this profile's own read just proved dead: another
             // profile's live link for the same hash is not this caller's to drop.
-            if (entry.profile == ProfileStorage.activeProfileId(context)) links.remove(hash, entry)
+            if (entry.profile == profile) links.remove(key, entry)
         }
     }
 
@@ -419,7 +536,7 @@ internal object TorBoxResolve {
      */
     fun forgetHash(context: Context, hash: String) {
         val clean = normalizedHash(hash) ?: return
-        links.remove(clean)
+        links.keys.filter { it == clean || it.startsWith("$clean:") }.forEach { links.remove(it) }
         val apiKey = AppPreferences.getTorboxApiKey(context)
         if (apiKey.isBlank()) return
         runCatching {
@@ -446,7 +563,9 @@ internal object TorBoxResolve {
         hash: String,
         fileIdx: Int?,
         url: String,
-        premint: Boolean = false
+        premint: Boolean = false,
+        request: TorBoxRequest? = null,
+        pick: String? = null
     ) {
         runCatching {
             val now = System.currentTimeMillis()
@@ -454,7 +573,14 @@ internal object TorBoxResolve {
             if (links.size >= MAX_LINKS) {
                 links.minByOrNull { it.value.atMs }?.key?.let { links.remove(it) }
             }
-            links[hash] = LinkAt(url, fileIdx, ProfileStorage.activeProfileId(context), now, premint)
+            links[linkKey(hash, request)] = LinkAt(
+                url = url,
+                fileIdx = fileIdx,
+                profile = ProfileStorage.activeProfileId(context),
+                atMs = now,
+                premint = premint,
+                pick = pick
+            )
         }
     }
 
@@ -576,9 +702,12 @@ internal object TorBoxResolve {
         hash: String,
         allowCreate: Boolean,
         story: ResolveStory,
-        premint: Boolean = false
+        premint: Boolean = false,
+        request: TorBoxRequest? = null
     ): Stream? {
         val startedAt = System.currentTimeMillis()
+        val episodeRequest = request?.takeIf { it.isEpisode }
+        val scheme = episodeRequest?.let { schemeFor(context, it) } ?: EpisodeScheme.ONE_TO_ONE
         val memo = memoEntry(context, apiKey, hash)
         val now = System.currentTimeMillis()
         // Named for the paste (spec round 3, F1) before the branch, so a resolve
@@ -599,9 +728,22 @@ internal object TorBoxResolve {
                 id = usableMemo.torrentId,
                 files = usableMemo.files.map { TorrentFile(it.id, it.name, it.size) }
             )
-            val file = pickFile(torrent.files, stream.fileIdx, stream.behaviorHints?.filename)
-            if (file != null) {
+            // F5 deferral: a wrong play caused by a mislabeled file cannot be
+            // detected pre-play, and early exit / manual source switch is too
+            // ambiguous to learn from (viewer changed mind, quality, subtitles).
+            // Do not demote on those signals; a viewer-facing "wrong episode"
+            // report action feeding failure memory is a separate commission.
+            val picked = pickFileResult(
+                files = torrent.files,
+                fileIdx = stream.fileIdx,
+                filename = stream.behaviorHints?.filename,
+                request = request,
+                scheme = scheme
+            )
+            val file = picked?.file
+            if (picked != null && file != null) {
                 TorBoxFunnel.resolved()
+                story.pick = picked.verdict
                 val url = runCatchingCancellable {
                     requestDownloadUrl(apiKey, torrent.id, file.id, story)
                 }
@@ -615,11 +757,21 @@ internal object TorBoxResolve {
                     }
                     .getOrNull()
                 if (url != null) {
-                    rememberLink(context, hash, stream.fileIdx, url, premint)
-                    TorBoxTrace.note("resolve · playing TorBox link (file ${file.id})")
+                    rememberLink(
+                        context, hash, stream.fileIdx, url, premint,
+                        request = request, pick = picked.verdict
+                    )
+                    TorBoxTrace.note(playedLinkLine(picked))
                     story.outcome = "played"
+                    story.pick = picked.verdict
                     return playable(stream, url)
                 }
+            } else if (episodeRequest != null) {
+                // Memo stale files? Only the live account can prove otherwise;
+                // failing closed here avoids a pointless request for the known
+                // no-match case, and is the same answer the live path gives.
+                noteNoFileMatch(torrent, episodeRequest, story)
+                return null
             } else {
                 // A viable entry never lists no files (see [TorBoxResolveMemo.usable]).
                 TorBoxTrace.note("resolve · the remembered torrent has no file to play")
@@ -636,21 +788,37 @@ internal object TorBoxResolve {
             story.outcome = "not-in-account"
             return null
         }
-        val file = pickFile(
+        // F5 deferral: the pick site records verdict + declared S/E for a
+        // report, and deliberately does NOT learn from early exit or manual
+        // switch; a viewer-facing wrong-episode report action is a separate
+        // commission.
+        val picked = pickFileResult(
             files = torrent.files,
             fileIdx = stream.fileIdx,
-            filename = stream.behaviorHints?.filename
+            filename = stream.behaviorHints?.filename,
+            request = request,
+            scheme = scheme
         )
-        if (file == null) {
-            TorBoxTrace.note("resolve · torrent has no file to play")
-            story.outcome = "no-file"
+        val file = picked?.file
+        if (picked == null || file == null) {
+            if (episodeRequest != null) {
+                noteNoFileMatch(torrent, episodeRequest, story)
+            } else {
+                TorBoxTrace.note("resolve · torrent has no file to play")
+                story.outcome = "no-file"
+            }
             return null
         }
         TorBoxFunnel.resolved()
+        story.pick = picked.verdict
         val url = requestDownloadUrl(apiKey, torrent.id, file.id, story)
-        rememberLink(context, hash, stream.fileIdx, url, premint)
-        TorBoxTrace.note("resolve · playing TorBox link (file ${file.id})")
+        rememberLink(
+            context, hash, stream.fileIdx, url, premint,
+            request = request, pick = picked.verdict
+        )
+        TorBoxTrace.note(playedLinkLine(picked))
         story.outcome = "played"
+        story.pick = picked.verdict
         return playable(stream, url)
     }
 
@@ -1091,39 +1259,232 @@ internal object TorBoxResolve {
         infoHash?.trim()?.lowercase()?.takeIf { it.length >= MIN_HASH_LENGTH }
 
     /**
-     * The file a play should request.
+     * The file a play should request (spec F1/F2/F3).
      *
-     * Preference order:
+     * Filename evidence now outranks the add-on index; the old assumption that
+     * an index alone could be trusted is retired. Movie or context-less requests
+     * keep the old order unchanged: fileIdx, filename hint, largest video,
+     * largest file.
      *
-     *  1. the add-on's own `fileIdx`, when the torrent has a file with that id -
-     *     the add-on chose that file for this episode, and it is right far more
-     *     often than any guess about names;
-     *  2. the hinted filename, compared on the full name and on the basename;
-     *  3. the largest video file (a season pack's biggest entry is one of its
-     *     episodes, which is wrong, but it is at least a playable video);
-     *  4. the largest file at all.
+     * Episode requests are filename-first and fail closed:
      *
-     * Answers null only when the torrent lists no files at all.
+     *  1. a video file whose name declares exactly the requested S/E;
+     *  2. a multi-episode bundle or segment-equivalent file per [EpisodeScheme]
+     *     (persisted factor, else factor-2 only with runtime <= 15 min);
+     *  3. the hinted filename, only when it does not declare a different
+     *     episode of the same season;
+     *  4. the add-on's `fileIdx`, only when its filename does not contradict
+     *     (F3: opaque names or other/absolute numbering are UNKNOWN and trusted);
+     *  5. null - no largest-video fallback for episode requests.
+     *
+     * Within a tier samples/extras are demoted, then the largest file wins, so
+     * pack order cannot change the answer. A single video file is the one
+     * tolerance: unlabeled plays, but a same-season different episode fails.
      */
-    fun pickFile(files: List<TorrentFile>, fileIdx: Int?, filename: String?): TorrentFile? {
+    fun pickFile(
+        files: List<TorrentFile>,
+        fileIdx: Int?,
+        filename: String?,
+        request: TorBoxRequest? = null,
+        scheme: EpisodeScheme = EpisodeScheme.ONE_TO_ONE
+    ): TorrentFile? = pickFileResult(files, fileIdx, filename, request, scheme)?.file
+
+    fun pickFileResult(
+        files: List<TorrentFile>,
+        fileIdx: Int?,
+        filename: String?,
+        request: TorBoxRequest? = null,
+        scheme: EpisodeScheme = EpisodeScheme.ONE_TO_ONE
+    ): PickResult? {
         if (files.isEmpty()) return null
+        val episodeRequest = request?.takeIf { it.isEpisode }
+            ?: return pickMovie(files, fileIdx, filename)
+
+        val season = episodeRequest.season ?: return null
+        val episode = episodeRequest.episode ?: return null
+        val effective = effectiveScheme(episodeRequest, scheme)
+        val videoFiles = files.filter { TorBoxCloudRules.isVideo(it.name) }
+        val videos = videoFiles.ifEmpty { files }
+        val ranked = videos.sortedWith(
+            compareBy<TorrentFile> { isExtraName(it.name) }
+                .thenByDescending { it.size }
+                .thenBy { it.id }
+                .thenBy { it.name }
+        )
+        val parsed = ranked.map { it to EpisodeMatch.declaredIn(it.name) }
+
+        // 1. Filename-declared exact match.
+        parsed.firstOrNull { (_, declared) -> declaresExact(declared, season, episode) }
+            ?.let { (file, declared) -> return PickResult(file, "match", declared) }
+
+        // 2. Multi-episode bundle or segment-equivalent match.
+        parsed.firstOrNull { (file, declared) ->
+            isEquivalent(file, declared, season, episode, effective)
+        }?.let { (file, declared) -> return PickResult(file, "equivalent", declared) }
+
+        // Single video tolerance: unlabeled plays; same-season different fails.
+        if (videos.size == 1) {
+            val (file, declared) = parsed.first()
+            if (declared == null) return PickResult(file, "single", null)
+            if (contradicts(file, declared, season, episode, effective)) return null
+            return PickResult(file, "single", declared)
+        }
+
+        // 3. Hinted filename, only when it does not declare a different ep.
+        if (!filename.isNullOrBlank()) {
+            parsed.firstOrNull { (file, declared) ->
+                hintMatches(file.name, filename) &&
+                    !contradicts(file, declared, season, episode, effective)
+            }?.let { (file, declared) -> return PickResult(file, "hint", declared) }
+        }
+
+        // 4. Add-on fileIdx, only when the filename does not contradict (F3).
         if (fileIdx != null) {
-            files.firstOrNull { it.id == fileIdx }?.let { return it }
+            val indexed = files.firstOrNull { it.id == fileIdx }
+            if (indexed != null && (TorBoxCloudRules.isVideo(indexed.name) || videoFiles.isEmpty())) {
+                val declared = EpisodeMatch.declaredIn(indexed.name)
+                if (!contradicts(indexed, declared, season, episode, effective)) {
+                    return PickResult(indexed, "index", declared)
+                }
+            }
+        }
+
+        // 5. No match: never guess, never pick the largest video.
+        return null
+    }
+
+    /** Movie/context-less request: today's order, unchanged (F2). */
+    private fun pickMovie(
+        files: List<TorrentFile>,
+        fileIdx: Int?,
+        filename: String?
+    ): PickResult? {
+        if (fileIdx != null) {
+            files.firstOrNull { it.id == fileIdx }?.let {
+                return PickResult(it, "movie", EpisodeMatch.declaredIn(it.name))
+            }
         }
         if (!filename.isNullOrBlank()) {
             val wanted = filename.trim()
-            val base = wanted.substringAfterLast('/').substringAfterLast('\\')
-            files.firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.let { return it }
-            files.firstOrNull {
-                val candidate = it.name.substringAfterLast('/').substringAfterLast('\\')
-                candidate.equals(base, ignoreCase = true)
-            }?.let { return it }
+            val base = baseName(wanted)
+            files.firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.let {
+                return PickResult(it, "movie", EpisodeMatch.declaredIn(it.name))
+            }
+            files.firstOrNull { baseName(it.name).equals(base, ignoreCase = true) }?.let {
+                return PickResult(it, "movie", EpisodeMatch.declaredIn(it.name))
+            }
         }
-        // The shared rule (TorBoxCloudRules.isVideo), so the resolver, the picker
-        // and the cloud list cannot disagree about what is playable.
-        return files.filter { TorBoxCloudRules.isVideo(it.name) }
+        val picked = files.filter { TorBoxCloudRules.isVideo(it.name) }
             .maxByOrNull { it.size }
             ?: files.maxByOrNull { it.size }
+        return picked?.let { PickResult(it, "movie", EpisodeMatch.declaredIn(it.name)) }
+    }
+
+    private fun effectiveScheme(request: TorBoxRequest, scheme: EpisodeScheme): EpisodeScheme {
+        if (scheme.kind != SchemeKind.ONE_TO_ONE) return scheme
+        val runtime = request.runtimeMinutes
+        return if (runtime != null && runtime in 1..15) {
+            EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, 2)
+        } else {
+            EpisodeScheme.ONE_TO_ONE
+        }
+    }
+
+    /** Persisted show scheme, else the runtime-corroborated factor-2 guard. */
+    private fun schemeFor(context: Context, request: TorBoxRequest): EpisodeScheme {
+        if (!request.isEpisode) return EpisodeScheme.ONE_TO_ONE
+        val parent = request.parentId?.trim().orEmpty()
+        val parentTmdb = parent.removePrefix("tmdb:")
+            .takeIf { parent.startsWith("tmdb:") }?.toIntOrNull()
+        val stable = EpisodeSchemeStore.stableShowId(request.parentId, request.tmdbId ?: parentTmdb)
+        val persisted = EpisodeSchemeStore.get(context, stable)
+        if (persisted.kind != SchemeKind.ONE_TO_ONE) return persisted
+        val runtime = request.runtimeMinutes
+        return if (runtime != null && runtime in 1..15) {
+            EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, 2)
+        } else {
+            EpisodeScheme.ONE_TO_ONE
+        }
+    }
+
+    private fun declaresExact(declared: EpisodeMatch.Declared?, season: Int, episode: Int): Boolean =
+        declared != null && declared.episode == episode &&
+            (declared.season == null || declared.season == season)
+
+    private fun isEquivalent(
+        file: TorrentFile,
+        declared: EpisodeMatch.Declared?,
+        season: Int,
+        episode: Int,
+        scheme: EpisodeScheme
+    ): Boolean {
+        if (declared == null) return false
+        if (declared.season != null && declared.season != season) return false
+        bundledEpisodeNumbers(baseName(file.name))?.let { bundle ->
+            if (episode in bundle) return true
+        }
+        if (scheme.kind == SchemeKind.ONE_TO_ONE) return false
+        return scheme.fileHolds(declared.episode, episode)
+    }
+
+    private fun contradicts(
+        file: TorrentFile,
+        declared: EpisodeMatch.Declared?,
+        season: Int,
+        episode: Int,
+        scheme: EpisodeScheme
+    ): Boolean {
+        if (declared == null) return false
+        // Other-season and bare/absolute numbering are UNKNOWN (tolerated), as
+        // EpisodeMatch.verdict defines. Only a same-season different episode
+        // is a contradiction, unless the segment rules call it equivalent.
+        if (declared.season != season) return false
+        if (declared.episode == episode) return false
+        return !isEquivalent(file, declared, season, episode, scheme)
+    }
+
+    private fun hintMatches(candidate: String, filename: String): Boolean {
+        val wanted = filename.trim()
+        if (candidate.equals(wanted, ignoreCase = true)) return true
+        return baseName(candidate).equals(baseName(wanted), ignoreCase = true)
+    }
+
+    private fun baseName(name: String): String =
+        name.substringAfterLast('/').substringAfterLast('\\')
+
+    private fun isExtraName(name: String): Boolean {
+        val lower = baseName(name).lowercase()
+        return lower.contains("sample") ||
+            lower.contains("trailer") ||
+            lower.contains("extra") ||
+            lower.contains("featurette")
+    }
+
+    private fun playedLinkLine(pick: PickResult): String {
+        val declared = EpisodeMatch.declaredLabel(pick.declared) ?: "none"
+        return "resolve · playing TorBox link (file ${pick.file.id} " +
+            "declared=$declared verdict=${pick.verdict})"
+    }
+
+    private fun noteNoFileMatch(torrent: Torrent, request: TorBoxRequest, story: ResolveStory) {
+        story.outcome = OUTCOME_NO_FILE_MATCH
+        story.pick = "none"
+        TorBoxTrace.note(
+            "resolve · no file declares ${request.seasonEpisodeLabel} " +
+                "(files=${torrent.files.size} declared=${declaredSummary(torrent.files)})"
+        )
+    }
+
+    private fun declaredSummary(files: List<TorrentFile>): String {
+        val videoFiles = files.filter { TorBoxCloudRules.isVideo(it.name) }
+        val pool = videoFiles.ifEmpty { files }
+        val labels = pool.mapNotNull { EpisodeMatch.declaredLabel(EpisodeMatch.declaredIn(it.name)) }
+            .distinct()
+            .sorted()
+        if (labels.isEmpty()) return "none"
+        val capped = labels.take(MAX_DECLARED_LABELS)
+        val more = labels.size - capped.size
+        return capped.joinToString(",") + if (more > 0) "+$more" else ""
     }
 
     // ── response readers ─────────────────────────────────────────────────────

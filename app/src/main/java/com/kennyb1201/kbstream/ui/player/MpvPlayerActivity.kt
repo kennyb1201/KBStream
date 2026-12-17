@@ -3336,10 +3336,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun resolveAndSwitch(stream: Stream) {
         lifecycleScope.launch {
-            val resolved = runCatching { TorBoxResolve.playableStream(this@MpvPlayerActivity, stream) }
-                .getOrNull()
+            val torBoxRequest = TorBoxResolve.TorBoxRequest(
+                season = season,
+                episode = episode,
+                runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                parentId = parentId.takeIf { it.isNotBlank() }
+            )
+            val result = runCatching {
+                TorBoxResolve.playableResult(this@MpvPlayerActivity, stream, torBoxRequest)
+            }.getOrNull()
+            val resolved = result?.stream
             if (resolved == null || resolved.url.isNullOrBlank()) {
-                showToast("This source needs TorBox \u2014 it could not be prepared from its hash")
+                val message = if (result?.noFileMatch == true && torBoxRequest.isEpisode) {
+                    "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                } else {
+                    "This source needs TorBox \u2014 it could not be prepared from its hash"
+                }
+                showToast(message)
                 return@launch
             }
             val index = sources.indexOfFirst { TorBoxResolve.isUnresolved(it) && it == stream }
@@ -7387,7 +7400,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 episode = targetSeason to nextFileEpisodeFor(targetSeason, targetEpisode),
                 contentType = parentType,
                 streamId = streamId,
-                repository = addonRepository
+                repository = addonRepository,
+                request = TorBoxResolve.TorBoxRequest(
+                    season = targetSeason,
+                    episode = targetEpisode,
+                    runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                    parentId = parentId.takeIf { it.isNotBlank() }
+                )
             )
         }
     }

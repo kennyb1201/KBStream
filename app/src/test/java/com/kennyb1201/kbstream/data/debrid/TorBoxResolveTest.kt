@@ -2,7 +2,10 @@ package com.kennyb1201.kbstream.data.debrid
 
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
+import com.kennyb1201.kbstream.data.player.EpisodeScheme
+import com.kennyb1201.kbstream.data.player.SchemeKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,36 +53,188 @@ class TorBoxResolveTest {
         assertNull(TorBoxResolve.normalizedHash(null))
     }
 
+    private val episodeOne = TorBoxResolve.TorBoxRequest(season = 1, episode = 1)
+
     @Test
-    fun `the add-on's file index wins over every guess`() {
+    fun `incident fixture - filename match beats the add-on index and the largest file`() {
         val files = listOf(
-            file(0, "Show.S01E01.mkv", 1_000),
-            file(1, "Show.S01E02.mkv", 2_000)
+            file(1, "Show.S01E05.mkv", 9_000),
+            file(4, "Show.S01E01.mkv", 3_000),
+            file(2, "Show.S01E02.mkv", 4_000)
         )
-        assertEquals(
-            "the add-on chose that file for this episode",
-            1,
-            TorBoxResolve.pickFile(files, fileIdx = 1, filename = null)?.id
+        val pick = TorBoxResolve.pickFileResult(
+            files,
+            fileIdx = 1,
+            filename = null,
+            request = episodeOne
         )
-        assertEquals(
-            "an index the torrent does not have falls through instead of failing",
-            1,
-            TorBoxResolve.pickFile(files, fileIdx = 9, filename = null)?.id
+        assertEquals("E01 wins even though the index named E05 and E05 is largest", 4, pick?.file?.id)
+        assertEquals("match", pick?.verdict)
+        assertEquals(1, pick?.declared?.season)
+        assertEquals(1, pick?.declared?.episode)
+    }
+
+    @Test
+    fun `file index naming another episode is refused when the pack lacks the request`() {
+        val files = listOf(
+            file(1, "Show.S01E05.mkv", 9_000),
+            file(2, "Show.S01E02.mkv", 4_000)
+        )
+        assertNull(
+            "no largest-video fallback for an episode request",
+            TorBoxResolve.pickFile(files, fileIdx = 1, filename = null, request = episodeOne)
         )
     }
 
     @Test
-    fun `a hinted filename is matched full and by basename`() {
+    fun `opaque indexed file is trusted when its name declares nothing`() {
         val files = listOf(
-            file(0, "Show.S01E01.mkv", 5_000),
+            file(0, "1.mkv", 1_000),
+            file(1, "Show.S01E02.mkv", 2_000),
+            file(2, "Show.S01E03.mkv", 2_000),
+            file(3, "Show.S01E04.mkv", 2_000)
+        )
+        val pick = TorBoxResolve.pickFileResult(
+            files,
+            fileIdx = 0,
+            filename = null,
+            request = episodeOne
+        )
+        assertEquals(0, pick?.file?.id)
+        assertEquals("index", pick?.verdict)
+        assertNull(pick?.declared)
+    }
+
+    @Test
+    fun `samples and extras are demoted behind the real episode file`() {
+        val files = listOf(
+            file(0, "Show.S01E01.sample.mkv", 9_000),
+            file(1, "Show.S01E01.mkv", 1_000),
+            file(2, "Show.S01E01.featurette.mkv", 8_000)
+        )
+        val pick = TorBoxResolve.pickFileResult(
+            files,
+            fileIdx = 0,
+            filename = null,
+            request = episodeOne
+        )
+        assertEquals(1, pick?.file?.id)
+        assertEquals("match", pick?.verdict)
+    }
+
+    @Test
+    fun `multi-episode and segment bundles cover the requested episode only under guards`() {
+        val multi = listOf(
+            file(0, "Show.S01E01E02.mkv", 2_000),
+            file(1, "Show.S01E05.mkv", 5_000)
+        )
+        val covered = TorBoxResolve.pickFileResult(
+            multi,
+            fileIdx = 1,
+            filename = null,
+            request = TorBoxResolve.TorBoxRequest(season = 1, episode = 2)
+        )
+        assertEquals(0, covered?.file?.id)
+        assertEquals("equivalent", covered?.verdict)
+
+        val segment = listOf(
+            file(0, "Show.S03E15.mkv", 2_000),
+            file(1, "Show.S03E16.mkv", 3_000)
+        )
+        val request30 = TorBoxResolve.TorBoxRequest(
+            season = 3,
+            episode = 30,
+            runtimeMinutes = 12
+        )
+        assertEquals(
+            "factor-2 fallback applies with runtime <= 15",
+            0,
+            TorBoxResolve.pickFile(segment, fileIdx = 1, filename = null, request = request30)?.id
+        )
+        assertNull(
+            "a 42-minute show refuses the same bundle without a persisted scheme",
+            TorBoxResolve.pickFile(
+                segment,
+                fileIdx = 1,
+                filename = null,
+                request = TorBoxResolve.TorBoxRequest(
+                    season = 3,
+                    episode = 30,
+                    runtimeMinutes = 42
+                )
+            )
+        )
+        assertEquals(
+            "a persisted segment scheme applies even at 42 minutes",
+            0,
+            TorBoxResolve.pickFile(
+                segment,
+                fileIdx = 1,
+                filename = null,
+                request = TorBoxResolve.TorBoxRequest(
+                    season = 3,
+                    episode = 30,
+                    runtimeMinutes = 42
+                ),
+                scheme = EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, 2)
+            )?.id
+        )
+    }
+
+    @Test
+    fun `reverse segment equivalent maps a split episode's file to its TMDB number`() {
+        val files = listOf(
+            file(0, "Show.S01E29.mkv", 2_000),
+            file(1, "Show.S01E28.mkv", 3_000)
+        )
+        val pick = TorBoxResolve.pickFileResult(
+            files,
+            fileIdx = 1,
+            filename = null,
+            request = TorBoxResolve.TorBoxRequest(season = 1, episode = 15),
+            scheme = EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 2)
+        )
+        assertEquals(0, pick?.file?.id)
+        assertEquals("equivalent", pick?.verdict)
+    }
+
+    @Test
+    fun `filename declaration forms all match the requested episode`() {
+        val names = listOf(
+            "Show.1x01.mkv",
+            "Show Season 1 Episode 1.mkv",
+            "Show - E01.mkv"
+        )
+        for (name in names) {
+            val files = listOf(
+                file(0, name, 1_000),
+                file(1, "Show.S01E05.mkv", 9_000)
+            )
+            val pick = TorBoxResolve.pickFileResult(
+                files,
+                fileIdx = 1,
+                filename = null,
+                request = episodeOne
+            )
+            assertEquals(name, 0, pick?.file?.id)
+            assertEquals(name, "match", pick?.verdict)
+        }
+    }
+
+    @Test
+    fun `hinted filename matches full and basename but never overrides a contradiction`() {
+        val files = listOf(
+            file(0, "Show.S01E05.mkv", 5_000),
             file(1, "Show.S01E02.mkv", 1_000)
         )
+        val request = TorBoxResolve.TorBoxRequest(season = 1, episode = 2)
         assertEquals(
             1,
             TorBoxResolve.pickFile(
                 files,
                 fileIdx = null,
-                filename = "Show.S01E02.mkv"
+                filename = "Show.S01E02.mkv",
+                request = request
             )?.id
         )
         assertEquals(
@@ -88,34 +243,85 @@ class TorBoxResolveTest {
             TorBoxResolve.pickFile(
                 files,
                 fileIdx = null,
-                filename = "Season 1/Show.S01E01.mkv"
+                filename = "Season 1/Show.S01E05.mkv",
+                request = TorBoxResolve.TorBoxRequest(season = 1, episode = 5)
             )?.id
+        )
+        assertNull(
+            "a hint naming E05 cannot satisfy an E01 request",
+            TorBoxResolve.pickFile(
+                listOf(
+                    file(0, "Show.S01E05.mkv", 5_000),
+                    file(1, "Show.S01E02.mkv", 1_000)
+                ),
+                fileIdx = null,
+                filename = "Show.S01E05.mkv",
+                request = episodeOne
+            )
         )
     }
 
     @Test
-    fun `without a hint the largest video file is played`() {
+    fun `movie request keeps the old largest-video order`() {
         val files = listOf(
-            file(0, "sample.mkv", 10),
-            file(1, "Show.S01E01.mkv", 900),
-            file(2, "readme.nfo", 5_000),
-            file(3, "Show.S01E01.subs.srt", 20)
+            file(0, "small.mkv", 100),
+            file(1, "big.mkv", 5_000),
+            file(2, "readme.nfo", 9_000)
         )
+        val movie = TorBoxResolve.pickFileResult(
+            files,
+            fileIdx = null,
+            filename = null,
+            request = TorBoxResolve.TorBoxRequest()
+        )
+        assertEquals(1, movie?.file?.id)
+        assertEquals("movie", movie?.verdict)
         assertEquals(
-            "a bigger non-video file must not win",
+            "context-less requests behave as movies too",
             1,
             TorBoxResolve.pickFile(files, fileIdx = null, filename = null)?.id
         )
         assertEquals(
-            "with no video at all the largest file still beats nothing",
-            1,
+            "fileIdx still wins for a movie",
+            0,
             TorBoxResolve.pickFile(
-                listOf(file(0, "a.txt", 1), file(1, "b.bin", 2)),
-                fileIdx = null,
-                filename = null
+                files,
+                fileIdx = 0,
+                filename = null,
+                request = TorBoxResolve.TorBoxRequest()
             )?.id
         )
         assertNull(TorBoxResolve.pickFile(emptyList(), fileIdx = 0, filename = "x.mkv"))
+    }
+
+    @Test
+    fun `single video file tolerance plays unlabeled but fails a declared different episode`() {
+        val unlabeled = listOf(file(0, "1.mkv", 1_000))
+        val single = TorBoxResolve.pickFileResult(
+            unlabeled,
+            fileIdx = 0,
+            filename = null,
+            request = episodeOne
+        )
+        assertEquals(0, single?.file?.id)
+        assertEquals("single", single?.verdict)
+
+        val mislabeled = listOf(file(0, "Show.S01E05.mkv", 1_000))
+        assertNull(
+            "a single file declaring a different episode of the same season fails",
+            TorBoxResolve.pickFile(mislabeled, fileIdx = 0, filename = null, request = episodeOne)
+        )
+    }
+
+    @Test
+    fun `link memo keys separate requested episodes of the same pack`() {
+        val e1 = TorBoxResolve.linkKey(hash, episodeOne)
+        val e5 = TorBoxResolve.linkKey(
+            hash,
+            TorBoxResolve.TorBoxRequest(season = 1, episode = 5)
+        )
+        assertNotEquals("a remembered S01E01 link cannot replay for S01E05", e1, e5)
+        assertEquals("movie/context-less keys stay the plain hash", hash, TorBoxResolve.linkKey(hash, null))
     }
 
     @Test

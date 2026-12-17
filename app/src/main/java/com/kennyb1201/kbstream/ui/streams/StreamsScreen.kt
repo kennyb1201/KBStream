@@ -222,6 +222,15 @@ fun StreamsScreen(
         if (urls.isNotEmpty()) ConnectionWarmer.warmFor(emptyList(), urls)
     }
     val context = LocalContext.current
+    val torBoxRequest = remember(season, episode, runtimeMinutes, parentId, tmdbId, streamId) {
+        TorBoxResolve.TorBoxRequest(
+            season = season,
+            episode = episode,
+            runtimeMinutes = runtimeMinutes,
+            parentId = parentId ?: EpisodeMatch.seriesRootFrom(streamId),
+            tmdbId = tmdbId
+        )
+    }
     // A synced preference: re-seed it when a payload pulled from another box
     // lands, not only when this screen first composes.
     val syncedRevision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
@@ -292,13 +301,15 @@ fun StreamsScreen(
             return
         }
         resolveScope.launch {
-            val resolved = TorBoxResolve.playableStream(context, selected)
+            val result = TorBoxResolve.playableResult(context, selected, torBoxRequest)
+            val resolved = result.stream
             if (resolved == null) {
-                Toast.makeText(
-                    context,
-                    "TorBox could not prepare this source",
-                    Toast.LENGTH_SHORT
-                ).show()
+                val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
+                    "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                } else {
+                    "TorBox could not prepare this source"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 return@launch
             }
             // The row the viewer PRESSED, not the link it resolved to: the next
@@ -387,7 +398,7 @@ fun StreamsScreen(
             val start = AutoplayWalk.start(
                 candidates = ordered,
                 pick = { remaining -> autoplayPickFrom(remaining) },
-                resolve = { TorBoxResolve.playableStream(context, it) },
+                resolve = { TorBoxResolve.playableStream(context, it, torBoxRequest) },
                 // Spec round 2, F2: two cached hash rows in the same tier
                 // resolve together, and neither leg may create.
                 canRace = { first, second ->
