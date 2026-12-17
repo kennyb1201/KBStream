@@ -164,7 +164,7 @@ object AudioLanguageMismatchMemory {
         nowMs: Long = System.currentTimeMillis()
     ) {
         val title = titleKey?.trim().orEmpty()
-        val addon = addonName?.trim().lowercase().orEmpty()
+        val addon = addonName?.trim()?.lowercase().orEmpty()
         if (title.isEmpty() || addon.isEmpty()) return
         runCatching {
             val next = read(context) + ("$title|$addon" to nowMs)
@@ -179,7 +179,7 @@ object AudioLanguageMismatchMemory {
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         val title = titleKey?.trim().orEmpty()
-        val addon = addonName?.trim().lowercase().orEmpty()
+        val addon = addonName?.trim()?.lowercase().orEmpty()
         if (title.isEmpty() || addon.isEmpty()) return false
         val at = read(context)["$title|$addon"] ?: return false
         return nowMs - at in 0..TTL_MS

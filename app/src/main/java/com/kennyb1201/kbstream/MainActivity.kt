@@ -2239,8 +2239,6 @@ fun AppRoot(
         // the resolve and BEFORE the walk, which leaves the resolve untouched
         // and lets the walk's existing cloud branch prepare it: one
         // `requestdl`, inside the same budget. No new resolve path.
-        val tappedRow = pending.cloudMatch?.let { TorBoxCloudPicker.rowStream(it) }
-        val walkCandidates = tappedRow?.let { listOf(it) + ordered } ?: ordered
         // The add-on for each source, in the same order the advance will walk:
         // the binge resolver above may have re-ordered the list, so the names
         // are resolved by stream identity rather than by their old position.
@@ -2293,6 +2291,8 @@ fun AppRoot(
         } else {
             languageAdjusted
         }
+        val tappedRow = pending.cloudMatch?.let { TorBoxCloudPicker.rowStream(it) }
+        val walkCandidates = tappedRow?.let { listOf(it) + ordered } ?: ordered
         // ONE pick constructor for every surface (spec C19): the episode rules,
         // the binge tie-break and the ceiling are built here the same way the
         // pickers build them, so auto-play cannot decide differently depending
