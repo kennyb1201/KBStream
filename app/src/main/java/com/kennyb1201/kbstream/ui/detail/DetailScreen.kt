@@ -7062,6 +7062,7 @@ fun DetailScreen(
                                 handFocusBack.pending == null
                             }
                     ) {
+                        val headerActionButtons: @Composable () -> Unit = {
                         // The action row's COLUMN order, named once: DOWN out of
                         // a button lands on the rail below in this column (see
                         // headerActionVerticalFocus). Fixed numbers rather than a
@@ -7459,6 +7460,8 @@ fun DetailScreen(
                                 )
                             }
                         }
+                        }
+                        headerActionButtons()
                     }
 
                     Column(
@@ -7472,6 +7475,7 @@ fun DetailScreen(
                                 handFocusBack.pending == null
                             }
                     ) {
+                        val heroMetaAndGenres: @Composable () -> Unit = {
                         val metaLine = remember(
                             m,
                             tmdbDetail,
@@ -7701,6 +7705,8 @@ fun DetailScreen(
                                     )
                                 }
                         }
+                        }
+                        heroMetaAndGenres()
                     }
 
                     // The strip: pinned under the genre chips, above the
@@ -10577,6 +10583,7 @@ fun DetailScreen(
                     )
                 }
 
+                val detailOverlayMenus: @Composable () -> Unit = {
                 // The Media row's long-press menu (see DetailMediaRow.overrideRows).
                 // Rows are written with the SURFACE the card's own page keyed
                 // them by: a still on the Backdrops page is a candidate for the
@@ -11024,6 +11031,8 @@ fun DetailScreen(
                         onDismiss = { dismissPlayButtonMenu() }
                     )
                 }
+                }
+                detailOverlayMenus()
 
                 // The Library button's hold: the app's shared title menu, so
                 // "Add to list…" behaves here exactly as it does from a poster
