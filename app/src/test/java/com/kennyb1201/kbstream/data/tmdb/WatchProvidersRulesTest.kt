@@ -104,12 +104,69 @@ class WatchProvidersRulesTest {
     }
 
     @Test
-    fun `caps each group at eight logos and counts the tail`() {
-        val entries = (1..11).map { entry(it, "Service $it", it) }
-        val group = watchProviderLogoGroup(entries)
-        assertEquals(8, group.logos.size)
-        assertEquals(3, group.more)
-        assertEquals(WATCH_PROVIDERS_MAX_LOGOS, group.logos.size)
+    fun `merged cluster is stream then rent then buy once per provider`() {
+        // A provider present in stream and rent must stay once, in stream's
+        // position, even though trim normally removes the duplicate first.
+        val providers = WatchProviders(
+            region = "US",
+            stream = listOf(entry(8, "Netflix", 1)),
+            rent = listOf(entry(8, "Netflix", 1), entry(2, "Apple TV", 2)),
+            buy = listOf(entry(3, "Google Play", 1), entry(2, "Apple TV", 2))
+        )
+        assertEquals(
+            listOf("Netflix", "Apple TV", "Google Play"),
+            providers.mergedLogoEntries().map { it.providerName }
+        )
+        val trimmed = trimWatchProviders(
+            response(
+                "US" to TmdbWatchProviderRegion(
+                    flatrate = listOf(entry(8, "Netflix", 2)),
+                    rent = listOf(entry(2, "Apple TV", 1), entry(8, "Netflix", 0)),
+                    buy = listOf(entry(3, "Google Play", 1))
+                )
+            ),
+            "US"
+        )
+        assertEquals(
+            listOf("Netflix", "Apple TV", "Google Play"),
+            trimmed.mergedLogoEntries().map { it.providerName }
+        )
+    }
+
+    @Test
+    fun `kids merged cluster keeps stream only`() {
+        val providers = WatchProviders(
+            region = "US",
+            stream = listOf(entry(8, "Netflix", 1)),
+            rent = listOf(entry(2, "Apple TV", 1)),
+            buy = listOf(entry(3, "Google Play", 1))
+        ).forKids()
+        assertEquals(
+            listOf("Netflix"),
+            providers.mergedLogoEntries().map { it.providerName }
+        )
+    }
+
+    @Test
+    fun `cluster caps at six on TV and four on phone with the exact plus N tail`() {
+        val providers = WatchProviders(
+            region = "US",
+            stream = (1..5).map { entry(it, "Service $it", it) },
+            rent = listOf(entry(6, "Rent Six", 6)),
+            buy = (7..10).map { entry(it, "Buy $it", it) }
+        )
+        val tv = watchProviderClusterGroup(providers, WATCH_PROVIDERS_TV_MAX_LOGOS)
+        assertEquals(6, tv.logos.size)
+        assertEquals(4, tv.more)
+        assertEquals("Service 1", tv.logos.first().providerName)
+        assertEquals("Rent Six", tv.logos.last().providerName)
+        assertEquals(4, tv.more)
+
+        val phone = watchProviderClusterGroup(providers, WATCH_PROVIDERS_PHONE_MAX_LOGOS)
+        assertEquals(4, phone.logos.size)
+        assertEquals(6, phone.more)
+        assertEquals(6, WATCH_PROVIDERS_TV_MAX_LOGOS)
+        assertEquals(4, WATCH_PROVIDERS_PHONE_MAX_LOGOS)
     }
 
     @Test

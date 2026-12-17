@@ -30,20 +30,20 @@ class DetailFocusChainWiringContractTest {
     @Test
     fun `every rail answers its vertical presses through the one handler`() {
         assertEquals(
-            "twelve rails carry a vertical handler directly on themselves - the " +
-                "genre chips, the tag rail, the Where to Watch attribution row, " +
-                "the episode-order chips (spec 2026-12-16, F3), the episode cards " +
-                "(DOWN only), the people cards, the network chips, the production " +
-                "chips, the review cards, the reviews' composer tile (the rail's " +
-                "last item, which was added with the write-a-review entry and must " +
-                "move like the cards beside it), the collection posters and the " +
-                "More Like This posters - and all twelve go through the same one, " +
+            "eleven rails carry a vertical handler directly on themselves - the " +
+                "genre chips, the tag rail, the episode-order chips (spec 2026-12-16, " +
+                "F3), the episode cards (DOWN only), the people cards, the network " +
+                "chips, the production chips, the review cards, the reviews' " +
+                "composer tile (the rail's last item, which was added with the " +
+                "write-a-review entry and must move like the cards beside it), the " +
+                "collection posters and the More Like This posters - and all eleven " +
+                "go through the same one, " +
                 "so no row can disagree with another about what is above or below " +
                 "it. The Media row's cards compose that same handler inside a " +
                 "wrapper of their own (mediaCardFocus, which answers UP itself " +
                 "because UP there means the row's tab strip); the wrapper is " +
                 "pinned by DetailMediaRowWiringContractTest.",
-            12,
+            11,
             Regex("onPreviewKeyEvent\\( detailRowVerticalFocus\\(").findAll(detail).count()
         )
     }
@@ -481,12 +481,14 @@ class DetailFocusChainWiringContractTest {
                 fn.contains("return false")
         )
         assertTrue(
-            "which is what lets the caller's fallback to the header actually run: " +
-                "with an always-true left side it never did",
-            detail.contains(
-                "DetailRow.EPISODES -> { if (revealAndFocusEpisodes(from)) { true } " +
-                    "else { val moved = focusByGeometry(DetailFocusDirection.DOWN)"
-            )
+            "which is what lets the caller's fallback actually run: with an " +
+                "always-true left side it never did. EPISODES uses the same section " +
+                "landing for DOWN, the on-screen season poster for UP (from the " +
+                "episode cards), and directional geometry only as the last resort",
+            detail.contains("DetailRow.EPISODES -> { val moved = if (direction == DetailFocusDirection.UP)") &&
+                detail.contains("revealAndFocusEpisodes(from)") &&
+                detail.contains("focusByGeometry(DetailFocusDirection.DOWN)") &&
+                detail.contains("focusByGeometry(DetailFocusDirection.UP)")
         )
     }
 
@@ -611,16 +613,14 @@ class DetailFocusChainWiringContractTest {
             detail.contains("return focusByGeometry(direction)")
         )
         assertTrue(
-            "the season chips' DOWN takes the same fall-through: the episode " +
-                "cards under the chip are what that press means, and a listing " +
-                "that is still arriving is not an answer. The landing it asks for " +
-                "is card-only (focusEpisodeCard) - the chip itself is where the " +
-                "press came from, and a chip that answers \"already focused\" is " +
-                "how DOWN died after a season change",
+            "the season chips' DOWN goes through the same chain move funnel " +
+                "(spec 2026-12-17, F1.3): EPISODES DOWN lands on EPISODE_CARDS, " +
+                "whose landing is card-only (focusEpisodeCard), never the season " +
+                "poster the press came from",
             detail.contains(
-                "if (!focusEpisodeCard()) { fallThroughIfMidPage( DetailRow.EPISODES, " +
-                    "DetailFocusDirection.DOWN, presence ) }"
-            )
+                "moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.DOWN, " +
+                    "0, presence )"
+            ) && detail.contains("DetailRow.EPISODE_CARDS -> { if (focusEpisodeCard())")
         )
         assertTrue(
             "run from this page's focus manager, so it moves from where the " +

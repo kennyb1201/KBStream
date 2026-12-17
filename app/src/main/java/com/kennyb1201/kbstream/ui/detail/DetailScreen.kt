@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
-import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -19,6 +18,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,10 +159,9 @@ import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.image.allowBackdropHardware
 import com.kennyb1201.kbstream.data.images.ImageOverrides
-import com.kennyb1201.kbstream.data.tmdb.WatchProviders
+import com.kennyb1201.kbstream.data.tmdb.WATCH_PROVIDERS_TV_MAX_LOGOS
 import com.kennyb1201.kbstream.data.tmdb.forKids
 import com.kennyb1201.kbstream.data.tmdb.tmdbImage
-import com.kennyb1201.kbstream.data.tmdb.watchProviderLogoGroup
 import com.kennyb1201.kbstream.data.tmdb.writers
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.simkl.getKnownSimklStatus
@@ -193,7 +192,6 @@ import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
-import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
 import com.kennyb1201.kbstream.ui.components.formatRuntimeLabel
@@ -558,7 +556,6 @@ private const val RATINGS_ROW_KEY = "ratingsrow"
 private const val DETAIL_FACTS_ROW_KEY = "detailfacts"
 private const val EPISODE_ORDER_ROW_KEY = "episode-order"
 private const val KEYWORDS_ROW_KEY = "keywordsrow"
-private const val PROVIDERS_ROW_KEY = "providersrow"
 private const val PEOPLE_ROW_KEY = "peoplerow"
 private const val NETWORK_ROW_KEY = "networkrow"
 private const val PRODUCTION_ROW_KEY = "productionrow"
@@ -2324,10 +2321,7 @@ fun DetailScreen(
 
     /** Whether the episode effects may still pull the focus and scroll. */
     fun episodeAutoFocusAllowed(): Boolean =
-        lastChainLandingRow == null ||
-            lastChainLandingRow == DetailRow.EPISODES ||
-            lastChainLandingRow == DetailRow.EPISODE_ORDER ||
-            lastChainLandingRow == DetailRow.EPISODE_CARDS
+        DetailFocusChain.episodeSectionAutoFocusAllowed(lastChainLandingRow)
 
     val meta by viewModel.meta.collectAsStateWithLifecycle()
     val mdbListRatings by viewModel.mdbListRatings.collectAsStateWithLifecycle()
@@ -2339,7 +2333,8 @@ fun DetailScreen(
     // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
     // keywords row below is dropped while it is set.
     val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
-    // Where to Watch (spec 2026-12-16): lazy, separate from the Detail payload.
+    // Watch providers (spec 2026-12-16 / 2026-12-17): lazy, separate from
+    // the Detail payload.
     val watchProviders by viewModel.watchProviders.collectAsStateWithLifecycle()
 
     // AnimeThemes' openings and endings for the Media row's fourth page (spec
@@ -3879,14 +3874,19 @@ fun DetailScreen(
     }
 
     /**
-     * Puts focus on the episode-order row's first chip, revealing the row when
-     * the scroll has disposed it (spec 2026-12-16, F3).
+     * Puts focus on the episode-order row's chip in [column], revealing the row
+     * when the scroll has disposed it.
      *
      * The order row is a chip rail like any other, so it uses the page's own
-     * reveal-and-ask path: the season row is the nearest anchor above it.
+     * reveal-and-ask path. The anchor is deliberately [SEASON_ROW_KEY], the row
+     * painted immediately BELOW the order row (spec 2026-12-17, F1.4):
+     * [revealRail] tries the anchor's index, then steps outwards in both
+     * directions (±8), so when the order row above it was disposed the `hint - 1`
+     * candidate finds and scrolls UP to it. Pinned by the reveal-anchor contract
+     * test.
      */
-    suspend fun focusEpisodeOrderChip(): Boolean =
-        revealAndFocusChipColumn(EPISODE_ORDER_ROW_KEY, SEASON_ROW_KEY, 0)
+    suspend fun focusEpisodeOrderChip(column: Int = 0): Boolean =
+        revealAndFocusChipColumn(EPISODE_ORDER_ROW_KEY, SEASON_ROW_KEY, column)
 
     /**
      * Arms the season-swap focus sink and parks the focus on it ONE FRAME LATER,
@@ -3993,7 +3993,6 @@ fun DetailScreen(
         DetailRow.OVERVIEW -> OVERVIEW_ROW_KEY
         DetailRow.GENRE -> GENRE_ROW_KEY
         DetailRow.KEYWORDS -> KEYWORDS_ROW_KEY
-        DetailRow.PROVIDERS -> PROVIDERS_ROW_KEY
         DetailRow.EPISODES -> null
         DetailRow.EPISODE_ORDER -> EPISODE_ORDER_ROW_KEY
         DetailRow.EPISODE_CARDS -> EPISODES_ROW_KEY
@@ -4148,15 +4147,67 @@ fun DetailScreen(
         // throw the viewer to the top of the page. The walk arm below already
         // states that rule - "a rail that will not take the focus must not
         // teleport the viewer to the top" - and this arm did not obey it: DOWN
-        // from deep in the page ended on PLAY. Geometric DOWN lands on the
-        // nearest row below, which is what the press meant.
+        // from deep in the page ended on PLAY. Geometric search in the press's
+        // own direction lands on the nearest row below/above, which is what the
+        // press meant.
+        //
+        // UP into the season posters comes from the episode cards. It targets
+        // the ON-SCREEN season's poster through focusSeasonChip (which reveals
+        // the poster row too), so the landing cannot select a neighbouring
+        // season; DOWN from the episode-order chips/TABS keeps the section's
+        // own entry rule. F1.3 (2026-12-17): the episode-order row is painted
+        // ABOVE the season posters, so it is no longer a card-UP target.
         DetailRow.EPISODES -> {
-            if (revealAndFocusEpisodes(from)) {
+            val moved = if (direction == DetailFocusDirection.UP) {
+                val chipSeason = currentSeason.value
+                val landed = if (
+                    chipSeason == null ||
+                    seasonChipIndex(chipSeason) < 0
+                ) {
+                    // F2 branch (a)/(b): no season on screen, or one with no
+                    // poster in the row. Keep one line per press with the
+                    // same branch= token as focusSeasonChip's own branch c.
+                    val chipIndex = chipSeason?.let { seasonChipIndex(it) } ?: -1
+                    Log.w(
+                        TAG,
+                        "season-chip UP skipped: branch=a/b" +
+                            " season=$chipSeason index=$chipIndex"
+                    )
+                    false
+                } else {
+                    focusSeasonChip(chipSeason)
+                }
+                if (landed) {
+                    true
+                } else {
+                    val upMoved = focusByGeometry(DetailFocusDirection.UP)
+                    if (upMoved) path.via = DetailFocusVia.GEOMETRY
+                    upMoved
+                }
+            } else if (revealAndFocusEpisodes(from)) {
                 true
             } else {
-                val moved = focusByGeometry(DetailFocusDirection.DOWN)
-                if (moved) path.via = DetailFocusVia.GEOMETRY
-                moved
+                val downMoved = focusByGeometry(DetailFocusDirection.DOWN)
+                if (downMoved) path.via = DetailFocusVia.GEOMETRY
+                downMoved
+            }
+            moved
+        }
+        // F1.4: the episode-order row is entered through the chip-column reveal
+        // anchored on the season row below it, not a geometric search. The
+        // generic chip rail path below would also work; naming it here keeps
+        // the below-target anchor explicit (and lets its failure walk on to the
+        // next row in the press's direction).
+        DetailRow.EPISODE_ORDER -> {
+            if (focusEpisodeOrderChip(fromColumn)) {
+                true
+            } else {
+                val nextTarget = DetailFocusChain.nextRow(target, direction, presence)
+                if (nextTarget == null) {
+                    false
+                } else {
+                    focusRow(nextTarget, fromColumn, target, direction, presence, path)
+                }
             }
         }
         DetailRow.EPISODE_CARDS -> {
@@ -4170,8 +4221,6 @@ fun DetailScreen(
         }
         DetailRow.GENRE,
         DetailRow.KEYWORDS,
-        DetailRow.PROVIDERS,
-        DetailRow.EPISODE_ORDER,
         DetailRow.PEOPLE,
         DetailRow.NETWORK,
         DetailRow.PRODUCTION,
@@ -4181,10 +4230,7 @@ fun DetailScreen(
         DetailRow.MEDIA -> {
             val targetKey = detailRowKey(target)
             val anchorKey = detailRowKey(from)
-            // Where to Watch has ONE focus stop (the attribution line) in
-            // column 0. Coming from any chip column, asking for that source
-            // column would miss the only entry and skip the row.
-            val targetColumn = if (target == DetailRow.PROVIDERS) 0 else fromColumn
+            val targetColumn = fromColumn
             // Does this page actually have the row the press aims at? A row
             // that is not there is stepped over by the chain already, but the
             // answer also decides whether an unanswered ask is a race worth a
@@ -5140,24 +5186,18 @@ fun DetailScreen(
     }
 
     /**
-     * The season chips' vertical press.
+     * The season posters' vertical press.
      *
-     * UP leaves the section through the chain - the tag rail above, or the genre
-     * chips when there are no tags - exactly as an UP out of the episode row
-     * does. DOWN does NOT go through it: the chain models the season chips and
-     * the episode cards as ONE row, so its DOWN from EPISODES is the cast rail,
-     * while a viewer pressing DOWN on a chip means the episode cards directly
-     * under it (see [focusSeasonOrEpisode]).
-     *
-     * Consumed either way, and each press has its own landing: UP is the chain's
-     * row above the section, DOWN is the episode cards under the chip. Neither
-     * is ever handed to the default search as a FIRST resort - the chips share a
-     * row, and any focus that lands on a chip also SELECTS its season, so a
-     * search that picked a neighbouring chip could re-trigger a seasonal swap
-     * (see onSeasonFocused). The search is only reached when that landing could
-     * not be placed at all, where the alternative is a press that does nothing
-     * (see [fallThroughIfMidPage]); DOWN can only find nodes BELOW the chip, so
-     * it cannot be another season chip.
+     * Both directions are the chain's moves now (spec 2026-12-17, F1.3): the
+     * painted order puts the episode-order row ABOVE the posters, then the
+     * season posters (EPISODES), then the episode cards below. So UP leaves
+     * through the chain (EPISODE_ORDER when the show has alternate orders, else
+     * the row above - tabs in the Episodes tab), and DOWN goes to the next
+     * chain row, EPISODE_CARDS, whose landing asks [focusEpisodeCard] and never
+     * a season poster (a poster that is already focused must not answer the
+     * press as "landed"). Any landing failure falls through through
+     * [moveFocusVertical]'s own [fallThroughIfMidPage] path, so the press never
+     * does nothing.
      */
     fun seasonChipVerticalFocus(presence: DetailRowPresence): (KeyEvent) -> Boolean =
         nonRailVerticalFocus(
@@ -5173,45 +5213,12 @@ fun DetailScreen(
             },
             onDown = {
                 startFocusMove(DetailRow.EPISODES, DetailFocusDirection.DOWN, presence) {
-                    // The episode-order row sits between the season chips and
-                    // the cards when the show offers alternate orders (spec
-                    // 2026-12-16, F3). DOWN lands on it first; without one it
-                    // keeps the direct route to the cards.
-                    val rows = latestRowPresence.value ?: presence
-                    val next =
-                        DetailFocusChain.nextRow(
-                            DetailRow.EPISODES,
-                            DetailFocusDirection.DOWN,
-                            rows
-                        )
-                    if (next == DetailRow.EPISODE_ORDER) {
-                        if (!focusEpisodeOrderChip()) {
-                            fallThroughIfMidPage(
-                                DetailRow.EPISODES,
-                                DetailFocusDirection.DOWN,
-                                presence
-                            )
-                        }
-                    } else if (!focusEpisodeCard()) {
-                        // The episode cards under the chip are what this press
-                        // means, and when they are still arriving it must not be
-                        // a press that does nothing: the same rule as every other
-                        // chain move - mid-page it falls through to the default
-                        // search instead of being consumed here (the reported "a
-                        // season chip that did nothing at all").
-                        //
-                        // [focusEpisodeCard], not [focusSeasonOrEpisode]: the chip's
-                        // DOWN can only mean a card, so a chip that answers "already
-                        // focused" must not be able to count as this press landing
-                        // - which is exactly how DOWN died after a season change
-                        // (the row still showed the old season's offset, so the card
-                        // had no requester and the ask fell back to the chip).
-                        fallThroughIfMidPage(
-                            DetailRow.EPISODES,
-                            DetailFocusDirection.DOWN,
-                            presence
-                        )
-                    }
+                    moveFocusVertical(
+                        DetailRow.EPISODES,
+                        DetailFocusDirection.DOWN,
+                        0,
+                        presence
+                    )
                 }
             }
         )
@@ -5664,24 +5671,73 @@ fun DetailScreen(
             // The Media row is painted LAST, under More Like This (see the
             // LazyColumn below and [DetailRow.MEDIA]).
             val hasMediaRow = mediaTabs.isNotEmpty()
-            // Where to Watch row: filtered for kids (no Rent/Buy) and inserted
-            // only before the Details list has been scrolled, so a late answer
-            // cannot move content the viewer is already reading or steal focus.
+            // Watch-provider cluster in the fixed hero header: filtered for kids
+            // (no Rent/Buy) and shown as soon as the answer lands, with no list
+            // insertion and no focus involvement (spec 2026-12-17, F1/F3).
             val visibleWatchProviders = remember(watchProviders, kidsCeiling) {
                 watchProviders
                     ?.let { if (kidsCeiling != null) it.forKids() else it }
                     ?.takeIf { it.hasProviders() }
             }
-            var providersSettled by remember(type, id) { mutableStateOf(false) }
-            val providersListAtTop = activeTab == DetailTab.DETAILS &&
-                detailListState.firstVisibleItemIndex == 0 &&
-                detailListState.firstVisibleItemScrollOffset == 0
-            LaunchedEffect(visibleWatchProviders, providersListAtTop) {
-                if (visibleWatchProviders != null && providersListAtTop) {
-                    providersSettled = true
+
+            // F1.5 (2026-12-17): an async episode-order arrival inserts a row
+            // ABOVE the season posters. It must never move focus. If the
+            // insertion pushes the focused episode row down, compensate the
+            // outer list scroll by the shift (capped at the inserted row's own
+            // height) so the focused poster/card stays where the viewer left
+            // it. The keyed LazyColumn already preserves the node in most
+            // cases; measuring the before/after offset means we only scroll
+            // when content actually moved.
+            val episodeOrderRowRendered =
+                activeTab == DetailTab.EPISODES &&
+                    normalizedType == "series" &&
+                    seasons.isNotEmpty() &&
+                    episodeOrders.size > 1
+            var orderInsertionAnchor by remember(type, id) {
+                mutableStateOf<Pair<String, Int>?>(null)
+            }
+            LaunchedEffect(episodeOrderRowRendered, focusedRowNow) {
+                if (!episodeOrderRowRendered) {
+                    val focusedKey = when (focusedRowNow) {
+                        DetailRow.EPISODES -> SEASON_ROW_KEY
+                        DetailRow.EPISODE_CARDS -> EPISODES_ROW_KEY
+                        else -> null
+                    }
+                    orderInsertionAnchor = focusedKey?.let { key ->
+                        detailListState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.key == key }
+                            ?.let { key to it.offset }
+                    }
+                    return@LaunchedEffect
+                }
+                val anchor = orderInsertionAnchor ?: return@LaunchedEffect
+                orderInsertionAnchor = null
+                val (focusedKey, beforeOffset) = anchor
+                var afterOffset: Int? = null
+                var insertedHeight = 0
+                var attempts = 0
+                while (attempts < 3 && (afterOffset == null || insertedHeight <= 0)) {
+                    awaitFrame()
+                    val focusedItem = detailListState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == focusedKey }
+                    val orderItem = detailListState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == EPISODE_ORDER_ROW_KEY }
+                    if (focusedItem != null && orderItem != null) {
+                        afterOffset = focusedItem.offset
+                        insertedHeight = orderItem.size
+                    }
+                    attempts++
+                }
+                val settledAfter = afterOffset ?: return@LaunchedEffect
+                val shift = settledAfter - beforeOffset
+                if (shift > 0 && insertedHeight > 0) {
+                    runCatching {
+                        detailListState.scrollBy(
+                            shift.coerceAtMost(insertedHeight).toFloat()
+                        )
+                    }
                 }
             }
-            val showWatchProviders = visibleWatchProviders != null && providersSettled
             val pageRowPresence = DetailRowPresence(
                 hasGenreRow = tmdbGenres.isNotEmpty(),
                 // The overview's toggle is the first row inside Details:
@@ -5703,8 +5759,7 @@ fun DetailScreen(
                 hasReviewsRow = true,
                 hasCollectionRow = hasCollectionRow,
                 hasMoreLikeThisRow = hasMoreLikeThisRow,
-                hasMediaRow = hasMediaRow,
-                hasProvidersRow = showWatchProviders
+                hasMediaRow = hasMediaRow
             )
 
             // ── The tabs those rows live in (see [DetailTabs]) ───────────────
@@ -7000,35 +7055,53 @@ fun DetailScreen(
                         modifier = Modifier.height(20.dp)
                     )
 
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = 24.dp
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        if (!clearLogoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(clearLogoUrl)
-                                    // The hero logo arrives with the backdrop
-                                    // under it, so it fades in as one piece
-                                    // with the art behind it rather than
-                                    // popping onto a finished hero.
-                                    .crossfade(true)
-                                    // Hero-class: stays 8888 (see newImageLoader).
-                                    .allowRgb565(false)
-                                    .build(),
-                                contentDescription = displayName,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(68.dp)
-                            )
-                        } else {
-                            Text(
-                                displayName,
-                                style = MaterialTheme.typography.headlineLarge,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            if (!clearLogoUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(clearLogoUrl)
+                                        // The hero logo arrives with the backdrop
+                                        // under it, so it fades in as one piece
+                                        // with the art behind it rather than
+                                        // popping onto a finished hero.
+                                        .crossfade(true)
+                                        // Hero-class: stays 8888 (see newImageLoader).
+                                        .allowRgb565(false)
+                                        .build(),
+                                    contentDescription = displayName,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(68.dp)
+                                )
+                            } else {
+                                Text(
+                                    displayName,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        // Top-right overlay cluster (spec 2026-12-17, F1):
+                        // reserve its width only when logos are present, so the
+                        // title/clearlogo block stops left of it and an absent
+                        // cluster leaves the header layout exactly as before.
+                        visibleWatchProviders?.let { providers ->
+                            Spacer(modifier = Modifier.width(16.dp))
+                            WatchProvidersCluster(
+                                providers = providers,
+                                maxLogos = WATCH_PROVIDERS_TV_MAX_LOGOS,
+                                logoSize = 36.dp
                             )
                         }
                     }
@@ -8328,41 +8401,6 @@ fun DetailScreen(
                         }
 
                         if (
-                            activeTab == DetailTab.DETAILS &&
-                            showWatchProviders &&
-                            visibleWatchProviders != null
-                        ) {
-                            val providers = visibleWatchProviders
-                            item(key = PROVIDERS_ROW_KEY, contentType = "section-row") {
-                                val attributionRequester = remember { FocusRequester() }
-                                SideEffect {
-                                    registerChipColumn(
-                                        PROVIDERS_ROW_KEY,
-                                        0,
-                                        attributionRequester
-                                    )
-                                }
-                                WatchProvidersSection(
-                                    providers = providers,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 10.dp)
-                                        .focusGroup(),
-                                    attributionModifier = Modifier
-                                        .focusRequester(attributionRequester)
-                                        .onPreviewKeyEvent(
-                                            detailRowVerticalFocus(
-                                                DetailRow.PROVIDERS,
-                                                0,
-                                                detailRowPresence
-                                            )
-                                        )
-                                        .then(traceRowFocus(DetailRow.PROVIDERS))
-                                )
-                            }
-                        }
-
-                        if (
                             activeTab == DetailTab.EPISODES &&
                             normalizedType == "series" &&
                             seasons.isNotEmpty()
@@ -9022,97 +9060,25 @@ fun DetailScreen(
                                                                         Key.DirectionUp &&
                                                                         episodeTransitionState.edge ==
                                                                             null -> {
-                                                                        if (
-                                                                            detailRowPresence.hasEpisodeOrderRow
+                                                                        // The chain's UP from the cards is the
+                                                                        // season posters (EPISODES); focusRow's
+                                                                        // EPISODES arm targets the on-screen
+                                                                        // season's poster and records
+                                                                        // lastChainLandingRow in the one move
+                                                                        // funnel (spec 2026-12-17, F1.3).
+                                                                        startFocusMove(
+                                                                            DetailRow.EPISODE_CARDS,
+                                                                            DetailFocusDirection.UP,
+                                                                            detailRowPresence
                                                                         ) {
-                                                                            // The order row sits between the
-                                                                            // cards and the season chips.
-                                                                            startFocusMove(
+                                                                            moveFocusVertical(
                                                                                 DetailRow.EPISODE_CARDS,
-                                                                                DetailFocusDirection.UP
-                                                                            ) {
-                                                                                if (
-                                                                                    !focusEpisodeOrderChip()
-                                                                                ) {
-                                                                                    moveFocusVertical(
-                                                                                        DetailRow.EPISODE_CARDS,
-                                                                                        DetailFocusDirection.UP,
-                                                                                        0,
-                                                                                        detailRowPresence
-                                                                                    )
-                                                                                } else {
-                                                                                    lastChainLandingRow =
-                                                                                        DetailRow.EPISODE_ORDER
-                                                                                }
-                                                                            }
-                                                                            true
-                                                                        } else {
-                                                                            val chipSeason =
-                                                                                effectiveSeason
-                                                                            if (
-                                                                                chipSeason ==
-                                                                                    null ||
-                                                                                seasonChipIndex(
-                                                                                    chipSeason
-                                                                                ) < 0
-                                                                            ) {
-                                                                                // F2 branch (a)/(b): no season on
-                                                                                // screen, or one with no chip in
-                                                                                // the row. This path never reaches
-                                                                                // focusSeasonChip, so its line is
-                                                                                // here - one line per press, with
-                                                                                // the same branch= token as the
-                                                                                // other two.
-                                                                                val chipIndex =
-                                                                                    chipSeason?.let { seasonChipIndex(it) } ?: -1
-                                                                                Log.w(
-                                                                                    TAG,
-                                                                                    "season-chip UP skipped: branch=a/b" +
-                                                                                        " season=$chipSeason index=$chipIndex"
-                                                                                )
-                                                                                false
-                                                                            } else {
-                                                                                // The chips are one half of the
-                                                                                // EPISODES row; this press is its UP.
-                                                                                startFocusMove(DetailRow.EPISODE_CARDS, DetailFocusDirection.UP) {
-                                                                                    // The chip is the press's real
-                                                                                    // target - but it is a lazy
-                                                                                    // row's card, and the ask can
-                                                                                    // miss every one of its
-                                                                                    // retries when the row was
-                                                                                    // never laid out (see
-                                                                                    // focusSeasonChip). The press
-                                                                                    // is consumed either way, so a
-                                                                                    // miss used to be an UP that
-                                                                                    // did nothing at all; the
-                                                                                    // chain's own UP is where it
-                                                                                    // goes instead.
-                                                                                    if (
-                                                                                        !focusSeasonChip(
-                                                                                            chipSeason
-                                                                                        )
-                                                                                    ) {
-                                                                                        moveFocusVertical(
-                                                                                            DetailRow.EPISODE_CARDS,
-                                                                                            DetailFocusDirection.UP,
-                                                                                            0,
-                                                                                            detailRowPresence
-                                                                                        )
-                                                                                    } else {
-                                                                                        // The chip took the focus,
-                                                                                        // so this press landed
-                                                                                        // inside the episode
-                                                                                        // section: a late episode
-                                                                                        // delivery may still place
-                                                                                        // the focus (see
-                                                                                        // lastChainLandingRow).
-                                                                                        lastChainLandingRow =
-                                                                                            DetailRow.EPISODES
-                                                                                    }
-                                                                                }
-                                                                                true
-                                                                            }
+                                                                                DetailFocusDirection.UP,
+                                                                                0,
+                                                                                detailRowPresence
+                                                                            )
                                                                         }
+                                                                        true
                                                                     }
 
                                                                     isFirstEpisode &&
@@ -13390,175 +13356,4 @@ private fun rememberDetailGlide(): DetailGlide {
         onDispose { UiFrameTrace.noteGlideActive(false, label = "detail-glide") }
     }
     return remember(enabled) { DetailGlide(enabled, active) }
-}
-
-/**
- * Where to Watch (spec 2026-12-16, F2), TV surface.
- *
- * Logos are deliberately not focusable and not tappable; the attribution line
- * is the row's single focus stop. Attribution copy is mandatory JustWatch
- * attribution and always carries the region actually shown.
- */
-@Composable
-private fun WatchProvidersSection(
-    providers: WatchProviders,
-    modifier: Modifier = Modifier,
-    attributionModifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val groups = listOf(
-        "Stream" to providers.stream,
-        "Rent" to providers.rent,
-        "Buy" to providers.buy
-    ).filter { it.second.isNotEmpty() }
-    Column(modifier = modifier) {
-        KBSectionHeader(
-            title = "Where to Watch",
-            modifier = Modifier.padding(
-                start = KBScreenEdge,
-                top = 10.dp
-            )
-        )
-        groups.forEach { (label, entries) ->
-            val group = watchProviderLogoGroup(entries)
-            Text(
-                text = label,
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(
-                    start = 24.dp,
-                    top = 6.dp,
-                    bottom = 4.dp
-                )
-            )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    group.logos,
-                    key = { "provider:" + it.providerId },
-                    contentType = { "provider" }
-                ) { provider ->
-                    WatchProviderTile(
-                        provider = provider,
-                        modifier = Modifier.width(64.dp)
-                    )
-                }
-                if (group.more > 0) {
-                    item(key = "provider:more:$label") {
-                        Text(
-                            text = "+${group.more} more",
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(top = 18.dp)
-                        )
-                    }
-                }
-            }
-        }
-        Surface(
-            onClick = {
-                val opened = providers.link?.takeIf { it.isNotBlank() }?.let { link ->
-                    try {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(link))
-                        )
-                        true
-                    } catch (_: ActivityNotFoundException) {
-                        false
-                    } catch (_: Exception) {
-                        false
-                    }
-                } ?: false
-                if (!opened) {
-                    Toast.makeText(
-                        context,
-                        "No browser available",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            },
-            modifier = attributionModifier.padding(
-                start = 24.dp,
-                end = 24.dp,
-                top = 8.dp
-            ),
-            shape = ClickableSurfaceDefaults.shape(shape = KBShapeSmall),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = KBTextLo,
-                focusedContainerColor = KBSurfaceRaised,
-                focusedContentColor = KBTextHi,
-                pressedContainerColor = KBSurfaceRaised,
-                pressedContentColor = KBTextHi
-            ),
-            scale = ClickableSurfaceDefaults.scale(
-                focusedScale = KBFocusNone,
-                pressedScale = KBFocusPressed
-            ),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = Border(
-                    border = BorderStroke(2.dp, KBAccent),
-                    shape = KBShapeSmall
-                )
-            )
-        ) {
-            Text(
-                text = "Streaming data provided by JustWatch · ${providers.region}",
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-            )
-        }
-    }
-}
-
-/** One square brand tile + provider name. Not focusable and not tappable. */
-@Composable
-private fun WatchProviderTile(
-    provider: com.kennyb1201.kbstream.data.tmdb.TmdbWatchProviderEntry,
-    modifier: Modifier = Modifier
-) {
-    val name = provider.providerName.orEmpty()
-    val logoUrl = tmdbImage(provider.logoPath, "w92")
-    val context = LocalContext.current
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(KBSurfaceRaised, KBShapeSmall),
-            contentAlignment = Alignment.Center
-        ) {
-            if (logoUrl != null) {
-                AsyncImage(
-                    model = rememberLogoRequest(context, logoUrl, 44f, 44f),
-                    contentDescription = name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(5.dp)
-                )
-            } else {
-                Text(
-                    text = name.take(1).uppercase(),
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
-        Text(
-            text = name,
-            color = KBTextLo,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-    }
 }

@@ -168,6 +168,69 @@ class DetailSeasonRowRevealTest {
         )
     }
 
+    // ── F2.2 (2026-12-17): the order row as a reveal neighbour ───────────
+
+    @Test
+    fun `an order row focused above a cut poster row in a dont-fit viewport costs no scroll`() {
+        // The field paste (detail: seasonRowReveal neighbour=episode-order
+        // branch=dont-fit-neighbour delta=0): the order row is painted ABOVE
+        // the posters, the focused order row is already whole, and the poster
+        // row peeks in below. The focused row wins, so the reveal keeps delta 0.
+        val decision = seasonRowRevealDecision(
+            seasonStart = 200,
+            seasonEnd = 380,
+            neighbourStart = 60,
+            neighbourEnd = 140,
+            viewportStart = 0,
+            viewportEnd = 180,
+            focusGuard = 12
+        )
+        assertEquals("the focused order row stays put", 0, decision.delta)
+        assertEquals(SEASON_ROW_REVEAL_DONT_FIT_NEIGHBOUR, decision.branch)
+    }
+
+    @Test
+    fun `a cut poster row below a focused order row is revealed when both fit`() {
+        val decision = seasonRowRevealDecision(
+            seasonStart = 300,
+            seasonEnd = 1050,
+            neighbourStart = 100,
+            neighbourEnd = 200,
+            viewportStart = 0,
+            viewportEnd = 1000,
+            focusGuard = 12
+        )
+        assertEquals("scroll down only enough to whole both rows", 62, decision.delta)
+        assertEquals(SEASON_ROW_REVEAL_FIT, decision.branch)
+        assertEquals("the order row stays inside the top guarded edge", 38, 100 - decision.delta)
+        assertEquals("the poster row ends at the bottom guarded edge", 988, 1050 - decision.delta)
+    }
+
+    @Test
+    fun `the reveal class is scroll-only and releases when its focus leaves`() {
+        val reveal = normalized(stripComments(detailSource()))
+            .substringAfter("private class SeasonRowReveal(")
+            .substringBefore("private enum class EpisodeFocusEdge")
+        listOf(
+            "requestFocus",
+            "FocusRequester",
+            "focusRequester",
+            "focusManager",
+            "moveFocus"
+        ).forEach { api ->
+            assertFalse(
+                "SeasonRowReveal must never move focus (found $api)",
+                reveal.contains(api)
+            )
+        }
+        assertTrue(
+            "and the focus-loss release drops the pending request identically for " +
+                "every neighbour key",
+            reveal.contains("fun release(neighbourKey: String)") &&
+                reveal.contains("if (requestedKey == neighbourKey) requestedKey = null")
+        )
+    }
+
     // ── the wiring ────────────────────────────────────────────────────────
 
     @Test
@@ -185,6 +248,18 @@ class DetailSeasonRowRevealTest {
                 detail.contains(".revealSeasonRowOnFocus(seasonRowReveal,$key)")
             )
         }
+    }
+
+    @Test
+    fun `the focus-loss modifier releases the reveal for order and episode rows`() {
+        val modifier = normalized(stripComments(detailSource()))
+            .substringAfter("private fun Modifier.revealSeasonRowOnFocus(")
+            .substringBefore("private enum class EpisodeFocusEdge")
+        assertTrue(
+            "the modifier releases on focus loss, not only asks on gain",
+            modifier.contains("if (state.hasFocus) reveal.ask(neighbourKey)") &&
+                modifier.contains("else reveal.release(neighbourKey)")
+        )
     }
 
     @Test

@@ -89,6 +89,7 @@ import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.player.PlayerEngine
+import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.mobile.StreamsScreenMobile
@@ -153,6 +154,8 @@ fun StreamsScreen(
      * start has no handoff for (see [BingeGroupMemory]). Null skips the recall.
      */
     parentId: String? = null,
+    /** The season's episode count when known, for equivalence/section labels. */
+    seasonCount: Int? = null,
     onStreamSelected: (
         selected: Stream,
         allSources: List<Stream>,
@@ -186,6 +189,7 @@ fun StreamsScreen(
             bingeGroup = bingeGroup,
             bingeAddonName = bingeAddonName,
             parentId = parentId,
+            seasonCount = seasonCount,
             onStreamSelected = onStreamSelected,
             viewModel = viewModel
         )
@@ -222,6 +226,27 @@ fun StreamsScreen(
         if (urls.isNotEmpty()) ConnectionWarmer.warmFor(emptyList(), urls)
     }
     val context = LocalContext.current
+    val matchContext = remember(
+        context,
+        streams,
+        streamId,
+        parentId,
+        tmdbId,
+        runtimeMinutes,
+        season,
+        seasonCount
+    ) {
+        episodeMatchContext(
+            context = context,
+            streamId = streamId,
+            parentId = parentId,
+            tmdbId = tmdbId,
+            runtimeMinutes = runtimeMinutes,
+            season = season,
+            seasonCount = seasonCount,
+            streams = streams
+        )
+    }
     val torBoxRequest = remember(season, episode, runtimeMinutes, parentId, tmdbId, streamId) {
         TorBoxResolve.TorBoxRequest(
             season = season,
@@ -372,7 +397,10 @@ fun StreamsScreen(
             debridAddons = DebridAddons.forDevice(context),
             // The show, so an episode the viewer picked a source for by hand
             // starts on that source again (spec 2026-11-15).
-            parentId = parentId
+            parentId = parentId,
+            tmdbId = tmdbId,
+            seasonCount = seasonCount,
+            episodeContext = matchContext
         )
 
     /*
@@ -717,10 +745,10 @@ fun StreamsScreen(
     // The one case where auto-play deliberately starts nothing: every playable
     // source declares another episode of this season. Said in words, because a
     // picker that opens for no visible reason reads as a bug of its own.
-    val mismatchNotice = remember(streams, season, episode) {
+    val mismatchNotice = remember(streams, season, episode, matchContext) {
         if (
             season != null && episode != null &&
-            EpisodeMatch.onlyOtherEpisodes(streams, season, episode)
+            EpisodeMatch.onlyOtherEpisodes(streams, season, episode, matchContext)
         ) {
             // "holds", not "is": the sentence is about what each source
             // carries, and "None of these sources is S04E04" reads as the
@@ -736,13 +764,14 @@ fun StreamsScreen(
     // taller than the viewer's auto-play ceiling (see AutoPlayQuality). Said in
     // words for the mismatch notice's reason - the picker opening instead of
     // the player reads as a bug unless the screen says why.
-    val ceilingNotice = remember(streams, season, episode) {
+    val ceilingNotice = remember(streams, season, episode, matchContext) {
         AutoPlayQuality.ceilingNotice(
             streams = streams,
             season = season,
             episode = episode,
             runtimeMinutes = runtimeMinutes,
-            cap = AppPreferences.getEffectiveAutoPlayQuality(context)
+            cap = AppPreferences.getEffectiveAutoPlayQuality(context),
+            context = matchContext
         )
     }
 
@@ -1020,8 +1049,8 @@ fun StreamsScreen(
                                 // "Badges above the file name" setting (and the
                                 // player's source picker) shares this pref.
                                 badgesAbove = badgesAbove,
-                                declaredLabel = remember(stream, season, episode) {
-                                    declaredLabelFor(stream, season, episode)
+                                declaredLabel = remember(stream, season, episode, matchContext) {
+                                    declaredLabelFor(stream, season, episode, matchContext)
                                 },
                                 onClick = {
                                     // The tab the viewer is looking at goes with
@@ -1065,10 +1094,23 @@ fun StreamsScreen(
  * unlabeled release — marking those would put a line on every card in the
  * picker and say nothing.
  */
-private fun declaredLabelFor(stream: Stream, season: Int?, episode: Int?): String? =
-    EpisodeMatch.declaredLabel(stream).takeIf {
-        EpisodeMatch.isOtherEpisode(stream, season, episode)
+private fun declaredLabelFor(
+    stream: Stream,
+    season: Int?,
+    episode: Int?,
+    context: EpisodeMatch.Context
+): String? {
+    if (season == null || episode == null) return null
+    EpisodeMatch.equivalence(stream, season, episode, context)?.let { equivalence ->
+        return EpisodeMatch.coversLabel(equivalence, season)
     }
+    val declared = EpisodeMatch.declaredLabel(stream) ?: return null
+    return if (EpisodeMatch.isOtherEpisode(stream, season, episode, context)) {
+        "The file says $declared"
+    } else {
+        null
+    }
+}
 
 @Composable
 private fun StreamsHeader(
@@ -1273,10 +1315,11 @@ private fun StreamCard(
 
             declaredLabel?.let { label ->
                 // The file names its own episode and it is not the one asked
-                // for. On the card, above the release name, so a source can be
-                // told apart from the others before it is played.
+                // for, or its bundle covers the requested segment. On the card,
+                // above the release name, so a source can be told apart from
+                // the others before it is played.
                 Text(
-                    text = "The file says $label",
+                    text = label,
                     color = KBAccent,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -1299,6 +1342,17 @@ private fun StreamCard(
                     top = if (stream.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
                 )
             )
+
+            com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
+                .warningFor(stream.url)?.let { warning ->
+                    Text(
+                        text = "\u26a0 $warning",
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 5.dp)
+                    )
+                }
 
             if (!badgesAbove) {
                 StreamBadgeRow(

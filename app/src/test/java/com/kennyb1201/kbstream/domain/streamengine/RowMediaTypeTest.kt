@@ -226,6 +226,23 @@ class RowMediaTypeTest {
     }
 
     @Test
+    fun `an equivalent-declared file played in a bundle session may still commit`() {
+        // F5: S03E15 holds TMDB E30 as a factor-2 bundle, and its name carries no
+        // bundle suffix, so the bundle-start guard must not refuse the commit
+        // that teaches the show's scheme.
+        assertNull(
+            RowMediaType.schemeCommitRefusal(
+                stream = null,
+                contentType = "series",
+                streamId = "tt1487921:3:30",
+                runtimeMinutes = 12,
+                sessionEpisode = 30,
+                fileName = "Paw.Patrol.S03E15.1080p.WEB-DL"
+            )
+        )
+    }
+
+    @Test
     fun `an ordinary episode row with no bundle is free to commit`() {
         val row = stream(title = "Paw.Patrol.S01E01.1080p 700 MB")
         assertNull(

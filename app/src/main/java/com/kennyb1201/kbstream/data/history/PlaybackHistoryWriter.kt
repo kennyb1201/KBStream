@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
+import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.data.watched.WatchedWriteStamp
 
 /**
@@ -133,7 +134,14 @@ internal object PlaybackHistoryWriter {
     suspend fun write(
         context: Context,
         sessionProfileId: String?,
-        entry: WatchHistoryEntity
+        entry: WatchHistoryEntity,
+        /**
+         * Every TMDB episode the finished file covered (one for most schemes,
+         * the pair for a segmented bundle). Extras beside [entry]'s own episode
+         * get a local watched marker so both segments tick everywhere without
+         * a second tracker push; empty on pause/resume saves.
+         */
+        coveredEpisodes: List<Int> = emptyList()
     ): WriteResult {
         val active = ProfileStorage.activeProfileId(context)
         if (mayWrite(active, sessionProfileId)) {
@@ -164,6 +172,7 @@ internal object PlaybackHistoryWriter {
                             Log.w(TAG, "could not delete the superseded resume rows for ${row.id}", e)
                         }
                     }
+                    writeCoveredMarkers(dao, row, coveredEpisodes, sessionProfileId)
                 }
             }.onFailure { e ->
                 Log.w(TAG, "could not write watch history for ${entry.id}", e)
@@ -257,6 +266,7 @@ internal object PlaybackHistoryWriter {
                         Log.w(TAG, "could not delete the superseded resume rows for ${row.id}", e)
                     }
                 }
+                writeCoveredMarkers(dao, row, coveredEpisodes, target)
             } finally {
                 runCatching { db.close() }
             }
@@ -358,8 +368,67 @@ internal object PlaybackHistoryWriter {
         return ids
     }
 
+        /**
+     * Local-only watched markers for the sibling episodes a segmented file
+     * covered. The session's own completion row is already filed; these rows
+     * carry markedWatched=true (excluded from stats) and never push trackers,
+     * which the players fan out once for the whole covered range.
+     */
+    private suspend fun writeCoveredMarkers(
+        dao: WatchHistoryDao,
+        row: WatchHistoryEntity,
+        coveredEpisodes: List<Int>,
+        sessionProfileId: String?
+    ) {
+        if (!row.isCompleted) return
+        val season = row.season ?: return
+        val extras = coveredEpisodes
+            .filter { it > 0 && it != row.episode }
+            .distinct()
+        if (extras.isEmpty()) return
+        val markers = extras.mapNotNull { episode ->
+            val key = WatchedEpisodeState.buildEpisodeKey(
+                parentId = row.parentId,
+                season = season,
+                episode = episode
+            ) ?: return@mapNotNull null
+            val existing = runCatchingCancellable { dao.getById(key) }.getOrNull()
+            if (existing?.isCompleted == true) return@mapNotNull null
+            WatchHistoryEntity(
+                id = key,
+                parentId = row.parentId,
+                type = row.type,
+                name = row.name,
+                poster = row.poster,
+                streamUrl = null,
+                positionMs = 0L,
+                durationMs = 1L,
+                season = season,
+                episode = episode,
+                updatedAt = row.updatedAt,
+                isCompleted = true,
+                completedAt = existing?.completedAt ?: row.completedAt ?: row.updatedAt,
+                markedWatched = true
+            )
+        }
+        if (markers.isEmpty()) return
+        runCatchingCancellable { dao.upsertAll(markers) }.onSuccess {
+            markers.forEach { marker -> SupabaseSync.enqueueHistory(marker, sessionProfileId) }
+            TrackerHealth.note(kind = "history", tracker = "local", ok = true)
+        }.onFailure { e ->
+            Log.w(TAG, "could not write covered watched markers for ${row.id}", e)
+            TrackerHealth.note(
+                kind = "history",
+                tracker = "local",
+                ok = false,
+                detail = e.javaClass.simpleName
+            )
+        }
+    }
+
     /**
-     * The completion stamp belongs to the FIRST completion of a row, which is
+     * The completion stamp belongs to the FIRST completion of a row, which
+ is
      * why it is read back from the row being replaced rather than re-stamped: a
      * later save of the same finished row must not move the date the show was
      * marked watched.

@@ -51,7 +51,7 @@ class PlayerTrackBridgeSignatureTest {
     @Test
     fun `a signature with no position stays three fields`() {
         assertEquals(
-            "eng|eac3|6",
+            "en|eac3|6",
             PlayerTrackBridge.signatureOf(language = "eng", codecs = "eac3", channelCount = 6)
         )
     }
@@ -108,7 +108,7 @@ class PlayerTrackBridgeSignatureTest {
         // libmpv's "eac3" are the same track and sign the same way (C16), so a
         // pick made on one engine identity-matches it on the other.
         assertEquals(
-            "eng|eac3|6|0|1",
+            "en|eac3|6|0|1",
             PlayerTrackBridge.signatureOf(
                 language = "ENG",
                 codecs = "EC-3",

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -31,10 +33,12 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderOption
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
  * The per-show `Episode order` control (spec 2026-11-13, F2), for both screens.
@@ -66,7 +70,13 @@ internal fun EpisodeOrderSection(
     state: LazyListState = rememberLazyListState(),
     onChipFocus: ((Int, FocusRequester) -> Unit)? = null,
     chipModifier: (Int) -> Modifier = { Modifier },
-    attributionClickable: Boolean = true
+    attributionClickable: Boolean = true,
+    // TV-only focus language (2dp ring + accent glow). On phone the
+    // attribution line is tappable (clickable = true) and D-pad focus cues
+    // would only add visual noise to touch selection, so the default ties the
+    // cue to the same form-factor signal the attribution uses (spec
+    // 2026-12-17, F3.4). TV passes attributionClickable = false.
+    focusCues: Boolean = !attributionClickable
 ) {
     // One choice is not a choice: a show with no alternate order gets no row.
     if (options.size <= 1) return
@@ -99,6 +109,7 @@ internal fun EpisodeOrderSection(
                     label = option.label.uppercase(),
                     selected = isSelected,
                     enabled = !busy,
+                    focusCues = focusCues,
                     onClick = { onSelect(option.type.ifEmpty { null }) },
                     modifier = Modifier
                         .focusRequester(requester)
@@ -143,34 +154,67 @@ private fun OrderChip(
     label: String,
     selected: Boolean,
     enabled: Boolean,
+    focusCues: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val borderColor = when {
-        focused -> KBAccent
-        selected -> KBAccent
-        else -> KBTextLo.copy(alpha = 0.35f)
+    // Focus styling is deliberately STATIC (no scale animation), so reduced
+    // motion needs no separate branch: ring + fill + glow are sufficient on
+    // their own. Four distinct states (spec 2026-12-17, F3.1):
+    //   unfocused/unselected - raised surface + faint 1dp border
+    //   unfocused/selected   - 0.18 accent fill + accent text + 1dp accent
+    //   focused/unselected   - raised fill + KBTextHi + 2dp ring + glow
+    //   focused/selected     - solid accent fill + KBVoid text + 2dp ring + glow
+    val showFocus = focused && focusCues
+    val fillColor = when {
+        showFocus && selected -> KBAccent
+        showFocus -> KBSurfaceRaised
+        selected -> KBAccent.copy(alpha = 0.18f)
+        else -> KBSurfaceRaised.copy(alpha = 0.92f)
     }
-    val borderWidth = if (focused) 2.dp else 1.dp
+    val textColor = when {
+        showFocus && selected -> KBVoid
+        selected -> KBAccent
+        else -> KBTextHi
+    }
+    val borderColor = if (selected || showFocus) KBAccent else KBTextLo.copy(alpha = 0.35f)
     Box(
         modifier = modifier
-            .background(
-                if (selected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised.copy(alpha = 0.92f),
-                KBShapeCard
-            )
-            .border(borderWidth, borderColor, KBShapeCard)
+            // Glow uses the shared small-chip radius, like GenreChip's focus
+            // glow; the shadow colour is the accent instead of black. Static
+            // elevation keeps reduced-motion users on the same cue.
+            .graphicsLayer {
+                shadowElevation = if (showFocus) KBFocusGlowSmall.toPx() else 0f
+                shape = KBShapeCard
+                clip = false
+                spotShadowColor = KBAccent
+                ambientShadowColor = KBAccent
+            }
+            .background(fillColor, KBShapeCard)
+            // The base border is ALWAYS 1dp, so the chip's size never changes
+            // with focus state. Focus draws a 2dp ring as a same-size overlay
+            // inside the Box (F3.2), keeping layout stable.
+            .border(1.dp, borderColor, KBShapeCard)
             .onFocusChanged { focused = it.isFocused }
             // Always clickable so the chip keeps its focus node while busy; the
             // selection itself is ignored until the in-flight pick settles.
             .clickable(onClick = { if (enabled) onClick() })
-            .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        Text(
-            text = label,
-            color = if (selected) KBAccent else KBTextHi,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
-        )
+        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(
+                text = label,
+                color = textColor,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (showFocus) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(2.dp, KBAccent, KBShapeCard)
+            )
+        }
     }
 }

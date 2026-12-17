@@ -261,13 +261,14 @@ class DetailFocusHandBackContractTest {
                 detail.contains("return false")
         )
         assertTrue(
-            "and the card's UP - which is consumed either way - falls back to " +
-                "the chain's own UP when it did not: a press eaten by a chip that " +
-                "never took the focus is an UP that visibly did nothing",
+            "and the card's UP goes through the page's one chain funnel to the " +
+                "season posters; the EPISODES UP arm targets the on-screen season " +
+                "with focusSeasonChip and falls through geometrically on a miss",
             detail.contains(
-                "if ( !focusSeasonChip( chipSeason ) ) { moveFocusVertical( " +
-                    "DetailRow.EPISODE_CARDS, DetailFocusDirection.UP, 0, detailRowPresence ) }"
-            )
+                "moveFocusVertical( DetailRow.EPISODE_CARDS, DetailFocusDirection.UP, " +
+                    "0, detailRowPresence )"
+            ) && detail.contains("focusSeasonChip(chipSeason)") &&
+                detail.contains("focusByGeometry(DetailFocusDirection.UP)")
         )
     }
 

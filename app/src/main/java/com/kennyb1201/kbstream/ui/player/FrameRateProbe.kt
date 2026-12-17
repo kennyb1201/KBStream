@@ -4,6 +4,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import java.io.File
 import java.io.FileOutputStream
@@ -64,7 +66,11 @@ internal object FrameRateProbe {
     internal data class Reading(
         val fps: Double?,
         val height: Int?,
-        val isDolbyVision: Boolean
+        val isDolbyVision: Boolean,
+        /** Every audio track's KEY_LANGUAGE, in track order. */
+        val audioLanguages: List<String> = emptyList(),
+        /** Whether the audio track list could be read completely. */
+        val audioParseState: AudioParseState = AudioParseState.CANNOT_SAY
     )
 
     private const val TAG = "PLAYER_AFR"
@@ -258,6 +264,9 @@ internal object FrameRateProbe {
         // exactly the ambiguity a field report of a missing AFR switch leaves.
         if (!isProbeable(url)) {
             Log.i(TAG, "probe skipped: URL not probeable (host=${hostOf(url)})")
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.probeCannotSayTrace("manifest", hostOf(url))
+            )
             return null
         }
         // A cache hit used to return silently, which is why a field capture
@@ -278,10 +287,28 @@ internal object FrameRateProbe {
             // one failure a retry can fix, so it is the one recorded.
             recordFailure(url, ProbeFailure.NETWORK)
             Log.w(TAG, "probe: no reading (timeout or download failed, host=${hostOf(url)})")
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.probeCannotSayTrace("no-tracks", hostOf(url))
+            )
             return null
         }
         val measured = reading.fps
         if (measured == null) {
+            // Audio-only readings still cache even when there is no frame rate:
+            // the wrong-language hint needs the audio languages, not fps. A head
+            // with no parseable audio metadata stays cannot-say.
+            if (reading.audioParseState == AudioParseState.PARSED &&
+                reading.audioLanguages.isNotEmpty()
+            ) {
+                clearFailure(url)
+                cacheReading(url, reading)
+                Log.i(
+                    TAG,
+                    "probe: audio-only reading [${reading.audioLanguages.joinToString(",")}] " +
+                        "(host=${hostOf(url)})"
+                )
+                return reading
+            }
             // The head ARRIVED and carried no rate at all: no declared key, and
             // no cadence in its timestamps either. Its own line, because "there
             // was no reading to refuse" and "a reading that describes no
@@ -291,6 +318,13 @@ internal object FrameRateProbe {
             // must NOT set off the retry).
             recordFailure(url, ProbeFailure.UNUSABLE)
             Log.w(TAG, "probe: head arrived but carries no usable rate (host=${hostOf(url)})")
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.probeCannotSayTrace(
+                    if (reading.audioParseState == AudioParseState.CANNOT_SAY) "no-lang-key"
+                    else "no-tracks",
+                    hostOf(url)
+                )
+            )
             return null
         }
         val fps = FrameRateMatch.normalise(measured)
@@ -372,19 +406,29 @@ internal object FrameRateProbe {
                 Log.w(TAG, "probe head: empty body")
                 return@withContext null
             }
-            trackReader(temp)?.takeIf { it.fps != null }?.let { firstReading ->
-                Log.i(TAG, "probe: rate read from the first ${FIRST_STAGE_BYTES / 1024} KB")
-                return@withContext firstReading
+            var audioFallback: Reading? = null
+            trackReader(temp)?.let { firstReading ->
+                if (firstReading.fps != null) {
+                    Log.i(TAG, "probe: rate read from the first ${FIRST_STAGE_BYTES / 1024} KB")
+                    return@withContext firstReading
+                }
+                if (firstReading.audioParseState == AudioParseState.PARSED &&
+                    firstReading.audioLanguages.isNotEmpty()
+                ) {
+                    audioFallback = firstReading
+                }
             }
             // No rate in the slice. Either those bytes are all there is (the
             // origin ignored the range), or this head needs the rest of the
             // timestamp samples - fetched as the remaining range, not again.
             if (first == HeadSlice.FULL_BODY || HEAD_BYTES <= FIRST_STAGE_BYTES) {
-                return@withContext Reading(fps = null, height = null, isDolbyVision = false)
+                return@withContext audioFallback
+                    ?: Reading(fps = null, height = null, isDolbyVision = false)
             }
             val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineAt - System.nanoTime())
             if (remainingMs <= 0L) {
-                return@withContext Reading(fps = null, height = null, isDolbyVision = false)
+                return@withContext audioFallback
+                    ?: Reading(fps = null, height = null, isDolbyVision = false)
             }
             fetchHead(
                 url = url,
@@ -398,7 +442,15 @@ internal object FrameRateProbe {
             // The bytes arrived; a head this reader cannot parse is an UNUSABLE
             // reading, not a download that never completed. Keeping the two
             // apart is what stops this from arming the retry.
-            trackReader(temp) ?: Reading(fps = null, height = null, isDolbyVision = false)
+            trackReader(temp)?.let { secondReading ->
+                if (secondReading.fps != null ||
+                    (secondReading.audioParseState == AudioParseState.PARSED &&
+                        secondReading.audioLanguages.isNotEmpty())
+                ) {
+                    return@withContext secondReading
+                }
+            }
+            audioFallback ?: Reading(fps = null, height = null, isDolbyVision = false)
         } finally {
             runCatching { temp.delete() }
         }
@@ -477,31 +529,51 @@ internal object FrameRateProbe {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)
+            var audioTracks = 0
+            val audioLanguages = ArrayList<String>()
+            var videoIndex = -1
+            var videoMime = ""
+            var videoHeight: Int? = null
+            var videoDv = false
             for (i in 0 until extractor.trackCount) {
                 val format = extractor.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-                if (!mime.startsWith("video/")) continue
-                val height = readHeight(format)
-                val isDolbyVision = mime.equals(DOLBY_VISION_MIME, ignoreCase = true)
-                readFrameRate(format)?.let {
-                    return@runCatching Reading(it, height, isDolbyVision)
+                if (mime.startsWith("audio/")) {
+                    audioTracks++
+                    runCatching { format.getString(MediaFormat.KEY_LANGUAGE) }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { audioLanguages += it }
+                    continue
                 }
-                // The video track is here and simply has no declared rate - the
-                // case a Matroska WEB-DL produces. A different failure from "no
-                // video track at all", and no longer a dead end: the head's own
-                // sample timestamps carry the cadence.
+                if (mime.startsWith("video/") && videoIndex < 0) {
+                    videoIndex = i
+                    videoMime = mime
+                    videoHeight = readHeight(format)
+                    videoDv = mime.equals(DOLBY_VISION_MIME, ignoreCase = true)
+                }
+            }
+            val parseState = when {
+                audioTracks == 0 -> AudioParseState.NO_AUDIO
+                audioLanguages.size == audioTracks -> AudioParseState.PARSED
+                else -> AudioParseState.CANNOT_SAY
+            }
+            if (videoIndex < 0) {
+                Log.i(TAG, "probe: head has no video track")
+                if (audioTracks > 0) {
+                    return@runCatching Reading(null, null, false, audioLanguages, parseState)
+                }
+                return@runCatching null
+            }
+            val videoFormat = extractor.getTrackFormat(videoIndex)
+            val fps = readFrameRate(videoFormat) ?: run {
                 Log.i(
                     TAG,
-                    "probe: video track has no frame-rate key (mime=$mime); estimating from timestamps"
+                    "probe: video track has no frame-rate key (mime=$videoMime); estimating from timestamps"
                 )
-                return@runCatching Reading(
-                    fps = estimateFps(extractor, i, mime),
-                    height = height,
-                    isDolbyVision = isDolbyVision
-                )
+                estimateFps(extractor, videoIndex, videoMime)
             }
-            Log.i(TAG, "probe: head has no video track")
-            null
+            Reading(fps, videoHeight, videoDv, audioLanguages, parseState)
         } finally {
             runCatching { extractor.release() }
         }
@@ -599,6 +671,8 @@ internal object FrameRateProbe {
  * second download of the same head returns the same nothing, so this kind must
  * never arm the retry.
  */
+internal enum class AudioParseState { PARSED, NO_AUDIO, CANNOT_SAY }
+
 internal enum class ProbeFailure { NETWORK, UNUSABLE }
 
 /**

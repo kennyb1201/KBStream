@@ -24,12 +24,17 @@ internal enum class DetailFocusDirection { UP, DOWN }
  * The order is the PAINTED order, which is not the order the rails are listed
  * in the source: under the fixed header's title/PLAY row the genre chips, then
  * the tab strip, then the selected tab's first row (the overview toggle in
- * Details), then the tag rail, the episode section, the people rail, the
- * network rail, the production companies, the collection rail, More Like This,
- * the review rail and finally the Media row (see the `genrerow`, `keywordsrow`,
- * `peoplerow`, `networkrow`, `productionrow`, `collectionrow`, `recsrow`,
- * `reviewsrow` and `mediarow` items). A chain that did not mirror the screen
- * would send UP into a row the viewer can see is below them.
+ * Details), then the tag rail, the episode-order row, the season posters, the
+ * episode cards, the people rail, the network rail, the production companies,
+ * the collection rail, More Like This, the review rail and finally the Media
+ * row (see the `genrerow`, `keywordsrow`, `episode-order`, `seasonrow`,
+ * `episodesrow`, `peoplerow`, `networkrow`, `productionrow`, `collectionrow`,
+ * `recsrow`, `reviewsrow` and `mediarow` items). A chain that did not mirror
+ * the screen would send UP into a row the viewer can see is below them.
+ *
+ * The watch-provider cluster is not a list row: it lives display-only in the
+ * hero's top-right corner with no key handling, so the chain does not name it
+ * (spec 2026-12-17, F2).
  *
  * Rows that carry no vertical handler of their own are deliberately absent:
  * the ratings strip and the fact cards are leaf surfaces reached by the default
@@ -92,25 +97,25 @@ internal enum class DetailRow {
     KEYWORDS,
 
     /**
-     * The Where to Watch section (spec 2026-12-16, F2): after the tag rail and
-     * before the network/production rows on TV. Its logos are not focusable;
-     * the attribution line is the row's single focus stop.
-     */
-    PROVIDERS,
-
-    /** The season chips, the first half of the episode section. */
-    EPISODES,
-
-    /**
-     * The episode-order chips, painted between the season chips and the episode
-     * cards when the show offers more than one numbering (spec 2026-12-16, F3).
+     * The episode-order chips, painted ABOVE the season posters when the show
+     * offers more than one numbering (spec 2026-12-16, F3).
      *
-     * Its own row so the D-pad can land on it: before this, the season chip's
-     * DOWN went straight to the cards and the order row was unreachable on TV.
+     * Its own row so the D-pad can land on it. The enum lists it above
+     * [EPISODES] because that is the painted order: TABS DOWN reaches the order
+     * row first, season posters DOWN leaves the section for the cards, and the
+     * order row's DOWN lands on the season posters (see
+     * `kbstream-episode-order-focus-reclaim-fix-spec.md` F1).
      */
     EPISODE_ORDER,
 
-    /** The episode cards, the second half of the episode section. */
+    /**
+     * The season posters, painted below the episode-order row (when present)
+     * and above the episode cards: the first focusable row of the episode
+     * section proper.
+     */
+    EPISODES,
+
+    /** The episode cards, painted below the season posters. */
     EPISODE_CARDS,
 
     /** The writer/director/cast rail. */
@@ -188,8 +193,6 @@ internal data class DetailRowPresence(
     val hasCollectionRow: Boolean,
     val hasMoreLikeThisRow: Boolean,
     val hasMediaRow: Boolean,
-    /** The Where to Watch row; default false keeps older call sites valid. */
-    val hasProvidersRow: Boolean = false
 )
 
 /**
@@ -218,7 +221,6 @@ internal object DetailFocusChain {
         DetailRow.GENRE -> presence.hasGenreRow
         DetailRow.OVERVIEW -> presence.hasOverviewRow
         DetailRow.KEYWORDS -> presence.hasKeywordsRow
-        DetailRow.PROVIDERS -> presence.hasProvidersRow
         DetailRow.EPISODES -> presence.hasEpisodesRow
         DetailRow.EPISODE_ORDER -> presence.hasEpisodeOrderRow
         DetailRow.EPISODE_CARDS -> presence.hasEpisodeCardsRow
@@ -356,6 +358,22 @@ internal object DetailFocusChain {
         nextRow(DetailRow.OVERVIEW, DetailFocusDirection.DOWN, presence)
             ?: nextRow(DetailRow.TABS, DetailFocusDirection.DOWN, presence)
             ?: DetailRow.TABS
+
+    /**
+     * Whether a late episode delivery may still scroll the episode rail to its
+     * resume card after the viewer's last chain move landed on [row].
+     *
+     * The three episode-section rows allow it; a landing on PEOPLE or any other
+     * row blocks the yank (see `lastChainLandingRow` in DetailScreen). The
+     * order row counts as inside the section even though it is painted above
+     * the season posters: a viewer who pressed DOWN from the tabs onto the
+     * order chips has not left the episode section.
+     */
+    fun episodeSectionAutoFocusAllowed(row: DetailRow?): Boolean =
+        row == null ||
+            row == DetailRow.EPISODE_ORDER ||
+            row == DetailRow.EPISODES ||
+            row == DetailRow.EPISODE_CARDS
 }
 
 /**

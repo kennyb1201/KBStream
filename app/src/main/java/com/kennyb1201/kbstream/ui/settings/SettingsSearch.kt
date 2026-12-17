@@ -730,7 +730,7 @@ internal object SettingsSearchIndex {
             "interface.watch-providers",
             SettingsPane.INTERFACE,
             "Where to Watch",
-            "where to watch streaming stream rent buy providers justwatch availability"
+            "where to watch streaming stream rent buy providers justwatch availability available"
         ),
         SettingSearchEntry(
             "interface.spoiler-free",

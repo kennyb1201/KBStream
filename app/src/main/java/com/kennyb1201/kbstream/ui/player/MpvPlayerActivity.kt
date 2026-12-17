@@ -62,6 +62,9 @@ import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
+import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
+import com.kennyb1201.kbstream.data.player.AudioLanguageMismatchMemory
+import com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.HostFailureMemory
 import com.kennyb1201.kbstream.data.player.LanguageMatch
@@ -85,6 +88,7 @@ import com.kennyb1201.kbstream.data.tvdb.shownSeason
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayBitrate
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.RowMediaType
 import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
@@ -815,6 +819,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var audioDelayMs = 0
     private var subtitleOffsetMs = 0
     private var audioTrackSignature = ""
+    private var sourceOrigin = AudioLanguageGuard.MANUAL
+    private var languageAdvanceCount = 0
+    private val languageDeadUrls = mutableSetOf<String>()
+    private val wrongLanguageWarnedUrls = mutableSetOf<String>()
+    private var lastAudioVerdictKey = ""
+    private var audioWorkedRememberedFor = ""
     /**
      * True while the file-open pass had NO audio track list to work from (see
      * [applyRememberedTracks]), so the pick it was asked to apply never landed
@@ -827,6 +837,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * is what re-runs the pass once there is a list to choose from.
      */
     private var audioSelectionWaitingForTracks = false
+    /** Fingerprint of the audio list the last selection pass saw, so a growing
+     *  list (partial `[fr]`, later `[fr, en]`) re-runs the pick without chasing
+     *  our own selected-flag change. */
+    private var appliedAudioTrackFingerprint = ""
     /**
      * Explicit per-show "no subtitles" (the picker's OFF), remembered like the
      * main player's bridge does: a blank subtitle language means "Auto, follow
@@ -1605,16 +1619,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
         }
         view.onFileLoaded = { title ->
-            // A file that actually OPENED is this addon working for this
-            // title, so the next episode's list leads with it instead of with
-            // whichever addon the ranker happened to put first (see
-            // SourceAddonMemory). No live guard is needed on this engine: it
-            // has no live-TV path (see the class docs).
-            com.kennyb1201.kbstream.data.player.SourceAddonMemory.rememberWorked(
-                this@MpvPlayerActivity,
-                parentId,
-                currentAddonName
-            )
+            // rememberWorked waits for the audio verdict in applyRememberedTracks:
+            // a wrong-language file that opened is not a working source for this title.
             onFileLoaded(title)
         }
         // mpv's track list is not final at file-loaded for every stream: the
@@ -2235,6 +2241,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun readIntent(savedInstanceState: Bundle?) {
         val intent = intent ?: return
         currentUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
+        sourceOrigin = AudioLanguageGuard.originOf(intent.getStringExtra("source_origin"))
         currentAudioUrl = intent.getStringExtra("audio_url")
         parentId = intent.getStringExtra("parent_id").orEmpty()
         parentType = intent.getStringExtra("parent_type").orEmpty()
@@ -4807,6 +4814,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
         val newUrl = stream.url ?: return
         if (newUrl == currentUrl) return
+        if (!isAutoRecovery) sourceOrigin = AudioLanguageGuard.MANUAL
+        lastAudioVerdictKey = ""
+        audioWorkedRememberedFor = ""
 
         // The no-video watch belongs to the file being replaced: leaving it
         // armed would fire it against the NEXT file's first seconds.
@@ -5278,9 +5288,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- What this title remembers ------------------------------------------
 
-    /** The language in force: this title's choice, else the global preference. */
-    private fun effectiveAudioLanguage(): String =
-        audioLanguage.ifBlank { AppPreferences.getPreferredAudioLanguage(this) }
+    /**
+     * The language in force: the remembered track's own language first, then
+     * this title's choice, then the global preference.
+     */
+    private fun effectiveAudioLanguage(): String = LanguageMatch.playbackLanguage(
+        audioTrackSignature,
+        audioLanguage,
+        AppPreferences.getPreferredAudioLanguage(this)
+    )
 
     private fun effectiveSubtitleLanguage(): String =
         subtitleLanguage.ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
@@ -5375,11 +5391,133 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // (spec 2026-12-08, F6): a first read that caught the list mid-arrival
         // left one mark of twelve and made that final for the session.
         if (chapterMarks.size < nativeChapterCount || chapterMarks.isEmpty()) syncChapters()
-        if (!audioSelectionWaitingForTracks) return
-        if (view.audioTracks().isEmpty()) return
+        val tracks = view.audioTracks()
+        if (tracks.isEmpty()) return
+        val fingerprint = audioTrackFingerprint(tracks)
+        if (!audioSelectionWaitingForTracks && fingerprint == appliedAudioTrackFingerprint) return
         audioSelectionWaitingForTracks = false
-        Log.i(TAG, "track list arrived after the file open; re-applying this title's audio")
+        Log.i(TAG, "track list changed after the file open; re-applying this title's audio")
         applyRememberedTracks()
+    }
+
+    private fun audioTrackFingerprint(tracks: List<com.kennyb1201.kbstream.ui.player.MpvPlayerView.Track>): String =
+        tracks.joinToString(",") { "${it.id}:${it.language ?: "untagged"}" }
+
+    private fun currentSourceRow(): Stream? =
+        sources.firstOrNull { it.url == currentUrl }
+
+    private fun nextHonestSourceAfterCurrent(currentIndex: Int): Int? {
+        if (currentIndex < 0) return null
+        for (i in currentIndex + 1 until sources.size) {
+            val row = sources[i]
+            if (row.url.isNullOrBlank()) continue
+            if (row.url in languageDeadUrls) continue
+            if (StreamRanker.isKnownBadStream(row)) continue
+            return i
+        }
+        return null
+    }
+
+    private fun rememberWorkedIfAudioPasses(view: MpvPlayerView) {
+        if (audioWorkedRememberedFor == currentUrl) return
+        val languages = view.audioTracks().map { it.language }
+        if (!AudioLanguageGuard.verdictPasses(languages, effectiveAudioLanguage())) return
+        audioWorkedRememberedFor = currentUrl
+        com.kennyb1201.kbstream.data.player.SourceAddonMemory.rememberWorked(
+            this,
+            parentId,
+            currentAddonName
+        )
+    }
+
+    /** Ready-time wrong-language verdict on the MPV engine (F2). */
+    private fun auditAudioLanguageAtReady(view: MpvPlayerView) {
+        if (isTrailerSession) return
+        val tracks = view.audioTracks()
+        if (tracks.isEmpty()) return
+        val languages = tracks.map { it.language }
+        val wanted = effectiveAudioLanguage()
+        val knownWrong = LanguageMatch.knownWrongOnly(languages, wanted)
+        val actual = AudioLanguageGuard.actualTags(languages)
+        val key = "$currentUrl|$actual|$wanted"
+        if (key == lastAudioVerdictKey) return
+        lastAudioVerdictKey = key
+        val row = currentSourceRow()
+        val evidence = row?.let { StreamRanker.languageEvidence(it) } ?: "none"
+        if (!knownWrong) {
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.verdictTrace(
+                    origin = sourceOrigin,
+                    declaredEvidence = evidence,
+                    actual = languages,
+                    preferred = wanted,
+                    knownWrong = false,
+                    probe = "ready",
+                    action = "play"
+                )
+            )
+            rememberWorkedIfAudioPasses(view)
+            return
+        }
+        val warning = AudioLanguageGuard.noEnglishMessage(languages)
+        AudioLanguageVerdictCache.remember(currentUrl, warning)
+        val currentIndex = sources.indexOfFirst { it.url == currentUrl }
+        val nextIndex = nextHonestSourceAfterCurrent(currentIndex)
+        val atStart = !firstFrameRendered || positionMs < 3_000L
+        val rememberedManualMatches = audioTrackSignature.isNotBlank() &&
+            languages.any { tag ->
+                LanguageMatch.matches(audioTrackSignature.substringBefore('|'), tag)
+            }
+        val advance = AudioLanguageGuard.shouldAdvance(
+            origin = sourceOrigin,
+            preferred = wanted,
+            knownWrong = knownWrong,
+            rowLanguageClass = row?.let { StreamRanker.languageClass(it) } ?: StreamRanker.LANG_SILENT,
+            hasLaterHonestCandidate = nextIndex != null,
+            languageAdvancesUsed = languageAdvanceCount,
+            atStartOfPlayback = atStart,
+            excluded = currentAudioUrl != null,
+            rememberedManualTrackMatchesActual = rememberedManualMatches
+        )
+        if (advance && nextIndex != null) {
+            val from = currentIndex + 1
+            val to = nextIndex + 1
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.verdictTrace(
+                    origin = sourceOrigin,
+                    declaredEvidence = evidence,
+                    actual = languages,
+                    preferred = wanted,
+                    knownWrong = true,
+                    probe = "ready",
+                    action = "advance",
+                    detail = "#$from/${sources.size}->#$to/${sources.size}"
+                )
+            )
+            AudioLanguageMismatchMemory.remember(this, parentId, currentAddonName)
+            languageDeadUrls += currentUrl
+            languageAdvanceCount++
+            val nextStream = sources[nextIndex]
+            handler.post { switchToSource(nextStream, isAutoRecovery = true) }
+            return
+        }
+        PlaybackSessionTrace.note(
+            AudioLanguageGuard.verdictTrace(
+                origin = sourceOrigin,
+                declaredEvidence = evidence,
+                actual = languages,
+                preferred = wanted,
+                knownWrong = true,
+                probe = "ready",
+                action = "warn"
+            )
+        )
+        if (sourceOrigin == AudioLanguageGuard.AUTOPLAY) {
+            AudioLanguageMismatchMemory.remember(this, parentId, currentAddonName)
+        }
+        if (wrongLanguageWarnedUrls.add(currentUrl)) {
+            showToast(warning, 4_000L)
+        }
     }
 
     /** Re-states the remembered track and languages once the file is open. */
@@ -5409,13 +5547,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // PlayerTrackBridge.resolveSignature.
         // Reported: "mpv player keeps playing foreign language over english".
         if (audioTrackSignature.isBlank() || !view.applyRememberedAudioTrack(audioTrackSignature)) {
+            view.audioSignatureForTrace = audioTrackSignature
             view.selectAudioLanguage(effectiveAudioLanguage())
         }
         // Whether that decision had anything to work from. False on every
         // ordinary file, and it is what [onTrackListChanged] waits on: a list
         // that arrives late re-runs this pass instead of leaving mpv's default
         // track playing (see the field note there).
-        audioSelectionWaitingForTracks = view.audioTracks().isEmpty()
+        val audioTracksNow = view.audioTracks()
+        appliedAudioTrackFingerprint = audioTrackFingerprint(audioTracksNow)
+        audioSelectionWaitingForTracks = audioTracksNow.isEmpty()
+        auditAudioLanguageAtReady(view)
         // Subtitle priority, the same order the main player's bridge uses. An
         // explicit per-show OFF wins over everything, so the next episode of a
         // show whose subtitles were turned off opens with sid=no even when the
@@ -5951,13 +6093,47 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun currentFileEpisode(): Int? {
         val showEpisode = episode ?: return null
-        episodeStreamId
+        val idEpisode = episodeStreamId
             ?.substringAfterLast(':')
             ?.trim()
             ?.toIntOrNull()
             ?.takeIf { it >= 1 }
-            ?.let { return it }
+        if (idEpisode != null) {
+            // Mirrors NativePlayerActivity: an unlearned equivalent-declared
+            // file carries the TMDB ask in the id until detection learns the
+            // bundle scheme, so the declared file is the cursor then.
+            val declaredFile = declaredFileEpisode()
+            if (declaredFile != null && declaredFile != idEpisode &&
+                !bingeScheme.fileHolds(idEpisode, showEpisode) &&
+                bingeScheme.fileHolds(declaredFile, showEpisode)
+            ) {
+                return declaredFile
+            }
+            return idEpisode
+        }
         return bingeScheme.fileForTmdbEpisode(showEpisode)
+    }
+
+    /** The stream id the history row should carry once the scheme is known. */
+    private fun watchHistoryStreamId(): String? {
+        val current = episodeStreamId ?: return null
+        val e = episode ?: return current
+        if (bingeScheme == EpisodeScheme.ONE_TO_ONE) return current
+        val idEpisode = current.substringAfterLast(':').trim().toIntOrNull() ?: return current
+        if (idEpisode != e) return current
+        val file = currentFileEpisode() ?: return current
+        if (file == idEpisode) return current
+        return current.substringBeforeLast(':') + ":" + file
+    }
+
+    /** The file number the playing row's own name declares, if any. */
+    private fun declaredFileEpisode(): Int? {
+        val source = sources.firstOrNull { it.url == currentUrl } ?: return null
+        val declared = EpisodeMatch.declaredIn(detectionFileName())
+            ?: EpisodeMatch.declared(source)
+            ?: return null
+        if (declared.season != null && season != null && declared.season != season) return null
+        return declared.episode.takeIf { it >= 1 }
     }
 
     /**
@@ -7485,9 +7661,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // the profile this SESSION started on: a switch mid-playback files
             // the row where the session came from rather than refusing it (spec
             // C33). Only a session whose profile no longer exists is dropped.
+            val rowStreamId = watchHistoryStreamId()
+            val rowId = if (rowStreamId != null) {
+                PlaybackHistoryIds.historyId(parentId, season, episode, rowStreamId)
+            } else {
+                historyId
+            }
             val entry =
                 WatchHistoryEntity(
-                    id = historyId,
+                    id = rowId,
                     parentId = canonicalParentId(),
                     type = parentType,
                     name = itemName,
@@ -7500,7 +7682,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     streamUrl = currentUrl,
                     season = season,
                     episode = episode,
-                    episodeStreamId = episodeStreamId,
+                    episodeStreamId = rowStreamId,
                     positionMs = safePosition,
                     durationMs = effectiveDuration,
                     updatedAt = now,
@@ -7509,7 +7691,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // the writer reads it back from the row it replaces.
                     completedAt = null
                 )
-            val result = PlaybackHistoryWriter.write(this@MpvPlayerActivity, sessionProfileId, entry)
+            val result = PlaybackHistoryWriter.write(
+                this@MpvPlayerActivity,
+                sessionProfileId,
+                entry,
+                coveredEpisodes = if (completed) {
+                    episode?.let { coveredTmdbEpisodes(it) }.orEmpty()
+                } else {
+                    emptyList()
+                }
+            )
             if (completed) pushCompletion()
             onWritten?.invoke(result.ok, result.profileId)
         }
@@ -8781,7 +8972,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // it, and a failure of the new source raises the card again with fresh
         // state (see showError).
         errorContainer?.visibility = View.GONE
-        switchToSource(next)
+        switchToSource(next, isAutoRecovery = true)
     }
 
     /**

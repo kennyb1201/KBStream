@@ -48,6 +48,7 @@ import com.kennyb1201.kbstream.data.tmdb.displayRuntimeMinutes
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import dagger.hilt.android.AndroidEntryPoint
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +126,7 @@ class ExternalPlayerActivity : ComponentActivity() {
     // ── Session: the same fields every engine carries ────────────────────────
 
     private var currentUrl = ""
+    private var sourceOrigin = com.kennyb1201.kbstream.data.player.AudioLanguageGuard.MANUAL
     private var parentId = ""
     private var parentType = ""
 
@@ -598,6 +600,9 @@ class ExternalPlayerActivity : ComponentActivity() {
     private fun readIntent() {
         val intent = intent ?: return
         currentUrl = intent.getStringExtra("stream_url").orEmpty()
+        sourceOrigin = com.kennyb1201.kbstream.data.player.AudioLanguageGuard.originOf(
+            intent.getStringExtra("source_origin")
+        )
         parentId = intent.getStringExtra("parent_id").orEmpty()
         parentType = intent.getStringExtra("parent_type").orEmpty()
         sessionProfileId = PlaybackHistoryWriter.sessionProfileId(this, intent)
@@ -870,7 +875,9 @@ class ExternalPlayerActivity : ComponentActivity() {
         } else {
             "Press BACK in $playerName when you are done"
         }
-        handoffHint?.text = skipped?.let { "Skipped ${it.skippedLabel()} \u2022 $base" } ?: base
+        val audioNote = "External player chooses its own audio track"
+        val withAudio = "$base \u2022 $audioNote"
+        handoffHint?.text = skipped?.let { "Skipped ${it.skippedLabel()} \u2022 $withAudio" } ?: withAudio
         handoffCard?.visibility = View.VISIBLE
     }
 
@@ -1495,6 +1502,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         switchStarted = true
         val launch = Intent(this, NativePlayerActivity::class.java).apply {
             putExtra("stream_url", currentUrl)
+            putExtra("source_origin", sourceOrigin)
             putExtra("parent_id", parentId)
             putExtra("parent_type", parentType)
             // The in-app engine takes over THIS session, so it inherits the
@@ -1643,13 +1651,78 @@ class ExternalPlayerActivity : ComponentActivity() {
      */
     private fun currentFileEpisode(): Int? {
         val showEpisode = episode ?: return null
-        episodeStreamId
+        val idEpisode = episodeStreamId
             ?.substringAfterLast(':')
             ?.trim()
             ?.toIntOrNull()
             ?.takeIf { it >= 1 }
-            ?.let { return it }
-        return bingeScheme.fileForTmdbEpisode(showEpisode)
+        val scheme = sessionScheme()
+        if (idEpisode != null) {
+            // Mirrors the in-app engines: if the scheme holds the declared
+            // bundle file for this episode, that declared file is the cursor
+            // instead of the untranslated TMDB number in the id.
+            val declaredFile = declaredFileEpisode()
+            if (declaredFile != null && declaredFile != idEpisode &&
+                !scheme.fileHolds(idEpisode, showEpisode) &&
+                scheme.fileHolds(declaredFile, showEpisode)
+            ) {
+                return declaredFile
+            }
+            return idEpisode
+        }
+        return scheme.fileForTmdbEpisode(showEpisode)
+    }
+
+    /**
+     * The scheme this session is entitled to use. External playback has no in-app
+     * duration detector, so an unlearned equivalent-declared file falls back to
+     * the matcher's corroborated factor-2 answer for this session's marking and
+     * next-up; in-app engines persist the scheme as usual.
+     */
+    private fun sessionScheme(): EpisodeScheme {
+        if (bingeScheme != EpisodeScheme.ONE_TO_ONE) return bingeScheme
+        val showSeason = season ?: return bingeScheme
+        val showEpisode = episode ?: return bingeScheme
+        val source = sources.firstOrNull { it.url == currentUrl } ?: return bingeScheme
+        val equivalence = EpisodeMatch.equivalence(
+            stream = source,
+            season = showSeason,
+            episode = showEpisode,
+            context = com.kennyb1201.kbstream.data.player.episodeMatchContext(
+                context = this,
+                streamId = episodeStreamId,
+                parentId = parentId,
+                tmdbId = null,
+                runtimeMinutes = runtimeMinutes,
+                season = showSeason,
+                seasonCount = totalEpisodesInSeason,
+                streams = sources
+            )
+        ) ?: return bingeScheme
+        bingeScheme = EpisodeScheme(equivalence.kind, equivalence.factor)
+        return bingeScheme
+    }
+
+    /** The stream id the history row should carry once the scheme is known. */
+    private fun watchHistoryStreamId(): String? {
+        val current = episodeStreamId ?: return null
+        val e = episode ?: return current
+        if (sessionScheme() == EpisodeScheme.ONE_TO_ONE) return current
+        val idEpisode = current.substringAfterLast(':').trim().toIntOrNull() ?: return current
+        if (idEpisode != e) return current
+        val file = currentFileEpisode() ?: return current
+        if (file == idEpisode) return current
+        return current.substringBeforeLast(':') + ":" + file
+    }
+
+    /** The file number the playing row's own name declares, if any. */
+    private fun declaredFileEpisode(): Int? {
+        val source = sources.firstOrNull { it.url == currentUrl } ?: return null
+        val declared = EpisodeMatch.declaredIn(source.detectionFileName())
+            ?: EpisodeMatch.declared(source)
+            ?: return null
+        if (declared.season != null && season != null && declared.season != season) return null
+        return declared.episode.takeIf { it >= 1 }
     }
 
     /**
@@ -2205,9 +2278,15 @@ class ExternalPlayerActivity : ComponentActivity() {
             // not refuse the row, it files it where the session came from
             // (spec C33). The only refusal is a session whose profile no longer
             // exists, which is logged loudly.
+            val rowStreamId = watchHistoryStreamId()
+            val rowId = if (rowStreamId != null) {
+                PlaybackHistoryIds.historyId(parentId, season, episode, rowStreamId)
+            } else {
+                historyId
+            }
             val entry =
                 WatchHistoryEntity(
-                    id = historyId,
+                    id = rowId,
                     parentId = canonicalParentId(),
                     type = parentType,
                     name = itemName,
@@ -2219,7 +2298,7 @@ class ExternalPlayerActivity : ComponentActivity() {
                     streamUrl = currentUrl,
                     season = season,
                     episode = episode,
-                    episodeStreamId = episodeStreamId,
+                    episodeStreamId = rowStreamId,
                     positionMs = safePosition,
                     durationMs = durationMs,
                     updatedAt = now,
@@ -2229,7 +2308,16 @@ class ExternalPlayerActivity : ComponentActivity() {
                     completedAt = null
                 )
             val written =
-                PlaybackHistoryWriter.write(this@ExternalPlayerActivity, sessionProfileId, entry)
+                PlaybackHistoryWriter.write(
+                    this@ExternalPlayerActivity,
+                    sessionProfileId,
+                    entry,
+                    coveredEpisodes = if (completed) {
+                        episode?.let { coveredTmdbEpisodes(it) }.orEmpty()
+                    } else {
+                        emptyList()
+                    }
+                )
             // The handoff/exit `filed` note both in-app engines write (spec
             // C12): "was this row stored, and under which profile". A capture
             // without it could not tell a refused write (a profile switch) from

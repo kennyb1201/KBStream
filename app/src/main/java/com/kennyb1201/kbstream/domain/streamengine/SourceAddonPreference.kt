@@ -203,6 +203,31 @@ internal object SourceAddonPreference {
      * [DebridAddons] use, so this cannot disagree with the tier above it. An
      * uncached hash is NOT debrid class: it needs a create and a wait.
      */
+    /**
+     * Learned language mismatch demotes an addon's English/dual-claim rows for
+     * this title to the silent tier (F3). Stable inside the remaining order;
+     * foreign rows stay foreign and the addon stays selectable.
+     */
+    fun demoteLanguageMismatch(
+        streams: List<Stream>,
+        addonOf: (Stream) -> String?,
+        demotedAddons: Set<String>
+    ): List<Stream> {
+        if (streams.size < 2 || demotedAddons.isEmpty()) return streams
+        val demoted = demotedAddons.map { normalize(it) }.filter { it.isNotEmpty() }.toSet()
+        if (demoted.isEmpty()) return streams
+        return streams.sortedWith(
+            compareByDescending<Stream> { stream ->
+                val tier = StreamRanker.languageClass(stream)
+                if (normalize(addonOf(stream)) in demoted) {
+                    minOf(tier, StreamRanker.LANG_SILENT)
+                } else {
+                    tier
+                }
+            }
+        )
+    }
+
     fun fenceByDebridClass(
         streams: List<Stream>,
         addonOf: (Stream) -> String?,

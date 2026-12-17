@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.download.WAITING_FOR_WIFI
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -322,7 +323,10 @@ internal fun autoplayPickFor(
     /** The add-on behind each row, by identity; null when unknown. */
     addonOf: (Stream) -> String? = { null },
     /** The show, for the viewer's remembered pick (spec 2026-11-15). */
-    parentId: String? = null
+    parentId: String? = null,
+    tmdbId: Int? = null,
+    seasonCount: Int? = null,
+    episodeContext: EpisodeMatch.Context? = null
 ): Stream? = AutoplayPick.pick(
     context = context,
     remaining = sources,
@@ -335,7 +339,10 @@ internal fun autoplayPickFor(
     // cannot be called without it: a debrid row is never gated by the learned
     // bitrate ceiling (see DebridAddons.forDevice).
     debridAddons = DebridAddons.forDevice(context),
-    parentId = parentId
+    parentId = parentId,
+    tmdbId = tmdbId,
+    seasonCount = seasonCount,
+    episodeContext = episodeContext
 )
 
 /** The line under a download's title on the Downloads screen. */

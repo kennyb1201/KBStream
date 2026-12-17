@@ -3672,7 +3672,7 @@ private fun InterfacePaneMobile() {
         SettingsSectionMobile("Detail, Episodes & Browse")
         SettingsToggleMobile(
             label = "Where to Watch",
-            description = "Show streaming, rent and buy services on Detail",
+            description = "Show where this title is available on Detail",
             checked = watchProviders,
             onChange = {
                 watchProviders = it
@@ -4515,7 +4515,9 @@ private fun ExternalPlayerPickerMobile(
             Text(
                 text = "Every video player detected on this device. Your pick is " +
                     "remembered for every title. KBStream keeps the session either " +
-                    "way: history, scrobbling and the end-of-episode cards stay here.",
+                    "way: history, scrobbling and the end-of-episode cards stay here. " +
+                    "External players choose their own audio track and do not accept " +
+                    "KBStream's preferred-language hint.",
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )

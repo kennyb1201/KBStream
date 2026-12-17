@@ -41,8 +41,8 @@ class SubtitlePickerSignatureTest {
         val first = PlayerTrackBridge.signatureOf("eng", "srt", 0, index = 0, trackCount = 2)
         val second = PlayerTrackBridge.signatureOf("eng", "srt", 0, index = 1, trackCount = 2)
 
-        assertEquals("eng|srt|0|0|2", first)
-        assertEquals("eng|srt|0|1|2", second)
+        assertEquals("en|srt|0|0|2", first)
+        assertEquals("en|srt|0|1|2", second)
         assertNotEquals(
             "identical identities with no position is what armed the wrong track",
             first,
@@ -106,7 +106,7 @@ class SubtitlePickerSignatureTest {
     @Test
     fun `a single track file carries its own position`() {
         assertEquals(
-            "eng|srt|0|0|1",
+            "en|srt|0|0|1",
             PlayerTrackBridge.signatureOf("eng", "srt", 0, index = 0, trackCount = 1)
         )
         assertEquals(

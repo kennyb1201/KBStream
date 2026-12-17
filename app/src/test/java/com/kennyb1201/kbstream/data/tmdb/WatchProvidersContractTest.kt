@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.tmdb
 
+import com.kennyb1201.kbstream.ui.detail.DetailRow
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +61,9 @@ class WatchProvidersContractTest {
         listOf(tvSettings, mobileSettings).forEach { settings ->
             assertTrue(settings.contains("label = \"Where to Watch\""))
             assertTrue(
+                settings.contains("Show where this title is available on Detail")
+            )
+            assertFalse(
                 settings.contains("Show streaming, rent and buy services on Detail")
             )
             assertTrue(settings.contains("AppPreferences.setWatchProvidersEnabled(context, it)"))
@@ -67,21 +71,74 @@ class WatchProvidersContractTest {
     }
 
     @Test
-    fun `both detail surfaces carry the row attribution and focus rules`() {
+    fun `top-right cluster is shared display-only and the old body stop is gone`() {
         val tv = source("ui/detail/DetailScreen.kt")
         val mobile = source("ui/mobile/DetailScreenMobile.kt")
+        val cluster = source("ui/detail/WatchProvidersCluster.kt")
+        val chain = source("ui/detail/DetailFocusChain.kt")
+        val tabs = source("ui/detail/DetailTabs.kt")
+
+        assertTrue(tv.contains("WatchProvidersCluster("))
+        assertTrue(tv.contains("maxLogos = WATCH_PROVIDERS_TV_MAX_LOGOS"))
+        assertTrue(tv.contains("logoSize = 36.dp"))
+        assertTrue(tv.contains("visibleWatchProviders?.let { providers ->"))
+        assertTrue(tv.contains("modifier = Modifier.weight(1f)"))
+        assertTrue(tv.contains("verticalAlignment = Alignment.Top"))
+        assertTrue(mobile.contains("WatchProvidersCluster("))
+        assertTrue(mobile.contains("maxLogos = WATCH_PROVIDERS_PHONE_MAX_LOGOS"))
+        assertTrue(mobile.contains("logoSize = 32.dp"))
+        assertTrue(mobile.contains("widthIn(max = WatchProvidersPhoneClusterMaxWidth)"))
+        assertTrue(
+            mobile.contains("padding(end = WatchProvidersPhoneClusterMaxWidth + 8.dp)")
+        )
+        assertTrue(tv.contains("padding(horizontal = 24.dp)"))
+        assertTrue(mobile.contains(".padding(horizontal = 16.dp, vertical = 12.dp)"))
         listOf(tv, mobile).forEach { screen ->
-            assertTrue(screen.contains("Where to Watch"))
-            assertTrue(screen.contains("Streaming data provided by JustWatch · "))
-            assertTrue(screen.contains("watchProviderLogoGroup"))
-            assertTrue(screen.contains("No browser available"))
+            assertFalse(screen.contains("WatchProvidersSection"))
+            assertFalse(screen.contains("Where to Watch"))
+            assertFalse(screen.contains("No browser available"))
+            assertTrue(screen.contains("if (kidsCeiling != null) it.forKids() else it"))
         }
-        assertTrue(tv.contains("DetailRow.PROVIDERS"))
-        assertTrue(tv.contains("hasProvidersRow = showWatchProviders"))
-        assertTrue(tv.contains("PROVIDERS_ROW_KEY"))
-        assertTrue(mobile.contains("if (kidsCeiling != null) it.forKids() else it"))
+        assertFalse(tv.contains("DetailRow.PROVIDERS"))
+        assertFalse(tv.contains("hasProvidersRow"))
+        assertFalse(tv.contains("PROVIDERS_ROW_KEY"))
+        assertFalse(chain.contains("PROVIDERS"))
+        assertFalse(tabs.contains("PROVIDERS"))
+        assertTrue(DetailRow.entries.none { it.name == "PROVIDERS" })
+
+        // Attribution + logos are in the shared cluster, never interactive.
+        assertTrue(
+            cluster.contains("Streaming data provided by JustWatch · \${providers.region}")
+        )
+        assertTrue(cluster.contains("watchProviderClusterGroup(providers, maxLogos)"))
+        assertTrue(cluster.contains("text = \"+\${group.more}\""))
+        assertTrue(cluster.contains("contentDescription = name"))
+        assertTrue(
+            "no attribution when the merged logo list is empty",
+            cluster.indexOf("if (merged.isEmpty()) return") in 0 until
+                cluster.indexOf("Streaming data provided by JustWatch · ")
+        )
+        listOf(tv, mobile, cluster).forEach { surface ->
+            assertFalse("the country link is no longer read by Detail UI", surface.contains(".link"))
+        }
+        listOf(
+            "focusable",
+            "clickable",
+            "Surface(onClick",
+            "FocusRequester",
+            "focusRequester",
+            ".semantics { onClick"
+        ).forEach { forbidden ->
+            assertFalse(
+                "the display-only watch-provider cluster must not contain $forbidden",
+                cluster.contains(forbidden)
+            )
+        }
+
         val rules = source("data/tmdb/WatchProvidersRules.kt")
         assertTrue(rules.contains("fun WatchProviders.forKids()"))
+        assertTrue(rules.contains("WATCH_PROVIDERS_TV_MAX_LOGOS = 6"))
+        assertTrue(rules.contains("WATCH_PROVIDERS_PHONE_MAX_LOGOS = 4"))
         val diagnostics = source("data/reporting/Diagnostics.kt")
         assertTrue(diagnostics.contains("WatchProvidersTelemetry.line("))
     }

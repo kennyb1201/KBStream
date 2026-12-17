@@ -77,7 +77,7 @@ class MpvLateTrackListAudioContractTest {
     @Test
     fun `the open pass says whether it had a list to work from`() {
         val decision = openPass.indexOf("view.applyRememberedAudioTrack(audioTrackSignature)")
-        val record = openPass.indexOf("audioSelectionWaitingForTracks = view.audioTracks().isEmpty()")
+        val record = openPass.indexOf("audioSelectionWaitingForTracks = audioTracksNow.isEmpty()")
         assertTrue("the audio arm is still the file-open pick", decision >= 0)
         assertTrue(
             "the wait is recorded from the SAME list the pick was asked against, after it",
@@ -94,12 +94,12 @@ class MpvLateTrackListAudioContractTest {
             handler.contains("if (!fileLoaded) return")
         )
         assertTrue(
-            "nothing is re-run unless the open pass really missed",
-            handler.contains("if (!audioSelectionWaitingForTracks) return")
+            "re-runs when the open pass missed, or when the list grew since the last pass",
+            handler.contains("if (!audioSelectionWaitingForTracks && fingerprint == appliedAudioTrackFingerprint) return")
         )
         assertTrue(
             "and not until the list actually carries an audio track",
-            handler.contains("if (view.audioTracks().isEmpty()) return")
+            handler.contains("if (tracks.isEmpty()) return")
         )
         assertEquals(
             "the wait is consumed before the pass, so the pass's own track selection - " +

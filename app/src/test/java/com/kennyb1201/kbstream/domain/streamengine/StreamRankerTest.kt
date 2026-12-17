@@ -1130,12 +1130,10 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `a dub that declares english is not sunk, and says so in its line`() {
-        // Changed by spec 2026-12-08: this used to assert the sink, on the theory
-        // that "english" in a dubbed row's line is just subtitle text. The spec
-        // makes `english` a DECLARATION - a strong signal, unlike the loose `en`
-        // nudge - so the row ranks as honest, and the explain line records why a
-        // RUS-tagged row was not sunken.
+    fun `english subtitles are not an english audio declaration`() {
+        // Reversed by spec 2026-12-17: a subtitle clause names the subtitle
+        // language only, so a RUS-tagged row with English subtitles is still a
+        // foreign-audio dub. The explain line records the subtitle-only signal.
         val dub = stream(
             "Paw Patrol S03E15 1080p WEB-DL RUS english subtitles 4 GB",
             url = "https://host/a.mkv"
@@ -1143,9 +1141,9 @@ class StreamRankerTest {
         val honest = stream("Paw Patrol S03E15 480p WEB-DL", url = "https://host/b.mkv")
 
         val line = StreamRanker.explain(dub)
-        assertFalse("the English declaration exempts the dub marker: $line", line.contains("known-bad"))
-        assertTrue("and the exemption is named, not silent: $line", line.contains("english-bearing"))
-        assertEquals(listOf(dub, honest), order(honest, dub))
+        assertTrue("subtitle English does not exempt a RUS dub: $line", line.contains("known-bad"))
+        assertTrue("the subtitle-only signal is named: $line", line.contains("evidence=eng-subs-only"))
+        assertEquals(listOf(honest, dub), order(dub, honest))
     }
 
     @Test
@@ -1183,20 +1181,27 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `dual and multi audio copies are honest, not foreign dubs`() {
-        // Dual/multi audio includes the English track, so it is not a copy whose
-        // audio was replaced. Only "dub" markers may sink.
+    fun `bare dual and multi audio are an assumption, not proof of English`() {
+        // Spec 2026-12-17 F3: dual/multi with no named languages assumes
+        // English-bearing (tier 2, above silent) but never matches an explicit
+        // ENG row (tier 3), and is never known-bad on the assumption alone.
         val plain = stream("Some Film 2024 1080p WEB-DL 4 GB", url = "https://host/a.mkv")
+        val explicit = stream("Some Film 2024 1080p WEB-DL ENG 4 GB", url = "https://host/c.mkv")
 
         for (marker in listOf("Dual Audio", "Dual-Audio", "Multi Audio", "MULTi")) {
             val multi = stream("Some Film 2024 1080p WEB-DL $marker 4 GB", url = "https://host/b.mkv")
+            val line = StreamRanker.explain(multi)
 
             assertFalse(
-                "$marker must not sink - it includes the English track",
-                StreamRanker.explain(multi).contains("known-bad")
+                "$marker must not sink on the assumption alone: $line",
+                line.contains("known-bad")
             )
-            // No score difference either: they are ordinary copies.
-            assertEquals(scoreOf(plain), scoreOf(multi))
+            assertTrue("$marker records the assumption: $line", line.contains("evidence=dual-assumed"))
+            assertEquals(
+                "$marker sits below explicit ENG and above silent",
+                listOf(explicit, multi, plain),
+                order(plain, multi, explicit)
+            )
         }
     }
 

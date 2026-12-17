@@ -4969,7 +4969,7 @@ fun SettingsScreen(
 
                 ToggleRow(
                     label = "Where to Watch",
-                    description = "Show streaming, rent and buy services on Detail",
+                    description = "Show where this title is available on Detail",
                     checked = watchProviders,
                     onToggle = {
                         watchProviders = it
@@ -7366,7 +7366,8 @@ private fun SettingsExternalPlayerDialog(
                     "for every title - no prompt each time - and KBStream keeps the session " +
                     "either way: watch history, scrobbling and the end-of-episode cards all " +
                     "stay here. Change it any time under Playback, or pick Ask every time to " +
-                    "be shown the system chooser instead.",
+                    "be shown the system chooser instead. External players choose their own " +
+                    "audio track and do not accept KBStream's preferred-language hint.",
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )

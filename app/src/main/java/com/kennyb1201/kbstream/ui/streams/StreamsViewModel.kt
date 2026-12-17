@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.SourceAddonMemory
+import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.data.reporting.AutoplayGraceTrace
 import com.kennyb1201.kbstream.data.reporting.BadgeTrace
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
@@ -417,7 +418,10 @@ class StreamsViewModel @Inject constructor(
          * that keeps refresh from replaying another title's sources.
          */
         val bingeGroup: String? = null,
-        val bingeAddonName: String? = null
+        val bingeAddonName: String? = null,
+        /** Extra identity for the segment-equivalence store/order lookup. */
+        val tmdbId: Int? = null,
+        val seasonCount: Int? = null
     )
 
     /** The in-flight [load], so a second one supersedes it instead of racing it. */
@@ -503,7 +507,10 @@ class StreamsViewModel @Inject constructor(
         bingeGroup: String? = null,
         bingeAddonName: String? = null,
         /** The picker's heading, for the TorBox cloud match (see [cloudMatches]). */
-        displayTitle: String? = null
+        displayTitle: String? = null,
+        /** Optional TMDB show id and season episode count for equivalence. */
+        tmdbId: Int? = null,
+        seasonCount: Int? = null
     ) {
         // One load at a time: a second request - the picker's REFRESH, or a new
         // target - supersedes the first. Without this the two coroutines
@@ -517,7 +524,9 @@ class StreamsViewModel @Inject constructor(
             runtimeMinutes,
             bingeGroup,
             bingeAddonName,
-            displayTitle
+            displayTitle,
+            tmdbId,
+            seasonCount
         )
         // A reset offer belongs to the answer that made it: a new load for
         // another target must not leave the previous one's row on screen.
@@ -639,7 +648,13 @@ class StreamsViewModel @Inject constructor(
      * in time - a moment ago is exactly what they are pressing for. Sources
      * appear per add-on as they arrive, the same as the first load.
      */
-    fun refresh(contentType: String, streamId: String, runtimeMinutes: Int? = null) {
+    fun refresh(
+        contentType: String,
+        streamId: String,
+        runtimeMinutes: Int? = null,
+        tmdbId: Int? = null,
+        seasonCount: Int? = null
+    ) {
         // The binge context is kept from the request for THIS target, and only
         // from that one: the guard is the same identity check the doc above
         // makes about the sources themselves.
@@ -654,7 +669,9 @@ class StreamsViewModel @Inject constructor(
             // The cloud match is the same question about the same title, so it
             // is re-asked with the same heading - a refresh must not take the
             // viewer's own file out of the list.
-            displayTitle = sameTarget?.displayTitle
+            displayTitle = sameTarget?.displayTitle,
+            tmdbId = tmdbId ?: sameTarget?.tmdbId,
+            seasonCount = seasonCount ?: sameTarget?.seasonCount
         )
     }
 
@@ -688,7 +705,9 @@ class StreamsViewModel @Inject constructor(
             runtimeMinutes = sameTarget?.runtimeMinutes,
             bingeGroup = sameTarget?.bingeGroup,
             bingeAddonName = sameTarget?.bingeAddonName,
-            displayTitle = sameTarget?.displayTitle
+            displayTitle = sameTarget?.displayTitle,
+            tmdbId = sameTarget?.tmdbId,
+            seasonCount = sameTarget?.seasonCount
         )
     }
 
@@ -705,7 +724,9 @@ class StreamsViewModel @Inject constructor(
         runtimeMinutes: Int?,
         bingeGroup: String? = null,
         bingeAddonName: String? = null,
-        displayTitle: String? = null
+        displayTitle: String? = null,
+        tmdbId: Int? = null,
+        seasonCount: Int? = null
     ) {
         lastRequest = StreamsRequest(
             contentType = contentType,
@@ -713,7 +734,31 @@ class StreamsViewModel @Inject constructor(
             runtimeMinutes = runtimeMinutes,
             displayTitle = displayTitle,
             bingeGroup = bingeGroup,
-            bingeAddonName = bingeAddonName
+            bingeAddonName = bingeAddonName,
+            tmdbId = tmdbId,
+            seasonCount = seasonCount
+        )
+    }
+
+    /** The single matcher context for this request's current source hand. */
+    private fun currentMatchContext(
+        streamId: String?,
+        runtimeMinutes: Int?,
+        streams: List<Stream>,
+        season: Int? = null
+    ): EpisodeMatch.Context {
+        val request = lastRequest
+        val effectiveStreamId = streamId ?: request?.streamId
+        val requested = EpisodeMatch.requestedFrom(effectiveStreamId)
+        val resolvedSeason = season ?: requested?.first
+        return episodeMatchContext(
+            context = getApplication(),
+            streamId = effectiveStreamId,
+            tmdbId = request?.tmdbId,
+            runtimeMinutes = runtimeMinutes ?: request?.runtimeMinutes,
+            season = resolvedSeason,
+            seasonCount = request?.seasonCount,
+            streams = streams
         )
     }
 
@@ -765,14 +810,22 @@ class StreamsViewModel @Inject constructor(
          * collection - the walk that follows joins it - and a Back press that
          * cancels the caller takes it with it. Null for a caller with no walk.
          */
-        onPremintHead: ((Stream) -> Unit)? = null
+        onPremintHead: ((Stream) -> Unit)? = null,
+        tmdbId: Int? = null,
+        seasonCount: Int? = null
     ): ResolvedSources {
         val generation = ++stateGeneration
         val ticket = ++fetchGeneration
         // A resolve publishes the SAME state a load does, so it stamps the same
         // identity records a load does. It used to publish without recording its
         // request, which is how the two records split.
-        noteRequest(contentType, streamId, runtimeMinutes)
+        noteRequest(
+            contentType = contentType,
+            streamId = streamId,
+            runtimeMinutes = runtimeMinutes,
+            tmdbId = tmdbId,
+            seasonCount = seasonCount
+        )
         val debugLines = mutableListOf<String>()
         val resolved = fetch(
             ticket = ticket,
@@ -1447,7 +1500,11 @@ class StreamsViewModel @Inject constructor(
         val schemeResetOffer =
             if (requestedEpisode != null && allStreams.isEmpty()) {
                 val root = EpisodeMatch.seriesRootFrom(streamId)
-                val stableShowId = root?.let { EpisodeSchemeStore.stableShowId(it, null) }
+                val requestTmdbId = lastRequest?.tmdbId ?: root
+                    ?.takeIf { it.startsWith("tmdb:") }
+                    ?.removePrefix("tmdb:")
+                    ?.toIntOrNull()
+                val stableShowId = root?.let { EpisodeSchemeStore.stableShowId(it, requestTmdbId) }
                 val encoded = stableShowId
                     ?.let { key -> EpisodeSchemeStore.get(getApplication(), key).encode() }
                 if (stableShowId != null && encoded != null) {
@@ -1507,6 +1564,7 @@ class StreamsViewModel @Inject constructor(
         // debrid tier is re-evaluated per tab.
         val preparedByStream =
             java.util.IdentityHashMap<Stream, StreamRanker.Prepared>()
+        val rankingContext = currentMatchContext(streamId, runtimeMinutes, allStreams)
         val preppedStreams =
             if (useRanker) {
                 withContext(Dispatchers.Default) {
@@ -1520,7 +1578,8 @@ class StreamsViewModel @Inject constructor(
                         // under every hoster row, which is how a P2P-only
                         // AIOStreams config kept losing the head to HTTP. No I/O:
                         // the memo answers, and an unknown hash stays where it was.
-                        cachedHashes = TorBoxClient.knownCached(allStreams.map { it.infoHash })
+                        cachedHashes = TorBoxClient.knownCached(allStreams.map { it.infoHash }),
+                        context = rankingContext
                     )
                     prepared.forEach { preparedByStream[it.stream] = it }
                     StreamRanker.rankPrepared(
@@ -1545,11 +1604,23 @@ class StreamsViewModel @Inject constructor(
         // the same order. It only reorders - nothing is hidden, and a failure
         // expires on its own ([SourceAddonMemory.TTL_MS]).
         val addonOutcomes = SourceAddonMemory.outcomes(getApplication(), streamId)
+        val languageTitleKey = EpisodeMatch.seriesRootFrom(streamId) ?: streamId
+        val languageDemotedAddons = allStreams.mapNotNull { addonOf(it) }.filter { addon ->
+            com.kennyb1201.kbstream.data.player.AudioLanguageMismatchMemory.isDemoted(
+                getApplication(),
+                languageTitleKey,
+                addon
+            )
+        }.toSet()
         val preferredStreams =
-            SourceAddonPreference.ordered(
-                streams = preppedStreams,
+            SourceAddonPreference.demoteLanguageMismatch(
+                streams = SourceAddonPreference.ordered(
+                    streams = preppedStreams,
+                    addonOf = addonOf,
+                    outcomes = addonOutcomes
+                ),
                 addonOf = addonOf,
-                outcomes = addonOutcomes
+                demotedAddons = languageDemotedAddons
             )
         // Whether that reorder actually moved a row, and by which tier. The
         // diagnostics block explains the ranker, and the reorder runs after it:
@@ -1622,7 +1693,15 @@ class StreamsViewModel @Inject constructor(
             debugLines.add("  debrid: kept the debrid-class rows above the HTTP rows")
         }
 
-        val deduped = StreamDedup.collapse(fencedStreams)
+        // Apply the learned mismatch demotion again AFTER the binge promotion:
+        // a demoted addon's English-claim row must not lead the English cell
+        // just because it played the previous episode in the wrong language.
+        val languageFenced = SourceAddonPreference.demoteLanguageMismatch(
+            streams = fencedStreams,
+            addonOf = addonOf,
+            demotedAddons = languageDemotedAddons
+        )
+        val deduped = StreamDedup.collapse(languageFenced)
 
         // KB-compatible badge packs: attach matched badge chips before the
         // list reaches the UI. The pack compile and every regex match run on
@@ -1813,7 +1892,8 @@ class StreamsViewModel @Inject constructor(
                 // on a stored scheme. In the report as well as the debug lines,
                 // so a capture can answer "why is this list short" without the
                 // log.
-                notes = listOfNotNull(typeGuardLine, schemeLine, badgesLine)
+                notes = listOfNotNull(typeGuardLine, schemeLine, badgesLine),
+                context = currentMatchContext(streamId, runtimeMinutes, markedStreams)
             )
         )
 
@@ -1903,7 +1983,8 @@ class StreamsViewModel @Inject constructor(
             season = episode?.first,
             episode = episode?.second,
             runtimeMinutes = runtimeMinutes,
-            cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication())
+            cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication()),
+            context = currentMatchContext(streamId, runtimeMinutes, rows)
         )
     }
 
@@ -1934,7 +2015,8 @@ class StreamsViewModel @Inject constructor(
             cachedHashes = TorBoxClient.knownCached(rows.map { it.infoHash }),
             addonOf = addonOfCollected(collected),
             debridAddons = debridAddons,
-            debridOutstanding = debridOutstanding
+            debridOutstanding = debridOutstanding,
+            context = currentMatchContext(streamId, runtimeMinutes, rows)
         )
     }
 
@@ -1963,12 +2045,14 @@ class StreamsViewModel @Inject constructor(
         runtimeMinutes: Int?
     ): Stream? {
         val episode = EpisodeMatch.requestedFrom(streamId)
+        val rows = collectedRows(collected)
         return AutoPlayQuality.headPick(
-            rows = collectedRows(collected),
+            rows = rows,
             season = episode?.first,
             episode = episode?.second,
             runtimeMinutes = runtimeMinutes,
-            cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication())
+            cap = AppPreferences.getEffectiveAutoPlayQuality(getApplication()),
+            context = currentMatchContext(streamId, runtimeMinutes, rows)
         )
     }
 
@@ -2179,10 +2263,22 @@ class StreamsViewModel @Inject constructor(
         }
         val addonOf: (Stream) -> String? = { stream -> addonByKey[streamKey(stream)] }
         val merged = landings.flatMap { it.streams }
+        val rankingContext = currentMatchContext(
+            streamId = lastRequest?.streamId,
+            runtimeMinutes = runtimeMinutes,
+            streams = merged,
+            season = requestedEpisode?.first
+        )
         val ordered = withContext(Dispatchers.Default) {
             val ranked = if (useRanker) {
                 StreamRanker.rankPrepared(
-                    StreamRanker.prepare(merged, requestedEpisode, dolbyVisionUseful, runtimeMinutes),
+                    StreamRanker.prepare(
+                        merged,
+                        requestedEpisode,
+                        dolbyVisionUseful,
+                        runtimeMinutes,
+                        context = rankingContext
+                    ),
                     addonOf = addonOf,
                     debridAddons = debridAddons
                 )
@@ -2497,6 +2593,7 @@ class StreamsViewModel @Inject constructor(
         requestedEpisode: Pair<Int, Int>?,
         runtimeMinutes: Int?,
         debridAddons: Set<String>,
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
         // The reorder that ran after the ranker, when it moved a row (see
         // [SourceAddonPreference]). Null = nothing moved, so the ranker's own
         // lines are the whole explanation.
@@ -2539,7 +2636,8 @@ class StreamsViewModel @Inject constructor(
                             dolbyVisionUseful,
                             runtimeMinutes,
                             addonOf = addonOf,
-                            debridAddons = debridAddons
+                            debridAddons = debridAddons,
+                            context = context
                         )
                 )
             }
@@ -2547,7 +2645,7 @@ class StreamsViewModel @Inject constructor(
             // words: with a series episode in the request the head of this
             // list is not always the one it plays, and "it went to the picker"
             // has to be readable from the report rather than from the TV.
-            if (requestedEpisode != null && EpisodeMatch.onlyOtherEpisodes(streams, requestedEpisode.first, requestedEpisode.second)) {
+            if (requestedEpisode != null && EpisodeMatch.onlyOtherEpisodes(streams, requestedEpisode.first, requestedEpisode.second, context)) {
                 add(
                     "  every source declares another episode of S%02d - auto-play stops"
                         .format(requestedEpisode.first)

@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.PlayerTitlePrefs
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
@@ -441,8 +442,16 @@ internal object PlayerTrackBridge {
         publishAudioTuning(context)
     }
 
-    /** This show's language, or the global one when the show is on "Auto". */
-    private fun effectiveAudioLanguage(): String = audioLanguage.ifBlank { globalAudioLanguage }
+    /**
+     * The language in force: the remembered track's own language first, then
+     * this show's language, then the global preference. A stored pick whose
+     * signature misses a re-encode still says which language the viewer chose.
+     */
+    private fun effectiveAudioLanguage(): String = LanguageMatch.playbackLanguage(
+        audioTrackSignature,
+        audioLanguage,
+        globalAudioLanguage
+    )
 
     private fun effectiveSubtitleLanguage(): String =
         subtitleLanguage.ifBlank { globalSubtitleLanguage }
@@ -696,6 +705,18 @@ internal object PlayerTrackBridge {
                 // BUFFERING): no READY event is coming for this state.
                 if (player.playbackState == Player.STATE_READY) applyOnReady(player)
             }
+
+            /**
+             * A track list that grows after READY (a partial `[fr]` list that
+             * later becomes `[fr, en]`) must re-run the pick. The fingerprint
+             * guard keeps our own override from re-entering this callback.
+             */
+            override fun onTracksChanged(tracks: Tracks) {
+                if (player.playbackState != Player.STATE_READY) return
+                val audio = trackListFingerprint(player, C.TRACK_TYPE_AUDIO)
+                if (audio == armedAudioTracksFor) return
+                applyOnReady(player)
+            }
         })
     }
 
@@ -917,13 +938,16 @@ internal object PlayerTrackBridge {
         // "Auto" with no global default: leave the file's own choice alone, the
         // same refusal [applyLanguage] makes for audio.
         if (language.isBlank()) return
-        audioFallThroughApplied = true
         Log.i(
             TAG,
             "remembered audio track '${audioTrackSignature}' did not match this file's " +
                 "${audioTrackLayout(player)}; fell through to '$language'"
         )
-        applyLanguage(player, C.TRACK_TYPE_AUDIO, language)
+        // Latch only after a track was actually chosen: a partial list that
+        // had nothing to pick must not spend the pass before the rest arrives.
+        if (applyLanguage(player, C.TRACK_TYPE_AUDIO, language)) {
+            audioFallThroughApplied = true
+        }
     }
 
     /** This file's audio tracks as `language#position`, for the fall-through log. */
@@ -982,6 +1006,16 @@ internal object PlayerTrackBridge {
             .buildUpon()
             .setOverrideForType(TrackSelectionOverride(match.group.mediaTrackGroup, match.index))
             .build()
+        val chosen = LanguageMatch.canonical(tracks[position].language) ?: "untagged"
+        PlaybackSessionTrace.note(
+            AudioLanguageGuard.tracksTrace(
+                tracks = audioTracksTrace(player),
+                chosen = chosen,
+                seat = position,
+                reason = rememberedReason(signature, tracks[position]),
+                stored = signature
+            )
+        )
         Log.i(TAG, "re-applied remembered audio track '$signature'")
         return true
     }
@@ -1088,7 +1122,12 @@ internal object PlayerTrackBridge {
      *  2. A stored pick that MISSES this file falls through to the language pass
      *     for THIS file (Exo: [applyAudioFallThrough]; MPV: the
      *     `audioTrackSignature.isBlank() || !applyRememberedAudioTrack(...)` arm
-     *     in its file-open re-apply).
+     *     in its file-open re-apply). The fall-through language is the stored
+     *     signature's own canonical language first, then the per-title language,
+     *     then the global preference (LanguageMatch.playbackLanguage).
+     *     Audio picks also have a language-only tier after Loose and before
+     *     Position, so a re-encode that changes both codec and channels still
+     *     lands on the stored language.
      *  3. A miss never deletes the pick; a later file that carries it re-applies
      *     it.
      *  4. A manual pick applies immediately and exactly, and no language pass
@@ -1222,6 +1261,17 @@ internal object PlayerTrackBridge {
             }
         }
 
+        // 3b. Language-only (audio): Loose preferred channels, but when the
+        //     encode changed both codec and channels the stored language still
+        //     names the track the viewer chose. First track in that language,
+        //     same first-match tie-break as the language pass. Untagged/und
+        //     stored picks match nothing here and keep the Position rule below.
+        if (allowIdentity) {
+            tracks.forEachIndexed { position, track ->
+                if (LanguageMatch.matches(stored.language, track.language)) return position
+            }
+        }
+
         // 4. Kind-ranked fallback (text only): the pick's own language is here,
         //    but neither its layout nor its codec survived this encode. A
         //    subtitle memory stores no channels (0), so the loose tier can never
@@ -1287,6 +1337,17 @@ internal object PlayerTrackBridge {
      * three-field signature simply has neither. Null when the identity itself
      * cannot be read — which leaves only the exact match above.
      */
+    /** Why a remembered pick resolved to [track], for the audio-lang trace line. */
+    internal fun rememberedReason(signature: String, track: TrackIdentity): String {
+        val parsed = parseSignature(signature) ?: return "remembered"
+        val languageMatches = LanguageMatch.matches(parsed.language, track.language)
+        if (!languageMatches) return "position"
+        val sameChannels = parsed.channels > 0 && parsed.channels == track.channels
+        if (!sameChannels) return "language-tier"
+        val sameCodec = signatureCodecOf(parsed.codecs) == signatureCodecOf(track.codecs)
+        return if (sameCodec) "exact" else "loose"
+    }
+
     internal fun parseSignature(signature: String): StoredSignature? {
         val parts = signature.split('|')
         if (parts.size < 3) return null
@@ -1428,8 +1489,10 @@ internal object PlayerTrackBridge {
         index: Int? = null,
         trackCount: Int? = null
     ): String {
+        val rawLanguage = language?.trim().orEmpty()
+        val canonicalLanguage = LanguageMatch.canonical(rawLanguage) ?: rawLanguage.lowercase()
         val parts = mutableListOf(
-            language.orEmpty().lowercase(),
+            canonicalLanguage,
             // One vocabulary for both engines: libmpv's `ac3` and media3's
             // `audio/ac3` are the same track, and a pick made on one engine has
             // to identity-match it on the other (see [signatureCodecOf]).
@@ -1776,6 +1839,21 @@ internal object PlayerTrackBridge {
                         (fallback.group.getTrackFormat(fallback.index).language ?: "untagged") +
                         ")"
                 )
+                if (type == C.TRACK_TYPE_AUDIO) {
+                    val refs = trackRefs(player, C.TRACK_TYPE_AUDIO)
+                    val seat = refs.indexOf(fallback).coerceAtLeast(0)
+                    val chosen = LanguageMatch.canonical(fallback.group.getTrackFormat(fallback.index).language)
+                        ?: "untagged"
+                    PlaybackSessionTrace.note(
+                        AudioLanguageGuard.tracksTrace(
+                            tracks = audioTracksTrace(player),
+                            chosen = chosen,
+                            seat = seat,
+                            reason = "avoid-known-wrong",
+                            stored = audioTrackSignature
+                        )
+                    )
+                }
                 return true
             }
             Log.i(
@@ -1793,8 +1871,35 @@ internal object PlayerTrackBridge {
             .setOverrideForType(override)
             .build()
         Log.i(TAG, "applied language '$language' to track type $type")
+        if (type == C.TRACK_TYPE_AUDIO) {
+            val refs = trackRefs(player, C.TRACK_TYPE_AUDIO)
+            val seat = refs.indexOfFirst { ref ->
+                LanguageMatch.matches(language, ref.group.getTrackFormat(ref.index).language)
+            }.coerceAtLeast(0)
+            val chosen = LanguageMatch.canonical(language) ?: language
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.tracksTrace(
+                    tracks = audioTracksTrace(player),
+                    chosen = chosen,
+                    seat = seat,
+                    reason = "language-tier",
+                    stored = audioTrackSignature
+                )
+            )
+        }
         return true
     }
+
+    private fun audioTracksTrace(player: Player): String =
+        trackRefs(player, C.TRACK_TYPE_AUDIO).joinToString(",") { ref ->
+            val format = ref.group.getTrackFormat(ref.index)
+            val lang = LanguageMatch.canonical(format.language) ?: "untagged"
+            val codec = signatureCodecOf(
+                format.codecs?.takeIf { it.isNotBlank() } ?: format.sampleMimeType
+            )
+            val channels = format.channelCount.coerceAtLeast(0)
+            "$lang|$codec|$channels"
+        }
 }
 
 /**

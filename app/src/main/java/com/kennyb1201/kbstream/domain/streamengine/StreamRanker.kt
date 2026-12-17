@@ -350,10 +350,10 @@ object StreamRanker {
      * [FOREIGN_DUB_RELEASE], and the reason [explain] prints
      * `english-bearing`.
      */
-    internal fun declaresEnglishAudio(text: String): Boolean =
-        ENGLISH_DECLARATION.containsMatchIn(text) ||
-            DUAL_AUDIO_DECLARATION.containsMatchIn(text) ||
-            ENGLISH_LIST_TAG.containsMatchIn(text)
+    internal fun declaresEnglishAudio(text: String): Boolean {
+        val claim = AudioLanguageClaims.analyze(text, "")
+        return claim.explicitEnglish || claim.englishAssumed
+    }
 
     /**
      * True when the English exemption is what kept this row out of the dub sink.
@@ -361,14 +361,16 @@ object StreamRanker {
      * Read by [explain] only: a paste has to show why a Hindi-tagged row ranked
      * as honest, or the next report of the same shape cannot be answered.
      */
-    internal fun isEnglishBearingDub(text: String): Boolean =
-        FOREIGN_DUB_RELEASE.containsMatchIn(text) &&
-            declaresEnglishAudio(text) &&
-            !HARDSUB_RELEASE.containsMatchIn(text)
+    internal fun isEnglishBearingDub(text: String): Boolean {
+        val claim = AudioLanguageClaims.analyze(text, "")
+        return claim.foreign.isNotEmpty() && claim.explicitEnglish
+    }
 
     /** [declaresEnglishAudio] for a caller that has not read the row's text. */
-    internal fun isEnglishBearing(stream: Stream): Boolean =
-        declaresEnglishAudio(searchableText(stream))
+    internal fun isEnglishBearing(stream: Stream): Boolean {
+        val claim = audioClaim(stream)
+        return claim.explicitEnglish || claim.englishAssumed
+    }
 
     /**
      * How a row speaks about English, as three classes a rule may not cross:
@@ -379,17 +381,10 @@ object StreamRanker {
      * good-enough head (see [AutoPlayQuality]): both move or start a row past its
      * neighbours, and "same language class" has to mean one thing on both paths.
      */
-    internal fun languageClass(stream: Stream): Int {
-        val text = searchableText(stream)
-        val english = declaresEnglishAudio(text)
-        val foreign = FOREIGN_DUB_RELEASE.containsMatchIn(text)
-        return when {
-            english && !foreign -> LANG_ENGLISH
-            english -> LANG_DUB
-            foreign -> LANG_FOREIGN
-            else -> LANG_SILENT
-        }
-    }
+    internal fun languageClass(stream: Stream): Int = audioClaim(stream).languageClass
+
+    private fun audioClaim(stream: Stream): AudioLanguageClaim =
+        AudioLanguageClaims.analyze(listingText(stream), filenameText(stream))
 
     /**
      * Which signal classified a row's language (6918, F6): `eng`, `dual`,
@@ -398,16 +393,7 @@ object StreamRanker {
      * The tier alone says what the rule decided; this says why, so a paste can
      * answer "you called that English" with the tag that did it.
      */
-    internal fun languageEvidence(stream: Stream): String {
-        val text = searchableText(stream)
-        return when {
-            DUAL_AUDIO_DECLARATION.containsMatchIn(text) -> "dual"
-            ENGLISH_DECLARATION.containsMatchIn(text) ||
-                ENGLISH_LIST_TAG.containsMatchIn(text) -> "eng"
-            FOREIGN_DUB_RELEASE.containsMatchIn(text) -> "dub-marker"
-            else -> "silent"
-        }
-    }
+    internal fun languageEvidence(stream: Stream): String = audioClaim(stream).evidence
 
     /**
      * Declares English and nothing foreign: the only tier a fast head may carry.
@@ -636,27 +622,33 @@ object StreamRanker {
          * ranks beside a debrid-served URL instead of under every hoster link -
          * while an uncached hash keeps sinking, exactly as before.
          */
-        cachedHashes: Set<String> = emptySet()
-    ): List<Prepared> =
-        streams
+        cachedHashes: Set<String> = emptySet(),
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
+    ): List<Prepared> {
+        val effectiveContext = context
+            .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
+            .withStreamDeclarations(streams, episode?.first)
+        return streams
             .filter { stream -> isPlayable(stream) || !stream.infoHash.isNullOrBlank() }
             .map { stream ->
                 val text = searchableText(stream)
+                val claim = audioClaim(stream)
                 Prepared(
                     provenCached = stream.url.isNullOrBlank() &&
                         stream.infoHash?.trim()?.lowercase()?.let { it.isNotEmpty() && it in cachedHashes } == true,
                     stream = stream,
                     text = text,
                     debridByLink = isDebridServed(stream, text),
-                    episodeRank = episodeRank(stream, episode),
+                    episodeRank = episodeRank(stream, episode, effectiveContext),
                     playable = isPlayable(stream),
-                    knownBad = isKnownBad(text),
+                    knownBad = isKnownBad(text, claim),
                     instant = INSTANT_HINT.containsMatchIn(text),
                     score = score(stream, text, dolbyVisionUseful, runtimeMinutes),
                     failedRecently = com.kennyb1201.kbstream.data.player.HostFailureMemory
                         .recentlyFailedUrl(stream.url)
                 )
             }
+    }
 
     /**
      * Orders an already-[prepared] list best-first. Same comparator as [rank];
@@ -799,10 +791,11 @@ object StreamRanker {
         debridAddons: Set<String> = emptySet(),
         // Hashes the TorBox memo already proved cached (spec F4). Empty keeps
         // the old order exactly: a hash row sinks under every playable row.
-        cachedHashes: Set<String> = emptySet()
+        cachedHashes: Set<String> = emptySet(),
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): List<Stream> =
         rankPrepared(
-            prepared = prepare(streams, episode, dolbyVisionUseful, runtimeMinutes, cachedHashes),
+            prepared = prepare(streams, episode, dolbyVisionUseful, runtimeMinutes, cachedHashes, context),
             addonOf = addonOf,
             debridAddons = debridAddons
         )
@@ -827,18 +820,27 @@ object StreamRanker {
         // and the runtime are here: a report that read the defaults would
         // explain an order that was never built.
         addonOf: (Stream) -> String? = { null },
-        debridAddons: Set<String> = emptySet()
+        debridAddons: Set<String> = emptySet(),
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): String {
         val text = searchableText(stream)
-        val knownBad = isKnownBad(text)
+        val claim = audioClaim(stream)
+        val knownBad = isKnownBad(text, claim)
+        val effectiveContext = if (context.runtimeMinutes == null && runtimeMinutes != null) {
+            context.copy(runtimeMinutes = runtimeMinutes)
+        } else {
+            context
+        }
         return buildString {
             append(if (isPlayable(stream)) "playable" else "hash-only")
             if (knownBad) append(" known-bad")
             // Why a row carrying a Hindi/Polish/Russian tag ranked as honest: the
             // English exemption fired. Without this word the line above says the
             // opposite of what the order did (spec 2026-12-08).
-            if (!knownBad && isEnglishBearingDub(text)) append(" english-bearing")
-            if (episodeRank(stream, episode) == EPISODE_OTHER) append(" other-episode")
+            if (!knownBad && claim.foreign.isNotEmpty() && claim.explicitEnglish) {
+                append(" english-bearing")
+            }
+            if (episodeRank(stream, episode, effectiveContext) == EPISODE_OTHER) append(" other-episode")
             if (
                 isDebridServed(stream, text) ||
                 isDebridBackedByAddon(addonOf(stream), debridAddons)
@@ -847,6 +849,9 @@ object StreamRanker {
             }
             if (INSTANT_HINT.containsMatchIn(text)) append(" instant")
             if (!dolbyVisionUseful) append(" dv-stripped")
+            append(" lang=")
+                .append(claim.languages.joinToString("+").ifEmpty { "unknown" })
+            append(" evidence=").append(claim.evidence)
             // The same score [rank] sorted on, read through the same parameters:
             // a report that quietly kept the default would print a number that
             // is not the one that decided the order.
@@ -867,7 +872,18 @@ object StreamRanker {
                 append(" [").append(declared)
                 if (episode != null) {
                     val requested = "S%02dE%02d".format(episode.first, episode.second)
-                    if (declared != requested) append(" != ").append(requested)
+                    val equivalence = EpisodeMatch.equivalence(
+                        stream,
+                        episode.first,
+                        episode.second,
+                        effectiveContext
+                    )
+                    if (equivalence != null) {
+                        append(" = ")
+                            .append(EpisodeMatch.equivalenceRangeLabel(equivalence, episode.first))
+                    } else if (declared != requested) {
+                        append(" != ").append(requested)
+                    }
                 }
                 append(']')
             }
@@ -881,9 +897,13 @@ object StreamRanker {
      * episode of the same season. All three collapse to [EPISODE_MATCH] when
      * the request named no episode, so a movie's order is untouched.
      */
-    private fun episodeRank(stream: Stream, episode: Pair<Int, Int>?): Int {
+    private fun episodeRank(
+        stream: Stream,
+        episode: Pair<Int, Int>?,
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
+    ): Int {
         if (episode == null) return EPISODE_MATCH
-        return when (EpisodeMatch.verdict(stream, episode.first, episode.second)) {
+        return when (EpisodeMatch.verdict(stream, episode.first, episode.second, context)) {
             EpisodeMatch.Verdict.MATCHES -> EPISODE_MATCH
             EpisodeMatch.Verdict.UNKNOWN -> EPISODE_NONE
             EpisodeMatch.Verdict.DIFFERENT -> EPISODE_OTHER
@@ -1046,16 +1066,19 @@ object StreamRanker {
      * class keeps its promise ("under every honest source") no matter how the
      * bonuses below are weighted.
      */
-    private fun isKnownBad(text: String): Boolean =
+    private fun isKnownBad(
+        text: String,
+        claim: AudioLanguageClaim = AudioLanguageClaims.analyze(text, "")
+    ): Boolean =
         UNWATCHABLE_RELEASE.containsMatchIn(text) ||
             THREE_D_RELEASE.containsMatchIn(text) ||
             // Hardsubs sink unconditionally (the burned text cannot be removed),
-            // and a foreign dub sinks unless the copy declares English audio
-            // (spec 2026-12-08: the reporting case was an `[Hindi & English] Dual
-            // Audio` row pushed under a Polish-only dub).
+            // and a foreign-only claim sinks unless explicit English audio was
+            // named. A bare dual/multi assumption never overrides a named foreign
+            // language, and a filename naming only a foreign language refutes the
+            // listing's English claim.
             HARDSUB_RELEASE.containsMatchIn(text) ||
-            (FOREIGN_DUB_RELEASE.containsMatchIn(text) &&
-                !declaresEnglishAudio(text)) ||
+            claim.knownWrongAudio ||
             // A nuked copy sinks - unless the text ALSO names the fix, which is
             // how a PROPER describes itself ("nuked for bad audio, proper
             // fixes it"). That entry is the fix, not the problem, and sinking it
@@ -1071,7 +1094,10 @@ object StreamRanker {
      * binge group / addon match lifts a foreign-dubbed copy straight back over
      * the honest head for the next episode.
      */
-    internal fun isKnownBadStream(stream: Stream): Boolean = isKnownBad(searchableText(stream))
+    internal fun isKnownBadStream(stream: Stream): Boolean {
+        val claim = audioClaim(stream)
+        return isKnownBad(searchableText(stream), claim)
+    }
 
     private fun score(
         stream: Stream,
@@ -1243,27 +1269,30 @@ object StreamRanker {
      * [Stream.badges] are not consulted - they are a user-imported pack,
      * matched after ranking.
      */
-    private fun searchableText(stream: Stream): String {
+    private fun listingText(stream: Stream): String = listOfNotNull(
+        stream.name,
+        stream.title,
+        stream.description
+    ).filter { it.isNotBlank() }
+        .joinToString(" ") { it.replace(MEDIA_EXTENSION, "") }
+
+    private fun filenameText(stream: Stream): String {
         val fromLink = stream.url
             ?.substringBefore('?')
             ?.substringAfterLast('/')
             ?.let { path ->
                 runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
             }
-
-        return listOfNotNull(
-            stream.name,
-            stream.title,
-            stream.description,
-            stream.behaviorHints?.filename,
-            fromLink
-        )
+        return listOfNotNull(stream.behaviorHints?.filename, fromLink)
             .filter { it.isNotBlank() }
-            // A container extension is not a release tag: `.ts` (MPEG-TS) read
-            // as a telesync marker, and `.mkv`/`.mp4` are noise either way.
             .joinToString(" ") { it.replace(MEDIA_EXTENSION, "") }
-            .lowercase()
     }
+
+    private fun searchableText(stream: Stream): String =
+        listOf(listingText(stream), filenameText(stream))
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .lowercase()
 
     /**
      * A container extension at the end of a filename, which names no release.

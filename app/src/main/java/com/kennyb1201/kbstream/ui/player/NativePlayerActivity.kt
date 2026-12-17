@@ -118,6 +118,9 @@ import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
 import com.kennyb1201.kbstream.data.player.LanePoolDataSourceFactory
+import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
+import com.kennyb1201.kbstream.data.player.AudioLanguageMismatchMemory
+import com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.NextEpisodeHeadStart
 import com.kennyb1201.kbstream.data.player.HostFailureMemory
@@ -128,6 +131,7 @@ import com.kennyb1201.kbstream.data.player.StreamUserAgent
 import com.kennyb1201.kbstream.data.player.fetchLanesFor
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayBitrate
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.RowMediaType
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerPool
@@ -3234,6 +3238,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var currentSourceIndex = -1
     private var autoSourceSwitchCount = 0
     private val MAX_AUTO_SOURCE_SWITCHES = 2
+    /** `autoplay` or `manual`; a manual in-player press flips it to manual. */
+    private var sourceOrigin = AudioLanguageGuard.MANUAL
+    private var languageAdvanceCount = 0
+    private val languageDeadUrls = mutableSetOf<String>()
+    private val wrongLanguageWarnedUrls = mutableSetOf<String>()
+    private var lastAudioVerdictKey = ""
     private var castMembers: List<PlayerCastMember> = emptyList()
     /*
      * Episode count of the season being played — the season's FULL list, not
@@ -4750,6 +4760,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Extract intent data
         currentUrl = intent.getStringExtra("stream_url").orEmpty()
         if (currentUrl.isBlank()) { finish(); return }
+        sourceOrigin = AudioLanguageGuard.originOf(intent.getStringExtra("source_origin"))
         currentAudioUrl = intent.getStringExtra("audio_url")
         parentId = intent.getStringExtra("parent_id").orEmpty()
         parentType = intent.getStringExtra("parent_type").orEmpty()
@@ -4925,7 +4936,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // re-arm a caption the trailer may never have.
             isTrailer = isTrailerSession
         )
-        preferredAudioLang = PlayerTrackBridge.audioLanguage.ifBlank { globalAudioLang }
+        preferredAudioLang = LanguageMatch.playbackLanguage(
+            PlayerTrackBridge.audioTrackSignature,
+            PlayerTrackBridge.audioLanguage,
+            globalAudioLang
+        )
         preferredSubtitleLang = PlayerTrackBridge.subtitleLanguage.ifBlank { globalSubtitleLang }
         subtitleOffsetMs = PlayerTrackBridge.subtitleOffsetMs
         // The audio offset is applied by [createPlayer], which builds the pair
@@ -8500,6 +8515,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     liveRetryLooping = false
                     errorMessageStr = null
                     autoSelectPreferredLanguages()
+                    auditAudioLanguageAtReady()
                     subtitleCueHandler?.updateFromPosition()
                     armBlackVideoWatchdog()
                     armStallWatchdog()
@@ -8818,6 +8834,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
             handleAssTrackSelection(tracks)
+            if (exoPlayer?.playbackState == Player.STATE_READY) auditAudioLanguageAtReady()
             // A track no renderer claims is the one failure media3 does not
             // report: the audio renderer is left disabled and the file plays on
             // in silence, with no PlaybackException for the ladder below to
@@ -9814,11 +9831,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // which is the whole reported problem. Live channels have no next
         // episode and no addon to carry over.
         if (!isLiveChannel) {
-            com.kennyb1201.kbstream.data.player.SourceAddonMemory.rememberWorked(
-                this,
-                parentId,
-                currentAddonName
-            )
+            val langs = exoAudioLanguages()
+            if (AudioLanguageGuard.verdictPasses(langs, preferredAudioLang)) {
+                com.kennyb1201.kbstream.data.player.SourceAddonMemory.rememberWorked(
+                    this,
+                    parentId,
+                    currentAddonName
+                )
+            }
         }
         // A live channel is watched FROM here: the keep-alive's clock starts on
         // the first painted frame, so a launch that legitimately takes a while
@@ -11360,6 +11380,129 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * end), so without this each of them would start its own fetch.
      */
     private var subtitlePrefetchStarted = false
+
+    private fun exoAudioLanguages(): List<String?> {
+        val player = exoPlayer ?: return emptyList()
+        return player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_AUDIO }
+            .flatMap { group -> (0 until group.length).map { i -> group.getTrackFormat(i).language } }
+    }
+
+    private fun nextHonestSourceAfterCurrent(): Int? {
+        for (i in currentSourceIndex + 1 until sources.size) {
+            val row = sources[i]
+            if (row.url.isNullOrBlank()) continue
+            if (row.url in languageDeadUrls) continue
+            if (StreamRanker.isKnownBadStream(row)) continue
+            return i
+        }
+        return null
+    }
+
+    private fun currentRowLanguageClass(): Int {
+        val row = sources.getOrNull(currentSourceIndex) ?: return StreamRanker.LANG_SILENT
+        return StreamRanker.languageClass(row)
+    }
+
+    private fun currentRowLanguageEvidence(): String {
+        val row = sources.getOrNull(currentSourceIndex) ?: return "none"
+        return StreamRanker.languageEvidence(row)
+    }
+
+    /**
+     * Ready-time wrong-language verdict (F2). Manual picks warn once and never
+     * advance; autoplay picks use their own small advance budget to step past a
+     * known-wrong source only when a later honest candidate exists.
+     */
+    private fun auditAudioLanguageAtReady() {
+        if (isLiveChannel || isTrailerSession) return
+        val trackLanguages = exoAudioLanguages()
+        if (trackLanguages.isEmpty()) return
+        val wanted = preferredAudioLang
+        val knownWrong = LanguageMatch.knownWrongOnly(trackLanguages, wanted)
+        val actual = AudioLanguageGuard.actualTags(trackLanguages)
+        val key = "$currentUrl|$actual|$wanted"
+        if (key == lastAudioVerdictKey) return
+        lastAudioVerdictKey = key
+
+        if (!knownWrong) {
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.verdictTrace(
+                    origin = sourceOrigin,
+                    declaredEvidence = currentRowLanguageEvidence(),
+                    actual = trackLanguages,
+                    preferred = wanted,
+                    knownWrong = false,
+                    probe = "ready",
+                    action = "play"
+                )
+            )
+            return
+        }
+
+        val warning = AudioLanguageGuard.noEnglishMessage(trackLanguages)
+        AudioLanguageVerdictCache.remember(currentUrl, warning)
+        val nextIndex = nextHonestSourceAfterCurrent()
+        val atStart = !firstFrameRendered ||
+            (exoPlayer?.currentPosition ?: 0L) < 3_000L
+        val rememberedManualMatches = PlayerTrackBridge.audioTrackSignature.isNotBlank() &&
+            trackLanguages.any { tag ->
+                LanguageMatch.matches(
+                    PlayerTrackBridge.audioTrackSignature.substringBefore('|'),
+                    tag
+                )
+            }
+        val advance = AudioLanguageGuard.shouldAdvance(
+            origin = sourceOrigin,
+            preferred = wanted,
+            knownWrong = knownWrong,
+            rowLanguageClass = currentRowLanguageClass(),
+            hasLaterHonestCandidate = nextIndex != null,
+            languageAdvancesUsed = languageAdvanceCount,
+            atStartOfPlayback = atStart,
+            excluded = currentAudioUrl != null,
+            rememberedManualTrackMatchesActual = rememberedManualMatches
+        )
+        if (advance && nextIndex != null) {
+            val from = currentSourceIndex + 1
+            val to = nextIndex + 1
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.verdictTrace(
+                    origin = sourceOrigin,
+                    declaredEvidence = currentRowLanguageEvidence(),
+                    actual = trackLanguages,
+                    preferred = wanted,
+                    knownWrong = true,
+                    probe = "ready",
+                    action = "advance",
+                    detail = "#$from/${sources.size}->#$to/${sources.size}"
+                )
+            )
+            AudioLanguageMismatchMemory.remember(this, parentId, currentAddonName)
+            languageDeadUrls += currentUrl
+            languageAdvanceCount++
+            switchToSource(sources[nextIndex], isAutoRecovery = true)
+            return
+        }
+
+        PlaybackSessionTrace.note(
+            AudioLanguageGuard.verdictTrace(
+                origin = sourceOrigin,
+                declaredEvidence = currentRowLanguageEvidence(),
+                actual = trackLanguages,
+                preferred = wanted,
+                knownWrong = true,
+                probe = "ready",
+                action = "warn"
+            )
+        )
+        if (sourceOrigin == AudioLanguageGuard.AUTOPLAY) {
+            AudioLanguageMismatchMemory.remember(this, parentId, currentAddonName)
+        }
+        if (wrongLanguageWarnedUrls.add(currentUrl)) {
+            Toast.makeText(this, warning, Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun autoSelectPreferredLanguages() {
         val player = exoPlayer ?: return
@@ -16309,13 +16452,55 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun currentFileEpisode(): Int? {
         val e = episode ?: return null
-        episodeStreamId
+        val idEpisode = episodeStreamId
             ?.substringAfterLast(':')
             ?.trim()
             ?.toIntOrNull()
             ?.takeIf { it >= 1 }
-            ?.let { return it }
+        if (idEpisode != null) {
+            // An equivalent-declared file launched from a TMDB ask carries the
+            // segment number in the id while the file is the bundle number.
+            // Once detection learns the scheme, the declared file that holds
+            // the session's episode is the true cursor (S03E15 holds E30).
+            val declaredFile = declaredFileEpisode()
+            if (declaredFile != null && declaredFile != idEpisode &&
+                !bingeScheme.fileHolds(idEpisode, e) &&
+                bingeScheme.fileHolds(declaredFile, e)
+            ) {
+                return declaredFile
+            }
+            return idEpisode
+        }
         return bingeScheme.fileForTmdbEpisode(e)
+    }
+
+    /**
+     * The stream id the history row should carry once the scheme is known.
+     *
+     * A session launched before an equivalent-declared file taught the scheme
+     * still has the TMDB ask in [episodeStreamId] (`...:3:30`); replacing its
+     * tail with the file cursor (`...:3:15`) makes the row match both covered
+     * episode cards and behave exactly like a learned-scheme session.
+     */
+    private fun watchHistoryStreamId(): String? {
+        val current = episodeStreamId ?: return null
+        val e = episode ?: return current
+        if (bingeScheme == EpisodeScheme.ONE_TO_ONE) return current
+        val idEpisode = current.substringAfterLast(':').trim().toIntOrNull() ?: return current
+        if (idEpisode != e) return current
+        val file = currentFileEpisode() ?: return current
+        if (file == idEpisode) return current
+        return current.substringBeforeLast(':') + ":" + file
+    }
+
+    /** The file number the playing row's own name declares, if any. */
+    private fun declaredFileEpisode(): Int? {
+        val source = sources.firstOrNull { it.url == currentUrl } ?: return null
+        val declared = EpisodeMatch.declaredIn(detectionFileName())
+            ?: EpisodeMatch.declared(source)
+            ?: return null
+        if (declared.season != null && season != null && declared.season != season) return null
+        return declared.episode.takeIf { it >= 1 }
     }
 
     /**
@@ -17457,13 +17642,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // profile this SESSION started on: a switch mid-playback files the
             // row where the session came from rather than refusing it (spec
             // C33). Only a session whose profile no longer exists is dropped.
+            val rowStreamId = watchHistoryStreamId()
+            val rowId = if (rowStreamId != null) {
+                PlaybackHistoryIds.historyId(parentId, season, episode, rowStreamId)
+            } else {
+                historyId
+            }
             val entry =
                 WatchHistoryEntity(
-                    id = historyId, parentId = canonicalHistoryParentId(), type = parentType,
+                    id = rowId, parentId = canonicalHistoryParentId(), type = parentType,
                     name = itemName, episodeTitle = episodeTitle, overview = overview,
                     clearLogo = clearLogoUrl, totalEpisodesInSeason = totalEpisodesInSeason,
                     poster = itemPoster, streamUrl = currentUrl,
-                    season = season, episode = episode, episodeStreamId = episodeStreamId,
+                    season = season, episode = episode, episodeStreamId = rowStreamId,
                     positionMs = safePos, durationMs = effectiveDur, updatedAt = now,
                     isCompleted = isCompleted,
                     // Completed rows keep the stamp of the first completion;
@@ -17473,7 +17664,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val result = PlaybackHistoryWriter.write(
                 this@NativePlayerActivity,
                 sessionProfileId,
-                entry
+                entry,
+                coveredEpisodes = if (isCompleted) {
+                    episode?.let { coveredTmdbEpisodes(it) }.orEmpty()
+                } else {
+                    emptyList()
+                }
             )
             if (isCompleted) syncCompletedToSimkl()
             // "Delete after finishing" (spec §4.5): the completion has been
@@ -18935,6 +19131,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
         val newUrl = stream.url ?: return
         if (newUrl == currentUrl) return
+        // An in-player source press is manual from here on; an automatic
+        // recovery (including a language advance) keeps the launch's provenance.
+        if (!isAutoRecovery) sourceOrigin = AudioLanguageGuard.MANUAL
+        lastAudioVerdictKey = ""
         // Carry the playhead only when the old source actually rendered
         // something. A source that never produced a frame (black video,
         // endless buffering, the error card) still runs its wall clock while
@@ -18972,11 +19172,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // provider"), and only the engine ring had it - the session ring carried
         // the session line and the handoff's `filed` line and nothing between
         // (audit S-I11, 2026-10-27).
-        PlaybackSessionTrace.note(
-            "source switch: s=${season?.toString() ?: "-"} e=${episode?.toString() ?: "-"} " +
-                "index=$currentSourceIndex/${sources.size} auto=$isAutoRecovery " +
-                "label=$currentSourceLabel"
-        )
         // F1 (spec 2026-12-14): the marker belongs to ONE link. A different row
         // has not been tried by the other engine, so this session may cross on
         // it - and this is also what keeps a walk from re-crossing forever.
@@ -19019,6 +19214,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         sessionRebufferCount = 0
         sessionRebufferTotalMs = 0L
         currentSourceIndex = sources.indexOfFirst { it.url == newUrl }
+        // F4: log the source being entered, after the index is updated; this
+        // used to print the old index and mislabel a language advance.
+        PlaybackSessionTrace.note(
+            "source switch: s=${season?.toString() ?: "-"} e=${episode?.toString() ?: "-"} " +
+                "index=$currentSourceIndex/${sources.size} auto=$isAutoRecovery " +
+                "label=$currentSourceLabel"
+        )
         // The downshift window is per source: the one just left cannot make the
         // next one look like it is already stalling, and a source switch is a
         // fresh start for a ladder that had been given up on (see

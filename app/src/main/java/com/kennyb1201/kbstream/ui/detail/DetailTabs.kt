@@ -272,7 +272,6 @@ internal object DetailTabChain {
         DetailTab.EPISODES -> rows.copy(
             hasOverviewRow = false,
             hasKeywordsRow = false,
-            hasProvidersRow = false,
             hasPeopleRow = false,
             hasNetworkRow = false,
             hasProductionRow = false,
@@ -286,7 +285,6 @@ internal object DetailTabChain {
         DetailTab.MORE_LIKE_THIS -> rows.copy(
             hasOverviewRow = false,
             hasKeywordsRow = false,
-            hasProvidersRow = false,
             hasEpisodesRow = false,
             hasEpisodeOrderRow = false,
             hasEpisodeCardsRow = false,
@@ -335,7 +333,6 @@ private object DetailTabPresenceScope {
     private fun bare(rows: DetailRowPresence): DetailRowPresence = rows.copy(
         hasOverviewRow = false,
         hasKeywordsRow = false,
-        hasProvidersRow = false,
         hasEpisodesRow = false,
         hasEpisodeOrderRow = false,
         hasEpisodeCardsRow = false,
@@ -352,7 +349,6 @@ private object DetailTabPresenceScope {
     fun only(rows: DetailRowPresence, row: DetailRow): DetailRowPresence = when (row) {
         DetailRow.HEADER, DetailRow.GENRE, DetailRow.OVERVIEW, DetailRow.TABS -> bare(rows)
         DetailRow.KEYWORDS -> bare(rows).copy(hasKeywordsRow = rows.hasKeywordsRow)
-        DetailRow.PROVIDERS -> bare(rows).copy(hasProvidersRow = rows.hasProvidersRow)
         DetailRow.EPISODES -> bare(rows).copy(hasEpisodesRow = rows.hasEpisodesRow)
         DetailRow.EPISODE_ORDER ->
             bare(rows).copy(hasEpisodeOrderRow = rows.hasEpisodeOrderRow)
@@ -372,7 +368,6 @@ private object DetailTabPresenceScope {
     fun copyWithoutListSections(rows: DetailRowPresence): DetailRowPresence = bare(rows).copy(
         hasOverviewRow = rows.hasOverviewRow,
         hasKeywordsRow = rows.hasKeywordsRow,
-        hasProvidersRow = rows.hasProvidersRow,
         hasNetworkRow = rows.hasNetworkRow,
         hasProductionRow = rows.hasProductionRow
     )

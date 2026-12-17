@@ -108,6 +108,37 @@ class EpisodeSchemeTest {
     }
 
     @Test
+    fun `an equivalent-declared bundle teaches sp2 and a wrong one clears to 1 to 1`() {
+        val key = "tt-equivalence-selftest"
+        try {
+            // S03E15 played in a session labeled E30: 22 min file against a
+            // 12 min TMDB runtime detects the factor-2 bundle scheme.
+            val learned = EpisodeScheme.detect(
+                fileDurationMs = minutes(22),
+                tmdbRuntimeMs = minutes(12),
+                fileName = "Paw.Patrol.S03E15.1080p.WEB-DL"
+            )
+            assertEquals(EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, 2), learned)
+            EpisodeSchemeStore.put(context, key, learned)
+            assertEquals(learned, EpisodeSchemeStore.get(context, key))
+
+            // If the equivalence guard was fooled and the file was really a
+            // plain 12-minute episode, ratio ~1.0 re-detects 1:1 and put()
+            // removes the entry, restoring strict comparison.
+            val corrected = EpisodeScheme.detect(
+                fileDurationMs = minutes(12),
+                tmdbRuntimeMs = minutes(12),
+                fileName = "Paw.Patrol.S03E15.1080p.WEB-DL"
+            )
+            assertEquals(EpisodeScheme.ONE_TO_ONE, corrected)
+            EpisodeSchemeStore.put(context, key, corrected)
+            assertEquals(EpisodeScheme.ONE_TO_ONE, EpisodeSchemeStore.get(context, key))
+        } finally {
+            EpisodeSchemeStore.put(context, key, EpisodeScheme.ONE_TO_ONE)
+        }
+    }
+
+    @Test
     fun `nothing measurable answers one to one`() {
         assertEquals(
             EpisodeScheme.ONE_TO_ONE,

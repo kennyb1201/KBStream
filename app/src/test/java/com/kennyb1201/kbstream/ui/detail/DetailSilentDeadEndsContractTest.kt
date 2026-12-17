@@ -194,10 +194,10 @@ class DetailSilentDeadEndsContractTest {
             "the trailer funnel reports in the feedback banner, never a toast",
             tvPlayTrailer.contains("Toast.makeText")
         )
-        assertTrue(
-            "the provider attribution's no-browser notice is the only Toast on TV",
-            tv.contains("No browser available") &&
-                Regex("Toast\\.makeText").findAll(tv).count() == 1
+        assertFalse(
+            "the old provider attribution's no-browser Toast is gone with the body " +
+                "section; the top-right cluster is display-only, so TV has no Toast",
+            tv.contains("Toast.makeText") || tv.contains("No browser available")
         )
     }
 

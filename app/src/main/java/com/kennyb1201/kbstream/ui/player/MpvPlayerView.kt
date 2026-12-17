@@ -7,8 +7,10 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.StreamUserAgent
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.io.File
@@ -1055,16 +1057,33 @@ class MpvPlayerView @JvmOverloads constructor(
      * open-time fast path is deliberately untouched; this runs once the track
      * list exists, from the activity's applyRememberedTracks.
      */
-    fun selectAudioLanguage(language: String): Boolean {
+    /** Last remembered signature, for the audio-lang trace line. */
+    var audioSignatureForTrace: String = ""
+
+    fun selectAudioLanguage(language: String, storedSignature: String = ""): Boolean {
         if (!initialized) return false
         if (language.isBlank()) {
             runCatching { MpvBackend.setPropertyString("aid", "auto") }
             return true
         }
         val tracks = audioTracks()
+        val traceTracks = tracks.joinToString(",") { t ->
+            val lang = LanguageMatch.canonical(t.language) ?: "untagged"
+            "$lang|${t.codec ?: "unknown"}|${t.channels ?: 0}"
+        }
+        val storedForTrace = storedSignature.ifBlank { audioSignatureForTrace }
         val match = tracks.firstOrNull { LanguageMatch.matches(language, it.language) }
         if (match != null) {
             runCatching { MpvBackend.setPropertyInt("aid", match.id) }
+            PlaybackSessionTrace.note(
+                AudioLanguageGuard.tracksTrace(
+                    tracks = traceTracks,
+                    chosen = LanguageMatch.canonical(match.language) ?: language,
+                    seat = tracks.indexOf(match),
+                    reason = "language-tier",
+                    stored = storedForTrace
+                )
+            )
             return true
         }
         val fallback = LanguageMatch.fallbackTrackIndex(tracks.map { it.language }, language)
@@ -1085,6 +1104,15 @@ class MpvPlayerView @JvmOverloads constructor(
             TAG,
             "no '$language' audio track; picked track ${chosen.id} (" +
                 (chosen.language ?: "untagged") + ")"
+        )
+        PlaybackSessionTrace.note(
+            AudioLanguageGuard.tracksTrace(
+                tracks = traceTracks,
+                chosen = LanguageMatch.canonical(chosen.language) ?: "untagged",
+                seat = fallback,
+                reason = "avoid-known-wrong",
+                stored = storedForTrace
+            )
         )
         return true
     }
@@ -1218,6 +1246,20 @@ class MpvPlayerView @JvmOverloads constructor(
             return false
         }
         runCatching { MpvBackend.setPropertyInt("aid", tracks[position].id) }
+        val traceTracks = tracks.joinToString(",") { t ->
+            val lang = LanguageMatch.canonical(t.language) ?: "untagged"
+            "$lang|${t.codec ?: "unknown"}|${t.channels ?: 0}"
+        }
+        val chosen = LanguageMatch.canonical(tracks[position].language) ?: "untagged"
+        PlaybackSessionTrace.note(
+            AudioLanguageGuard.tracksTrace(
+                tracks = traceTracks,
+                chosen = chosen,
+                seat = position,
+                reason = PlayerTrackBridge.rememberedReason(signature, identities[position]),
+                stored = signature
+            )
+        )
         return true
     }
 

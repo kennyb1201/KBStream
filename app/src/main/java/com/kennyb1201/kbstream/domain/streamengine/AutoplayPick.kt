@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.domain.streamengine
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
+import com.kennyb1201.kbstream.data.player.episodeMatchContext
 
 /**
  * THE auto-play pick, in one place, for every surface that starts an episode by
@@ -114,8 +115,22 @@ internal object AutoplayPick {
          * (spec 2026-11-15). Null writes and reads nothing, so a caller that
          * cannot name the show behaves exactly as before.
          */
-        parentId: String? = null
+        parentId: String? = null,
+        tmdbId: Int? = null,
+        seasonCount: Int? = null,
+        episodeContext: EpisodeMatch.Context? = null
     ): Stream? {
+        val matchContext = (episodeContext ?: episodeMatchContext(
+            context = context,
+            parentId = parentId,
+            tmdbId = tmdbId,
+            runtimeMinutes = runtimeMinutes,
+            season = season,
+            seasonCount = seasonCount,
+            streams = remaining
+        ))
+            .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
+            .withStreamDeclarations(remaining, season)
         val cap = com.kennyb1201.kbstream.data.settings.AppPreferences
             .getEffectiveAutoPlayQuality(context)
         // The viewer's own pick for THIS episode, when this resolve still
@@ -134,8 +149,18 @@ internal object AutoplayPick {
         // ... and it is still their ceiling's business (F3): a pick that breaks
         // it falls back to the ranker like any other row above the ceiling.
         if (rememberedPick != null && AutoPlayQuality.atOrUnderCap(rememberedPick, cap)) {
-            val demoted = demoteRecentlyFailed(rememberedPick, remaining, addonOf, debridAddons)
-            trace(demoted, remaining, season, episode, cap)
+            val demoted = demoteRecentlyFailed(
+                picked = rememberedPick,
+                rows = remaining,
+                addonOf = addonOf,
+                debridAddons = debridAddons,
+                season = season,
+                episode = episode,
+                runtimeMinutes = runtimeMinutes,
+                cap = cap,
+                context = matchContext
+            )
+            trace(demoted, remaining, season, episode, cap, matchContext)
             notePick(demoted, remaining, WHY_REMEMBERED, addonOf, debridAddons)
             return demoted
         }
@@ -145,12 +170,19 @@ internal object AutoplayPick {
         // The same decision without the binge tie-break, so a pick the identity
         // moved can say so instead of claiming the ranker did it (spec F2).
         val plainPick = AutoPlayQuality.cappedPick(
-            pick = EpisodeMatch.autoplayPick(remaining, season, episode, runtimeMinutes),
+            pick = EpisodeMatch.autoplayPick(
+                remaining,
+                season,
+                episode,
+                runtimeMinutes,
+                context = matchContext
+            ),
             candidates = remaining,
             season = season,
             episode = episode,
             runtimeMinutes = runtimeMinutes,
-            cap = cap
+            cap = cap,
+            context = matchContext
         )
         // What the ranker + ceiling + binge landed on, captured on its way
         // through the bitrate gate: the gate may move the pick one row lighter,
@@ -170,13 +202,15 @@ internal object AutoplayPick {
                         season,
                         episode,
                         runtimeMinutes,
-                        preferBinge = preferBinge
+                        preferBinge = preferBinge,
+                        context = matchContext
                     ),
                     candidates = rows,
                     season = season,
                     episode = episode,
                     runtimeMinutes = runtimeMinutes,
-                    cap = cap
+                    cap = cap,
+                    context = matchContext
                 ).also { beforeGate = it }
             }
         )
@@ -191,9 +225,19 @@ internal object AutoplayPick {
         val demoted = if (picked == null) {
             null
         } else {
-            demoteRecentlyFailed(picked, remaining, addonOf, debridAddons)
+            demoteRecentlyFailed(
+                picked = picked,
+                rows = remaining,
+                addonOf = addonOf,
+                debridAddons = debridAddons,
+                season = season,
+                episode = episode,
+                runtimeMinutes = runtimeMinutes,
+                cap = cap,
+                context = matchContext
+            )
         }
-        trace(demoted, remaining, season, episode, cap)
+        trace(demoted, remaining, season, episode, cap, matchContext)
         notePick(demoted, remaining, why, addonOf, debridAddons)
         return demoted
     }
@@ -208,7 +252,12 @@ internal object AutoplayPick {
         picked: Stream,
         rows: List<Stream>,
         addonOf: (Stream) -> String?,
-        debridAddons: Set<String>
+        debridAddons: Set<String>,
+        season: Int? = null,
+        episode: Int? = null,
+        runtimeMinutes: Int? = null,
+        cap: Int = AutoPlayQuality.CAP_AUTO,
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): Stream {
         if (!com.kennyb1201.kbstream.data.player.HostFailureMemory.recentlyFailedUrl(picked.url)) {
             return picked
@@ -216,7 +265,14 @@ internal object AutoplayPick {
         val tier = StreamRanker.withinTierKey(picked, addonOf, debridAddons)
         return rows.firstOrNull { row ->
             !com.kennyb1201.kbstream.data.player.HostFailureMemory.recentlyFailedUrl(row.url) &&
-                StreamRanker.withinTierKey(row, addonOf, debridAddons) == tier
+                StreamRanker.withinTierKey(row, addonOf, debridAddons) == tier &&
+                !StreamRanker.isKnownBadStream(row) &&
+                EpisodeMatch.isAutoplayCandidate(row) &&
+                AutoPlayQuality.atOrUnderCap(row, cap) &&
+                (season == null || episode == null || (
+                    !EpisodeMatch.isOtherEpisode(row, season, episode, context) &&
+                        !EpisodeMatch.isSeasonPack(row, runtimeMinutes)
+                    ))
         } ?: picked
     }
 
@@ -295,11 +351,12 @@ internal object AutoplayPick {
         rows: List<Stream>,
         season: Int?,
         episode: Int?,
-        cap: Int
+        cap: Int,
+        context: EpisodeMatch.Context
     ) {
         android.util.Log.i(
             "AUTOPLAY",
-            AutoplayTrace.line(picked, rows, season, episode, cap)
+            AutoplayTrace.line(picked, rows, season, episode, cap, context = context)
         )
     }
 }

@@ -98,6 +98,7 @@ import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.PlayedLinkDebridRules
+import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
@@ -2065,7 +2066,17 @@ fun AppRoot(
                 season = pending.target.season,
                 episode = pending.target.episode,
                 runtimeMinutes = pending.target.runtimeMinutes,
-                cap = AppPreferences.getEffectiveAutoPlayQuality(context)
+                cap = AppPreferences.getEffectiveAutoPlayQuality(context),
+                context = com.kennyb1201.kbstream.data.player.episodeMatchContext(
+                    context = context,
+                    streamId = pending.target.streamId,
+                    parentId = pending.parentId,
+                    tmdbId = ImageOverrides.tmdbIdOf(pending.parentId),
+                    runtimeMinutes = pending.target.runtimeMinutes,
+                    season = pending.target.season,
+                    seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
+                    streams = cached.sources
+                )
             )
             if (replay != null) {
                 Log.i(TAG, "played-link cache hit for ${pending.streamKey}; skipping resolve")
@@ -2159,7 +2170,9 @@ fun AppRoot(
             // collection grace, on THIS press's scope. The walk below joins it
             // (one resolve per hash), and the splash's Back press cancels the
             // effect this launch belongs to, so it stops with the screen.
-            onPremintHead = { row -> launch { TorBoxResolve.premint(context, row, torBoxRequest) } }
+            onPremintHead = { row -> launch { TorBoxResolve.premint(context, row, torBoxRequest) } },
+            tmdbId = ImageOverrides.tmdbIdOf(pending.parentId),
+            seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason
         )
         // A Back press cancels this effect - the splash's own BackHandler clears
         // `pendingAutoPlay`, which is this LaunchedEffect's key - but the
@@ -2205,7 +2218,7 @@ fun AppRoot(
         // must agree (spec C18). `complete` alone is the collection loop's own
         // word for "nobody was still fetching", not for "everybody answered".
         val completeAnswer = resolved.complete && resolved.failedAddons.isEmpty()
-        val ordered =
+        val orderedRaw =
             if (pending.bingeGroup.isNullOrBlank() &&
                 pending.addonName.isNullOrBlank() &&
                 continuedFrom == null
@@ -2254,6 +2267,32 @@ fun AppRoot(
         val bingeGroupWanted = pending.bingeGroup ?: continuedFrom?.bingeGroup
         val addonWanted = pending.addonName ?: continuedFrom?.addonName
         val addonOf = addonLookup(resolved.streams, resolved.addons)
+        // F3: binge promotion is re-fenced after it runs here too. The promotion
+        // may only move a row inside its language/debrid cell; otherwise a silent
+        // binge row could head English rows on the next-episode path.
+        val languageDemotedAddons = orderedRaw.mapNotNull { addonOf(it) }.filter { addon ->
+            com.kennyb1201.kbstream.data.player.AudioLanguageMismatchMemory.isDemoted(
+                context,
+                pending.parentId,
+                addon
+            )
+        }.toSet()
+        val languageAdjusted = SourceAddonPreference.demoteLanguageMismatch(
+            streams = orderedRaw,
+            addonOf = addonOf,
+            demotedAddons = languageDemotedAddons
+        )
+        val ordered = if (languageAdjusted.size > 1) {
+            SourceAddonPreference.fenceByDebridClass(
+                streams = languageAdjusted,
+                addonOf = addonOf,
+                debridAddons = DebridAddons.forDevice(context),
+                cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
+                    .knownCached(languageAdjusted.map { it.infoHash })
+            )
+        } else {
+            languageAdjusted
+        }
         // ONE pick constructor for every surface (spec C19): the episode rules,
         // the binge tie-break and the ceiling are built here the same way the
         // pickers build them, so auto-play cannot decide differently depending
@@ -2264,6 +2303,18 @@ fun AppRoot(
         // what started. Both are set by the resolve wrapper below.
         var tappedTried = false
         var tappedStarted = false
+        val pendingTmdbId = ImageOverrides.tmdbIdOf(pending.parentId)
+        val pendingSeasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason
+        val pendingMatchContext = com.kennyb1201.kbstream.data.player.episodeMatchContext(
+            context = context,
+            streamId = pending.target.streamId,
+            parentId = pending.parentId,
+            tmdbId = pendingTmdbId,
+            runtimeMinutes = pending.target.runtimeMinutes,
+            season = pending.target.season,
+            seasonCount = pendingSeasonCount,
+            streams = walkCandidates
+        )
         val autoplayPick: (List<Stream>) -> Stream? = { remaining ->
             // A tapped file is a press on ONE file, so it is picked ahead of
             // every rule - the episode tiers, the binge tie-break, the ceiling
@@ -2286,7 +2337,10 @@ fun AppRoot(
                 debridAddons = DebridAddons.forDevice(context),
                 // The show, so a source the viewer picked by hand for this
                 // episode is the one this launch starts (spec 2026-11-15).
-                parentId = pending.parentId
+                parentId = pending.parentId,
+                tmdbId = pendingTmdbId,
+                seasonCount = pendingSeasonCount,
+                episodeContext = pendingMatchContext
             )
         }
         // Warm the cached-answer memo for the WHOLE candidate set in one request
@@ -4608,7 +4662,9 @@ fun AppRoot(
                         // The heading, so the TorBox cloud match compares a
                         // release name with the title this picker is actually
                         // showing (see StreamsViewModel.requestCloudRows).
-                        displayTitle = current.target.title
+                        displayTitle = current.target.title,
+                        tmdbId = ImageOverrides.tmdbIdOf(current.parentId),
+                        seasonCount = current.target.totalEpisodesInSeason
                     )
                 }
                 // Also on the path that SKIPPED the load: a picker opened on a
@@ -4679,6 +4735,7 @@ fun AppRoot(
                 bingeGroup = current.target.bingeGroup,
                 bingeAddonName = current.target.bingeAddonName,
                 parentId = current.parentId,
+                seasonCount = current.target.totalEpisodesInSeason,
 
                 onStreamSelected = streamPick@{
                         stream,
@@ -5334,6 +5391,12 @@ fun AppRoot(
                 val launchPayloads = mutableMapOf<String, String>()
                 val intent = Intent(context, playerActivity).apply {
                     putExtra("stream_url", current.url)
+                    // Provenance for the ready-time wrong-language verdict: a
+                    // manual picker press warns and never advances; autoplay may.
+                    putExtra(
+                        "source_origin",
+                        if (current.pickedFromStreams) "manual" else "autoplay"
+                    )
                     current.audioUrl?.let { putExtra("audio_url", it) }
                     putExtra("parent_id", current.parentId)
                     putExtra("parent_type", current.parentType)

@@ -1,8 +1,10 @@
 package com.kennyb1201.kbstream.data.player
 
 import android.content.Context
-import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
+import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 
 /**
  * Remembers the [EpisodeScheme] detected for a show, so the NEXT session is
@@ -56,7 +58,10 @@ internal object EpisodeSchemeStore {
      *
      * A 1:1 detection clears the entry rather than storing it - "no entry" is
      * how the format spells 1:1, and a stored one would make a show that was
-     * once misdetected sticky when a re-detection says otherwise.
+     * once misdetected sticky when a re-detection says otherwise. A wrong
+     * segment equivalence that passed the matcher's guards self-corrects the
+     * same way: the played file's ~1.0 duration ratio detects 1:1 and this
+     * write removes the entry, restoring strict comparison on the next ask.
      */
     fun put(context: Context, stableShowId: String?, scheme: EpisodeScheme) {
         val key = keyFor(stableShowId) ?: return
@@ -72,6 +77,50 @@ internal object EpisodeSchemeStore {
         stableShowId?.trim()?.takeIf { it.isNotBlank() }?.let { KEY_PREFIX + it }
 
     private fun prefs(context: Context) = Prefs.file(context.applicationContext, PREFS)
+}
+
+/**
+ * Builds the one matcher context every surface shares: the persisted show
+ * scheme, whether a chosen TVDB order is active, the runtime, the optional
+ * season count, and the declarations in the source list. Keeping this in one
+ * place is what keeps the picker, auto-play and the rank report from disagreeing
+ * about whether a declared file is the requested segment.
+ */
+internal fun episodeMatchContext(
+    context: Context,
+    streamId: String? = null,
+    parentId: String? = null,
+    tmdbId: Int? = null,
+    runtimeMinutes: Int? = null,
+    season: Int? = null,
+    seasonCount: Int? = null,
+    streams: List<Stream> = emptyList()
+): EpisodeMatch.Context {
+    val root = EpisodeMatch.seriesRootFrom(streamId) ?: parentId ?: streamId
+    val resolvedTmdbId = tmdbId ?: root
+        ?.takeIf { it.startsWith("tmdb:") }
+        ?.removePrefix("tmdb:")
+        ?.toIntOrNull()
+    val stableShowId = root?.let { EpisodeSchemeStore.stableShowId(it, resolvedTmdbId) }
+    val scheme = stableShowId
+        ?.let { EpisodeSchemeStore.get(context.applicationContext, it) }
+        ?.takeIf { it.kind != SchemeKind.ONE_TO_ONE }
+    val orderActive = stableShowId != null &&
+        TvdbOrderStore.chosen(context.applicationContext, stableShowId) != null
+    val declarations = if (season != null) {
+        streams.mapNotNull { stream ->
+            EpisodeMatch.declared(stream)?.takeIf { it.season == season }?.episode
+        }
+    } else {
+        emptyList()
+    }
+    return EpisodeMatch.Context(
+        runtimeMinutes = runtimeMinutes,
+        scheme = scheme,
+        seasonCount = seasonCount,
+        orderActive = orderActive,
+        seasonDeclarations = declarations
+    )
 }
 
 /**

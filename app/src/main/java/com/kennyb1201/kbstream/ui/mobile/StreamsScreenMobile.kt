@@ -46,6 +46,7 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
+import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.download.DownloadGate
@@ -138,6 +139,7 @@ fun StreamsScreenMobile(
     bingeAddonName: String? = null,
     /** The show, for recalling a cold start's binge identity. */
     parentId: String? = null,
+    seasonCount: Int? = null,
     onStreamSelected: (
         selected: Stream,
         allSources: List<Stream>,
@@ -172,6 +174,27 @@ fun StreamsScreenMobile(
         // episode while the feature is switched off (spec F4c).
         val cloudOffer by viewModel.cloudOffer.collectAsStateWithLifecycle()
         val context = LocalContext.current
+        val matchContext = remember(
+            context,
+            streams,
+            streamId,
+            parentId,
+            tmdbId,
+            runtimeMinutes,
+            season,
+            seasonCount
+        ) {
+            episodeMatchContext(
+                context = context,
+                streamId = streamId,
+                parentId = parentId,
+                tmdbId = tmdbId,
+                runtimeMinutes = runtimeMinutes,
+                season = season,
+                seasonCount = seasonCount,
+                streams = streams
+            )
+        }
         val torBoxRequest = remember(season, episode, runtimeMinutes, parentId, tmdbId, streamId) {
             TorBoxResolve.TorBoxRequest(
                 season = season,
@@ -304,7 +327,10 @@ fun StreamsScreenMobile(
                     sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
                 },
                 // The show, for the viewer's remembered pick (spec 2026-11-15).
-                parentId = parentId
+                parentId = parentId,
+                tmdbId = tmdbId,
+                seasonCount = seasonCount,
+                episodeContext = matchContext
             )
 
         /*
@@ -419,10 +445,10 @@ fun StreamsScreenMobile(
         }
 
         // The one case where auto-play deliberately starts nothing.
-        val mismatchNotice = remember(streams, season, episode) {
+        val mismatchNotice = remember(streams, season, episode, matchContext) {
             if (
                 season != null && episode != null &&
-                EpisodeMatch.onlyOtherEpisodes(streams, season, episode)
+                EpisodeMatch.onlyOtherEpisodes(streams, season, episode, matchContext)
             ) {
                 "None of these sources holds S%02dE%02d - each says it holds a "
                     .format(season, episode) + "different episode of this season."
@@ -435,13 +461,14 @@ fun StreamsScreenMobile(
         // taller than the viewer's auto-play ceiling (see AutoPlayQuality), so
         // the list opens instead of the player. The same words the TV picker
         // uses, from the same rule.
-        val ceilingNotice = remember(streams, season, episode) {
+        val ceilingNotice = remember(streams, season, episode, matchContext) {
             AutoPlayQuality.ceilingNotice(
                 streams = streams,
                 season = season,
                 episode = episode,
                 runtimeMinutes = runtimeMinutes,
-                cap = AppPreferences.getEffectiveAutoPlayQuality(context)
+                cap = AppPreferences.getEffectiveAutoPlayQuality(context),
+                context = matchContext
             )
         }
 
@@ -646,7 +673,12 @@ fun StreamsScreenMobile(
                         MobileStreamCard(
                             stream = stream,
                             badgesAbove = AppPreferences.getBadgesAboveFile(context),
-                            declaredLabel = declaredLabelFor(stream, season, episode),
+                            declaredLabel = declaredLabelFor(
+                                stream,
+                                season,
+                                episode,
+                                matchContext
+                            ),
                             // A tap still plays the row. The hold is the phone's
                             // download menu (spec §2), and a row that has no
                             // download at all (a live channel) has no hold
@@ -806,10 +838,23 @@ fun StreamsScreenMobile(
  * What a source's own text says about the episode, when it says another one.
  * Only the contradiction is labelled (see the TV picker's rule).
  */
-private fun declaredLabelFor(stream: Stream, season: Int?, episode: Int?): String? =
-    EpisodeMatch.declaredLabel(stream).takeIf {
-        EpisodeMatch.isOtherEpisode(stream, season, episode)
+private fun declaredLabelFor(
+    stream: Stream,
+    season: Int?,
+    episode: Int?,
+    context: EpisodeMatch.Context
+): String? {
+    if (season == null || episode == null) return null
+    EpisodeMatch.equivalence(stream, season, episode, context)?.let { equivalence ->
+        return EpisodeMatch.coversLabel(equivalence, season)
     }
+    val declared = EpisodeMatch.declaredLabel(stream) ?: return null
+    return if (EpisodeMatch.isOtherEpisode(stream, season, episode, context)) {
+        "The file says $declared"
+    } else {
+        null
+    }
+}
 
 /**
  * `"Show Name S4 E4 • Episode Name"` -> the episode name. Extracted from
@@ -1031,7 +1076,7 @@ private fun MobileStreamCard(
 
             declaredLabel?.let { label ->
                 Text(
-                    text = "The file says $label",
+                    text = label,
                     color = KBAccent,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -1053,6 +1098,17 @@ private fun MobileStreamCard(
                     top = if (stream.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
                 )
             )
+
+            com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
+                .warningFor(stream.url)?.let { warning ->
+                    Text(
+                        text = "\u26a0 $warning",
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 5.dp)
+                    )
+                }
 
             if (!badgesAbove) {
                 StreamBadgeRow(

@@ -112,9 +112,13 @@ internal object AutoPlayQuality {
         season: Int?,
         episode: Int?,
         runtimeMinutes: Int?,
-        cap: Int
+        cap: Int,
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): Stream? {
         if (pick == null || cap == CAP_AUTO) return pick
+        val effectiveContext = context
+            .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
+            .withStreamDeclarations(candidates, season)
         val limit = capRank(cap)
         // A cap moves the pick down, never up: a pick that already declares a
         // resolution at or under the ceiling is the answer, even if a taller
@@ -123,7 +127,7 @@ internal object AutoPlayQuality {
         if (pickRank in 1..limit) return pick
         val eligible = candidates.filter { stream ->
             EpisodeMatch.isAutoplayCandidate(stream) &&
-                qualifiesForEpisode(stream, season, episode, runtimeMinutes)
+                qualifiesForEpisode(stream, season, episode, runtimeMinutes, effectiveContext)
         }
         // The ceiling may move the pick DOWN the ranked list, never into the
         // sink (spec 2026-12-08). Without this, an English-bearing 2160p above a
@@ -140,7 +144,9 @@ internal object AutoPlayQuality {
         val honest = eligible.filterNot { StreamRanker.isKnownBadStream(it) }
         val pool =
             when {
-                honest.isNotEmpty() -> honest
+                // F3: inside the honest class, prefer the higher language tier
+                // (English-bearing > dual-assumed > silent) before the list order.
+                honest.isNotEmpty() -> honest.sortedByDescending { StreamRanker.languageClass(it) }
                 StreamRanker.isKnownBadStream(pick) -> eligible
                 else -> emptyList()
             }
@@ -185,8 +191,9 @@ internal object AutoPlayQuality {
         season: Int?,
         episode: Int?,
         runtimeMinutes: Int?,
-        cap: Int
-    ): Boolean = !headPick(rows, season, episode, runtimeMinutes, cap)?.url.isNullOrBlank()
+        cap: Int,
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
+    ): Boolean = !headPick(rows, season, episode, runtimeMinutes, cap, context)?.url.isNullOrBlank()
 
     /**
      * The row auto-play would start from [rows] right now: the episode rules,
@@ -201,15 +208,28 @@ internal object AutoPlayQuality {
         season: Int?,
         episode: Int?,
         runtimeMinutes: Int?,
-        cap: Int
-    ): Stream? = cappedPick(
-        pick = EpisodeMatch.autoplayPick(rows, season, episode, runtimeMinutes),
-        candidates = rows,
-        season = season,
-        episode = episode,
-        runtimeMinutes = runtimeMinutes,
-        cap = cap
-    )
+        cap: Int,
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
+    ): Stream? {
+        val effectiveContext = context
+            .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
+            .withStreamDeclarations(rows, season)
+        return cappedPick(
+            pick = EpisodeMatch.autoplayPick(
+                rows,
+                season,
+                episode,
+                runtimeMinutes,
+                context = effectiveContext
+            ),
+            candidates = rows,
+            season = season,
+            episode = episode,
+            runtimeMinutes = runtimeMinutes,
+            cap = cap,
+            context = effectiveContext
+        )
+    }
 
     /**
      * The first row in [rows] that is good enough to start WITHOUT waiting for
@@ -256,14 +276,18 @@ internal object AutoPlayQuality {
         cachedHashes: Set<String>,
         addonOf: (Stream) -> String? = { null },
         debridAddons: Set<String> = emptySet(),
-        debridOutstanding: Int = 0
+        debridOutstanding: Int = 0,
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): Stream? {
         if (rows.isEmpty()) return null
+        val effectiveContext = context
+            .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
+            .withStreamDeclarations(rows, season)
         val limit = capRank(cap)
         // At least the ceiling when the ceiling is 720p; 1080p otherwise.
         val floor = minOf(GOOD_ENOUGH_RANK, limit)
         return rows.firstOrNull { stream ->
-            if (!qualifiesForEpisode(stream, season, episode, runtimeMinutes)) return@firstOrNull false
+            if (!qualifiesForEpisode(stream, season, episode, runtimeMinutes, effectiveContext)) return@firstOrNull false
             if (StreamRanker.isKnownBadStream(stream)) return@firstOrNull false
             // A silent row is not good enough (it never was): the tier is
             // English-bearing or dub, and a foreign-declaring row is out.
@@ -531,13 +555,17 @@ internal object AutoPlayQuality {
         season: Int?,
         episode: Int?,
         runtimeMinutes: Int?,
-        cap: Int
+        cap: Int,
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): String? {
         if (cap == CAP_AUTO || streams.isEmpty()) return null
+        val effectiveContext = context
+            .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
+            .withStreamDeclarations(streams, season)
         val limit = capRank(cap)
         val candidates = streams.filter { stream ->
             EpisodeMatch.isAutoplayCandidate(stream) &&
-                qualifiesForEpisode(stream, season, episode, runtimeMinutes)
+                qualifiesForEpisode(stream, season, episode, runtimeMinutes, effectiveContext)
         }
         if (candidates.isEmpty()) return null
         val everyCandidateTaller = candidates.all { stream ->
@@ -560,10 +588,11 @@ internal object AutoPlayQuality {
         stream: Stream,
         season: Int?,
         episode: Int?,
-        runtimeMinutes: Int?
+        runtimeMinutes: Int?,
+        context: EpisodeMatch.Context
     ): Boolean {
         if (season == null || episode == null) return true
-        return !EpisodeMatch.isOtherEpisode(stream, season, episode) &&
+        return !EpisodeMatch.isOtherEpisode(stream, season, episode, context) &&
             !EpisodeMatch.isSeasonPack(stream, runtimeMinutes)
     }
 }

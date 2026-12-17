@@ -2,6 +2,8 @@ package com.kennyb1201.kbstream.domain.streamengine
 
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
+import com.kennyb1201.kbstream.data.player.EpisodeScheme
+import com.kennyb1201.kbstream.data.player.SchemeKind
 
 /**
  * Whether a source is the episode that was asked for.
@@ -53,6 +55,48 @@ object EpisodeMatch {
         /** The text names no episode, or one that cannot be compared. */
         UNKNOWN
     }
+
+    /**
+     * Everything the equivalence rules need beyond the request itself.
+     *
+     * [scheme] is the persisted [EpisodeScheme] for the show, or null when none
+     * is stored. [seasonDeclarations] is every episode the same source list
+     * declares in the requested season; the unlearned reverse rule uses it as
+     * its corroborating signal (multiple sources naming numbers in the same
+     * doubled range).
+     */
+    data class Context(
+        val runtimeMinutes: Int? = null,
+        val scheme: EpisodeScheme? = null,
+        val seasonCount: Int? = null,
+        val orderActive: Boolean = false,
+        val seasonDeclarations: List<Int> = emptyList()
+    ) {
+        /**
+         * Adds the same-season declarations from [streams] when the caller did
+         * not already supply a list-level set. A context built by a picker or
+         * the background resolve already has it; direct domain callers can rely
+         * on this enrichment so every surface reads the same signal.
+         */
+        fun withStreamDeclarations(streams: List<Stream>, season: Int?): Context {
+            if (season == null || seasonDeclarations.isNotEmpty()) return this
+            val declaredEpisodes = streams.mapNotNull { stream ->
+                EpisodeMatch.declared(stream)?.takeIf { it.season == season }?.episode
+            }
+            return if (declaredEpisodes.isEmpty()) this
+            else copy(seasonDeclarations = declaredEpisodes)
+        }
+    }
+
+    /**
+     * A verified bundle equivalence for a requested episode, with the factor
+     * that proves it and the TMDB episodes the declared file covers.
+     */
+    data class Equivalence(
+        val kind: SchemeKind,
+        val factor: Int,
+        val coveredEpisodes: List<Int>
+    )
 
     /**
      * The (season, episode) a source declares, or null when it declares none.
@@ -219,17 +263,155 @@ object EpisodeMatch {
      * season an episode is in cannot be compared, and guessing would refuse to
      * auto-play exactly the shows whose releases are numbered absolutely.
      */
-    fun verdict(stream: Stream, season: Int, episode: Int): Verdict {
+    fun verdict(
+        stream: Stream,
+        season: Int,
+        episode: Int,
+        context: Context = Context()
+    ): Verdict {
         val declared = declared(stream) ?: return Verdict.UNKNOWN
 
         if (declared.episode != episode) {
-            return if (declared.season == season) Verdict.DIFFERENT else Verdict.UNKNOWN
+            if (declared.season != season) return Verdict.UNKNOWN
+            return if (equivalenceFor(declared, stream, season, episode, context) != null) {
+                Verdict.MATCHES
+            } else {
+                Verdict.DIFFERENT
+            }
         }
         return if (declared.season == null || declared.season == season) {
             Verdict.MATCHES
         } else {
             Verdict.UNKNOWN
         }
+    }
+
+    /**
+     * The bundle equivalence that makes [stream] the requested episode, or null
+     * when the source is a different episode.
+     *
+     * A persisted scheme answers directly. Without one, only factor 2 is ever
+     * guessed, and only under the corroboration guards: short runtime for
+     * segments-per-file, long runtime for files-per-episode, a bundle-sized
+     * source rather than a pack, no active alternate order, and (for the reverse
+     * direction) a second source in the same list naming a number in the same
+     * doubled range. That last rule is the chosen extra signal for F2; segment
+     * shows learn factors 3 and 4 only from a played file.
+     */
+    fun equivalence(
+        stream: Stream,
+        season: Int,
+        episode: Int,
+        context: Context = Context()
+    ): Equivalence? {
+        val declared = declared(stream) ?: return null
+        return equivalenceFor(declared, stream, season, episode, context)
+    }
+
+    private fun equivalenceFor(
+        declared: Declared,
+        stream: Stream,
+        season: Int,
+        episode: Int,
+        context: Context
+    ): Equivalence? {
+        val declaredSeason = declared.season ?: return null
+        if (season <= 0 || declaredSeason <= 0) return null
+        if (declaredSeason != season || declared.episode == episode) return null
+        if (context.orderActive) return null
+        val seasonCount = context.seasonCount?.takeIf { it > 0 }
+        if (seasonCount != null && episode > seasonCount) return null
+
+        val persisted = context.scheme?.takeIf { it.kind != SchemeKind.ONE_TO_ONE }
+        if (persisted != null) {
+            // Season-pack exclusion stays absolute even when the factor is known.
+            if (isSeasonPack(stream, context.runtimeMinutes)) return null
+            return if (persisted.fileHolds(declared.episode, episode)) {
+                Equivalence(
+                    kind = persisted.kind,
+                    factor = persisted.factor,
+                    coveredEpisodes = persisted.episodesOfFileClamped(declared.episode, seasonCount)
+                )
+            } else {
+                null
+            }
+        }
+
+        val runtime = context.runtimeMinutes?.takeIf { it > 0 } ?: return null
+        // Forward: requested short segments, declared broadcast file number.
+        if (runtime <= 15) {
+            val candidate = EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, 2)
+            val bundleCovers = candidate.fileHolds(declared.episode, episode)
+            val seasonShapeOk = seasonCount == null || 2 * declared.episode <= seasonCount + 1
+            val sizeIsBundle = !isSeasonPack(stream, runtime) &&
+                !exceedsEpisodeDensityFor(stream, runtime * 2.0)
+            if (bundleCovers && seasonShapeOk && sizeIsBundle) {
+                return Equivalence(
+                    kind = candidate.kind,
+                    factor = candidate.factor,
+                    coveredEpisodes = candidate.episodesOfFileClamped(declared.episode, seasonCount)
+                )
+            }
+        }
+        // Reverse: requested broadcast episode, declared segment file. Bare
+        // arithmetic is not enough here - a normal show's S01E15 vs S01E30 is
+        // indistinguishable without corroboration, so require two sources in the
+        // same list naming numbers in the same doubled range. If a guard is
+        // fooled by a wrong file, playing it detects its real duration against
+        // the TMDB runtime: a ~1.0 ratio writes ONE_TO_ONE, and
+        // EpisodeSchemeStore.put removes the stored entry, restoring plain
+        // comparison on the next request.
+        if (runtime >= 20) {
+            val candidate = EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 2)
+            val bundleCovers = candidate.fileHolds(declared.episode, episode)
+            val corroborated = seasonDeclarationsInGroup(
+                requested = episode,
+                seasonDeclarations = context.seasonDeclarations,
+                scheme = candidate
+            )
+            val sizeIsHalf = !isSeasonPack(stream, runtime) &&
+                !exceedsEpisodeDensityFor(stream, runtime / 2.0)
+            if (bundleCovers && corroborated && sizeIsHalf) {
+                return Equivalence(
+                    kind = candidate.kind,
+                    factor = candidate.factor,
+                    coveredEpisodes = candidate.episodesOfFileClamped(declared.episode, seasonCount)
+                )
+            }
+        }
+        return null
+    }
+
+    private fun seasonDeclarationsInGroup(
+        requested: Int,
+        seasonDeclarations: List<Int>,
+        scheme: EpisodeScheme
+    ): Boolean = seasonDeclarations.count { declaredFile ->
+        scheme.fileHolds(declaredFile, requested)
+    } >= 2
+
+    /**
+     * The picker line for an equivalent source: "Covers S03E29–S03E30".
+     * Clamped to the known season count by [Equivalence.coveredEpisodes].
+     */
+    fun coversLabel(equivalence: Equivalence, season: Int): String {
+        val episodes = equivalence.coveredEpisodes
+        if (episodes.isEmpty()) return ""
+        if (episodes.size == 1) return "Covers S%02dE%02d".format(season, episodes.first())
+        return "Covers S%02dE%02d\u2013S%02dE%02d".format(
+            season,
+            episodes.first(),
+            season,
+            episodes.last()
+        )
+    }
+
+    /** The compact range for the rank-report bracket: "S03E29+E30". */
+    fun equivalenceRangeLabel(equivalence: Equivalence, season: Int): String {
+        val episodes = equivalence.coveredEpisodes
+        if (episodes.isEmpty()) return ""
+        return "S%02dE%02d".format(season, episodes.first()) +
+            episodes.drop(1).joinToString("") { "+E%02d".format(it) }
     }
 
     /**
@@ -250,8 +432,13 @@ object EpisodeMatch {
         }
 
     /** True when [verdict] would refuse to play [stream] by itself. */
-    fun isOtherEpisode(stream: Stream, season: Int?, episode: Int?): Boolean =
-        season != null && episode != null && verdict(stream, season, episode) == Verdict.DIFFERENT
+    fun isOtherEpisode(
+        stream: Stream,
+        season: Int?,
+        episode: Int?,
+        context: Context = Context()
+    ): Boolean = season != null && episode != null &&
+        verdict(stream, season, episode, context) == Verdict.DIFFERENT
 
     /**
      * The source auto-play should start, or null when it should hand the viewer
@@ -316,8 +503,12 @@ object EpisodeMatch {
         season: Int?,
         episode: Int?,
         runtimeMinutes: Int? = null,
-        preferBinge: (Stream) -> Boolean = { false }
+        preferBinge: (Stream) -> Boolean = { false },
+        context: Context = Context()
     ): Stream? {
+        val effectiveContext = context
+            .let { if (it.runtimeMinutes == null) it.copy(runtimeMinutes = runtimeMinutes) else it }
+            .withStreamDeclarations(streams, season)
         val candidates = streams.filter { isAutoplayCandidate(it) }
         // The honest/sunk split applies to a MOVIE too (spec 2026-12-08). The
         // reported case is a film - PAW Patrol: The Dino Movie - and with no
@@ -330,8 +521,8 @@ object EpisodeMatch {
             return honest.firstOrNull() ?: sunk.firstOrNull()
         }
 
-        return pickAmong(honest, season, episode, runtimeMinutes, preferBinge)
-            ?: pickAmong(sunk, season, episode, runtimeMinutes, preferBinge)
+        return pickAmong(honest, season, episode, runtimeMinutes, preferBinge, effectiveContext)
+            ?: pickAmong(sunk, season, episode, runtimeMinutes, preferBinge, effectiveContext)
     }
 
     /**
@@ -353,7 +544,8 @@ object EpisodeMatch {
         season: Int,
         episode: Int,
         runtimeMinutes: Int?,
-        preferBinge: (Stream) -> Boolean
+        preferBinge: (Stream) -> Boolean,
+        context: Context
     ): Stream? {
         // 6918, F4: continuity is a tie-break, not a trump. The list arrives
         // ranked (language tier above debrid class above score), so its head
@@ -370,7 +562,7 @@ object EpisodeMatch {
         var otherSeasonPreferred: Stream? = null
         for (stream in candidates) {
             val preferred = preferBinge(stream) && inBestCell(stream)
-            when (verdict(stream, season, episode)) {
+            when (verdict(stream, season, episode, context)) {
                 Verdict.MATCHES -> {
                     if (preferred) return stream
                     if (matched == null) matched = stream
@@ -468,9 +660,15 @@ object EpisodeMatch {
      */
     internal fun exceedsEpisodeDensity(stream: Stream, runtimeMinutes: Int?): Boolean {
         val runtime = runtimeMinutes?.takeIf { it > 0 } ?: return false
+        return exceedsEpisodeDensityFor(stream, runtime.toDouble())
+    }
+
+    /** Density check for a fractional/factored length (e.g. 2x runtime). */
+    private fun exceedsEpisodeDensityFor(stream: Stream, runtimeMinutes: Double): Boolean {
+        if (runtimeMinutes <= 0.0) return false
         val sizeGb = StreamRanker.sizeGb(stream) ?: return false
         // GB to bits, over the episode's own seconds, in Mbps.
-        return sizeGb * 8_000.0 / (runtime * 60.0) > MAX_EPISODE_MBPS
+        return sizeGb * 8_000.0 / (runtimeMinutes * 60.0) > MAX_EPISODE_MBPS
     }
 
     fun isSeasonPack(stream: Stream, runtimeMinutes: Int?): Boolean {
@@ -494,11 +692,17 @@ object EpisodeMatch {
      * one is not "only other episodes", and saying so would contradict what
      * autoplay does with the same list.
      */
-    fun onlyOtherEpisodes(streams: List<Stream>, season: Int?, episode: Int?): Boolean {
+    fun onlyOtherEpisodes(
+        streams: List<Stream>,
+        season: Int?,
+        episode: Int?,
+        context: Context = Context()
+    ): Boolean {
         if (season == null || episode == null) return false
+        val effectiveContext = context.withStreamDeclarations(streams, season)
         val candidates = streams.filter { isAutoplayCandidate(it) }
         return candidates.isNotEmpty() &&
-            candidates.all { verdict(it, season, episode) == Verdict.DIFFERENT }
+            candidates.all { verdict(it, season, episode, effectiveContext) == Verdict.DIFFERENT }
     }
 
     /**

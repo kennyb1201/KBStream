@@ -698,8 +698,9 @@ class DetailViewModel @Inject constructor(
     val collection: StateFlow<TmdbCollectionDetail?> = _collection.asStateFlow()
 
     /**
-     * Where to Watch for the loaded title (spec 2026-12-16, F1/F2). Null means
-     * no row: toggle off, no TMDB id, empty, failed or parked. Fetched lazily
+     * Watch providers for the loaded title (spec 2026-12-16, F1; 2026-12-17,
+     * F1/F3). Null means no cluster: toggle off, no TMDB id, empty, failed or
+     * parked. Fetched lazily
      * after the Detail's own details are published, never appended to the
      * Detail request.
      */
@@ -3244,9 +3245,9 @@ for ((metaAddon, response, error) in probeResults) {
                     // a change to one rail.
                     _tmdbDetail.value = detail
                     _recommendations.value = shownRecommendations
-                    // Where to Watch rides its own lazy per-title request after
-                    // the page paints. Add-on-only/synthetic details have no
-                    // TMDB id, so they never attempt a lookup.
+                    // Watch providers ride their own lazy per-title request
+                    // after the page paints. Add-on-only/synthetic details have
+                    // no TMDB id, so they never attempt a lookup.
                     if (detail != null && detail.id > 0 && !_isSyntheticDetail.value) {
                         if (AppPreferences.getWatchProvidersEnabled(app)) {
                             loadWatchProviders(normalizedType, detail.id, id)
@@ -3480,9 +3481,10 @@ for ((metaAddon, response, error) in probeResults) {
     }
 
     /**
-     * Lazy Where to Watch lookup. Gate checked here again so a toggle flipped
-     * off after the Detail load started can never paint the row; the repository
-     * caches per (type, id, region) and rides the shared TMDB 429 park.
+     * Lazy watch-provider lookup. Gate checked here again so a toggle flipped
+     * off after the Detail load started can never paint the cluster; the
+     * repository caches per (type, id, region) and rides the shared TMDB 429
+     * park.
      */
     private fun loadWatchProviders(
         mediaType: String,

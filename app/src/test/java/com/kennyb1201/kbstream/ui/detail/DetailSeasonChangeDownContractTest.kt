@@ -84,8 +84,12 @@ class DetailSeasonChangeDownContractTest {
     @Test
     fun `the chip's DOWN lands on a card and never on the chip`() {
         assertTrue(
-            "F1: the handler asks for the card-only landing",
-            chipHandler.contains("if (!focusEpisodeCard())")
+            "F1: the handler routes DOWN through the chain, whose next row below " +
+                "EPISODES is EPISODE_CARDS and whose landing asks focusEpisodeCard only",
+            chipHandler.contains(
+                "moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.DOWN, " +
+                    "0, presence )"
+            ) && detail.contains("DetailRow.EPISODE_CARDS -> { if (focusEpisodeCard())")
         )
         assertTrue(
             "F1: and the landing is a real one - [landFocusOn]'s two consecutive " +
@@ -102,9 +106,11 @@ class DetailSeasonChangeDownContractTest {
                 card.contains("requestFocus()")
         )
         assertTrue(
-            "F1: true only when focus landed, and false leaves the caller's fall-through " +
-                "to the geometry search - which can only find nodes BELOW the chip",
-            card.contains("return false") && chipHandler.contains("fallThroughIfMidPage")
+            "F1: true only when focus landed, and false leaves the page's move funnel " +
+                "to its fall-through to the geometry search - which can only find " +
+                "nodes BELOW the chip",
+            card.contains("return false") &&
+                detail.contains("val fellThrough = fallThroughIfMidPage(from, direction, settledRows)")
         )
     }
 
@@ -246,14 +252,15 @@ class DetailSeasonChangeDownContractTest {
         assertTrue(
             "and that handoff still goes through it",
             detail.contains("if (focusSeasonOrEpisode()) return true") &&
-                detail.contains("DetailRow.EPISODES -> { if (revealAndFocusEpisodes(from))") &&
-                    detail.contains("focusByGeometry(DetailFocusDirection.DOWN)")
+                detail.contains("DetailRow.EPISODES -> { val moved = if (direction == DetailFocusDirection.UP)") &&
+                detail.contains("focusByGeometry(DetailFocusDirection.DOWN)") &&
+                detail.contains("focusByGeometry(DetailFocusDirection.UP)")
         )
         assertTrue(
-            "no second entry path was added for it either - the new function is only the " +
-                "chip's DOWN",
-            chipHandler.contains("focusEpisodeCard()") &&
-                detail.count("focusEpisodeCard()") == 3
+            "the chip's DOWN no longer carries its own second landing path: it " +
+                "goes through the chain's EPISODE_CARDS arm",
+            !chipHandler.contains("focusEpisodeCard()") &&
+                detail.count("focusEpisodeCard()") == 2
         )
     }
 
@@ -276,15 +283,17 @@ class DetailSeasonChangeDownContractTest {
     @Test
     fun `UP out of the section still goes through the chain`() {
         assertTrue(
-            "the chip's UP is the chain's row above the section, unchanged by this fix",
+            "the chip's UP is the chain's row above the section - EPISODE_ORDER when " +
+                "present, else TABS",
             chipHandler.contains(
                 "moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.UP, 0, presence )"
             )
         )
-        assertFalse(
-            "and this handler never takes the chain's EPISODES DOWN - the cast rail",
+        assertTrue(
+            "and DOWN is now the chain's own order too (spec 2026-12-17, F1.3): " +
+                "the row below EPISODES is EPISODE_CARDS",
             chipHandler.contains(
-                "moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.DOWN"
+                "moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.DOWN, 0, presence )"
             )
         )
     }

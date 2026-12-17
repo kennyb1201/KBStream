@@ -241,6 +241,15 @@ class DetailTabsTest {
             DetailTabChain.firstRow(DetailTab.EPISODES, page)
         )
         assertEquals(
+            "with an alternate order the strip enters the episode-order row " +
+                "painted ABOVE the season posters (spec 2026-12-17, F1)",
+            DetailRow.EPISODE_ORDER,
+            DetailTabChain.firstRow(
+                DetailTab.EPISODES,
+                rows(episodes = true, episodeOrder = true, episodeCards = true)
+            )
+        )
+        assertEquals(
             "Details enters at the overview toggle when it is there",
             DetailRow.OVERVIEW,
             DetailTabChain.firstRow(DetailTab.DETAILS, page)

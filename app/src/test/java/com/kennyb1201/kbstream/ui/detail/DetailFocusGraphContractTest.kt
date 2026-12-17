@@ -114,7 +114,7 @@ class DetailFocusGraphContractTest {
     }
 
     @Test
-    fun `a season poster leaves the section UP and stays inside it DOWN`() {
+    fun `a season poster leaves the section UP and goes DOWN through the chain`() {
         assertTrue(
             "every poster carries it, handed in by the page rather than decided " +
                 "inside the rail",
@@ -123,45 +123,33 @@ class DetailFocusGraphContractTest {
                 detail.contains("SeasonPosterRow(")
         )
         assertTrue(
-            "UP is the chain's own press out of the section - the tag rail, or " +
-                "the genre chips when there are none",
+            "UP is the chain's own press out of the section - EPISODE_ORDER when " +
+                "present, else the row above (spec 2026-12-17, F1)",
             seasonHandler.contains(
                 "moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.UP, " +
                     "0, presence )"
             )
         )
         assertTrue(
-            "DOWN is the episode cards directly under the chips, NOT the chain's " +
-                "DOWN out of EPISODES - that row is the season chips and the " +
-                "cards at once, so its DOWN is the cast rail - and it asks for a " +
-                "CARD only: after a season change the chip is already focused, so " +
-                "a landing that can answer with the chip is a press that reports " +
-                "success and moves nothing",
+            "DOWN is the same chain funnel, whose next row below EPISODES is " +
+                "EPISODE_CARDS and whose EPISODE_CARDS landing asks focusEpisodeCard " +
+                "only (never the season poster the press came from)",
             seasonHandler.contains(
-                "startFocusMove(DetailRow.EPISODES, DetailFocusDirection.DOWN, presence) {"
-            ) &&
-                seasonHandler.contains("if (!focusEpisodeCard())")
-        )
-        assertTrue(
-            "and when those cards are still arriving the press is not swallowed: " +
-                "it takes the page's own fall-through, which is a mid-page press " +
-                "and so ends in the default search, not on the chip again",
-            seasonHandler.contains(
-                "fallThroughIfMidPage( DetailRow.EPISODES, " +
-                    "DetailFocusDirection.DOWN, presence )"
-            )
+                "moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.DOWN, " +
+                    "0, presence )"
+            ) && detail.contains("if (focusEpisodeCard())")
         )
         assertFalse(
-            "and the generic EPISODES DOWN move - the cast rail - is nowhere " +
-                "near this handler",
-            seasonHandler.contains("moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.DOWN")
+            "the old inverted season-DOWN special case is gone",
+            seasonHandler.contains("if (next == DetailRow.EPISODE_ORDER)") ||
+                seasonHandler.contains("focusEpisodeOrderChip()")
         )
     }
 
-    // --- F3 (2026-12-16): the episode-order row --------------------------
+    // --- F3 (2026-12-16, corrected 2026-12-17): the episode-order row ------
 
     @Test
-    fun `the episode-order row is a chain row between the season chips and the cards`() {
+    fun `the episode-order row is a chain row above the season posters and cards`() {
         assertTrue(
             "the row exists only when the show offers more than one order",
             detail.contains("hasEpisodeOrderRow = episodeOrders.size > 1")
@@ -171,11 +159,30 @@ class DetailFocusGraphContractTest {
             detail.contains("DetailRow.EPISODE_ORDER -> EPISODE_ORDER_ROW_KEY")
         )
         assertTrue(
-            "the season chip's DOWN checks the chain and lands on the order row " +
-                "when present, else keeps the direct card route",
-            detail.contains("if (next == DetailRow.EPISODE_ORDER)") &&
-                detail.contains("focusEpisodeOrderChip()") &&
-                detail.contains("else if (!focusEpisodeCard())")
+            "an explicit focusRow arm lands the order row through the chip-column " +
+                "reveal anchored on the season row below it (F1.4)",
+            detail.contains("DetailRow.EPISODE_ORDER -> { if (focusEpisodeOrderChip(fromColumn))") &&
+                detail.contains(
+                    "revealAndFocusChipColumn(EPISODE_ORDER_ROW_KEY, SEASON_ROW_KEY, column)"
+                )
+        )
+        assertFalse(
+            "the inverted season-DOWN order branch is deleted",
+            detail.contains("if (next == DetailRow.EPISODE_ORDER)")
+        )
+        assertFalse(
+            "the inverted card-UP order branch is deleted",
+            detail.contains("detailRowPresence.hasEpisodeOrderRow")
+        )
+        assertTrue(
+            "the card UP now moves through the chain to EPISODES (the season posters)",
+            detail.contains(
+                "startFocusMove( DetailRow.EPISODE_CARDS, DetailFocusDirection.UP, " +
+                    "detailRowPresence )"
+            ) && detail.contains(
+                "moveFocusVertical( DetailRow.EPISODE_CARDS, DetailFocusDirection.UP, " +
+                    "0, detailRowPresence )"
+            )
         )
         assertTrue(
             "the order chips answer UP and DOWN through the chain",
@@ -185,15 +192,12 @@ class DetailFocusGraphContractTest {
             )
         )
         assertTrue(
-            "the episode cards' UP returns to the order row when it is present",
-            detail.contains("detailRowPresence.hasEpisodeOrderRow") &&
-                detail.contains("DetailRow.EPISODE_CARDS, DetailFocusDirection.UP")
-        )
-        assertTrue(
-            "the order chips are real focus stops with a focus ring and stay " +
-                "focusable while busy",
+            "the order chips are real focus stops with the TV focus ring + glow " +
+                "and stay focusable while busy",
             orderSection.contains("onFocusChanged { focused = it.isFocused }") &&
-                orderSection.contains("if (focused) 2.dp else 1.dp") &&
+                orderSection.contains("showFocus = focused && focusCues") &&
+                orderSection.contains("shadowElevation = if (showFocus) KBFocusGlowSmall.toPx() else 0f") &&
+                orderSection.contains("border(2.dp, KBAccent, KBShapeCard)") &&
                 orderSection.contains("clickable(onClick = { if (enabled) onClick() })")
         )
         assertTrue(
@@ -343,7 +347,9 @@ class DetailFocusGraphContractTest {
                 "passes, so a walk that had to step over a row still says where " +
                 "the press meant to go",
             detail.contains("fun episodeAutoFocusAllowed(): Boolean =") &&
-                detail.contains("lastChainLandingRow == null || lastChainLandingRow == DetailRow.EPISODES")
+                detail.contains(
+                    "DetailFocusChain.episodeSectionAutoFocusAllowed(lastChainLandingRow)"
+                )
         )
         val move = detail.substringAfter("suspend fun moveFocusVertical(")
             .substringBefore("fun detailRowVerticalFocus(")
@@ -351,11 +357,10 @@ class DetailFocusGraphContractTest {
             "recorded in the one funnel",
             move.contains("lastChainLandingRow = target")
         )
-        assertTrue(
-            "the episode card's UP records the section when its chip takes the " +
-                "focus - that press stayed inside EPISODES, so a late delivery " +
-                "may still place the focus",
-            detail.contains("lastChainLandingRow = DetailRow.EPISODES")
+        assertFalse(
+            "card UP no longer hand-writes the landing row; the generic funnel does",
+            detail.contains("lastChainLandingRow = DetailRow.EPISODES") ||
+                detail.contains("lastChainLandingRow = DetailRow.EPISODE_ORDER")
         )
         assertTrue(
             "and a new title starts with no record at all",

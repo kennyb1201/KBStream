@@ -13,24 +13,25 @@ data class WatchProviders(
     val rent: List<TmdbWatchProviderEntry> = emptyList(),
     val buy: List<TmdbWatchProviderEntry> = emptyList()
 ) {
-    /** No category has a provider: there is no row to paint. */
+    /** No category has a provider: there is no cluster to paint. */
     fun isEmpty(): Boolean = stream.isEmpty() && rent.isEmpty() && buy.isEmpty()
 
     fun hasProviders(): Boolean = !isEmpty()
 }
 
-/** One category group after the logo cap, with the number hidden behind +N more. */
+/** One logo row after the cluster cap, with the number hidden behind +N. */
 data class WatchProviderLogoGroup(
     val logos: List<TmdbWatchProviderEntry>,
     val more: Int
 )
 
 internal const val WATCH_PROVIDERS_DEFAULT_REGION = "US"
-internal const val WATCH_PROVIDERS_MAX_LOGOS = 8
+internal const val WATCH_PROVIDERS_TV_MAX_LOGOS = 6
+internal const val WATCH_PROVIDERS_PHONE_MAX_LOGOS = 4
 internal const val WATCH_PROVIDERS_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 internal const val WATCH_PROVIDERS_EMPTY_TTL_MS = 24L * 60L * 60L * 1000L
 
-/** Exact attribution copy. The region is the region the row actually shows. */
+/** Exact attribution copy. The region is the region the cluster actually shows. */
 internal fun watchProvidersAttribution(region: String): String =
     "Streaming data provided by JustWatch · ${normalizeWatchRegion(region)}"
 
@@ -128,10 +129,19 @@ private fun pickProviders(
 internal fun WatchProviders.forKids(): WatchProviders =
     copy(rent = emptyList(), buy = emptyList())
 
-/** Caps one group at [limit] logos and reports how many were hidden. */
+/**
+ * Merged logo order for the top-right cluster (spec 2026-12-17, F1): stream
+ * providers first, then rent-only, then buy-only. Trim already removes a
+ * provider that appears in more than one category; the distinctBy keeps that
+ * invariant for any caller that constructs [WatchProviders] directly.
+ */
+internal fun WatchProviders.mergedLogoEntries(): List<TmdbWatchProviderEntry> =
+    (stream + rent + buy).distinctBy { it.providerId }
+
+/** Caps one logo list at [limit] logos and reports how many were hidden. */
 internal fun watchProviderLogoGroup(
     entries: List<TmdbWatchProviderEntry>,
-    limit: Int = WATCH_PROVIDERS_MAX_LOGOS
+    limit: Int = WATCH_PROVIDERS_TV_MAX_LOGOS
 ): WatchProviderLogoGroup {
     if (limit <= 0) return WatchProviderLogoGroup(emptyList(), entries.size)
     return WatchProviderLogoGroup(
@@ -139,6 +149,12 @@ internal fun watchProviderLogoGroup(
         more = (entries.size - limit).coerceAtLeast(0)
     )
 }
+
+/** The merged cluster cap: 6 logos on TV, 4 on phone. */
+internal fun watchProviderClusterGroup(
+    providers: WatchProviders,
+    limit: Int
+): WatchProviderLogoGroup = watchProviderLogoGroup(providers.mergedLogoEntries(), limit)
 
 /**
  * Cache freshness rule shared by the memory and disk rows.
@@ -158,7 +174,7 @@ internal fun isWatchProvidersCacheFresh(
     return nowMs - storedAtMs in 0L until ttl
 }
 
-/** Counts-only diagnostics for the Where to Watch row (no ids, URLs or keys). */
+/** Counts-only diagnostics for the watch-provider cluster (no ids, URLs or keys). */
 internal object WatchProvidersTelemetry {
     @Volatile
     private var last: String? = null

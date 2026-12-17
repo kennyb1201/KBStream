@@ -2,6 +2,8 @@ package com.kennyb1201.kbstream.domain.streamengine
 
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
+import com.kennyb1201.kbstream.data.player.EpisodeScheme
+import com.kennyb1201.kbstream.data.player.SchemeKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -455,5 +457,255 @@ class EpisodeMatchTest {
                 preferBinge = preferGroup
             )
         )
+    }
+
+    // ── segment-numbering equivalence (F1/F2/F3/F6) ─────────────────────────
+
+    private fun ctx(
+        runtime: Int? = null,
+        scheme: EpisodeScheme? = null,
+        seasonCount: Int? = null,
+        orderActive: Boolean = false,
+        declarations: List<Int> = emptyList()
+    ) = EpisodeMatch.Context(
+        runtimeMinutes = runtime,
+        scheme = scheme,
+        seasonCount = seasonCount,
+        orderActive = orderActive,
+        seasonDeclarations = declarations
+    )
+
+    private fun sp(factor: Int) = EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, factor)
+    private fun fe(factor: Int) = EpisodeScheme(SchemeKind.FILES_PER_EPISODE, factor)
+
+    @Test
+    fun `a short segment request matches the declared broadcast bundle`() {
+        val file = stream(
+            title = "Paw Patrol S03E15 1080p WEB-DL",
+            url = "https://host/a.mkv"
+        )
+        val context = ctx(runtime = 12, seasonCount = 50)
+
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(file, 3, 30, context))
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(file, 3, 29, context))
+        val equivalence = EpisodeMatch.equivalence(file, 3, 30, context)
+        assertEquals(SchemeKind.SEGMENTS_PER_FILE, equivalence?.kind)
+        assertEquals(2, equivalence?.factor)
+        assertEquals(listOf(29, 30), equivalence?.coveredEpisodes)
+        assertEquals("Covers S03E29\u2013S03E30", EpisodeMatch.coversLabel(equivalence!!, 3))
+        assertEquals(file, EpisodeMatch.autoplayPick(listOf(file), 3, 30, 12, context = context))
+        assertFalse(EpisodeMatch.onlyOtherEpisodes(listOf(file), 3, 30, context))
+    }
+
+    @Test
+    fun `E02 requested with E01 declared is the same bundle`() {
+        val file = stream(
+            title = "Paw Patrol S03E01 1080p",
+            url = "https://host/a.mkv"
+        )
+        assertEquals(
+            EpisodeMatch.Verdict.MATCHES,
+            EpisodeMatch.verdict(file, 3, 2, ctx(runtime = 12))
+        )
+    }
+
+    @Test
+    fun `segment equivalence keeps its strict guards`() {
+        val file = stream(title = "Paw Patrol S03E15 1080p", url = "https://host/a.mkv")
+        val nextFile = stream(title = "Paw Patrol S03E16 1080p", url = "https://host/b.mkv")
+
+        // Exact arithmetic only: D16 holds 31/32, not 30.
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(nextFile, 3, 30, ctx(runtime = 12))
+        )
+        // Vendor guard: a normal 42-minute show never reaches equivalence.
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(file, 3, 30, ctx(runtime = 42))
+        )
+        // Unknown runtime with no stored scheme stays strict.
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(file, 3, 30, ctx())
+        )
+        // Season count, when known, rejects a bundle beyond the season shape.
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(file, 3, 30, ctx(runtime = 12, seasonCount = 28))
+        )
+        // The original guard list: with segment runtime the equivalent row now
+        // picks; a truly different list still notices.
+        val segment = ctx(runtime = 12)
+        assertEquals(
+            file,
+            EpisodeMatch.autoplayPick(listOf(file, nextFile), 3, 30, 12, context = segment)
+        )
+        assertFalse(EpisodeMatch.onlyOtherEpisodes(listOf(file, nextFile), 3, 30, segment))
+        assertTrue(EpisodeMatch.onlyOtherEpisodes(listOf(nextFile), 3, 30, segment))
+        assertNull(EpisodeMatch.autoplayPick(listOf(nextFile), 3, 30, 12, context = segment))
+    }
+
+    @Test
+    fun `a persisted scheme uses its factor with no runtime inference or corroboration`() {
+        val file = stream(title = "Paw Patrol S03E15 1080p", url = "https://host/a.mkv")
+        assertEquals(
+            EpisodeMatch.Verdict.MATCHES,
+            EpisodeMatch.verdict(file, 3, 30, ctx(scheme = sp(2)))
+        )
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(file, 3, 31, ctx(scheme = sp(2)))
+        )
+
+        val sp3File = stream(title = "Paw Patrol S03E11 1080p", url = "https://host/c.mkv")
+        assertEquals(
+            EpisodeMatch.Verdict.MATCHES,
+            EpisodeMatch.verdict(sp3File, 3, 31, ctx(scheme = sp(3)))
+        )
+        // No factor-2 guess on top of a learned factor 3.
+        val sp3Other = stream(title = "Paw Patrol S03E16 1080p", url = "https://host/d.mkv")
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(sp3Other, 3, 31, ctx(scheme = sp(3)))
+        )
+    }
+
+    @Test
+    fun `specials and bare episode declarations never become equivalents`() {
+        val special = stream(title = "Paw Patrol S00E01 1080p", url = "https://host/a.mkv")
+        assertNull(EpisodeMatch.equivalence(special, 0, 2, ctx(runtime = 12)))
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(special, 0, 2, ctx(runtime = 12))
+        )
+
+        val bare = stream(title = "Paw Patrol E15 1080p", url = "https://host/b.mkv")
+        assertNull(EpisodeMatch.equivalence(bare, 3, 30, ctx(runtime = 12)))
+        assertEquals(
+            EpisodeMatch.Verdict.UNKNOWN,
+            EpisodeMatch.verdict(bare, 3, 30, ctx(runtime = 12))
+        )
+
+        val otherSeason = stream(title = "Paw Patrol S02E15 1080p", url = "https://host/c.mkv")
+        assertNull(EpisodeMatch.equivalence(otherSeason, 3, 30, ctx(runtime = 12)))
+        assertEquals(
+            EpisodeMatch.Verdict.UNKNOWN,
+            EpisodeMatch.verdict(otherSeason, 3, 30, ctx(runtime = 12))
+        )
+
+        val pack = stream(
+            title = "Paw Patrol S03 COMPLETE 1080p",
+            description = "13.48 GB",
+            url = "https://host/pack.nzb"
+        )
+        assertEquals(
+            EpisodeMatch.Verdict.UNKNOWN,
+            EpisodeMatch.verdict(pack, 3, 30, ctx(runtime = 12))
+        )
+    }
+
+    @Test
+    fun `a pack-sized file is not a bundle equivalent`() {
+        val packLike = stream(
+            title = "Paw Patrol S03E15 COMPLETE 1080p",
+            description = "13.48 GB",
+            url = "https://host/a.mkv"
+        )
+        assertNull(EpisodeMatch.equivalence(packLike, 3, 30, ctx(runtime = 12)))
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(packLike, 3, 30, ctx(runtime = 12))
+        )
+    }
+
+    @Test
+    fun `the odd finale bundle clamps to its single real segment`() {
+        val file = stream(title = "Paw Patrol S03E24 1080p", url = "https://host/a.mkv")
+        val context = ctx(runtime = 12, seasonCount = 47)
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(file, 3, 47, context))
+        val equivalence = EpisodeMatch.equivalence(file, 3, 47, context)
+        assertEquals(listOf(47), equivalence?.coveredEpisodes)
+        assertEquals("Covers S03E47", EpisodeMatch.coversLabel(equivalence!!, 3))
+        // Past the end of the season is never equivalent.
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(file, 3, 48, context))
+    }
+
+    @Test
+    fun `a persisted files-per-episode scheme covers both split files`() {
+        val context = ctx(scheme = fe(2), runtime = 22)
+        val first = stream(title = "CatDog S01E29 1080p", url = "https://host/a.mkv")
+        val second = stream(title = "CatDog S01E30 1080p", url = "https://host/b.mkv")
+        val next = stream(title = "CatDog S01E31 1080p", url = "https://host/c.mkv")
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(first, 1, 15, context))
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(second, 1, 15, context))
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(next, 1, 15, context))
+        assertEquals(listOf(15), EpisodeMatch.equivalence(second, 1, 15, context)?.coveredEpisodes)
+    }
+
+    @Test
+    fun `unlearned reverse equivalence requires list corroboration`() {
+        val file = stream(title = "CatDog S01E30 1080p", url = "https://host/a.mkv")
+        // Bare arithmetic (42-minute show, E15 vs E30) stays DIFFERENT.
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(file, 1, 15, ctx(runtime = 42))
+        )
+        // The chosen signal: another source in the same doubled range.
+        val corroborated = ctx(runtime = 22, declarations = listOf(29, 30))
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(file, 1, 15, corroborated))
+        assertEquals(SchemeKind.FILES_PER_EPISODE, EpisodeMatch.equivalence(file, 1, 15, corroborated)?.kind)
+        assertEquals(
+            EpisodeMatch.Verdict.MATCHES,
+            EpisodeMatch.verdict(file, 1, 15, ctx(runtime = 22, declarations = listOf(30, 30)))
+        )
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(file, 1, 15, ctx(runtime = 22, declarations = listOf(30)))
+        )
+    }
+
+    @Test
+    fun `an active alternate order disables segment equivalence`() {
+        val file = stream(title = "Paw Patrol S03E15 1080p", url = "https://host/a.mkv")
+        val context = ctx(runtime = 12, scheme = sp(2), orderActive = true, seasonCount = 50)
+        assertNull(EpisodeMatch.equivalence(file, 3, 30, context))
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(file, 3, 30, context))
+        // A plain translated match still works.
+        val translated = stream(title = "Paw Patrol S03E30 1080p", url = "https://host/b.mkv")
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(translated, 3, 30, context))
+    }
+
+    @Test
+    fun `rank explain prints the equivalence range and trace names the reason`() {
+        val file = stream(title = "Paw Patrol S03E15 1080p", url = "https://host/a.mkv")
+        val context = ctx(runtime = 12, seasonCount = 50)
+        val line = StreamRanker.explain(
+            file,
+            episode = 3 to 30,
+            runtimeMinutes = 12,
+            context = context
+        )
+        assertTrue(line, line.contains("[S03E15 = S03E29+E30]"))
+
+        val wrong = stream(title = "Paw Patrol S03E16 1080p", url = "https://host/b.mkv")
+        val wrongLine = StreamRanker.explain(
+            wrong,
+            episode = 3 to 30,
+            runtimeMinutes = 12,
+            context = context
+        )
+        assertTrue(wrongLine, wrongLine.contains("[S03E16 != S03E30]"))
+
+        val asked = stream(title = "Paw Patrol S03E30 1080p", url = "https://host/c.mkv")
+        val trace = AutoplayTrace.line(
+            picked = asked,
+            candidates = listOf(file, asked),
+            season = 3,
+            episode = 30,
+            cap = AutoPlayQuality.CAP_AUTO,
+            context = context
+        )
+        assertTrue(trace, trace.contains("segment-equivalent"))
     }
 }

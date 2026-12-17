@@ -1,8 +1,5 @@
 package com.kennyb1201.kbstream.ui.mobile
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -107,10 +104,10 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
 import com.kennyb1201.kbstream.data.tmdb.list
+import com.kennyb1201.kbstream.data.tmdb.WATCH_PROVIDERS_PHONE_MAX_LOGOS
 import com.kennyb1201.kbstream.data.tmdb.WatchProviders
 import com.kennyb1201.kbstream.data.tmdb.forKids
 import com.kennyb1201.kbstream.data.tmdb.tmdbImage
-import com.kennyb1201.kbstream.data.tmdb.watchProviderLogoGroup
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
@@ -130,7 +127,6 @@ import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.mobileRatingSources
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
-import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
@@ -181,6 +177,8 @@ import com.kennyb1201.kbstream.data.youtube.heroTrailerIdentityRefusal
 import com.kennyb1201.kbstream.data.youtube.heroTrailerRetryPlan
 import com.kennyb1201.kbstream.data.youtube.signedUrl
 import com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch
+import com.kennyb1201.kbstream.ui.detail.WatchProvidersCluster
+import com.kennyb1201.kbstream.ui.detail.WatchProvidersPhoneClusterMaxWidth
 import com.kennyb1201.kbstream.ui.home.HeroInlineTrailerPlayer
 import com.kennyb1201.kbstream.ui.home.HeroTrailerPlayback
 import com.kennyb1201.kbstream.ui.home.UNKNOWN_SHOW_NAME
@@ -195,7 +193,6 @@ import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
 import com.kennyb1201.kbstream.ui.theme.ArtworkTintGradient
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
-import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.rememberArtworkTintState
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -1963,6 +1960,14 @@ fun DetailScreenMobile(
             // list is showing it, so the trailer, the hero chrome fade and the
             // season/episode selection stay in the single hoisted state they
             // already had - the panes are layout only.
+            // The top-right watch-provider cluster's data: kids profiles omit
+            // Rent/Buy, and the answer may arrive late without shifting the
+            // list or taking focus (spec 2026-12-17, F1/F3).
+            val visibleWatchProviders = remember(watchProviders, kidsCeiling) {
+                watchProviders
+                    ?.let { if (kidsCeiling != null) it.forKids() else it }
+                    ?.takeIf { it.hasProviders() }
+            }
             val widthClass = rememberMobileWindowWidthClass()
             val detailColumnCapDp = MobileAdaptiveRules.detailColumnMaxWidthDp(widthClass)
             val twoPane = MobileAdaptiveRules.detailTwoPaneApplies(widthClass)
@@ -1976,6 +1981,7 @@ fun DetailScreenMobile(
                     backdropUrl = heroBackdropUrl,
                     logoUrl = clearLogoUrl,
                     metaLine = detailMetaLine(normalizedType, tmdbDetail, animeIdentity),
+                    watchProviders = visibleWatchProviders,
                     trailerPlayback = heroTrailer,
                     trailerMuted = trailerMuted,
                     trailerVideoId = trailerKey,
@@ -2306,24 +2312,6 @@ fun DetailScreenMobile(
             // for an approximate position, not a jump back to the top.
             val leftPaneState = rememberIdleLazyListState()
             val sectionListState = rememberIdleLazyListState()
-            // Where to Watch: kids profiles omit Rent/Buy; a late answer is
-            // only inserted while the list is at the top so it cannot move
-            // content the viewer is reading.
-            val visibleWatchProviders = remember(watchProviders, kidsCeiling) {
-                watchProviders
-                    ?.let { if (kidsCeiling != null) it.forKids() else it }
-                    ?.takeIf { it.hasProviders() }
-            }
-            var providersSettled by remember(type, id) { mutableStateOf(false) }
-            val providersListAtTop =
-                sectionListState.firstVisibleItemIndex == 0 &&
-                    sectionListState.firstVisibleItemScrollOffset == 0
-            LaunchedEffect(visibleWatchProviders, providersListAtTop) {
-                if (visibleWatchProviders != null && providersListAtTop) {
-                    providersSettled = true
-                }
-            }
-            val showWatchProviders = visibleWatchProviders != null && providersSettled
             Row(
                 modifier = Modifier.fillMaxSize(),
                 // The capped single column is centred by the row itself, which
@@ -2473,13 +2461,6 @@ fun DetailScreenMobile(
                                 )
                             }
                         }
-                    }
-                }
-
-                if (showWatchProviders && visibleWatchProviders != null) {
-                    val providers = visibleWatchProviders
-                    item(key = "providers") {
-                        WatchProvidersSectionMobile(providers = providers)
                     }
                 }
 
@@ -3718,6 +3699,8 @@ private fun MobileDetailHeader(
     backdropUrl: String?,
     logoUrl: String?,
     metaLine: String,
+    /** The display-only top-right watch-provider cluster, when available. */
+    watchProviders: WatchProviders? = null,
     /** The hero trailer, or null while the backdrop is what shows. */
     trailerPlayback: HeroTrailerPlayback?,
     trailerMuted: Boolean,
@@ -3865,6 +3848,25 @@ private fun MobileDetailHeader(
                 )
             }
         }
+        watchProviders?.let { providers ->
+            WatchProvidersCluster(
+                providers = providers,
+                maxLogos = WATCH_PROVIDERS_PHONE_MAX_LOGOS,
+                logoSize = 32.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 16.dp)
+                    .widthIn(max = WatchProvidersPhoneClusterMaxWidth)
+                    .graphicsLayer { alpha = chromeAlpha().coerceIn(0f, 1f) }
+            )
+        }
+        val titleAreaModifier = if (watchProviders != null) {
+            Modifier
+                .fillMaxWidth()
+                .padding(end = WatchProvidersPhoneClusterMaxWidth + 8.dp)
+        } else {
+            Modifier
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -3875,24 +3877,26 @@ private fun MobileDetailHeader(
                 .graphicsLayer { alpha = chromeAlpha().coerceIn(0f, 1f) },
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (logoUrl != null && !logoFailed) {
-                BrandMarkImage(
-                    url = logoUrl,
-                    contentDescription = title,
-                    onUnusable = { logoFailed = true },
-                    modifier = Modifier
-                        .height(38.dp)
-                        .width(200.dp)
-                )
-            } else {
-                Text(
-                    text = title,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Box(modifier = titleAreaModifier) {
+                if (logoUrl != null && !logoFailed) {
+                    BrandMarkImage(
+                        url = logoUrl,
+                        contentDescription = title,
+                        onUnusable = { logoFailed = true },
+                        modifier = Modifier
+                            .height(38.dp)
+                            .width(200.dp)
+                    )
+                } else {
+                    Text(
+                        text = title,
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (metaLine.isNotBlank()) {
                 Text(
@@ -4488,137 +4492,6 @@ private fun MediaThumb(
 }
 
 
-
-/**
- * Where to Watch (spec 2026-12-16, F2), phone surface.
- *
- * Logos are plain images with the provider name as their content description -
- * not tappable. Tapping the attribution line opens the TMDB/JustWatch watch
- * page for the region shown.
- */
-@Composable
-private fun WatchProvidersSectionMobile(providers: WatchProviders) {
-    val context = LocalContext.current
-    val groups = listOf(
-        "Stream" to providers.stream,
-        "Rent" to providers.rent,
-        "Buy" to providers.buy
-    ).filter { it.second.isNotEmpty() }
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        MobileSectionTitle("Where to Watch")
-        groups.forEach { (label, entries) ->
-            val group = watchProviderLogoGroup(entries)
-            Text(
-                text = label,
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    group.logos,
-                    key = { "provider:" + it.providerId },
-                    contentType = { "provider" }
-                ) { provider ->
-                    WatchProviderTileMobile(provider = provider)
-                }
-                if (group.more > 0) {
-                    item(key = "provider:more:$label") {
-                        Text(
-                            text = "+${group.more} more",
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(top = 14.dp)
-                        )
-                    }
-                }
-            }
-        }
-        Text(
-            text = "Streaming data provided by JustWatch · ${providers.region}",
-            color = KBTextLo,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clickable {
-                    val link = providers.link?.takeIf { it.isNotBlank() }
-                    val opened = link?.let { url ->
-                        try {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                            )
-                            true
-                        } catch (_: ActivityNotFoundException) {
-                            false
-                        } catch (_: Exception) {
-                            false
-                        }
-                    } ?: false
-                    if (!opened) {
-                        Toast.makeText(
-                            context,
-                            "No browser available",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-        )
-    }
-}
-
-/** Square provider tile + name; plain image on mobile, no tap target. */
-@Composable
-private fun WatchProviderTileMobile(
-    provider: com.kennyb1201.kbstream.data.tmdb.TmdbWatchProviderEntry
-) {
-    val name = provider.providerName.orEmpty()
-    val logoUrl = tmdbImage(provider.logoPath, "w92")
-    val context = LocalContext.current
-    Column(
-        modifier = Modifier.width(64.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(KBSurfaceRaised, KBShapeSmall),
-            contentAlignment = Alignment.Center
-        ) {
-            if (logoUrl != null) {
-                AsyncImage(
-                    model = rememberLogoRequest(context, logoUrl, 44f, 44f),
-                    contentDescription = name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(5.dp)
-                )
-            } else {
-                Text(
-                    text = name.take(1).uppercase(),
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
-        Text(
-            text = name,
-            color = KBTextLo,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-    }
-}
 
 /** The shared rail heading, so this page cannot drift from the others. */
 @Composable

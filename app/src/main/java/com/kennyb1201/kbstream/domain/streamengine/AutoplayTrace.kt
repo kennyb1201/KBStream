@@ -34,14 +34,16 @@ internal object AutoplayTrace {
         cap: Int,
         /** A reason the caller knows and this layer cannot: "resolve failed",
          * "probe dead", "collection set". Null means "ask the rules". */
-        note: (Stream) -> String? = { null }
+        note: (Stream) -> String? = { null },
+        context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): String {
+        val effectiveContext = context.withStreamDeclarations(candidates, season)
         val index = if (picked == null) -1 else candidates.indexOfFirst { it === picked }
         val passed =
             if (index > 0) {
                 (0 until index).map { position ->
                     val row = candidates[position]
-                    "${position + 1} ${note(row) ?: reasonFor(row, season, episode, cap)}"
+                    "${position + 1} ${note(row) ?: reasonFor(row, season, episode, cap, effectiveContext)}"
                 }
             } else {
                 emptyList()
@@ -52,7 +54,14 @@ internal object AutoplayTrace {
                 append("none/${candidates.size} (nothing startable)")
             } else {
                 append("#${index + 1}/${candidates.size} · ")
-                append(StreamRanker.explain(picked))
+                append(
+                    StreamRanker.explain(
+                        picked,
+                        episode = if (season != null && episode != null) season to episode else null,
+                        runtimeMinutes = effectiveContext.runtimeMinutes,
+                        context = effectiveContext
+                    )
+                )
             }
             // Rows ABOVE the pick, in list order: the question the field report
             // asked, answered in the order it was asked.
@@ -68,12 +77,16 @@ internal object AutoplayTrace {
         row: Stream,
         season: Int?,
         episode: Int?,
-        cap: Int
+        cap: Int,
+        context: EpisodeMatch.Context
     ): String {
         if (!EpisodeMatch.isAutoplayCandidate(row)) return "not-playable"
         if (StreamRanker.isKnownBadStream(row)) return "sunk"
         if (season != null && episode != null) {
-            if (EpisodeMatch.isOtherEpisode(row, season, episode)) return "wrong-episode"
+            if (EpisodeMatch.equivalence(row, season, episode, context) != null) {
+                return "segment-equivalent"
+            }
+            if (EpisodeMatch.isOtherEpisode(row, season, episode, context)) return "wrong-episode"
             if (EpisodeMatch.isSeasonPack(row, null)) return "season-pack"
         }
         if (!AutoPlayQuality.atOrUnderCap(row, cap)) return "above-ceiling"

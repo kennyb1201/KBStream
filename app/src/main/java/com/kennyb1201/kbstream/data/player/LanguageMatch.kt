@@ -34,7 +34,8 @@ object LanguageMatch {
         "zh" to setOf("zh", "chi", "zho", "cmn", "yue"),
         "pt" to setOf("pt", "por"),
         "it" to setOf("it", "ita"),
-        "ru" to setOf("ru", "rus")
+        "ru" to setOf("ru", "rus"),
+        "uk" to setOf("uk", "ukr")
     )
 
     private val BY_TAG: Map<String, String> =
@@ -100,5 +101,56 @@ object LanguageMatch {
             // Known and different: certainly not what was asked for.
         }
         return null
+    }
+
+    /**
+     * True when every in-file audio track is canonically tagged in a language
+     * other than [preferred]: at least one track exists, no track is untagged or
+     * undetermined, and none matches what the viewer asked for. This is the
+     * ready-time wrong-language verdict; a blank preference or an untagged
+     * track is never a known-wrong file.
+     */
+    fun knownWrongOnly(languages: List<String?>, preferred: String?): Boolean {
+        val want = canonical(preferred) ?: return false
+        if (languages.isEmpty()) return false
+        return languages.all { tag ->
+            val have = canonical(tag) ?: return@all false
+            have != want
+        }
+    }
+
+    /**
+     * The language a remembered audio pick asks for, before the per-title
+     * language and then the global preference: the signature names the track
+     * the viewer actually chose, and that choice must survive a changed
+     * per-title setting or an encode whose codec/channels differ.
+     */
+    fun playbackLanguage(signature: String?, perTitle: String?, global: String?): String {
+        val fromSignature = canonical(signature?.substringBefore('|'))
+        if (fromSignature != null) return fromSignature
+        val fromTitle = canonical(perTitle)
+        if (fromTitle != null) return fromTitle
+        return canonical(global).orEmpty()
+    }
+
+    /** Human-readable label for a language tag, for warning toasts. */
+    fun displayName(tag: String?): String {
+        val code = canonical(tag) ?: return "unknown"
+        return when (code) {
+            "en" -> "English"
+            "uk" -> "Ukrainian"
+            "fr" -> "French"
+            "de" -> "German"
+            "es" -> "Spanish"
+            "it" -> "Italian"
+            "pt" -> "Portuguese"
+            "ru" -> "Russian"
+            "pl" -> "Polish"
+            "ja" -> "Japanese"
+            "ko" -> "Korean"
+            "zh" -> "Chinese"
+            "hi" -> "Hindi"
+            else -> code.uppercase()
+        }
     }
 }
