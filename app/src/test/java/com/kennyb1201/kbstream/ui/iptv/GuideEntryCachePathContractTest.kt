@@ -135,7 +135,7 @@ class GuideEntryCachePathContractTest {
         )
         assertTrue(
             "and the line still says whether the sidebar was showing",
-            grid.contains("\"sidebar=\$sidebarVisible\"")
+            grid.contains("\"sidebar=\$sidebarVisible overlay=\$overlayMode\"")
         )
     }
 
