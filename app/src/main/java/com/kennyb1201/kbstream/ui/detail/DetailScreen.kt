@@ -943,7 +943,7 @@ private data class SeasonMenuTarget(
     val episodeNumbers: List<Int>
 )
 
-private data class EpisodeMenuTarget(
+internal data class EpisodeMenuTarget(
     val season: Int,
     val episode: Int,
     val episodeTitle: String?,
