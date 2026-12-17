@@ -118,7 +118,9 @@ import com.kennyb1201.kbstream.ui.addons.AddonsScreen
 import com.kennyb1201.kbstream.ui.collection.CollectionScreen
 import com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash
 import com.kennyb1201.kbstream.ui.components.splashBackConsumes
+import com.kennyb1201.kbstream.ui.components.TopBarDestination
 import com.kennyb1201.kbstream.ui.components.TvTopBarOverlay
+import com.kennyb1201.kbstream.ui.components.tvTopBarDestination
 import com.kennyb1201.kbstream.ui.components.KBFeedbackHost
 import com.kennyb1201.kbstream.ui.components.KBHeroTransition
 import com.kennyb1201.kbstream.ui.components.LocalKBHeroTransition
@@ -592,6 +594,9 @@ private fun Screen.hostsAppTopBar(): Boolean = when (this) {
 
     else -> true
 }
+
+/** The current destination the shell's bar marks, or null off the five. */
+private fun Screen.appTopBarDestination(): TopBarDestination? = tvTopBarDestination()
 
 // Screen persistence (rememberSaveable) — the saver, the JSON screen codec,
 // and the stream navigation keys all live in NavStateSerialization.kt.
@@ -3302,6 +3307,7 @@ fun AppRoot(
 
     if (appTopBarArmed && appTopBarVisible) {
         TvTopBarOverlay(
+            currentDestination = screen.appTopBarDestination(),
             onDismiss = { appTopBarVisible = false },
             onOpenHome = {
                 appTopBarVisible = false

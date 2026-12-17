@@ -12,13 +12,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
@@ -42,6 +47,7 @@ import com.kennyb1201.kbstream.ui.components.rememberHomeRailsListState
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -70,6 +76,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,12 +85,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -91,13 +100,18 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -194,6 +208,11 @@ import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_EASE
+import com.kennyb1201.kbstream.ui.components.TopBarDestination
+import com.kennyb1201.kbstream.ui.components.TopBarIndicatorBounds
+import com.kennyb1201.kbstream.ui.components.TvTopBarScrim
+import com.kennyb1201.kbstream.ui.components.topBarIndicatorShouldSnap
+import com.kennyb1201.kbstream.ui.components.topBarIndicatorTarget
 import com.kennyb1201.kbstream.ui.components.KB_PANEL_ENTER_MS
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KB_SCREEN_TRANSITION_MS
@@ -232,11 +251,10 @@ import com.kennyb1201.kbstream.ui.detail.StreamsTarget
 import com.kennyb1201.kbstream.ui.theme.ArtworkTintGradient
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
-import com.kennyb1201.kbstream.ui.theme.KBFocusNone
 import com.kennyb1201.kbstream.ui.theme.KBPlum
 import com.kennyb1201.kbstream.ui.theme.KBRust
 import com.kennyb1201.kbstream.ui.theme.rememberArtworkTintState
-import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBSteel
@@ -458,25 +476,53 @@ internal fun isHomeFocusMoveKey(key: Key): Boolean = when (key) {
 }
 
 /**
- * One chip of the top bar: the shared surface chrome and nothing else.
+ * One measured item of the floating top-bar pill.
  *
- * The bar holds two kinds of chip now - word chips and the profile avatar - and
- * they must stay identical in size, focus ring and press behavior, so the
- * chrome lives here once instead of being copied per chip.
+ * Items are hand-rolled transparent capsules over the shared sliding
+ * indicator layer. Each item reports its own bounds for the indicator and its
+ * focus for the ring and the icon/label swap. Down still dismisses the bar
+ * through the preview key handler the old chip carried.
  */
 @Composable
-private fun TopBarChip(
+private fun TopBarItem(
+    itemKey: String,
+    role: Role,
+    contentDescription: String,
+    selected: Boolean?,
+    onFocused: (String) -> Unit,
+    onBounds: (String, Rect) -> Unit,
     onClick: () -> Unit,
     onDismiss: () -> Unit,
-    onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    content: @Composable (focused: Boolean) -> Unit
 ) {
-    androidx.tv.material3.Surface(
-        onClick = onClick,
+    var focused by remember(itemKey) { mutableStateOf(false) }
+    val interactionSource = remember(itemKey) { MutableInteractionSource() }
+    val interactionModifier = if (selected != null) {
+        Modifier.selectable(
+            selected = selected,
+            interactionSource = interactionSource,
+            indication = null,
+            role = role,
+            onClick = onClick
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            role = role,
+            onClick = onClick
+        )
+    }
+    Box(
         modifier = modifier
-            .onFocusChanged {
-                onFocusChange(it.isFocused)
+            .height(48.dp)
+            .onGloballyPositioned { coordinates ->
+                onBounds(itemKey, coordinates.boundsInParent())
+            }
+            .onFocusChanged { state ->
+                focused = state.isFocused
+                if (state.isFocused) onFocused(itemKey)
             }
             .onPreviewKeyEvent { event ->
                 if (
@@ -488,157 +534,76 @@ private fun TopBarChip(
                 } else {
                     false
                 }
-            },
-        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(
-            shape = KBShapeSmall
-        ),
-        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = KBTextHi.copy(alpha = 0.76f),
-            focusedContainerColor = KBAccent.copy(alpha = 0.28f),
-            focusedContentColor = KBTextHi,
-            pressedContainerColor = KBAccent.copy(alpha = 0.28f),
-            pressedContentColor = KBTextHi
-        ),
-        border = androidx.tv.material3.ClickableSurfaceDefaults.border(
-            border = androidx.tv.material3.Border(
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    Color.Transparent
-                ),
-                shape = KBShapeSmall
-            ),
-            focusedBorder = androidx.tv.material3.Border(
-                border = androidx.compose.foundation.BorderStroke(
-                    2.dp,
-                    KBAccent
-                ),
-                shape = KBShapeSmall
+            }
+            .clip(KBShapePill)
+            .border(
+                width = 2.dp,
+                color = if (focused) KBAccent else Color.Transparent,
+                shape = KBShapePill
             )
-        ),
-        glow = androidx.tv.material3.ClickableSurfaceDefaults.glow(),
-        // No growth, on purpose: a top-bar chip is about as wide as its label
-        // plus the dismiss affordance beside it, so growing it would move the
-        // bar. This is exactly the case KBFocusNone in the theme names -- the
-        // container / border / content swap is the whole focus cue. It was the
-        // last raw focus-scale literal left in the app.
-        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(
-            focusedScale = KBFocusNone
-        )
+            .then(interactionModifier)
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = contentDescription
+            },
+        contentAlignment = Alignment.Center
     ) {
-        content()
+        content(focused)
     }
 }
 
 @Composable
 private fun TopActionItem(
-    label: String,
+    destination: TopBarDestination,
+    isCurrent: Boolean,
+    onFocused: (String) -> Unit,
+    onBounds: (String, Rect) -> Unit,
     onClick: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var focused by remember { mutableStateOf(false) }
-
-    TopBarChip(
+    TopBarItem(
+        itemKey = destination.name,
+        role = Role.Tab,
+        contentDescription = destination.label,
+        selected = isCurrent,
+        onFocused = onFocused,
+        onBounds = onBounds,
         onClick = onClick,
         onDismiss = onDismiss,
-        onFocusChange = { focused = it },
         modifier = modifier
-    ) {
-        Text(
-            text = label,
-            // A chip label, so it takes the chip's text slot rather than a
-            // 13sp literal: no such slot exists in the type scale, and the
-            // whole cluster of 13sp text on this screen (chip, meta line,
-            // separator, resume label) was the last place the app wrote its
-            // own size instead of naming a role.
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
-            modifier = Modifier.padding(
-                horizontal = 12.dp,
-                vertical = 8.dp
-            )
-        )
-    }
-}
-
-/**
- * The top bar's profile button: the active profile's avatar instead of its name.
- *
- * The name was a word taking a chip's worth of width to say what the avatar
- * already says, and the avatar is the mark the viewer just chose on the picker -
- * so the bar carries the same one, and the name survives only as the initial on
- * a generic avatar (same precedence as the picker: an uploaded or linked image
- * wins, otherwise the index's hue pair).
- *
- * The avatar is the one control on this bar that is a picture rather than a
- * word, and at 26dp it read as too small from the couch - the word chips
- * around it are ~32dp of type set at 13sp. [avatarSize] is that size again,
- * picked for the same viewing distance rather than for the chip.
- *
- * The chip's own padding absorbs the difference, so the bar gains a little
- * height and nothing else moves: the avatar still leads the bar before
- * SEARCH, and the focus ring still comes from the chip's own chrome.
- */
-@Composable
-private fun TopProfileItem(
-    name: String,
-    avatarIndex: Int,
-    customAvatarUrl: String?,
-    onClick: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var focused by remember { mutableStateOf(false) }
-    val itemContext = LocalContext.current
-    val (avatarBg, avatarFg) = ProfileManager.AVATAR_COLORS[
-        avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)
-    ]
-
-    // One size for both branches: the linked image and the generic tile are the
-    // same control, so they must measure the same.
-    val avatarSize = 38.dp
-
-    TopBarChip(
-        onClick = onClick,
-        onDismiss = onDismiss,
-        onFocusChange = { focused = it },
-        modifier = modifier
-    ) {
-        Box(
-            modifier = Modifier.padding(
-                horizontal = 10.dp,
-                vertical = 1.dp
-            ),
-            contentAlignment = Alignment.Center
+    ) { focused ->
+        val active = focused || isCurrent
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (customAvatarUrl != null) {
-                AsyncImage(
-                    model = remember(itemContext, customAvatarUrl) {
-                        ImageRequest.Builder(itemContext)
-                            .data(customAvatarUrl)
-                            .crossfade(false)
-                            .build()
-                    },
-                    contentDescription = name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(avatarSize)
-                        .clip(CircleShape)
+            Icon(
+                imageVector = if (active) {
+                    destination.selectedIcon
+                } else {
+                    destination.unselectedIcon
+                },
+                contentDescription = null,
+                tint = if (active) KBTextHi else KBTextLo,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = destination.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) KBTextHi else KBTextLo,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(avatarSize)
-                        .clip(CircleShape)
-                        .background(Color(avatarBg)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = name.take(1).uppercase(),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(avatarFg)
+                if (isCurrent) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .background(KBAccent, CircleShape)
                     )
                 }
             }
@@ -647,16 +612,84 @@ private fun TopProfileItem(
 }
 
 /**
- * The top bar itself: profile, HOME, SEARCH, TV GUIDE, LIBRARY, SETTINGS.
+ * The top bar's profile button: a 38dp avatar in a 56dp slot at the pill's
+ * left end. It participates in the sliding indicator like any item, but never
+ * carries a current-dot (it is a door, not a destination).
+ */
+@Composable
+private fun TopProfileItem(
+    name: String,
+    avatarIndex: Int,
+    customAvatarUrl: String?,
+    onFocused: (String) -> Unit,
+    onBounds: (String, Rect) -> Unit,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val itemContext = LocalContext.current
+    val (avatarBg, avatarFg) = ProfileManager.AVATAR_COLORS[
+        avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)
+    ]
+    val avatarSize = 38.dp
+
+    TopBarItem(
+        itemKey = "avatar",
+        role = Role.Button,
+        contentDescription = name,
+        selected = null,
+        onFocused = onFocused,
+        onBounds = onBounds,
+        onClick = onClick,
+        onDismiss = onDismiss,
+        modifier = modifier.width(56.dp)
+    ) {
+        if (customAvatarUrl != null) {
+            AsyncImage(
+                model = remember(itemContext, customAvatarUrl) {
+                    ImageRequest.Builder(itemContext)
+                        .data(customAvatarUrl)
+                        .crossfade(false)
+                        .build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(avatarSize)
+                    .clip(CircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(avatarSize)
+                    .clip(CircleShape)
+                    .background(Color(avatarBg)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = name.take(1).uppercase(),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(avatarFg)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The TV top bar: a floating translucent pill with the profile avatar, a
+ * divider, and Home, Search, TV Guide, Library, Settings as a right-aligned
+ * cluster. [currentDestination] marks where the viewer is with a filled icon,
+ * a bright label and a small accent dot; focus is a separate cue (sliding
+ * indicator + ring). Home is always present, on Home too.
  *
- * [onOpenHome] is null on Home, where the bar already belongs to the screen
- * that chip would navigate to, and set everywhere else: the app shell hosts
- * this same bar over the other TV screens (see TvTopBarOverlay), and HOME is
- * the way back from any of them. The chip leads the words so a bar that is
- * summoned from elsewhere lands its focus on the way home.
+ * One composable serves both hosts (Home and TvTopBarOverlay), so the pill
+ * geometry and surface values live here and only here.
  */
 @Composable
 internal fun TopActionBar(
+    currentDestination: TopBarDestination?,
     onSearch: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -665,94 +698,129 @@ internal fun TopActionBar(
     firstActionFocusRequester: FocusRequester,
     onBarFocusChanged: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onOpenHome: (() -> Unit)? = null
+    onOpenHome: () -> Unit
 ) {
-    // Quick profile switch lives on the top bar: the button IS the active
-    // profile, so it's obvious what's running and one click swaps profiles
-    // (ProfilePicker → setActive → Home rails reload). Before any profile
-    // exists the active one is null and the chip has nothing to show - it falls
-    // back to the letter tile, exactly like the picker's fallback.
-    //
-    // It leads the bar instead of trailing the words, because the avatar is the
-    // identity control the viewer reaches for first. The first WORD chip keeps
-    // the row's first-focus requester - HOME where there is one, SEARCH on Home
-    // itself - so opening the bar lands there and a single D-pad left reaches
-    // the profile.
     val activeProfile by
         ProfileManager.activeProfile
             .collectAsStateWithLifecycle()
-    val profileName = activeProfile?.name?.takeIf { it.isNotBlank() } ?: "PROFILES"
-    Row(
+    val profileName = activeProfile?.name?.takeIf { it.isNotBlank() } ?: "Profiles"
+
+    val itemBounds = remember { mutableStateMapOf<String, TopBarIndicatorBounds>() }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    val indicatorMotionMs = rememberMotionMs(180)
+    val targetBounds = topBarIndicatorTarget(focusedKey, itemBounds)
+    val indicatorLeft = remember { Animatable(0f) }
+    val indicatorWidth = remember { Animatable(0f) }
+    var indicatorSeeded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(targetBounds, indicatorMotionMs) {
+        val target = targetBounds ?: return@LaunchedEffect
+        if (topBarIndicatorShouldSnap(indicatorSeeded, indicatorMotionMs)) {
+            indicatorLeft.snapTo(target.left)
+            indicatorWidth.snapTo(target.width)
+            indicatorSeeded = true
+        } else {
+            launch {
+                indicatorLeft.animateTo(
+                    targetValue = target.left,
+                    animationSpec = tween(indicatorMotionMs, easing = KB_EASE)
+                )
+            }
+            launch {
+                indicatorWidth.animateTo(
+                    targetValue = target.width,
+                    animationSpec = tween(indicatorMotionMs, easing = KB_EASE)
+                )
+            }
+        }
+    }
+
+    val density = LocalDensity.current
+    val onFocused: (String) -> Unit = { key -> focusedKey = key }
+    val onBounds: (String, Rect) -> Unit = { key, bounds ->
+        val measured = TopBarIndicatorBounds(bounds.left, bounds.width)
+        if (itemBounds[key] != measured) itemBounds[key] = measured
+    }
+    val destinationClicks = mapOf(
+        TopBarDestination.HOME to {
+            if (currentDestination == TopBarDestination.HOME) onDismiss() else onOpenHome()
+        },
+        TopBarDestination.SEARCH to onSearch,
+        TopBarDestination.GUIDE to onOpenGuide,
+        TopBarDestination.LIBRARY to onOpenLibrary,
+        TopBarDestination.SETTINGS to onOpenSettings
+    )
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                horizontal = 20.dp,
-                vertical = 14.dp
-            )
-            // The bar's own report of where focus is: `hasFocus` is true for a
-            // node whose descendant holds it, so this covers every chip and
-            // needs no per-chip wiring. Home's hand-off reads it instead of
-            // trusting requestFocus()'s answer (see the hand-off effect).
-            .onFocusChanged { onBarFocusChanged(it.hasFocus) },
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 40.dp, end = 40.dp, top = 20.dp)
+            .height(64.dp)
+            .shadow(12.dp, KBShapePill)
+            .clip(KBShapePill)
+            .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapePill)
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
     ) {
-        TopProfileItem(
-            name = profileName,
-            avatarIndex = activeProfile?.avatarIndex ?: 0,
-            customAvatarUrl = activeProfile?.customAvatarUrl ?: activeProfile?.avatarData,
-            onClick = onSwitchProfile,
-            onDismiss = onDismiss,
-            modifier = Modifier.padding(end = 8.dp)
-        )
-
-        if (onOpenHome != null) {
-            TopActionItem(
-                label = "HOME",
-                onClick = onOpenHome,
-                onDismiss = onDismiss,
-                modifier = Modifier
-                    .focusRequester(firstActionFocusRequester)
-                    .padding(end = 8.dp)
-            )
-        }
-
-        TopActionItem(
-            label = "SEARCH",
-            onClick = onSearch,
-            onDismiss = onDismiss,
+        Box(
             modifier = Modifier
-                .then(
-                    // Home has no HOME chip, so the first chip below is still
-                    // where the hand-off must land there.
-                    if (onOpenHome == null) {
-                        Modifier.focusRequester(firstActionFocusRequester)
-                    } else {
-                        Modifier
-                    }
+                .fillMaxSize()
+                .padding(8.dp)
+        ) {
+            if (indicatorSeeded) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(indicatorLeft.value.roundToInt(), 0) }
+                        .width(with(density) { indicatorWidth.value.toDp() })
+                        .height(48.dp)
+                        .background(KBAccent.copy(alpha = 0.18f), KBShapePill)
+                        .border(1.dp, KBAccent.copy(alpha = 0.35f), KBShapePill)
                 )
-                .padding(end = 8.dp)
-        )
-
-        TopActionItem(
-            label = "TV GUIDE",
-            onClick = onOpenGuide,
-            onDismiss = onDismiss,
-            modifier = Modifier.padding(end = 8.dp)
-        )
-
-        TopActionItem(
-            label = "LIBRARY",
-            onClick = onOpenLibrary,
-            onDismiss = onDismiss,
-            modifier = Modifier.padding(end = 8.dp)
-        )
-
-        TopActionItem(
-            label = "SETTINGS",
-            onClick = onOpenSettings,
-            onDismiss = onDismiss
-        )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // The bar's own report of where focus is: `hasFocus` is true for a
+                    // node whose descendant holds it, so this covers every item and
+                    // needs no per-item wiring. Home's hand-off reads it instead of
+                    // trusting requestFocus()'s answer (see the hand-off effect).
+                    .onFocusChanged { onBarFocusChanged(it.hasFocus) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TopProfileItem(
+                    name = profileName,
+                    avatarIndex = activeProfile?.avatarIndex ?: 0,
+                    customAvatarUrl = activeProfile?.customAvatarUrl ?: activeProfile?.avatarData,
+                    onFocused = onFocused,
+                    onBounds = onBounds,
+                    onClick = onSwitchProfile,
+                    onDismiss = onDismiss
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(32.dp)
+                        .background(KBTextLo.copy(alpha = 0.18f))
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                TopBarDestination.entries.forEach { destination ->
+                    TopActionItem(
+                        destination = destination,
+                        isCurrent = destination == currentDestination,
+                        onFocused = onFocused,
+                        onBounds = onBounds,
+                        onClick = {
+                            destinationClicks[destination]?.invoke()
+                        },
+                        onDismiss = onDismiss,
+                        modifier = if (destination == TopBarDestination.HOME) {
+                            Modifier.focusRequester(firstActionFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -8939,20 +9007,9 @@ fun HomeScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                KBVoid.copy(alpha = .96f),
-                                KBVoid.copy(alpha = .72f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            ) {
+            TvTopBarScrim {
                 TopActionBar(
+                    currentDestination = TopBarDestination.HOME,
                     onSearch = onSearch,
                     onOpenGuide = onOpenGuide,
                     onOpenLibrary = onOpenLibrary,
@@ -8962,6 +9019,9 @@ fun HomeScreen(
                         topBarFocusRequester,
                     onBarFocusChanged = { topBarHasFocus = it },
                     onDismiss = {
+                        dismissTopBar()
+                    },
+                    onOpenHome = {
                         dismissTopBar()
                     }
                 )

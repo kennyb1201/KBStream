@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun TvTopBarOverlay(
+    currentDestination: TopBarDestination?,
     onDismiss: () -> Unit,
     onOpenHome: () -> Unit,
     onSearch: () -> Unit,
@@ -62,17 +64,6 @@ internal fun TvTopBarOverlay(
     onSwitchProfile: () -> Unit
 ) {
     val motionMs = rememberMotionMs(KB_SCREEN_TRANSITION_MS)
-    // The bar recomposes while it slides; the scrim is a pure function of
-    // KBVoid, so rebuild the Brush once, not per frame.
-    val topScrim = remember(KBVoid) {
-        Brush.verticalGradient(
-            colors = listOf(
-                KBVoid.copy(alpha = .96f),
-                KBVoid.copy(alpha = .72f),
-                Color.Transparent
-            )
-        )
-    }
     val firstChip = remember { FocusRequester() }
     var barHasFocus by remember { mutableStateOf(false) }
     // The window is new, so the reveal has to be animated explicitly: visible=true
@@ -113,12 +104,9 @@ internal fun TvTopBarOverlay(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(topScrim)
-                ) {
+                TvTopBarScrim {
                     TopActionBar(
+                        currentDestination = currentDestination,
                         onSearch = onSearch,
                         onOpenGuide = onOpenGuide,
                         onOpenLibrary = onOpenLibrary,
@@ -144,3 +132,33 @@ internal fun TvTopBarOverlay(
  * from looping forever.
  */
 private const val TOP_BAR_OVERLAY_FOCUS_ATTEMPTS = 30
+
+/**
+ * The softened scrim behind the floating pill: full-width, 140dp tall,
+ * KBVoid 0.72 -> 0.35 -> transparent. The pill now carries its own surface, so
+ * the scrim only has to quiet bright art at the pill's edges.
+ *
+ * Shared by both hosts (Home's AnimatedVisibility box and this overlay) so the
+ * two can never drift. The brush is remembered on KBVoid; it does not rebuild
+ * per frame while the bar slides or the indicator animates.
+ */
+@Composable
+internal fun TvTopBarScrim(content: @Composable () -> Unit) {
+    val topScrim = remember(KBVoid) {
+        Brush.verticalGradient(
+            colors = listOf(
+                KBVoid.copy(alpha = 0.72f),
+                KBVoid.copy(alpha = 0.35f),
+                Color.Transparent
+            )
+        )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp)
+            .background(topScrim)
+    ) {
+        content()
+    }
+}
