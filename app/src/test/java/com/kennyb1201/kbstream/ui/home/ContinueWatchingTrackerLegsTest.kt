@@ -374,8 +374,10 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "one unresolvable show drops that row only",
-            loader.contains("runCatchingCancellable {") &&
-                loader.contains(".getOrNull()")
+            loader.contains("buildInRecencyBatches(") &&
+                viewModel().contains(
+                    "val result = runCatchingCancellable { build(item) }.getOrNull()"
+                )
         )
         assertTrue(
             "and the leg logs the Simkl line's shape",
