@@ -209,10 +209,11 @@ class DetailTopFallThroughContractTest {
             )
         )
         assertEquals(
-            "and the page's eleven content rows are untouched - the strip is the " +
+            "and the page's content rows are untouched apart from the episode-order " +
+                "and episode-card rows added by spec 2026-12-16 F3 - the strip is the " +
                 "route into them and the overview's toggle is the first row below " +
                 "it (2026-11-22)",
-            13,
+            16,
             DetailRow.entries.size
         )
     }

@@ -205,10 +205,11 @@ class DetailVerticalAuditContractTest {
             ) && detail.contains("|| focusTopOfPage(\"toggle-up\")")
         )
         assertEquals(
-            "T6: the page's eleven content rows are untouched - the strip is the " +
+            "T6: the page's content rows are untouched apart from the episode-order " +
+                "and episode-card rows added by spec 2026-12-16 F3 - the strip is the " +
                 "route INTO them, and the overview's toggle is the first row below " +
                 "it (2026-11-22), rather than around a miss",
-            13,
+            16,
             DetailRow.entries.size
         )
         assertTrue(

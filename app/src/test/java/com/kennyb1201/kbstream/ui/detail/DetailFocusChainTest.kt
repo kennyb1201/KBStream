@@ -33,7 +33,10 @@ class DetailFocusChainTest {
         // fits its four collapsed lines.
         overview: Boolean = false,
         keywords: Boolean = false,
+        providers: Boolean = false,
         episodes: Boolean = false,
+        episodeOrder: Boolean = false,
+        episodeCards: Boolean = false,
         people: Boolean = false,
         network: Boolean = false,
         production: Boolean = false,
@@ -45,7 +48,10 @@ class DetailFocusChainTest {
         hasGenreRow = genre,
         hasOverviewRow = overview,
         hasKeywordsRow = keywords,
+        hasProvidersRow = providers,
         hasEpisodesRow = episodes,
+        hasEpisodeOrderRow = episodeOrder,
+        hasEpisodeCardsRow = episodeCards,
         hasPeopleRow = people,
         hasNetworkRow = network,
         hasProductionRow = production,
@@ -85,7 +91,10 @@ class DetailFocusChainTest {
             genre = true,
             overview = true,
             keywords = true,
+            providers = true,
             episodes = true,
+            episodeOrder = true,
+            episodeCards = true,
             people = true,
             network = true,
             production = true,
@@ -426,6 +435,42 @@ class DetailFocusChainTest {
     }
 
     @Test
+    fun `the episode-order row sits between the season chips and the episode cards`() {
+        val withOrder = presence(episodes = true, episodeOrder = true, episodeCards = true)
+        assertEquals(
+            DetailRow.EPISODE_ORDER,
+            DetailFocusChain.nextRow(DetailRow.EPISODES, DetailFocusDirection.DOWN, withOrder)
+        )
+        assertEquals(
+            DetailRow.EPISODE_CARDS,
+            DetailFocusChain.nextRow(DetailRow.EPISODE_ORDER, DetailFocusDirection.DOWN, withOrder)
+        )
+        assertEquals(
+            DetailRow.EPISODE_ORDER,
+            DetailFocusChain.nextRow(DetailRow.EPISODE_CARDS, DetailFocusDirection.UP, withOrder)
+        )
+        assertEquals(
+            DetailRow.EPISODES,
+            DetailFocusChain.nextRow(DetailRow.EPISODE_ORDER, DetailFocusDirection.UP, withOrder)
+        )
+
+        val withoutOrder = presence(episodes = true, episodeCards = true)
+        assertEquals(
+            "without an alternate order the season chips still go straight to the cards",
+            DetailRow.EPISODE_CARDS,
+            DetailFocusChain.nextRow(DetailRow.EPISODES, DetailFocusDirection.DOWN, withoutOrder)
+        )
+        assertEquals(
+            DetailRow.EPISODES,
+            DetailFocusChain.nextRow(DetailRow.EPISODE_CARDS, DetailFocusDirection.UP, withoutOrder)
+        )
+        assertFalse(
+            "the order row is absent when the show offers only one order",
+            DetailFocusChain.exists(DetailRow.EPISODE_ORDER, withoutOrder)
+        )
+    }
+
+    @Test
     fun `up out of the episode row reaches the tag rail above it`() {
         val withTags = presence(keywords = true, episodes = true)
         assertEquals(
@@ -449,6 +494,8 @@ class DetailFocusChainTest {
                 overview = row == DetailRow.OVERVIEW,
                 keywords = row == DetailRow.KEYWORDS,
                 episodes = row == DetailRow.EPISODES,
+                episodeOrder = row == DetailRow.EPISODE_ORDER,
+                episodeCards = row == DetailRow.EPISODE_CARDS,
                 people = row == DetailRow.PEOPLE,
                 network = row == DetailRow.NETWORK,
                 production = row == DetailRow.PRODUCTION,
@@ -481,7 +528,10 @@ class DetailFocusChainTest {
         val page = presence(
             genre = true,
             keywords = true,
+            providers = true,
             episodes = true,
+            episodeOrder = true,
+            episodeCards = true,
             people = true,
             network = true,
             production = true,

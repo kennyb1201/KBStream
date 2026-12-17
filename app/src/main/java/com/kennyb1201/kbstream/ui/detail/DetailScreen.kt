@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -158,9 +159,13 @@ import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.image.allowBackdropHardware
 import com.kennyb1201.kbstream.data.images.ImageOverrides
+import com.kennyb1201.kbstream.data.tmdb.WatchProviders
+import com.kennyb1201.kbstream.data.tmdb.forKids
 import com.kennyb1201.kbstream.data.tmdb.tmdbImage
+import com.kennyb1201.kbstream.data.tmdb.watchProviderLogoGroup
 import com.kennyb1201.kbstream.data.tmdb.writers
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.simkl.getKnownSimklStatus
 import com.kennyb1201.kbstream.data.youtube.InnerTubeExtractor
 import com.kennyb1201.kbstream.data.youtube.PlayableSource
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
@@ -217,6 +222,7 @@ import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.rememberTasteSignal
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
+import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -551,6 +557,7 @@ private const val RATINGS_ROW_KEY = "ratingsrow"
 private const val DETAIL_FACTS_ROW_KEY = "detailfacts"
 private const val EPISODE_ORDER_ROW_KEY = "episode-order"
 private const val KEYWORDS_ROW_KEY = "keywordsrow"
+private const val PROVIDERS_ROW_KEY = "providersrow"
 private const val PEOPLE_ROW_KEY = "peoplerow"
 private const val NETWORK_ROW_KEY = "networkrow"
 private const val PRODUCTION_ROW_KEY = "productionrow"
@@ -1984,6 +1991,7 @@ fun DetailScreen(
     // [railStateFor]): without one the rail could be entered by column only
     // while the card in that column happened to be composed already.
     val reviewsRowState = rememberIdleLazyListState()
+    val episodeOrderRowState = rememberIdleLazyListState()
 
     /**
      * Where a card of the rail keyed [rowKey] sits right now: the record a
@@ -2043,6 +2051,7 @@ fun DetailScreen(
         COLLECTION_ROW_KEY -> collectionRowState
         RECS_ROW_KEY -> recsRowState
         REVIEWS_ROW_KEY -> reviewsRowState
+        EPISODE_ORDER_ROW_KEY -> episodeOrderRowState
         MEDIA_ROW_KEY -> mediaRowState
         else -> null
     }
@@ -2314,7 +2323,10 @@ fun DetailScreen(
 
     /** Whether the episode effects may still pull the focus and scroll. */
     fun episodeAutoFocusAllowed(): Boolean =
-        lastChainLandingRow == null || lastChainLandingRow == DetailRow.EPISODES
+        lastChainLandingRow == null ||
+            lastChainLandingRow == DetailRow.EPISODES ||
+            lastChainLandingRow == DetailRow.EPISODE_ORDER ||
+            lastChainLandingRow == DetailRow.EPISODE_CARDS
 
     val meta by viewModel.meta.collectAsStateWithLifecycle()
     val mdbListRatings by viewModel.mdbListRatings.collectAsStateWithLifecycle()
@@ -2326,6 +2338,8 @@ fun DetailScreen(
     // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
     // keywords row below is dropped while it is set.
     val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
+    // Where to Watch (spec 2026-12-16): lazy, separate from the Detail payload.
+    val watchProviders by viewModel.watchProviders.collectAsStateWithLifecycle()
 
     // AnimeThemes' openings and endings for the Media row's fourth page (spec
     // 2026-11-13). One lookup per Detail open, gated on TMDB's Animation genre
@@ -2440,7 +2454,13 @@ fun DetailScreen(
             )
     }
     // F16: TVDB clearlogo is the last rung, only when TMDB and Fanart miss.
-    val clearLogoUrl = tmdbLogoUrl ?: fanartLogoUrl ?: tvdbArt?.clearLogo?.takeIf { it.isNotBlank() }
+    // F4: a user-set logo (clearart/character art) wins over every automatic rung.
+    val logoOverridePaths = rememberImageOverridePaths()
+    val clearLogoUrl = imageOverrideLogoUrl(
+        paths = logoOverridePaths,
+        tmdbId = tmdbDetail?.id,
+        fallbackUrl = tmdbLogoUrl ?: fanartLogoUrl ?: tvdbArt?.clearLogo?.takeIf { it.isNotBlank() }
+    )
     // Hand the resolved logo up as soon as it exists.
     LaunchedEffect(clearLogoUrl) {
         clearLogoUrl?.takeIf { it.isNotBlank() }?.let(onClearLogoResolved)
@@ -2775,6 +2795,11 @@ fun DetailScreen(
             tvdb = tvdbArt
         )
     }
+    val mediaBanners = remember(fanartMediaArt) { DetailMediaArt.banners(fanartMediaArt) }
+    val mediaThumbs = remember(fanartMediaArt) { DetailMediaArt.thumbs(fanartMediaArt) }
+    val mediaClearart = remember(fanartMediaArt) { DetailMediaArt.clearart(fanartMediaArt) }
+    val mediaCharacterArt = remember(fanartMediaArt) { DetailMediaArt.characterArt(fanartMediaArt) }
+    val mediaDiscArt = remember(fanartMediaArt) { DetailMediaArt.discArt(fanartMediaArt) }
 
     /**
      * The row's pages, in the order its strip shows them, and the page the
@@ -2793,12 +2818,20 @@ fun DetailScreen(
             ?: initialBackdrop
     }
 
-    val mediaTabs = remember(mediaVideos, mediaBackdrops, mediaPosters, animeThemes) {
+    val mediaTabs = remember(
+        mediaVideos, mediaBackdrops, mediaPosters, animeThemes,
+        mediaBanners, mediaThumbs, mediaClearart, mediaCharacterArt, mediaDiscArt
+    ) {
         DetailMediaRow.tabs(
             mediaVideos.size,
             mediaBackdrops.size,
             mediaPosters.size,
-            animeThemes.size
+            animeThemes.size,
+            mediaBanners.size,
+            mediaThumbs.size,
+            mediaClearart.size,
+            mediaCharacterArt.size,
+            mediaDiscArt.size
         )
     }
     // Remembered for the LIFE of the title, not keyed on the tab list: the list
@@ -2819,12 +2852,19 @@ fun DetailScreen(
     // recomposition of a screen that recomposes constantly (position ticks,
     // badge updates, focus moves): which URL a card shows, what its badge says,
     // what shape it draws and which video it plays are [DetailMediaRow]'s rules.
-    val mediaCards = remember(mediaTab, mediaVideos, mediaBackdrops, mediaPosters, animeThemes, mediaThemeArt) {
+    val mediaCards = remember(
+        mediaTab, mediaVideos, mediaBackdrops, mediaPosters, animeThemes, mediaThemeArt,
+        mediaBanners, mediaThumbs, mediaClearart, mediaCharacterArt, mediaDiscArt
+    ) {
         when (mediaTab) {
             MediaTab.TRAILERS -> DetailMediaRow.trailers(mediaVideos)
-            // Already projected: the merged pages ARE the card lists (F1/F2).
             MediaTab.BACKDROPS -> mediaBackdrops
             MediaTab.POSTERS -> mediaPosters
+            MediaTab.BANNERS -> mediaBanners
+            MediaTab.THUMBS -> mediaThumbs
+            MediaTab.CLEARART -> mediaClearart
+            MediaTab.CHARACTER_ART -> mediaCharacterArt
+            MediaTab.DISC_ART -> mediaDiscArt
             MediaTab.THEMES -> DetailMediaRow.themes(animeThemes, mediaThemeArt)
             null -> emptyList()
         }
@@ -2846,6 +2886,7 @@ fun DetailScreen(
 
     // The backdrop a press opened fullscreen, or null (see BackdropOverlay).
     var selectedBackdrop by remember { mutableStateOf<String?>(null) }
+    var selectedBackdropTransparent by remember { mutableStateOf(false) }
 
     // The Media card that raised that fullscreen still, for the same hand-back
     // as the review overlay above - this is the page's only destination-less
@@ -3837,6 +3878,16 @@ fun DetailScreen(
     }
 
     /**
+     * Puts focus on the episode-order row's first chip, revealing the row when
+     * the scroll has disposed it (spec 2026-12-16, F3).
+     *
+     * The order row is a chip rail like any other, so it uses the page's own
+     * reveal-and-ask path: the season row is the nearest anchor above it.
+     */
+    suspend fun focusEpisodeOrderChip(): Boolean =
+        revealAndFocusChipColumn(EPISODE_ORDER_ROW_KEY, SEASON_ROW_KEY, 0)
+
+    /**
      * Arms the season-swap focus sink and parks the focus on it ONE FRAME LATER,
      * reporting what the park answered.
      *
@@ -3941,7 +3992,10 @@ fun DetailScreen(
         DetailRow.OVERVIEW -> OVERVIEW_ROW_KEY
         DetailRow.GENRE -> GENRE_ROW_KEY
         DetailRow.KEYWORDS -> KEYWORDS_ROW_KEY
+        DetailRow.PROVIDERS -> PROVIDERS_ROW_KEY
         DetailRow.EPISODES -> null
+        DetailRow.EPISODE_ORDER -> EPISODE_ORDER_ROW_KEY
+        DetailRow.EPISODE_CARDS -> EPISODES_ROW_KEY
         DetailRow.PEOPLE -> PEOPLE_ROW_KEY
         DetailRow.NETWORK -> NETWORK_ROW_KEY
         DetailRow.PRODUCTION -> PRODUCTION_ROW_KEY
@@ -4104,8 +4158,19 @@ fun DetailScreen(
                 moved
             }
         }
+        DetailRow.EPISODE_CARDS -> {
+            if (focusEpisodeCard()) {
+                true
+            } else {
+                val moved = focusByGeometry(DetailFocusDirection.DOWN)
+                if (moved) path.via = DetailFocusVia.GEOMETRY
+                moved
+            }
+        }
         DetailRow.GENRE,
         DetailRow.KEYWORDS,
+        DetailRow.PROVIDERS,
+        DetailRow.EPISODE_ORDER,
         DetailRow.PEOPLE,
         DetailRow.NETWORK,
         DetailRow.PRODUCTION,
@@ -4115,6 +4180,10 @@ fun DetailScreen(
         DetailRow.MEDIA -> {
             val targetKey = detailRowKey(target)
             val anchorKey = detailRowKey(from)
+            // Where to Watch has ONE focus stop (the attribution line) in
+            // column 0. Coming from any chip column, asking for that source
+            // column would miss the only entry and skip the row.
+            val targetColumn = if (target == DetailRow.PROVIDERS) 0 else fromColumn
             // Does this page actually have the row the press aims at? A row
             // that is not there is stepped over by the chain already, but the
             // answer also decides whether an unanswered ask is a race worth a
@@ -4122,12 +4191,12 @@ fun DetailScreen(
             val present = DetailFocusChain.exists(target, presence)
             when {
                 targetKey == null -> focusTopOfPage("chain")
-                focusChipColumn(targetKey, fromColumn) -> true
+                focusChipColumn(targetKey, targetColumn) -> true
                 // Present but not ready: the rail is on screen but its chips
                 // have not finished registering, so the first ask failed. One
                 // more ask a frame later, then the reveal, then the walk - a
                 // row that is there is never mistaken for one that is not.
-                present && retryChipColumn(targetKey, fromColumn) -> true
+                present && retryChipColumn(targetKey, targetColumn) -> true
                 // The reveal needs no anchor to be worth trying. [from] is the
                 // hint it would rather have, but the episode section and the
                 // header row are not single list items and have no key to give
@@ -4138,7 +4207,7 @@ fun DetailScreen(
                 // [revealAndFocusChipColumn]). With no anchor the reveal starts
                 // its search at the top of the list, as the Media row's own
                 // strip already did.
-                revealAndFocusChipColumn(targetKey, anchorKey, fromColumn) -> true
+                revealAndFocusChipColumn(targetKey, anchorKey, targetColumn) -> true
                 else -> {
                     // The row is not there, or it is and still would not take
                     // the focus even after the retry. Field report: GENRE ->
@@ -5103,20 +5172,39 @@ fun DetailScreen(
             },
             onDown = {
                 startFocusMove(DetailRow.EPISODES, DetailFocusDirection.DOWN, presence) {
-                    // The episode cards under the chip are what this press
-                    // means, and when they are still arriving it must not be
-                    // a press that does nothing: the same rule as every other
-                    // chain move - mid-page it falls through to the default
-                    // search instead of being consumed here (the reported "a
-                    // season chip that did nothing at all").
-                    //
-                    // [focusEpisodeCard], not [focusSeasonOrEpisode]: the chip's
-                    // DOWN can only mean a card, so a chip that answers "already
-                    // focused" must not be able to count as this press landing
-                    // - which is exactly how DOWN died after a season change
-                    // (the row still showed the old season's offset, so the card
-                    // had no requester and the ask fell back to the chip).
-                    if (!focusEpisodeCard()) {
+                    // The episode-order row sits between the season chips and
+                    // the cards when the show offers alternate orders (spec
+                    // 2026-12-16, F3). DOWN lands on it first; without one it
+                    // keeps the direct route to the cards.
+                    val rows = latestRowPresence.value ?: presence
+                    val next =
+                        DetailFocusChain.nextRow(
+                            DetailRow.EPISODES,
+                            DetailFocusDirection.DOWN,
+                            rows
+                        )
+                    if (next == DetailRow.EPISODE_ORDER) {
+                        if (!focusEpisodeOrderChip()) {
+                            fallThroughIfMidPage(
+                                DetailRow.EPISODES,
+                                DetailFocusDirection.DOWN,
+                                presence
+                            )
+                        }
+                    } else if (!focusEpisodeCard()) {
+                        // The episode cards under the chip are what this press
+                        // means, and when they are still arriving it must not be
+                        // a press that does nothing: the same rule as every other
+                        // chain move - mid-page it falls through to the default
+                        // search instead of being consumed here (the reported "a
+                        // season chip that did nothing at all").
+                        //
+                        // [focusEpisodeCard], not [focusSeasonOrEpisode]: the chip's
+                        // DOWN can only mean a card, so a chip that answers "already
+                        // focused" must not be able to count as this press landing
+                        // - which is exactly how DOWN died after a season change
+                        // (the row still showed the old season's offset, so the card
+                        // had no requester and the ask fell back to the chip).
                         fallThroughIfMidPage(
                             DetailRow.EPISODES,
                             DetailFocusDirection.DOWN,
@@ -5575,6 +5663,24 @@ fun DetailScreen(
             // The Media row is painted LAST, under More Like This (see the
             // LazyColumn below and [DetailRow.MEDIA]).
             val hasMediaRow = mediaTabs.isNotEmpty()
+            // Where to Watch row: filtered for kids (no Rent/Buy) and inserted
+            // only before the Details list has been scrolled, so a late answer
+            // cannot move content the viewer is already reading or steal focus.
+            val visibleWatchProviders = remember(watchProviders, kidsCeiling) {
+                watchProviders
+                    ?.let { if (kidsCeiling != null) it.forKids() else it }
+                    ?.takeIf { it.hasProviders() }
+            }
+            var providersSettled by remember(type, id) { mutableStateOf(false) }
+            val providersListAtTop = activeTab == DetailTab.DETAILS &&
+                detailListState.firstVisibleItemIndex == 0 &&
+                detailListState.firstVisibleItemScrollOffset == 0
+            LaunchedEffect(visibleWatchProviders, providersListAtTop) {
+                if (visibleWatchProviders != null && providersListAtTop) {
+                    providersSettled = true
+                }
+            }
+            val showWatchProviders = visibleWatchProviders != null && providersSettled
             val pageRowPresence = DetailRowPresence(
                 hasGenreRow = tmdbGenres.isNotEmpty(),
                 // The overview's toggle is the first row inside Details:
@@ -5584,6 +5690,8 @@ fun DetailScreen(
                 hasOverviewRow = overviewToggleAvailable,
                 hasKeywordsRow = keywords.isNotEmpty(),
                 hasEpisodesRow = normalizedType == "series" && seasons.isNotEmpty(),
+                hasEpisodeOrderRow = episodeOrders.size > 1,
+                hasEpisodeCardsRow = normalizedType == "series" && seasons.isNotEmpty(),
                 hasPeopleRow = hasPeopleRow,
                 hasNetworkRow = hasNetworkRow,
                 hasProductionRow = hasProductionRow,
@@ -5594,7 +5702,8 @@ fun DetailScreen(
                 hasReviewsRow = true,
                 hasCollectionRow = hasCollectionRow,
                 hasMoreLikeThisRow = hasMoreLikeThisRow,
-                hasMediaRow = hasMediaRow
+                hasMediaRow = hasMediaRow,
+                hasProvidersRow = showWatchProviders
             )
 
             // ── The tabs those rows live in (see [DetailTabs]) ───────────────
@@ -5826,6 +5935,26 @@ fun DetailScreen(
             )
             LaunchedEffect(libraryButtonTarget, LibraryAdds.revision) {
                 inLibrary = LibraryAdds.inMyList(context, libraryButtonTarget)
+            }
+            var simklKnownStatus by remember(libraryButtonMenu, id) {
+                mutableStateOf<String?>(null)
+            }
+            LaunchedEffect(libraryButtonMenu, id, tmdbDetail?.id) {
+                simklKnownStatus = if (
+                    libraryButtonMenu &&
+                    com.kennyb1201.kbstream.data.library.LibraryMirror.simklConnected(context)
+                ) {
+                    runCatchingCancellable {
+                        viewModel.simklRepository.getKnownSimklStatus(
+                            mediaType = normalizedType,
+                            imdbId = libraryButtonTarget.imdbId,
+                            tmdbId = libraryButtonTarget.tmdbId,
+                            simklId = null
+                        )
+                    }.getOrNull()
+                } else {
+                    null
+                }
             }
 
             // Taste, the two rows right after the Library toggle.
@@ -8192,6 +8321,41 @@ fun DetailScreen(
                         }
 
                         if (
+                            activeTab == DetailTab.DETAILS &&
+                            showWatchProviders &&
+                            visibleWatchProviders != null
+                        ) {
+                            val providers = visibleWatchProviders
+                            item(key = PROVIDERS_ROW_KEY, contentType = "section-row") {
+                                val attributionRequester = remember { FocusRequester() }
+                                SideEffect {
+                                    registerChipColumn(
+                                        PROVIDERS_ROW_KEY,
+                                        0,
+                                        attributionRequester
+                                    )
+                                }
+                                WatchProvidersSection(
+                                    providers = providers,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 10.dp)
+                                        .focusGroup(),
+                                    attributionModifier = Modifier
+                                        .focusRequester(attributionRequester)
+                                        .onPreviewKeyEvent(
+                                            detailRowVerticalFocus(
+                                                DetailRow.PROVIDERS,
+                                                0,
+                                                detailRowPresence
+                                            )
+                                        )
+                                        .then(traceRowFocus(DetailRow.PROVIDERS))
+                                )
+                            }
+                        }
+
+                        if (
                             activeTab == DetailTab.EPISODES &&
                             normalizedType == "series" &&
                             seasons.isNotEmpty()
@@ -8212,17 +8376,42 @@ fun DetailScreen(
                                         // The nearest neighbour when the show
                                         // has alternate orders, so its chips ask
                                         // for the same reveal the fact cards do.
+                                        state = episodeOrderRowState,
+                                        onChipFocus = { index, requester ->
+                                            registerChipColumn(
+                                                EPISODE_ORDER_ROW_KEY,
+                                                index,
+                                                requester
+                                            )
+                                        },
+                                        chipModifier = { index ->
+                                            Modifier.onPreviewKeyEvent(
+                                                detailRowVerticalFocus(
+                                                    DetailRow.EPISODE_ORDER,
+                                                    index,
+                                                    detailRowPresence
+                                                )
+                                            )
+                                        },
+                                        attributionClickable = false,
+                                        // The nearest neighbour when the show
+                                        // has alternate orders, so its chips ask
+                                        // for the same reveal the fact cards do.
                                         modifier = Modifier
                                             .padding(top = 10.dp)
                                             .revealSeasonRowOnFocus(
                                                 seasonRowReveal,
                                                 EPISODE_ORDER_ROW_KEY
                                             )
+                                            .then(traceRowFocus(DetailRow.EPISODE_ORDER))
                                     )
                                 }
                             } else if (tvdbAttribution) {
                                 item(key = "tvdb-attribution", contentType = "section-row") {
-                                    TvdbAttributionLine(Modifier.padding(top = 10.dp))
+                                    TvdbAttributionLine(
+                                        Modifier.padding(top = 10.dp),
+                                        clickable = false
+                                    )
                                 }
                             }
                             // F20: labelled estimate from episode runtimes.
@@ -8450,7 +8639,7 @@ fun DetailScreen(
                                                     )
                                                     .focusGroup()
                                                     .focusRestorer()
-                                                    .then(traceRowFocus(DetailRow.EPISODES))
+                                                    .then(traceRowFocus(DetailRow.EPISODE_CARDS))
                                                     // The row BELOW the poster row:
                                                     // its cards ask for the reveal
                                                     // the fact cards ask for above
@@ -8472,7 +8661,7 @@ fun DetailScreen(
                                                     // that away.
                                                     .onPreviewKeyEvent(
                                                         detailRowVerticalFocus(
-                                                            DetailRow.EPISODES,
+                                                            DetailRow.EPISODE_CARDS,
                                                             0,
                                                             detailRowPresence,
                                                             setOf(DetailFocusDirection.DOWN)
@@ -8822,76 +9011,102 @@ fun DetailScreen(
                                                                     // sits above the rail -
                                                                     // season 2 - which also
                                                                     // SELECTS it.
-                                                                    keyEvent.key ==
+                                                                                                                                        keyEvent.key ==
                                                                         Key.DirectionUp &&
                                                                         episodeTransitionState.edge ==
                                                                             null -> {
-                                                                        val chipSeason =
-                                                                            effectiveSeason
                                                                         if (
-                                                                            chipSeason ==
-                                                                                null ||
-                                                                            seasonChipIndex(
-                                                                                chipSeason
-                                                                            ) < 0
+                                                                            detailRowPresence.hasEpisodeOrderRow
                                                                         ) {
-                                            // F2 branch (a)/(b): no season on
-                                            // screen, or one with no chip in
-                                            // the row. This path never reaches
-                                            // focusSeasonChip, so its line is
-                                            // here - one line per press, with
-                                            // the same branch= token as the
-                                            // other two.
-                                            val chipIndex =
-                                                chipSeason?.let { seasonChipIndex(it) } ?: -1
-                                            Log.w(
-                                                TAG,
-                                                "season-chip UP skipped: branch=a/b" +
-                                                    " season=$chipSeason index=$chipIndex"
-                                            )
-                                            false
-                                        } else {
-                                            // The chips are one half of the
-                                            // EPISODES row; this press is its UP.
-                                            startFocusMove(DetailRow.EPISODES, DetailFocusDirection.UP) {
-                                                // The chip is the press's real
-                                                // target - but it is a lazy
-                                                // row's card, and the ask can
-                                                // miss every one of its
-                                                // retries when the row was
-                                                // never laid out (see
-                                                // focusSeasonChip). The press
-                                                // is consumed either way, so a
-                                                // miss used to be an UP that
-                                                // did nothing at all; the
-                                                // chain's own UP is where it
-                                                // goes instead.
-                                                if (
-                                                    !focusSeasonChip(
-                                                        chipSeason
-                                                    )
-                                                ) {
-                                                    moveFocusVertical(
-                                                        DetailRow.EPISODES,
-                                                        DetailFocusDirection.UP,
-                                                        0,
-                                                        detailRowPresence
-                                                    )
-                                                } else {
-                                                    // The chip took the focus,
-                                                    // so this press landed
-                                                    // inside the episode
-                                                    // section: a late episode
-                                                    // delivery may still place
-                                                    // the focus (see
-                                                    // lastChainLandingRow).
-                                                    lastChainLandingRow =
-                                                        DetailRow.EPISODES
-                                                }
-                                            }
-                                            true
-                                        }
-                                    }
+                                                                            // The order row sits between the
+                                                                            // cards and the season chips.
+                                                                            startFocusMove(
+                                                                                DetailRow.EPISODE_CARDS,
+                                                                                DetailFocusDirection.UP
+                                                                            ) {
+                                                                                if (
+                                                                                    !focusEpisodeOrderChip()
+                                                                                ) {
+                                                                                    moveFocusVertical(
+                                                                                        DetailRow.EPISODE_CARDS,
+                                                                                        DetailFocusDirection.UP,
+                                                                                        0,
+                                                                                        detailRowPresence
+                                                                                    )
+                                                                                } else {
+                                                                                    lastChainLandingRow =
+                                                                                        DetailRow.EPISODE_ORDER
+                                                                                }
+                                                                            }
+                                                                            true
+                                                                        } else {
+                                                                            val chipSeason =
+                                                                                effectiveSeason
+                                                                            if (
+                                                                                chipSeason ==
+                                                                                    null ||
+                                                                                seasonChipIndex(
+                                                                                    chipSeason
+                                                                                ) < 0
+                                                                            ) {
+                                                                                // F2 branch (a)/(b): no season on
+                                                                                // screen, or one with no chip in
+                                                                                // the row. This path never reaches
+                                                                                // focusSeasonChip, so its line is
+                                                                                // here - one line per press, with
+                                                                                // the same branch= token as the
+                                                                                // other two.
+                                                                                val chipIndex =
+                                                                                    chipSeason?.let { seasonChipIndex(it) } ?: -1
+                                                                                Log.w(
+                                                                                    TAG,
+                                                                                    "season-chip UP skipped: branch=a/b" +
+                                                                                        " season=$chipSeason index=$chipIndex"
+                                                                                )
+                                                                                false
+                                                                            } else {
+                                                                                // The chips are one half of the
+                                                                                // EPISODES row; this press is its UP.
+                                                                                startFocusMove(DetailRow.EPISODE_CARDS, DetailFocusDirection.UP) {
+                                                                                    // The chip is the press's real
+                                                                                    // target - but it is a lazy
+                                                                                    // row's card, and the ask can
+                                                                                    // miss every one of its
+                                                                                    // retries when the row was
+                                                                                    // never laid out (see
+                                                                                    // focusSeasonChip). The press
+                                                                                    // is consumed either way, so a
+                                                                                    // miss used to be an UP that
+                                                                                    // did nothing at all; the
+                                                                                    // chain's own UP is where it
+                                                                                    // goes instead.
+                                                                                    if (
+                                                                                        !focusSeasonChip(
+                                                                                            chipSeason
+                                                                                        )
+                                                                                    ) {
+                                                                                        moveFocusVertical(
+                                                                                            DetailRow.EPISODE_CARDS,
+                                                                                            DetailFocusDirection.UP,
+                                                                                            0,
+                                                                                            detailRowPresence
+                                                                                        )
+                                                                                    } else {
+                                                                                        // The chip took the focus,
+                                                                                        // so this press landed
+                                                                                        // inside the episode
+                                                                                        // section: a late episode
+                                                                                        // delivery may still place
+                                                                                        // the focus (see
+                                                                                        // lastChainLandingRow).
+                                                                                        lastChainLandingRow =
+                                                                                            DetailRow.EPISODES
+                                                                                    }
+                                                                                }
+                                                                                true
+                                                                            }
+                                                                        }
+                                                                    }
 
                                                                     isFirstEpisode &&
                                                                         keyEvent.key ==
@@ -10130,6 +10345,8 @@ fun DetailScreen(
                                             imageUrl = card.imageUrl,
                                             badge = card.badge,
                                             contentDescription = card.title,
+                                            transparent = card.transparent,
+                                            fitContained = card.fitContained,
                                             // A poster draws portrait (see
                                             // MediaCardItem.portrait).
                                             portrait = card.portrait,
@@ -10182,6 +10399,8 @@ fun DetailScreen(
                                                             requester
                                                         selectedBackdrop =
                                                             card.fullImageUrl
+                                                        selectedBackdropTransparent =
+                                                            card.transparent
                                                     }
                                                 }
                                             },
@@ -10236,7 +10455,9 @@ fun DetailScreen(
                                             // card carries no imagePath, and the
                                             // Trailers page offers no rows either.
                                             onLongClick = {
-                                                if (card.imagePath != null) {
+                                                if (card.video == null && !card.isThemeCard &&
+                                                    (card.imagePath != null || card.remoteUrl != null)
+                                                ) {
                                                     mediaImageMenuCardFocusRequester =
                                                         requester
                                                     mediaImageMenu = card
@@ -10351,6 +10572,7 @@ fun DetailScreen(
                 selectedBackdrop?.let { backdrop ->
                     BackdropOverlay(
                         imageUrl = backdrop,
+                        transparent = selectedBackdropTransparent,
                         onDismiss = { dismissBackdropOverlay() }
                     )
                 }
@@ -10361,10 +10583,10 @@ fun DetailScreen(
                 // four surfaces that draw a backdrop, a poster for the one that
                 // draws a poster everywhere.
                 mediaImageMenu?.let { card ->
-                    val menuType = if (mediaTab == MediaTab.POSTERS) {
-                        ImageOverrides.TYPE_POSTER
-                    } else {
-                        ImageOverrides.TYPE_BACKDROP
+                    val menuType = when (mediaTab) {
+                        MediaTab.POSTERS -> ImageOverrides.TYPE_POSTER
+                        MediaTab.CLEARART, MediaTab.CHARACTER_ART -> ImageOverrides.TYPE_LOGO
+                        else -> ImageOverrides.TYPE_BACKDROP
                     }
                     PosterContextMenu(
                         title = upNextDisplayTitleOrNull(tmdbDetail?.title)
@@ -10378,33 +10600,37 @@ fun DetailScreen(
                                     paths = overridePaths,
                                     tmdbId = overrideTmdbId,
                                     type = menuType
-                                )
+                                ),
+                                viewOnlyReason = card.viewOnlyReason
                             )
                             .map { row ->
                                 PosterContextAction(
                                     label = row.label,
                                     description = row.description,
                                     isDestructive = row.isDestructive,
+                                    isEnabled = row.isEnabled,
                                     onClick = {
                                         val path = card.imagePath
                                         val targetId = overrideTmdbId
-                                        if (path != null && targetId != null) {
+                                        if (row.isEnabled && targetId != null) {
                                             val surface = row.screen
                                             if (surface == null) {
-                                                // "Reset to default": every
-                                                // surface of the kind, since a
-                                                // viewer asking for TMDB's art
-                                                // back is asking about the title.
                                                 ImageOverrides.reset(
                                                     context = context,
                                                     tmdbId = targetId,
                                                     type = menuType
                                                 )
-                                            } else {
-                                                // Published by the store itself,
-                                                // so the choice reaches the hero
-                                                // on the next frame - this menu
-                                                // is gone by then.
+                                            } else if (card.remoteUrl != null) {
+                                                ImageOverrides.choose(
+                                                    context = context,
+                                                    tmdbId = targetId,
+                                                    type = menuType,
+                                                    screen = surface,
+                                                    imagePath = "",
+                                                    source = ImageOverrides.SOURCE_FANART,
+                                                    remoteUrl = card.remoteUrl
+                                                )
+                                            } else if (path != null) {
                                                 ImageOverrides.choose(
                                                     context = context,
                                                     tmdbId = targetId,
@@ -10414,9 +10640,6 @@ fun DetailScreen(
                                                 )
                                             }
                                         }
-                                        // A row press closes the menu, like every
-                                        // other action in it - and hands focus
-                                        // back to the card it was raised on.
                                         dismissMediaImageMenu()
                                     }
                                 )
@@ -10821,7 +11044,24 @@ fun DetailScreen(
                 if (libraryButtonMenu) {
                     PosterContextMenu(
                         title = displayName.ifBlank { "Untitled" },
-                        actions = emptyList(),
+                        actions = com.kennyb1201.kbstream.ui.components.simklStatusActions(
+                            context = context,
+                            target = libraryButtonTarget,
+                            knownStatus = simklKnownStatus,
+                            onPicked = { picked ->
+                                simklKnownStatus = picked
+                                libraryButtonMenu = false
+                                handFocusBack(
+                                    "library button menu",
+                                    libraryButtonFocusRequester
+                                )
+                            },
+                            onCompleted = {
+                                libraryButtonTarget.tmdbId?.let { tmdbId ->
+                                    viewModel.markPosterWatched(tmdbId, libraryButtonTarget.mediaType)
+                                }
+                            }
+                        ),
                         libraryTarget = libraryButtonTarget,
                         onDismiss = {
                             libraryButtonMenu = false
@@ -12912,6 +13152,10 @@ private fun MediaThumbCard(
     caption: String? = null,
     /** The line under [caption] - a theme's artist and episode range. */
     subtitle: String? = null,
+    /** Transparent art gets a neutral mid-grey backing (never checkerboard/theme). */
+    transparent: Boolean = false,
+    /** Letterbox art (banners) or fit-contained art (cutouts/discs). */
+    fitContained: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -12934,6 +13178,10 @@ private fun MediaThumbCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(tileHeight)
+                // Neutral mid-grey for transparent PNGs: a checkerboard reads
+                // as a broken image on TV, while a theme background makes white
+                // art vanish on light themes and black art vanish on AMOLED.
+                .background(if (transparent) Color(0xFF6B6B6B) else KBSurface)
         ) {
             if (imageUrl != null) {
                 AsyncImage(
@@ -12942,7 +13190,7 @@ private fun MediaThumbCard(
                     // default (see MainApplication.newImageLoader).
                     model = imageUrl,
                     contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (fitContained) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -13275,7 +13523,8 @@ private fun DetailTabPill(
 @Composable
 private fun BackdropOverlay(
     imageUrl: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    transparent: Boolean = false
 ) {
     val dismissFocusRequester = remember { FocusRequester() }
 
@@ -13286,7 +13535,9 @@ private fun BackdropOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KBVoid.copy(alpha = 0.94f))
+            // Same neutral mid-grey as the transparent Media cards in the
+            // fullscreen viewer, so cutouts stay visible on every theme.
+            .background(if (transparent) Color(0xFF6B6B6B) else KBVoid.copy(alpha = 0.94f))
             .focusRequester(dismissFocusRequester)
             .onKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) {
@@ -13394,4 +13645,174 @@ private fun rememberDetailGlide(): DetailGlide {
         onDispose { UiFrameTrace.noteGlideActive(false, label = "detail-glide") }
     }
     return remember(enabled) { DetailGlide(enabled, active) }
+}
+
+/**
+ * Where to Watch (spec 2026-12-16, F2), TV surface.
+ *
+ * Logos are deliberately not focusable and not tappable; the attribution line
+ * is the row's single focus stop. Attribution copy is mandatory JustWatch
+ * attribution and always carries the region actually shown.
+ */
+@Composable
+private fun WatchProvidersSection(
+    providers: WatchProviders,
+    modifier: Modifier = Modifier,
+    attributionModifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val groups = listOf(
+        "Stream" to providers.stream,
+        "Rent" to providers.rent,
+        "Buy" to providers.buy
+    ).filter { it.second.isNotEmpty() }
+    Column(modifier = modifier) {
+        KBSectionHeader(
+            title = "Where to Watch",
+            modifier = Modifier.padding(
+                start = KBScreenEdge,
+                top = 10.dp
+            )
+        )
+        groups.forEach { (label, entries) ->
+            val group = watchProviderLogoGroup(entries)
+            Text(
+                text = label,
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(
+                    start = 24.dp,
+                    top = 6.dp,
+                    bottom = 4.dp
+                )
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(
+                    group.logos,
+                    key = { "provider:" + it.providerId },
+                    contentType = { "provider" }
+                ) { provider ->
+                    WatchProviderTile(
+                        provider = provider,
+                        modifier = Modifier.width(64.dp)
+                    )
+                }
+                if (group.more > 0) {
+                    item(key = "provider:more:$label") {
+                        Text(
+                            text = "+${group.more} more",
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(top = 18.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Surface(
+            onClick = {
+                val opened = providers.link?.takeIf { it.isNotBlank() }?.let { link ->
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                        )
+                        true
+                    } catch (_: ActivityNotFoundException) {
+                        false
+                    } catch (_: Exception) {
+                        false
+                    }
+                } ?: false
+                if (!opened) {
+                    Toast.makeText(
+                        context,
+                        "No browser available",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            modifier = attributionModifier.padding(
+                start = 24.dp,
+                end = 24.dp,
+                top = 8.dp
+            ),
+            shape = ClickableSurfaceDefaults.shape(shape = KBShapeSmall),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = Color.Transparent,
+                contentColor = KBTextLo,
+                focusedContainerColor = KBSurfaceRaised,
+                focusedContentColor = KBTextHi,
+                pressedContainerColor = KBSurfaceRaised,
+                pressedContentColor = KBTextHi
+            ),
+            scale = ClickableSurfaceDefaults.scale(
+                focusedScale = KBFocusNone,
+                pressedScale = KBFocusPressed
+            ),
+            border = ClickableSurfaceDefaults.border(
+                focusedBorder = Border(
+                    border = BorderStroke(2.dp, KBAccent),
+                    shape = KBShapeSmall
+                )
+            )
+        ) {
+            Text(
+                text = "Streaming data provided by JustWatch · ${providers.region}",
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+/** One square brand tile + provider name. Not focusable and not tappable. */
+@Composable
+private fun WatchProviderTile(
+    provider: com.kennyb1201.kbstream.data.tmdb.TmdbWatchProviderEntry,
+    modifier: Modifier = Modifier
+) {
+    val name = provider.providerName.orEmpty()
+    val logoUrl = tmdbImage(provider.logoPath, "w92")
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .background(KBSurfaceRaised, KBShapeSmall),
+            contentAlignment = Alignment.Center
+        ) {
+            if (logoUrl != null) {
+                AsyncImage(
+                    model = logoUrl,
+                    contentDescription = name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(5.dp)
+                )
+            } else {
+                Text(
+                    text = name.take(1).uppercase(),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        Text(
+            text = name,
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
 }

@@ -33,6 +33,11 @@ class DetailFocusGraphContractTest {
     /** The page's hand-back driver, same treatment. */
     private val driver: String by lazy { normalized(stripComments(read(DRIVER_FILE))) }
 
+    /** The episode-order row, same treatment. */
+    private val orderSection: String by lazy {
+        normalized(stripComments(read(ORDER_SECTION_FILE)))
+    }
+
     // --- F1: the header's action buttons ---------------------------------
 
     /** The header buttons' handler. */
@@ -150,6 +155,53 @@ class DetailFocusGraphContractTest {
             "and the generic EPISODES DOWN move - the cast rail - is nowhere " +
                 "near this handler",
             seasonHandler.contains("moveFocusVertical( DetailRow.EPISODES, DetailFocusDirection.DOWN")
+        )
+    }
+
+    // --- F3 (2026-12-16): the episode-order row --------------------------
+
+    @Test
+    fun `the episode-order row is a chain row between the season chips and the cards`() {
+        assertTrue(
+            "the row exists only when the show offers more than one order",
+            detail.contains("hasEpisodeOrderRow = episodeOrders.size > 1")
+        )
+        assertTrue(
+            "the chain names the order row and maps it to its list item",
+            detail.contains("DetailRow.EPISODE_ORDER -> EPISODE_ORDER_ROW_KEY")
+        )
+        assertTrue(
+            "the season chip's DOWN checks the chain and lands on the order row " +
+                "when present, else keeps the direct card route",
+            detail.contains("if (next == DetailRow.EPISODE_ORDER)") &&
+                detail.contains("focusEpisodeOrderChip()") &&
+                detail.contains("else if (!focusEpisodeCard())")
+        )
+        assertTrue(
+            "the order chips answer UP and DOWN through the chain",
+            detail.contains(
+                "detailRowVerticalFocus( DetailRow.EPISODE_ORDER, index, " +
+                    "detailRowPresence )"
+            )
+        )
+        assertTrue(
+            "the episode cards' UP returns to the order row when it is present",
+            detail.contains("detailRowPresence.hasEpisodeOrderRow") &&
+                detail.contains("DetailRow.EPISODE_CARDS, DetailFocusDirection.UP")
+        )
+        assertTrue(
+            "the order chips are real focus stops with a focus ring and stay " +
+                "focusable while busy",
+            orderSection.contains("onFocusChanged { focused = it.isFocused }") &&
+                orderSection.contains("if (focused) 2.dp else 1.dp") &&
+                orderSection.contains("clickable(onClick = { if (enabled) onClick() })")
+        )
+        assertTrue(
+            "the attribution line is non-focusable on TV and still tappable on phone",
+            detail.contains("attributionClickable = false") &&
+                detail.contains("TvdbAttributionLine( Modifier.padding(top = 10.dp), " +
+                    "clickable = false )") &&
+                orderSection.contains("attributionClickable: Boolean = true")
         )
     }
 
@@ -453,5 +505,6 @@ class DetailFocusGraphContractTest {
         const val DETAIL_FILE = "DetailScreen.kt"
         const val CHAIN_FILE = "DetailFocusChain.kt"
         const val DRIVER_FILE = "DetailHandBack.kt"
+        const val ORDER_SECTION_FILE = "EpisodeOrderSection.kt"
     }
 }

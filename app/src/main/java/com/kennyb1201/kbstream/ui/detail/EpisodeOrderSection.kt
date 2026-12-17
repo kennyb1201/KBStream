@@ -9,11 +9,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,7 +52,9 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
  * The attribution line is a licensing condition, not decoration: TVDB requires
  * "attribution with a direct link to TheTVDB.com ... to end users viewing
  * metadata from our API" (api-information, read 2026-11-13), and this row is the
- * one place the app shows TVDB-sourced metadata.
+ * one place the app shows TVDB-sourced metadata. On TV it is deliberately not
+ * focusable (spec 2026-12-16, F3): it is a licensing line, not a control, and
+ * opening a browser from the couch is a dead end. On phone it stays tappable.
  */
 @Composable
 internal fun EpisodeOrderSection(
@@ -50,12 +62,14 @@ internal fun EpisodeOrderSection(
     selected: String?,
     busy: Boolean,
     onSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    onChipFocus: ((Int, FocusRequester) -> Unit)? = null,
+    chipModifier: (Int) -> Modifier = { Modifier },
+    attributionClickable: Boolean = true
 ) {
     // One choice is not a choice: a show with no alternate order gets no row.
     if (options.size <= 1) return
-
-    val uriHandler = LocalUriHandler.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -66,43 +80,61 @@ internal fun EpisodeOrderSection(
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 6.dp)
         )
         RailRow(
+            state = state,
             contentPadding = PaddingValues(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(items = options, key = { option -> option.type.ifEmpty { "official" } }) { option ->
+            itemsIndexed(
+                items = options,
+                key = { _, option -> option.type.ifEmpty { "official" } }
+            ) { index, option ->
                 val isSelected = if (option.official) {
                     selected.isNullOrBlank()
                 } else {
                     selected == option.type
                 }
+                val requester = remember(option.type) { FocusRequester() }
+                SideEffect { onChipFocus?.invoke(index, requester) }
                 OrderChip(
                     label = option.label.uppercase(),
                     selected = isSelected,
                     enabled = !busy,
-                    onClick = { onSelect(option.type.ifEmpty { null }) }
+                    onClick = { onSelect(option.type.ifEmpty { null }) },
+                    modifier = Modifier
+                        .focusRequester(requester)
+                        .then(chipModifier(index))
                 )
             }
         }
-        TvdbAttributionLine()
+        TvdbAttributionLine(clickable = attributionClickable)
     }
 }
 
 /**
  * The TVDB attribution line, also drawn when TVDB gap-fill or artwork is on a
  * Detail page without an order picker (spec 2026-12-14, F2/F4).
+ *
+ * [clickable] is false on TV so the line can never become a silent focus stop;
+ * phone keeps the tap that opens TVDB's site.
  */
 @Composable
-internal fun TvdbAttributionLine(modifier: Modifier = Modifier) {
+internal fun TvdbAttributionLine(
+    modifier: Modifier = Modifier,
+    clickable: Boolean = true
+) {
     val uriHandler = LocalUriHandler.current
+    val base = modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 10.dp)
     Text(
         text = TvdbConfig.ATTRIBUTION,
         color = KBTextLo,
         style = MaterialTheme.typography.labelSmall,
-        modifier = modifier
-            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 10.dp)
-            .clickable {
+        modifier = if (clickable) {
+            base.clickable {
                 runCatching { uriHandler.openUri(TvdbConfig.ATTRIBUTION_URL) }
             }
+        } else {
+            base
+        }
     )
 }
 
@@ -111,20 +143,27 @@ private fun OrderChip(
     label: String,
     selected: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val borderColor = when {
+        focused -> KBAccent
+        selected -> KBAccent
+        else -> KBTextLo.copy(alpha = 0.35f)
+    }
+    val borderWidth = if (focused) 2.dp else 1.dp
     Box(
-        modifier = Modifier
+        modifier = modifier
             .background(
                 if (selected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised.copy(alpha = 0.92f),
                 KBShapeCard
             )
-            .border(
-                1.dp,
-                if (selected) KBAccent else KBTextLo.copy(alpha = 0.35f),
-                KBShapeCard
-            )
-            .clickable(enabled = enabled, onClick = onClick)
+            .border(borderWidth, borderColor, KBShapeCard)
+            .onFocusChanged { focused = it.isFocused }
+            // Always clickable so the chip keeps its focus node while busy; the
+            // selection itself is ignored until the in-flight pick settles.
+            .clickable(onClick = { if (enabled) onClick() })
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(

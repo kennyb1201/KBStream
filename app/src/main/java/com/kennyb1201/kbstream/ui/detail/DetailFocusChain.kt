@@ -91,8 +91,27 @@ internal enum class DetailRow {
     /** The tag rail, the first focusable row inside the list. */
     KEYWORDS,
 
-    /** The season chips and episode cards, which share one section. */
+    /**
+     * The Where to Watch section (spec 2026-12-16, F2): after the tag rail and
+     * before the network/production rows on TV. Its logos are not focusable;
+     * the attribution line is the row's single focus stop.
+     */
+    PROVIDERS,
+
+    /** The season chips, the first half of the episode section. */
     EPISODES,
+
+    /**
+     * The episode-order chips, painted between the season chips and the episode
+     * cards when the show offers more than one numbering (spec 2026-12-16, F3).
+     *
+     * Its own row so the D-pad can land on it: before this, the season chip's
+     * DOWN went straight to the cards and the order row was unreachable on TV.
+     */
+    EPISODE_ORDER,
+
+    /** The episode cards, the second half of the episode section. */
+    EPISODE_CARDS,
 
     /** The writer/director/cast rail. */
     PEOPLE,
@@ -158,13 +177,19 @@ internal data class DetailRowPresence(
     val hasOverviewRow: Boolean = false,
     val hasKeywordsRow: Boolean,
     val hasEpisodesRow: Boolean,
+    /** The episode-order row; present only when the show offers >1 order. */
+    val hasEpisodeOrderRow: Boolean = false,
+    /** The episode cards; present with the season chips on a series. */
+    val hasEpisodeCardsRow: Boolean = false,
     val hasPeopleRow: Boolean,
     val hasNetworkRow: Boolean,
     val hasProductionRow: Boolean,
     val hasReviewsRow: Boolean,
     val hasCollectionRow: Boolean,
     val hasMoreLikeThisRow: Boolean,
-    val hasMediaRow: Boolean
+    val hasMediaRow: Boolean,
+    /** The Where to Watch row; default false keeps older call sites valid. */
+    val hasProvidersRow: Boolean = false
 )
 
 /**
@@ -193,7 +218,10 @@ internal object DetailFocusChain {
         DetailRow.GENRE -> presence.hasGenreRow
         DetailRow.OVERVIEW -> presence.hasOverviewRow
         DetailRow.KEYWORDS -> presence.hasKeywordsRow
+        DetailRow.PROVIDERS -> presence.hasProvidersRow
         DetailRow.EPISODES -> presence.hasEpisodesRow
+        DetailRow.EPISODE_ORDER -> presence.hasEpisodeOrderRow
+        DetailRow.EPISODE_CARDS -> presence.hasEpisodeCardsRow
         DetailRow.PEOPLE -> presence.hasPeopleRow
         DetailRow.NETWORK -> presence.hasNetworkRow
         DetailRow.PRODUCTION -> presence.hasProductionRow

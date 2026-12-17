@@ -22,6 +22,8 @@ class DetailTabsTest {
         overview: Boolean = false,
         keywords: Boolean = false,
         episodes: Boolean = false,
+        episodeOrder: Boolean = false,
+        episodeCards: Boolean = false,
         people: Boolean = false,
         network: Boolean = false,
         production: Boolean = false,
@@ -34,6 +36,8 @@ class DetailTabsTest {
         hasOverviewRow = overview,
         hasKeywordsRow = keywords,
         hasEpisodesRow = episodes,
+        hasEpisodeOrderRow = episodeOrder,
+        hasEpisodeCardsRow = episodeCards,
         hasPeopleRow = people,
         hasNetworkRow = network,
         hasProductionRow = production,
@@ -165,6 +169,8 @@ class DetailTabsTest {
             overview = true,
             keywords = true,
             episodes = true,
+            episodeOrder = true,
+            episodeCards = true,
             people = true,
             network = true,
             production = true,
@@ -180,6 +186,8 @@ class DetailTabsTest {
         assertTrue(details.hasNetworkRow)
         assertTrue(details.hasProductionRow)
         assertFalse("the episode row lives in its own tab", details.hasEpisodesRow)
+        assertFalse(details.hasEpisodeOrderRow)
+        assertFalse(details.hasEpisodeCardsRow)
         assertFalse(details.hasPeopleRow)
         assertFalse(details.hasReviewsRow)
         assertFalse(details.hasCollectionRow)
@@ -191,6 +199,8 @@ class DetailTabsTest {
 
         val episodes = DetailTabChain.rowPresence(DetailTab.EPISODES, page)
         assertTrue(episodes.hasEpisodesRow)
+        assertTrue(episodes.hasEpisodeOrderRow)
+        assertTrue(episodes.hasEpisodeCardsRow)
         assertFalse("the overview is Details content only", episodes.hasOverviewRow)
         assertFalse(episodes.hasKeywordsRow)
         assertFalse(episodes.hasPeopleRow)

@@ -50,6 +50,7 @@ import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchCollectionResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchKeywordResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchPersonResult
+import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
@@ -1091,6 +1092,12 @@ fun SearchScreen(
                                     )
                                 }
                             }
+                        }
+                        if (results.any { it.fromTvdb }) {
+                            TvdbAttributionLine(
+                                Modifier.padding(top = 2.dp),
+                                clickable = false
+                            )
                         }
                     }
                 }

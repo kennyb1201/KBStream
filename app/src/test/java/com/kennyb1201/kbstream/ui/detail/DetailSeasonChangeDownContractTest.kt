@@ -253,7 +253,7 @@ class DetailSeasonChangeDownContractTest {
             "no second entry path was added for it either - the new function is only the " +
                 "chip's DOWN",
             chipHandler.contains("focusEpisodeCard()") &&
-                detail.count("focusEpisodeCard()") == 2
+                detail.count("focusEpisodeCard()") == 3
         )
     }
 

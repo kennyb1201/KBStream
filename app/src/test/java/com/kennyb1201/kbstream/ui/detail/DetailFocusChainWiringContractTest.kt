@@ -30,19 +30,20 @@ class DetailFocusChainWiringContractTest {
     @Test
     fun `every rail answers its vertical presses through the one handler`() {
         assertEquals(
-            "ten rails carry a vertical handler directly on themselves - the " +
-                "genre chips, the tag rail, the episode row, the people cards, " +
-                "the network chips, the production chips, the review cards, the " +
-                "reviews' composer tile (the rail's last item, which was added " +
-                "with the write-a-review entry and must move like the cards " +
-                "beside it), the collection posters and the More Like This " +
-                "posters - and all ten go through the same one, so no row can " +
-                "disagree with another about what is above or below it. The " +
-                "Media row's cards compose that same handler inside a wrapper of " +
-                "their own (mediaCardFocus, which answers UP itself because UP " +
-                "there means the row's tab strip); the wrapper is pinned by " +
-                "DetailMediaRowWiringContractTest.",
-            10,
+            "twelve rails carry a vertical handler directly on themselves - the " +
+                "genre chips, the tag rail, the Where to Watch attribution row, " +
+                "the episode-order chips (spec 2026-12-16, F3), the episode cards " +
+                "(DOWN only), the people cards, the network chips, the production " +
+                "chips, the review cards, the reviews' composer tile (the rail's " +
+                "last item, which was added with the write-a-review entry and must " +
+                "move like the cards beside it), the collection posters and the " +
+                "More Like This posters - and all twelve go through the same one, " +
+                "so no row can disagree with another about what is above or below " +
+                "it. The Media row's cards compose that same handler inside a " +
+                "wrapper of their own (mediaCardFocus, which answers UP itself " +
+                "because UP there means the row's tab strip); the wrapper is " +
+                "pinned by DetailMediaRowWiringContractTest.",
+            12,
             Regex("onPreviewKeyEvent\\( detailRowVerticalFocus\\(").findAll(detail).count()
         )
     }
@@ -90,10 +91,10 @@ class DetailFocusChainWiringContractTest {
             )
         )
         assertTrue(
-            "the episode row's UP belongs to the episode card, which owns the " +
-                "season chip, so the row answers DOWN only",
+            "the episode cards' UP belongs to the card handler, which owns the " +
+                "season chip and the order row, so the cards row answers DOWN only",
             detail.contains(
-                "detailRowVerticalFocus( DetailRow.EPISODES, 0, detailRowPresence, " +
+                "detailRowVerticalFocus( DetailRow.EPISODE_CARDS, 0, detailRowPresence, " +
                     "setOf(DetailFocusDirection.DOWN) )"
             )
         )
