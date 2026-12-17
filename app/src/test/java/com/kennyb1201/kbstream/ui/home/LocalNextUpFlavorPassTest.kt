@@ -52,12 +52,12 @@ class LocalNextUpFlavorPassTest {
         assertTrue(
             "every unresolved id is resolved in its own coroutine",
             flavorPass.contains("unresolvedFlavorIds") &&
-                flavorPass.contains("rawId to seriesDetailFor(rawId)?.id") &&
+                flavorPass.contains("rawId to seriesDetailLookup(rawId)") &&
                 flavorPass.contains(".awaitAll()")
         )
         assertTrue(
             "and no serial loop is left beside it",
-            !flavorPass.contains("flavorIds.forEach { rawId -> flavorTmdbIds[rawId] = seriesDetailFor(rawId) }")
+            !flavorPass.contains("flavorIds.forEach { rawId -> flavorTmdbIds[rawId] = seriesDetailLookup(rawId) }")
         )
         assertTrue(
             "a known id is answered from the map, so a restart does not re-pay " +
@@ -77,6 +77,27 @@ class LocalNextUpFlavorPassTest {
                 home.substringAfter("private suspend fun seriesDetailFor(")
                     .substringBefore("private suspend fun seriesDetailLookup(")
                     .contains("tmdbLookupSemaphore.withPermit {")
+        )
+    }
+
+    @Test
+    fun `definitive no-title verdicts are cached but transient failures are not`() {
+        assertTrue(
+            "the pass keeps the miss kind so it can tell NotFound/Unresolvable from Transient",
+            flavorPass.contains("rawId to seriesDetailLookup(rawId)") &&
+                home.contains("if (lookup.namesNoTitle) resolvedUnresolvedIds += rawId")
+        )
+        assertTrue(
+            "a remembered negative answers the identity question without a request",
+            home.contains("else if (rawId in knownUnresolved) {") &&
+                home.contains("flavorTmdbIds[rawId] = null")
+        )
+        assertTrue(
+            "the saved verdicts keep positives and negatives and refresh ages past half TTL",
+            home.contains("val mergedFlavors = FlavorMapRules.merge(knownFlavors, resolvedFlavors)") &&
+                home.contains("FlavorMapRules.mergeUnresolved(") &&
+                home.contains("FlavorMapRules.needsRefresh(") &&
+                home.contains("FlavorMapRules.NEGATIVE_TTL_MS")
         )
     }
 

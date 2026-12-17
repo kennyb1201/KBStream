@@ -101,7 +101,9 @@ class FullResBackdropContractTest {
     fun `the default backdrop base is a second constant, not a change to the first`() {
         assertEquals("https://image.tmdb.org/t/p/w1280", TmdbRepository.BACKDROP_BASE)
         assertEquals("https://image.tmdb.org/t/p/original", TmdbRepository.BACKDROP_BASE_FULL)
+        assertEquals("https://image.tmdb.org/t/p/w780", TmdbRepository.BACKDROP_BASE_CARD)
         assertEquals("https://image.tmdb.org/t/p/w500", TmdbRepository.POSTER_BASE)
+        assertEquals("https://image.tmdb.org/t/p/w342", TmdbRepository.POSTER_BASE_CARD)
         assertEquals("https://image.tmdb.org/t/p/w185", TmdbRepository.PROFILE_BASE)
         assertEquals("https://image.tmdb.org/t/p/w780", TmdbRepository.LOGO_BASE)
     }
@@ -109,10 +111,22 @@ class FullResBackdropContractTest {
     // ── where it is used ───────────────────────────────────────────────────
 
     @Test
-    fun `the splash keeps full resolution and the detail hero uses the w1280 rung`() {
+    fun `the splash is tier-capped and the detail hero uses the w1280 rung`() {
+        val splash = readSource(SPLASH)
         assertTrue(
-            "the player's loading splash is the surface the report came from",
-            readSource(SPLASH).contains("TmdbRepository.fullResBackdropUrl(backdropUrl)")
+            "the player's loading splash chooses its decode box and rung from the device tier",
+            splash.contains("splashBackdropSize(PlayerMemoryBudget.of(context).totalRamBytes)") &&
+                splash.contains("fallbackUrl = TmdbRepository.backdropAtWidth(backdropUrl, spec.rungBase)")
+        )
+        assertTrue(
+            "the splash request is capped, hardware-opted-in and remembered",
+            splash.contains(".size(spec.width, spec.height)") &&
+                splash.contains(".allowBackdropHardware(context)") &&
+                splash.contains("remember(resolvedBackdrop, spec.width, spec.height)")
+        )
+        assertFalse(
+            "the splash must not pull the original rung unconditionally",
+            splash.contains("fullResBackdropUrl(backdropUrl)")
         )
         // The Detail hero decodes at 1280x720, so `/original` only downloaded
         // bytes the decode threw away (perf audit, detail #4).
@@ -128,12 +142,16 @@ class FullResBackdropContractTest {
 
         val home = readSource(HOME_SCREEN)
         assertTrue(
-            "the home hero upgrades the backdrop where it draws it - the rung " +
-                "under the viewer's own choice, which is upgraded for the same " +
+            "the home hero asks for the w1280 rung where it draws it - the rung " +
+                "under the viewer's own choice, which is sized for the same " +
                 "reason the hero's own art is (see ImageOverrideArt): the hero " +
-                "fills the screen either way",
+                "decodes at 1280x720 either way",
             home.contains("val backdropArt = imageOverrideBackdropUrl(") &&
-                home.contains("fallbackUrl = TmdbRepository.fullResBackdropUrl(")
+                home.contains("fallbackUrl = TmdbRepository.backdropAtWidth(")
+        )
+        assertFalse(
+            "the home hero must not ask TMDB for an original it downsamples",
+            home.contains("fullResBackdropUrl")
         )
         assertTrue(
             "the poster rungs stay outside the upgrade - a poster is not a backdrop",
@@ -153,21 +171,25 @@ class FullResBackdropContractTest {
     }
 
     @Test
-    fun `the card surfaces still build their backdrops at w1280`() {
-        listOf(
-            "the LandscapeArt rail card" to LANDSCAPE_ART,
-            "the because-you-watched featured strip" to BYW
-        ).forEach { (what, path) ->
-            val src = readSource(path)
-            assertTrue(
-                "$what must keep TMDB's card size",
-                src.contains("TmdbRepository.BACKDROP_BASE + it")
-            )
-            assertFalse(
-                "$what is not a full-screen surface",
-                src.contains("fullResBackdropUrl")
-            )
-        }
+    fun `the card surfaces build their backdrops at the card rung`() {
+        val landscape = readSource(LANDSCAPE_ART)
+        assertTrue(
+            "the LandscapeArt rail card must use the w780 card rung",
+            landscape.contains("TmdbRepository.cardBackdropUrl(")
+        )
+        assertFalse(
+            "the LandscapeArt rail card is not a full-screen surface",
+            landscape.contains("fullResBackdropUrl")
+        )
+        val byw = readSource(BYW)
+        assertTrue(
+            "the because-you-watched featured strip keeps TMDB's w1280 card size",
+            byw.contains("TmdbRepository.BACKDROP_BASE + it")
+        )
+        assertFalse(
+            "the because-you-watched strip is not a full-screen surface",
+            byw.contains("fullResBackdropUrl")
+        )
     }
 
     @Test
@@ -202,24 +224,28 @@ class FullResBackdropContractTest {
         // the readiness decode that publishes the art (both at the hero's own
         // size and URL, and both only when the hero is the surface drawing it).
         assertEquals(
-            "the upgrade belongs at the hero's requests, and only there",
+            "the w1280 request belongs at the hero's requests, and only there",
             2,
-            src.windowed("TmdbRepository.fullResBackdropUrl(".length)
-                .count { it == "TmdbRepository.fullResBackdropUrl(" }
+            src.windowed("TmdbRepository.backdropAtWidth(".length)
+                .count { it == "TmdbRepository.backdropAtWidth(" }
         )
         assertTrue(
             "and that request is the hero warm, asking for the URL the hero " +
-                "draws: warming w1280 wrote an entry no draw could read (the " +
-                "0.9.393 paste measured hits=0 of 25 draws), because Coil keys " +
-                "on the URL and the size together",
+                "draws: warming a different rung wrote an entry no draw could " +
+                "read (the 0.9.393 paste measured hits=0 of 25 draws), because " +
+                "Coil keys on the URL and the size together",
             src.contains(
-                "val url = TmdbRepository.fullResBackdropUrl(artwork?.backdropUrl) ?: return"
+                "val url = TmdbRepository.backdropAtWidth(artwork?.backdropUrl) ?: return"
             )
         )
         assertFalse(
             "the upgrade is never written back into stored art - the value the " +
                 "lookup copy holds has to stay the URL everything else is keyed on",
-            src.contains("backdropUrl = TmdbRepository.fullResBackdropUrl")
+            src.contains("backdropUrl = TmdbRepository.backdropAtWidth")
+        )
+        assertFalse(
+            "the home view model must not ask TMDB for an original it downsamples",
+            src.contains("fullResBackdropUrl")
         )
     }
 

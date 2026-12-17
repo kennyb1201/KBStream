@@ -98,7 +98,7 @@ import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.logoArt
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
@@ -2151,7 +2151,7 @@ private fun StandingMarkMobile(entry: StandingEntry) {
         } else {
             AsyncImage(
                 // A crest is a brand mark: 565 would paint its alpha opaque.
-                model = logoRequest(LocalContext.current, mark),
+                model = rememberLogoRequest(LocalContext.current, mark, 26f, 26f),
                 contentDescription = entry.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(20.dp)

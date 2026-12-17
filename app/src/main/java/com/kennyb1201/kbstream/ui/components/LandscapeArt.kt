@@ -172,11 +172,11 @@ internal fun TmdbDetail?.landscapeArtUrls(
     val backdrop =
         chosen?.let { value ->
             ImageOverrides.fanartUrlOf(value)?.let { com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl(it) }
-                ?: (TmdbRepository.BACKDROP_BASE + value)
+                ?: TmdbRepository.cardBackdropUrl(value)
         }
             ?: this?.cardBackdropPath()
                 ?.takeIf { it.isNotBlank() }
-                ?.let { TmdbRepository.BACKDROP_BASE + it }
+                ?.let { TmdbRepository.cardBackdropUrl(it) }
 
     val logo =
         this?.bestLogoPath()

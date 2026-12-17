@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -347,20 +347,15 @@ class SouthParkCaughtUpTwinTest {
         parentId: String,
         episode: Int,
         at: Long
-    ) = WatchHistoryEntity(
+    ) = CompletedSeriesRow(
         id = id,
         parentId = parentId,
         type = "series",
         name = "South Park",
-        poster = null,
-        streamUrl = null,
         season = 29,
         episode = episode,
-        positionMs = 0L,
-        durationMs = 0L,
-        updatedAt = at,
-        isCompleted = true,
-        completedAt = at
+        completedAt = at,
+        updatedAt = at
     )
 
     private val root: File by lazy { findSourceRoot() }

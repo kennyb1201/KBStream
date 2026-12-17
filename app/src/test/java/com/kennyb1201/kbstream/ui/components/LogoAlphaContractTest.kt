@@ -262,6 +262,7 @@ class LogoAlphaContractTest {
     private fun isOptedOut(call: String): Boolean =
         call.contains("logoArt()") ||
             call.contains("logoRequest(") ||
+            call.contains("rememberLogoRequest(") ||
             call.contains("loadLogo(") ||
             call.contains("allowRgb565(false)")
 
@@ -389,8 +390,8 @@ class LogoAlphaContractTest {
         // turns a badge into a solid rectangle inside its chip.
         val chip = read(File(sourceRoot, "com/kennyb1201/kbstream/ui/components/StreamBadgeChip.kt"))
         assertTrue(
-            "the badge draw must build its request through logoRequest(...)",
-            chip.contains("logoRequest(badgeContext, badge.imageURL)")
+            "the badge draw must build its request through the remembered slot-sized helper",
+            chip.contains("rememberLogoRequest(badgeContext, badge.imageURL, 92f, 28f)")
         )
     }
 
@@ -470,6 +471,7 @@ class LogoAlphaContractTest {
                 "$path draws logo art, so it must carry logoRequest(...), " +
                     "loadLogo(...) or logoArt()",
                 source.contains("logoRequest(") ||
+                    source.contains("rememberLogoRequest(") ||
                     source.contains("loadLogo(") ||
                     source.contains("logoArt()")
             )

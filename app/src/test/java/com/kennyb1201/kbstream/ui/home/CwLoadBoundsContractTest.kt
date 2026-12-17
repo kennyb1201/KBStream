@@ -79,7 +79,7 @@ class CwLoadBoundsContractTest {
 
     @Test
     fun `the upNext pass seeds from its own history read before it enriches`() {
-        val seedAt = pass.indexOf("seedUpNextFromHistory(history, source = \"seed\")")
+        val seedAt = pass.indexOf("seedUpNextFromHistory(history, source = \"seed\", completedRowsSnapshot = completedRowsSnapshot)")
         val enrichAt = pass.indexOf("withTimeoutOrNull(UP_NEXT_ROW_ENRICH_TIMEOUT_MS)")
         assertTrue("the pass does not seed its own rows", seedAt >= 0)
         assertTrue("the per-row enrichment is missing", enrichAt > 0)
@@ -325,8 +325,9 @@ class CwLoadBoundsContractTest {
                 // could not answer, and stands aside at each one.
                 body.contains("val flavorStartedMs = clockMs()") &&
                 body.contains("coroutineScope { unresolvedFlavorIds .map { rawId -> async {") &&
-                body.contains("awaitHeroIdle() yieldToWalk() rawId to seriesDetailFor(rawId)?.id") &&
-                body.contains(".awaitAll() .forEach { (rawId, tmdbId) -> flavorTmdbIds[rawId] = tmdbId }") &&
+                body.contains("awaitHeroIdle() yieldToWalk() rawId to seriesDetailLookup(rawId)") &&
+                body.contains(".awaitAll() .forEach { (rawId, lookup) ->") &&
+                body.contains("flavorTmdbIds[rawId] = tmdbId") &&
                 body.contains("val flavorMs = clockMs() - flavorStartedMs")
         )
 

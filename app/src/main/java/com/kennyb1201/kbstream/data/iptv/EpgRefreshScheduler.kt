@@ -111,6 +111,7 @@ object EpgRefreshScheduler {
             REFRESH_INTERVAL_HOURS,
             TimeUnit.HOURS
         )
+            .setFlexPeriod(1, TimeUnit.HOURS)
             .setConstraints(guideConstraints())
             .build()
 

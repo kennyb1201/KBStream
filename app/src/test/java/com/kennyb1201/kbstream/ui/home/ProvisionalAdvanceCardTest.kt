@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -297,21 +297,16 @@ class ProvisionalAdvanceCardTest {
         season: Int = 1,
         episode: Int,
         name: String = SHOW
-    ): WatchHistoryEntity =
-        WatchHistoryEntity(
+    ): CompletedSeriesRow =
+        CompletedSeriesRow(
             id = "$parentId:$season:$episode",
             parentId = parentId,
             type = "series",
             name = name,
-            poster = null,
-            streamUrl = null,
             season = season,
             episode = episode,
-            positionMs = 0L,
-            durationMs = 44L * 60L * 1000L,
-            updatedAt = 1_000L,
-            isCompleted = true,
-            completedAt = 1_000L
+            completedAt = 1_000L,
+            updatedAt = 1_000L
         )
 
     private fun advanceCard(

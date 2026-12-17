@@ -40,7 +40,6 @@ internal class BingeCatWriteGuard(
     fun attachParkStore(store: ParkUntilStore) {
         parkStore = store
         loadedFromStore.clear()
-        ensureLoaded(BingeCatWalkGate.NO_ACCOUNT)
     }
 
     /** Reads one account's persisted deadline, once per process. */

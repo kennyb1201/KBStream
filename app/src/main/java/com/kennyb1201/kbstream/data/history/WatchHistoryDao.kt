@@ -47,6 +47,12 @@ internal object HistoryCompletionRules {
     ): Boolean = storedCompletedAt != null && incomingUpdatedAt <= storedCompletedAt
 }
 
+/** Cheap completed-set stamp for the Continue Watching merge gate. */
+data class CompletedStamp(
+    val completedCount: Int,
+    val maxCompletedAt: Long?
+)
+
 @Dao
 interface WatchHistoryDao {
     @Upsert
@@ -381,13 +387,18 @@ interface WatchHistoryDao {
      */
     @Query(
         """
-        SELECT * FROM watch_history
+        SELECT id, parentId, type, name, season, episode, completedAt, updatedAt,
+               poster, backdropUrl, clearLogo,
+               CASE WHEN (poster IS NOT NULL AND TRIM(poster) <> '')
+                       OR (backdropUrl IS NOT NULL AND TRIM(backdropUrl) <> '')
+                    THEN 1 ELSE 0 END AS hasArt
+        FROM watch_history
         WHERE isCompleted = 1
           AND lower(type) NOT IN ('movie', 'channel')
         ORDER BY completedAt DESC, updatedAt DESC
         """
     )
-    suspend fun getCompletedSeriesRows(): List<WatchHistoryEntity>
+    suspend fun getCompletedSeriesRows(): List<CompletedSeriesRow>
 
     @Query(
         """
@@ -398,6 +409,22 @@ interface WatchHistoryDao {
         """
     )
     fun observeRecent(): Flow<List<WatchHistoryEntity>>
+
+    /**
+     * The completed-set stamp the Continue Watching merge gate keys on.
+     *
+     * Parents-only equality misses a completion that changes no resume row
+     * (Myths locally-finished suppression reads completed rows outside the
+     * parents flow), so the gate also watches this cheap aggregate.
+     */
+    @Query(
+        """
+        SELECT COUNT(*) AS completedCount, MAX(completedAt) AS maxCompletedAt
+        FROM watch_history
+        WHERE isCompleted = 1
+        """
+    )
+    fun observeCompletedStamp(): Flow<CompletedStamp>
 
     /**
      * The profile's most recent COMPLETIONS, one row per parent, newest first -

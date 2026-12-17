@@ -30,6 +30,14 @@ class AddonManifestRefreshWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        when (WorkPolicies.playbackDeferDecision(
+            com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive,
+            runAttemptCount
+        )) {
+            WorkPolicies.PlaybackDeferDecision.DEFER -> return Result.retry()
+            WorkPolicies.PlaybackDeferDecision.SKIP -> return Result.success()
+            WorkPolicies.PlaybackDeferDecision.RUN -> Unit
+        }
         return try {
             // Same entry point as the launch / foreground triggers, so both
             // automatic paths share one interval and one timestamp instead of

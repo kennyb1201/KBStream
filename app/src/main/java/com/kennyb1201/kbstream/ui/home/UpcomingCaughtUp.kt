@@ -1,7 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
@@ -283,12 +283,12 @@ internal fun firstUnairedEpisode(
  * read as caught up on evidence that does not exist.
  */
 internal fun localCaughtUpCandidates(
-    rows: List<WatchHistoryEntity>,
+    rows: List<CompletedSeriesRow>,
     max: Int
 ): List<CaughtUpShowCandidate> {
     if (max <= 0) return emptyList()
 
-    val byParent = LinkedHashMap<String, MutableList<WatchHistoryEntity>>()
+    val byParent = LinkedHashMap<String, MutableList<CompletedSeriesRow>>()
 
     rows.forEach { row ->
         val parentId = row.parentId.trim().takeIf { it.isNotBlank() } ?: return@forEach
@@ -324,7 +324,7 @@ internal fun localCaughtUpCandidates(
  * with no season cannot be placed in the run the rule walks.
  */
 internal fun completedEpisodePairs(
-    rows: List<WatchHistoryEntity>
+    rows: List<CompletedSeriesRow>
 ): Set<Pair<Int, Int>> =
     rows.mapNotNull { row ->
         val season = row.season

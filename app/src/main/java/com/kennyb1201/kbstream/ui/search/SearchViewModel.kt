@@ -31,7 +31,8 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbExtrasRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbSearchHit
 import com.kennyb1201.kbstream.data.tvdb.TvdbSearchRead
-import com.kennyb1201.kbstream.data.watched.WatchStateBus
+import com.kennyb1201.kbstream.data.watched.applyWatchStateBatch
+import com.kennyb1201.kbstream.data.watched.launchWatchStateUpdates
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -3367,33 +3368,29 @@ class SearchViewModel @Inject constructor(
             }
             .launchIn(viewModelScope)
 
-        WatchStateBus.updates
-            .onEach { update ->
-                // No ownership filter (spec 2026-12-01): the write and the badge
-                // both belong to the ACTIVE profile's own state, so the event
-                // is applied as it arrived.
-                val current = _watchedKeys.value.toMutableSet()
-                if (update.isWatched) {
-                    current.add(update.key)
-                } else {
-                    current.remove(update.key)
-                }
-                _watchedKeys.value = current
+        viewModelScope.launch {
+            launchWatchStateUpdates(
+                profileChanges =
+                    com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile,
+                onBatch = { updates ->
+                    val applied = applyWatchStateBatch(
+                        watched = _watchedKeys.value,
+                        partial = _partialWatchedKeys.value,
+                        updates = updates
+                    ) ?: return@launchWatchStateUpdates
+                    // No ownership filter (spec 2026-12-01): the write and the
+                    // badge both belong to the ACTIVE profile's own state.
+                    val current = applied.first
+                    val partial = applied.second
+                    _watchedKeys.value = current
 
-                // The badge state as the write resolved it: a whole-title
-                // mark resolves to the checkmark (no eye), while unmarking
-                // part of a series resolves to the eye and has to show it
-                // right away instead of leaving the tile bare until the next
-                // marker preload.
-                val partial = _partialWatchedKeys.value.toMutableSet()
-                if (update.isPartiallyWatched) {
-                    partial.add(update.key)
-                } else {
-                    partial.remove(update.key)
+                    // The badge state as the write resolved it: a whole-title
+                    // mark resolves to the checkmark (no eye), while unmarking
+                    // part of a series resolves to the eye.
+                    _partialWatchedKeys.value = partial
                 }
-                _partialWatchedKeys.value = partial
-            }
-            .launchIn(viewModelScope)
+            )
+        }
     }
 
     /**

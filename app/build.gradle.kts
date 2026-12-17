@@ -275,6 +275,11 @@ val captureAbi = providers.gradleProperty("kbstream.captureAbi").orNull
  * output and signs it with the debug key so an emulator can install it.
  */
 val smokeSigning = providers.gradleProperty("kbstream.smokeSigning").isPresent
+// F15 desugar matrix (spec 2026-12-16): minSdk 26 has java.time natively and
+// nio.file is only reached by unit tests, but library bytecode still decides.
+// The default stays nio until a release matrix (nio / minimal / off) passes
+// lint NewApi, R8 warnings and the release smoke gate - never flip it blind.
+val desugarMode = providers.gradleProperty("kbstream.desugar").orElse("nio").get()
 
 // Release version stamping (set by CI; local builds fall back to dev values).
 // VERSION_CODE=github.run_number makes every CI build strictly higher than the
@@ -581,7 +586,7 @@ android {
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true
+        isCoreLibraryDesugaringEnabled = desugarMode != "off"
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -1085,7 +1090,11 @@ dependencies {
     // focusGifUrl / focusGifEnabled); base Coil shows only the first frame.
     implementation(libs.coil.gif)
 
-    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
+    when (desugarMode) {
+        "off" -> Unit
+        "minimal" -> coreLibraryDesugaring(libs.desugar.jdk.libs)
+        else -> coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
+    }
 
     // JVM unit tests (KidsMode rating matrix, catalog invariants).
     testImplementation(libs.junit)
@@ -1232,3 +1241,22 @@ androidComponents {
 tasks.matching {
     it.name.startsWith("uploadSentry") && it.name.endsWith("Benchmark")
 }.configureEach { enabled = false }
+
+// ── F15 Kotlin intrinsics strip (release-shaped variants only) ───────────
+//
+// Remove the Kotlin parameter/call/receiver assertion checks from release
+// bytecode. They are developer checks for Java-interop nullability, not app
+// behaviour; stripping them trims dex. Debug keeps them for readable crashes.
+// Measure the release dex before/after in CI (the buildweight line) and keep
+// this only if it is material.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (name.startsWith("compileRelease") || name.startsWith("compileBenchmark")) {
+        compilerOptions {
+            freeCompilerArgs.addAll(
+                "-Xno-param-assertions",
+                "-Xno-call-assertions",
+                "-Xno-receiver-assertions"
+            )
+        }
+    }
+}

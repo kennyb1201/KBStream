@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.home
 import androidx.compose.runtime.Immutable
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.titleIdentityName
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
@@ -1659,7 +1660,7 @@ private fun titleKeyName(key: String): String? =
  */
 internal fun dropTrackerCardsForCompletedTargets(
     items: List<UpNextItem>,
-    completedRows: List<WatchHistoryEntity>,
+    completedRows: List<CompletedSeriesRow>,
     /**
      * The TMDB id of each completed row's parent, keyed by the identifier form
      * [upNextIdentifier] produces ("tt123" for an IMDb id). Built by the caller,
@@ -1768,7 +1769,7 @@ internal fun localCompletedLeavesCardAhead(
  * different ways.
  */
 internal fun completedTargetMarks(
-    completedRows: List<WatchHistoryEntity>,
+    completedRows: List<CompletedSeriesRow>,
     tmdbByParentId: Map<String, Int> = emptyMap()
 ): List<CompletedTitleMark> =
     completedRows.mapNotNull { row ->

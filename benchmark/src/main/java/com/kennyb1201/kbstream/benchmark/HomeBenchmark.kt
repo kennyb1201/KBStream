@@ -1,8 +1,10 @@
 package com.kennyb1201.kbstream.benchmark
 
 import android.view.KeyEvent
+import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
+import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
@@ -26,6 +28,13 @@ import org.junit.runner.RunWith
  * `:baselineprofile`'s `BaselineProfileGenerator` on purpose: the profile teaches
  * ART the code the capture walks, and this measures that same walk.
  *
+ * F13 (spec 2026-12-16): cold start now runs three legs on the same traversal -
+ * [CompilationMode.Full] (the old baseline), [CompilationMode.Partial] using the
+ * installed baseline profile if available, and [CompilationMode.None] (no AOT at
+ * all). Compare timeToInitialDisplayMs and timeToFullDisplayMs between them to
+ * see what the baseline profile itself buys. The profile affects install-time /
+ * cold compile and class-loading work, not steady-state fps.
+ *
  * Neither test starts playback: a player session outlives the test process and
  * would leak into the next iteration's numbers.
  *
@@ -42,27 +51,49 @@ class HomeBenchmark {
     val benchmarkRule = MacrobenchmarkRule()
 
     /**
-     * Cold start to the first frame, then to a settled Home.
-     *
-     * [StartupTimingMetric] reports `timeToInitialDisplay` and
-     * `timeToFullDisplay` separately, and the gap between them is the rail build:
-     * the first is what a viewer sees, the second is what they wait for before
-     * the remote does anything useful.
-     *
-     * [FrameTimingMetric] rides along (2026-12-07): the startup is the one
-     * measurement a fresh install can always produce, because the splash and the
-     * first Home frame are drawn whether or not the app has an account, a
-     * playlist or rails to show. The rail walk below cannot say that, and on CI it
-     * drew no frames at all - this is what the job reports instead.
+     * Cold start to the first frame, then to a settled Home, with ART fully
+     * compiled. This is the original leg and remains the upper bound.
      */
     @Test
-    fun coldStartup() = benchmarkRule.measureRepeated(
-        packageName = PACKAGE,
-        metrics = listOf(StartupTimingMetric(), FrameTimingMetric()),
-        iterations = ITERATIONS,
-        startupMode = StartupMode.COLD,
-        compilationMode = CompilationMode.Full()
-    ) {
+    fun coldStartup() {
+        measureColdStart(CompilationMode.Full())
+    }
+
+    /** Cold start with the baseline profile applied when the device has it. */
+    @Test
+    fun coldStartupPartialProfile() {
+        measureColdStart(
+            CompilationMode.Partial(
+                baselineProfileMode = BaselineProfileMode.UseIfAvailable
+            )
+        )
+    }
+
+    /** Cold start with no ART compilation, to show what the profile adds. */
+    @Test
+    fun coldStartupNoProfile() {
+        measureColdStart(CompilationMode.None())
+    }
+
+    /**
+     * One cold-start leg: [StartupTimingMetric] reports timeToInitialDisplay and
+     * timeToFullDisplay separately (the gap is the rail build), and
+     * [FrameTimingMetric] rides along because startup always draws frames even
+     * on an empty fresh install.
+     */
+    private fun measureColdStart(mode: CompilationMode) {
+        benchmarkRule.measureRepeated(
+            packageName = PACKAGE,
+            metrics = listOf(StartupTimingMetric(), FrameTimingMetric()),
+            iterations = ITERATIONS,
+            startupMode = StartupMode.COLD,
+            compilationMode = mode
+        ) {
+            coldStartJourney()
+        }
+    }
+
+    private fun MacrobenchmarkScope.coldStartJourney() {
         // The launch itself is performed by the rule for a non-null startupMode.
         pressHome()
         startActivityAndWait()
@@ -75,19 +106,8 @@ class HomeBenchmark {
     /**
      * The rail walk: DOWN off the hero, then across the first rail.
      *
-     * This is the interaction the TCL complaint was about - each D-pad step
-     * composes newly visible tiles and decodes the art behind them - and it is
-     * measured on frames, not wall clock, so a step that lands in 16 ms and one
-     * that drops three frames are told apart.
-     *
      * It is OPT-IN (2026-12-07) because it needs a Home with cards in it: an
-     * account, rails, art. A fresh emulator has none of those, the D-pad finds
-     * nothing to move, the app draws no frames, and [FrameTimingMetric] then fails
-     * the whole run with "At least one result is necessary, 0 found for
-     * frameDurationCpuMs" - the CI failure this gate comes from. The launch is
-     * COLD rather than WARM for the same class of reason: on the TV emulator a
-     * warm launch never brought the app up, and the walk was injected into the
-     * launcher. Run it against a signed-in device:
+     * account, rails, art. Run it against a signed-in device:
      *
      * ```
      * ./gradlew :benchmark:connectedBenchmarkAndroidTest \
@@ -107,11 +127,6 @@ class HomeBenchmark {
             iterations = ITERATIONS,
             startupMode = StartupMode.COLD,
             compilationMode = CompilationMode.Full(),
-            // Runs once per iteration after the launch and outside the measured
-            // frame window: the walk needs a Home whose rails are already up, or
-            // it measures the rail build instead of the walk. The check is the
-            // point - an app that never came up must say so, not press keys into
-            // whatever is in front of it.
             setupBlock = {
                 check(device.wait(Until.hasObject(By.pkg(PACKAGE)), TIMEOUT_MS)) {
                     "$PACKAGE never came up: nothing on screen after ${TIMEOUT_MS}ms"

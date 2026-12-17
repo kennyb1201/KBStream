@@ -443,6 +443,7 @@ object Diagnostics {
         // the publish beside it; these records carry their own build id for
         // exactly that. Absent until Home has loaded a rail.
         CwLoadTrace.lines().forEach { report.appendLine("cwload: $it") }
+        report.appendLine("cwload: ${CwLoadTrace.countersLine()}")
         // ...and why a show the viewer expected is NOT there (spec 2026-12-11, CW
         // unmark F5): show id, furthest local watched, the tallies behind the
         // verdict and the reason word. The unmark field paste had no line about
@@ -1299,6 +1300,8 @@ object Diagnostics {
             // flush set of one row was the contradiction this settles.
             appendLine()
             append(SupabaseSync.pendingOutboxLine())
+            appendLine()
+            append(SupabaseSync.playbackHoldDiagnosticsLine())
             // F1 (release blocker spec 2026-12-11): whether the account's
             // SECRET blobs have converged on ciphertext. `plain` must reach 0
             // before release; `ring` says whether this device could read them

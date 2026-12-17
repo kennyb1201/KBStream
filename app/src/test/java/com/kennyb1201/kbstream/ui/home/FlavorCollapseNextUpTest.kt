@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,19 +26,15 @@ class FlavorCollapseNextUpTest {
         parentId: String,
         season: Int?,
         episode: Int?
-    ) = WatchHistoryEntity(
+    ) = CompletedSeriesRow(
         id = id,
         parentId = parentId,
         type = "series",
         name = "Show",
-        poster = null,
-        streamUrl = null,
         season = season,
         episode = episode,
-        positionMs = 0L,
-        durationMs = 0L,
-        updatedAt = 1L,
-        isCompleted = true
+        completedAt = 1L,
+        updatedAt = 1L
     )
 
     /** A next-up card as `buildLocalNextUpItem` builds it: id keyed by parent. */

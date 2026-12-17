@@ -172,7 +172,9 @@ class GuideGridDensityContractTest {
     fun `the preview is still last played, still audible, still toggled`() {
         assertTrue(
             "F1a/T3: still the last channel watched, from the recents queue",
-            screen.contains("val key = recentChannelKeys.firstOrNull() ?: return@remember null")
+            screen.contains(
+                "val key = previewChannelOverrideKey ?: recentChannelKeys.firstOrNull()"
+            )
         )
         assertTrue(
             "T3: still with audio",
@@ -188,9 +190,11 @@ class GuideGridDensityContractTest {
             band.contains("previewChannel?.takeIf { previewEnabled }") &&
                 band.contains("if (channel != null) GRID_BAND_WITH_PREVIEW else GRID_BAND_TEXT_HEIGHT")
         )
-        assertTrue(
-            "F1: the preview is one D-pad stop when drawn",
-            preview.contains("focusRequester(") && preview.contains("onPreviewKeyEvent")
+        assertFalse(
+            "F1 amended: the preview is display-only, never a D-pad stop",
+            preview.contains("focusRequester(") ||
+                preview.contains("onPreviewKeyEvent") ||
+                preview.contains("clickable(")
         )
     }
 

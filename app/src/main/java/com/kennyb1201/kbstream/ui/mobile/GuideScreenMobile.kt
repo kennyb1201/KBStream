@@ -70,7 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.iptv.CatchupProgram
@@ -1531,7 +1531,7 @@ private fun MobileChannelLogo(logoUrl: String?, name: String) {
             )
         } else {
             AsyncImage(
-                model = logoRequest(LocalContext.current, logoUrl),
+                model = rememberLogoRequest(LocalContext.current, logoUrl, 46f, 46f),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

@@ -128,7 +128,7 @@ class LandscapeArtTest {
         )
 
         assertEquals(
-            TmdbRepository.BACKDROP_BASE + "/alt.jpg",
+            TmdbRepository.BACKDROP_BASE_CARD + "/alt.jpg",
             detail.landscapeArtUrls().first
         )
     }

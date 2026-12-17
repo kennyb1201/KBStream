@@ -127,7 +127,12 @@ fun StudioChip(
                 AsyncImage(
                     // A studio's wordmark: transparent art, so 8888 (see
                     // [logoRequest]) - a 565 decode draws it as a block.
-                    model = logoRequest(LocalContext.current, TmdbRepository.LOGO_BASE + logoPath),
+                    model = rememberLogoRequest(
+                        LocalContext.current,
+                        TmdbRepository.LOGO_BASE + logoPath,
+                        120f,
+                        54f
+                    ),
                     contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

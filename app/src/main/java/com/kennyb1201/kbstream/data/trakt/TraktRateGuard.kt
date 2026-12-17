@@ -36,6 +36,8 @@ internal class TraktRateGuard(
     @Volatile
     private var blockedUntilMs: Long = parkStore.readParkUntilMs()
 
+    private var loadedFromStore = false
+
     /**
      * Points the guard at the persisted 429 park (R3, spec 2026-11-20).
      *
@@ -46,12 +48,21 @@ internal class TraktRateGuard(
     @Synchronized
     fun attachParkStore(store: ParkUntilStore) {
         parkStore = store
-        blockedUntilMs = maxOf(blockedUntilMs, store.readParkUntilMs())
+        loadedFromStore = false
+    }
+
+    /** Reads the persisted deadline on the first gate check, never at attach. */
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loadedFromStore) return
+        loadedFromStore = true
+        blockedUntilMs = maxOf(blockedUntilMs, parkStore.readParkUntilMs())
     }
 
     /** True when this request may be made right now. */
     @Synchronized
     fun tryAcquire(): Boolean {
+        ensureLoaded()
         val now = clock()
         if (now < blockedUntilMs) return false
         while (stamps.isNotEmpty() && now - stamps.first() >= windowMs) {
@@ -70,11 +81,15 @@ internal class TraktRateGuard(
      * without Trakt ever having looked at it (spec 2026-11-29, G10 F1).
      */
     @Synchronized
-    fun parkRemainingMs(): Long = (blockedUntilMs - clock()).coerceAtLeast(0L)
+    fun parkRemainingMs(): Long {
+        ensureLoaded()
+        return (blockedUntilMs - clock()).coerceAtLeast(0L)
+    }
 
     /** Honor a 429's `Retry-After`, in seconds. */
     @Synchronized
     fun noteRetryAfter(seconds: Long) {
+        ensureLoaded()
         val waitMs = seconds.coerceAtLeast(1L) * 1_000L
         blockedUntilMs = maxOf(blockedUntilMs, clock() + waitMs)
         parkStore.writeParkUntilMs(blockedUntilMs)
@@ -85,16 +100,23 @@ internal class TraktRateGuard(
     fun resetForTest() {
         stamps.clear()
         blockedUntilMs = 0L
+        loadedFromStore = false
         parkStore = NoParkUntilStore
     }
 
     /** True while a server-requested pause is still running. */
     @Synchronized
-    fun isBlocked(): Boolean = clock() < blockedUntilMs
+    fun isBlocked(): Boolean {
+        ensureLoaded()
+        return clock() < blockedUntilMs
+    }
 
     /** How long the current pause has left, in milliseconds. */
     @Synchronized
-    fun blockedForMs(): Long = (blockedUntilMs - clock()).coerceAtLeast(0L)
+    fun blockedForMs(): Long {
+        ensureLoaded()
+        return (blockedUntilMs - clock()).coerceAtLeast(0L)
+    }
 
     /** How many calls are currently inside the window (diagnostics/tests). */
     @Synchronized

@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.data.addon
 import com.kennyb1201.kbstream.BuildConfig
 import com.kennyb1201.kbstream.data.BackgroundWork
 import com.kennyb1201.kbstream.data.cache.DiskSweep
+import com.kennyb1201.kbstream.data.memory.MemoryPressure
+import com.kennyb1201.kbstream.data.memory.ReleaseTier
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.reporting.NetworkTraceInterceptor
@@ -189,7 +191,7 @@ private val sharedAddonClient: OkHttpClient by lazy {
     }
 }
 
-class AddonRepository private constructor() {
+class AddonRepository private constructor() : MemoryPressure.Releasable {
 
     private data class CachedCatalog(
         val metas: List<MetaPreview>,
@@ -218,7 +220,11 @@ class AddonRepository private constructor() {
         val ttlMs: Long = STREAMS_CACHE_TTL_MS
     )
 
-    private val moshi =
+    // Lazy: Hilt injects this repository into the Application before onCreate,
+    // so building Moshi and four Retrofit stacks in the constructor was startup
+    // work before the first frame. Nothing pays for them until the first addon
+    // request.
+    private val moshi by lazy {
         Moshi.Builder()
             .add(ManifestResourcesAdapterFactory)
             // MetaPreview.year can be a number or a string on the wire (see
@@ -227,12 +233,13 @@ class AddonRepository private constructor() {
             .add(ScalarStringAdapterFactory)
             .addLast(KotlinJsonAdapterFactory())
             .build()
+    }
 
     // Shared, file-scope instances (declared above): all repository
     // instances reuse one connection pool per add-on host.
-    private val client = sharedAddonClient
+    private val client by lazy { sharedAddonClient }
 
-    private val api: StremioApiService =
+    private val api: StremioApiService by lazy {
         Retrofit.Builder()
             .baseUrl("https://example.com/")
             .client(client)
@@ -241,6 +248,7 @@ class AddonRepository private constructor() {
             )
             .build()
             .create(StremioApiService::class.java)
+    }
 
     // Catalog pages get their own, more generous timeouts than the shared
     // client's 25s callTimeout. A catalog backed by a resolver or an indexer
@@ -249,7 +257,7 @@ class AddonRepository private constructor() {
     // that crossed it was dropped - rail and all. Progressive publication means
     // only this add-on's own rail is late, never the others', so waiting longer
     // for a slow-but-working add-on costs nothing else on Home.
-    private val catalogClient =
+    private val catalogClient by lazy {
         client.newBuilder()
             .readTimeout(
                 40,
@@ -260,8 +268,9 @@ class AddonRepository private constructor() {
                 TimeUnit.SECONDS
             )
             .build()
+    }
 
-    private val catalogApi: StremioApiService =
+    private val catalogApi: StremioApiService by lazy {
         Retrofit.Builder()
             .baseUrl("https://example.com/")
             .client(catalogClient)
@@ -270,11 +279,12 @@ class AddonRepository private constructor() {
             )
             .build()
             .create(StremioApiService::class.java)
+    }
 
     // Stream-resolving addons routinely take longer than a plain catalog or
     // meta lookup, so this call gets its own, more generous timeouts rather
     // than loosening them for every other request too.
-    private val streamsClient =
+    private val streamsClient by lazy {
         client.newBuilder()
             .readTimeout(
                 40,
@@ -285,8 +295,9 @@ class AddonRepository private constructor() {
                 TimeUnit.SECONDS
             )
             .build()
+    }
 
-    private val streamsApi: StremioApiService =
+    private val streamsApi: StremioApiService by lazy {
         Retrofit.Builder()
             .baseUrl("https://example.com/")
             .client(streamsClient)
@@ -295,12 +306,13 @@ class AddonRepository private constructor() {
             )
             .build()
             .create(StremioApiService::class.java)
+    }
 
     // Search-catalog probes outlive normal catalog calls when the catalog is
     // backed by an LLM (AIOMetadata "AI Search"). Same generous timeouts as
     // stream resolution — a slow AI search must return its rail, not a
     // silently swallowed timeout.
-    private val searchClient =
+    private val searchClient by lazy {
         client.newBuilder()
             .readTimeout(
                 40,
@@ -311,8 +323,9 @@ class AddonRepository private constructor() {
                 TimeUnit.SECONDS
             )
             .build()
+    }
 
-    private val searchApi: StremioApiService =
+    private val searchApi: StremioApiService by lazy {
         Retrofit.Builder()
             .baseUrl("https://example.com/")
             .client(searchClient)
@@ -321,6 +334,7 @@ class AddonRepository private constructor() {
             )
             .build()
             .create(StremioApiService::class.java)
+    }
 
     private val catalogCache =
         mutableMapOf<String, CachedCatalog>()
@@ -348,6 +362,64 @@ class AddonRepository private constructor() {
 
     private val streamsMutex =
         Mutex()
+
+    init {
+        MemoryPressure.register(this)
+    }
+
+    /**
+     * Releasable for memory pressure (spec 2026-12-16, F6).
+     *
+     * CRITICAL clears only catalog pages, which are cheap to refetch. Meta and
+     * streams stay: [streamsCache] is the prewarm handoff for playback in
+     * progress. LOW_MEMORY clears all three caches. The trim thread cannot
+     * suspend, so each cache takes its mutex with tryLock and a contended cache
+     * is skipped for the next trim to retry.
+     */
+    override fun releaseCaches() {
+        releaseCaches(ReleaseTier.LOW_MEMORY)
+    }
+
+    override fun releaseCaches(tier: ReleaseTier) {
+        clearCatalogCacheUnderLock()
+        if (tier == ReleaseTier.CRITICAL) return
+        clearMetaCacheUnderLock()
+        clearStreamsCacheUnderLock()
+    }
+
+    private fun clearCatalogCacheUnderLock() {
+        if (catalogMutex.tryLock()) {
+            try {
+                catalogCache.clear()
+            } finally {
+                catalogMutex.unlock()
+            }
+        }
+    }
+
+    private fun clearMetaCacheUnderLock() {
+        if (metaMutex.tryLock()) {
+            try {
+                metaCache.clear()
+            } finally {
+                metaMutex.unlock()
+            }
+        }
+    }
+
+    private fun clearStreamsCacheUnderLock() {
+        if (streamsMutex.tryLock()) {
+            try {
+                streamsCache.clear()
+            } finally {
+                streamsMutex.unlock()
+            }
+        }
+    }
+
+    override fun cacheStats(): String =
+        "addon: catalog=${catalogCache.size} meta=${metaCache.size}" +
+            " streams=${streamsCache.size}"
 
     suspend fun fetchManifest(
         manifestUrl: String

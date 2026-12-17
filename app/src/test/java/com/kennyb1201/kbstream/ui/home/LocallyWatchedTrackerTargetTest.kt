@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,21 +32,16 @@ class LocallyWatchedTrackerTargetTest {
         episode: Int,
         name: String = SHOW,
         completedAt: Long = 1_000L
-    ): WatchHistoryEntity =
-        WatchHistoryEntity(
+    ): CompletedSeriesRow =
+        CompletedSeriesRow(
             id = "$parentId:$season:$episode",
             parentId = parentId,
             type = "series",
             name = name,
-            poster = null,
-            streamUrl = null,
             season = season,
             episode = episode,
-            positionMs = 0L,
-            durationMs = 44L * 60L * 1000L,
-            updatedAt = completedAt,
-            isCompleted = true,
-            completedAt = completedAt
+            completedAt = completedAt,
+            updatedAt = completedAt
         )
 
     private fun card(

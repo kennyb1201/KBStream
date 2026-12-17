@@ -1225,13 +1225,21 @@ jobs:
       # install downloads and stores the libraries its box will never load.
       # These two assets are the SAME build the gates above approved - same
       # versionCode, same resources, same manifest - with the other ABI's
-      # library directory removed, re-zipped so the .so files stay STORED, page
-      # aligned, and re-signed with the release keystore. No second Gradle
-      # build, so the published bytes are the tested bytes.
+      # library directory removed, page aligned, and re-signed with the release
+      # keystore. No second Gradle build, so the published bytes are the tested
+      # bytes.
+      #
+      # The split copies the universal APK and deletes entries with `zip -d`
+      # instead of unpacking and re-zipping: a blanket `zip -0` stored every
+      # entry (dex, arsc, fonts, baseline.prof) uncompressed, inflating the
+      # download. `zip -d` keeps each surviving entry's exact compression, so
+      # AGP's STORED .so/.arsc and DEFLATED dex stay as built. Stale v1
+      # META-INF files are removed before re-signing.
       #
       # Gates run PER ASSET, not just on the universal APK: exactly one ABI's
       # libraries present, every 64-bit one 16 KB page aligned (the same
-      # allowlist the universal gate uses), and a signature that verifies. A
+      # allowlist the universal gate uses), no STORED dex, every .so STORED, a
+      # signature that verifies, and a size smaller than the universal APK. A
       # per-ABI asset that fails any of these fails the run - the smaller
       # download must never be a worse artifact.
       - name: Build per-ABI release APKs
@@ -1243,20 +1251,32 @@ jobs:
           mapfile -t BT_DIRS < <(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V)
           BT="${BT_DIRS[-1]}"
           echo "build-tools: $BT"
+          # F15 build-weight table: per-ABI APK + dex + res bytes, printed beside
+          # the F3 split gates so every leg can be judged on final artifact shape.
+          unzip_bytes() {
+            unzip -l "$1" "$2" | awk 'NR > 3 && NF >= 4 && $1 ~ /^[0-9]+$/ { sum += $1 } END { print sum + 0 }'
+          }
+          echo "buildweight universal: apk=$(stat -c%s "$APK") dex=$(unzip_bytes "$APK" '*.dex') res=$(unzip_bytes "$APK" 'res/*')"
           for abi in arm64-v8a armeabi-v7a; do
             case "$abi" in
               arm64-v8a) other=armeabi-v7a ;;
               *) other=arm64-v8a ;;
             esac
             work="/tmp/abi-$abi"
-            rm -rf "$work" && mkdir -p "$work/base"
-            unzip -q "$APK" -d "$work/base"
-            if [ ! -d "$work/base/lib/$abi" ]; then
+            rm -rf "$work" && mkdir -p "$work"
+            if ! unzip -Z1 "$APK" "lib/$abi/*" >/dev/null 2>&1; then
               echo "::error::the release APK carries no lib/$abi; cannot publish a $abi asset"
               exit 1
             fi
-            rm -rf "$work/base/lib/$other"
-            ( cd "$work/base" && zip -q -X -0 -r "$work/unsigned.apk" . )
+            cp "$APK" "$work/unsigned.apk"
+            zip -q -d "$work/unsigned.apk" "lib/$other/*"
+            while IFS= read -r entry; do
+              case "$entry" in
+                META-INF/*.SF|META-INF/*.RSA|META-INF/*.DSA|META-INF/*.EC|META-INF/MANIFEST.MF)
+                  zip -q -d "$work/unsigned.apk" "$entry"
+                  ;;
+              esac
+            done < <(unzip -Z1 "$work/unsigned.apk" 'META-INF/*' || true)
             "$BT/zipalign" -P 16 -f -v 4 "$work/unsigned.apk" "$work/aligned.apk" >/dev/null
             out="/tmp/publish/kbstream-${VERSION_NAME}-build${GITHUB_RUN_NUMBER}-${abi}.apk"
             "$BT/apksigner" sign \
@@ -1273,6 +1293,26 @@ jobs:
               exit 1
             fi
             [ -d "$work/check/lib/$abi" ] || { echo "::error::$abi asset lost its own libraries"; exit 1; }
+            if ! unzip -Z1 "$out" '*.dex' | grep -q .; then
+              echo "::error::$abi asset carries no dex"
+              exit 1
+            fi
+            if unzip -lv "$out" '*.dex' | awk '$2 == "Stored" { bad = 1 } END { exit bad }'; then
+              :
+            else
+              echo "::error::$abi asset stores dex uncompressed"
+              exit 1
+            fi
+            if ! unzip -lv "$out" 'lib/*/*.so' | awk '$NF ~ /\.so$/ { n++; if ($2 != "Stored") bad = 1 } END { exit (n > 0 && !bad) ? 0 : 1 }'; then
+              echo "::error::$abi asset does not keep every .so STORED"
+              exit 1
+            fi
+            out_bytes="$(stat -c%s "$out")"
+            apk_bytes="$(stat -c%s "$APK")"
+            if [ "$out_bytes" -ge "$apk_bytes" ]; then
+              echo "::error::$abi asset ($out_bytes bytes) is not smaller than the universal APK ($apk_bytes bytes)"
+              exit 1
+            fi
             # 64-bit ABIs only, for the reason the universal gate above states:
             # a 32-bit library legitimately carries 4 KB LOAD segments, so
             # demanding 0x4000 of armeabi-v7a fails on every release over
@@ -1294,7 +1334,8 @@ jobs:
                 ;;
               *) ;;
             esac
-            echo "$abi asset ok: $(stat -c%s "$out") bytes"
+            echo "$abi asset ok: $out_bytes bytes (universal $apk_bytes, delta $((apk_bytes - out_bytes)) bytes)"
+            echo "buildweight $abi: apk=$out_bytes dex=$(unzip_bytes "$out" '*.dex') res=$(unzip_bytes "$out" 'res/*')"
           done
         env:
           KBSTREAM_STORE_PASSWORD: ${{ secrets.KBSTREAM_KEYSTORE_PASSWORD }}

@@ -65,7 +65,6 @@ internal class BingeCatReadGuard(
     fun attachParkStore(store: ParkUntilStore) {
         parkStore = store
         loadedFromStore.clear()
-        ensureLoaded(BingeCatWalkGate.NO_ACCOUNT)
     }
 
     /**

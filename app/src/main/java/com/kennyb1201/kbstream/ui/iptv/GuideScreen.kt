@@ -88,7 +88,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.format.DateFormats
@@ -837,13 +837,31 @@ fun GuideScreen(
         groupChannels(selectedGroup)
     }
 
-    // F13b: the preview plays the LAST channel watched - the head of the recents
-    // queue the guide already keeps per profile - and not the focused one, so
-    // moving around the grid never re-tunes it. Null when nothing has been
-    // played yet, or when that channel is no longer in the playlist.
-    val gridPreviewChannel = remember(visibleChannels, recentChannelKeys, overlayMode) {
+    // Amended F1 (2026-12-16): an explicit single OK overrides last-watched for
+    // this guide session. It writes NO recents and moves no selected channel or
+    // remembered guide position; full-screen play clears it so guide re-entry
+    // defaults to last-watched again.
+    var previewChannelOverrideKey by remember(activeProfileId, overlayMode) {
+        mutableStateOf<String?>(null)
+    }
+    LaunchedEffect(playerActive) {
+        if (playerActive) previewChannelOverrideKey = null
+    }
+
+    // F13b: by default the preview plays the LAST channel watched - the head of
+    // the recents queue the guide already keeps per profile - and not the
+    // focused one, so moving around the grid never re-tunes it. Null when
+    // nothing has been chosen yet, or when that channel is no longer in the
+    // playlist.
+    val gridPreviewChannel = remember(
+        visibleChannels,
+        recentChannelKeys,
+        previewChannelOverrideKey,
+        overlayMode
+    ) {
         if (overlayMode) return@remember null
-        val key = recentChannelKeys.firstOrNull() ?: return@remember null
+        val key = previewChannelOverrideKey ?: recentChannelKeys.firstOrNull()
+            ?: return@remember null
         visibleChannels.firstOrNull { channelKey(it) == key }
     }
 
@@ -1975,11 +1993,20 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             onSidebarVisibleChange = { gridSidebarVisible = it },
                             previewEnabled = gridPreviewEnabled && !overlayMode,
                             previewChannel = gridPreviewChannel,
+                            onPreviewChannel = { item ->
+                                if (!overlayMode && gridPreviewEnabled) {
+                                    val key = channelKey(item)
+                                    if (key != gridPreviewChannel?.let(::channelKey)) {
+                                        previewChannelOverrideKey = key
+                                    }
+                                }
+                            },
                             playerActive = playerActive,
                             overlayMode = overlayMode,
                             overlayLandingChannelKey = overlayPlayingChannelKey,
                             headerFocusRequester = viewToggleFocusRequester,
                             onPlay = { item ->
+                                previewChannelOverrideKey = null
                                 selectedChannelId = item.channel.id
                                 recentChannelKeys =
                                     (listOf(channelKey(item)) + recentChannelKeys)
@@ -3863,7 +3890,7 @@ private fun ChannelLogo(
     ) {
         if (!logoUrl.isNullOrBlank()) {
             AsyncImage(
-                model = logoRequest(LocalContext.current, logoUrl),
+                model = rememberLogoRequest(LocalContext.current, logoUrl, 48f, 48f),
                 contentDescription = item.channel.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -4636,7 +4663,7 @@ private fun ChannelSearchDialog(
                             ) {
                                 if (!logoUrl.isNullOrBlank()) {
                                     AsyncImage(
-                                        model = logoRequest(LocalContext.current, logoUrl),
+                                        model = rememberLogoRequest(LocalContext.current, logoUrl, 44f, 30f),
                                         contentDescription = item.channel.displayName,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.size(width = 44.dp, height = 30.dp)

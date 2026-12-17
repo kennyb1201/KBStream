@@ -85,7 +85,7 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.platform.LocalContext
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import kotlin.math.roundToInt
 import com.kennyb1201.kbstream.ui.iptv.guideRowSlice
@@ -546,7 +546,7 @@ private fun MobileChannelCell(
         ) {
             if (!logoUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = logoRequest(LocalContext.current, logoUrl),
+                    model = rememberLogoRequest(LocalContext.current, logoUrl, 30f, 30f),
                     contentDescription = item.channel.displayName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().padding(3.dp)

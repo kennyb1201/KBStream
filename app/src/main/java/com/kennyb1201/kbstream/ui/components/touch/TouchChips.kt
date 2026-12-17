@@ -30,7 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.tmdb.TmdbGenre
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
@@ -267,7 +267,12 @@ fun StudioChip(
         ) {
             if (logoPath != null) {
                 AsyncImage(
-                    model = logoRequest(LocalContext.current, TmdbRepository.LOGO_BASE + logoPath),
+                    model = rememberLogoRequest(
+                        LocalContext.current,
+                        TmdbRepository.LOGO_BASE + logoPath,
+                        120f,
+                        54f
+                    ),
                     contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

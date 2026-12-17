@@ -35,7 +35,10 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import coil3.request.size
 import com.kennyb1201.kbstream.data.images.ImageOverrides
+import com.kennyb1201.kbstream.data.image.allowBackdropHardware
+import com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -80,20 +83,26 @@ fun AutoPlayLoadSplash(
      */
     tmdbId: Int? = null
 ) {
-    // Full resolution, and not one of absoluteTmdbArt's sized bases: this is
-    // the one backdrop slot that is the entire screen, so w1280 - the size a
-    // card wants - is a visible upscale on a 4K panel. The logo keeps its
-    // sized base (see LOGO_BASE for why "original" is wrong for wordmarks).
+    // The splash sits beside the player's buffers at playback start, so it is
+    // capped by the device's memory tier instead of pulling TMDB's master:
+    // a 1.6GB stick decodes 1280x720 from the w1280 rung, while a box with
+    // more than 2GB may decode 1920x1080 from the original rung. The logo keeps
+    // its sized base (see LOGO_BASE for why "original" is wrong for wordmarks).
     //
-    // The chosen still is applied at the same master size, for the same
-    // reason: a path picked on the Backdrops page is resized to whichever
+    // The chosen still is sized to the same rung after the override, for the
+    // same reason: a path picked on the Backdrops page is resized to whichever
     // surface draws it, and this one fills the frame.
+    val context = LocalContext.current
+    val spec = remember {
+        splashBackdropSize(PlayerMemoryBudget.of(context).totalRamBytes)
+    }
     val overridePaths = rememberImageOverridePaths()
     val resolvedBackdrop = imageOverrideBackdropUrl(
         paths = overridePaths,
         tmdbId = tmdbId,
         screen = ImageOverrides.SCREEN_PLAYER_SPLASH,
-        fallbackUrl = TmdbRepository.fullResBackdropUrl(backdropUrl)
+        fallbackUrl = TmdbRepository.backdropAtWidth(backdropUrl, spec.rungBase),
+        base = spec.rungBase
     )
     val resolvedLogo = absoluteTmdbArt(clearLogoUrl, TmdbRepository.LOGO_BASE)
 
@@ -104,12 +113,16 @@ fun AutoPlayLoadSplash(
     ) {
         if (resolvedBackdrop != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(resolvedBackdrop)
-                    .crossfade(true)
-                    // Hero-class: stays 8888 (see newImageLoader).
-                    .allowRgb565(false)
-                    .build(),
+                model = remember(resolvedBackdrop, spec.width, spec.height) {
+                    ImageRequest.Builder(context)
+                        .data(resolvedBackdrop)
+                        .size(spec.width, spec.height)
+                        .crossfade(true)
+                        // Hero-class: stays 8888 (see newImageLoader).
+                        .allowRgb565(false)
+                        .allowBackdropHardware(context)
+                        .build()
+                },
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -298,3 +311,32 @@ fun PulsingClearLogo(
         )
     }
 }
+
+/**
+ * The splash backdrop's decode box and TMDB rung for a device's total RAM.
+ *
+ * A 1.6GB Fire Stick cannot afford a 1920x1080 software decode beside the
+ * player's buffers, so 2GB or less (and an unknown RAM reading) uses 1280x720
+ * from w1280. A box with more than 2GB may use 1920x1080 from the original
+ * rung; the cap is deliberately 1080p rather than a 4K tier.
+ */
+internal data class SplashBackdropSpec(
+    val width: Int,
+    val height: Int,
+    val rungBase: String
+)
+
+internal fun splashBackdropSize(totalRamBytes: Long): SplashBackdropSpec =
+    if (totalRamBytes > 2L * 1024 * 1024 * 1024) {
+        SplashBackdropSpec(
+            width = 1920,
+            height = 1080,
+            rungBase = TmdbRepository.BACKDROP_BASE_FULL
+        )
+    } else {
+        SplashBackdropSpec(
+            width = 1280,
+            height = 720,
+            rungBase = TmdbRepository.BACKDROP_BASE
+        )
+    }

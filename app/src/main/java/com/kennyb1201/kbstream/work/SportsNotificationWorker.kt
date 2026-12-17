@@ -226,6 +226,8 @@ class SportsNotificationWorker(
                 PERIODIC_WORK_NAME,
                 // UPDATE, not KEEP: the interval below has to be able to change
                 // on an install that already holds a request.
+                // Deliberately no flex: live sport start reminders are
+                // timeliness-sensitive (spec 2026-12-16, F8).
                 ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<SportsNotificationWorker>(
                     INTERVAL_MINUTES,

@@ -1858,24 +1858,24 @@ private fun HomeHero(
     val context = LocalContext.current
     val title = meta?.name ?: preview.name
 
-    // The hero fills the screen, so its backdrop art is pulled at TMDB's full
-    // resolution - HERE, at the display site, and not where the URL is
-    // resolved: the same resolved w1280 URL is a landscape rail card's
-    // backdrop too (see TmdbRepository.BACKDROP_BASE_FULL), and upgrading it in
-    // HomeViewModel would rewrite that card's Coil cache key as well.
+    // The hero decodes at 1280x720, so it asks TMDB for the w1280 rung - HERE,
+    // at the display site, and not where the URL is resolved: the same resolved
+    // w1280 URL is a landscape rail card's backdrop too, and rewriting it in
+    // HomeViewModel would change that card's Coil cache key as well.
     //
-    // Only the backdrop rungs are upgraded. The two poster rungs under them are
-    // not backdrops: "original" on a poster would hand a portrait still to a
-    // 16:9 slot at several times the bytes.
+    // Only the backdrop rungs are sized. The two poster rungs under them are
+    // not backdrops: a poster is a portrait still and never takes a backdrop
+    // rung.
     // ...and a viewer who chose a different still for the hero wins over all of
     // it: this is the surface the Media row's "Set as Home hero backdrop" row
-    // names (see ImageOverrides).
+    // names (see ImageOverrides). The override is downgraded to the same w1280
+    // rung after the choice (see ImageOverrideArt).
     val overridePaths = rememberImageOverridePaths()
     val backdropArt = imageOverrideBackdropUrl(
         paths = overridePaths,
         tmdbId = tmdbDetail?.id,
         screen = ImageOverrides.SCREEN_HOME_HERO,
-        fallbackUrl = TmdbRepository.fullResBackdropUrl(
+        fallbackUrl = TmdbRepository.backdropAtWidth(
             heroBackdropUrl ?: meta?.background ?: preview.background
         )
     )
@@ -4214,7 +4214,8 @@ private fun LibraryListHomeRail(
                                 posterUrl = imageOverridePosterUrl(
                                     paths = overridePaths,
                                     rawId = meta.id,
-                                    fallbackUrl = carriedArt.effective ?: resolvedPoster
+                                    fallbackUrl = carriedArt.effective ?: resolvedPoster,
+                                    requestWidthPx = railArtPx.width
                                 ),
                                 onPosterError = cardArtFailed,
                                 contentDescription = meta.name,
@@ -8910,7 +8911,8 @@ fun HomeScreen(
                                                             posterUrl = imageOverridePosterUrl(
                                                                 paths = overridePaths,
                                                                 rawId = meta.id,
-                                                                fallbackUrl = meta.poster
+                                                                fallbackUrl = meta.poster,
+                                                                requestWidthPx = railArtPx.width
                                                             ),
                                                             contentDescription = meta.name,
                                                             spotlightId = meta.id,

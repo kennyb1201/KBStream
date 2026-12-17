@@ -50,15 +50,18 @@ class BadgeProfileOwnershipContractTest {
             body.contains("filterNot { key ->") || body.contains("explicitWatched")
         )
 
-        // A live write from any session is applied as it arrived.
-        val collector = functionBody(HOME_VM, "WatchStateBus.updates.collect {")
+        // A live write from any session is applied as it arrived (through the
+        // shared coalescer, spec 2026-12-16 F14b).
+        val collector = source(HOME_VM)
+            .substringAfter("launchWatchStateUpdates(")
+            .substringBefore("scheduleDynamicCatalogRefresh()")
         assertFalse(
             "the live collector must not re-apply an ownership filter",
             collector.contains("keyOwnedByAnotherProfile") ||
                 collector.contains("explicitWatched")
         )
         assertTrue(
-            "it just moves the key into the published set",
+            "it just moves the batch into the published set",
             collector.contains("_watchedKeys.value = current") &&
                 collector.contains("_partialWatchedKeys.value = partial")
         )

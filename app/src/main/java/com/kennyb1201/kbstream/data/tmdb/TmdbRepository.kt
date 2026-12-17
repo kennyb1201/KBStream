@@ -18,6 +18,7 @@ import com.kennyb1201.kbstream.data.cache.TmdbJsonCacheEntity
 import com.kennyb1201.kbstream.data.cache.TmdbJsonCacheMaintenance
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
+import com.kennyb1201.kbstream.data.memory.ReleaseTier
 import com.kennyb1201.kbstream.data.memory.evictOldest
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
@@ -1178,18 +1179,43 @@ class TmdbRepository private constructor(context: Context) :
      * (artwork, detail responses) are still released here.
      */
     override fun releaseCaches() {
-        detailCache.clear()
-        railDetailCache.clear()
-        imdbResolutionMemoryCache.clear()
-        tmdbResolutionMemoryCache.clear()
-        tmdbFromTvdbMemoryCache.clear()
-        externalIdsMemoryCache.clear()
-        reviewsCache.clear()
-        watchProvidersCache.clear()
-        personCache.clear()
-        // Resolved brand marks are re-readable from the disk rows, so they are
-        // part of what a tight heap may take back.
-        entityLogoMemory.clear()
+        releaseCaches(ReleaseTier.LOW_MEMORY)
+    }
+
+    /**
+     * Drops TMDB caches by pressure tier (spec 2026-12-16, F6).
+     *
+     * CRITICAL is the foreground trim that fired four times in the baseline;
+     * dropping every small identity map there rebuilt it on the next lookup
+     * for no heap win. CRITICAL clears the large response caches (detail, rail,
+     * reviews, providers, person) and keeps the small identity maps.
+     * LOW_MEMORY clears all of them. The season cache is exempt at both tiers
+     * (the Continue Watching rebuild reads it on every return from playback).
+     */
+    override fun releaseCaches(tier: ReleaseTier) {
+        when (tier) {
+            ReleaseTier.CRITICAL -> {
+                detailCache.clear()
+                railDetailCache.clear()
+                reviewsCache.clear()
+                watchProvidersCache.clear()
+                personCache.clear()
+            }
+            ReleaseTier.LOW_MEMORY -> {
+                detailCache.clear()
+                railDetailCache.clear()
+                imdbResolutionMemoryCache.clear()
+                tmdbResolutionMemoryCache.clear()
+                tmdbFromTvdbMemoryCache.clear()
+                externalIdsMemoryCache.clear()
+                reviewsCache.clear()
+                watchProvidersCache.clear()
+                personCache.clear()
+                // Resolved brand marks are re-readable from the disk rows, so they
+                // are part of what a tight heap may take back.
+                entityLogoMemory.clear()
+            }
+        }
     }
 
     /**
@@ -6464,17 +6490,21 @@ class TmdbRepository private constructor(context: Context) :
 
         const val PROFILE_BASE = "https://image.tmdb.org/t/p/w185"
         const val BACKDROP_BASE = "https://image.tmdb.org/t/p/w1280"
+        const val BACKDROP_BASE_CARD = "https://image.tmdb.org/t/p/w780"
         const val POSTER_BASE = "https://image.tmdb.org/t/p/w500"
+        const val POSTER_BASE_CARD = "https://image.tmdb.org/t/p/w342"
         /**
          * TMDB's master size for one still, for the few surfaces that draw a
          * backdrop across the whole frame - the player's loading splash, the
          * Detail hero, the Home hero. See [fullResBackdropUrl], which is how
          * they get here.
          *
-         * Deliberately NOT the default: a rail card, the BYW strip and the
-         * catalog grids draw at card size, where w1280 ([BACKDROP_BASE]) is
-         * already more pixels than the slot shows - "original" there would be
-         * several times the bytes for detail nothing draws.
+         * Deliberately NOT the default: the Home and Detail heroes decode at
+         * 1280x720 and use [backdropAtWidth] with [BACKDROP_BASE]; a rail card,
+         * the BYW strip and the catalog grids draw at card size, where w1280
+         * ([BACKDROP_BASE]) is already more pixels than the slot shows -
+         * "original" there would be several times the bytes for detail nothing
+         * draws.
          */
         const val BACKDROP_BASE_FULL = "https://image.tmdb.org/t/p/original"
         // w780, not original: company/network logo PNGs at "original" are
@@ -6507,12 +6537,35 @@ class TmdbRepository private constructor(context: Context) :
          * A TMDB backdrop at one of the size rungs, for the request that draws
          * it rather than for the URL that gets stored or handed on.
          *
-         * The detail hero decodes at 1280x720, so downloading `original` only
-         * spends bytes on pixels Coil immediately throws away. The hand-off to
-         * the player's loading splash still goes through
-         * [fullResBackdropUrl] - that surface really does fill the frame.
+         * The Home and Detail heroes decode at 1280x720, so downloading
+         * `original` only spends bytes on pixels Coil immediately throws away.
+         * The player's loading splash chooses its own rung from the device's
+         * memory tier (see AutoPlayLoadSplash).
          */
-        fun backdropAtWidth(url: String?, base: String = BACKDROP_BASE): String? {
+        fun backdropAtWidth(url: String?, base: String = BACKDROP_BASE): String? =
+            tmdbAtWidth(url, base)
+
+        /**
+         * A landscape card's backdrop at the w780 rung: the 210dp card is at
+         * most 735px even on a phone, so w1280 spent bytes on pixels the card
+         * never drew. Non-TMDB URLs pass through untouched.
+         */
+        fun cardBackdropUrl(url: String?): String? =
+            tmdbAtWidth(url, BACKDROP_BASE_CARD)
+
+        /**
+         * A poster at the rung the request's pixel width needs: w342 is enough
+         * for a TV's 248px poster slot, while a phone's 341-434px slot keeps
+         * w500 so the decode is never upscaled. A zero/unknown width keeps the
+         * safe w500 rung.
+         */
+        fun cardPosterUrl(url: String?, widthPx: Int = 0): String? =
+            tmdbAtWidth(
+                url,
+                if (widthPx in 1..342) POSTER_BASE_CARD else POSTER_BASE
+            )
+
+        private fun tmdbAtWidth(url: String?, base: String): String? {
             val raw = url?.takeIf { it.isNotBlank() } ?: return null
             // A bare path: resolve it against the requested size.
             if (!raw.startsWith("http://") && !raw.startsWith("https://")) {

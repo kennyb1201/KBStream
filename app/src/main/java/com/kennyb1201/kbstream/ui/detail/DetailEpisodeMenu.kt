@@ -13,7 +13,7 @@ import com.kennyb1201.kbstream.ui.components.PosterContextMenu
  * screen composable stays under the JVM method-size limit.
  */
 @Composable
-private fun DetailEpisodeMenuOverlay(
+internal fun DetailEpisodeMenuOverlay(
     target: EpisodeMenuTarget,
     id: String,
     type: String,

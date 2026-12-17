@@ -110,7 +110,12 @@
 -dontwarn javax.script.**
 
 # --- ZXing QR generation ---
--keep class com.google.zxing.** { *; }
+# PhoneUrlBridge only uses QRCodeWriter and BarcodeFormat. A blanket keep of
+# every ZXing package retained all the unused decoders and encoders; keep only
+# the two referenced types so R8 can drop the rest (F15). QR pairing on a
+# release APK is the functional check for this rule.
+-keep class com.google.zxing.qrcode.QRCodeWriter { *; }
+-keep class com.google.zxing.BarcodeFormat { *; }
 
 # --- Media3 PlayerView internal surface swap (black-video TextureView fallback) ---
 # NativePlayerActivity reflects into this private field to switch the PlayerView's

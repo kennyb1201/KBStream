@@ -10,10 +10,12 @@ import com.kennyb1201.kbstream.data.bingecat.BingeCatSnapshot
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.bingecat.bingeCatCalendarShowIds
 import com.kennyb1201.kbstream.data.bingecat.bingeCatWatchlistShowIds
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
+import com.kennyb1201.kbstream.data.memory.ReleaseTier
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListWatchedSnapshot
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
@@ -800,9 +802,26 @@ class LibraryCalendarViewModel @Inject constructor(
      * published rows (they are in the UI state), so nothing on screen changes.
      */
     override fun releaseCaches() {
-        details.clear()
-        monthCache.clear()
-        progress.clear()
+        releaseCaches(ReleaseTier.LOW_MEMORY)
+    }
+
+    /**
+     * CRITICAL keeps the built months (the expensive rebuild) and drops only
+     * per-show details and interrupted progress; LOW_MEMORY clears all three
+     * (spec 2026-12-16, F6).
+     */
+    override fun releaseCaches(tier: ReleaseTier) {
+        when (tier) {
+            ReleaseTier.CRITICAL -> {
+                details.clear()
+                progress.clear()
+            }
+            ReleaseTier.LOW_MEMORY -> {
+                details.clear()
+                monthCache.clear()
+                progress.clear()
+            }
+        }
     }
 
     /**
@@ -1001,9 +1020,15 @@ class LibraryCalendarViewModel @Inject constructor(
 
         val historyRows = reads.history
         val completedRows = historyRows?.first.orEmpty()
-        val local = (completedRows + historyRows?.second.orEmpty())
-            .filterNot { it.type.lowercase().contains("movie") }
-            .mapNotNull { it.parentId.takeIf { parent -> parent.isNotBlank() } }
+        val local =
+            (
+                completedRows
+                    .filterNot { it.type.lowercase().contains("movie") }
+                    .map { it.parentId } +
+                    historyRows?.second.orEmpty()
+                        .filterNot { it.type.lowercase().contains("movie") }
+                        .map { it.parentId }
+            ).filter { parent -> parent.isNotBlank() }
 
         val simkl = reads.simkl
 
@@ -1245,7 +1270,7 @@ class LibraryCalendarViewModel @Inject constructor(
      * sum this spec exists to remove.
      */
     private data class CalendarShowSetReads(
-        val history: Pair<List<WatchHistoryEntity>, List<WatchHistoryEntity>>?,
+        val history: Pair<List<CompletedSeriesRow>, List<WatchHistoryEntity>>?,
         val simkl: List<String>,
         val simklPriority: List<CalendarPriorityShow>,
         val mdbList: MdbListWatchedSnapshot?,

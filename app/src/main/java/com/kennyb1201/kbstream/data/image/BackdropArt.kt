@@ -29,11 +29,11 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
  * was reclaimed immediately - the other paste reports `live` equal to the total
  * and no trims at all.
  *
- * So hardware is scoped to the surfaces a screen holds ONE of: the Home hero and
- * the Detail hero (TV and phone). Those are where the decode cost actually
- * lands - full-bleed, on the frame the viewer is waiting for - and a few bitmaps
- * of churn per screen cannot accumulate into the tens of MB that hundreds of
- * rail tiles did.
+ * So hardware is scoped to the surfaces a screen holds ONE of: the Home hero,
+ * the Detail hero (TV and phone), and the pre-playback loading splash. Those
+ * are where the decode cost actually lands - full-bleed, on the frame the
+ * viewer is waiting for - and a few bitmaps of churn per screen cannot
+ * accumulate into the tens of MB that hundreds of rail tiles did.
  *
  * Tiles, posters, logos, brand marks and the artwork-tint samples stay software
  * unconditionally; the tint path needs readable pixels anyway (see

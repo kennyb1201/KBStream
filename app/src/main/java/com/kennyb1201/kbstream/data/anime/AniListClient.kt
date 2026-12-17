@@ -56,6 +56,8 @@ internal object AniListClient {
     @Volatile
     private var parkedUntilMs = 0L
 
+    private var loadedFromStore = false
+
     /**
      * Where the 429 park is persisted (R3, spec 2026-11-20).
      *
@@ -69,7 +71,15 @@ internal object AniListClient {
     @Synchronized
     fun attachParkStore(store: com.kennyb1201.kbstream.data.network.ParkUntilStore) {
         parkStore = store
-        parkedUntilMs = maxOf(parkedUntilMs, store.readParkUntilMs())
+        loadedFromStore = false
+    }
+
+    /** Reads the persisted deadline on the first gate check, never at attach. */
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loadedFromStore) return
+        loadedFromStore = true
+        parkedUntilMs = maxOf(parkedUntilMs, parkStore.readParkUntilMs())
     }
 
     /**
@@ -282,7 +292,10 @@ internal object AniListClient {
         }
 
     /** True when a 429 parked every call until [nowMs] has passed. */
-    fun parked(nowMs: Long = System.currentTimeMillis()): Boolean = parkedUntilMs > nowMs
+    fun parked(nowMs: Long = System.currentTimeMillis()): Boolean {
+        ensureLoaded()
+        return parkedUntilMs > nowMs
+    }
 
     /**
      * One GraphQL POST, rate-limited and parked on 429.
@@ -293,6 +306,7 @@ internal object AniListClient {
      */
     private suspend fun post(query: String, variables: JSONObject): JSONObject? =
         withContext(Dispatchers.IO) {
+            ensureLoaded()
             // R2: a parked leg fires nothing. This used to sit in awaitSlot and
             // DELAY for the park (in 5s steps), which on an hour-long park is a
             // coroutine idling for an hour to produce the null it could return
@@ -332,6 +346,7 @@ internal object AniListClient {
 
     /** Blocks until a request fits the sliding window and no park is in force. */
     private suspend fun awaitSlot() {
+        ensureLoaded()
         gate.withLock {
             while (true) {
                 val now = System.currentTimeMillis()
@@ -376,6 +391,7 @@ internal object AniListClient {
     internal fun resetRateLimitForTest() {
         recentRequestsMs.clear()
         parkedUntilMs = 0L
+        loadedFromStore = false
         parkStore = com.kennyb1201.kbstream.data.network.NoParkUntilStore
     }
 }

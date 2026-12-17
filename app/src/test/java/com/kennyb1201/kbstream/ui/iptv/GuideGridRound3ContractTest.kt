@@ -18,7 +18,8 @@ import org.junit.Test
  *    zoom control left anywhere (T2),
  *  - the preview is the last channel played, toggled from the header and never
  *    driven by focus (T3-T5),
- *  - the preview is one D-pad stop when drawn, with OK opening it (F1, T6),
+ *  - the preview is display-only (F13f restored by amended F1), and the header
+ *    is still the Up target (T6),
  *  - the top block's heights are fixed and the block never resizes with focus
  *    (T7-T9).
  *
@@ -134,8 +135,8 @@ class GuideGridRound3ContractTest {
     @Test
     fun `the preview is the last channel played, never the focused one`() {
         assertTrue(
-            "F13b: the head of the per-profile recents queue",
-            screen.contains("val key = recentChannelKeys.firstOrNull()")
+            "F13b: the head of the per-profile recents queue is the default",
+            screen.contains("previewChannelOverrideKey ?: recentChannelKeys.firstOrNull()")
         )
         assertTrue(
             "and that is what the grid is handed - there is no focused-item wiring",
@@ -143,10 +144,13 @@ class GuideGridRound3ContractTest {
                 screen.contains("previewChannel = gridPreviewChannel")
         )
         assertTrue(
-            "F1: the preview is focusable and carries its own focus ring/hint",
-            preview.contains("focusRequester(focusRequester)") &&
-                preview.contains("onPreviewKeyEvent") &&
-                preview.contains("OK to watch")
+            "F1 amended: the preview is display-only again - no focus stop, ring, " +
+                "key handler, click or OK-to-watch chip",
+            !preview.contains("focusRequester(") &&
+                !preview.contains("onPreviewKeyEvent") &&
+                !preview.contains("clickable(") &&
+                !preview.contains("OK to watch") &&
+                !grid.contains("returnFromPreview")
         )
     }
 
@@ -208,12 +212,14 @@ class GuideGridRound3ContractTest {
         )
         assertTrue(
             "F13g: released when the grid closes, the toggle turns it off, or playback starts",
-            preview.contains("DisposableEffect(previewPlayer, channel.streamUrl)") &&
+            preview.contains("DisposableEffect(previewPlayer, previewSource)") &&
                 preview.contains("player.release()")
         )
         assertTrue(
-            "OK on a cell still plays that channel full-screen, exactly as before",
-            grid.contains("activateCell(row.item, cell)") && grid.contains("-> onPlay(item)")
+            "OK on a cell still goes through activateCell; amended F1 splits now-cells " +
+                "into preview/double-press while future/past keep their actions",
+            grid.contains("activateCell(row.item, cell)") &&
+                grid.contains("activateNow(item,")
         )
     }
 
@@ -247,17 +253,19 @@ class GuideGridRound3ContractTest {
     // ── T6: the focus chain is untouched ───────────────────────────────────
 
     @Test
-    fun `the preview is one focus stop and the arrows still reach the header`() {
+    fun `the preview is no longer a focus stop and the arrows still reach the header`() {
         assertTrue(
-            "UP from the first row reaches the preview when drawn, else the header",
-            grid.contains("askPreviewOrHeaderFocus()") &&
+            "UP from the first row, channel column and sidebar top reaches the header",
+            grid.contains("askHeaderFocus()") &&
+                !grid.contains("askPreviewOrHeaderFocus") &&
                 grid.contains("runCatching { headerFocusRequester.requestFocus() }")
         )
         assertTrue(
-            "F1: the preview has focus machinery and returns Down to the prior home",
-            preview.contains("focusRequester(") &&
-                preview.contains("onPreviewKeyEvent") &&
-                grid.contains("fun returnFromPreview()")
+            "F1 amended: the preview has no focus machinery and no key handler",
+            !preview.contains("focusRequester(") &&
+                !preview.contains("onPreviewKeyEvent") &&
+                !preview.contains("clickable(") &&
+                !grid.contains("fun returnFromPreview()")
         )
         assertFalse(
             "nor does the detail block",

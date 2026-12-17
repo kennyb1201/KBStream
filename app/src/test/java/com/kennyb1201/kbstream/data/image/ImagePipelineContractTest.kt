@@ -66,8 +66,10 @@ class ImagePipelineContractTest {
             loader.contains(".allowRgb565(true)")
         )
         assertTrue(
-            "F3: decodes must be capped, or a rail's worth of them compete with the frame",
-            loader.contains(".bitmapFactoryMaxParallelism(4)")
+            "F3/F11c: decodes are capped by device class, or a rail's worth of " +
+                "them compete with the frame",
+            loader.contains("bitmapFactoryMaxParallelism(") &&
+                loader.contains("ImageDecodeParallelism.forTotalRam(")
         )
         assertTrue(
             "F6: the loader default is software - hardware is a per-request opt-in",

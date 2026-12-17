@@ -35,31 +35,44 @@ internal object LocalNextUpFlavorMap {
 
     private fun key(profileId: String): String = "profile:$profileId"
 
-    /** The mapping last written for [profileId], or empty when there is none. */
+    /** Both verdict kinds last written for [profileId], or empty when none. */
     suspend fun load(
         context: Context,
         profileId: String,
         nowMs: Long = System.currentTimeMillis()
-    ): Map<String, Int> = withContext(Dispatchers.IO) {
-        if (profileId.isBlank()) return@withContext emptyMap()
+    ): FlavorMapRules.FlavorCache = withContext(Dispatchers.IO) {
+        if (profileId.isBlank()) return@withContext FlavorMapRules.FlavorCache()
         val blob = runCatching {
             Prefs.file(context, PREFS).getString(key(profileId), null)
         }.getOrNull()
-        FlavorMapRules.decode(blob, nowMs)
+        FlavorMapRules.decodeCache(blob, nowMs)
     }
 
-    /** Replaces [profileId]'s mapping. Silent on any failure. */
+    /** Replaces [profileId]'s mapping (positive-only helper). Silent on failure. */
     suspend fun save(
         context: Context,
         profileId: String,
         map: Map<String, Int>,
         nowMs: Long = System.currentTimeMillis()
     ) {
+        save(
+            context = context,
+            profileId = profileId,
+            cache = FlavorMapRules.FlavorCache(tmdbIds = map, savedAtMs = nowMs)
+        )
+    }
+
+    /** Replaces [profileId]'s verdicts and section stamps. Silent on failure. */
+    suspend fun save(
+        context: Context,
+        profileId: String,
+        cache: FlavorMapRules.FlavorCache
+    ) {
         if (profileId.isBlank()) return
         withContext(Dispatchers.IO) {
             runCatching {
                 val editor = Prefs.file(context, PREFS).edit()
-                val blob = FlavorMapRules.encode(map, nowMs)
+                val blob = FlavorMapRules.encode(cache)
                 if (blob.isEmpty()) {
                     editor.remove(key(profileId))
                 } else {

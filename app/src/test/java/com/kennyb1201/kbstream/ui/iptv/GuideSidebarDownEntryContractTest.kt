@@ -166,10 +166,10 @@ class GuideSidebarDownEntryContractTest {
                 "below it - a real target, not a trap",
             sidebar.contains("Key.DirectionUp -> {") &&
                 sidebar.contains("if (index == 0) {") &&
-                // The ask moved behind askHeaderFocus (2026-12-06) so a press on a
-                // frame where the header is not attached is retried rather than
-                // dying; the target is the same node.
-                sidebar.contains("askPreviewOrHeaderFocus()") &&
+                // Asked through askHeaderFocus (2026-12-06), restored by amended
+                // F1 (2026-12-16): the preview is no longer a D-pad stop.
+                sidebar.contains("askHeaderFocus()") &&
+                !grid.contains("askPreviewOrHeaderFocus") &&
                 grid.contains("headerFocusRequester.requestFocus()") &&
                 sidebar.contains("val previous = groups.getOrNull(index - 1)")
         )

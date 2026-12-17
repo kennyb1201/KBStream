@@ -53,8 +53,9 @@ class UpcomingCaughtUpExemptionContractTest {
         assertTrue(
             "a Continue Watching publish still runs the drop - both paths, including " +
                 "the no-dismissals early return",
-            gate.contains("if (upcoming) profileSafe else dropJustCompletedTrackerCards(profileSafe)") &&
-                gate.contains("if (upcoming) filtered else dropJustCompletedTrackerCards(filtered)")
+            gate.contains("if (upcoming) {") &&
+                gate.contains("dropJustCompletedTrackerCards(statusSafe, completedRowsSnapshot)") &&
+                gate.contains("dropJustCompletedTrackerCards(filtered, completedRowsSnapshot)")
         )
         assertTrue(
             "Kids Mode still applies to Upcoming - it is a safety rule, not a viewing one",
@@ -96,7 +97,7 @@ class UpcomingCaughtUpExemptionContractTest {
         )
         assertTrue(
             "and neither does the merge's dismiss hook",
-            home.contains("dismiss = { items -> applyContinueWatchingDismissals(items) }")
+            home.contains("applyContinueWatchingDismissals(\n                                    items,\n                                    completedRowsSnapshot = completedRowsSnapshot\n                                )")
         )
     }
 

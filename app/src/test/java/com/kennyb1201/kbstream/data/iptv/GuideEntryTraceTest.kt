@@ -194,7 +194,11 @@ class GuideEntryTraceTest {
         assertTrue(
             "and one request is bounded in channels and chunked in queries",
             read("ui/iptv/IptvViewModel.kt").contains("MAX_GUIDE_CHANNELS_PER_REQUEST = 80") &&
-                repository.contains("PROGRAM_QUERY_BATCH_SIZE = 8")
+                repository.contains("PROGRAM_QUERY_BATCH_SIZE = 24") &&
+                repository.contains(
+                    "MAX_PROGRAM_ROWS_PER_BATCH =\n" +
+                        "            PROGRAM_QUERY_BATCH_SIZE * PROGRAMS_PER_CHANNEL_TARGET"
+                )
         )
     }
 

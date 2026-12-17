@@ -6,7 +6,7 @@ import com.kennyb1201.kbstream.data.bingecat.BingeCatIds
 import com.kennyb1201.kbstream.data.bingecat.BingeCatMedia
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.bingecat.bingeCatWatchedSnapshot
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
 import com.kennyb1201.kbstream.data.watched.LocalSeriesProgress
@@ -57,20 +57,15 @@ class UpcomingCaughtUpGateTest {
     }
 
     private fun slides(rowId: String, parentId: String, season: Int, episode: Int) =
-        WatchHistoryEntity(
+        CompletedSeriesRow(
             id = rowId,
             parentId = parentId,
             type = "series",
             name = parentId,
-            poster = null,
-            streamUrl = null,
             season = season,
             episode = episode,
-            positionMs = 0L,
-            durationMs = 1_000_000L,
-            updatedAt = 1L,
-            isCompleted = true,
-            completedAt = 1L
+            completedAt = 1L,
+            updatedAt = 1L
         )
 
     private fun candidate(

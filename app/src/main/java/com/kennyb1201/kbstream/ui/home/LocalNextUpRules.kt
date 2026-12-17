@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 
 /**
@@ -24,19 +25,19 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
  * @return `(parentId, row)` pairs, newest completion first, one per show.
  */
 internal fun selectLocalNextUpCandidates(
-    completedRows: List<WatchHistoryEntity>,
+    completedRows: List<CompletedSeriesRow>,
     representedIdentifiers: Set<String>,
     max: Int,
     tmdbIdFor: (String) -> Int? = { null }
-): List<Pair<String, WatchHistoryEntity>> {
+): List<Pair<String, CompletedSeriesRow>> {
 
-    fun rawKey(row: WatchHistoryEntity): String =
+    fun rawKey(row: CompletedSeriesRow): String =
         row.parentId.trim().ifBlank { row.id.trim() }
 
     fun showKey(parentId: String): String =
         tmdbIdFor(parentId)?.let { tmdbId -> "tmdb:$tmdbId" } ?: "raw:$parentId"
 
-    fun newestRow(rows: List<WatchHistoryEntity>): WatchHistoryEntity? =
+    fun newestRow(rows: List<CompletedSeriesRow>): CompletedSeriesRow? =
         rows.maxByOrNull { row -> row.completedAt ?: row.updatedAt }
 
     return completedRows
@@ -99,7 +100,7 @@ internal data class ReturningShowGroup(
     /** The flavor [HomeViewModel.buildLocalNextUpItem] should be called with. */
     val parentId: String,
     /** Union of the completed rows across every merged flavor. */
-    val rows: List<WatchHistoryEntity>
+    val rows: List<CompletedSeriesRow>
 )
 
 /**
@@ -129,11 +130,11 @@ internal data class ReturningShowGroup(
  *   player's canonicalization), else the newest row's flavor.
  */
 internal fun collapseReturningShowCandidates(
-    completedRows: List<WatchHistoryEntity>,
+    completedRows: List<CompletedSeriesRow>,
     excludedParentIds: Set<String>,
     tmdbIdFor: (String) -> Int?
 ): List<ReturningShowGroup> {
-    fun rawKey(row: WatchHistoryEntity): String =
+    fun rawKey(row: CompletedSeriesRow): String =
         row.parentId.trim().ifBlank { row.id.trim() }
 
     fun keyFor(parentId: String): String =
@@ -525,7 +526,7 @@ internal fun nextAdvancePair(
  */
 internal fun supersededResumeRowIds(
     resumeRows: List<WatchHistoryEntity>,
-    completedRows: List<WatchHistoryEntity>,
+    completedRows: List<CompletedSeriesRow>,
     trackerWatchedByShow: Map<String, Set<Pair<Int, Int>>> = emptyMap()
 ): Set<String> {
     if (resumeRows.isEmpty()) return emptySet()
@@ -710,6 +711,11 @@ private data class CompletedEpisode(
  * of collapsing every such row into one group.
  */
 private fun showIdentifier(row: WatchHistoryEntity): String? {
+    val raw = row.parentId.trim().ifBlank { row.id.trim() }
+    return upNextIdentifier(raw)
+}
+
+private fun showIdentifier(row: CompletedSeriesRow): String? {
     val raw = row.parentId.trim().ifBlank { row.id.trim() }
     return upNextIdentifier(raw)
 }

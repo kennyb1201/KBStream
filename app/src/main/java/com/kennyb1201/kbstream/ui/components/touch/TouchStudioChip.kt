@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 
 /**
@@ -60,7 +60,12 @@ fun TouchStudioChip(
         val logo = logoPath?.takeIf { it.isNotBlank() }
         if (logo != null) {
             AsyncImage(
-                model = logoRequest(LocalContext.current, TmdbRepository.LOGO_BASE + logo),
+                model = rememberLogoRequest(
+                    LocalContext.current,
+                    TmdbRepository.LOGO_BASE + logo,
+                    120f,
+                    54f
+                ),
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

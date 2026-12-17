@@ -88,9 +88,7 @@ fun StreamBadgeChip(
                     // same art class as a clearlogo: decoded as RGB_565 its
                     // transparent pixels turn opaque and the badge draws as a
                     // solid rectangle (see [logoRequest]).
-                    model = remember(badgeContext, badge.imageURL) {
-                        logoRequest(badgeContext, badge.imageURL)
-                    },
+                    model = rememberLogoRequest(badgeContext, badge.imageURL, 92f, 28f),
                     contentDescription = badge.name,
                     contentScale = ContentScale.Fit,
                     onError = { imageFailed = true },

@@ -59,6 +59,8 @@ internal object KitsuLibrary {
     @Volatile
     private var parkedUntilMs = 0L
 
+    private var loadedFromStore = false
+
     /**
      * Where that park is persisted (R3, spec 2026-11-20).
      *
@@ -73,19 +75,31 @@ internal object KitsuLibrary {
     @Synchronized
     fun attachParkStore(store: com.kennyb1201.kbstream.data.network.ParkUntilStore) {
         parkStore = store
-        parkedUntilMs = maxOf(parkedUntilMs, store.readParkUntilMs())
+        loadedFromStore = false
+    }
+
+    /** Reads the persisted deadline on the first gate check, never at attach. */
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loadedFromStore) return
+        loadedFromStore = true
+        parkedUntilMs = maxOf(parkedUntilMs, parkStore.readParkUntilMs())
     }
 
     /** animeId → library-entry id. The write that normally follows is a PATCH. */
     private val entryIds = ConcurrentHashMap<String, String>()
 
     /** True when the leg is parked, i.e. when a write would be a wasted request. */
-    fun parked(nowMs: Long = System.currentTimeMillis()): Boolean = parkedUntilMs > nowMs
+    fun parked(nowMs: Long = System.currentTimeMillis()): Boolean {
+        ensureLoaded()
+        return parkedUntilMs > nowMs
+    }
 
     /** Test hook: forgets the spacing, the park and every cached entry id. */
     internal fun resetForTest() {
         lastRequestMs = 0L
         parkedUntilMs = 0L
+        loadedFromStore = false
         parkStore = com.kennyb1201.kbstream.data.network.NoParkUntilStore
         entryIds.clear()
     }
@@ -352,6 +366,7 @@ internal object KitsuLibrary {
         // [KitsuWriteOutcome.RateLimited] as "wait out the window", so this
         // answer costs nothing it did not already handle - and it is the
         // difference between a queue that idles and one that hammers.
+        ensureLoaded()
         val parked = parkedUntilMs
         if (parked > System.currentTimeMillis()) {
             return@withContext KitsuWriteOutcome.RateLimited(parked)

@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.LibraryIds
@@ -1632,7 +1632,12 @@ private fun StudioTile(
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = logoRequest(LocalContext.current, TmdbRepository.LOGO_BASE + logoPath),
+                    model = rememberLogoRequest(
+                        LocalContext.current,
+                        TmdbRepository.LOGO_BASE + logoPath,
+                        120f,
+                        36f
+                    ),
                     contentDescription = studio.displayName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

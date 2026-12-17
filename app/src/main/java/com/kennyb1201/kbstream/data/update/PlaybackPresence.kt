@@ -1,6 +1,9 @@
 package com.kennyb1201.kbstream.data.update
 
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Whether a playback session exists right now, process-wide (spec 2026-12-08,
@@ -20,9 +23,15 @@ internal object PlaybackPresence {
 
     private val active = AtomicInteger(0)
 
+    private val activeFlow = MutableStateFlow(false)
+
+    /** Observable form of [isActive], for passes that hold until playback ends. */
+    val active: StateFlow<Boolean> = activeFlow.asStateFlow()
+
     /** A player session started (either engine, live included). */
     fun enter() {
         active.incrementAndGet()
+        activeFlow.value = true
     }
 
     /** A player session stopped. Never goes negative, so a double exit cannot poison it. */
@@ -30,7 +39,10 @@ internal object PlaybackPresence {
         while (true) {
             val current = active.get()
             if (current <= 0) return
-            if (active.compareAndSet(current, current - 1)) return
+            if (active.compareAndSet(current, current - 1)) {
+                activeFlow.value = active.get() > 0
+                return
+            }
         }
     }
 
@@ -40,5 +52,6 @@ internal object PlaybackPresence {
     /** Test seam: the counter outlives a test's process otherwise. */
     internal fun reset() {
         active.set(0)
+        activeFlow.value = false
     }
 }

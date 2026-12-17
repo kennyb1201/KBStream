@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.iptv
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -12,7 +13,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -51,10 +51,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -89,6 +92,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -155,6 +159,21 @@ private val GRID_PREVIEW_WIDTH: Dp = 240.dp
 private val GRID_PREVIEW_HEIGHT: Dp = 135.dp
 
 /**
+ * F1 (amended 2026-12-16): the channel identity a preview tune binds to its
+ * player. Headers and URL are both in the key, so a retune to a channel whose
+ * headers differ rebuilds the player instead of reusing another channel's.
+ */
+private data class PreviewSource(
+    val channelId: String,
+    val streamUrl: String,
+    val headers: Map<String, String>,
+)
+
+/** The keys that activate a grid cell or channel row (amended F1). */
+private fun isGuideActivateKey(key: Key): Boolean =
+    key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
+
+/**
  * The most the corner preview's decode may cost (spec 2026-11-12, build 262).
  *
  * The preview is a 240x135dp box - at a TV's 2x density that is 480x270
@@ -173,6 +192,15 @@ private val GRID_PREVIEW_HEIGHT: Dp = 135.dp
 private const val PREVIEW_MAX_VIDEO_WIDTH_PX = 640
 private const val PREVIEW_MAX_VIDEO_HEIGHT_PX = 360
 private const val PREVIEW_MAX_VIDEO_BITRATE = 1_200_000
+// F12a (2026-12-16): the preview is a corner stream, not the main player.
+// Media3's default LoadControl buffers ~50s, which let one preview pull tens of
+// seconds of segments while the grid was entering and starving the entry
+// query. 2s min / 8s max / 500ms before playback keeps its start as fast as
+// before and stops it hoarding.
+private const val PREVIEW_MIN_BUFFER_MS = 2_000
+private const val PREVIEW_MAX_BUFFER_MS = 8_000
+private const val PREVIEW_BUFFER_FOR_PLAYBACK_MS = 500
+private const val PREVIEW_BUFFER_AFTER_REBUFFER_MS = 1_000
 
 // Density spec F2: 24dp, down from 30. One labelSmall day line and one
 // labelMedium hour label still clear it - the marks themselves are unchanged.
@@ -297,14 +325,20 @@ internal fun GuideGridView(
     /** The playing channel's key, for the overlay entry landing. */
     overlayLandingChannelKey: String? = null,
     /**
-     * The channel the preview plays: the last one played, if any (F13b/F13c).
-     * Null means the viewer has never played a live channel, and then there is
-     * no preview to draw at all. Carries the full guide item so OK on the
-     * focused preview opens it through the exact cell-OK path (F1).
+     * The channel the preview plays: the last channel played (F13b/F13c) or
+     * the channel chosen by a single OK in this guide session (amended F1).
+     * Null means there is no preview to draw yet. The preview is display-only:
+     * it is never focusable and never a D-pad target.
      */
     previewChannel: IptvChannelWithEpg?,
     /** The header control Up out of the first row lands on. */
     headerFocusRequester: FocusRequester,
+    /**
+     * A single OK on a now-cell or channel column while the preview is on:
+     * tunes the preview to that channel without leaving the guide or writing
+     * recents. The double press escalates through [onPlay].
+     */
+    onPreviewChannel: (IptvChannelWithEpg) -> Unit = {},
     onPlay: (IptvChannelWithEpg) -> Unit,
     onToggleReminder: (IptvChannelWithEpg, GridCell) -> Unit,
     onCatchup: ((IptvChannelWithEpg, GridCell) -> Unit)?,
@@ -1554,15 +1588,43 @@ internal fun GuideGridView(
         enterGrid(focusedRow.coerceIn(0, rows.lastIndex))
     }
 
+    // Amended F1 (2026-12-16): single OK previews immediately, double OK within
+    // 450ms opens full screen. The single action is never delayed; key repeat is
+    // filtered in the cell/channel wrappers before it reaches this tracker.
+    val previewPressTracker = remember { GuideOkPressTracker() }
+    LaunchedEffect(previewEnabled) {
+        if (!previewEnabled) previewPressTracker.reset()
+    }
+
+    fun activateNow(item: IptvChannelWithEpg, targetKey: String) {
+        if (!previewEnabled) {
+            onPlay(item)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (previewPressTracker.isDoublePress(targetKey, now)) {
+            onPlay(item)
+        } else {
+            onPreviewChannel(item)
+        }
+    }
+
     fun activateCell(item: IptvChannelWithEpg, cell: GridCell) {
         // A gap has nothing to play, remind or catch up (F2g); the block above
         // has already said so.
         if (cell.isGap) return
         when {
+            // Future and past cells keep their own single-press actions; only
+            // a now-cell enters the preview/double-press path (amended F1).
             cell.startUtcMillis > nowMs -> onToggleReminder(item, cell)
-            nowMs < cell.endUtcMillis -> onPlay(item)
+            nowMs < cell.endUtcMillis ->
+                activateNow(item, "cell:${gridChannelKey(item)}:${cell.id}")
             else -> onCatchup?.invoke(item, cell)
         }
+    }
+
+    fun activateChannel(item: IptvChannelWithEpg) {
+        activateNow(item, "channel:${gridChannelKey(item)}")
     }
 
     /**
@@ -1587,104 +1649,6 @@ internal fun GuideGridView(
         headerHandoff = true
         if (runCatching { headerFocusRequester.requestFocus() }.getOrDefault(false)) return
         headerFocusAsks += 1
-    }
-
-    // F1 (2026-12-16): the preview is one D-pad stop when it is drawn. Up out
-    // of the grid's first row / channel column / sidebar top reaches it when
-    // present, else the header as before; Up from the preview reaches the
-    // header; Down returns to the exact cell/row/sidebar home focus came from.
-    val previewAvailable = previewEnabled && previewChannel != null
-    val previewFocusRequester = remember { FocusRequester() }
-    var previewFocused by remember { mutableStateOf(false) }
-
-    fun askPreviewOrHeaderFocus() {
-        if (previewAvailable &&
-            runCatching { previewFocusRequester.requestFocus() }.getOrDefault(false)
-        ) {
-            return
-        }
-        askHeaderFocus()
-    }
-
-    fun returnFromPreview() {
-        previewFocused = false
-        if (rows.isEmpty()) {
-            askHeaderFocus()
-            return
-        }
-        val rowIndex = focusedRow.coerceIn(0, rows.lastIndex)
-        when (focusHome) {
-            GridFocusHome.SIDEBAR -> {
-                val label = groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))
-                val requester = label?.let { sidebarRequesters[it] }
-                if (sidebarVisible && requester != null &&
-                    runCatching { requester.requestFocus() }.getOrDefault(false)
-                ) {
-                    return
-                }
-                if (sidebarVisible && label != null) {
-                    pendingSidebarFocus = true
-                    return
-                }
-                val row = rows.getOrNull(rowIndex)
-                val channelRequester = row?.let { channelRequesters[it.channelKey] }
-                if (channelRequester != null &&
-                    runCatching { channelRequester.requestFocus() }.getOrDefault(false)
-                ) {
-                    return
-                }
-                pendingFocus = GridPendingFocus(rowIndex, null, channelFocus = true)
-            }
-            GridFocusHome.CELL -> {
-                val cell = rows.getOrNull(rowIndex)?.cells?.firstOrNull { it.id == focusedCellId }
-                val requester = cell?.let { cellRequesters[it.id] }
-                if (requester != null &&
-                    runCatching { requester.requestFocus() }.getOrDefault(false)
-                ) {
-                    return
-                }
-                pendingFocus = GridPendingFocus(rowIndex, cell?.id, channelFocus = cell == null)
-            }
-            GridFocusHome.CHANNEL -> {
-                val row = rows.getOrNull(rowIndex)
-                val requester = row?.let { channelRequesters[it.channelKey] }
-                if (requester != null &&
-                    runCatching { requester.requestFocus() }.getOrDefault(false)
-                ) {
-                    return
-                }
-                pendingFocus = GridPendingFocus(rowIndex, null, channelFocus = true)
-            }
-        }
-    }
-
-    fun onPreviewKey(key: Key): Boolean = when (key) {
-        Key.DirectionUp -> {
-            askHeaderFocus()
-            true
-        }
-        Key.DirectionDown -> {
-            returnFromPreview()
-            true
-        }
-        // The preview is the leftmost top-band stop and the detail block beside
-        // it is non-focusable: Left/Right are consumed as a no-op so the press
-        // can never lose focus.
-        Key.DirectionLeft, Key.DirectionRight -> true
-        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-            previewChannel?.let(onPlay)
-            true
-        }
-        else -> false
-    }
-
-    // Toggling the preview off while it holds focus must move focus to the
-    // header, never leave it nowhere.
-    LaunchedEffect(previewAvailable) {
-        if (!previewAvailable && previewFocused) {
-            previewFocused = false
-            askHeaderFocus()
-        }
     }
 
     fun onCellKey(rowIndex: Int, cell: GridCell, key: Key): Boolean {
@@ -1781,9 +1745,9 @@ internal fun GuideGridView(
                         if (direction < 0) "cell-up" else "cell-down",
                     )
                 } else if (direction < 0 && rowIndex == 0) {
-                    // Up out of the FIRST ROW reaches the preview when it is
-                    // drawn, else the header (F3g/F1); Down at the bottom is a
-                    // defined no-op.
+                    // Up out of the FIRST ROW goes to the header (F3g; amended
+                    // F1 restored display-only preview, so it is not a stop);
+                    // Down at the bottom is a defined no-op.
                     //
                     // F2 (2026-11-12): `rowIndex == 0` is now the only condition,
                     // not merely the usual one. A row above that the search
@@ -1799,7 +1763,7 @@ internal fun GuideGridView(
                     // (2026-12-06): the one-shot request this used to be went
                     // dead when the header was not attached yet, and the press
                     // was consumed regardless.
-                    askPreviewOrHeaderFocus()
+                    askHeaderFocus()
                 }
                 return true
             }
@@ -1870,7 +1834,7 @@ internal fun GuideGridView(
         Key.DirectionUp -> {
             if (rowIndex == 0) {
                 // Asked for, like the cell column's first row (see [askHeaderFocus]).
-                askPreviewOrHeaderFocus()
+                askHeaderFocus()
             } else {
                 handoffFocus(rowIndex - 1, null, "channel-up")
             }
@@ -1881,7 +1845,7 @@ internal fun GuideGridView(
             true
         }
         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-            rows.getOrNull(rowIndex)?.let { onPlay(it.item) }
+            rows.getOrNull(rowIndex)?.let { activateChannel(it.item) }
             true
         }
         else -> false
@@ -1890,7 +1854,7 @@ internal fun GuideGridView(
     fun onSidebarKey(index: Int, key: Key): Boolean = when (key) {
         Key.DirectionUp -> {
             if (index == 0) {
-                askPreviewOrHeaderFocus()
+                askHeaderFocus()
             } else {
                 val previous = groups.getOrNull(index - 1)
                 if (previous != null) {
@@ -1981,10 +1945,10 @@ internal fun GuideGridView(
             !it.isGap && nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis
         }
 
-    // F13/F14/F1: the top band - the preview in the left corner, the focused
-    // program's block beside it. It is chrome, above both columns: no grid cell
-    // sits under it (F13a). The preview is one D-pad stop when drawn (F1); the
-    // detail block is not focusable (F14d).
+    // F13/F14/F1(amended): the top band - the preview in the left corner, the
+    // focused program's block beside it. It is chrome, above both columns: no
+    // grid cell sits under it (F13a). The preview is display-only (F13f restored
+    // by amended F1): neither it nor the detail block is focusable (F14d).
     // Density spec F4: 4dp, down from the strip era's 12dp safe area. The strip
     // is gone, so this only keeps the last row off the screen edge.
     Column(modifier = modifier.fillMaxSize().padding(bottom = 4.dp)) {
@@ -1992,10 +1956,6 @@ internal fun GuideGridView(
             previewEnabled = previewEnabled,
             previewChannel = previewChannel,
             playerActive = playerActive,
-            previewFocusRequester = previewFocusRequester,
-            onPreviewFocusChanged = { previewFocused = it },
-            onPreviewKey = { key -> onPreviewKey(key) },
-            onPreviewOpen = { previewChannel?.let(onPlay) },
             item = focusedItem,
             cell = detailCell,
             nowMs = nowMs,
@@ -2156,6 +2116,47 @@ internal fun GuideGridView(
                     }
                 }
 
+                // Root callbacks take the row index/key as parameters and are
+                // remembered so recomposing one row does not hand the lazy
+                // column fresh lambdas for every other row (F5, 2026-12-16).
+                val onChannelKeyState = rememberUpdatedState<(Int, Key) -> Boolean> { rowIndex, key ->
+                    onChannelKey(rowIndex, key)
+                }
+                val stableOnChannelKey = remember {
+                    { rowIndex: Int, key: Key -> onChannelKeyState.value(rowIndex, key) }
+                }
+                val onRowFocusState = rememberUpdatedState<(Int) -> Unit> { rowIndex ->
+                    focusedRow = rowIndex
+                    focusedCellId = null
+                    focusHome = GridFocusHome.CHANNEL
+                    gridOwnedFocus = true
+                    headerVisitHeld = false
+                }
+                val stableOnRowFocus = remember {
+                    { rowIndex: Int -> onRowFocusState.value(rowIndex) }
+                }
+                val onCellFocusState = rememberUpdatedState<(Int, GridCell) -> Unit> { rowIndex, cell ->
+                    focusedRow = rowIndex
+                    focusedCellId = cell.id
+                    focusHome = GridFocusHome.CELL
+                    // The grid has the D-pad: from here on, a header gain it did
+                    // not ask for is a loss and is reclaimed (2026-12-05).
+                    gridOwnedFocus = true
+                    headerVisitHeld = false
+                }
+                val stableOnCellFocus = remember {
+                    { rowIndex: Int, cell: GridCell -> onCellFocusState.value(rowIndex, cell) }
+                }
+                val onCellKeyState =
+                    rememberUpdatedState<(Int, GridCell, Key) -> Boolean> { rowIndex, cell, key ->
+                        onCellKey(rowIndex, cell, key)
+                    }
+                val stableOnCellKey = remember {
+                    { rowIndex: Int, cell: GridCell, key: Key ->
+                        onCellKeyState.value(rowIndex, cell, key)
+                    }
+                }
+
                 LazyColumn(
                     state = rowListState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -2167,50 +2168,48 @@ internal fun GuideGridView(
                     itemsIndexed(items = rows, key = { _, row -> row.channelKey }) { index, row ->
                         val rowRequester = remember(row.channelKey) { FocusRequester() }
                         RegisterGridRequester(channelRequesters, row.channelKey, rowRequester)
+                        // Per-row derived focus: reading focusedRow directly in
+                        // the item lambda recomposed every visible row on every
+                        // D-pad step. This boolean only flips on the old and new
+                        // rows (F5, 2026-12-16).
+                        val rowFocused by remember(row.channelKey, index) {
+                            derivedStateOf { focusedRow == index }
+                        }
                         Row(modifier = Modifier.fillMaxWidth().height(GRID_ROW_HEIGHT)) {
                             ChannelCell(
                                 row = row,
-                                isFocusedRow = index == focusedRow,
+                                rowIndex = index,
+                                isFocusedRow = rowFocused,
                                 // An empty entry now means "read, and empty" on the
                                 // shared map (F2a). TV reads it exactly as it read an
                                 // absent one, so its rendering does not change (S5).
                                 guidePending = row.item.channel.id !in resolvedGuideIds &&
                                     programsByChannel[row.item.channel.id].isNullOrEmpty(),
                                 requester = rowRequester,
-                                onKey = { key -> onChannelKey(index, key) },
-                                onFocus = {
-                                    focusedRow = index
-                                    focusedCellId = null
-                                    focusHome = GridFocusHome.CHANNEL
-                                    gridOwnedFocus = true
-                                    headerVisitHeld = false
-                                },
+                                onKey = stableOnChannelKey,
+                                onFocus = stableOnRowFocus,
                                 onPlay = { onPlay(row.item) },
                             )
 
                             ProgramRow(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 row = row,
+                                rowIndex = index,
                                 window = window,
                                 nowMs = nowMs,
-                                focusedCellId = if (index == focusedRow) focusedCellId else null,
+                                isFocusedRow = rowFocused,
+                                // focusedCellId is read only inside the focused
+                                // row; an unfocused row's lambda returns null
+                                // without subscribing to it (F5, 2026-12-16).
+                                focusedCellIdProvider = { if (rowFocused) focusedCellId else null },
                                 reminderKeys = reminderKeys,
                                 scores = scores,
                                 channelId = row.item.channel.id,
                                 requesters = cellRequesters,
                                 timeScroll = timeScroll,
                                 pendingCellId = pendingScrollCellId,
-                                onCellFocus = { cell ->
-                                    focusedRow = index
-                                    focusedCellId = cell.id
-                                    focusHome = GridFocusHome.CELL
-                                    // The grid has the D-pad: from here on, a
-                                    // header gain it did not ask for is a loss
-                                    // and is reclaimed (2026-12-05).
-                                    gridOwnedFocus = true
-                                    headerVisitHeld = false
-                                },
-                                onKey = { cell, key -> onCellKey(index, cell, key) },
+                                onCellFocus = stableOnCellFocus,
+                                onKey = stableOnCellKey,
                             )
                         }
                     }
@@ -2266,6 +2265,7 @@ private fun RegisterGridRequester(
  * grid holds: it must be able to ask "did this row build yet" without forcing the
  * build, which is the whole point.
  */
+@Immutable
 private class GridRowModel(
     val item: IptvChannelWithEpg,
     val channelKey: String,
@@ -2394,7 +2394,13 @@ private fun GroupsSidebar(
                             if (it.isFocused) onRowFocus()
                         }
                         .onPreviewKeyEvent { event ->
-                            event.type == KeyEventType.KeyDown && onKey(index, event.key)
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            if (isGuideActivateKey(event.key) &&
+                                event.nativeKeyEvent.repeatCount > 0
+                            ) {
+                                return@onPreviewKeyEvent true
+                            }
+                            onKey(index, event.key)
                         }
                         .focusable()
                         .clip(KBShapeChip)
@@ -2452,11 +2458,12 @@ private fun GroupsSidebar(
 @Composable
 private fun ChannelCell(
     row: GridRowModel,
+    rowIndex: Int,
     isFocusedRow: Boolean,
     guidePending: Boolean,
     requester: FocusRequester,
-    onKey: (Key) -> Boolean,
-    onFocus: () -> Unit,
+    onKey: (Int, Key) -> Boolean,
+    onFocus: (Int) -> Unit,
     onPlay: () -> Unit,
 ) {
     val item = row.item
@@ -2469,10 +2476,14 @@ private fun ChannelCell(
             .focusRequester(requester)
             .onFocusChanged {
                 focused = it.isFocused
-                if (it.isFocused) onFocus()
+                if (it.isFocused) onFocus(rowIndex)
             }
             .onPreviewKeyEvent { event ->
-                event.type == KeyEventType.KeyDown && onKey(event.key)
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (isGuideActivateKey(event.key) && event.nativeKeyEvent.repeatCount > 0) {
+                    return@onPreviewKeyEvent true
+                }
+                onKey(rowIndex, event.key)
             }
             .focusable()
             .clip(KBShapeChip)
@@ -2576,9 +2587,12 @@ private fun ChannelCell(
 private fun ProgramRow(
     modifier: Modifier = Modifier,
     row: GridRowModel,
+    rowIndex: Int,
     window: GridWindow,
     nowMs: Long,
-    focusedCellId: String?,
+    isFocusedRow: Boolean,
+    /** Reads the focused cell id only when this row is the focused row (F5). */
+    focusedCellIdProvider: () -> String?,
     reminderKeys: Set<String>,
     /** The pass's resolved games; each cell asks [scoreFor] what it draws (F3b). */
     scores: List<GuideScore>,
@@ -2587,9 +2601,11 @@ private fun ProgramRow(
     timeScroll: ScrollState,
     /** The cell a handoff is scrolling towards, kept composed (F6b). */
     pendingCellId: String?,
-    onCellFocus: (GridCell) -> Unit,
-    onKey: (GridCell, Key) -> Boolean,
+    onCellFocus: (Int, GridCell) -> Unit,
+    onKey: (Int, GridCell, Key) -> Boolean,
 ) {
+    val focusedCellId = if (isFocusedRow) focusedCellIdProvider() else null
+    val currentFocusedCellId = rememberUpdatedState(focusedCellId)
     val nowOffsetDp = ((nowMs - window.startUtcMillis) / 60_000L * GRID_SCALE_DP_PER_MIN).toInt()
     val nowInWindow = nowMs in window.startUtcMillis until window.endUtcMillis
     // A channel with no programmes in the window is one wide gap: its cell names
@@ -2654,17 +2670,24 @@ private fun ProgramRow(
                             // it (2026-12-07, see [RegisterGridRequester]).
                             val cellRequester = remember(cell.id) { FocusRequester() }
                             RegisterGridRequester(requesters, cell.id, cellRequester)
+                            // Per-cell derived focus: only the old and new
+                            // cells flip their boolean (F5, 2026-12-16).
+                            val cellFocused by remember(cell.id) {
+                                derivedStateOf { cell.id == currentFocusedCellId.value }
+                            }
                             // F3b: ONE lookup for both surfaces - the phone cell
                             // calls the same function.
                             val score = scoreFor(channelId, cell, nowMs, scores)
+                            val cellLive = !cell.isGap &&
+                                nowMs >= cell.startUtcMillis && nowMs < cell.endUtcMillis
+                            val cellFill = if (cellLive) liveFillFraction(cell, nowMs) else 0f
                             ProgramCell(
                                 cell = cell,
                                 channelName = row.item.channel.displayName,
                                 gapOnlyRow = gapOnlyRow,
-                                isFocused = cell.id == focusedCellId,
-                                isLive = !cell.isGap &&
-                                    nowMs >= cell.startUtcMillis && nowMs < cell.endUtcMillis,
-                                nowMs = nowMs,
+                                isFocused = cellFocused,
+                                isLive = cellLive,
+                                fillFraction = cellFill,
                                 score = score,
                                 windowStartUtcMillis = window.startUtcMillis,
                                 // The two lines share one slot: a live score wins
@@ -2675,8 +2698,8 @@ private fun ProgramRow(
                                     ReminderRules.reminderKey(channelId, cell.startUtcMillis)
                                 ),
                                 requester = cellRequester,
-                                onKey = { key -> onKey(cell, key) },
-                                onFocus = { onCellFocus(cell) },
+                                onKey = { key -> onKey(rowIndex, cell, key) },
+                                onFocus = { onCellFocus(rowIndex, cell) },
                             )
                         }
                     }
@@ -2705,7 +2728,7 @@ private fun ProgramCell(
     gapOnlyRow: Boolean,
     isFocused: Boolean,
     isLive: Boolean,
-    nowMs: Long,
+    fillFraction: Float,
     /** The window's left edge, for the internal half-hour ticks (F2). */
     windowStartUtcMillis: Long,
     /** The game this cell is carrying, if any (F3b); null draws the reminder line. */
@@ -2718,9 +2741,8 @@ private fun ProgramCell(
     var focused by remember(cell.id) { mutableStateOf(false) }
     val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
     val width = widthDp.dp
-    val fillTarget = if (isLive) liveFillFraction(cell, nowMs) else 0f
     val animatedFill by animateFloatAsState(
-        targetValue = fillTarget,
+        targetValue = fillFraction,
         animationSpec = tween(durationMillis = 240),
         label = "gridCellFill"
     )
@@ -2755,7 +2777,11 @@ private fun ProgramCell(
                 if (it.isFocused) onFocus()
             }
             .onPreviewKeyEvent { event ->
-                event.type == KeyEventType.KeyDown && onKey(event.key)
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (isGuideActivateKey(event.key) && event.nativeKeyEvent.repeatCount > 0) {
+                    return@onPreviewKeyEvent true
+                }
+                onKey(event.key)
             }
             .focusable()
             .clip(KBShapeCard)
@@ -2767,20 +2793,21 @@ private fun ProgramCell(
                     else -> KBSurfaceRaised
                 }
             )
-            .then(
+            // The live fill's gradient is drawn in drawBehind so the animated
+            // fraction is read at draw time rather than recomposing the cell
+            // on every animation frame (F5, 2026-12-16).
+            .drawBehind {
                 if (isLive && !cell.isGap) {
-                    Modifier.background(
-                        Brush.horizontalGradient(
+                    drawRect(
+                        brush = Brush.horizontalGradient(
                             0f to KBAccent.copy(alpha = 0.30f),
                             animatedFill to KBAccent.copy(alpha = 0.30f),
                             animatedFill to Color.Transparent,
                             1f to Color.Transparent
                         )
                     )
-                } else {
-                    Modifier
                 }
-            )
+            }
             .border(
                 width = if (focused || isFocused) 2.dp else 1.dp,
                 color = when {
@@ -2852,17 +2879,14 @@ private fun GridTopBand(
     previewChannel: IptvChannelWithEpg?,
     /** A fullscreen player is up: the preview pauses until it clears. */
     playerActive: Boolean,
-    previewFocusRequester: FocusRequester,
-    onPreviewFocusChanged: (Boolean) -> Unit,
-    onPreviewKey: (Key) -> Boolean,
-    onPreviewOpen: () -> Unit,
     item: IptvChannelWithEpg?,
     cell: GridCell?,
     nowMs: Long,
     hasCatchup: Boolean,
 ) {
-    // F13c: no last-played channel means no preview at all - it never autoplays
-    // a channel nobody chose.
+    // F13c: no chosen preview channel means no preview at all - it never
+    // autoplays a channel nobody chose. An explicit single-OK tune creates the
+    // preview even when nothing has been watched yet (amended F1).
     val channel = previewChannel?.takeIf { previewEnabled }
     Surface(
         modifier = Modifier
@@ -2879,10 +2903,6 @@ private fun GridTopBand(
                 GridPreview(
                     channel = channel.channel,
                     playerActive = playerActive,
-                    focusRequester = previewFocusRequester,
-                    onPreviewFocusChanged = onPreviewFocusChanged,
-                    onKey = onPreviewKey,
-                    onOpen = onPreviewOpen,
                     modifier = Modifier
                         .width(GRID_PREVIEW_WIDTH)
                         .height(GRID_PREVIEW_HEIGHT)
@@ -2893,6 +2913,7 @@ private fun GridTopBand(
                 cell = cell,
                 nowMs = nowMs,
                 hasCatchup = hasCatchup,
+                showPreviewHint = previewEnabled,
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
@@ -2906,30 +2927,35 @@ private fun GridTopBand(
  *
  * It is a PREVIEW, not a player (F13e): the channel's own stream URL and
  * headers, subtitles off the way live TV starts them, no controls, no seek.
- * F1 (2026-12-16) reverses F13f: when drawn it is one D-pad stop, with an
- * accent focus ring and an "OK to watch" hint; OK opens the channel through
- * the same onPlay path as a grid cell. A dead feed's still is still focusable
- * and still opens the channel.
+ * F13f restored by amended F1 (2026-12-16): display-only - nothing here is
+ * focusable or clickable, so the D-pad chain is unchanged and single/double OK
+ * acts on the focused grid cell. A preview retune keys the player on the
+ * channel's identity, URL and headers (PreviewSource) so headers are never
+ * inherited from the previous channel.
  */
 @Composable
 private fun GridPreview(
     channel: IptvChannel,
     /** A fullscreen player is up: the preview is not the audio any more. */
     playerActive: Boolean,
-    focusRequester: FocusRequester,
-    onPreviewFocusChanged: (Boolean) -> Unit,
-    onKey: (Key) -> Boolean,
-    onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var failed by remember(channel.streamUrl) { mutableStateOf(channel.streamUrl.isBlank()) }
-    var focused by remember { mutableStateOf(false) }
+    val previewSource = remember(channel.id, channel.streamUrl, channel.headers) {
+        PreviewSource(
+            channelId = channel.id,
+            streamUrl = channel.streamUrl,
+            headers = channel.headers
+        )
+    }
+    // Reset per channel source: an explicit tune to a new channel gets its own
+    // one-attempt failure state (F13h bounds retries per tune).
+    var failed by remember(previewSource) { mutableStateOf(channel.streamUrl.isBlank()) }
 
     // F13g: created when the grid opens, released when it closes, when the
     // toggle turns it off and when full-screen playback starts - the guide
     // leaves the composition for all three, which is the onDispose below.
-    val previewPlayer = remember(channel.streamUrl) {
+    val previewPlayer = remember(previewSource) {
         if (channel.streamUrl.isBlank()) {
             null
         } else {
@@ -2942,16 +2968,27 @@ private fun GridPreview(
                         }
                     }
                 ExoPlayer.Builder(context.applicationContext)
+                    .setLoadControl(
+                        DefaultLoadControl.Builder()
+                            .setBufferDurationsMs(
+                                PREVIEW_MIN_BUFFER_MS,
+                                PREVIEW_MAX_BUFFER_MS,
+                                PREVIEW_BUFFER_FOR_PLAYBACK_MS,
+                                PREVIEW_BUFFER_AFTER_REBUFFER_MS
+                            )
+                            .build()
+                    )
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
                     .build()
             }.getOrNull()
         }
     }
 
-    // F13h: one attempt per grid open. A dead feed leaves the still in place -
+    // F13h: one attempt per tune. A dead feed leaves the still in place -
     // no toast, no retry loop - and the player is stopped so it is not
-    // reconnecting behind the still.
-    DisposableEffect(previewPlayer, channel.streamUrl) {
+    // reconnecting behind the still. Changing source releases the old player
+    // below before the new effect prepares, so only one preview is prepared.
+    DisposableEffect(previewPlayer, previewSource) {
         val player = previewPlayer ?: return@DisposableEffect onDispose { }
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -2977,6 +3014,7 @@ private fun GridPreview(
         onDispose {
             runCatching {
                 player.removeListener(listener)
+                player.stop()
                 player.release()
             }
         }
@@ -3024,43 +3062,31 @@ private fun GridPreview(
 
     Box(
         modifier = modifier
-            .focusRequester(focusRequester)
-            .onFocusChanged {
-                focused = it.isFocused
-                onPreviewFocusChanged(it.isFocused)
-            }
-            .onPreviewKeyEvent { event ->
-                event.type == KeyEventType.KeyDown && onKey(event.key)
-            }
-            .clickable(onClick = onOpen)
             .clip(KBShapeCard)
-            .background(KBVoid)
-            .border(
-                width = 2.dp,
-                color = if (focused) KBAccent else Color.Transparent,
-                shape = KBShapeCard
-            ),
+            .background(KBVoid),
         contentAlignment = Alignment.Center
     ) {
         if (!failed && previewPlayer != null) {
-            // F2 (2026-11-12): the view is built ONCE, in the factory, with no
-            // `update` block - so a rendered frame never enters a Compose
-            // snapshot. PlayerView's default output is a SurfaceView, which is
-            // composited by the system outside the window's Compose layer, and
-            // the preview's own state (`failed`) is local to this composable:
-            // nothing per-frame reaches the grid's recomposition scope. The fix
-            // for the reported lag is therefore the decode cap above, not the
-            // preview's wiring.
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                        player = previewPlayer
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+            // F2 (2026-11-12): the view is built ONCE per player, in the
+            // factory, with no `update` block - so a rendered frame never enters
+            // a Compose snapshot. Keying on the player rebuilds the PlayerView
+            // when an explicit tune swaps the source. PlayerView's default
+            // output is a SurfaceView, composited outside Compose, and the
+            // preview's own state (`failed`) is local to this composable:
+            // nothing per-frame reaches the grid's recomposition scope.
+            val attachedPlayer = previewPlayer
+            key(attachedPlayer) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                            player = attachedPlayer
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         } else {
             // The channel's own still - logo over name - so a dead feed reads
             // as "this channel", not as a black box.
@@ -3114,32 +3140,23 @@ private fun GridPreview(
                 )
             }
         }
-        if (focused) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+        // The playing preview names its channel without being a target
+        // (amended F1 discoverability); the still already prints the name.
+        if (!failed && previewPlayer != null) {
+            Text(
+                text = channel.displayName.ifBlank { "Live Channel" },
+                color = KBTextHi,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
                     .clip(KBShapeChip)
-                    .background(KBVoid.copy(alpha = 0.88f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = channel.displayName.ifBlank { "Live Channel" },
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 130.dp)
-                )
-                Text(
-                    text = "OK to watch",
-                    color = KBAccent,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
-            }
+                    .background(KBVoid.copy(alpha = 0.72f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .widthIn(max = 190.dp)
+            )
         }
     }
 }
@@ -3161,6 +3178,7 @@ private fun GridDetailBlock(
     cell: GridCell?,
     nowMs: Long,
     hasCatchup: Boolean,
+    showPreviewHint: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val channelName = item?.channel?.displayName?.ifBlank { "Live Channel" } ?: "Live Channel"
@@ -3183,17 +3201,33 @@ private fun GridDetailBlock(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
-            text = when {
-                cell == null -> "Move right into the grid to pick a program."
-                else -> gridDetailMeta(channelName, cell, nowMs, use24Hour)
-            },
-            color = if (cell?.isGap == true || cell == null) KBTextLo else KBAccent,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = when {
+                    cell == null -> "Move right into the grid to pick a program."
+                    else -> gridDetailMeta(channelName, cell, nowMs, use24Hour)
+                },
+                color = if (cell?.isGap == true || cell == null) KBTextLo else KBAccent,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            // Amended F1 discoverability: a non-focusable line in the band
+            // while the preview is on; no hint when preview is off.
+            if (showPreviewHint) {
+                Text(
+                    text = "OK preview · OK OK watch",
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
         Text(
             text = when {
                 item == null -> "Its programs and times are drawn across the grid."

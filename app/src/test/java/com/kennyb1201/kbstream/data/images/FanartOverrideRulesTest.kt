@@ -1,7 +1,9 @@
 package com.kennyb1201.kbstream.data.images
 
 import com.kennyb1201.kbstream.data.sync.ImageOverrideRowRules
+import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
+import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
 import com.kennyb1201.kbstream.ui.detail.DetailMediaRow
 import com.kennyb1201.kbstream.ui.detail.MediaTab
@@ -72,6 +74,53 @@ class FanartOverrideRulesTest {
         )
         assertEquals(fanart, imageOverrideLogoUrl(mirror, 603, fallbackUrl = "tmdb-logo"))
         assertTrue(ImageOverrides.isFanartValue(mirror.values.first()))
+    }
+
+    @Test
+    fun `a chosen still is downgraded to the surface rung after the override`() {
+        val hero = mapOf(
+            ImageOverrides.key(603, ImageOverrides.TYPE_BACKDROP, ImageOverrides.SCREEN_HOME_HERO)
+                to "/chosen.jpg"
+        )
+        assertEquals(
+            "https://image.tmdb.org/t/p/w1280/chosen.jpg",
+            imageOverrideBackdropUrl(
+                hero,
+                tmdbId = 603,
+                screen = ImageOverrides.SCREEN_HOME_HERO,
+                fallbackUrl = "https://image.tmdb.org/t/p/w1280/fallback.jpg"
+            )
+        )
+        assertEquals(
+            "https://image.tmdb.org/t/p/original/chosen.jpg",
+            imageOverrideBackdropUrl(
+                hero,
+                tmdbId = 603,
+                screen = ImageOverrides.SCREEN_HOME_HERO,
+                fallbackUrl = null,
+                base = com.kennyb1201.kbstream.data.tmdb.TmdbRepository.BACKDROP_BASE_FULL
+            )
+        )
+        val card = mapOf(
+            ImageOverrides.key(603, ImageOverrides.TYPE_BACKDROP, ImageOverrides.SCREEN_LANDSCAPE_CARD)
+                to "/chosen.jpg"
+        )
+        assertEquals(
+            "https://image.tmdb.org/t/p/w780/chosen.jpg",
+            imageOverrideCardBackdropUrl(card, "tmdb:603", fallbackUrl = null)
+        )
+        val poster = mapOf(
+            ImageOverrides.key(603, ImageOverrides.TYPE_POSTER, ImageOverrides.SCREEN_POSTER)
+                to "/chosen.jpg"
+        )
+        assertEquals(
+            "https://image.tmdb.org/t/p/w342/chosen.jpg",
+            imageOverridePosterUrl(poster, "tmdb:603", fallbackUrl = null, requestWidthPx = 248)
+        )
+        assertEquals(
+            "https://image.tmdb.org/t/p/w500/chosen.jpg",
+            imageOverridePosterUrl(poster, "tmdb:603", fallbackUrl = null, requestWidthPx = 372)
+        )
     }
 
     @Test

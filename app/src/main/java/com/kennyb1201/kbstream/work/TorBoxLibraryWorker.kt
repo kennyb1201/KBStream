@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.work
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -30,16 +31,26 @@ class TorBoxLibraryWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result = try {
-        TorBoxLibrarySync.sync(applicationContext)
-        Result.success()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        // A failed round is not worth a retry storm (the next periodic run
-        // covers it), but it is worth a log line.
-        Log.e(TAG, "TorBox library sync failed: ${e.message}", e)
-        Result.success()
+    override suspend fun doWork(): Result {
+        when (WorkPolicies.playbackDeferDecision(
+            com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive,
+            runAttemptCount
+        )) {
+            WorkPolicies.PlaybackDeferDecision.DEFER -> return Result.retry()
+            WorkPolicies.PlaybackDeferDecision.SKIP -> return Result.success()
+            WorkPolicies.PlaybackDeferDecision.RUN -> Unit
+        }
+        return try {
+            TorBoxLibrarySync.sync(applicationContext)
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A failed round is not worth a retry storm (the next periodic run
+            // covers it), but it is worth a log line.
+            Log.e(TAG, "TorBox library sync failed: ${e.message}", e)
+            Result.success()
+        }
     }
 
     companion object {
@@ -57,6 +68,12 @@ class TorBoxLibraryWorker(
 
         private fun periodicRequest() =
             PeriodicWorkRequestBuilder<TorBoxLibraryWorker>(INTERVAL_HOURS, TimeUnit.HOURS)
+                .setFlexPeriod(4, TimeUnit.HOURS)
+                .setBackoffCriteria(
+                    BackoffPolicy.LINEAR,
+                    WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,
+                    TimeUnit.MINUTES
+                )
                 .setConstraints(constraints())
                 // Every request carries the tag, so turning the toggle off can
                 // cancel the periodic round and any immediate one together.

@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
@@ -64,6 +65,7 @@ import com.kennyb1201.kbstream.data.history.looksLikeMarkedWatchedRow
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.images.ImageOverrideEntity
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
+import com.kennyb1201.kbstream.data.update.PlaybackPresence
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 
 /**
@@ -341,6 +343,7 @@ object SupabaseSync {
         // because every Activity — MainActivity and each player — is the app
         // coming back, and only the Application sees all of them.
         registerForegroundCallbacks(context)
+        observePlaybackForSync()
 
         // createSupabaseClient builds a Ktor engine, an OkHttp stack and the
         // Auth/Postgrest/Realtime plugin chain — the single heaviest piece of
@@ -781,6 +784,10 @@ object SupabaseSync {
         // sign-in recovers from. Blocking sign-out on the network to chase them
         // would trade a correct, immediate sign-out for a tardy one.
         outbox.clear()
+        remoteChangeQueue.clear()
+        pendingPullOnExit.set(false)
+        foregroundPullJob?.cancel()
+        foregroundPullJob = null
         // F1: the data key belongs to the account being left. Wiping it here is
         // what makes a sign-out mean what it says - the next account on this
         // device must not be able to open the previous one's SECRET blobs.
@@ -1781,6 +1788,9 @@ object SupabaseSync {
         val payload = HistoryRowRules.payload(entity)
         val row = OutboxItem(TABLE_HISTORY, "item_id", scopedKey(entity.id, profileId), payload)
         outbox.put(row)
+        // Completion is the one history write that bypasses the playback hold:
+        // the sibling device's next-episode card has to appear promptly.
+        if (entity.isCompleted || entity.completedAt != null) urgentFlushRequested = true
         scheduleFlush()
     }
 
@@ -2495,6 +2505,34 @@ object SupabaseSync {
     @Volatile
     private var flushJob: kotlinx.coroutines.Job? = null
 
+    @Volatile
+    private var urgentFlushRequested = false
+
+    /** Realtime history/watched rows deferred while a player session is alive. */
+    private val remoteChangeQueue = RemoteChangeQueue()
+
+    /** A full pull is owed on playback exit (realtime queue overflow or repair). */
+    private val pendingPullOnExit = AtomicBoolean(false)
+
+    /** Start of the current playback hold; 0 outside playback. */
+    @Volatile
+    private var playbackHoldStartedAtMs = 0L
+
+    private val playbackHeldFlushes = java.util.concurrent.atomic.AtomicInteger(0)
+    private val playbackHeldRemoteApplies = java.util.concurrent.atomic.AtomicInteger(0)
+
+    @Volatile
+    private var playbackHeldSinceMs = 0L
+
+    @Volatile
+    private var playbackCapFlushJob: kotlinx.coroutines.Job? = null
+
+    @Volatile
+    private var playbackObserverStarted = false
+
+    @Volatile
+    private var foregroundPullJob: kotlinx.coroutines.Job? = null
+
     // Coalescing window for write bursts (bulk watched import, profile
     // switching, the player's position saves). Single-shot before: the
     // first enqueue started a 400ms timer, and any row enqueued AFTER the
@@ -2590,6 +2628,26 @@ object SupabaseSync {
     private suspend fun flushOutbox(): Int {
         val c = client ?: return 0
         if (!isSignedIn()) return 0
+
+        // F10: hold uploads while a player session is alive except completion
+        // (urgent) and the hold cap. Reads/heartbeats stay outside the network.
+        val playbackActive = PlaybackPresence.isActive
+        val urgent = urgentFlushRequested
+        if (urgent) urgentFlushRequested = false
+        val holdNow = System.currentTimeMillis()
+        if (playbackActive && playbackHoldStartedAtMs <= 0L) {
+            playbackHoldStartedAtMs = holdNow
+        }
+        val heldForMs =
+            if (playbackActive) (holdNow - playbackHoldStartedAtMs).coerceAtLeast(0L) else 0L
+        if (SyncPlaybackHold.flushDecision(playbackActive, heldForMs, urgent) ==
+            SyncPlaybackHold.FlushDecision.HOLD
+        ) {
+            playbackHeldFlushes.incrementAndGet()
+            if (playbackHeldSinceMs == 0L) playbackHeldSinceMs = playbackHoldStartedAtMs
+            ensurePlaybackCapFlush()
+            return 0
+        }
 
         // F1: only rows the retry policy will let through. A parked row is
         // still held (never dropped, never lost), it is simply not sent again -
@@ -4816,9 +4874,16 @@ object SupabaseSync {
                     }
                 }
                 if (repaired) {
-                    appContextRef?.get()?.let { ctx ->
-                        runCatching { pullAll(ctx) }
-                            .onFailure { Log.w(TAG, "post-rebuild pull failed: ${Redaction.text(it.message)}") }
+                    if (PlaybackPresence.isActive) {
+                        // F10: no pull/history apply during playback; repair on exit.
+                        pendingPullOnExit.set(true)
+                    } else {
+                        appContextRef?.get()?.let { ctx ->
+                            runCatching { pullAll(ctx) }
+                                .onFailure {
+                                    Log.w(TAG, "post-rebuild pull failed: ${Redaction.text(it.message)}")
+                                }
+                        }
                     }
                 }
             }
@@ -4882,6 +4947,25 @@ object SupabaseSync {
 
                 // Reuse the pull merge for a single row by decoding through the DTO.
                 val row = json.decodeFromJsonElement(SyncRowDto.serializer(), record)
+                // F10: history/watched applies write Room and can wake the CW
+                // merge. While a player session is alive they wait, coalesced
+                // by table+key, newest-wins; an overflow drops the queue and
+                // plans one full pull on exit instead.
+                if (SyncPlaybackHold.shouldHoldRemoteApply(PlaybackPresence.isActive) &&
+                    (table == TABLE_HISTORY || table == TABLE_WATCHED)
+                ) {
+                    val entryKey = if (table == TABLE_HISTORY) row.itemId else row.itemKey
+                    if (entryKey != null) {
+                        if (!remoteChangeQueue.offer(
+                                RemoteChangeQueue.Entry(table, entryKey, record)
+                            )
+                        ) {
+                            pendingPullOnExit.set(true)
+                        }
+                        playbackHeldRemoteApplies.incrementAndGet()
+                        return@launch
+                    }
+                }
                 when (table) {
                     TABLE_HISTORY -> applyHistoryRow(row)
                     TABLE_WATCHED -> applyWatchedRow(row)
@@ -4962,6 +5046,114 @@ object SupabaseSync {
      * A legacy unscoped row keeps the old rule: it applies only while the device
      * has no profile at all, because there is no profile store it could belong to.
      */
+    /** Watches playback sessions so held sync work lands exactly once on exit. */
+    private fun observePlaybackForSync() {
+        if (playbackObserverStarted) return
+        playbackObserverStarted = true
+        scope.launch {
+            var wasActive = false
+            PlaybackPresence.active.collect { active ->
+                if (active) {
+                    if (!wasActive || playbackHoldStartedAtMs <= 0L) {
+                        playbackHoldStartedAtMs = System.currentTimeMillis()
+                    }
+                    wasActive = true
+                } else if (wasActive) {
+                    wasActive = false
+                    onPlaybackEnded()
+                }
+            }
+        }
+    }
+
+    /** Applies the deferred outbox flush and queued realtime rows after playback. */
+    private fun onPlaybackEnded() {
+        playbackHoldStartedAtMs = 0L
+        playbackHeldSinceMs = 0L
+        playbackCapFlushJob?.cancel()
+        playbackCapFlushJob = null
+        val ctx = appContextRef?.get() ?: return
+        if (!isSignedIn()) {
+            remoteChangeQueue.clear()
+            pendingPullOnExit.set(false)
+            return
+        }
+        scope.launch {
+            runCatchingCancellable {
+                if (pendingPullOnExit.getAndSet(false)) {
+                    remoteChangeQueue.clear()
+                    pullAllNow(ctx)
+                } else {
+                    applyQueuedRemoteChanges(ctx)
+                }
+            }.onFailure {
+                Log.w(TAG, "post-playback sync failed: ${Redaction.text(it.message)}")
+            }
+        }
+        scheduleFlush()
+    }
+
+    /** One coalesced flush at the hold cap so a long film is never a sync blackout. */
+    private fun ensurePlaybackCapFlush() {
+        if (playbackCapFlushJob?.isActive == true) return
+        val startedAt = playbackHoldStartedAtMs
+        if (startedAt <= 0L) return
+        playbackCapFlushJob = scope.launch {
+            val remaining =
+                SyncPlaybackHold.FLUSH_HOLD_CAP_MS - (System.currentTimeMillis() - startedAt)
+            if (remaining > 0L) delay(remaining)
+            if (isSignedIn() && PlaybackPresence.isActive &&
+                playbackHoldStartedAtMs == startedAt
+            ) {
+                runCatchingCancellable { flushOutbox() }
+            }
+        }
+    }
+
+    /**
+     * Applies realtime history/watched rows queued during playback, in arrival
+     * order. Re-validates sign-in, profile existence and deleted profiles at
+     * apply time; a sign-out or profile deletion drops the row instead of
+     * resurrecting it.
+     */
+    private suspend fun applyQueuedRemoteChanges(context: Context) {
+        val entries = remoteChangeQueue.drain()
+        if (entries.isEmpty() || !isSignedIn()) return
+        val known = ProfileManager.profileIds(context)
+        val gone = ProfileManager.deletedIds(context)
+        var applied = 0
+        for (entry in entries) {
+            if (!isSignedIn()) break
+            val owner = SyncKeys.scopeOf(entry.key)
+            if (owner != null && (owner in gone || owner !in known)) continue
+            val row = runCatching {
+                json.decodeFromJsonElement(SyncRowDto.serializer(), entry.record)
+            }.getOrNull() ?: continue
+            when (entry.table) {
+                TABLE_HISTORY -> applyHistoryRow(row)
+                TABLE_WATCHED -> applyWatchedRow(row)
+            }
+            applied += 1
+        }
+        if (applied > 0) {
+            _lastSyncAtMs.value = System.currentTimeMillis()
+            Log.i(TAG, "realtime queued rows applied after playback: $applied")
+        }
+    }
+
+    /** Paste line: held flush count/age and queued realtime rows. */
+    fun playbackHoldDiagnosticsLine(): String {
+        val now = System.currentTimeMillis()
+        val ageMs = if (PlaybackPresence.isActive && playbackHeldSinceMs > 0L) {
+            (now - playbackHeldSinceMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return "sync hold: flushHeld=${playbackHeldFlushes.get()} holdAgeMs=$ageMs " +
+            "remoteHeld=${playbackHeldRemoteApplies.get()} queued=${remoteChangeQueue.size} " +
+            "pullOnExit=${pendingPullOnExit.get()}"
+    }
+
     private suspend fun withOwningProfileDb(
         context: Context,
         storedKey: String,
@@ -5320,7 +5512,15 @@ object SupabaseSync {
         // forced call below rebuilds anything, and it flips asynchronously.
         val missedWindow = !realtimeLive
         if (missedWindow) startRealtime(force = true)
-        scope.launch {
+        // F10: foreground pulls wait past the first frame and coalesce; a
+        // pull while a player is active waits for playback to end. Sign-in and
+        // session-restore pulls call pullAllNow directly and are never delayed.
+        foregroundPullJob?.cancel()
+        foregroundPullJob = scope.launch {
+            delay(SyncPlaybackHold.foregroundPullDelayMs())
+            if (PlaybackPresence.isActive) {
+                PlaybackPresence.active.filter { !it }.first()
+            }
             runCatchingCancellable {
                 if (missedWindow) pullAllNow(context) else pullPrefs(context)
             }.onFailure {

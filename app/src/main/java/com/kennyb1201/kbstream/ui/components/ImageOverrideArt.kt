@@ -43,15 +43,16 @@ internal fun rememberImageOverridePaths(): Map<String, String> {
  *
  * For the surfaces that fill the frame - the detail hero, the streams screen,
  * the Home hero, and the pre-playback load splash (see
- * [com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash]) - which is why
- * the choice is upgraded to TMDB's master size exactly the way those surfaces
- * upgrade their own art (see [TmdbRepository.fullResBackdropUrl]).
+ * [com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash]) - the chosen
+ * still is sized to the same rung as the surface's own art after the choice,
+ * so an override cannot keep a hero on the fat original download.
  */
 internal fun imageOverrideBackdropUrl(
     paths: Map<String, String>,
     tmdbId: Int?,
     screen: String,
-    fallbackUrl: String?
+    fallbackUrl: String?,
+    base: String = TmdbRepository.BACKDROP_BASE
 ): String? {
     // The chain, not the one surface: the still chosen for this screen, then
     // the one chosen for every screen, then the caller's own art (see
@@ -63,7 +64,7 @@ internal fun imageOverrideBackdropUrl(
         screen = screen
     )
     return chosen?.let { value ->
-        ImageOverrides.fanartUrlOf(value) ?: TmdbRepository.fullResBackdropUrl(value)
+        ImageOverrides.fanartUrlOf(value) ?: TmdbRepository.backdropAtWidth(value, base)
     } ?: fallbackUrl
 }
 
@@ -71,8 +72,8 @@ internal fun imageOverrideBackdropUrl(
  * The backdrop a LANDSCAPE CARD should draw, or [fallbackUrl].
  *
  * Card size rather than the full size above: a rail draws many of them at once
- * and none of them is bigger than the w1280 the rest of the app's card art uses
- * (see [TmdbRepository.BACKDROP_BASE]).
+ * and none of them is bigger than the w780 card rung (see
+ * [TmdbRepository.BACKDROP_BASE_CARD]).
  */
 internal fun imageOverrideCardBackdropUrl(
     paths: Map<String, String>,
@@ -89,8 +90,8 @@ internal fun imageOverrideCardBackdropUrl(
     }
     return chosen?.let { value ->
         ImageOverrides.fanartUrlOf(value)?.let { fanartBigPreviewUrl(it) }
-            ?: (TmdbRepository.BACKDROP_BASE + value)
-    } ?: fallbackUrl
+            ?: TmdbRepository.cardBackdropUrl(value)
+    } ?: TmdbRepository.cardBackdropUrl(fallbackUrl)
 }
 
 /**
@@ -100,7 +101,8 @@ internal fun imageOverrideCardBackdropUrl(
 internal fun imageOverridePosterUrl(
     paths: Map<String, String>,
     rawId: String?,
-    fallbackUrl: String?
+    fallbackUrl: String?,
+    requestWidthPx: Int = 0
 ): String? {
     val chosen = ImageOverrides.pathFor(
         paths = paths,
@@ -110,8 +112,8 @@ internal fun imageOverridePosterUrl(
     )
     return chosen?.let { value ->
         ImageOverrides.fanartUrlOf(value)?.let { fanartBigPreviewUrl(it) }
-            ?: (TmdbRepository.POSTER_BASE + value)
-    } ?: fallbackUrl
+            ?: TmdbRepository.cardPosterUrl(value, requestWidthPx)
+    } ?: TmdbRepository.cardPosterUrl(fallbackUrl, requestWidthPx)
 }
 
 /**

@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.baselineprofile
 
 import android.view.KeyEvent
+import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -20,20 +21,19 @@ import org.junit.runner.RunWith
  * ```
  *
  * The result is written to
- * `app/src/release/generated/baselineProfiles/baseline-prof.txt` (see
- * `baselineProfile { saveInSrc = true }` in app/build.gradle.kts), which is
- * committed: it is input to the release build, not a build product. Without it
- * the app still works - it just gets the interpreted, slower first frames.
+ * `app/src/release/generated/baselineProfiles/baseline-prof.txt` and
+ * `startup-prof.txt` (see `baselineProfile { saveInSrc = true }` in
+ * app/build.gradle.kts), which are committed: they are input to the release
+ * build, not build products. Without them the app still works - it just gets
+ * the interpreted, slower first frames.
  *
- * What the profile covers is decided by what this test touches, so the
- * traversal below is the interesting part, not the test: it must reach the code
- * the user waits for. That is app start, the Home rails (where virtually all of
- * the cold-start cost sits: Application.onCreate enqueues WorkManager jobs and
- * builds the Coil loader, then the rail build fans out over network and
- * database work), a first Detail open, and - since spec 2026-12-08 (F3) - the
- * other top-level screens plus a second rail walk on a warm Home. Extend it -
- * and re-run it - when a screen gets slower, or when a new one joins the
- * startup path.
+ * F13 (spec 2026-12-16): two collects, not one. The first covers the startup
+ * journey (application/Home first frame, rails, the rail walk, Detail) and is
+ * flagged `includeInStartupProfile = true`, so only those methods are written
+ * to the startup profile the system can compile at install time. The second
+ * covers Search, Library and Settings with `includeInStartupProfile = false`,
+ * so those whole-screen journeys stay in the baseline profile without inflating
+ * the startup profile. Both tests call the same journey helpers below.
  *
  * `pressHome()` first is deliberate: it clears whatever the device was showing
  * (the launcher's own work is not ours to profile) so the capture starts from a
@@ -47,70 +47,73 @@ class BaselineProfileGenerator {
 
     @Test
     fun startupAndHome() {
-        rule.collect(packageName = PACKAGE) {
-            pressHome()
-            startActivityAndWait()
+        rule.collect(packageName = PACKAGE, includeInStartupProfile = true) {
+            coldStartToHome()
+            firstRailWalk()
+            openDetailAndBack()
+            secondRailWalk()
+        }
+    }
 
-            // The first frame is up; the rails are not. They are built after
-            // onCreate's dispatch (addon manifest refresh, TMDB rails, the
-            // Continue Watching cursor), so wait for the app's window to be
-            // settled rather than stopping at the first frame - the profile is
-            // worth most where the second of user-visible work happens.
-            device.wait(Until.hasObject(By.pkg(PACKAGE)), TIMEOUT_MS)
-            device.waitForIdle(IDLE_MS)
-
-            // The first scroll (F2, 2026-11-20). Idling on a settled Home
-            // captures the rail BUILD and nothing of the rail WALK, and the
-            // walk is what the frame meter measures: focus moving card to
-            // card, each step composing the newly visible tiles and decoding
-            // the art behind them. One DOWN leaves the hero and lands in the
-            // first rail; the RIGHT presses are the walk itself.
-            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
-            device.waitForIdle(STEP_IDLE_MS)
-            repeat(RAIL_STEPS) {
-                device.pressKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT)
-                device.waitForIdle(STEP_IDLE_MS)
-            }
-
-            // The first Detail open and the way back. A rail card's CENTER is
-            // the Detail screen - playback starts from there, not from Home -
-            // so this reaches the load path without a player session, which a
-            // profile capture must never start (it would outlive the test).
-            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_CENTER)
-            device.waitForIdle(DETAIL_IDLE_MS)
-            device.pressKeyCode(KeyEvent.KEYCODE_BACK)
-            device.waitForIdle(STEP_IDLE_MS)
-
-            // ── The four other top-level screens (spec 2026-12-08, F3) ────
-            //
-            // Home was the whole journey, so Search, Library and Settings ran
-            // interpreted on every box even though they are one chip away and
-            // Settings is where a viewer spends a minute at a time. Each leg
-            // opens the destination and comes straight back, so the capture
-            // stays on the cold-start path: no typing, no account, no player
-            // session (a session would outlive the test).
-            //
-            // Found by LABEL, not by D-pad arithmetic, and skipped when the chip
-            // is not there: Home's bar depends on the profile and on which
-            // destinations the build shows, and a leg that cannot be reached
-            // deterministically gets dropped rather than retried into green.
+    @Test
+    fun otherTopLevelScreens() {
+        rule.collect(packageName = PACKAGE, includeInStartupProfile = false) {
+            coldStartToHome()
             listOf("SEARCH", "LIBRARY", "SETTINGS").forEach { device.openChip(it) }
+        }
+    }
 
-            // ── Second rail walk ──────────────────────────────────────────
-            //
-            // The first walk composed the rail from nothing; this one runs with
-            // Home already built and populated, which is the viewer's second
-            // pass (and the one where the art is in the disk cache rather than
-            // coming off the network). UP leaves the rail for the top bar,
-            // DOWN drops back into the rail, and the RIGHTs are the walk.
-            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_UP)
+    /**
+     * Starts from a cold launch and waits for Home's rails to settle. The first
+     * frame is up before the rails are: they are built after onCreate's
+     * dispatch, so wait for the window to be quiet rather than stopping there.
+     */
+    private fun MacrobenchmarkScope.coldStartToHome() {
+        pressHome()
+        startActivityAndWait()
+        device.wait(Until.hasObject(By.pkg(PACKAGE)), TIMEOUT_MS)
+        device.waitForIdle(IDLE_MS)
+    }
+
+    /**
+     * One DOWN leaves the hero and lands in the first rail; the RIGHT presses
+     * are the walk itself - each step composes newly visible tiles and decodes
+     * the art behind them.
+     */
+    private fun MacrobenchmarkScope.firstRailWalk() {
+        device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
+        device.waitForIdle(STEP_IDLE_MS)
+        repeat(RAIL_STEPS) {
+            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT)
             device.waitForIdle(STEP_IDLE_MS)
-            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+    }
+
+    /**
+     * The first Detail open and the way back. A rail card's CENTER is Detail -
+     * playback starts from there, not from Home - so this reaches the load path
+     * without a player session, which a profile capture must never start.
+     */
+    private fun MacrobenchmarkScope.openDetailAndBack() {
+        device.pressKeyCode(KeyEvent.KEYCODE_DPAD_CENTER)
+        device.waitForIdle(DETAIL_IDLE_MS)
+        device.pressKeyCode(KeyEvent.KEYCODE_BACK)
+        device.waitForIdle(STEP_IDLE_MS)
+    }
+
+    /**
+     * The second rail walk runs with Home already built and populated: UP
+     * leaves the rail for the top bar, DOWN drops back into it, and the RIGHTs
+     * walk with the art in the disk cache.
+     */
+    private fun MacrobenchmarkScope.secondRailWalk() {
+        device.pressKeyCode(KeyEvent.KEYCODE_DPAD_UP)
+        device.waitForIdle(STEP_IDLE_MS)
+        device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
+        device.waitForIdle(STEP_IDLE_MS)
+        repeat(RAIL_STEPS) {
+            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT)
             device.waitForIdle(STEP_IDLE_MS)
-            repeat(RAIL_STEPS) {
-                device.pressKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT)
-                device.waitForIdle(STEP_IDLE_MS)
-            }
         }
     }
 

@@ -2,7 +2,7 @@ package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedShow
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
 import org.junit.Assert.assertEquals
@@ -32,20 +32,15 @@ class UpcomingCaughtUpCandidatesTest {
         episode: Int?,
         completedAt: Long,
         type: String = "series"
-    ) = WatchHistoryEntity(
+    ) = CompletedSeriesRow(
         id = id,
         parentId = parentId,
         type = type,
         name = parentId,
-        poster = null,
-        streamUrl = null,
         season = season,
         episode = episode,
-        positionMs = 0L,
-        durationMs = 1_000_000L,
-        updatedAt = completedAt,
-        isCompleted = true,
-        completedAt = completedAt
+        completedAt = completedAt,
+        updatedAt = completedAt
     )
 
     // ── this profile's own history ──────────────────────────────────────

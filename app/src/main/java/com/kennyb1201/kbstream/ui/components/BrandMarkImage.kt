@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,7 +93,14 @@ internal fun BrandMarkImage(
     // on screen: measured once, in the load callback below, never per frame.
     // (Four floats and a verdict per URL - the same `remember(url)` scope the
     // whitening verdict has always lived in.)
-    var sample by remember(url) { mutableStateOf<BrandMarkSample?>(null) }
+    val cachedVerdict = remember(url) { BrandMarkVerdictCache.get(url) }
+    var sample by remember(url) {
+        mutableStateOf(cachedVerdict?.takeIf { it.treatment != BrandMark.UNUSABLE })
+    }
+    // A cached UNUSABLE verdict still tells the caller to draw its fallback.
+    LaunchedEffect(url, cachedVerdict?.treatment) {
+        if (cachedVerdict?.treatment == BrandMark.UNUSABLE) onUnusable()
+    }
     // The box the mark is laid out in, reported back by the layout. The
     // transform needs it - the file can be letterboxed inside the box when the
     // card's width cap bites - and it is stable for the life of the card.
@@ -168,6 +176,9 @@ internal fun BrandMarkImage(
             val image = state.result.image
             scope.launch {
                 val sampled = withContext(Dispatchers.Default) { sampleBrandMark(image) }
+                // A real bitmap answer (including UNUSABLE) is cached; the
+                // exception/unavailable fallback has 0x0 dimensions and is not.
+                BrandMarkVerdictCache.put(url, sampled)
                 if (sampled.treatment == BrandMark.UNUSABLE) onUnusable() else sample = sampled
             }
         },

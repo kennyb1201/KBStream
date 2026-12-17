@@ -51,7 +51,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
-import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.data.addon.AddonConfigureUrl
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.CatalogConfiguration
@@ -940,7 +940,12 @@ private fun AddonTileMobile(
             // The letter stays underneath: while the image loads, or if it
             // fails, the tile is still the add-on's initial.
             AsyncImage(
-                model = logoRequest(LocalContext.current, logoUrl),
+                model = rememberLogoRequest(
+                    LocalContext.current,
+                    logoUrl,
+                    size.toFloat(),
+                    size.toFloat()
+                ),
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

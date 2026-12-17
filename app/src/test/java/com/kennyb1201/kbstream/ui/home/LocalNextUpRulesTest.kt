@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,18 +19,15 @@ class LocalNextUpRulesTest {
         parentId: String,
         completedAt: Long?,
         updatedAt: Long = completedAt ?: 0L
-    ) = WatchHistoryEntity(
+    ) = CompletedSeriesRow(
         id = id,
         parentId = parentId,
         type = "series",
         name = id,
-        poster = null,
-        streamUrl = null,
-        positionMs = 0L,
-        durationMs = 0L,
-        updatedAt = updatedAt,
-        isCompleted = true,
-        completedAt = completedAt
+        season = null,
+        episode = null,
+        completedAt = completedAt,
+        updatedAt = updatedAt
     )
 
     @Test
@@ -184,20 +182,15 @@ class LocalNextUpRulesTest {
         season: Int?,
         episode: Int?,
         completedAt: Long
-    ) = WatchHistoryEntity(
+    ) = CompletedSeriesRow(
         id = id,
         parentId = parentId,
         type = "series",
         name = parentId,
-        poster = null,
-        streamUrl = null,
         season = season,
         episode = episode,
-        positionMs = 0L,
-        durationMs = 1_000_000L,
-        updatedAt = completedAt,
-        isCompleted = true,
-        completedAt = completedAt
+        completedAt = completedAt,
+        updatedAt = completedAt
     )
 
     @Test

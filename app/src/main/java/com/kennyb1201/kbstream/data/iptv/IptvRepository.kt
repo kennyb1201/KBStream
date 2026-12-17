@@ -2460,9 +2460,14 @@ class IptvRepository(
 
         private const val CACHE_PAGE_SIZE = 500
         private const val CHANNEL_QUERY_BATCH_SIZE = 400
-        private const val PROGRAM_QUERY_BATCH_SIZE = 8
+        // F12b (2026-12-16): 24 channel ids per query cuts the per-entry query
+        // count to a third; the batch row cap is scaled with it so a full batch
+        // still keeps the same 12 programs per channel (192 -> 288), never
+        // silently truncating the lineup.
+        private const val PROGRAM_QUERY_BATCH_SIZE = 24
         private const val PROGRAMS_PER_CHANNEL_TARGET = 12
-        private const val MAX_PROGRAM_ROWS_PER_BATCH = 192
+        private const val MAX_PROGRAM_ROWS_PER_BATCH =
+            PROGRAM_QUERY_BATCH_SIZE * PROGRAMS_PER_CHANNEL_TARGET
         private const val MAX_UPCOMING_PROGRAMS = 12
 
         // Program search needs at least this many characters: one letter

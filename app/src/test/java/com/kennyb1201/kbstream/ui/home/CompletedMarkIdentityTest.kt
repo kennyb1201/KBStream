@@ -1,6 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
-import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,21 +37,16 @@ class CompletedMarkIdentityTest {
         name: String = SHOW,
         season: Int? = 2,
         episode: Int? = 8
-    ): WatchHistoryEntity =
-        WatchHistoryEntity(
+    ): CompletedSeriesRow =
+        CompletedSeriesRow(
             id = "$parentId:$season:$episode",
             parentId = parentId,
             type = type,
             name = name,
-            poster = null,
-            streamUrl = null,
             season = season,
             episode = episode,
-            positionMs = 0L,
-            durationMs = 44L * 60L * 1000L,
-            updatedAt = 1_000L,
-            isCompleted = true,
-            completedAt = 1_000L
+            completedAt = 1_000L,
+            updatedAt = 1_000L
         )
 
     private fun trackerCard(

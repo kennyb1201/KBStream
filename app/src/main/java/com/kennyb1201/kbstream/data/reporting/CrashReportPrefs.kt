@@ -22,6 +22,11 @@ internal object CrashReportPrefs {
 
     private const val KEY_ENABLED = "send_crash_reports"
 
+    /** Decodes the one-boolean store off the main thread; the opt-out read stays synchronous. */
+    fun warm(context: Context) {
+        runCatching { Prefs.warm(context.applicationContext, STORE) }
+    }
+
     /** Default ON: a build with a DSN exists to receive them, and most people never look. */
     fun enabled(context: Context): Boolean = runCatching {
         Prefs.file(context.applicationContext, STORE).getBoolean(KEY_ENABLED, true)

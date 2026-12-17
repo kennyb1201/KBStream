@@ -73,19 +73,20 @@ jobs:
         run: |
           set -euo pipefail
           BRANCH="baseline-profile/refresh"
-          PROFILE="app/src/release/generated/baselineProfiles/baseline-prof.txt"
+          BASELINE="app/src/release/generated/baselineProfiles/baseline-prof.txt"
+          STARTUP="app/src/release/generated/baselineProfiles/startup-prof.txt"
           if ! git fetch --depth=1 origin "$BRANCH"; then
             echo "No $BRANCH on the remote - nothing is waiting to be merged."
             exit 0
           fi
-          if ! git diff --quiet origin/main FETCH_HEAD -- "$PROFILE"; then
+          if ! git diff --quiet origin/main FETCH_HEAD -- "$BASELINE" "$STARTUP"; then
             CAPTURED=$(git log -1 --format=%ct FETCH_HEAD)
             NOW=$(date +%s)
             AGE_DAYS=$(( (NOW - CAPTURED) / 86400 ))
             echo "The profile on $BRANCH differs from main and is $AGE_DAYS day(s) old."
             if [ "$AGE_DAYS" -ge 7 ]; then
               echo "::error::A refreshed baseline profile has been unmerged for $AGE_DAYS days."
-              echo "Land it from a checkout:  git fetch origin $BRANCH && git checkout FETCH_HEAD -- $PROFILE"
+              echo "Land it from a checkout:  git fetch origin $BRANCH && git checkout FETCH_HEAD -- $BASELINE $STARTUP"
               echo "then commit and push, or merge the branch. Until then every build ships the stale profile."
               exit 1
             fi
@@ -204,7 +205,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: baseline-profile
-          path: app/src/release/generated/baselineProfiles/baseline-prof.txt
+          path: |
+            app/src/release/generated/baselineProfiles/baseline-prof.txt
+            app/src/release/generated/baselineProfiles/startup-prof.txt
           if-no-files-found: error
 
       # The file has to come BACK, or the schedule is pointless: an artifact
@@ -215,36 +218,43 @@ jobs:
       - name: Open a pull request if the profile changed
         env:
           GH_TOKEN: ${{ github.token }}
-          PROFILE: app/src/release/generated/baselineProfiles/baseline-prof.txt
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+          BASELINE="app/src/release/generated/baselineProfiles/baseline-prof.txt"
+          STARTUP="app/src/release/generated/baselineProfiles/startup-prof.txt"
           # Catches an untracked file as well as a modified one: the first run
-          # ever writes this path, so a plain `git diff` would see nothing.
-          if [ -z "$(git status --porcelain -- "$PROFILE")" ]; then
-            echo "The generated profile matches the committed one - nothing to refresh."
+          # ever writes these paths, so a plain `git diff` would see nothing.
+          if [ -z "$(git status --porcelain -- "$BASELINE" "$STARTUP")" ]; then
+            echo "The generated profiles match the committed ones - nothing to refresh."
             exit 0
           fi
           # The delta, so merging is a reviewed decision rather than a rubber
           # stamp (spec 2026-12-08, F3): lines and distinct classes, before and
-          # after. A profile that shrank by thousands of lines is either a real
-          # journey change or a capture that stopped visiting a screen - the
-          # number is the reviewer's first question either way.
-          # One HSPL line per method, and the class is what precedes the arrow;
-          # counting distinct classes is the cheapest honest coverage number
-          # this file has.
+          # after, for BOTH files (F13, spec 2026-12-16). The startup profile
+          # shrinking while the baseline keeps every journey is the split's
+          # acceptance check; a baseline that shrank by thousands of lines is a
+          # capture that stopped visiting a screen.
           class_count() { grep -oE '^HSPL[^ ]*' | sed -E 's/^HSPL//; s/->.*//' | sort -u | grep -c . || true; }
-          BEFORE_LINES=$(git show "HEAD:$PROFILE" | wc -l | tr -d ' ')
-          AFTER_LINES=$(grep -c . "$PROFILE" || true)
-          BEFORE_CLASSES=$(git show "HEAD:$PROFILE" | class_count)
-          AFTER_CLASSES=$(class_count < "$PROFILE")
-          DELTA="Profile: **$AFTER_LINES lines** (was $BEFORE_LINES, $((AFTER_LINES - BEFORE_LINES))), **$AFTER_CLASSES classes** (was $BEFORE_CLASSES, $((AFTER_CLASSES - BEFORE_CLASSES)))."
+          profile_metrics() {
+            local path="$1"
+            local before_lines=0 after_lines after_classes before_classes=0
+            if git cat-file -e "HEAD:$path" 2>/dev/null; then
+              before_lines=$(git show "HEAD:$path" | wc -l | tr -d ' ')
+              before_classes=$(git show "HEAD:$path" | class_count)
+            fi
+            after_lines=$(grep -c . "$path" || true)
+            after_classes=$(class_count < "$path")
+            echo "${path##*/}: **$after_lines lines** (was $before_lines, $((after_lines - before_lines))), **$after_classes classes** (was $before_classes, $((after_classes - before_classes)))."
+          }
+          DELTA=$(profile_metrics "$BASELINE")
+          DELTA+=$'\n'$(profile_metrics "$STARTUP")
           echo "$DELTA"
           BRANCH="baseline-profile/refresh"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add -- "$PROFILE"
+          git add -- "$BASELINE" "$STARTUP"
           git commit -m "Refresh the baseline profile"
           git push --force origin "$BRANCH"
           if gh pr list --head "$BRANCH" --state open --json number --jq '.[].number' | grep -q .; then

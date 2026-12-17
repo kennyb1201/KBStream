@@ -193,8 +193,7 @@ class CwUnairedFilterContractTest {
         }
         assertTrue(
             "`_upNext` is still published through the same gate",
-            viewModel.contains("_upNext.value = applyContinueWatchingDismissals(") ||
-                viewModel.contains("applyContinueWatchingDismissals(items)")
+            viewModel.contains("applyContinueWatchingDismissals(")
         )
         assertTrue(
             "and Upcoming still builds from the unfiltered flow",

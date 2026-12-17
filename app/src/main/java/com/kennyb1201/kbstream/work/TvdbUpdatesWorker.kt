@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.work
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -30,18 +31,28 @@ class TvdbUpdatesWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result = try {
-        TvdbUpdatesRepository.refreshIfDue(
-            context = applicationContext,
-            fromAppStart = false,
-            background = true
-        )
-        Result.success()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "tvdb updates round failed: ${e.javaClass.simpleName}")
-        Result.success()
+    override suspend fun doWork(): Result {
+        when (WorkPolicies.playbackDeferDecision(
+            com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive,
+            runAttemptCount
+        )) {
+            WorkPolicies.PlaybackDeferDecision.DEFER -> return Result.retry()
+            WorkPolicies.PlaybackDeferDecision.SKIP -> return Result.success()
+            WorkPolicies.PlaybackDeferDecision.RUN -> Unit
+        }
+        return try {
+            TvdbUpdatesRepository.refreshIfDue(
+                context = applicationContext,
+                fromAppStart = false,
+                background = true
+            )
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "tvdb updates round failed: ${e.javaClass.simpleName}")
+            Result.success()
+        }
     }
 
     companion object {
@@ -56,11 +67,17 @@ class TvdbUpdatesWorker(
         /** Arms the daily periodic round (24h). No immediate run on app start. */
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<TvdbUpdatesWorker>(24, TimeUnit.HOURS)
+                .setFlexPeriod(6, TimeUnit.HOURS)
+                .setBackoffCriteria(
+                    BackoffPolicy.LINEAR,
+                    WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,
+                    TimeUnit.MINUTES
+                )
                 .setConstraints(constraints())
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }

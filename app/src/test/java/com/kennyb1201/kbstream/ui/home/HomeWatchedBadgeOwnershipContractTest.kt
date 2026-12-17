@@ -63,10 +63,10 @@ class HomeWatchedBadgeOwnershipContractTest {
 
     @Test
     fun `a live watch write is applied as it arrived`() {
-        val bus = viewModel.substringAfter("WatchStateBus.updates.collect { update ->")
-            .substringBefore("// Dynamic addon catalogs")
+        val bus = viewModel.substringAfter("launchWatchStateUpdates(")
+            .substringBefore("scheduleDynamicCatalogRefresh()")
         val completedPublish = bus.substringAfter("_watchedKeys.value =")
-            .substringBefore("val partial =")
+            .substringBefore("_partialWatchedKeys.value =")
         assertTrue(
             "the live update lands in the set directly",
             completedPublish.contains("current")

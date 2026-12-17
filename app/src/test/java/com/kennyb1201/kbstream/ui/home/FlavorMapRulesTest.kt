@@ -1,31 +1,24 @@
 package com.kennyb1201.kbstream.ui.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * The persisted flavor map's rules (2026-12-11, F3 of the 6880 report).
- *
- * `flavors=114 flavorMs=8143` was paid on every launch for a mapping that had
- * not changed. The store is only worth having if a corrupt, stale or foreign
- * blob can never answer with the wrong show, so the format's own rules are
- * pinned here: one version, one age window, resolved ids only, and a cap that
- * keeps the newest.
- */
 class FlavorMapRulesTest {
 
-    private val nowMs = 1_800_000_000_000L
+    private val nowMs = 1_700_000_000_000L
 
     @Test
-    fun `a written map reads back unchanged`() {
-        val map = linkedMapOf("tt0903747" to 1396, "tmdb:1399" to 1399)
+    fun `a mapping round-trips through the stored blob`() {
+        val map = linkedMapOf("tt1" to 1, "tt2" to 2)
         val blob = FlavorMapRules.encode(map, nowMs)
+        assertTrue(blob.startsWith("v2|$nowMs|"))
         assertEquals(map, FlavorMapRules.decode(blob, nowMs))
     }
 
     @Test
-    fun `an empty map is written as nothing at all`() {
+    fun `an empty mapping is no blob at all`() {
         assertEquals("", FlavorMapRules.encode(emptyMap(), nowMs))
         assertEquals(emptyMap<String, Int>(), FlavorMapRules.decode("", nowMs))
         assertEquals(emptyMap<String, Int>(), FlavorMapRules.decode(null, nowMs))
@@ -56,23 +49,64 @@ class FlavorMapRulesTest {
     }
 
     @Test
+    fun `negative verdicts use the v2 rows and expire on their own shorter clock`() {
+        val cache = FlavorMapRules.FlavorCache(
+            tmdbIds = linkedMapOf("tt1" to 1),
+            unresolvedIds = linkedSetOf("bad1", "bad2"),
+            savedAtMs = nowMs,
+            negativesSavedAtMs = nowMs
+        )
+        val blob = FlavorMapRules.encode(cache)
+        assertTrue(blob.startsWith("v2|$nowMs|$nowMs\n"))
+        assertTrue(blob.contains("bad1=!"))
+        val fresh = FlavorMapRules.decodeCache(blob, nowMs)
+        assertEquals(cache.tmdbIds, fresh.tmdbIds)
+        assertEquals(cache.unresolvedIds, fresh.unresolvedIds)
+
+        val afterNegativeTtl =
+            FlavorMapRules.decodeCache(blob, nowMs + FlavorMapRules.NEGATIVE_TTL_MS + 1)
+        assertEquals(
+            "positives are still fresh inside their 14-day window",
+            cache.tmdbIds,
+            afterNegativeTtl.tmdbIds
+        )
+        assertEquals(
+            "definitive negatives are re-asked after a week",
+            emptySet<String>(),
+            afterNegativeTtl.unresolvedIds
+        )
+        val afterPositiveTtl =
+            FlavorMapRules.decodeCache(blob, nowMs + FlavorMapRules.TTL_MS + 1)
+        assertTrue(afterPositiveTtl.tmdbIds.isEmpty())
+        assertTrue(afterPositiveTtl.unresolvedIds.isEmpty())
+    }
+
+    @Test
     fun `another version, or a broken row, is never half-read`() {
         assertEquals(
-            "a v2 blob is not this build's shape",
+            "a v1 blob is not this build's shape",
+            emptyMap<String, Int>(),
+            FlavorMapRules.decode("v1|$nowMs\n\ntt1=1", nowMs)
+        )
+        assertEquals(
+            "a header without the negative stamp is damage",
             emptyMap<String, Int>(),
             FlavorMapRules.decode("v2|$nowMs\n\ntt1=1", nowMs)
         )
         assertEquals(
             "a header without a stamp is damage",
             emptyMap<String, Int>(),
-            FlavorMapRules.decode("v1|nope\ntt1=1", nowMs)
+            FlavorMapRules.decode("v2|nope|$nowMs\ntt1=1", nowMs)
         )
-        val mixed = "v1|$nowMs\n\ntt1=1\nbroken\ntt2=zero\ntt3=0\n=42\n\n  \ntt4=4"
+        val mixed = "v2|$nowMs|$nowMs\n" +
+            "tt1=1\nbroken\ntt2=zero\ntt3=0\n=42\nbad=!\n\n  \ntt4=4"
+        val decoded = FlavorMapRules.decodeCache(mixed, nowMs)
         assertEquals(
-            "the good rows survive, nothing is invented",
+            "the good positive rows survive, nothing is invented",
             linkedMapOf("tt1" to 1, "tt4" to 4),
-            FlavorMapRules.decode(mixed, nowMs)
+            decoded.tmdbIds
         )
+        assertEquals(setOf("bad"), decoded.unresolvedIds)
     }
 
     @Test
@@ -87,6 +121,15 @@ class FlavorMapRulesTest {
     }
 
     @Test
+    fun `a repeated negative moves to the newest end and stays deduplicated`() {
+        val merged = FlavorMapRules.mergeUnresolved(
+            known = linkedSetOf("bad1", "bad2"),
+            fresh = setOf("bad1", "bad3")
+        )
+        assertEquals(listOf("bad2", "bad1", "bad3"), merged.toList())
+    }
+
+    @Test
     fun `the cap keeps the ids this device resolved most recently`() {
         val map = LinkedHashMap<String, Int>()
         repeat(FlavorMapRules.MAX_ENTRIES + 5) { index -> map["tt$index"] = index + 1 }
@@ -98,6 +141,47 @@ class FlavorMapRulesTest {
             decoded.keys.first()
         )
         assertEquals("tt${FlavorMapRules.MAX_ENTRIES + 4}", decoded.keys.last())
+    }
+
+    @Test
+    fun `positives and negatives share one 2000 entry cap`() {
+        val positives = LinkedHashMap<String, Int>()
+        repeat(FlavorMapRules.MAX_ENTRIES) { index -> positives["tt$index"] = index + 1 }
+        val negatives = linkedSetOf("bad1", "bad2", "bad3", "bad4", "bad5")
+        val blob = FlavorMapRules.encode(
+            FlavorMapRules.FlavorCache(
+                tmdbIds = positives,
+                unresolvedIds = negatives,
+                savedAtMs = nowMs,
+                negativesSavedAtMs = nowMs
+            )
+        )
+        val decoded = FlavorMapRules.decodeCache(blob, nowMs)
+        assertEquals(FlavorMapRules.MAX_ENTRIES, decoded.tmdbIds.size + decoded.unresolvedIds.size)
+        assertEquals(negatives, decoded.unresolvedIds)
+        assertFalse("the oldest positives were dropped", decoded.tmdbIds.containsKey("tt0"))
+    }
+
+    @Test
+    fun `skip-equal saves refresh a stamp once it is past half its lifetime`() {
+        assertFalse(
+            FlavorMapRules.needsRefresh(
+                nowMs,
+                nowMs + FlavorMapRules.TTL_MS / 2 - 1,
+                FlavorMapRules.TTL_MS
+            )
+        )
+        assertTrue(
+            FlavorMapRules.needsRefresh(
+                nowMs,
+                nowMs + FlavorMapRules.TTL_MS / 2,
+                FlavorMapRules.TTL_MS
+            )
+        )
+        assertTrue(
+            "a clock that moved backwards is refreshed too",
+            FlavorMapRules.needsRefresh(nowMs, nowMs - 60_000L, FlavorMapRules.TTL_MS)
+        )
     }
 
     @Test

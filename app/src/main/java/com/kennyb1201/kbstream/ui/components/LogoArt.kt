@@ -2,11 +2,15 @@ package com.kennyb1201.kbstream.ui.components
 
 import android.content.Context
 import android.widget.ImageView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import coil3.load
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
+import kotlin.math.ceil
 
 /**
  * The one place a logo request is allowed to be built.
@@ -37,11 +41,43 @@ internal fun logoRequest(
     context: Context,
     url: String?,
     /** Crossfade in ms, for surfaces whose brand is to fade the art in. */
-    crossfadeMs: Int? = null
+    crossfadeMs: Int? = null,
+    /**
+     * Decode ceiling in px for a list/chip logo slot (spec 2026-12-16,
+     * F11b). Null leaves the request unsized (hero/splash/header surfaces).
+     */
+    sizePx: Int? = null
 ): ImageRequest {
     val builder = ImageRequest.Builder(context).data(url).logoArt()
     if (crossfadeMs != null) builder.crossfade(crossfadeMs)
+    if (sizePx != null && sizePx > 0) builder.size(sizePx)
     return builder.build()
+}
+
+/** At least twice the slot's larger side, floored at 32 px and capped at 512. */
+internal fun logoRequestSizePx(maxSlotDp: Float, density: Float): Int =
+    ceil(maxSlotDp * density * 2f).toInt().coerceIn(32, 512)
+
+/**
+ * Remembered, slot-sized logo request for list/chip cells. The slot size stays
+ * at least twice the drawn slot so alpha logos stay sharp, while hero/splash/
+ * header draws keep calling [logoRequest] unsized.
+ */
+@Composable
+internal fun rememberLogoRequest(
+    context: Context,
+    url: String?,
+    slotWidthDp: Float,
+    slotHeightDp: Float,
+    crossfadeMs: Int? = null
+): ImageRequest {
+    val density = LocalDensity.current.density
+    val sizePx = remember(slotWidthDp, slotHeightDp, density) {
+        logoRequestSizePx(maxOf(slotWidthDp, slotHeightDp), density)
+    }
+    return remember(context, url, sizePx, crossfadeMs) {
+        logoRequest(context, url, crossfadeMs, sizePx)
+    }
 }
 
 /**

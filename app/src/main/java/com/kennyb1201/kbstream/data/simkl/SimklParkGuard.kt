@@ -68,6 +68,8 @@ internal class SimklRatingGuard(
     @Volatile
     private var blockedUntilMs = parkStore.readParkUntilMs()
 
+    private var loadedFromStore = false
+
     /** The quota class of the park in force, as the server names it. */
     @Volatile
     private var parkLabel: String? = null
@@ -83,12 +85,21 @@ internal class SimklRatingGuard(
     @Synchronized
     fun attachParkStore(store: SimklParkStore) {
         parkStore = store
-        blockedUntilMs = maxOf(blockedUntilMs, store.readParkUntilMs())
+        loadedFromStore = false
+    }
+
+    /** Reads the persisted deadline on the first gate check, never at attach. */
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loadedFromStore) return
+        loadedFromStore = true
+        blockedUntilMs = maxOf(blockedUntilMs, parkStore.readParkUntilMs())
     }
 
     /** True when a call may be made now. A refusal spends nothing. */
     @Synchronized
     fun tryAcquire(): Boolean {
+        ensureLoaded()
         val now = clock()
         if (now < blockedUntilMs) return false
         if (lastCallAtMs != 0L && now - lastCallAtMs < minSpacingMs) return false
@@ -110,6 +121,7 @@ internal class SimklRatingGuard(
      */
     @Synchronized
     fun noteRetryAfter(seconds: Long?, limitLabel: String? = null) {
+        ensureLoaded()
         val waitMs = (seconds ?: DEFAULT_RETRY_AFTER_SECONDS).coerceAtLeast(1L) * 1_000L
         val until = clock() + waitMs
         if (until > blockedUntilMs) {
@@ -132,7 +144,10 @@ internal class SimklRatingGuard(
      * park is exactly the instruction to stop sending.
      */
     @Synchronized
-    fun parkedForMs(): Long = (blockedUntilMs - clock()).coerceAtLeast(0L)
+    fun parkedForMs(): Long {
+        ensureLoaded()
+        return (blockedUntilMs - clock()).coerceAtLeast(0L)
+    }
 
     /**
      * How long the leg is held back for: the longer of a 429's park and the
@@ -144,6 +159,7 @@ internal class SimklRatingGuard(
      */
     @Synchronized
     fun blockedForMs(): Long {
+        ensureLoaded()
         val now = clock()
         val parked = (blockedUntilMs - now).coerceAtLeast(0L)
         val spacing = if (lastCallAtMs == 0L) 0L

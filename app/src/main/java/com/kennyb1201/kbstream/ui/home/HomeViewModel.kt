@@ -32,7 +32,9 @@ import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
 import com.kennyb1201.kbstream.data.fanart.FanartKind
 import com.kennyb1201.kbstream.data.history.WatchHistoryDao
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
+import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.toCompletedSeriesRow
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.home.PinnedRailsSpec
 import com.kennyb1201.kbstream.data.home.PinnedTopToday
@@ -51,6 +53,7 @@ import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
 import com.kennyb1201.kbstream.data.reporting.CwComposeTrace
 import com.kennyb1201.kbstream.data.reporting.CwLoadTrace
+import com.kennyb1201.kbstream.data.update.PlaybackPresence
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.SpotlightDiagTrace
 import com.kennyb1201.kbstream.data.reporting.UpcomingDiagTrace
@@ -69,6 +72,7 @@ import com.kennyb1201.kbstream.data.tmdb.AvailabilityPassStats
 import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup
+import com.kennyb1201.kbstream.data.tmdb.namesNoTitle
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
 import com.kennyb1201.kbstream.data.tmdb.TmdbHeroArtworkRepository
@@ -83,7 +87,8 @@ import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.watched.LocalSeriesProgress
 import com.kennyb1201.kbstream.data.format.DateFormats
-import com.kennyb1201.kbstream.data.watched.WatchStateBus
+import com.kennyb1201.kbstream.data.watched.applyWatchStateBatch
+import com.kennyb1201.kbstream.data.watched.launchWatchStateUpdates
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.ui.components.ArtWarm
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
@@ -132,6 +137,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
@@ -2329,7 +2338,7 @@ class HomeViewModel @Inject constructor(
      *   and the draw reports the failure the way it always has.
      */
     private suspend fun heroBackdropDecoded(artwork: HeroArtwork?): Boolean {
-        val url = TmdbRepository.fullResBackdropUrl(artwork?.backdropUrl) ?: return false
+        val url = TmdbRepository.backdropAtWidth(artwork?.backdropUrl) ?: return false
         val application = getApplication<Application>()
         return runCatchingCancellable {
             val result = coil3.SingletonImageLoader.get(application).execute(
@@ -4019,18 +4028,15 @@ Log.d(
      * hero reads. A title with no backdrop warms nothing.
      *
      * THE URL IS THE HERO'S TOO (0.9.394). [HeroArtwork.backdropUrl] is TMDB's
-     * w1280 URL, and the hero does not draw it: [HeroBackdropArt] upgrades it
-     * through [TmdbRepository.fullResBackdropUrl] before asking Coil, because a
-     * backdrop has to fill a 1920x1080 frame. Coil's memory cache is keyed by
-     * URL *and* size, so warming the w1280 URL wrote an entry the hero never
-     * reads - which is exactly what the 0.9.393 pastes measured: `image: hero:
+     * w1280 URL, and the hero draws the same w1280 rung through
+     * [TmdbRepository.backdropAtWidth] before asking Coil. Coil's memory cache
+     * is keyed by URL *and* size, so both sides must agree on the rung and the
+     * decode size. The 0.9.393 pastes measured the mismatch: `image: hero:
      * hits=0 misses=25 rate=0%` in the cold session, then `hits=1 misses=50`
-     * beside `scroll: heroDecodes=60` in a 348-frame warm walk. The size was
-     * right and the URL never could be.
+     * beside `scroll: heroDecodes=60` in a 348-frame warm walk.
      *
      * This is the same rule [heroArtWarmTargets] already states for the disk
-     * warm ("warming the resolved w1280 would download bytes the hero never asks
-     * for"); the memory warm was the half that had not applied it.
+     * warm; the memory warm was the half that had not applied it.
      *
      * A hero backdrop the viewer overrode ([ImageOverrides]) is a different URL
      * again and is not known here, so an overridden hero still pays its own
@@ -4043,7 +4049,7 @@ Log.d(
      *   not.
      */
     private suspend fun warmHeroArtBitmap(artwork: HeroArtwork?): Boolean {
-        val url = TmdbRepository.fullResBackdropUrl(artwork?.backdropUrl) ?: return false
+        val url = TmdbRepository.backdropAtWidth(artwork?.backdropUrl) ?: return false
         val application = getApplication<Application>()
         return runCatchingCancellable {
             val result = coil3.SingletonImageLoader.get(application).execute(
@@ -4827,7 +4833,7 @@ Log.d(
                 )
             ).first ?: item.background ?: item.poster
         } else {
-            item.poster
+            TmdbRepository.cardPosterUrl(item.poster, widthPx)
         }
         if (url.isNullOrBlank()) return
 
@@ -5689,12 +5695,13 @@ Log.d(
      * held - fail open, exactly as before.
      */
     private suspend fun dropHeldAdvanceCards(
-        items: List<UpNextItem>
+        items: List<UpNextItem>,
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ): List<UpNextItem> {
         val provisional = items.filter { item -> item.advanceProvisional }
         if (provisional.isEmpty()) return items
 
-        val verdicts = provisionalAdvanceHolds(provisional)
+        val verdicts = provisionalAdvanceHolds(provisional, completedRowsSnapshot)
         if (verdicts.isEmpty()) return items
 
         noteCwProvisionalHeld(verdicts, provisional)
@@ -5725,7 +5732,8 @@ Log.d(
      * rail without them pays one set for the build instead of one per publish.
      */
     private suspend fun provisionalAdvanceHolds(
-        provisional: List<UpNextItem>
+        provisional: List<UpNextItem>,
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ): Map<String, ProvisionalAdvanceHold> {
         val key = provisional.mapTo(LinkedHashSet()) { item -> item.id }
 
@@ -5743,13 +5751,14 @@ Log.d(
             }
 
         val completedRows =
-            try {
-                historyDao.getCompletedSeriesRows()
-            } catch (_: Exception) {
-                emptyList()
-            }
+            completedRowsSnapshot?.getOrElse { emptyList() }
+                ?: try {
+                    historyDao.getCompletedSeriesRows()
+                } catch (_: Exception) {
+                    emptyList()
+                }
 
-        val completedRowList = recentRows + completedRows
+        val completedRowList = recentRows.map { it.toCompletedSeriesRow() } + completedRows
 
         val holds =
             provisionalAdvanceVerdicts(
@@ -5825,7 +5834,8 @@ Log.d(
      * the recent read's own failure used to leave the rail untouched.
      */
     private suspend fun dropJustCompletedTrackerCards(
-        items: List<UpNextItem>
+        items: List<UpNextItem>,
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ): List<UpNextItem> {
         if (items.isEmpty()) return items
 
@@ -5836,7 +5846,7 @@ Log.d(
         // out of the list from here on, so the tracker rule below never sees
         // them. One read set per build, and only while a carried card is
         // present (see [dropHeldAdvanceCards]).
-        val provisionalSafe = dropHeldAdvanceCards(items)
+        val provisionalSafe = dropHeldAdvanceCards(items, completedRowsSnapshot)
 
         // Only tracker cards can be stale here: local cards are built from the
         // rows this rule reads. Skipping the reads for a local-only rail keeps
@@ -5864,11 +5874,12 @@ Log.d(
             }
 
         val completedRows =
-            try {
-                historyDao.getCompletedSeriesRows()
-            } catch (_: Exception) {
-                emptyList()
-            }
+            completedRowsSnapshot?.getOrElse { emptyList() }
+                ?: try {
+                    historyDao.getCompletedSeriesRows()
+                } catch (_: Exception) {
+                    emptyList()
+                }
 
         // The tracker feeds' OWN verdict, for a completion that left no row on
         // this device at all (spec 2026-11-12, F2 - Eternally Yours S1E6). A
@@ -5888,7 +5899,7 @@ Log.d(
         // one identity both sides can always share is therefore resolved here,
         // where the resolver is in reach, and handed to the pure predicate -
         // which is only ever given marks (see completedTitleMark).
-        val completedRowList = recentRows + completedRows
+        val completedRowList = recentRows.map { it.toCompletedSeriesRow() } + completedRows
         val tmdbByParentId = resolveCompletedRowTmdbIds(completedRowList)
 
         val kept =
@@ -6035,7 +6046,7 @@ Log.d(
      * answers are cached.
      */
     private suspend fun resolveCompletedRowTmdbIds(
-        rows: List<WatchHistoryEntity>
+        rows: List<CompletedSeriesRow>
     ): Map<String, Int> {
         val wanted = rows
             .mapNotNull { row ->
@@ -6120,7 +6131,8 @@ Log.d(
          * about what may appear, not about what was watched, and the rail's own
          * dismissals are the viewer's explicit instruction.
          */
-        upcoming: Boolean = false
+        upcoming: Boolean = false,
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ): List<UpNextItem> {
 
         // Kids Mode gate runs before dismissal filtering: the Simkl feed
@@ -6171,7 +6183,11 @@ Log.d(
         ) {
             // Both halves of this early return still run the drop (Upcoming
             // passes its flag straight through - see [upcoming]).
-            val kept = if (upcoming) statusSafe else dropJustCompletedTrackerCards(statusSafe)
+            val kept = if (upcoming) {
+                statusSafe
+            } else {
+                dropJustCompletedTrackerCards(statusSafe, completedRowsSnapshot)
+            }
             noteCwSuppressed(kept, statusSafe, "just-completed")
             return kept
         }
@@ -6219,7 +6235,11 @@ Log.d(
         // Last: a title this profile just finished comes off the rail however
         // the feed still describes it. Upcoming lists skip it - they are cards
         // for episodes that have not aired (see [upcoming]).
-        val kept = if (upcoming) filtered else dropJustCompletedTrackerCards(filtered)
+        val kept = if (upcoming) {
+            filtered
+        } else {
+            dropJustCompletedTrackerCards(filtered, completedRowsSnapshot)
+        }
         noteCwSuppressed(kept, filtered, "just-completed")
         return kept
     }
@@ -7619,23 +7639,36 @@ Log.d(
          * its `cwload:` clock so these figures share the line's base; the
          * default is for a caller that has no build to be relative to.
          */
-        clockMs: () -> Long = { SystemClock.elapsedRealtime() }
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() },
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ): List<UpNextItem>? {
 
         // S1 (spec 2026-11-28): the rows read. One query, and its row count is
         // the walk's input width - the number every later span is a cost over.
         val rowsStartedMs = clockMs()
         val completedRows =
-            try {
-                historyDao.getCompletedSeriesRows()
-            } catch (e: Exception) {
-                Log.w(
-                    "HOME_UPNEXT",
-                    "local next-up rows failed: ${e.message}",
-                    e
-                )
-                onWalk(LocalNextUpWalk(rowsMs = clockMs() - rowsStartedMs))
-                return null
+            if (completedRowsSnapshot != null) {
+                completedRowsSnapshot.getOrElse { error ->
+                    Log.w(
+                        "HOME_UPNEXT",
+                        "local next-up rows failed: ${error.message}",
+                        error
+                    )
+                    onWalk(LocalNextUpWalk(rowsMs = clockMs() - rowsStartedMs))
+                    return null
+                }
+            } else {
+                try {
+                    historyDao.getCompletedSeriesRows()
+                } catch (e: Exception) {
+                    Log.w(
+                        "HOME_UPNEXT",
+                        "local next-up rows failed: ${e.message}",
+                        e
+                    )
+                    onWalk(LocalNextUpWalk(rowsMs = clockMs() - rowsStartedMs))
+                    return null
+                }
             }
         val rowsMs = clockMs() - rowsStartedMs
 
@@ -7681,11 +7714,15 @@ Log.d(
                 .activeProfile.value?.id
                 .orEmpty()
         val persistedFlavors = LocalNextUpFlavorMap.load(getApplication(), flavorProfileId)
+        val knownFlavors = persistedFlavors.tmdbIds
+        val knownUnresolved = persistedFlavors.unresolvedIds
         val unresolvedFlavorIds = ArrayList<String>(flavorIds.size)
         flavorIds.forEach { rawId ->
-            val known = persistedFlavors[rawId]
+            val known = knownFlavors[rawId]
             if (known != null && known > 0) {
                 flavorTmdbIds[rawId] = known
+            } else if (rawId in knownUnresolved) {
+                flavorTmdbIds[rawId] = null
             } else {
                 unresolvedFlavorIds += rawId
             }
@@ -7698,6 +7735,7 @@ Log.d(
         // The semaphore still bounds the requests (seriesDetailFor takes its own
         // permit), the answer is the same because the map is filled by id, and an
         // unchanged input now costs the slowest lookup instead of their sum.
+        val resolvedUnresolvedIds = HashSet<String>()
         coroutineScope {
             unresolvedFlavorIds
                 .map { rawId ->
@@ -7709,26 +7747,61 @@ Log.d(
                         // waits rather than one worker queueing behind another.
                         awaitHeroIdle()
                         yieldToWalk()
-                        rawId to seriesDetailFor(rawId)?.id
+                        rawId to seriesDetailLookup(rawId)
                     }
                 }
                 .awaitAll()
-                .forEach { (rawId, tmdbId) -> flavorTmdbIds[rawId] = tmdbId }
+                .forEach { (rawId, lookup) ->
+                    val tmdbId = (lookup as? TmdbDetailLookup.Found)?.detail?.id
+                    flavorTmdbIds[rawId] = tmdbId
+                    // F14a (2026-12-16): only a definitive "names no title"
+                    // verdict is remembered as a negative. A Transient failure
+                    // is an outage or timeout, not a fact about the id, and is
+                    // asked again next launch.
+                    if (lookup.namesNoTitle) resolvedUnresolvedIds += rawId
+                }
         }
         val flavorMs = clockMs() - flavorStartedMs
-        // The mapping this pass proved, written behind the walk (F3): a write is
-        // never allowed to hold a card, and a failed write is a cache miss next
-        // launch, not a bug. Only ids that RESOLVED are stored - a show TMDB could
-        // not answer for is asked again - and the merge keeps the stored entries
-        // for ids this pass did not ask.
+        // The verdicts this pass proved, written behind the walk (F3): a write
+        // is never allowed to hold a card, and a failed write is a cache miss
+        // next launch, not a bug. Positives and negative verdicts carry their
+        // own stamps, and a skip-equal save still refreshes a stamp once it is
+        // past half its lifetime, so the whole map never expires on one day.
         val resolvedFlavors =
             flavorTmdbIds.mapNotNull { (rawId, tmdbId) ->
                 tmdbId?.takeIf { it > 0 }?.let { id -> rawId to id }
             }.toMap()
-        if (resolvedFlavors.isNotEmpty() && flavorProfileId.isNotBlank()) {
-            val mergedFlavors = FlavorMapRules.merge(persistedFlavors, resolvedFlavors)
+        val nowMs = System.currentTimeMillis()
+        val mergedFlavors = FlavorMapRules.merge(knownFlavors, resolvedFlavors)
+        val mergedUnresolved = FlavorMapRules.mergeUnresolved(
+            knownUnresolved - mergedFlavors.keys,
+            resolvedUnresolvedIds - mergedFlavors.keys
+        )
+        val positiveChanged = mergedFlavors != knownFlavors
+        val negativeChanged = mergedUnresolved != knownUnresolved
+        val positiveRefresh = positiveChanged ||
+            (mergedFlavors.isNotEmpty() && FlavorMapRules.needsRefresh(
+                persistedFlavors.savedAtMs,
+                nowMs,
+                FlavorMapRules.TTL_MS
+            ))
+        val negativeRefresh = negativeChanged ||
+            (mergedUnresolved.isNotEmpty() && FlavorMapRules.needsRefresh(
+                persistedFlavors.negativesSavedAtMs,
+                nowMs,
+                FlavorMapRules.NEGATIVE_TTL_MS
+            ))
+        if ((positiveRefresh || negativeRefresh) && flavorProfileId.isNotBlank()) {
+            val toSave = FlavorMapRules.FlavorCache(
+                tmdbIds = mergedFlavors,
+                unresolvedIds = mergedUnresolved,
+                savedAtMs =
+                    if (positiveRefresh) nowMs else persistedFlavors.savedAtMs,
+                negativesSavedAtMs =
+                    if (negativeRefresh) nowMs else persistedFlavors.negativesSavedAtMs
+            )
             viewModelScope.launch {
-                LocalNextUpFlavorMap.save(getApplication(), flavorProfileId, mergedFlavors)
+                LocalNextUpFlavorMap.save(getApplication(), flavorProfileId, toSave)
             }
         }
 
@@ -8091,7 +8164,7 @@ Log.d(
      *   same show sees it too (see [seriesDetailFor]).
      */
     private suspend fun selectReturningShowCandidates(
-        completedRows: List<WatchHistoryEntity>,
+        completedRows: List<CompletedSeriesRow>,
         excludedParentIds: Set<String>,
         representedIdentifiers: Set<String>,
         max: Int,
@@ -8103,7 +8176,7 @@ Log.d(
         onFreshRefetch: (Long) -> Unit = {},
         /** The caller's monotonic clock; see [loadLocalNextUpItems]. */
         clockMs: () -> Long = { SystemClock.elapsedRealtime() }
-    ): List<Pair<String, WatchHistoryEntity>> {
+    ): List<Pair<String, CompletedSeriesRow>> {
         // Resolve the cached detail once per raw id flavor. The regular 25's
         // own parent ids are raw flavors too, so this fills the same cache
         // entries their re-keying needs below - the exclusion map costs no
@@ -8125,7 +8198,7 @@ Log.d(
                 tmdbIdFor = { parentId -> details[parentId]?.id }
             )
         val checked =
-            mutableListOf<Triple<String, WatchHistoryEntity, String?>>()
+            mutableListOf<Triple<String, CompletedSeriesRow, String?>>()
 
         // Slice B (i): the detail this gate reads can be up to 30 days old, so a
         // show that was caught up when it was fetched reads as finished for that
@@ -8306,7 +8379,7 @@ Log.d(
      */
     private suspend fun buildLocalNextUpItem(
         parentId: String,
-        row: WatchHistoryEntity,
+        row: CompletedSeriesRow,
         caughtUpShows: MutableMap<String, LocallyFinishedShow>,
         /** The caller's monotonic clock; see [loadLocalNextUpItems]. */
         clockMs: () -> Long = { SystemClock.elapsedRealtime() },
@@ -8342,8 +8415,7 @@ Log.d(
         spans.lookupMs += clockMs() - lookupStartedMs
         val detail = (lookup as? TmdbDetailLookup.Found)?.detail
 
-        val rowArt =
-            !row.poster.isNullOrBlank() || !row.backdropUrl.isNullOrBlank()
+        val rowArt = row.hasArt
         val resolvedName =
             upNextDisplayTitleOrNull(detail?.name, rowArt)
                 ?: upNextDisplayTitleOrNull(detail?.title, rowArt)
@@ -8766,7 +8838,7 @@ Log.d(
      */
     private fun localAdvanceItem(
         parentId: String,
-        row: WatchHistoryEntity,
+        row: CompletedSeriesRow,
         detail: TmdbDetail?,
         target: ResolvedHomeSeriesTarget,
         tmdbId: Int?
@@ -10757,11 +10829,13 @@ Log.d(
      */
     private suspend fun seedUpNextFromHistory(
         history: List<com.kennyb1201.kbstream.data.history.WatchHistoryEntity>,
-        source: String
+        source: String,
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ) {
         // A resume row a later watched episode has overtaken is stale and
         // must not seed the rail (see supersededResumeRowIds).
-        val visibleHistory = dropSupersededResumeRows(history)
+        val visibleHistory =
+            dropSupersededResumeRows(history, completedRowsSnapshot)
 
         if (visibleHistory.isEmpty()) return
 
@@ -10777,7 +10851,8 @@ Log.d(
             val seeded = applyContinueWatchingDismissals(
                 dedupeAndSortUpNext(
                     collapseInstantSnapshotItems(items)
-                )
+                ),
+                completedRowsSnapshot = completedRowsSnapshot
             )
             _upNext.value = seeded
             noteCwPublished(seeded, source = source)
@@ -11264,6 +11339,13 @@ Log.d(
      *    the top of the pass is the fix (see [seedUpNextFromHistory]), and the
      *    per-row cap below bounds what a single lookup can cost the rail.
      */
+    private suspend fun awaitPlaybackIdle(maxWaitMs: Long) {
+        if (!PlaybackPresence.isActive) return
+        withTimeoutOrNull(maxWaitMs) {
+            PlaybackPresence.active.filter { !it }.first()
+        }
+    }
+
     private fun observeUpNext() {
 
         viewModelScope.launch {
@@ -11275,21 +11357,47 @@ Log.d(
             // profile's closed database after a switch / first-profile
             // creation. Re-subscribing picks up the active profile's DB -
             // including cloud rows pulled by SupabaseSync.onProfileSwitched.
+            var lastAppliedFingerprint: CwMergeFingerprint? = null
             combine(
                 com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile,
                 _refreshTrigger
-            ) { profile, _ -> profile?.id }
-                .flatMapLatest { passProfileId ->
+            ) { profile, trigger -> profile?.id to trigger }
+                .flatMapLatest { (passProfileId, trigger) ->
                     // Resolution and rows travel together (spec 2026-11-29, F2).
                     // The id is the one the flow was re-subscribed FOR, not a
                     // fresh read of the manager: a later switch must not make
                     // this pass's rows look like they belong to the profile
                     // that has just become active.
-                    watchHistoryRepository.continueWatchingParentsFlow()
-                        .map { passProfileId to it }
+                    combine(
+                        watchHistoryRepository.continueWatchingParentsFlow(),
+                        watchHistoryRepository.completedStampFlow()
+                    ) { rows, stamp ->
+                        cwMergeFingerprint(passProfileId, trigger, rows, stamp)
+                    }
                 }
+                .onEach { CwLoadTrace.noteSeen() }
+                .distinctUntilChanged()
+                .onEach { CwLoadTrace.noteChanged() }
                 .debounce(UP_NEXT_DEBOUNCE_MS)
-                .collectLatest { (passProfileId, rawHistory) ->
+                .collectLatest { fingerprint ->
+                    val passProfileId = fingerprint.profileId
+                    val rawHistory = fingerprint.rows
+                    if (!cwHoldBypass(lastAppliedFingerprint, fingerprint)) {
+                        val holdStartedMs = android.os.SystemClock.elapsedRealtime()
+                        awaitPlaybackIdle(CW_PLAYER_HOLD_MAX_MS)
+                        walkQuiet.awaitQuiet()
+                        val heldForMs =
+                            android.os.SystemClock.elapsedRealtime() - holdStartedMs
+                        if (heldForMs > 0L) CwLoadTrace.noteHeld(heldForMs)
+                    }
+                    lastAppliedFingerprint = fingerprint
+
+                    // F7 step 1 (spec 2026-12-16): one completed-rows snapshot
+                    // per merge cycle, handed to every consumer below. The
+                    // consumers used to each issue SELECT * of the same ~2,595
+                    // rows inside one merge.
+                    val completedRowsSnapshot =
+                        runCatchingCancellable { historyDao.getCompletedSeriesRows() }
 
                     // Continue Watching follows the furthest point watched:
                     // drop in-progress rows a later completed episode has
@@ -11297,7 +11405,7 @@ Log.d(
                     // otherwise win the rail and strand the show on an
                     // abandoned episode.
                     val history =
-                        dropSupersededResumeRows(rawHistory)
+                        dropSupersededResumeRows(rawHistory, completedRowsSnapshot)
 
                     // The hidden-titles filter's name leg (see
                     // upNextHiddenIdentity): published from the same rows the
@@ -11317,7 +11425,7 @@ Log.d(
                     // publish over them the moment they land, and the tracker
                     // arrivals after that; this only ever fills an EMPTY rail.
                     if (isLatestUpNextRequest(requestVersion)) {
-                        seedUpNextFromHistory(history, source = "seed")
+                        seedUpNextFromHistory(history, source = "seed", completedRowsSnapshot = completedRowsSnapshot)
                     }
 
                     try {
@@ -11456,7 +11564,12 @@ Log.d(
                             resumeAuthority = resumeAuthority,
                             previousTrackerCards = seedCards + snapshotAdvance,
                             locallyFinished = ::withoutLocallyFinishedTrackerCards,
-                            dismiss = { items -> applyContinueWatchingDismissals(items) },
+                            dismiss = { items ->
+                                applyContinueWatchingDismissals(
+                                    items,
+                                    completedRowsSnapshot = completedRowsSnapshot
+                                )
+                            },
                             publish = { items, source ->
                                 if (isLatestUpNextRequest(requestVersion)) {
                                     publishUpNext(items, passProfileId, source)
@@ -12378,7 +12491,8 @@ Log.d(
                                     locallyFinishedShows,
                                     onCandidates = { localCandidateCount = it },
                                     onWalk = { walk = it },
-                                    clockMs = cwClockMs
+                                    clockMs = cwClockMs,
+                                    completedRowsSnapshot = completedRowsSnapshot
                                 ).also { fresh ->
                                     if (fresh != null) {
                                         localNextUpCache =
@@ -13007,15 +13121,17 @@ Log.d(
      * than hide a show).
      */
     private suspend fun dropSupersededResumeRows(
-        resumeRows: List<WatchHistoryEntity>
+        resumeRows: List<WatchHistoryEntity>,
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ): List<WatchHistoryEntity> {
         if (resumeRows.isEmpty()) return resumeRows
         val completedRows =
-            try {
-                historyDao.getCompletedSeriesRows()
-            } catch (_: Exception) {
-                return resumeRows
-            }
+            completedRowsSnapshot?.getOrElse { return resumeRows }
+                ?: try {
+                    historyDao.getCompletedSeriesRows()
+                } catch (_: Exception) {
+                    return resumeRows
+                }
         // The tracker's own marks for the shows behind these rows, taken from
         // the map the enrichment pass filled (see
         // preloadWatchedEpisodeStateForShow). This is the one input that can
@@ -20569,50 +20685,41 @@ private suspend fun calculateEpisodesRemaining(
         startPeriodicSimklRefresh()
 
         viewModelScope.launch {
+            launchWatchStateUpdates(
+                profileChanges =
+                    com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile,
+                onBatch = { updates ->
+                    val applied = applyWatchStateBatch(
+                        watched = _watchedKeys.value,
+                        partial = _partialWatchedKeys.value,
+                        updates = updates
+                    ) ?: return@launchWatchStateUpdates
 
-            WatchStateBus.updates.collect { update ->
+                    val current = applied.first
+                    val partial = applied.second
 
-                val current =
-                    _watchedKeys.value
-                        .toMutableSet()
+                    // Applied as it arrived: no ownership filter (spec
+                    // 2026-12-01) - the write and the badge both belong to the
+                    // ACTIVE profile's own state.
+                    _watchedKeys.value = current
 
-                if (update.isWatched) {
-                    current.add(update.key)
-                } else {
-                    current.remove(update.key)
+                    // The badge state as the write resolved it - not "anything
+                    // that is not watched is bare". A manual whole-title mark
+                    // resolves to the checkmark (no eye); unmarking PART of a
+                    // series resolves to the eye, and this batch paints it
+                    // within the coalescing window instead of leaving the tile
+                    // bare until the next marker preload.
+                    _partialWatchedKeys.value = partial
+
+                    // Dynamic addon catalogs (BingeCat "Because you watched …",
+                    // collections that grow as you watch) are computed from the
+                    // watch history server-side. Rail items were fetched once
+                    // and otherwise stay frozen until a profile switch — so
+                    // schedule ONE debounced catalog refetch per burst of watch
+                    // writes (marking a whole season emits hundreds of events).
+                    scheduleDynamicCatalogRefresh()
                 }
-
-                // Applied as it arrived: no ownership filter (spec
-                // 2026-12-01) - the write and the badge both belong to the
-                // ACTIVE profile's own state.
-                _watchedKeys.value = current
-
-                // The badge state as the write resolved it - not "anything
-                // that is not watched is bare". A manual whole-title mark
-                // resolves to the checkmark (no eye); unmarking PART of a
-                // series resolves to the eye, and this event is what paints
-                // it immediately instead of leaving the tile bare until the
-                // next marker preload.
-                val partial =
-                    _partialWatchedKeys.value
-                        .toMutableSet()
-
-                if (update.isPartiallyWatched) {
-                    partial.add(update.key)
-                } else {
-                    partial.remove(update.key)
-                }
-
-                _partialWatchedKeys.value = partial
-
-                // Dynamic addon catalogs (BingeCat "Because you watched …",
-                // collections that grow as you watch) are computed from the
-                // watch history server-side. Rail items were fetched once
-                // and otherwise stay frozen until a profile switch — so
-                // schedule ONE debounced catalog refetch per burst of watch
-                // writes (marking a whole season emits hundreds of events).
-                scheduleDynamicCatalogRefresh()
-            }
+            )
         }
     }
 
@@ -21014,6 +21121,10 @@ private suspend fun calculateEpisodesRemaining(
 
         private const val UP_NEXT_DEBOUNCE_MS =
             100L
+
+        /** The longest a CW merge waits for fullscreen playback before running anyway. */
+        private const val CW_PLAYER_HOLD_MAX_MS =
+            60_000L
 
         /**
          * How long the Upcoming rail waits for [upNext] to settle before it

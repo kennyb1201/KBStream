@@ -124,10 +124,10 @@ class HeroLookaheadWarmAheadContractTest {
                 lookaheadBlock().contains("warmHeroArtBitmap(")
         )
         assertTrue(
-            "and on the resolved url, not the w1280 one the hero upgrades before " +
-                "asking Coil - keyed by url AND size, the warm has to match both",
+            "and on the w1280 url the hero asks Coil for - keyed by url AND " +
+                "size, the warm has to match both",
             vm.substringAfter("private suspend fun warmHeroArtBitmap(")
-                .contains("TmdbRepository.fullResBackdropUrl(")
+                .contains("TmdbRepository.backdropAtWidth(")
         )
     }
 

@@ -38,6 +38,9 @@ class WatchHistoryRepository(private val appContext: Context) {
     fun continueWatchingParentsFlow(): Flow<List<WatchHistoryEntity>> =
         WatchHistoryDatabase.observeScopedDao(appContext) { it.observeContinueWatchingParents() }
 
+    fun completedStampFlow(): Flow<CompletedStamp> =
+        WatchHistoryDatabase.observeScopedDao(appContext) { it.observeCompletedStamp() }
+
     suspend fun upsert(entry: WatchHistoryEntity) {
         // The LOCAL write runs first: this used to enqueue the outbox row before
         // the DB write, so a write that then failed (a swap, an unavailable

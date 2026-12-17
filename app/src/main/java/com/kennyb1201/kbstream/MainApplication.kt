@@ -6,6 +6,7 @@ import android.content.ComponentCallbacks2
 import android.util.Log
 import androidx.work.Configuration
 import androidx.work.Constraints
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
@@ -48,6 +49,7 @@ import com.kennyb1201.kbstream.work.NewEpisodeWorker
 import com.kennyb1201.kbstream.work.OutboxFlushWorker
 import com.kennyb1201.kbstream.work.ReminderWorker
 import com.kennyb1201.kbstream.work.SimklSyncWorker
+import com.kennyb1201.kbstream.work.WorkPolicies
 import com.kennyb1201.kbstream.work.SportsNotificationWorker
 import com.kennyb1201.kbstream.work.TorBoxLibraryWorker
 import com.kennyb1201.kbstream.work.TvdbPrefetchWorker
@@ -82,6 +84,10 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // Start the clock the diagnostics perf block measures startup against.
         // Must stay first: everything below is part of the launch cost.
         com.kennyb1201.kbstream.data.reporting.PerfTrace.markAppStart()
+        // Attach the application context BEFORE anything lazy can build the
+        // shared addon HTTP client: its 20MB disk cache resolves cacheDir here.
+        com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext =
+            applicationContext
         // Form factor, resolved before any activity exists. One artifact ships
         // to both TVs and phones (the self-updater downloads this same APK),
         // so every mobile branch reads this rather than a build variant. It
@@ -92,6 +98,9 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // the app now goes through one shim whose first touch is a disk read;
         // this pays for the two stores the launch path is about to read.
         com.kennyb1201.kbstream.data.settings.AppPreferences.warm(this)
+        // Crash-report consent is read synchronously before Sentry starts; warm
+        // its DataStore first so that read is not the first disk touch.
+        com.kennyb1201.kbstream.data.reporting.CrashReportPrefs.warm(this)
         // The two Simkl 429 parks, read back before anything can trigger a drain
         // (spec 2026-11-19, Simkl quota F1): a TV that updates or reboots during
         // a 16-hour park must not spend a quota call re-learning it.
@@ -120,8 +129,6 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             "KBStream ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})" +
                 " sha=${BuildConfig.GIT_SHA}"
         )
-        com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext =
-            applicationContext
         // Foreground presence for the idle update install (spec 2026-12-08,
         // F2). Application-level, not MainActivity's own onStart/onStop: the
         // player is a separate Activity, so MainActivity stops on every
@@ -879,7 +886,11 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             // parallelism lets a rail's worth of decodes compete with the main
             // thread on this class of hardware; four keeps a fill moving while
             // leaving the frame alone.
-            .bitmapFactoryMaxParallelism(4)
+            .bitmapFactoryMaxParallelism(
+                com.kennyb1201.kbstream.data.memory.ImageDecodeParallelism.forTotalRam(
+                    com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget.of(context).totalRamBytes
+                )
+            )
             // Software bitmaps by DEFAULT, with hardware as a per-request opt-in
             // (2026-11-21).
             //
@@ -1300,6 +1311,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         val request = PeriodicWorkRequestBuilder<SimklSyncWorker>(
             12, TimeUnit.HOURS
         )
+            .setFlexPeriod(4, TimeUnit.HOURS)
+            .setBackoffCriteria(
+                BackoffPolicy.LINEAR,
+                WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,
+                TimeUnit.MINUTES
+            )
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -1309,7 +1326,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
 
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             SIMKL_SYNC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }
@@ -1361,6 +1378,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         val request = PeriodicWorkRequestBuilder<AddonManifestRefreshWorker>(
             24, TimeUnit.HOURS
         )
+            .setFlexPeriod(6, TimeUnit.HOURS)
+            .setBackoffCriteria(
+                BackoffPolicy.LINEAR,
+                WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,
+                TimeUnit.MINUTES
+            )
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -1370,7 +1393,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
 
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             ADDON_REFRESH_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }

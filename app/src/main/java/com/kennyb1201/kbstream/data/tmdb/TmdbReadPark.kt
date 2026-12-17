@@ -45,6 +45,8 @@ internal class TmdbReadGuard(
     @Volatile
     private var parkedUntilMs = parkStore.readParkUntilMs()
 
+    private var loadedFromStore = false
+
     /**
      * Points the running guard at the persisted park.
      *
@@ -55,7 +57,15 @@ internal class TmdbReadGuard(
     @Synchronized
     fun attachParkStore(store: ParkUntilStore) {
         parkStore = store
-        parkedUntilMs = maxOf(parkedUntilMs, store.readParkUntilMs())
+        loadedFromStore = false
+    }
+
+    /** Reads the persisted deadline on the first gate check, never at attach. */
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loadedFromStore) return
+        loadedFromStore = true
+        parkedUntilMs = maxOf(parkedUntilMs, parkStore.readParkUntilMs())
     }
 
     /**
@@ -67,6 +77,7 @@ internal class TmdbReadGuard(
      */
     @Synchronized
     fun parkFor(waitMs: Long, nowMs: Long = clock()): Long {
+        ensureLoaded()
         val until = nowMs + waitMs.coerceAtLeast(0L)
         parkedUntilMs = maxOf(parkedUntilMs, until)
         parkStore.writeParkUntilMs(parkedUntilMs)
@@ -75,12 +86,16 @@ internal class TmdbReadGuard(
 
     /** Milliseconds the read bucket is parked for; 0 when a read may go now. */
     @Synchronized
-    fun parkedForMs(nowMs: Long = clock()): Long = (parkedUntilMs - nowMs).coerceAtLeast(0L)
+    fun parkedForMs(nowMs: Long = clock()): Long {
+        ensureLoaded()
+        return (parkedUntilMs - nowMs).coerceAtLeast(0L)
+    }
 
     /** Test hook: forgets the park and stops writing to any store. */
     @Synchronized
     fun resetForTest() {
         parkedUntilMs = 0L
+        loadedFromStore = false
         parkStore = NoParkUntilStore
     }
 }

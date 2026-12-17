@@ -26,16 +26,27 @@ internal class MalRateGuard(
     @Volatile
     private var parkedUntilMs = parkStore.readParkUntilMs()
 
+    private var loadedFromStore = false
+
     /** Points the running guard at the persisted park (see the Simkl pattern). */
     @Synchronized
     fun attachParkStore(store: ParkUntilStore) {
         parkStore = store
-        parkedUntilMs = maxOf(parkedUntilMs, store.readParkUntilMs())
+        loadedFromStore = false
+    }
+
+    /** Reads the persisted deadline on the first gate check, never at attach. */
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loadedFromStore) return
+        loadedFromStore = true
+        parkedUntilMs = maxOf(parkedUntilMs, parkStore.readParkUntilMs())
     }
 
     /** Honor a 429's `Retry-After`, or [DEFAULT_PARK_MS] when it carries none. */
     @Synchronized
     fun noteRetryAfter(retryAfterHeader: String?) {
+        ensureLoaded()
         val until = clock() + retryAfterParkMs(retryAfterHeader, DEFAULT_PARK_MS)
         if (until > parkedUntilMs) {
             parkedUntilMs = until
@@ -45,12 +56,16 @@ internal class MalRateGuard(
 
     /** Milliseconds the client is parked for; 0 when a call may go now. */
     @Synchronized
-    fun parkedForMs(): Long = (parkedUntilMs - clock()).coerceAtLeast(0L)
+    fun parkedForMs(): Long {
+        ensureLoaded()
+        return (parkedUntilMs - clock()).coerceAtLeast(0L)
+    }
 
     /** Test hook: forgets the park and stops writing to any store. */
     @Synchronized
     fun resetForTest() {
         parkedUntilMs = 0L
+        loadedFromStore = false
         parkStore = NoParkUntilStore
     }
 

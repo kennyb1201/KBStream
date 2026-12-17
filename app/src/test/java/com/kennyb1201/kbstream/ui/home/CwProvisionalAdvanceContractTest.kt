@@ -84,7 +84,7 @@ class CwProvisionalAdvanceContractTest {
             "/**\n     * The tracker feeds' own \"nothing left to watch\" verdict"
         )
 
-        val gateAt = drop.indexOf("val provisionalSafe = dropHeldAdvanceCards(items)")
+        val gateAt = drop.indexOf("val provisionalSafe = dropHeldAdvanceCards(items, completedRowsSnapshot)")
         val trackerOnlyAt = drop.indexOf("if (provisionalSafe.none { item -> isTrackerSourcedCard(item) })")
 
         assertTrue("the carried cards are weighed at all", gateAt >= 0)

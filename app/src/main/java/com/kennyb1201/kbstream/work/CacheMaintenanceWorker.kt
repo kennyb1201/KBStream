@@ -178,11 +178,12 @@ class CacheMaintenanceWorker(
             )
             workManager.enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<CacheMaintenanceWorker>(
                     INTERVAL_HOURS,
                     TimeUnit.HOURS
                 )
+                    .setFlexPeriod(6, TimeUnit.HOURS)
                     .setConstraints(constraints())
                     .build()
             )

@@ -156,9 +156,9 @@ class ImageOverrideSurfacesContractTest {
             splash.contains("val overridePaths = rememberImageOverridePaths()")
         )
         assertTrue(
-            "the choice is upgraded to master size, exactly as the splash " +
-                "upgrades its own backdrop",
-            splash.contains("fallbackUrl = TmdbRepository.fullResBackdropUrl(backdropUrl)")
+            "the choice is sized to the same tier rung as the splash's own backdrop",
+            splash.contains("fallbackUrl = TmdbRepository.backdropAtWidth(backdropUrl, spec.rungBase)") &&
+                splash.contains("base = spec.rungBase")
         )
     }
 
@@ -191,16 +191,18 @@ class ImageOverrideSurfacesContractTest {
     fun `each surface resolves its URL at its own size`() {
         val art = source(IMAGE_OVERRIDE_ART)
         assertTrue(
-            "the frame-filling surfaces upgrade a chosen path the way they " +
-                "upgrade their own art",
-            art.contains("TmdbRepository.fullResBackdropUrl(it)")
+            "the frame-filling surfaces size a chosen path the way they " +
+                "size their own art",
+            art.contains("TmdbRepository.backdropAtWidth(value)")
         )
         assertTrue(
             "a card draws a card-sized backdrop rather than a master-size one",
-            art.contains("TmdbRepository.BACKDROP_BASE + it")
+            art.contains("TmdbRepository.cardBackdropUrl(value)") &&
+                art.contains("TmdbRepository.cardBackdropUrl(fallbackUrl)")
         )
         assertTrue(
-            art.contains("TmdbRepository.POSTER_BASE + it")
+            art.contains("TmdbRepository.cardPosterUrl(value, requestWidthPx)") &&
+                art.contains("TmdbRepository.cardPosterUrl(fallbackUrl, requestWidthPx)")
         )
         assertTrue(
             "and the mirror's load is started by whoever reads it, so a screen " +

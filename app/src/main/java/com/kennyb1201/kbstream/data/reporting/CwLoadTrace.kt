@@ -45,6 +45,37 @@ internal object CwLoadTrace {
 
     private val lines = ArrayDeque<String>()
 
+    private val seen = java.util.concurrent.atomic.AtomicLong(0L)
+    private val changed = java.util.concurrent.atomic.AtomicLong(0L)
+    private val held = java.util.concurrent.atomic.AtomicLong(0L)
+    private val heldMs = java.util.concurrent.atomic.AtomicLong(0L)
+
+    fun noteSeen() {
+        seen.incrementAndGet()
+    }
+
+    fun noteChanged() {
+        changed.incrementAndGet()
+    }
+
+    fun noteHeld(ms: Long) {
+        held.incrementAndGet()
+        heldMs.addAndGet(ms)
+    }
+
+    /** `skipped=<n> held=<n> heldMs=<n>` for the paste's merge-gate line. */
+    fun countersLine(): String {
+        val skipped = (seen.get() - changed.get()).coerceAtLeast(0L)
+        return "skipped=$skipped held=${held.get()} heldMs=${heldMs.get()}"
+    }
+
+    internal fun resetCounters() {
+        seen.set(0L)
+        changed.set(0L)
+        held.set(0L)
+        heldMs.set(0L)
+    }
+
     /** The build and offset of the line added last, for [GAP_MS]. */
     private var lastBuildId = 0L
     private var lastAtMs = 0L

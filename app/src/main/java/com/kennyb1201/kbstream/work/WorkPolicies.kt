@@ -26,6 +26,34 @@ internal object WorkPolicies {
      */
     const val OUTBOX_MAX_ATTEMPTS = 3
 
+    /** Worker backoff for a periodic round deferred by fullscreen playback. */
+    const val PLAYER_DEFER_BACKOFF_MINUTES = 30L
+
+    /** 12 × 30m: after ~6h of deferral, skip this round rather than wake forever. */
+    const val PLAYER_DEFER_MAX_ATTEMPTS = 12
+
+    /** What a periodic worker does when fullscreen playback is active. */
+    enum class PlaybackDeferDecision {
+        RUN,
+        DEFER,
+        SKIP
+    }
+
+    /**
+     * Whether a periodic worker may run now, retry after a LINEAR 30-minute
+     * backoff, or skip this round after ~6h of playback deferral (spec 2026-12-16,
+     * F8). Uses the fullscreen [com.kennyb1201.kbstream.data.update.PlaybackPresence],
+     * never EpgWriteGate (which also sees the Home inline trailer).
+     */
+    fun playbackDeferDecision(
+        playbackActive: Boolean,
+        runAttemptCount: Int
+    ): PlaybackDeferDecision = when {
+        !playbackActive -> PlaybackDeferDecision.RUN
+        runAttemptCount >= PLAYER_DEFER_MAX_ATTEMPTS -> PlaybackDeferDecision.SKIP
+        else -> PlaybackDeferDecision.DEFER
+    }
+
     /** What a worker should hand back to WorkManager after one attempt. */
     enum class Outcome {
         /** Finished — including the case where there was nothing to do. */
