@@ -3599,7 +3599,7 @@ internal fun MobileBillboard(
                     // never-settling page to the next settled one (F3.1).
                     val settledInTime = withTimeoutOrNull(cycleMs) {
                         snapshotFlow {
-                            pagesNow.value.getOrNull(next)?.settled == true
+                            pagesNow.value.let { nowPages -> nowPages.getOrNull(next)?.settled == true }
                         }.first { it }
                     } ?: false
                     if (!settledInTime) {

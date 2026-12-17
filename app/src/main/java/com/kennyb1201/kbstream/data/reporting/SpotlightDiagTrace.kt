@@ -53,9 +53,8 @@ internal object SpotlightDiagTrace {
 
     /** Summary slots in print order, so two pastes of one state read alike. */
     private val BILLBOARD_ORDER =
-        listOf(
-            "gate", "render", "art", "rest", "feed", "walk", "pages", "resolve", "clear", "cycle"
-        )
+        listOf("gate", "render", "art", "rest", "feed", "walk", "pages", "resolve",
+            "clear", "cycle")
     private val SPOTLIGHT_ORDER = listOf("tracker", "dwell", "panel")
 
     private val lock = Any()

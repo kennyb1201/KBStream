@@ -192,7 +192,7 @@ class SystemInstallerRouteContractTest {
         val session = bodyOf(updater, "private fun sessionInstall(")
         assertTrue(
             "the session takes the silent flag explicitly",
-            session.contains("apk: File, silent: Boolean")
+            updater.contains("private fun sessionInstall(context: Context, apk: File, silent: Boolean)")
         )
         assertTrue(
             "the no-user-action request is gated by silent and API 31",

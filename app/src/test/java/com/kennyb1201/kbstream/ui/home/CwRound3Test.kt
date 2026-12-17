@@ -89,7 +89,10 @@ class CwRound3Test {
             vm.indexOf("private suspend fun clearTrackerPlaybackSessions(")
         )
         assertTrue(watched.contains("dropCwCardAndPersist"))
-        assertTrue(vm.contains("dropCwCardAndPersist {\n                    card.parentId == id"))
+        assertTrue(
+            vm.contains("dropCwCardAndPersist { card ->") &&
+                vm.contains("card.parentId == id || card.id == id || card.title == meta.name")
+        )
         assertTrue(vm.contains("persistCurrentCwCardSnapshot()"))
         listOf(
             "ui/trakt/TraktViewModel.kt",

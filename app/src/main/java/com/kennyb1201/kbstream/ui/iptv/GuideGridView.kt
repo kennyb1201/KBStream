@@ -1250,50 +1250,6 @@ internal fun GuideGridView(
      */
     var pendingGridEntry by remember { mutableStateOf(false) }
 
-    // F1.4 (spec 2026-12-17): entry focus lands on the group sidebar as soon
-    // as the sidebar composes, independent of program rows. This effect only
-    // runs while rows are still empty; the original grab below keeps owning
-    // the rows-present and cell/channel fallback cases.
-    LaunchedEffect(entryFocusArmed, rows, sidebarVisible) {
-        if (!entryFocusArmed || rows.isNotEmpty()) return@LaunchedEffect
-        if (overlayMode || !sidebarVisible || groups.isEmpty()) return@LaunchedEffect
-        val groupKey = groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))
-            ?: return@LaunchedEffect
-        if (pendingFocus != null || pendingSidebarFocus || returnFocusSignal > 0 ||
-            pressOwnsLanding
-        ) {
-            return@LaunchedEffect
-        }
-        var attempts = 0
-        var landed = false
-        while (attempts < ENTRY_FOCUS_ATTEMPTS) {
-            val requester = sidebarRequesters[groupKey]
-            if (requester != null &&
-                runCatching { requester.requestFocus() }.getOrDefault(false)
-            ) {
-                landed = true
-                break
-            }
-            awaitFrame()
-            attempts++
-        }
-        if (landed) {
-            focusHome = GridFocusHome.SIDEBAR
-            focusedRow = 0
-            focusedCellId = null
-            pendingSidebarFocus = false
-            GuideTrace.note(
-                "grid entry-focus landed=sidebar group=$groupKey attempts=$attempts rows=0"
-            )
-            GuideEntryTrace.markFocusLanded("sidebar")
-            onEntryFocusDone()
-        } else {
-            GuideTrace.note(
-                "grid entry-focus sidebar-wait rows=0 group=$groupKey attempts=$attempts"
-            )
-        }
-    }
-
     // ENTRY-FOCUS F1b/F1c: the grab itself - the list's entry loop, for the
     // grid. Keyed on (armed, rows) because the rows do not exist when the grid
     // first composes on a straight entry: the window request fills them a
@@ -1473,6 +1429,50 @@ internal fun GuideGridView(
             GuideTrace.note(guideLine)
         }
         onEntryFocusDone()
+    }
+
+    // F1.4 (spec 2026-12-17): entry focus lands on the group sidebar as soon
+    // as the sidebar composes, independent of program rows. This effect only
+    // runs while rows are still empty; the original grab above keeps owning
+    // the rows-present and cell/channel fallback cases.
+    LaunchedEffect(entryFocusArmed, rows, sidebarVisible) {
+        if (!entryFocusArmed || rows.isNotEmpty()) return@LaunchedEffect
+        if (overlayMode || !sidebarVisible || groups.isEmpty()) return@LaunchedEffect
+        val groupKey = groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))
+            ?: return@LaunchedEffect
+        if (pendingFocus != null || pendingSidebarFocus || returnFocusSignal > 0 ||
+            pressOwnsLanding
+        ) {
+            return@LaunchedEffect
+        }
+        var attempts = 0
+        var landed = false
+        while (attempts < ENTRY_FOCUS_ATTEMPTS) {
+            val requester = sidebarRequesters[groupKey]
+            if (requester != null &&
+                runCatching { requester.requestFocus() }.getOrDefault(false)
+            ) {
+                landed = true
+                break
+            }
+            awaitFrame()
+            attempts++
+        }
+        if (landed) {
+            focusHome = GridFocusHome.SIDEBAR
+            focusedRow = 0
+            focusedCellId = null
+            pendingSidebarFocus = false
+            GuideTrace.note(
+                "grid entry-focus landed=sidebar group=$groupKey attempts=$attempts rows=0"
+            )
+            GuideEntryTrace.markFocusLanded("sidebar")
+            onEntryFocusDone()
+        } else {
+            GuideTrace.note(
+                "grid entry-focus sidebar-wait rows=0 group=$groupKey attempts=$attempts"
+            )
+        }
     }
 
     /**

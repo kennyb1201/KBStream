@@ -364,7 +364,7 @@ internal object GuideEntryTrace {
      * ViewModel's `publish` stage stamps [publishAtMs]; the grid calls this
      * when its rows are first built.
      */
-    fun markComposeRows(atMs: Long = SystemClock.elapsedRealtime()) {
+    fun markComposeRows(atMs: Long = clockMs()) {
         val span = synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
             val start = if (publishAtMs > 0L) publishAtMs else entryAtMs
