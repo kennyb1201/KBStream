@@ -308,9 +308,10 @@ internal fun localCaughtUpCandidates(
                 parentId = parentId,
                 watchedEpisodes = watched,
                 title = newest.name?.takeIf { it.isNotBlank() },
-                poster = newest.poster?.takeIf { it.isNotBlank() },
-                backdrop = newest.backdropUrl?.takeIf { it.isNotBlank() },
-                clearLogo = newest.clearLogo?.takeIf { it.isNotBlank() },
+                // F7.4: completed rows project hasArt only, not art URLs.
+                poster = null,
+                backdrop = null,
+                clearLogo = null,
                 source = "local"
             )
         }

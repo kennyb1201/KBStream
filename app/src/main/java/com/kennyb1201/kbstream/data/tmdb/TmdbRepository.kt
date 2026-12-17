@@ -88,6 +88,10 @@ data class BrowseShortcutArt(
     val clearlogoUrls: List<String> = emptyList()
 )
 
+private typealias DetailNetworkGate = suspend (suspend () -> TmdbDetail?) -> TmdbDetail?
+
+private typealias LookupNetworkGate = suspend (suspend () -> TmdbDetailLookup) -> TmdbDetailLookup?
+
 data class StudioItem(val item: TmdbDiscoverItem, val mediaType: String)
 data class StudioSection(val title: String, val items: List<StudioItem>)
 
@@ -1016,7 +1020,7 @@ class TmdbRepository private constructor(context: Context) :
 
     /** The live season cap, sized with [detailCap]. */
     @Volatile
-    private var seasonCap = MAX_SEASON_ENTRIES
+    private var seasonCap = 3000
 
     /**
      * Sizes the detail and season caps from the account's show count.
@@ -1170,11 +1174,11 @@ class TmdbRepository private constructor(context: Context) :
         pruneCache(detailCache, detailCap, now) { it.first }
         railEvictions.addAndGet(pruneCache(railDetailCache, detailCap, now) { it.first })
         seasonEvictions.addAndGet(pruneCache(seasonEpisodesCache, seasonCap, now) { it.first })
-        pruneCache(imdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
-        pruneCache(tmdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
-        pruneCache(tmdbFromTvdbMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
-        pruneCache(externalIdsMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
-        pruneCache(reviewsCache, MAX_REVIEW_ENTRIES) { it.first }
+        pruneCache(imdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES, now) { it.first }
+        pruneCache(tmdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES, now) { it.first }
+        pruneCache(tmdbFromTvdbMemoryCache, MAX_RESOLUTION_ENTRIES, now) { it.first }
+        pruneCache(externalIdsMemoryCache, MAX_RESOLUTION_ENTRIES, now) { it.first }
+        pruneCache(reviewsCache, MAX_REVIEW_ENTRIES, now) { it.first }
     }
 
     /**
@@ -1662,7 +1666,7 @@ class TmdbRepository private constructor(context: Context) :
          * and disk checks above run before it, so a cached answer never waits
          * behind the caller's art semaphore. Null means no gate.
          */
-        networkGate: (suspend () -> TmdbDetail?) -> TmdbDetail? = null
+        networkGate: DetailNetworkGate? = null
     ): TmdbDetail? {
         val key = "${normalizeType(type)}:$imdbId"
         val now = System.currentTimeMillis()
@@ -1773,7 +1777,7 @@ class TmdbRepository private constructor(context: Context) :
                 val fetch: suspend () -> TmdbDetail? = {
                     fetchEnrichedMetaProjection(imdbId, type, fallbackName, full)
                 }
-                if (networkGate != null) networkGate.invoke(fetch) else fetch()
+                if (networkGate != null) networkGate(fetch) else fetch()
             }.getOrNull()
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
             enrichedFetchInFlight.remove(fetchKey)
@@ -3645,7 +3649,7 @@ class TmdbRepository private constructor(context: Context) :
          */
         onSource: ((String) -> Unit)? = null,
         /** Wraps only the network leg; see [fetchEnrichedMetaCached]. */
-        networkGate: (suspend () -> TmdbDetailLookup) -> TmdbDetailLookup? = null
+        networkGate: LookupNetworkGate? = null
     ): TmdbDetailLookup {
         if (apiKey.isBlank()) return TmdbDetailLookup.Transient
 
@@ -3723,7 +3727,7 @@ class TmdbRepository private constructor(context: Context) :
                     )
                 }
                 if (networkGate != null) {
-                    networkGate.invoke(fetch) ?: TmdbDetailLookup.Transient
+                    networkGate(fetch) ?: TmdbDetailLookup.Transient
                 } else {
                     fetch()
                 }

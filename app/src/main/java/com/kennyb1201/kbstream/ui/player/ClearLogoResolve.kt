@@ -56,7 +56,11 @@ internal suspend fun resolveClearLogoUrl(
                     // `onSource` is the repository's own answer to "where did
                     // this come from" (mem/disk/net/shared), threaded through
                     // rather than inferred from timings here.
-                    repository.fetchEnrichedMetaCached(id, normalized) { source = it }
+                    repository.fetchEnrichedMetaCached(
+                        imdbId = id,
+                        type = normalized,
+                        onSource = { source = it }
+                    )
                 }
             }
             val detail = fetched.getOrNull()

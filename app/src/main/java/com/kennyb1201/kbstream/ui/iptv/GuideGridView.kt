@@ -2886,7 +2886,7 @@ private fun ProgramCell(
             if (secondLine != null) {
                 Text(
                     text = secondLine,
-                    color = if (score != null && !score.live) KBTextLo else KBAccent,
+                    color = if (score?.live == false) KBTextLo else KBAccent,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
                 )

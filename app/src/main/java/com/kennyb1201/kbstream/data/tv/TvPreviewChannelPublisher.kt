@@ -366,10 +366,11 @@ object TvPreviewChannelPublisher {
                 ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<TvPreviewChannelWorker>(
                     INTERVAL_MINUTES,
+                    TimeUnit.MINUTES,
+                    // F7.5: flex window so the round can move off a busy moment.
+                    5,
                     TimeUnit.MINUTES
                 )
-                    // F7.5: flex window so the round can move off a busy moment.
-                    .setFlexInterval(5, TimeUnit.MINUTES)
                     .setConstraints(
                         Constraints.Builder()
                             .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
