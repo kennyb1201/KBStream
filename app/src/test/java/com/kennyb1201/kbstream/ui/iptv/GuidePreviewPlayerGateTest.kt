@@ -83,7 +83,7 @@ class GuidePreviewPlayerGateTest {
         val guide = source("com/kennyb1201/kbstream/ui/iptv/GuideScreen.kt")
         assertTrue(
             "the guide takes the input",
-            between(guide, "fun GuideScreen(", "if (!FormFactor.isTv)")
+            between(guide, "fun GuideScreen(", "if (!FormFactor.isTv && !overlayMode)")
                 .contains("playerActive: Boolean = false,"),
         )
         assertTrue(

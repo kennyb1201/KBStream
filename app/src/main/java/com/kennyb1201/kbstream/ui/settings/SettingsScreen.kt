@@ -2607,7 +2607,9 @@ fun SettingsScreen(
                 val torboxFocusRequester = remember { FocusRequester() }
                 KBCard(
                     onClick = { torboxFocusRequester.requestFocus() },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("TorBox API Key"))
                 ) {
                     Column(
                         modifier = Modifier
@@ -4150,7 +4152,7 @@ fun SettingsScreen(
                     } else {
                         "No skip segments are hidden for this profile."
                     },
-                    searchKey = "playback.hidden-skip-segments",
+                    searchLabel = "Hidden skip segments",
                     onClick = {
                         if (hiddenSkipCount > 0) {
                             AppPreferences.clearHiddenSkipSegments(context)
@@ -8517,11 +8519,14 @@ private fun ToggleRow(
      * bound by its own [label], so every existing call site became searchable
      * without being touched.
      */
-    searchKey: String? = null
+    searchLabel: String? = null
 ) {
     val displayChecked = checkedOverride ?: checked
-    val searchEntry = searchKey?.let { SettingsSearchIndex.entryFor(it) }
-        ?: SettingsSearchIndex.entryForLabel(label)
+    val searchEntry = if (searchLabel != null) {
+        SettingsSearchIndex.entryForLabel(searchLabel)
+    } else {
+        SettingsSearchIndex.entryForLabel(label)
+    }
     val flashing = isFlashingSetting(searchEntry)
     KBCard(
         onClick = { if (enabled) onToggle(!checked) },
@@ -8667,12 +8672,15 @@ private fun NavigationRow(
      * bound by its own [label], so every existing call site became searchable
      * without being touched.
      */
-    searchKey: String? = null,
+    searchLabel: String? = null,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null
 ) {
-    val searchEntry = searchKey?.let { SettingsSearchIndex.entryFor(it) }
-        ?: SettingsSearchIndex.entryForLabel(label)
+    val searchEntry = if (searchLabel != null) {
+        SettingsSearchIndex.entryForLabel(searchLabel)
+    } else {
+        SettingsSearchIndex.entryForLabel(label)
+    }
     val flashing = isFlashingSetting(searchEntry)
     KBCard(
         onClick = { if (enabled) onClick() },

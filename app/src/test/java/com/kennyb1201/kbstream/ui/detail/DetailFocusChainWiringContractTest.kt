@@ -227,9 +227,9 @@ class DetailFocusChainWiringContractTest {
 
     @Test
     fun `a rail the scroll disposed is revealed, then the next row gets the press`() {
-        val columnArm = detail.indexOf("focusChipColumn(targetKey, fromColumn)")
+        val columnArm = detail.indexOf("focusChipColumn(targetKey, targetColumn)")
         val revealArm = detail.indexOf(
-            "revealAndFocusChipColumn(targetKey, anchorKey, fromColumn)"
+            "revealAndFocusChipColumn(targetKey, anchorKey, targetColumn)"
         )
         val nextRow = detail.indexOf(
             "val nextTarget = DetailFocusChain.nextRow(target, direction, presence)"
@@ -350,9 +350,9 @@ class DetailFocusChainWiringContractTest {
             "and the retry and the reveal both hang off that answer, so an " +
                 "always-true focusChipColumn is exactly what leaves them unreachable",
             detail.contains(
-                "focusChipColumn(targetKey, fromColumn) -> true present && " +
-                    "retryChipColumn(targetKey, fromColumn) -> true " +
-                    "revealAndFocusChipColumn(targetKey, anchorKey, fromColumn) -> true"
+                "focusChipColumn(targetKey, targetColumn) -> true present && " +
+                    "retryChipColumn(targetKey, targetColumn) -> true " +
+                    "revealAndFocusChipColumn(targetKey, anchorKey, targetColumn) -> true"
             )
         )
     }
@@ -501,9 +501,9 @@ class DetailFocusChainWiringContractTest {
         val end = detail.indexOf("suspend fun focusMediaStrip")
         assertTrue("the chip-row arm not found", start >= 0 && end > start)
         val arm = detail.substring(start, end)
-        val direct = arm.indexOf("focusChipColumn(targetKey, fromColumn)")
-        val retry = arm.indexOf("present && retryChipColumn(targetKey, fromColumn)")
-        val reveal = arm.indexOf("revealAndFocusChipColumn(targetKey, anchorKey, fromColumn)")
+        val direct = arm.indexOf("focusChipColumn(targetKey, targetColumn)")
+        val retry = arm.indexOf("present && retryChipColumn(targetKey, targetColumn)")
+        val reveal = arm.indexOf("revealAndFocusChipColumn(targetKey, anchorKey, targetColumn)")
         val next = arm.indexOf(
             "val nextTarget = DetailFocusChain.nextRow(target, direction, presence)"
         )

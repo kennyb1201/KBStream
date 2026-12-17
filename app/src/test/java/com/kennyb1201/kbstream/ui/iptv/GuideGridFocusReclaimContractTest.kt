@@ -154,10 +154,10 @@ class GuideGridFocusReclaimContractTest {
                 .findAll(grid)
                 .count()
         assertEquals(
-            "C3a: one ask per Up exit - the cell column, the channel column, " +
-                "the sidebar and the preview's Up/fallback",
+            "C3a: one ask per Up exit - the cell column, the channel column " +
+                "and the sidebar",
             askSites,
-            4
+            3
         )
         assertTrue(
             "C3a2: the ask arms the handoff before it asks, because the gain can " +

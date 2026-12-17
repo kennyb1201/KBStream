@@ -148,14 +148,14 @@ class UiUniformityBatchBContractTest {
             source("ui/home/HomeScreen.kt").contains("KBSectionHeader( title = text,")
         )
         val detail = source("ui/detail/DetailScreen.kt")
-        // Three: the headers that repeated the tab strip were removed on
+        // Four: the headers that repeated the tab strip were removed on
         // 2026-11-21, leaving the fixed section headings the tabs do not name
-        // (NETWORK, PRODUCTION, COLLECTION). Every heading Detail still has is
-        // the shared one.
+        // (NETWORK, PRODUCTION, COLLECTION) plus the JustWatch provider section.
+        // Every heading Detail still has is the shared one.
         assertEquals(
-            "Detail's rail headings are all the shared heading - the remaining " +
+            "Detail's rail headings are all the shared heading - the fixed " +
                 "section headings, with the tab-named ones gone",
-            3,
+            4,
             count(detail, "KBSectionHeader(")
         )
         // The file-wide "no titleSmall in Detail" check this replaces was

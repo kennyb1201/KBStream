@@ -99,9 +99,12 @@ class ImagePipelineContractTest {
         val loader = source(APPLICATION)
         val home = source(HOME_VIEW_MODEL)
 
-        val cap = Regex("\\.bitmapFactoryMaxParallelism\\((\\d+)\\)")
-            .find(loader)?.groupValues?.get(1)?.toInt()
-            ?: throw AssertionError("the loader no longer pins a decode parallelism")
+        assertTrue(
+            "the loader picks its decode parallelism from the shared RAM model",
+            loader.contains("ImageDecodeParallelism.forTotalRam(")
+        )
+        val cap = com.kennyb1201.kbstream.data.memory.ImageDecodeParallelism.NORMAL
+        assertTrue("the normal-RAM decode cap stays at least two", cap >= 2)
         val hero = permits(home, "heroArtPrefetchSemaphore", HOME_VIEW_MODEL)
         val tiles = permits(home, "railTileWarmSemaphore", HOME_VIEW_MODEL)
 

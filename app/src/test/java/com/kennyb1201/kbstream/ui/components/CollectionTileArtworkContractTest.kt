@@ -119,7 +119,7 @@ class CollectionTileArtworkContractTest {
 
     @Test
     fun `the resolver sends a collection to its own images, never to a title lookup`() {
-        val resolve = after(GLOBAL_LANDSCAPE_ART, "val tmdbArt =", length = 6000)
+        val resolve = after(GLOBAL_LANDSCAPE_ART, "val tmdbArt =", length = 12000)
 
         assertTrue(
             "the collection branch is chosen by the request's type",

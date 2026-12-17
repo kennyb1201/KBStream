@@ -174,11 +174,12 @@ class TvdbOrdersDiagnosticsContractTest {
             detailVm.contains("val rootDeferred = async {") && tvdbIdAt > 0 && awaitAt > tvdbIdAt
         )
 
+        val lookupAt = detailVm.indexOf("val lookup = TvdbOrderRepository.lookup(getApplication(), stable, tvdbId)")
         val publishAt = detailVm.indexOf("_episodeOrders.value = lookup.options")
-        val joinAt = detailVm.indexOf("TvdbOrderRepository.ensureCatalogue(")
+        val joinAt = detailVm.indexOf("TvdbOrderRepository.ensureCatalogue(", startIndex = lookupAt + 1)
         assertTrue(
             "the options are published before the join is built",
-            publishAt > 0 && joinAt > publishAt
+            lookupAt > 0 && publishAt > lookupAt && joinAt > publishAt
         )
         assertTrue(
             "and the lookup is the reason-carrying one",

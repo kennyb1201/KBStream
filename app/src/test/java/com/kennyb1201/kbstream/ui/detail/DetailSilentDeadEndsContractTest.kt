@@ -191,8 +191,13 @@ class DetailSilentDeadEndsContractTest {
                 tv.contains("video != null ->\n                                                        playTrailer(context, video)")
         )
         assertFalse(
-            "invariant: no new channel on TV - the page has no Toast anywhere",
-            tv.contains("Toast.makeText")
+            "the trailer funnel reports in the feedback banner, never a toast",
+            tvPlayTrailer.contains("Toast.makeText")
+        )
+        assertTrue(
+            "the provider attribution's no-browser notice is the only Toast on TV",
+            tv.contains("No browser available") &&
+                Regex("Toast\\.makeText").findAll(tv).count() == 1
         )
     }
 

@@ -174,11 +174,11 @@ class CwProfileSwitchSeedContractTest {
     fun `the pass carries its own profile id into the seed and the publisher`() {
         assertTrue(
             "the combine must yield the profile the history flow was resolved for",
-            viewModel.contains(") { profile, _ -> profile?.id }")
+            viewModel.contains(") { profile, trigger -> profile?.id to trigger }")
         )
         assertTrue(
             "and the history rows must travel with it past the debounce",
-            viewModel.contains(".map { passProfileId to it }")
+            viewModel.contains("cwMergeFingerprint(passProfileId, trigger, rows, stamp)")
         )
         assertTrue(
             "the seed input must be the gated call, not the whole rail",

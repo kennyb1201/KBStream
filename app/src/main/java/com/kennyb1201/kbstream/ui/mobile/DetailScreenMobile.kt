@@ -130,6 +130,7 @@ import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.mobileRatingSources
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.TouchTitleRatingDialog
 import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
@@ -4579,6 +4580,7 @@ private fun WatchProviderTileMobile(
 ) {
     val name = provider.providerName.orEmpty()
     val logoUrl = tmdbImage(provider.logoPath, "w92")
+    val context = LocalContext.current
     Column(
         modifier = Modifier.width(64.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -4592,7 +4594,7 @@ private fun WatchProviderTileMobile(
         ) {
             if (logoUrl != null) {
                 AsyncImage(
-                    model = logoUrl,
+                    model = rememberLogoRequest(context, logoUrl, 44f, 44f),
                     contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

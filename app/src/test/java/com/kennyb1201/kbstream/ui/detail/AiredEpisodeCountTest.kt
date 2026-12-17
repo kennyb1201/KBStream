@@ -121,7 +121,7 @@ class AiredEpisodeCountTest {
 
     @Test
     fun `every season total on the detail screen comes from the aired count`() {
-        val src = source()
+        val src = source() + source("com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt")
         assertFalse(
             "a total built from the raw episode list is the reported bug: " +
                 "it counted the scheduled episodes",
@@ -189,8 +189,8 @@ class AiredEpisodeCountTest {
         }
     }
 
-    private fun source(): String {
-        val file = File(findSourceRoot(), SCREEN)
+    private fun source(relative: String = SCREEN): String {
+        val file = File(findSourceRoot(), relative)
         assertTrue("source missing: $file", file.isFile)
         return file.readText()
     }

@@ -133,7 +133,7 @@ class ImageOverrideSurfacesContractTest {
             "every poster surface in the app converges on GlobalPosterCard, so " +
                 "the two choices are applied there",
             source(GLOBAL_POSTER_CARD).contains("posterUrl = imageOverridePosterUrl(") &&
-                source(GLOBAL_POSTER_CARD).contains("backdropUrl = imageOverrideCardBackdropUrl(")
+                source(GLOBAL_POSTER_CARD).contains("val finalBackdropUrl = imageOverrideCardBackdropUrl(")
         )
         assertTrue(
             "and the landscape resolver the rails and folders share honors a " +
@@ -193,7 +193,7 @@ class ImageOverrideSurfacesContractTest {
         assertTrue(
             "the frame-filling surfaces size a chosen path the way they " +
                 "size their own art",
-            art.contains("TmdbRepository.backdropAtWidth(value)")
+            art.contains("TmdbRepository.backdropAtWidth(value, base)")
         )
         assertTrue(
             "a card draws a card-sized backdrop rather than a master-size one",

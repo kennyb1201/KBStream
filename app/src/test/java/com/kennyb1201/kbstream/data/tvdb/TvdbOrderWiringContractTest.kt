@@ -160,8 +160,8 @@ class TvdbOrderWiringContractTest {
     @Test
     fun `the TVDB id is resolved once per detail instance`() {
         assertEquals(
-            "setup and a later pick must share one positive answer",
-            2,
+            "setup, a synced pick and a later pick must share one positive answer",
+            3,
             detailVm.split("val tvdbId = resolveTvdbIdOnce(tmdbId)").size - 1
         )
         assertTrue(

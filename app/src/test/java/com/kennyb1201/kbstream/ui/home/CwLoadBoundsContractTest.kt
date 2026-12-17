@@ -309,9 +309,10 @@ class CwLoadBoundsContractTest {
         assertTrue(
             "S1: the rows read is bracketed and its row count is the input width",
             body.contains(
-                "val rowsStartedMs = clockMs() val completedRows = try { " +
-                    "historyDao.getCompletedSeriesRows()"
+                "val rowsStartedMs = clockMs() val completedRows = " +
+                    "if (completedRowsSnapshot != null)"
             ) &&
+                body.contains("historyDao.getCompletedSeriesRows()") &&
                 body.contains("val rowsMs = clockMs() - rowsStartedMs")
         )
 

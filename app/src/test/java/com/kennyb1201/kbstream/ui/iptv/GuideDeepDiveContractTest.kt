@@ -183,7 +183,7 @@ class GuideDeepDiveContractTest {
 
         assertTrue(
             "an empty playlist is not a hidden-channels problem",
-            guide.contains("emptyPlaylist -> showSetup = true") &&
+            guide.contains("emptyPlaylist -> if (!overlayMode) showSetup = true") &&
                 guide.contains("\"This playlist has no channels. Open \"")
         )
         assertTrue(

@@ -42,7 +42,7 @@ class GuideSetupFlashContractTest {
     fun `the setup panel is drawn from a known state, never from a missing playlist`() {
         assertTrue(
             "with no playlist the form is the screen",
-            flat.contains("if (playlist == null) {")
+            flat.contains("if (playlist == null && !overlayMode) {")
         )
         assertTrue(
             "and over a loaded guide it is the viewer's own toggle",
@@ -50,7 +50,7 @@ class GuideSetupFlashContractTest {
         )
         assertTrue(
             "the overlay placement still requires both",
-            flat.contains("if (showSetup && playlist != null) {")
+            flat.contains("if (showSetup && playlist != null && !overlayMode) {")
         )
     }
 

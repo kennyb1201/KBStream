@@ -327,7 +327,11 @@ class FanartArtContractTest {
             "com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt"
         ).forEach { path ->
             val screen = source(path)
-            assertTrue("$path: TMDB's logo is the first rung", screen.contains("val clearLogoUrl = tmdbLogoUrl ?: fanartLogoUrl"))
+            assertTrue(
+                "$path: TMDB's logo is the first rung",
+                screen.contains("val clearLogoUrl = imageOverrideLogoUrl(") &&
+                    screen.contains("fallbackUrl = tmdbLogoUrl ?: fanartLogoUrl")
+            )
             assertTrue(
                 "$path: the backdrop ladder puts fanart below TMDB's art",
                 screen.contains("?: fanartBackdropUrl") &&

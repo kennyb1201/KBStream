@@ -215,12 +215,13 @@ class GuideSidebarLeftLandingContractTest {
         // unchanged, and so is the rest of the sidebar's walk rules.
         assertTrue(
             "entry lands the selected group's sidebar row",
-            grid.contains("var home = if (groupKey != null) \"sidebar\" else \"channel\"") &&
+            grid.contains("groupKey != null -> \"sidebar\"") &&
+                grid.contains("else -> \"channel\"") &&
                 grid.contains("sidebarRequesters[groupKey]")
         )
         assertTrue(
             "and a hidden sidebar or no groups keeps the channel landing",
-            grid.contains("val sidebarTarget = if (sidebarVisible)") &&
+            grid.contains("val sidebarTarget = if (!overlayMode && sidebarVisible)") &&
                 grid.contains("channelRequesters[firstRow.channelKey]")
         )
         assertTrue(

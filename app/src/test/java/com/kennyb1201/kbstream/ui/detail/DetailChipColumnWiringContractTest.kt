@@ -155,7 +155,7 @@ class DetailChipColumnWiringContractTest {
             "a rail that exists but was disposed is put back on screen and then " +
                 "handed the column, anchored on the row the press came from",
             source.contains(
-                "revealAndFocusChipColumn(targetKey, anchorKey, fromColumn)"
+                "revealAndFocusChipColumn(targetKey, anchorKey, targetColumn)"
             )
         )
         assertTrue(

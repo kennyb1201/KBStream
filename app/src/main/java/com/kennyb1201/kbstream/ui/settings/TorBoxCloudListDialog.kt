@@ -307,7 +307,8 @@ fun TorBoxCloudListDialog(
 }
 
 private const val PANEL_SUBTITLE =
-    "Everything in your TorBox cloud. Play finished files, or delete what you don't need."
+    "Everything in your TorBox cloud. Tap a finished file and it plays it, " +
+        "or delete what you don't need."
 
 private suspend fun requestFocusWhenReady(requester: FocusRequester) {
     repeat(12) {

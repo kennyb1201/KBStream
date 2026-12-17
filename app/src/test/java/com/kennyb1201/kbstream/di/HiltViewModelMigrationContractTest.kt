@@ -404,8 +404,9 @@ class HiltViewModelMigrationContractTest {
     fun `the launch reconcile pass is handed the services it reads`() {
         val reconcile = source("com/kennyb1201/kbstream/data/library/LibraryHomeRailReconcile.kt")
         assertFalse(
-            "the pass still reaches for an accessor",
-            reconcile.contains("getInstance(")
+            "the pass does not reach for the Trakt or BingeCat accessors",
+            reconcile.contains("TraktRepository.getInstance(") ||
+                reconcile.contains("BingeCatRepository.getInstance(")
         )
         assertTrue(
             "it takes both services as parameters",

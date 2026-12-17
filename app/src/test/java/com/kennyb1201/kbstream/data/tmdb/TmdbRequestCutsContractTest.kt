@@ -58,7 +58,8 @@ class TmdbRequestCutsContractTest {
         )
         assertTrue(
             "and it is restored from the store rather than only written to",
-            normalized(parkSource).contains("parkedUntilMs = parkStore.readParkUntilMs()") &&
+            normalized(parkSource).contains("parkedUntilMs =") &&
+                normalized(parkSource).contains("parkStore.readParkUntilMs()") &&
                 normalized(parkSource).contains(
                     "parkedUntilMs = maxOf(parkedUntilMs, store.readParkUntilMs())"
                 )

@@ -109,12 +109,13 @@ class GuideGridEntryFocusContractTest {
         // because RIGHT from the sidebar is what collapses the groups bar.
         assertTrue(
             "F2 2026-12-12: entry lands the SELECTED GROUP row",
-            grab.contains("val sidebarTarget = if (sidebarVisible)") &&
+            grab.contains("val sidebarTarget = if (!overlayMode && sidebarVisible)") &&
                 grab.contains("groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))")
         )
         assertTrue(
             "F2: the home follows the target - sidebar when there is a group row",
-            grab.contains("var home = if (groupKey != null) \"sidebar\" else \"channel\"")
+            grab.contains("groupKey != null -> \"sidebar\"") &&
+                grab.contains("else -> \"channel\"")
         )
         assertTrue(
             "F2: and the landing is that group's own requester",
@@ -123,7 +124,7 @@ class GuideGridEntryFocusContractTest {
         assertTrue(
             "F2: a hidden sidebar or no groups keeps the channel landing",
             grab.contains("channelRequesters[firstRow.channelKey]") &&
-                grab.contains("val sidebarTarget = if (sidebarVisible)")
+                grab.contains("val sidebarTarget = if (!overlayMode && sidebarVisible)")
         )
         assertTrue(
             "F1c: eight frames of awaitFrame + requestFocus, checking the result - the " +
@@ -135,11 +136,10 @@ class GuideGridEntryFocusContractTest {
         )
         assertTrue(
             "and the landing is recorded as the grid's focus home, so the next arrow moves",
-            grab.contains("focusedRow = 0") &&
-                grab.contains(
-                    "focusHome = if (groupKey != null) GridFocusHome.SIDEBAR " +
-                        "else GridFocusHome.CHANNEL"
-                )
+            grab.contains("focusedRow = if (overlayRow != null) overlayRowIndex else 0") &&
+                grab.contains("focusHome = when {") &&
+                grab.contains("groupKey != null -> GridFocusHome.SIDEBAR") &&
+                grab.contains("else -> GridFocusHome.CHANNEL")
         )
         assertTrue(
             "F1c: one GUIDE line either way - a still-dead entry must be readable in " +
@@ -149,10 +149,10 @@ class GuideGridEntryFocusContractTest {
         )
         assertTrue(
             "F7: the landing closes the interactive leg beside the window read",
-            grab.contains(
-                "GuideEntryTrace.markFocusLanded(if (groupKey != null) \"sidebar\" " +
-                    "else \"channel\")"
-            )
+            grab.contains("GuideEntryTrace.markFocusLanded(") &&
+                grab.contains("overlayCellId != null -> \"cell\"") &&
+                grab.contains("groupKey != null -> \"sidebar\"") &&
+                grab.contains("else -> \"channel\"")
         )
     }
 

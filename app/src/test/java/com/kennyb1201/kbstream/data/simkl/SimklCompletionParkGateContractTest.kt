@@ -127,7 +127,7 @@ class SimklCompletionParkGateContractTest {
         assertEquals(
             "all four push impls are replayed with queueing off, or a parked drain " +
                 "would requeue its own entry forever",
-            4,
+            7,
             occurrences(submission, "queueWhenParked = false")
         )
         assertTrue(

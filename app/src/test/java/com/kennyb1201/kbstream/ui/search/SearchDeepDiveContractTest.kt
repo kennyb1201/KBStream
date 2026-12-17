@@ -158,8 +158,9 @@ class SearchDeepDiveContractTest {
         assertTrue(
             "and the live branches add or remove as the write resolved"
                 + " (the eye still yields to the checkmark)",
-            vm.contains("current.add(update.key)") &&
-                vm.contains("partial.add(update.key)")
+            vm.contains("applyWatchStateBatch(") &&
+                vm.contains("_watchedKeys.value = current") &&
+                vm.contains("_partialWatchedKeys.value = partial")
         )
     }
 

@@ -11383,11 +11383,13 @@ Log.d(
                     val passProfileId = fingerprint.profileId
                     val rawHistory = fingerprint.rows
                     if (!cwHoldBypass(lastAppliedFingerprint, fingerprint)) {
-                        val holdStartedMs = android.os.SystemClock.elapsedRealtime()
+                        val holdStartedMs =
+                            android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
                         awaitPlaybackIdle(CW_PLAYER_HOLD_MAX_MS)
                         walkQuiet.awaitQuiet()
                         val heldForMs =
-                            android.os.SystemClock.elapsedRealtime() - holdStartedMs
+                            (android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs) -
+                                holdStartedMs
                         if (heldForMs > 0L) CwLoadTrace.noteHeld(heldForMs)
                     }
                     lastAppliedFingerprint = fingerprint

@@ -113,7 +113,7 @@ class GuideViewDefaultContractTest {
         assertTrue(
             "T5: the television keys its view state on the profile, so a switch " +
                 "re-runs the read: $tvScreen",
-            tvScreen.contains("var guideView by remember(activeProfileId) {")
+            tvScreen.contains("var guideView by remember(activeProfileId, overlayMode) {")
         )
         assertTrue(
             "T5: and so does the phone: $phoneScreen",

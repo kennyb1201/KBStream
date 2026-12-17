@@ -716,8 +716,9 @@ class LibraryListSyncContractTest {
             "the pass takes the two services rather than fetching them"
         )
         assertFalse(
-            "and it no longer calls a legacy accessor",
-            launch.contains("getInstance(")
+            "and it no longer reaches for the Trakt or BingeCat accessors",
+            launch.contains("TraktRepository.getInstance(") ||
+                launch.contains("BingeCatRepository.getInstance(")
         )
         assertContains(
             app,

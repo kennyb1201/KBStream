@@ -94,17 +94,18 @@ class JustCompletedRemovalContractTest {
                 "tracker fetch puts the finished card back",
             body.contains(DROP)
         )
+        val compact = body.replace(Regex("\\s+"), " ")
         assertTrue(
             "the drop must cover the no-dismissals early return too",
             body.windowed(DROP.length).count { it == DROP } >= 2 &&
-                body.contains("profileSafe else $DROP(profileSafe)") &&
-                body.contains("filtered else $DROP(filtered)")
+                compact.contains("if (upcoming) { statusSafe } else { $DROP(statusSafe, completedRowsSnapshot) }") &&
+                compact.contains("if (upcoming) { filtered } else { $DROP(filtered, completedRowsSnapshot) }")
         )
         assertTrue(
             "and it must be skippable for an Upcoming list, whose cards point at " +
                 "episodes that have not aired (see UpcomingCaughtUpExemptionContractTest)",
             body.contains("upcoming: Boolean = false") &&
-                body.contains("if (upcoming) profileSafe else")
+                compact.contains("if (upcoming) { statusSafe }")
         )
     }
 

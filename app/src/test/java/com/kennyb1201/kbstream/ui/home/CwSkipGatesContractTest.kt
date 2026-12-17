@@ -49,11 +49,11 @@ class CwSkipGatesContractTest {
         )
         assertTrue(
             "the dismissals gate names its drops",
-            home.contains("noteCwSuppressed(filtered, profileSafe, \"dismissed\")")
+            home.contains("noteCwSuppressed(filtered, statusSafe, \"dismissed\")")
         )
         assertTrue(
             "the just-completed gate names its drops, on both of its exits",
-            home.contains("noteCwSuppressed(kept, profileSafe, \"just-completed\")") &&
+            home.contains("noteCwSuppressed(kept, statusSafe, \"just-completed\")") &&
                 home.contains("noteCwSuppressed(kept, filtered, \"just-completed\")")
         )
         assertTrue(

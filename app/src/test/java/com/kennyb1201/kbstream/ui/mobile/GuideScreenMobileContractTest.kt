@@ -51,7 +51,7 @@ class GuideScreenMobileContractTest {
     @Test
     fun `the guide dispatches on the form factor at its entry point`() {
         val guide = guideScreen()
-        val dispatch = guide.indexOf("if (!FormFactor.isTv)")
+        val dispatch = guide.indexOf("if (!FormFactor.isTv && !overlayMode)")
         val mobileCall = guide.indexOf("GuideScreenMobile(")
         assertTrue("GuideScreen must branch on FormFactor.isTv", dispatch >= 0)
         assertTrue("the mobile branch must call GuideScreenMobile", mobileCall > dispatch)

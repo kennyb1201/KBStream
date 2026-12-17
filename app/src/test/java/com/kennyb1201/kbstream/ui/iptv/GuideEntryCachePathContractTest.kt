@@ -116,8 +116,9 @@ class GuideEntryCachePathContractTest {
         assertTrue(
             "F2 2026-12-12: the landing is the selected group's sidebar row, and a " +
                 "hidden sidebar or an empty group list falls back to the channel column",
-            grid.contains("var home = if (groupKey != null) \"sidebar\" else \"channel\"") &&
-                grid.contains("val sidebarTarget = if (sidebarVisible)") &&
+            grid.contains("groupKey != null -> \"sidebar\"") &&
+                grid.contains("else -> \"channel\"") &&
+                grid.contains("val sidebarTarget = if (!overlayMode && sidebarVisible)") &&
                 grid.contains("channelRequesters[firstRow.channelKey]")
         )
         assertTrue(
@@ -127,7 +128,10 @@ class GuideEntryCachePathContractTest {
         )
         assertTrue(
             "the landing closes the interactive leg",
-            grid.contains("GuideEntryTrace.markFocusLanded(if (groupKey != null) \"sidebar\" else \"channel\")")
+            grid.contains("GuideEntryTrace.markFocusLanded(") &&
+                grid.contains("overlayCellId != null -> \"cell\"") &&
+                grid.contains("groupKey != null -> \"sidebar\"") &&
+                grid.contains("else -> \"channel\"")
         )
         assertTrue(
             "and the line still says whether the sidebar was showing",

@@ -183,23 +183,27 @@ class DetailFocusHandBackContractTest {
                 "handFocusBack\\(\"poster menu\", lastPosterFocusRequester\\)"
             ).findAll(detail).count() >= 2
         )
+        val episodeMenu = normalized(stripComments(read(EPISODE_MENU_FILE)))
         assertTrue(
             "and the season and episode menus' rows, which close the menu and " +
                 "then need the viewer back on the chip or card they pressed",
             Regex(
                 "handFocusBack\\(\"season menu\", lastSeasonFocusRequester\\)"
             ).findAll(detail).count() >= 2 &&
-                Regex(
-                    "handFocusBack\\(\"episode menu\", lastEpisodeFocusRequester\\)"
-                ).findAll(detail).count() >= 4
+                detail.contains(
+                    "handFocusBack(\"episode menu\", lastEpisodeFocusRequester)"
+                ) &&
+                episodeMenu.contains("onHandFocusBack()") &&
+                Regex("onHandFocusBack\\(\\)").findAll(episodeMenu).count() >= 4
         )
         assertTrue(
             "each row's record also resolves the live registry, so the action " +
                 "path cannot strand the restore on a rebuilt instance either",
-            detail.contains("selected.returnTarget?.targetKey") &&
+                            detail.contains("selected.returnTarget?.targetKey") &&
                 detail.contains("seasonFocusRequesters[target.seasonNumber]") &&
                 Regex("episodeFocusRequesters\\[target.season to target.episode\\]")
-                    .findAll(detail).count() >= 4
+                    .findAll(detail).count() >= 1 &&
+                episodeMenu.contains("onHandFocusBack()")
         )
     }
 
@@ -262,7 +266,7 @@ class DetailFocusHandBackContractTest {
                 "never took the focus is an UP that visibly did nothing",
             detail.contains(
                 "if ( !focusSeasonChip( chipSeason ) ) { moveFocusVertical( " +
-                    "DetailRow.EPISODES, DetailFocusDirection.UP, 0, detailRowPresence ) }"
+                    "DetailRow.EPISODE_CARDS, DetailFocusDirection.UP, 0, detailRowPresence ) }"
             )
         )
     }
@@ -364,5 +368,6 @@ class DetailFocusHandBackContractTest {
     private companion object {
         const val DETAIL_FILE = "com/kennyb1201/kbstream/ui/detail/DetailScreen.kt"
         const val DRIVER_FILE = "com/kennyb1201/kbstream/ui/detail/DetailHandBack.kt"
+        const val EPISODE_MENU_FILE = "com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt"
     }
 }

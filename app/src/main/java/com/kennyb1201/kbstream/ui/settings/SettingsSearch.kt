@@ -294,7 +294,7 @@ internal object SettingsSearchIndex {
         SettingSearchEntry(
             "integrations.torbox-account-status",
             SettingsPane.INTEGRATIONS,
-            "TorBox account status",
+            "TorBox API Key",
             "torbox account status plan premium free expiry expires cooldown key verify"
         ),
         SettingSearchEntry(

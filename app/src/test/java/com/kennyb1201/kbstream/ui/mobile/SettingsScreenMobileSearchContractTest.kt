@@ -202,7 +202,7 @@ class SettingsScreenMobileSearchContractTest {
         val text = source(MOBILE)
         val from = text.indexOf("private fun SyncPaneMobile()")
         assertTrue("SyncPaneMobile is gone", from >= 0)
-        val pane = text.substring(from, minOf(from + 14_000, text.length))
+        val pane = text.substring(from, minOf(from + 30_000, text.length))
         assertTrue(
             "no sign-in surface on the phone's Sync pane",
             pane.contains("SupabaseSync.signIn(context, email, password)")

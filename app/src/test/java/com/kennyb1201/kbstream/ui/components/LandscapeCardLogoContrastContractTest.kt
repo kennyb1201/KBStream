@@ -115,7 +115,7 @@ class LandscapeCardLogoContrastContractTest {
         )
         assertTrue(
             "which is the state the corner title already keys on",
-            card.contains("val showTitle = !showLogo || !logoPainted")
+            card.contains("val showTitle = !bakedTitle && (!showLogo || !logoPainted)")
         )
     }
 

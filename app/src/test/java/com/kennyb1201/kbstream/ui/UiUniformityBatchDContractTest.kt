@@ -174,8 +174,11 @@ class UiUniformityBatchDContractTest {
     fun `the guide paints the app's void`() {
         val guide = source("ui/iptv/GuideScreen.kt")
         assertTrue(
-            "the screen root is KBVoid, so the AMOLED toggle reaches it",
-            guide.contains("fillMaxSize() .background(KBVoid)")
+            "the screen root paints KBVoid unless overlay mode asks for translucency",
+            guide.contains("val guideBackground = if (overlayMode)") &&
+                guide.contains("KBVoid.copy(alpha = OVERLAY_GUIDE_BACKGROUND_ALPHA)") &&
+                guide.contains("} else { KBVoid }") &&
+                guide.contains("fillMaxSize() .background(guideBackground)")
         )
         assertFalse(
             "and no longer a gradient whose top stop was a third background " +

@@ -119,7 +119,7 @@ class StartupLazyParkContractTest {
             val src = source(path)
             val attach = src.substringAfter("fun attachParkStore(").substringBefore("}")
             assertFalse("$path attach must not read: $forbidden", attach.contains(forbidden))
-            assertTrue("$path loads lazily at a gate", src.contains("ensureLoaded()"))
+            assertTrue("$path loads lazily at a gate", src.contains("ensureLoaded("))
         }
     }
 

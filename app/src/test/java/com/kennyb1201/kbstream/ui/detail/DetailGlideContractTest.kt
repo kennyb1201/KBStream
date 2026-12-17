@@ -40,12 +40,15 @@ class DetailGlideContractTest {
         assertEquals(
             "the page's rails - the shared RailRow plus the episode rail, which " +
                 "still supplies its own landing",
-            12,
+            13,
             source.windowCount("RailRow(") + source.windowCount("LazyRow(")
         )
+        // Twelve glides: the focusable rails except the facts strip, plus the
+        // helper definition. The provider logos LazyRow is display-only and
+        // not focusable, so it deliberately has no glide.
         assertEquals(
-            "one glide per rail EXCEPT the facts strip, plus the helper that " +
-                "installs it - a rail that lost its hook would silently walk " +
+            "one glide per focusable rail EXCEPT the facts strip, plus the helper " +
+                "that installs it - a rail that lost its hook would silently walk " +
                 "again, and nothing else in the page would notice",
             12,
             source.windowCount("rememberDetailRailGlide(")

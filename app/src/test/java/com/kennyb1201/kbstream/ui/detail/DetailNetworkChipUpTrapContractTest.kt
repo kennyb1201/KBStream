@@ -149,12 +149,12 @@ class DetailNetworkChipUpTrapContractTest {
                 "scroll disposed it - which is not the same as the row not " +
                 "being there",
             source.contains(
-                "revealAndFocusChipColumn(targetKey, anchorKey, fromColumn)"
+                "revealAndFocusChipColumn(targetKey, anchorKey, targetColumn)"
             )
         )
-        val direct = source.indexOf("focusChipColumn(targetKey, fromColumn)")
+        val direct = source.indexOf("focusChipColumn(targetKey, targetColumn)")
         val reveal = source.indexOf(
-            "revealAndFocusChipColumn(targetKey, anchorKey, fromColumn)"
+            "revealAndFocusChipColumn(targetKey, anchorKey, targetColumn)"
         )
         val fallback = source.indexOf(
             "val nextTarget = DetailFocusChain.nextRow(target, direction, presence)"

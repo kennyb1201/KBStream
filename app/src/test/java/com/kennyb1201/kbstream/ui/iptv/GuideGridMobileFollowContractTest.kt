@@ -178,12 +178,12 @@ class GuideGridMobileFollowContractTest {
             follow.contains("Log.d(TAG, \"follow window")
         )
         // 2026-11-26: the hour rollover is a second window move, so the view
-        // follows it the same way. Both resets belong to a window move - a
-        // viewer's own drag is never undone (F2b) - so the count is one per
-        // move, not one in the file.
+        // follows it the same way. The resets belong to the initial open and
+        // to window moves - a viewer's own drag is never undone (F2b) - so the
+        // count is one per opening/move, not one in the file.
         assertEquals(
-            "F2b: only the window moves scroll the axis for the viewer",
-            2,
+            "F2b: only the opening and window moves scroll the axis for the viewer",
+            3,
             Regex("scrollTo\\(0\\)").findAll(mobile).count()
         )
     }

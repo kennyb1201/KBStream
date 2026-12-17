@@ -94,13 +94,13 @@ class GuideRulerAndAxisContractTest {
     fun `entry and the sidebar collapse refresh the axis to now`() {
         assertTrue(
             "F3: guide entry calls the refresh before it lands focus",
-            grab.contains("refreshAxisOnEntry(\"guide-entry\", \"live\")")
+            grab.contains("refreshAxisOnEntry(if (overlayMode) \"overlay-entry\" else \"guide-entry\", \"live\")")
         )
         assertTrue(
             "F1: entry is a new session, so a page from an earlier visit is cleared " +
                 "before the refresh",
             grab.indexOf("pagedByViewer = false") in 0 until
-                grab.indexOf("refreshAxisOnEntry(\"guide-entry\", \"live\")")
+                grab.indexOf("refreshAxisOnEntry(if (overlayMode) \"overlay-entry\" else \"guide-entry\", \"live\")")
         )
         assertTrue(
             "F3: the sidebar -> grid collapse calls it too",

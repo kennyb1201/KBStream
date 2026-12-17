@@ -193,6 +193,7 @@ import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
 import com.kennyb1201.kbstream.ui.components.formatRuntimeLabel
@@ -13522,6 +13523,7 @@ private fun WatchProviderTile(
 ) {
     val name = provider.providerName.orEmpty()
     val logoUrl = tmdbImage(provider.logoPath, "w92")
+    val context = LocalContext.current
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -13535,7 +13537,7 @@ private fun WatchProviderTile(
         ) {
             if (logoUrl != null) {
                 AsyncImage(
-                    model = logoUrl,
+                    model = rememberLogoRequest(context, logoUrl, 44f, 44f),
                     contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

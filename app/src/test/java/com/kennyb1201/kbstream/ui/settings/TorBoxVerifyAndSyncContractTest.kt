@@ -118,7 +118,10 @@ class TorBoxVerifyAndSyncContractTest {
         assertTrue(
             "the field commits on every blur, so only a CHANGED key may clear the " +
                 "record - otherwise tapping away loses it: $setter",
-            setter.contains("if (normalized != previous) { clearTorboxVerification(context) }")
+            setter.contains(
+                "if (normalized != previous) { clearTorboxVerification(context) " +
+                    "clearTorboxAccountStatus(context) }"
+            )
         )
         assertTrue(
             "the comparison has to be against what was stored, under a mutex-free read",

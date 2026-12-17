@@ -158,7 +158,7 @@ class GuideGridRound3ContractTest {
     fun `the header toggle turns it off and the choice is remembered`() {
         assertTrue(
             "F13d: a KBCard like the rest of the header, not a bare button",
-            header.contains("if (onTogglePreview != null)") &&
+            header.contains("if (onTogglePreview != null && showPreviewToggle)") &&
                 header.contains(
                     "KBCard(onClick = onTogglePreview, modifier = downReturn.then(buttonGain))"
                 )

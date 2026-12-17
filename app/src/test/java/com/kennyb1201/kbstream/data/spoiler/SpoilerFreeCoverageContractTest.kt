@@ -303,7 +303,9 @@ class SpoilerFreeCoverageContractTest {
         // unstarted episode's card opened a menu headed by its real name - and a
         // screen reader announces that heading too, so it is the same reveal the
         // card had just refused to make.
-        val detail = readSource(DETAIL)
+        val detail = readSource(DETAIL) + readSource(
+            "com/kennyb1201/kbstream/ui/detail/DetailEpisodeMenu.kt"
+        )
         assertTrue(
             "the menu heading must be resolved through the mode's rule",
             detail.contains("val hidesEpisodeMenuTitle = SpoilerFree.hidesIdentity(")

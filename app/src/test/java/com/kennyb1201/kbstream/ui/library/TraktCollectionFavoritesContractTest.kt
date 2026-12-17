@@ -234,7 +234,7 @@ class TraktCollectionFavoritesContractTest {
         assertTrue(vm.contains("traktRepository.favorites()"))
         assertTrue(vm.contains("traktShelfLibraryList(LibrarySource.TRAKT_COLLECTION"))
         assertTrue(vm.contains("traktShelfLibraryList(LibrarySource.TRAKT_FAVORITES"))
-        assertTrue(vm.contains("libraryListsWithTraktShelves("))
+        assertTrue(vm.contains("libraryListsWithSimklShelves("))
         assertTrue(vm.contains("traktCollectionLastCount = null"))
         assertTrue(vm.contains("traktFavoritesLastCount = null"))
         assertTrue(vm.contains("lists = state.lists.filterNot { it.source.isTraktShelf }"))

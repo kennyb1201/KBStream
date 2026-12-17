@@ -155,7 +155,7 @@ class SyncRingRestoreContractTest {
             .substringAfter("private fun restoreSession(context: Context) {")
             .substringBefore("// ── Auth")
         val ringCall = restoreSession.indexOf("SyncKeyRing.restore(")
-        val signedIn = restoreSession.indexOf("_authState.value = AuthState.SignedIn(email)")
+        val signedIn = restoreSession.indexOf("_authState.value = signedInState(")
         assertTrue(
             "the ring restore must finish before SignedIn can draw the prompt",
             ringCall >= 0 && signedIn > ringCall

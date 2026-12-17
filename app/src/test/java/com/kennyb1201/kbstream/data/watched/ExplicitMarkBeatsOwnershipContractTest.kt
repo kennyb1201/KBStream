@@ -127,8 +127,9 @@ class ExplicitMarkBeatsOwnershipContractTest {
         )
         assertTrue(
             "and the live branches add or remove without a second opinion",
-            search.contains("current.add(update.key)") &&
-                search.contains("partial.add(update.key)")
+            search.contains("applyWatchStateBatch(") &&
+                search.contains("_watchedKeys.value = current") &&
+                search.contains("_partialWatchedKeys.value = partial")
         )
         assertFalse(
             "the old gate shape must not come back",

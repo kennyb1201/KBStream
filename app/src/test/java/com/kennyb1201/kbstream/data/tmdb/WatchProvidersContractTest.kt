@@ -83,7 +83,7 @@ class WatchProvidersContractTest {
         val rules = source("data/tmdb/WatchProvidersRules.kt")
         assertTrue(rules.contains("fun WatchProviders.forKids()"))
         val diagnostics = source("data/reporting/Diagnostics.kt")
-        assertTrue(diagnostics.contains("WatchProvidersTelemetry.line()"))
+        assertTrue(diagnostics.contains("WatchProvidersTelemetry.line("))
     }
 
     private fun source(relative: String): String {

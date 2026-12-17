@@ -201,8 +201,7 @@ class ContinueWatchingGhostCardContractTest {
                 "event: a reload, a resume refresh, a lag retry and a TTL expiry " +
                 "all pass through these two gates",
             2,
-            Regex("dropJustCompletedTrackerCards\\(profileSafe\\)|" +
-                "dropJustCompletedTrackerCards\\(filtered\\)").findAll(viewModel).count()
+            Regex("dropJustCompletedTrackerCards\\(\\s*(profileSafe|statusSafe|filtered)\\s*,").findAll(viewModel).count()
         )
     }
 

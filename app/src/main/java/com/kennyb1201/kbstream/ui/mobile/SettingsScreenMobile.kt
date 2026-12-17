@@ -1371,7 +1371,7 @@ private fun IntegrationsPaneMobile(
             onSave = { key -> AppPreferences.setOpensubtitlesApiKey(context, key) },
             savedDescription = "Saved — subtitle search is available in the player."
         )
-        var torboxKeyPresent by remember {
+        var torboxKeyPresent by remember(profileRowKey) {
             mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
         }
         KeyCardMobile(
