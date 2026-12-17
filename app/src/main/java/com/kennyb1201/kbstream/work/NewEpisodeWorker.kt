@@ -64,8 +64,12 @@ class NewEpisodeWorker(
             .build()
 
         private fun periodicRequest() =
-            PeriodicWorkRequestBuilder<NewEpisodeWorker>(INTERVAL_HOURS, TimeUnit.HOURS)
-                .setFlexPeriod(4, TimeUnit.HOURS)
+            PeriodicWorkRequestBuilder<NewEpisodeWorker>(
+                INTERVAL_HOURS,
+                TimeUnit.HOURS,
+                4,
+                TimeUnit.HOURS
+            )
                 .setBackoffCriteria(
                     BackoffPolicy.LINEAR,
                     WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,

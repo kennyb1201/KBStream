@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 internal object PlaybackPresence {
 
-    private val active = AtomicInteger(0)
+    private val activeCount = AtomicInteger(0)
 
     private val activeFlow = MutableStateFlow(false)
 
@@ -30,28 +30,28 @@ internal object PlaybackPresence {
 
     /** A player session started (either engine, live included). */
     fun enter() {
-        active.incrementAndGet()
+        activeCount.incrementAndGet()
         activeFlow.value = true
     }
 
     /** A player session stopped. Never goes negative, so a double exit cannot poison it. */
     fun exit() {
         while (true) {
-            val current = active.get()
+            val current = activeCount.get()
             if (current <= 0) return
-            if (active.compareAndSet(current, current - 1)) {
-                activeFlow.value = active.get() > 0
+            if (activeCount.compareAndSet(current, current - 1)) {
+                activeFlow.value = activeCount.get() > 0
                 return
             }
         }
     }
 
     /** Whether any player session is alive. */
-    val isActive: Boolean get() = active.get() > 0
+    val isActive: Boolean get() = activeCount.get() > 0
 
     /** Test seam: the counter outlives a test's process otherwise. */
     internal fun reset() {
-        active.set(0)
+        activeCount.set(0)
         activeFlow.value = false
     }
 }

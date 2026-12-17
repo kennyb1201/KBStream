@@ -57,34 +57,70 @@ class WorkerPlaybackDeferContractTest {
 
     @Test
     fun `long intervals carry flex and retry workers carry linear backoff`() {
-        val app = source("com/kennyb1201/kbstream/MainApplication.kt")
-        assertTrue(app.contains("setFlexPeriod(4, TimeUnit.HOURS)"))
-        assertTrue(app.contains("setFlexPeriod(6, TimeUnit.HOURS)"))
+        val app = flat(source("com/kennyb1201/kbstream/MainApplication.kt"))
+        assertTrue(
+            app.contains(
+                "PeriodicWorkRequestBuilder<SimklSyncWorker>( 12, TimeUnit.HOURS, 4, TimeUnit.HOURS )"
+            )
+        )
+        assertTrue(
+            app.contains(
+                "PeriodicWorkRequestBuilder<AddonManifestRefreshWorker>( 24, TimeUnit.HOURS, 6, TimeUnit.HOURS )"
+            )
+        )
         assertTrue(app.contains("BackoffPolicy.LINEAR"))
         assertTrue(app.contains("ExistingPeriodicWorkPolicy.UPDATE"))
         assertFalse("KEEP must not survive on the long workers", app.contains("ExistingPeriodicWorkPolicy.KEEP"))
 
-        val newEpisode = source("com/kennyb1201/kbstream/work/NewEpisodeWorker.kt")
-        val torBox = source("com/kennyb1201/kbstream/work/TorBoxLibraryWorker.kt")
-        val tvdb = source("com/kennyb1201/kbstream/work/TvdbUpdatesWorker.kt")
-        val cache = source("com/kennyb1201/kbstream/work/CacheMaintenanceWorker.kt")
-        val epg = source("com/kennyb1201/kbstream/data/iptv/EpgRefreshScheduler.kt")
+        val newEpisode = flat(source("com/kennyb1201/kbstream/work/NewEpisodeWorker.kt"))
+        val torBox = flat(source("com/kennyb1201/kbstream/work/TorBoxLibraryWorker.kt"))
+        val tvdb = flat(source("com/kennyb1201/kbstream/work/TvdbUpdatesWorker.kt"))
+        val cache = flat(source("com/kennyb1201/kbstream/work/CacheMaintenanceWorker.kt"))
+        val epg = flat(source("com/kennyb1201/kbstream/data/iptv/EpgRefreshScheduler.kt"))
+        assertTrue(
+            newEpisode.contains(
+                "PeriodicWorkRequestBuilder<NewEpisodeWorker>( INTERVAL_HOURS, TimeUnit.HOURS, 4, TimeUnit.HOURS )"
+            )
+        )
+        assertTrue(
+            torBox.contains(
+                "PeriodicWorkRequestBuilder<TorBoxLibraryWorker>( INTERVAL_HOURS, TimeUnit.HOURS, 4, TimeUnit.HOURS )"
+            )
+        )
+        assertTrue(
+            tvdb.contains(
+                "PeriodicWorkRequestBuilder<TvdbUpdatesWorker>( 24, TimeUnit.HOURS, 6, TimeUnit.HOURS )"
+            )
+        )
         listOf(newEpisode, torBox, tvdb).forEach { src ->
-            assertTrue(src.contains("setFlexPeriod("))
             assertTrue(src.contains("BackoffPolicy.LINEAR"))
         }
         assertTrue(cache.contains("ExistingPeriodicWorkPolicy.UPDATE"))
-        assertTrue(cache.contains("setFlexPeriod(6, TimeUnit.HOURS)"))
-        assertTrue(epg.contains("setFlexPeriod(1, TimeUnit.HOURS)"))
+        assertTrue(
+            cache.contains(
+                "PeriodicWorkRequestBuilder<CacheMaintenanceWorker>( INTERVAL_HOURS, TimeUnit.HOURS, 6, TimeUnit.HOURS )"
+            )
+        )
+        assertTrue(
+            epg.contains(
+                "PeriodicWorkRequestBuilder<EpgRefreshWorker>( REFRESH_INTERVAL_HOURS, TimeUnit.HOURS, 1, TimeUnit.HOURS )"
+            )
+        )
     }
 
     @Test
     fun `sports is excluded from playback deferral and keeps no flex`() {
-        val sports = source("com/kennyb1201/kbstream/work/SportsNotificationWorker.kt")
+        val sports = flat(source("com/kennyb1201/kbstream/work/SportsNotificationWorker.kt"))
         assertFalse(sports.contains("playbackDeferDecision"))
-        assertFalse(sports.contains("setFlexPeriod"))
+        assertTrue(
+            sports.contains(
+                "PeriodicWorkRequestBuilder<SportsNotificationWorker>( INTERVAL_MINUTES, TimeUnit.MINUTES )"
+            )
+        )
         assertTrue(sports.contains("no flex"))
     }
+
+    private fun flat(text: String): String = text.replace(Regex("\\s+"), " ")
 
     private fun source(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile

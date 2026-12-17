@@ -66,8 +66,12 @@ class TvdbUpdatesWorker(
 
         /** Arms the daily periodic round (24h). No immediate run on app start. */
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<TvdbUpdatesWorker>(24, TimeUnit.HOURS)
-                .setFlexPeriod(6, TimeUnit.HOURS)
+            val request = PeriodicWorkRequestBuilder<TvdbUpdatesWorker>(
+                24,
+                TimeUnit.HOURS,
+                6,
+                TimeUnit.HOURS
+            )
                 .setBackoffCriteria(
                     BackoffPolicy.LINEAR,
                     WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,

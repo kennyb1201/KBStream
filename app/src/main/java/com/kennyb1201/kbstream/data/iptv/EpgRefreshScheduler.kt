@@ -109,9 +109,10 @@ object EpgRefreshScheduler {
     fun schedule(context: Context) {
         val request = PeriodicWorkRequestBuilder<EpgRefreshWorker>(
             REFRESH_INTERVAL_HOURS,
+            TimeUnit.HOURS,
+            1,
             TimeUnit.HOURS
         )
-            .setFlexPeriod(1, TimeUnit.HOURS)
             .setConstraints(guideConstraints())
             .build()
 

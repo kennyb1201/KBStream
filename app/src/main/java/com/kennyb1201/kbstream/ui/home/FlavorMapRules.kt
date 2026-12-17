@@ -111,7 +111,7 @@ internal object FlavorMapRules {
             val value = row.substring(splitAt + 1).trim()
             if (rawId.isEmpty()) return@forEach
             if (value == NEGATIVE_VALUE) {
-                if (negativeFresh) negatives[rawId] = true
+                if (negativeFresh) negatives.add(rawId)
             } else {
                 val tmdbId = value.toIntOrNull()
                 if (tmdbId != null && tmdbId > 0 && positiveFresh) positives[rawId] = tmdbId

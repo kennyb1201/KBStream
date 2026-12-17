@@ -181,9 +181,10 @@ class CacheMaintenanceWorker(
                 ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<CacheMaintenanceWorker>(
                     INTERVAL_HOURS,
+                    TimeUnit.HOURS,
+                    6,
                     TimeUnit.HOURS
                 )
-                    .setFlexPeriod(6, TimeUnit.HOURS)
                     .setConstraints(constraints())
                     .build()
             )

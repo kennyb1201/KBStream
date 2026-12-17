@@ -1309,9 +1309,8 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
 
     private fun scheduleSimklPeriodicSync() {
         val request = PeriodicWorkRequestBuilder<SimklSyncWorker>(
-            12, TimeUnit.HOURS
+            12, TimeUnit.HOURS, 4, TimeUnit.HOURS
         )
-            .setFlexPeriod(4, TimeUnit.HOURS)
             .setBackoffCriteria(
                 BackoffPolicy.LINEAR,
                 WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,
@@ -1376,9 +1375,8 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
 
     private fun scheduleAddonManifestRefresh() {
         val request = PeriodicWorkRequestBuilder<AddonManifestRefreshWorker>(
-            24, TimeUnit.HOURS
+            24, TimeUnit.HOURS, 6, TimeUnit.HOURS
         )
-            .setFlexPeriod(6, TimeUnit.HOURS)
             .setBackoffCriteria(
                 BackoffPolicy.LINEAR,
                 WorkPolicies.PLAYER_DEFER_BACKOFF_MINUTES,

@@ -4923,7 +4923,7 @@ Log.d(
     }
 
     private val _refreshTrigger =
-        MutableStateFlow(0)
+        MutableStateFlow(0L)
 
 
     /**
