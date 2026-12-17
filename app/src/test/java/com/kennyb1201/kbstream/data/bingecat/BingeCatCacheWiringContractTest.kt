@@ -84,8 +84,10 @@ class BingeCatCacheWiringContractTest {
             "the backoff is a gate on BOTH sides of the lock, beside the park - " +
                 "each gate now also carries the explicit-refresh predicate (F1.5), " +
                 "so the two facts are counted separately",
-            snapshotFn().split("bingeCatReadParkMs() > 0L").size == 3 &&
-                snapshotFn().split("failedRecently(nowMs)").size == 3
+            // Three gates each carry both facts: fast revalidation, the outer
+            // non-forced gate, and the re-check inside the lock.
+            snapshotFn().split("bingeCatReadParkMs()").size == 4 &&
+                snapshotFn().split("failedRecently(nowMs)").size == 4
         )
         assertTrue(
             "and it is one cache window now (spec 2026-11-30, F3), not the " +

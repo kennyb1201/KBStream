@@ -1123,8 +1123,8 @@ class CwLocalIncrementalPublishContractTest {
         // the walk still cannot reach an invented S1E1.
         assertTrue(
             "a cold snapshot is recorded per leg, not as a failed read only",
-            listOf("\"simkl\"", "\"mdblist\"", "\"trakt\"").all { leg ->
-                preload.contains("coldTrackerLegs += $leg")
+            listOf("s", "m", "t").all { prefix ->
+                preload.contains("$prefix.third?.let { coldTrackerLegs += it }")
             }
         )
         assertTrue(
@@ -1205,10 +1205,10 @@ class CwLocalIncrementalPublishContractTest {
             "and the resolver it calls is asked for it as well",
             resolveCall.contains("cacheOnlyTrackers = true")
         )
-        assertFalse(
-            "the build must not borrow the near-position mode: it reads neither counts " +
-                "nor a window, and that flag changes the resolve itself",
-            build.contains("nearPositionOnly = true")
+        assertTrue(
+            "the build tries the near-position resolve first and falls back to the full walk",
+            build.contains("nearPositionOnly = true") &&
+                build.contains("nearPositionOnly = false")
         )
 
         val resolverStart =

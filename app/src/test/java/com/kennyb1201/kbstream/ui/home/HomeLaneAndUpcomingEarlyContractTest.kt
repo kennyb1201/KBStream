@@ -93,16 +93,17 @@ class HomeLaneAndUpcomingEarlyContractTest {
     fun `Upcoming publishes its carried cards before the local leg runs`() {
         val early = home.indexOf("val early = buildUpcomingSchedule(")
         val earlyPublish = home.indexOf("_upcomingSchedule.value = early")
-        val local = home.indexOf("val local = loadLocalCaughtUpUpcomingItems()")
-        val late = home.indexOf("val schedule = buildUpcomingSchedule(repaired + simkl + local)")
-        assertTrue("the early list is built first", early >= 0)
+        val localLeg = home.indexOf("val localDeferred = async {")
+        val localLoad = home.indexOf("loadLocalCaughtUpUpcomingItems()", localLeg)
+        val late = home.indexOf("val builtSchedule = buildUpcomingSchedule(repaired + simkl + local)")
+        assertTrue("the early list is built first", early >= 0 && localLeg > 0)
         assertTrue(
             "the rail is published BEFORE the 15.5 s local leg, which is the " +
                 "whole of F4: the two-phase publish existed and its first phase " +
                 "waited on the slowest leg",
-            early < earlyPublish && earlyPublish < local
+            early < earlyPublish && earlyPublish < localLeg
         )
-        assertTrue("and the local answer still republishes", late > local)
+        assertTrue("and the local answer still republishes", late > localLoad)
     }
 
     @Test

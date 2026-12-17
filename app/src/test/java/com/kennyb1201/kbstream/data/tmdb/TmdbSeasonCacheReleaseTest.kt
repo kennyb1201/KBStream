@@ -84,7 +84,7 @@ class TmdbSeasonCacheReleaseTest {
             "the entry cap is what keeps a surviving cache from growing past " +
                 "what browsing already allowed it",
             repository.contains(
-                "pruneCache(seasonEpisodesCache, MAX_SEASON_ENTRIES) { it.first }"
+                "pruneCache(seasonEpisodesCache, seasonCap, now) { it.first }"
             )
         )
     }
@@ -93,7 +93,7 @@ class TmdbSeasonCacheReleaseTest {
     fun `diagnostics can still see how full it is`() {
         assertTrue(
             "the exemption is only safe to reason about if its size is reportable",
-            repository.contains("season=\${seasonEpisodesCache.size}/\$MAX_SEASON_ENTRIES")
+            repository.contains("season=\${seasonEpisodesCache.size}/\$seasonCap")
         )
     }
 

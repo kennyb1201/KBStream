@@ -173,7 +173,8 @@ class BillboardDigitalReleaseFilterContractTest {
         )
         assertTrue(
             "the rail loader still applies the ceiling AND the digital filter, once",
-            source(TMDB).contains("The app-wide digital-release filter runs here too")
+            source(TMDB).contains("filterByHomeAvailability(distinct)") &&
+                source(TMDB).contains("if (isDigitalFilterEnabled()) {")
         )
         assertFalse(
             "the shared MobileBillboard adds no filter of its own - phone and TV " +

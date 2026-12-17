@@ -51,11 +51,14 @@ class DetailTrailerWiringContractTest {
         val tv = read("com/kennyb1201/kbstream/ui/settings/SettingsScreen.kt")
         listOf(
             "Hero Trailer Autoplay",
-            "Hero Trailer Delay",
             "Mute Hero Trailers"
         ).forEach { text ->
             assertTrue("TV Settings must keep $text", tv.contains(text))
         }
+        assertTrue(
+            "TV Settings must keep the Hero Trailer Delay row",
+            tv.contains("HeroTrailerDelayRow(")
+        )
         listOf(
             "Detail trailer autoplay",
             "Detail trailer delay",

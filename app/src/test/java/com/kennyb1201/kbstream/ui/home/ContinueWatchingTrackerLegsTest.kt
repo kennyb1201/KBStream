@@ -186,11 +186,11 @@ class ContinueWatchingTrackerLegsTest {
         )
 
     private fun bingeCatLoader() =
-        slice(viewModel(), "private suspend fun loadBingeCatUpNextItems()", "\n    /**")
+        slice(viewModel(), "private suspend fun loadBingeCatUpNextItems(", "\n    /**")
 
     private fun traktLoader() = slice(
         viewModel(),
-        "private suspend fun loadTraktNextEpisodeUpNextItems()",
+        "private suspend fun loadTraktNextEpisodeUpNextItems(",
         "\n    /**"
     )
 
@@ -215,10 +215,10 @@ class ContinueWatchingTrackerLegsTest {
     )
 
     private fun simklLoader() =
-        slice(viewModel(), "private suspend fun loadSimklUpNextItems()", "\n    /**")
+        slice(viewModel(), "private suspend fun loadSimklUpNextItems(", "\n    /**")
 
     private fun caughtUpUpcomingLoader() =
-        slice(viewModel(), "private suspend fun loadCaughtUpUpcomingItems()", "\n    /**")
+        slice(viewModel(), "private suspend fun loadCaughtUpUpcomingItems(", "\n    /**")
 
     @Test
     fun `the Trakt feed is read whenever Trakt is configured`() {
@@ -531,7 +531,7 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "the leg hands its snapshot to each card's preload",
-            vm.contains("bingeCatHistory =\n                                            BingeCatHistoryRead.Read(snapshot)")
+            vm.contains("bingeCatHistory = BingeCatHistoryRead.Read(snapshot)")
         )
     }
 

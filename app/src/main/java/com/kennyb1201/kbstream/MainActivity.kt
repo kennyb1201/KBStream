@@ -6789,8 +6789,7 @@ private fun PostUpdatePopupDialog(
             ) {
                 DialogPlate(
                     mobile = mobile,
-                    modifier = Modifier
-                        .weight(1f)
+                    modifier = Modifier.weight(1f)
                         .heightIn(min = 48.dp)
                         .then(
                             if (!mobile) Modifier.focusRequester(openFocus) else Modifier
@@ -6801,8 +6800,7 @@ private fun PostUpdatePopupDialog(
                 }
                 DialogPlate(
                     mobile = mobile,
-                    modifier = Modifier
-                        .weight(1f)
+                    modifier = Modifier.weight(1f)
                         .heightIn(min = 48.dp),
                     onClick = onDismiss
                 ) {

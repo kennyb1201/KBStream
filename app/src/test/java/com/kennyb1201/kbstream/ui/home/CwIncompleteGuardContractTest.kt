@@ -200,11 +200,11 @@ class CwIncompleteGuardContractTest {
             "coldness is recorded per leg, not as one anonymous flag",
             preload.contains("val coldTrackerLegs = mutableSetOf<String>()")
         )
-        listOf("simkl", "mdblist", "trakt").forEach { leg ->
+        listOf("s", "m", "t").forEach { prefix ->
             assertTrue(
-                "$leg records its cold leg by name, so a leg that answers later can be " +
+                "$prefix records its cold leg by name, so a leg that answers later can be " +
                     "cleared without discarding the others",
-                preload.contains("if (cacheOnlyTrackers) coldTrackerLegs += \"$leg\"")
+                preload.contains("$prefix.third?.let { coldTrackerLegs += it }")
             )
         }
         assertTrue(

@@ -139,18 +139,19 @@ class RailSeasonCacheContractTest {
             repository.contains("private val MAX_SEASON_ENTRIES = 3000")
         )
         assertTrue(
-            "MAX_DETAIL_ENTRIES sizes detail AND rail - a change to it moves both, " +
-                "which is why the decision lives in one spec",
-            repository.contains("pruneCache(detailCache, MAX_DETAIL_ENTRIES) { it.first }") &&
+            "the effective detail cap sizes detail AND rail - a change to it moves " +
+                "both, which is why the decision lives in one spec",
+            repository.contains("pruneCache(detailCache, detailCap, now) { it.first }") &&
                 repository.contains(
-                    "pruneCache(railDetailCache, MAX_DETAIL_ENTRIES) { it.first }"
+                    "pruneCache(railDetailCache, detailCap, now) { it.first }"
                 )
         )
         assertTrue(
             "and pruning leaves headroom under the cap, so a full cache does not " +
                 "sort itself on every lookup",
             repository.contains("if (cache.size <= cap) return 0") &&
-                repository.contains("evictOldest(cache, stamp, cap - cap / 8)")
+                repository.contains("val target = cap - cap / 8") &&
+                repository.contains(".sortedBy { stamp(it.value) }")
         )
         assertTrue(
             "and there is still exactly one eviction function, shared",

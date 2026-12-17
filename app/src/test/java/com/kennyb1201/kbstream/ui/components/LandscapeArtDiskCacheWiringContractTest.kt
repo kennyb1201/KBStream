@@ -99,9 +99,10 @@ class LandscapeArtDiskCacheWiringContractTest {
                 "val art = landscapeArtEntry(tmdbArt = cached, request = request)"
             )
         )
+        val flat = resolve.replace(Regex("\\s+"), " ")
         assertTrue(
             "and the lookup's answer is merged the same way",
-            resolve.contains("landscapeArtEntry(\n                tmdbArt = tmdbArt,\n                request = request\n            )")
+            flat.contains("landscapeArtEntry( tmdbArt = tmdbArt, request = request )")
         )
     }
 
@@ -109,11 +110,11 @@ class LandscapeArtDiskCacheWiringContractTest {
     fun `only the PRE-MERGE pair is stored`() {
         val resolve = resolve()
         val writeDisk = writeDisk()
+        val writeAt = resolve.indexOf("if (answered) writeDiskArt(repository, request, tmdbArt)")
         assertTrue(
             "the write carries the pair the resolver produced, before the merge",
-            resolve.contains("if (answered) writeDiskArt(repository, request, tmdbArt)") &&
-                resolve.indexOf("writeDiskArt(repository, request, tmdbArt)") <
-                resolve.indexOf("landscapeArtEntry(\n                tmdbArt = tmdbArt")
+            writeAt >= 0 &&
+                resolve.indexOf("tmdbArt = tmdbArt", writeAt) > writeAt
         )
         assertTrue(
             "and the row is built from that pair, not from a merged entry",
@@ -223,7 +224,9 @@ class LandscapeArtDiskCacheWiringContractTest {
         // behaviour is pinned where the resolvers are.
         assertTrue(
             "a tmdb-only row resolves by its TMDB id, as the rails' ids require",
-            body.contains("getDetailByTmdbId(tmdbId, request.type)")
+            body.contains("lookupDetailByTmdbId(") &&
+                body.contains("tmdbId = tmdbId,") &&
+                body.contains("type = request.type,")
         )
     }
 

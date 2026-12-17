@@ -109,16 +109,16 @@ class BingeCatWalkParkTest {
             walk.contains("BingeCatWalkServeRules.decide(") &&
                 walk.contains("return@withLock serveKept(kept, nowMs)")
         )
+        val readParkAt = walk.indexOf(
+            "bingeCatReadParkMs() > 0L || (resumable == null && " +
+                "failedRecently(nowMs))"
+        )
+        val walkGateAt = walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))", readParkAt)
         assertTrue(
             "and that check sits between the read park and the walk itself, so " +
                 "a forced read cannot reach the network past it",
-            walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") >
-                walk.indexOf(
-                    "bingeCatReadParkMs() > 0L || (resumable == null && " +
-                        "failedRecently(nowMs))"
-                ) &&
-                walk.indexOf("bingeCatWalkParkMs(walkParkTag(token))") <
-                walk.indexOf("watchedHistoryWalk.walk(")
+            readParkAt >= 0 && walkGateAt > readParkAt &&
+                walkGateAt < walk.indexOf("watchedHistoryWalk.walk(", walkGateAt)
         )
         assertTrue(
             "and the tag is a hash of the token, never the token itself",

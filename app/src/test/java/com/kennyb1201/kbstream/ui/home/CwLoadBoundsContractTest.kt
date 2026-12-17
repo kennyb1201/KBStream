@@ -347,9 +347,10 @@ class CwLoadBoundsContractTest {
         assertTrue(
             "S5: the build phase is bracketed around the whole await",
             body.contains("val buildStartedMs = clockMs()") &&
-                body.contains("val built = coroutineScope {") &&
+                body.contains("val results = arrayOfNulls<UpNextItem>(candidates.size)") &&
                 body.indexOf("val buildStartedMs = clockMs()") <
-                body.indexOf("val built = coroutineScope {") &&
+                body.indexOf("coroutineScope {") &&
+                body.contains("val built = results.filterNotNull()") &&
                 body.contains("buildMs = clockMs() - buildStartedMs")
         )
     }
@@ -587,7 +588,7 @@ class CwLoadBoundsContractTest {
             )
             assertTrue(
                 "$name still bounds PARALLELISM, which is not a count",
-                body.contains("Semaphore(")
+                body.contains("Semaphore(") || body.contains("buildInRecencyBatches(")
             )
         }
 
@@ -599,7 +600,7 @@ class CwLoadBoundsContractTest {
         )
         assertTrue(
             "and it still bounds PARALLELISM",
-            bingeCat.contains("Semaphore(")
+            bingeCat.contains("Semaphore(") || bingeCat.contains("buildInRecencyBatches(")
         )
 
         assertFalse(
@@ -618,8 +619,9 @@ class CwLoadBoundsContractTest {
         )
         assertTrue(
             "and the Simkl leg still maps the whole feed through its bounds",
-            loader("private suspend fun loadSimklUpNextItems(").contains(".map {") ||
-                loader("private suspend fun loadSimklUpNextItems(").contains(".mapNotNull {")
+            loader("private suspend fun loadSimklUpNextItems(").contains("buildInRecencyBatches(") &&
+                loader("private suspend fun loadSimklUpNextItems(")
+                    .contains("concurrency = MAX_CONCURRENT_SIMKL_UP_NEXT_LOOKUPS")
         )
     }
 

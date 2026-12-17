@@ -378,7 +378,7 @@ private fun MobileNavItem(
             color = contentColor,
             style = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(
                 fontSize = 11.sp,
-                lineHeight = 13.sp,
+                lineHeight = 12.sp,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                 textAlign = TextAlign.Center
             ),

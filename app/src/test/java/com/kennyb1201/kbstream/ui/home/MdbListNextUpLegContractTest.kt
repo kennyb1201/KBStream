@@ -49,10 +49,10 @@ class MdbListNextUpLegContractTest {
         val model = source(VIEW_MODEL)
         assertTrue(
             "the leg exists, or this slice is not the slice",
-            model.contains("private suspend fun loadMdbListNextEpisodeUpNextItems(): MdbListNextUpResult {")
+            model.contains("private suspend fun loadMdbListNextEpisodeUpNextItems(")
         )
         return model
-            .substringAfter("private suspend fun loadMdbListNextEpisodeUpNextItems(): MdbListNextUpResult {")
+            .substringAfter("private suspend fun loadMdbListNextEpisodeUpNextItems(")
             .substringBefore("    /**\n     * Builds one Continue Watching card from a paused MDBList session.")
     }
 
@@ -116,7 +116,7 @@ class MdbListNextUpLegContractTest {
         assertTrue(
             "the paused leg's concurrency bound is still there: it bounds " +
                 "parallelism, not count",
-            leg.contains("Semaphore(MDBLIST_UP_NEXT_CONCURRENCY)")
+            leg.contains("concurrency = MDBLIST_UP_NEXT_CONCURRENCY")
         )
     }
 
@@ -160,10 +160,10 @@ class MdbListNextUpLegContractTest {
     fun `one unbuildable show drops that row only`() {
         val leg = loader()
         assertTrue(
-            "per-row runCatchingCancellable().getOrNull(), as every tracker leg does",
-            leg.contains("runCatchingCancellable {") &&
-                leg.contains(".awaitAll()") &&
-                leg.contains(".filterNotNull()")
+            "the per-row batch builder keeps the other shows when one build fails",
+            leg.contains("buildInRecencyBatches(") &&
+                leg.contains("build = { showKey ->") &&
+                leg.contains("dedupeTrackerNextEpisodeCards(built)")
         )
     }
 
@@ -224,11 +224,11 @@ class MdbListNextUpLegContractTest {
         assertTrue(
             "no key clears the slot (the paused half is empty without one)",
             block.contains("MdbListNextUpResult.NotConfigured ->") &&
-                // Four mentions, not two, since 2026-12-14: the two failures
-                // NAME the slot in a noteNotAnswered instead of arriving, so a
-                // paste can tell "still waiting" from "did not answer".
-                count(block, "TrackerFeed.MDBLIST") == 4 &&
+                // Five mentions now: the partial-next update and the two
+                // failures that NAME the slot in a noteNotAnswered.
+                count(block, "TrackerFeed.MDBLIST") == 5 &&
                 count(block, "arrivals.arrive(") == 2 &&
+                count(block, "arrivals.arrivePartial(") == 1 &&
                 count(block, "arrivals.noteNotAnswered(") == 2
         )
         val failed = block.substringAfter("is MdbListNextUpResult.Failed ->")

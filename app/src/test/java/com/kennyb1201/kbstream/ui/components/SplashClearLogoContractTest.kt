@@ -161,7 +161,9 @@ class SplashClearLogoContractTest {
         assertTrue(
             "the cached enriched lookup the ExoPlayer splash uses, called with " +
                 "the id the ladder hands it",
-            shared.contains("fetchEnrichedMetaCached(id, normalized)") &&
+            shared.contains("fetchEnrichedMetaCached(") &&
+                shared.contains("imdbId = id,") &&
+                shared.contains("type = normalized,") &&
                 shared.contains("bestLogoPath()")
         )
         assertTrue(

@@ -72,11 +72,11 @@ class LocalNextUpFlavorPassTest {
             flavorPass.contains("awaitHeroIdle()") && flavorPass.contains("yieldToWalk()")
         )
         assertTrue(
-            "the request count is still bounded by the shared TMDB semaphore",
+            "the request count is still bounded by the shared TMDB lookup gate",
             home.contains("private suspend fun seriesDetailFor(") &&
                 home.substringAfter("private suspend fun seriesDetailFor(")
                     .substringBefore("private suspend fun seriesDetailLookup(")
-                    .contains("tmdbLookupSemaphore.withPermit {")
+                    .contains("tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN)")
         )
     }
 
@@ -85,7 +85,10 @@ class LocalNextUpFlavorPassTest {
         assertTrue(
             "the pass keeps the miss kind so it can tell NotFound/Unresolvable from Transient",
             flavorPass.contains("rawId to seriesDetailLookup(rawId)") &&
-                home.contains("if (lookup.namesNoTitle) resolvedUnresolvedIds += rawId")
+                home.contains(
+                    "if (lookup.namesNoTitle || lookup is TmdbDetailLookup.Transient) {" +
+                        "\n                        resolvedUnresolvedIds += rawId"
+                )
         )
         assertTrue(
             "a remembered negative answers the identity question without a request",

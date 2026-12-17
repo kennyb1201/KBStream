@@ -497,9 +497,9 @@ class UpcomingBuildTimingContractTest {
                 "leg (a), the repair" to
                     "stats.repairMs = SystemClock.elapsedRealtime() - repairStartedAtMs",
                 "the Simkl leg" to
-                    "stats.simklMs = SystemClock.elapsedRealtime() - simklStartedAtMs",
+                    "stats.simklMs = SystemClock.elapsedRealtime() - startedAtMs",
                 "the local leg" to
-                    "stats.localMs = SystemClock.elapsedRealtime() - localStartedAtMs",
+                    "stats.localMs = SystemClock.elapsedRealtime() - startedAtMs",
                 "the schedule builder" to
                     "stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt"
             )

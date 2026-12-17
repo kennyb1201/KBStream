@@ -265,7 +265,9 @@ class HomeRailManagerLibraryRowsContractTest {
             "and the landscape resolver takes the same branch, so a tmdb-only row " +
                 "gets its backdrop and wordmark too - one fix for poster and still",
             landscapeArt.contains("val tmdbId = ImageOverrides.tmdbIdOf(request.id)") &&
-                landscapeArt.contains("repository.getDetailByTmdbId(tmdbId, request.type)")
+                landscapeArt.contains("repository.lookupDetailByTmdbId(") &&
+                landscapeArt.contains("tmdbId = tmdbId,") &&
+                landscapeArt.contains("type = request.type,")
         )
         assertTrue(
             "both doors file under one cache key, so a title resolved by either is " +
