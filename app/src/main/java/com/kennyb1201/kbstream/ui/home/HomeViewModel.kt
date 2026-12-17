@@ -57,6 +57,9 @@ import com.kennyb1201.kbstream.data.reporting.UpcomingDiagTrace
 import com.kennyb1201.kbstream.data.simkl.SimklContinueWatchingItem
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
+import com.kennyb1201.kbstream.data.simkl.SimklStatusRules
+import com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+import com.kennyb1201.kbstream.data.simkl.setSimklStatus
 import com.kennyb1201.kbstream.data.simkl.UPCOMING_DIAGNOSTICS
 import com.kennyb1201.kbstream.data.trakt.TraktPlaybackSession
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -88,6 +91,7 @@ import com.kennyb1201.kbstream.ui.components.landscapeArtFor
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.ui.components.landscapeArtUrls
+import com.kennyb1201.kbstream.ui.components.resolveFanartLandscapeArt
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -672,6 +676,10 @@ class HomeViewModel @Inject constructor(
 
     private val dismissedContinueWatching: MutableMap<String, Long> =
         loadDismissedContinueWatching()
+
+    /** Per-profile durable hold/drop suppression (spec 2026-12-16, §3). */
+    private var explicitStatusSuppression: Map<String, String> =
+        SimklStatusSuppression.load(getApplication())
 
     /**
      * Where the viewer left Home: the rails list's first visible row, and the
@@ -5018,6 +5026,8 @@ Log.d(
 
                     dismissedContinueWatching.clear()
                     dismissedContinueWatching.putAll(loadDismissedContinueWatching())
+                    explicitStatusSuppression =
+                        SimklStatusSuppression.load(getApplication())
 
                     _watchedKeys.value = emptySet()
                     _partialWatchedKeys.value = emptySet()
@@ -5352,6 +5362,61 @@ Log.d(
     }
 
     /**
+     * Explicit Simkl status write from a Continue Watching menu (F1).
+     *
+     * Hold/drop records the per-profile suppression BEFORE the remote write is
+     * sent, then removes the card immediately (the write may queue offline).
+     * Watching revives: clears suppression and returns the title to Simkl's
+     * watching bucket. The write is queued/parked through the completion queue.
+     */
+    fun setContinueWatchingStatus(item: UpNextItem, status: String) {
+        val normalized = status.trim().lowercase()
+        if (!SimklStatusRules.isWritableStatus(normalized)) return
+        val mediaType = upNextMediaType(item.parentType).let {
+            if (it == "movie") "movie" else "series"
+        }
+        if (SimklStatusRules.rejectedMovieHold(mediaType, normalized)) return
+        val raw = item.parentId?.trim().orEmpty()
+        val imdbId = raw.takeIf { it.startsWith("tt") }
+        val tmdbId = item.tmdbId?.takeIf { it > 0 }
+            ?: raw.removePrefix("tmdb:").toIntOrNull()
+                ?.takeIf { raw.startsWith("tmdb:") && it > 0 }
+        val simklId = raw.removePrefix("simkl:").toIntOrNull()
+            ?.takeIf { raw.startsWith("simkl:") && it > 0 }
+        val keys = upNextDismissalKeys(item) +
+            SimklStatusRules.suppressionKeys(mediaType, imdbId, tmdbId, simklId, item.title)
+        if (keys.isEmpty()) return
+        val app = getApplication<Application>()
+        val reason = SimklStatusRules.reasonWord(normalized)
+        if (reason != null) {
+            // Optimistic local truth first: the card leaves before the network.
+            SimklStatusSuppression.suppress(app, keys, normalized)
+            explicitStatusSuppression = SimklStatusSuppression.load(app)
+            _upNext.value = _upNext.value.filterNot { card ->
+                upNextDismissalKeys(card).any { it in keys }
+            }
+            _refreshTrigger.value += 1
+        } else if (normalized == SimklStatusRules.WATCHING) {
+            if (SimklStatusSuppression.clear(app, keys)) {
+                explicitStatusSuppression = SimklStatusSuppression.load(app)
+            }
+        }
+        viewModelScope.launch {
+            runCatchingCancellable {
+                simklRepository.setSimklStatus(
+                    mediaType = mediaType,
+                    imdbId = imdbId,
+                    tmdbId = tmdbId,
+                    simklId = simklId,
+                    title = item.showTitle ?: item.title,
+                    to = normalized
+                )
+            }
+            _refreshTrigger.value += 1
+        }
+    }
+
+    /**
      * Long-press "Mark as Watched" on a Continue Watching card.
      *
      * A movie is marked watched through the shared whole-title path; a card
@@ -5386,6 +5451,13 @@ Log.d(
                 }
 
                 persistDismissedContinueWatching()
+
+                // Mark-watched clears any hold/drop suppression for this title
+                // (spec 2026-12-16, §3).
+                if (SimklStatusSuppression.clear(getApplication(), upNextDismissalKeys(item))) {
+                    explicitStatusSuppression =
+                        SimklStatusSuppression.load(getApplication())
+                }
 
                 when (target) {
                     is UpNextWatchedTarget.WholeTitle ->
@@ -6069,14 +6141,38 @@ Log.d(
         // [applyTrackerTitleOwnership]).
         val profileSafe = applyTrackerTitleOwnership(kidsSafe)
 
+        // Explicit hold/drop suppression (spec 2026-12-16, §3): a title the
+        // viewer held or dropped in KBStream leaves Continue Watching AND
+        // Upcoming locally, regardless of which other leg still says watching.
+        // It writes nothing to other trackers; revive/mark-watched clears it.
+        val statusSuppressedCards = mutableListOf<Pair<UpNextItem, String>>()
+        val statusSafe = profileSafe.filter { item ->
+            val reason = upNextExplicitStatusReason(item, explicitStatusSuppression)
+            if (reason != null) {
+                statusSuppressedCards += item to reason
+                false
+            } else {
+                true
+            }
+        }
+        statusSuppressedCards.forEach { (item, reason) ->
+            val cardEpisode = item.season?.let { season ->
+                item.episode?.let { episode -> "S${season}E${episode}" }
+            } ?: "unknown"
+            CwLoadTrace.noteSkip(
+                "show=${upNextGroupingKeys(item).firstOrNull() ?: "unknown"} " +
+                    "card=$cardEpisode reason=$reason"
+            )
+        }
+
         if (
             dismissedContinueWatching.isEmpty() ||
-            profileSafe.isEmpty()
+            statusSafe.isEmpty()
         ) {
             // Both halves of this early return still run the drop (Upcoming
             // passes its flag straight through - see [upcoming]).
-            val kept = if (upcoming) profileSafe else dropJustCompletedTrackerCards(profileSafe)
-            noteCwSuppressed(kept, profileSafe, "just-completed")
+            val kept = if (upcoming) statusSafe else dropJustCompletedTrackerCards(statusSafe)
+            noteCwSuppressed(kept, statusSafe, "just-completed")
             return kept
         }
 
@@ -6084,7 +6180,7 @@ Log.d(
             false
 
         val filtered =
-            profileSafe.filter { item ->
+            statusSafe.filter { item ->
 
                 // Every id flavor the card carries is checked, and a re-armed
                 // card clears all of them (see
@@ -6113,7 +6209,7 @@ Log.d(
             }
 
         // Every card the dismissal gate just dropped, named (F5 remainder).
-        noteCwSuppressed(filtered, profileSafe, "dismissed")
+                    noteCwSuppressed(filtered, statusSafe, "dismissed")
 
         if (changed) {
 
@@ -17216,7 +17312,12 @@ private suspend fun calculateEpisodesRemaining(
         PerfTrace.recordCount("home.artSrc.$lookupSource", 1)
 
         val art =
-            detail.landscapeArtUrls()
+            resolveFanartLandscapeArt(
+                fanart = fanartArtRepository,
+                detail = detail,
+                request = request,
+                tmdbArt = detail.landscapeArtUrls(overrides = emptyMap())
+            )
 
         val elapsedMs =
             android.os.SystemClock.elapsedRealtime() - startedAtMs

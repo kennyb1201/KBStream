@@ -267,3 +267,55 @@ Record: terms page read on **2026-12-16** ; URL/version
 confirmed KBStream's AniList use is permitted) ; answer/acceptance **owner
 decision (Kenny)** dated **2026-12-16** ; writes enabled for public release:
 **yes** ; fallback flag verified on **2026-12-16** (`ANILIST_WRITES_ENABLED = true`).
+
+## Google sign-in + TV pairing (spec 2026-12-16)
+
+### Owner steps O1–O7 (browser work; desktop mode recommended)
+
+- [ ] **O1 (first, before anyone enables Google):** Supabase dashboard →
+  Authentication → Sign In / Providers → Email → turn **Confirm email ON**.
+  Verify with a throwaway sign-up.
+- [ ] **O2:** Google Cloud Console → create project → Google Auth Platform:
+  Audience **External**; scopes `openid`, `email`, `profile` only; branding
+  app name "KBStream" + privacy URL; **Publish** the app.
+- [ ] **O3:** Clients → **Web application** client: Authorized redirect URI
+  exactly `https://dnmmepgtpelnznudfnbu.supabase.co/auth/v1/callback` (copy from
+  Supabase provider page). Save Client ID + Secret. Add **Android** client(s)
+  for the package name + SHA-1 of each signing cert (release, debug optional,
+  Play App Signing when it exists). The agent supplies SHA-1; Kenny never handles
+  keystore files.
+- [ ] **O4:** Supabase → Authentication → Sign In / Providers → **Google**:
+  enable; Client IDs = web ID first, then Android ID(s), comma-separated;
+  Client Secret = web secret; **Skip nonce check OFF**. Authentication →
+  settings: **Enable Manual Linking ON**. URL Configuration: keep
+  `kbstream://auth/recovery` allow-listed. No new redirect needed for native or
+  pairing flows.
+- [ ] **O5:** Email templates: "Magic link or OTP" and "Confirm sign up" include
+  `{{ .Token }}` (6-digit code) with KBStream wording.
+- [ ] **O6:** Run `docs/supabase_tv_pairing.sql`; deploy
+  `supabase/functions/tv-pairing/index.ts` and follow its README (Verify JWT
+  OFF); keep the service-role key in the function environment only. Set repo
+  variable `TV_PAIRING_ENABLED=true` only after deployment. Run
+  `docs/supabase_rls_verify.sql`: `tv_pairing` rows must PASS.
+- [ ] **O7:** GitHub secret `GOOGLE_WEB_CLIENT_ID` = web client ID. Next build
+  shows the Google button. Rollback = remove secret/rebuild or disable the
+  provider in the dashboard; email/password keeps working.
+
+### Field checks (narrow diagnostics: `auth method=google|otp|pairing|email ring=unlocked|locked|created link=none|auto|manual`)
+
+1. [ ] Phone new Google account → set sync password → keys sync.
+2. [ ] Phone existing email account, Google same email → same data, no
+   duplicate, password door still works.
+3. [ ] TV QR pairing approved on phone → TV signed in → unlock with sync
+   password → SECRET data present; sign out phone, TV stays in.
+4. [ ] TV OTP code sign-in (Fire Stick) → unlock → data present.
+5. [ ] New device Google sign-in, wrong sync password → locked, plain sync
+   only, row intact; correct password → unlocked.
+6. [ ] Skip unlock (NOT NOW) → restore popup next launch, copy correct.
+7. [ ] Google different email → empty-account notice, sign-out path works.
+8. [ ] Delete account (Google-created, password set) in-app succeeds.
+9. [ ] Provider disabled in dashboard → plain error copy, email door fine.
+
+Sequence: gate refactor + phone (dark) → O1–O5, O7 → field 1,2,5–9 → pairing
+function + TV UI → O6 → field 3,4. Do not enable O4 before O1. Do not ship the
+TV button before O6.

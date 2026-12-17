@@ -8,6 +8,8 @@ import com.kennyb1201.kbstream.data.reporting.LibraryRailArtTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.reporting.libraryRailCarriedArtLine
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
+import com.kennyb1201.kbstream.data.simkl.getSimklCustomListItems
+import com.kennyb1201.kbstream.data.simkl.getSimklStatusShelf
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
@@ -679,6 +681,38 @@ object LibraryHomeRailItems {
             }
         }
 
+        LibrarySource.TRAKT_COLLECTION,
+        LibrarySource.TRAKT_FAVORITES -> {
+            val repository = TraktRepository.getInstance(context)
+            val result = runCatchingCancellable {
+                if (source == LibrarySource.TRAKT_COLLECTION) {
+                    repository.collection()
+                } else {
+                    repository.favorites()
+                }
+            }.getOrNull()
+            if (result == null || !result.answered) return null
+            result.entries.mapNotNull { entry ->
+                val media = entry.media
+                val title = media.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val imdbId = media.ids?.imdb?.takeIf { it.isNotBlank() }
+                val tmdbId = media.ids?.tmdb?.takeIf { it > 0 }
+                if (imdbId == null && tmdbId == null) return@mapNotNull null
+                LibraryItem(
+                    source = source,
+                    mediaType = if (entry.isMovie) "movie" else "series",
+                    title = title,
+                    year = media.year?.takeIf { it > 0 },
+                    posterUrl = media.images?.poster?.firstOrNull()
+                        ?.takeIf { it.isNotBlank() },
+                    imdbId = imdbId,
+                    tmdbId = tmdbId,
+                    listName = pin.name,
+                    listRemoteId = pin.id
+                )
+            }
+        }
+
         LibrarySource.MDBLIST_WATCHLIST -> {
             // A null is an INCOMPLETE walk (see MdbListClient.getWatchlist), so
             // it is the same "no answer" the Library treats as a failure: the
@@ -734,6 +768,32 @@ object LibraryHomeRailItems {
         LibrarySource.SIMKL_WATCHLIST -> {
             SimklRepository.getInstance(context).getWatchlistItems()
                 .map { item -> item.copy(listName = pin.name) }
+        }
+
+        // Simkl's read-only status shelves (spec 2026-12-16, F2).
+        LibrarySource.SIMKL_ON_HOLD,
+        LibrarySource.SIMKL_DROPPED -> {
+            val status = if (source == LibrarySource.SIMKL_ON_HOLD) {
+                com.kennyb1201.kbstream.data.simkl.SimklStatusRules.HOLD
+            } else {
+                com.kennyb1201.kbstream.data.simkl.SimklStatusRules.DROPPED
+            }
+            val read = SimklRepository.getInstance(context).getSimklStatusShelf(status)
+            if (!read.answered) return null
+            read.items.map { item -> item.copy(listName = pin.name) }
+        }
+
+        // One Simkl PRO/VIP custom list (spec 2026-12-16, F3).
+        LibrarySource.SIMKL_LIST -> {
+            val id = pin.id
+            if (id == com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_REMOTE_ID) {
+                emptyList()
+            } else {
+                val items = SimklRepository.getInstance(context)
+                    .getSimklCustomListItems(id, pin.name)
+                    ?: return null
+                items.map { item -> item.copy(listName = pin.name) }
+            }
         }
 
         // The aggregate sources have no list of their own: My List is its own

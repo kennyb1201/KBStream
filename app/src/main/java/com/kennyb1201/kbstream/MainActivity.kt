@@ -2848,6 +2848,9 @@ fun AppRoot(
         com.kennyb1201.kbstream.ui.sync.PasswordRecovery.offerLink(
             incomingIntent?.data?.toString()
         )
+        com.kennyb1201.kbstream.ui.sync.TvPairingApproval.offerLink(
+            incomingIntent?.data?.toString()
+        )
         // AniList first: the MAL router returns early when there is no link, and
         // a link that is not MAL's must still reach the AniList router.
         routeAniListLink(incomingIntent?.data?.toString())
@@ -2885,6 +2888,9 @@ fun AppRoot(
         // callback (the camera hands it to VIEW), so the cold door routes it too.
         SetupTransfer.offerLink(context, hostActivity?.intent?.data?.toString())
         com.kennyb1201.kbstream.ui.sync.PasswordRecovery.offerLink(
+            hostActivity?.intent?.data?.toString()
+        )
+        com.kennyb1201.kbstream.ui.sync.TvPairingApproval.offerLink(
             hostActivity?.intent?.data?.toString()
         )
         routeMalLink(hostActivity?.intent?.data?.toString())
@@ -3093,6 +3099,9 @@ fun AppRoot(
         com.kennyb1201.kbstream.ui.sync.SyncRingUnlockPrompt()
         com.kennyb1201.kbstream.ui.sync.SyncRingReconnectNotice()
         com.kennyb1201.kbstream.ui.sync.PasswordRecoveryHost()
+        com.kennyb1201.kbstream.ui.sync.SyncPasswordGateHost()
+        com.kennyb1201.kbstream.ui.sync.EmptyAccountNoticeHost()
+        com.kennyb1201.kbstream.ui.sync.TvPairingApprovalHost()
 
         // Play's restart is the viewer's choice now (spec 2026-11-25). The
         // download finishing opens this prompt instead of handing the update to

@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import okhttp3.OkHttpClient
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.time.LocalDate
@@ -887,6 +888,18 @@ class TmdbRepository private constructor(context: Context) :
     private val reviewsCacheTtlMs = 12L * 60L * 60L * 1000L
     private val reviewsCacheDiskTtlMs = 7L * 24L * 60L * 60L * 1000L
 
+    /**
+     * Per-title watch availability, keyed `<type>:<tmdbId>:<requestedRegion>`,
+     * storing ONLY the trimmed single-region answer. TTLs live in
+     * [WatchProvidersRules]: 7 days positive, 24 hours negative.
+     */
+    private val watchProvidersCache =
+        ConcurrentHashMap<String, Pair<Long, WatchProviders>>()
+    private val watchProvidersCacheMaxEntries = 512
+    private val watchProvidersJsonAdapter: JsonAdapter<WatchProviders> by lazy {
+        moshi.adapter(WatchProviders::class.java)
+    }
+
     private val imdbResolutionTtlMs = 30L * 24L * 60L * 60L * 1000L
 
     /**
@@ -1172,6 +1185,7 @@ class TmdbRepository private constructor(context: Context) :
         tmdbFromTvdbMemoryCache.clear()
         externalIdsMemoryCache.clear()
         reviewsCache.clear()
+        watchProvidersCache.clear()
         personCache.clear()
         // Resolved brand marks are re-readable from the disk rows, so they are
         // part of what a tight heap may take back.
@@ -2867,6 +2881,109 @@ class TmdbRepository private constructor(context: Context) :
         return runCatchingCancellable {
             getCollection(collectionId)?.parts
         }.getOrNull()
+    }
+
+    /**
+     * Per-title watch providers for one region (F1).
+     *
+     * Uses the dedicated `/{movie|tv}/{id}/watch/providers` endpoint, never the
+     * Detail append: the appended block is all countries, and the toggle-off
+     * path must cost zero provider requests. The all-countries blob is trimmed
+     * to the chosen country before it is returned or cached.
+     *
+     * Region: the caller's (default: device locale country, fallback US). If
+     * that country has no providers, the US entry is used and the returned
+     * [WatchProviders.region] names US - the row's attribution follows it.
+     *
+     * Cache: 7 days positive / 24 hours empty, memory + disk. While TMDB's read
+     * bucket is parked, a stale cached answer is served if present, else null.
+     * A failed/empty answer returns null (the UI paints no row).
+     */
+    suspend fun watchProviders(
+        mediaType: String,
+        tmdbId: Int,
+        region: String = deviceWatchRegion()
+    ): WatchProviders? {
+        if (!AppPreferences.getWatchProvidersEnabled(appContext)) {
+            WatchProvidersTelemetry.noteOff()
+            return null
+        }
+        if (tmdbId <= 0 || apiKey.isBlank()) return null
+        val normalized = normalizeType(mediaType)
+        val requested = normalizeWatchRegion(region)
+        val key = "$normalized:$tmdbId:$requested"
+        val diskKey = "providers:$key"
+        val now = System.currentTimeMillis()
+        val parked = tmdbReadParked(now)
+        var stale: WatchProviders? = null
+
+        watchProvidersCache[key]?.let { (cachedAt, cached) ->
+            val empty = cached.isEmpty()
+            if (isWatchProvidersCacheFresh(cachedAt, now, empty, parked)) {
+                WatchProvidersTelemetry.noteResult(cached, cached = true)
+                return cached.takeIf { it.hasProviders() }
+            }
+            stale = cached
+        }
+
+        val diskRow = runCatchingCancellable { tmdbJsonCacheDao.getByKey(diskKey) }
+            .getOrNull()
+        if (diskRow != null) {
+            val parsed = runCatching {
+                watchProvidersJsonAdapter.fromJson(diskRow.json)
+            }.getOrNull()
+            if (parsed != null) {
+                val empty = parsed.isEmpty()
+                if (isWatchProvidersCacheFresh(diskRow.updatedAt, now, empty, parked)) {
+                    if (watchProvidersCache.size >= watchProvidersCacheMaxEntries) {
+                        evictOldest(watchProvidersCache, { it.first }, watchProvidersCacheMaxEntries / 2)
+                    }
+                    watchProvidersCache[key] = now to parsed
+                    WatchProvidersTelemetry.noteResult(parsed, cached = true)
+                    return parsed.takeIf { it.hasProviders() }
+                }
+                if (stale == null) stale = parsed
+            }
+        }
+
+        if (parked) {
+            val fallback = stale
+            if (fallback != null && fallback.hasProviders()) {
+                WatchProvidersTelemetry.noteResult(fallback, cached = true)
+                return fallback
+            }
+            WatchProvidersTelemetry.noteNone(requested)
+            return null
+        }
+
+        val answer = runCatchingCancellable {
+            if (normalized == "series") {
+                api.getTvWatchProviders(tmdbId, apiKey)
+            } else {
+                api.getMovieWatchProviders(tmdbId, apiKey)
+            }
+        }
+        val response = answer.getOrNull()
+        if (response == null) {
+            val rateLimited = tmdbReadParked() ||
+                (answer.exceptionOrNull() as? HttpException)?.code() == 429
+            val fallback = stale
+            if (rateLimited && fallback != null && fallback.hasProviders()) {
+                WatchProvidersTelemetry.noteResult(fallback, cached = true)
+                return fallback
+            }
+            WatchProvidersTelemetry.noteNone(requested)
+            return null
+        }
+
+        val trimmed = trimWatchProviders(response, requested)
+        if (watchProvidersCache.size >= watchProvidersCacheMaxEntries) {
+            evictOldest(watchProvidersCache, { it.first }, watchProvidersCacheMaxEntries / 2)
+        }
+        watchProvidersCache[key] = now to trimmed
+        cacheJson(diskKey, serializeOffMain(watchProvidersJsonAdapter, trimmed), now)
+        WatchProvidersTelemetry.noteResult(trimmed, cached = false)
+        return trimmed.takeIf { it.hasProviders() }
     }
 
     /**

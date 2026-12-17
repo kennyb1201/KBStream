@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.res.ColorStateList
 import android.media.AudioFocusRequest
@@ -147,6 +148,7 @@ import com.kennyb1201.kbstream.ui.components.loadLogo
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -3586,6 +3588,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // IntroDB
     private var introDbStamps = emptyList<IntroDbStamp>()
+    private var hiddenSkipSegments: Set<IntroDbSuppression> = emptySet()
+    private var introDbPrefetchJob: Job? = null
 
     /**
      * What the skip button and auto-skip read: the network chain's rows plus a
@@ -3623,12 +3627,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
-        if (chapterMarks.isEmpty()) return introDbStamps
-        val durationMs = exoPlayer?.duration
-            ?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-        return introDbStamps.withChapterStamps(
-            chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
-            durationMs
+        val merged = if (chapterMarks.isEmpty()) {
+            introDbStamps
+        } else {
+            val durationMs = exoPlayer?.duration
+                ?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+            introDbStamps.withChapterStamps(
+                chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
+                durationMs
+            )
+        }
+        return if (hiddenSkipSegments.isEmpty()) merged else filterSuppressedIntroDbStamps(
+            merged, hiddenSkipSegments, parentId, season, episode
         )
     }
 
@@ -3644,6 +3654,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /// Uptime until which a duplicate of the confirm press that skipped a
     /// segment is still absorbed as that press's own trailing event.
     private var skipConfirmGraceUntilMs = 0L
+    private var skipLongPressRunnable: Runnable? = null
+    private var skipLongPressFired = false
     private var activeIntroStampBacking: IntroDbStamp? = null
 
     /**
@@ -4528,13 +4540,39 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (plainPlaybackForeground()) {
             if (btnSkipIntro.visibility == View.VISIBLE) {
                 if (isConfirmKey(event.keyCode)) {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        // One press, one skip: autorepeat must not skip twice,
-                        // and the grace window is armed off the press that did
-                        // skip.
-                        if (event.repeatCount == 0) btnSkipIntro.performClick()
-                        skipConfirmGraceUntilMs =
-                            android.os.SystemClock.uptimeMillis() + SKIP_CONFIRM_GRACE_MS
+                    when (event.action) {
+                        KeyEvent.ACTION_DOWN -> {
+                            // Hold OK on the prompt for the wrong-timing confirm;
+                            // a short press still skips once (on release).
+                            if (event.repeatCount == 0) {
+                                skipLongPressFired = false
+                                skipLongPressRunnable?.let(handler::removeCallbacks)
+                                val runnable = Runnable {
+                                    skipLongPressFired = true
+                                    onChromeSkipIntroLongPress()
+                                }
+                                skipLongPressRunnable = runnable
+                                handler.postDelayed(
+                                    runnable,
+                                    android.view.ViewConfiguration.getLongPressTimeout().toLong()
+                                )
+                            }
+                        }
+                        KeyEvent.ACTION_UP -> {
+                            skipLongPressRunnable?.let(handler::removeCallbacks)
+                            skipLongPressRunnable = null
+                            if (!skipLongPressFired) {
+                                btnSkipIntro.performClick()
+                                skipConfirmGraceUntilMs =
+                                    android.os.SystemClock.uptimeMillis() + SKIP_CONFIRM_GRACE_MS
+                            }
+                            skipLongPressFired = false
+                        }
+                        KeyEvent.ACTION_CANCEL -> {
+                            skipLongPressRunnable?.let(handler::removeCallbacks)
+                            skipLongPressRunnable = null
+                            skipLongPressFired = false
+                        }
                     }
                     return true
                 }
@@ -16392,6 +16430,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // the handoff is already under way.
             if (target != null && prewarm) {
                 prewarmNextSources(target.first, target.second)
+                prefetchIntroDbNextEpisode(target.first, target.second)
             }
             when {
                 target != null && AppPreferences.getNextEpisodePopup(this@NativePlayerActivity) ->
@@ -19100,6 +19139,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- IntroDb ---
     private fun setupIntroDb() {
+        hiddenSkipSegments = AppPreferences.getHiddenSkipSegments(this)
+        introDbPrefetchJob?.cancel()
+        introDbPrefetchJob = null
         val handler = CoroutineExceptionHandler { _, t -> Log.w("INTRO_DB", "Failed", t) }
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + handler)
         scope?.launch {
@@ -19109,17 +19151,95 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 val knownDurationMs = exoPlayer?.duration?.takeIf { it > 0L }
                 val showTitle = itemName.takeIf { it.isNotBlank() }
                 val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this@NativePlayerActivity)
+                val streamId = episodeStreamId
+                val resolvedTmdb = resolvedParentTmdbId
                 introDbStamps = withContext(Dispatchers.IO) {
-                    fetchIntroDbStamps(
-                        parentId,
-                        season,
-                        episode,
-                        knownDurationMs,
+                    val identity = IntroDbIdentityResolver.resolve(
+                        context = this@NativePlayerActivity,
+                        parentId = parentId,
+                        season = season,
+                        episode = episode,
+                        durationMs = knownDurationMs,
+                        episodeStreamId = streamId,
+                        resolvedTmdbId = resolvedTmdb
+                    )
+                    IntroDbLookup.load(
+                        this@NativePlayerActivity,
+                        identity,
                         showTitle,
                         animeSkipClientId
                     )
                 }
             }
+        }
+    }
+
+    /** Fires one cancellable next-episode prefetch when the end panel arms (F2.4). */
+    private fun prefetchIntroDbNextEpisode(targetSeason: Int, targetEpisode: Int) {
+        val showTitle = itemName.takeIf { it.isNotBlank() }
+        val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this)
+        val streamId = episodeStreamId
+        val resolvedTmdb = resolvedParentTmdbId
+        introDbPrefetchJob?.cancel()
+        introDbPrefetchJob = lifecycleScope.launch {
+            val identity = withContext(Dispatchers.IO) {
+                IntroDbIdentityResolver.resolve(
+                    context = this@NativePlayerActivity,
+                    parentId = parentId,
+                    season = targetSeason,
+                    episode = targetEpisode,
+                    durationMs = null,
+                    episodeStreamId = streamId,
+                    resolvedTmdbId = resolvedTmdb
+                )
+            }
+            runCatchingCancellable {
+                IntroDbLookup.prefetch(
+                    this@NativePlayerActivity,
+                    identity,
+                    showTitle,
+                    animeSkipClientId
+                )
+            }
+        }
+    }
+
+    /** Long-press on the skip prompt: confirm hiding this wrong-timing segment (F4). */
+    private fun showWrongTimingConfirm() {
+        val stamp = activeIntroStamp ?: return
+        val capturedParent = parentId
+        val capturedSeason = season
+        val capturedEpisode = episode
+        AlertDialog.Builder(this)
+            .setTitle("Wrong timing — hide for this episode")
+            .setMessage("Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?")
+            .setPositiveButton("Hide") { _, _ ->
+                hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun hideWrongTimingSegment(
+        stamp: IntroDbStamp,
+        parent: String,
+        stampSeason: Int?,
+        stampEpisode: Int?
+    ) {
+        val suppression = IntroDbSuppression(parent, stampSeason, stampEpisode, stamp.type, stamp.source)
+        hiddenSkipSegments = hiddenSkipSegments + suppression
+        AppPreferences.hideSkipSegment(this, suppression)
+        val isCurrent = activeIntroStamp?.let {
+            it.type == stamp.type && it.source == stamp.source
+        } == true
+        if (isCurrent) {
+            activeIntroStamp = null
+            btnSkipIntro.visibility = View.GONE
+            if (btnSkipIntro.isFocused) parkFocusAfterSkipPrompt()
+        }
+        if (stamp.source == IntroDbSource.AniSkip && !stamp.skipId.isNullOrBlank()) {
+            val skipId = stamp.skipId
+            lifecycleScope.launch { AniSkipVote.sendDownvote(this@NativePlayerActivity, skipId) }
         }
     }
 
@@ -19936,6 +20056,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             Toast.makeText(this, "Can't open another player right now", Toast.LENGTH_SHORT).show()
         }
     }
+
+    override fun onChromeSkipIntroLongPress() = showWrongTimingConfirm()
 
     override fun onChromeSkipIntro() {
         val stamp = activeIntroStamp ?: return

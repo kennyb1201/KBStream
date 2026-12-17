@@ -341,6 +341,17 @@
                     android:host="auth"
                     android:pathPrefix="/recovery" />
             </intent-filter>
+            <!-- TV sign-in pairing (spec 2026-12-16, F2): the TV shows
+                 kbstream://pair?code=XXXX-XXXX and the phone scans it to open
+                 the approval screen. The code alone cannot claim a session. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="kbstream"
+                    android:host="pair" />
+            </intent-filter>
             <!-- The QR setup transfer (spec 2026-12-08): the already-set-up
                  device scans the new device's code with its CAMERA app, and the
                  camera hands this scheme to VIEW. BROWSABLE is what lets that

@@ -183,7 +183,43 @@ internal object GlobalLandscapeArtCache {
                         }
                     }
                     answered = detail.isSuccess
-                    detail.getOrNull().landscapeArtUrls()
+                    val resolvedDetail = detail.getOrNull()
+                    // Resolve the AUTOMATIC chain only; the live user override
+                    // is applied by the card helper on top, so Reset restores
+                    // this fallback instead of a stale memoized override.
+                    val tmdbUrls = resolvedDetail.landscapeArtUrls(overrides = emptyMap())
+                    // F1/F2: a Fanart banner (or thumb when no banner exists)
+                    // is purpose-built for the landscape shape, so it is the one
+                    // approved rung above TMDB's alternate backdrop, BELOW the
+                    // user's own override. Pinned `tmdbOnly` rails allow it
+                    // too: it is not add-on promo art.
+                    val fanartUrl = runCatchingCancellable {
+                        val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
+                        // Movies use their TMDB id; TV uses the TVDB id already
+                        // carried by the detail response. No tvdb id = skip the
+                        // Fanart leg silently, never a separate guess lookup.
+                        val fanartId = when {
+                            movie -> tmdbId ?: resolvedDetail?.id
+                            else -> resolvedDetail?.externalIds?.tvdbId?.takeIf { it > 0 }
+                        }
+                        if (fanartId != null && fanartId > 0) {
+                            FanartArtRepository.getInstance(context.applicationContext)
+                                .landscapeArt(
+                                    kind = if (movie) FanartKind.Movie else FanartKind.Tv,
+                                    id = fanartId
+                                )?.url
+                        } else {
+                            null
+                        }
+                    }.getOrNull()
+                    if (fanartUrl.isNullOrBlank()) {
+                        com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.noteLandscape(
+                            if (tmdbUrls.first.isNullOrBlank()) "addon" else "tmdb"
+                        )
+                        tmdbUrls
+                    } else {
+                        fanartUrl to null
+                    }
                 }
 
             // Write-through, and only for an answer the lookup actually

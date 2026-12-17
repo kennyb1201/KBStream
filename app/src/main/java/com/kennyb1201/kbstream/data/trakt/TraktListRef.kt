@@ -30,7 +30,13 @@ data class TraktListEntry(
      * so merging movies then shows without it rendered every curated mixed list
      * as "all films, then all shows", whatever order its owner arranged.
      */
-    val rank: Int? = null
+    val rank: Int? = null,
+    /**
+     * For a collection row: the collected timestamp Trakt sent (`collected_at`
+     * for a movie, `last_collected_at` for a show). Optional so existing
+     * constructors keep working; the collection read sorts on it.
+     */
+    val collectedAt: String? = null
 )
 
 /**

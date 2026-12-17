@@ -387,6 +387,13 @@ private fun OnboardingAccountPanelMobile(
                 )
             }
 
+            com.kennyb1201.kbstream.ui.sync.PhoneGoogleSignInControl(
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (SupabaseSync.isGoogleConfigured()) {
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
             KBTextField(
                 value = email,
                 onValueChange = onEmailChange,
@@ -422,6 +429,15 @@ private fun OnboardingAccountPanelMobile(
                     SupabaseSync.signUp(context, email, password)
                 }
             }
+
+            com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
+                email = email,
+                modifier = Modifier.fillMaxWidth()
+            )
+            com.kennyb1201.kbstream.ui.sync.EmailOtpControl(
+                email = email,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Text(
                 text = "Any email + password (6+ characters). Already made one on " +

@@ -92,6 +92,8 @@ navigation-compose = "2.10.2"
 # remote player and the phone keeps driving it. It brings mediarouter, which is
 # what the phone's own device chooser enumerates.
 play-cast = "23.0.0"
+credentials = "1.6.0"
+googleid = "1.2.1"
 # mediarouter is the discovery half of that sender: the device list the phone's
 # chooser enumerates. Declared explicitly rather than relied on from cast's own
 # POM, because the app's code names its types (MediaRouter, MediaRouteSelector).
@@ -243,6 +245,11 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
+
+# --- Google sign-in (Credential Manager) ---
+androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
+googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
 
 # --- Crash reporting / sync / serialization ---
 sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }

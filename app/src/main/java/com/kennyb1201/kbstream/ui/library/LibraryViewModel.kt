@@ -25,11 +25,27 @@ import com.kennyb1201.kbstream.data.library.animeListShelfId
 import com.kennyb1201.kbstream.data.library.libraryHomeRailId
 import com.kennyb1201.kbstream.data.library.libraryHomeRailLiveList
 import com.kennyb1201.kbstream.data.library.libraryHomeRailPinFor
-import com.kennyb1201.kbstream.data.library.libraryListRowKey
+import com.kennyb1201.kbstream.data.library.libraryListsWithTraktShelves
 import com.kennyb1201.kbstream.data.library.likedListRow
 import com.kennyb1201.kbstream.data.library.placementOf
 import com.kennyb1201.kbstream.data.library.sameListAs
 import com.kennyb1201.kbstream.data.library.traktListShelfId
+import com.kennyb1201.kbstream.data.library.traktShelfLibraryList
+import com.kennyb1201.kbstream.data.library.simklShelfLibraryList
+import com.kennyb1201.kbstream.data.library.libraryListsWithSimklShelves
+import com.kennyb1201.kbstream.data.library.simklListShelfId
+import com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules
+import com.kennyb1201.kbstream.data.simkl.SimklStatusRules
+import com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+import com.kennyb1201.kbstream.data.simkl.SimklListsDiagnostics
+import com.kennyb1201.kbstream.data.simkl.customListsUserId
+import com.kennyb1201.kbstream.data.simkl.getSimklCustomListItems
+import com.kennyb1201.kbstream.data.simkl.getSimklCustomLists
+import com.kennyb1201.kbstream.data.simkl.getSimklStatusShelf
+import com.kennyb1201.kbstream.data.simkl.mutateCustomList
+import com.kennyb1201.kbstream.data.simkl.setSimklStatus
+import com.kennyb1201.kbstream.data.simkl.clearCustomListCaches
+import com.kennyb1201.kbstream.data.simkl.clearStatusShelfCaches
 import com.kennyb1201.kbstream.data.library.watchlistShelfId
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.publiclists.PublicListCard
@@ -46,6 +62,8 @@ import com.kennyb1201.kbstream.data.bingecat.bingecatShelfId
 import com.kennyb1201.kbstream.data.trakt.TraktListEntry
 import com.kennyb1201.kbstream.data.trakt.TraktListRef
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
+import com.kennyb1201.kbstream.data.trakt.TraktShelfDiagnostics
+import com.kennyb1201.kbstream.data.trakt.TraktShelfReadStatus
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
@@ -369,6 +387,12 @@ class LibraryViewModel @Inject constructor(
     private val pendingBingeCatBadgeBatches =
         mutableListOf<Pair<List<LibraryItem>, Int>>()
 
+    /** Last answered Trakt shelf counts for this profile, this process only. */
+    private var traktCollectionLastCount: Int? = null
+    private var traktFavoritesLastCount: Int? = null
+    private var simklHoldLastCount: Int? = null
+    private var simklDroppedLastCount: Int? = null
+
     init {
         // No refresh here: the screen calls [refresh] every time it is
         // opened, which is the behavior that matters — this ViewModel is
@@ -417,6 +441,51 @@ class LibraryViewModel @Inject constructor(
                     if (first) {
                         first = false
                         return@collect
+                    }
+                    traktCollectionLastCount = null
+                    traktFavoritesLastCount = null
+                    simklHoldLastCount = null
+                    simklDroppedLastCount = null
+                    simklRepository.clearStatusShelfCaches()
+                    simklRepository.clearCustomListCaches()
+                    SimklListsDiagnostics.clear()
+                    TraktShelfDiagnostics.clear()
+                    val state = _uiState.value
+                    if (state.lists.any { it.source.isTraktShelf } ||
+                        state.selectedList?.source?.isTraktShelf == true
+                    ) {
+                        if (state.selectedList?.source?.isTraktShelf == true) {
+                            canonicalListItems = emptyList()
+                        }
+                        _uiState.value = state.copy(
+                            lists = state.lists.filterNot { it.source.isTraktShelf },
+                            selectedList = state.selectedList
+                                ?.takeIf { !it.source.isTraktShelf }
+                        )
+                    }
+                    // Simkl shelves and custom lists belong to the outgoing
+                    // profile's Simkl account; clear them before the refresh.
+                    val afterTrakt = _uiState.value
+                    if (
+                        afterTrakt.lists.any {
+                            it.source.isSimklShelf || it.source == LibrarySource.SIMKL_LIST
+                        } ||
+                        afterTrakt.selectedList?.source?.let {
+                            it.isSimklShelf || it == LibrarySource.SIMKL_LIST
+                        } == true
+                    ) {
+                        val closing = afterTrakt.selectedList?.source?.let {
+                            it.isSimklShelf || it == LibrarySource.SIMKL_LIST
+                        } == true
+                        if (closing) canonicalListItems = emptyList()
+                        _uiState.value = afterTrakt.copy(
+                            lists = afterTrakt.lists.filterNot {
+                                it.source.isSimklShelf || it.source == LibrarySource.SIMKL_LIST
+                            },
+                            selectedList = afterTrakt.selectedList?.takeIf {
+                                !(it.source.isSimklShelf || it.source == LibrarySource.SIMKL_LIST)
+                            }
+                        )
                     }
                     refresh()
                 }
@@ -1121,6 +1190,46 @@ class LibraryViewModel @Inject constructor(
                     pushDisplay()
                 }
 
+                LibrarySource.TRAKT_COLLECTION -> {
+                    val removed =
+                        remoteRemove(item) {
+                            traktRepository.removeFromCollection(
+                                isMovie =
+                                    LocalLibraryStore.normalizedType(item.mediaType) == "movie",
+                                imdbId = item.imdbId,
+                                tmdbId = item.tmdbId
+                            )
+                        }
+                    if (!removed) return@launch
+                    val key = LocalLibraryStore.dedupeKey(item)
+                    canonicalListItems = canonicalListItems.filter {
+                        LocalLibraryStore.dedupeKey(it) != key
+                    }
+                    traktCollectionLastCount = traktCollectionLastCount
+                        ?.let { (it - 1).coerceAtLeast(0) }
+                    pushDisplay()
+                }
+
+                LibrarySource.TRAKT_FAVORITES -> {
+                    val removed =
+                        remoteRemove(item) {
+                            traktRepository.removeFromFavorites(
+                                isMovie =
+                                    LocalLibraryStore.normalizedType(item.mediaType) == "movie",
+                                imdbId = item.imdbId,
+                                tmdbId = item.tmdbId
+                            )
+                        }
+                    if (!removed) return@launch
+                    val key = LocalLibraryStore.dedupeKey(item)
+                    canonicalListItems = canonicalListItems.filter {
+                        LocalLibraryStore.dedupeKey(it) != key
+                    }
+                    traktFavoritesLastCount = traktFavoritesLastCount
+                        ?.let { (it - 1).coerceAtLeast(0) }
+                    pushDisplay()
+                }
+
                 LibrarySource.SIMKL_WATCHLIST -> {
                     // Simkl's watchlist is writable in both directions now: the
                     // removal is the list-only inverse of the add (never the
@@ -1143,8 +1252,71 @@ class LibraryViewModel @Inject constructor(
                     recomputeAll()
                 }
 
-                // The Simkl list bucket has no write path on the API.
-                LibrarySource.SIMKL_LIST -> Unit
+                LibrarySource.SIMKL_LIST -> {
+                    val listKey = item.listRemoteId
+                        ?.takeIf { it.isNotBlank() && it != SimklShelfReadRules.PREMIUM_REMOTE_ID }
+                        ?: return@launch
+                    val removed = remoteRemove(item) {
+                        val ok = simklRepository.mutateCustomList(
+                            listId = listKey,
+                            add = false,
+                            mediaType = item.mediaType,
+                            imdbId = item.imdbId,
+                            tmdbId = item.tmdbId,
+                            simklId = item.simklId,
+                            title = item.title,
+                            year = item.year
+                        )
+                        check(ok) { "Simkl refused the list removal" }
+                    }
+                    if (!removed) return@launch
+                    val key = LocalLibraryStore.dedupeKey(item)
+                    canonicalListItems = canonicalListItems.filter {
+                        LocalLibraryStore.dedupeKey(it) != key
+                    }
+                    pushDisplay()
+                }
+
+                LibrarySource.SIMKL_ON_HOLD,
+                LibrarySource.SIMKL_DROPPED -> {
+                    // The shelf grid's reviving row returns the title to
+                    // Watching and clears this profile's suppression.
+                    SimklStatusSuppression.clear(
+                        appContext,
+                        SimklStatusRules.suppressionKeys(
+                            mediaType = item.mediaType,
+                            imdbId = item.imdbId,
+                            tmdbId = item.tmdbId,
+                            simklId = item.simklId,
+                            title = item.title
+                        )
+                    )
+                    // A movie has no Simkl watching status; revive it to Plan
+                    // to Watch (the honest movie destination).
+                    val reviveTo = if (SimklStatusRules.isMovie(item.mediaType)) {
+                        SimklStatusRules.PLANT_TO_WATCH
+                    } else {
+                        SimklStatusRules.WATCHING
+                    }
+                    val removed = remoteRemove(item) {
+                        val ok = simklRepository.setSimklStatus(
+                            mediaType = item.mediaType,
+                            imdbId = item.imdbId,
+                            tmdbId = item.tmdbId,
+                            simklId = item.simklId,
+                            title = item.title,
+                            year = item.year,
+                            to = reviveTo
+                        )
+                        check(ok) { "Simkl refused the status change" }
+                    }
+                    if (!removed) return@launch
+                    val key = LocalLibraryStore.dedupeKey(item)
+                    canonicalListItems = canonicalListItems.filter {
+                        LocalLibraryStore.dedupeKey(it) != key
+                    }
+                    pushDisplay()
+                }
 
                 LibrarySource.BINGECAT_WATCHLIST -> {
                     // Step 3 gives BingeCat a watchlist remove, so the Library's
@@ -1445,6 +1617,154 @@ class LibraryViewModel @Inject constructor(
                 emptyList()
             }
 
+            // Trakt's two pinned system shelves: read live on each Library
+            // refresh, never merged into ALL/MY LIST/WATCHLIST. A failed read
+            // keeps the last known count for this profile/process, or omits
+            // the row when there is none; a genuine empty answer shows 0.
+            val traktCollectionResult = if (traktConnected) {
+                runCatchingCancellable { traktRepository.collection() }
+                    .onFailure {
+                        Log.w(TAG, "Trakt collection fetch failed: ${it.message}")
+                    }
+                    .getOrNull()
+            } else {
+                null
+            }
+            val traktFavoritesResult = if (traktConnected) {
+                runCatchingCancellable { traktRepository.favorites() }
+                    .onFailure {
+                        Log.w(TAG, "Trakt favorites fetch failed: ${it.message}")
+                    }
+                    .getOrNull()
+            } else {
+                null
+            }
+            val traktCollectionAnswered = traktCollectionResult?.answered == true
+            val traktFavoritesAnswered = traktFavoritesResult?.answered == true
+            val traktCollectionCount = if (traktCollectionAnswered) {
+                traktCollectionResult!!.entries.count { entry ->
+                    traktLibraryItem(entry, LibrarySource.TRAKT_COLLECTION) != null
+                }.also { count -> traktCollectionLastCount = count }
+            } else {
+                traktCollectionLastCount
+            }
+            val traktFavoritesCount = if (traktFavoritesAnswered) {
+                traktFavoritesResult!!.entries.count { entry ->
+                    traktLibraryItem(entry, LibrarySource.TRAKT_FAVORITES) != null
+                }.also { count -> traktFavoritesLastCount = count }
+            } else {
+                traktFavoritesLastCount
+            }
+            val traktCollectionRow = if (traktConnected && traktCollectionCount != null) {
+                traktShelfLibraryList(LibrarySource.TRAKT_COLLECTION, traktCollectionCount)
+            } else {
+                null
+            }
+            val traktFavoritesRow = if (traktConnected && traktFavoritesCount != null) {
+                traktShelfLibraryList(LibrarySource.TRAKT_FAVORITES, traktFavoritesCount)
+            } else {
+                null
+            }
+            if (traktConnected) {
+                val status = when {
+                    traktCollectionResult == null || traktFavoritesResult == null -> "failed"
+                    traktCollectionResult.status == TraktShelfReadStatus.FAILED ||
+                        traktFavoritesResult.status == TraktShelfReadStatus.FAILED -> "failed"
+                    traktCollectionResult.status == TraktShelfReadStatus.PARKED ||
+                        traktFavoritesResult.status == TraktShelfReadStatus.PARKED -> "parked"
+                    else -> "ok"
+                }
+                TraktShelfDiagnostics.record(
+                    collection = traktCollectionRow?.itemCount ?: 0,
+                    favorites = traktFavoritesRow?.itemCount ?: 0,
+                    status = status
+                )
+            } else {
+                TraktShelfDiagnostics.clear()
+            }
+
+            // Simkl's pinned On Hold / Dropped shelves (spec 2026-12-16, F2).
+            // Read live, never merged into ALL, and fail-soft: a failed read
+            // keeps the last known count for this profile/process, or omits the
+            // row when there is none.
+            val simklHoldResult = if (simklConnected) {
+                runCatchingCancellable {
+                    simklRepository.getSimklStatusShelf(SimklStatusRules.HOLD)
+                }.onFailure { Log.w(TAG, "Simkl hold shelf failed: ${it.message}") }.getOrNull()
+            } else {
+                null
+            }
+            val simklDroppedResult = if (simklConnected) {
+                runCatchingCancellable {
+                    simklRepository.getSimklStatusShelf(SimklStatusRules.DROPPED)
+                }.onFailure { Log.w(TAG, "Simkl dropped shelf failed: ${it.message}") }.getOrNull()
+            } else {
+                null
+            }
+            val simklHoldAnswered = simklHoldResult?.answered == true
+            val simklDroppedAnswered = simklDroppedResult?.answered == true
+            val simklHoldCount = if (simklHoldAnswered) {
+                simklHoldResult!!.items.size.also { simklHoldLastCount = it }
+            } else {
+                simklHoldLastCount
+            }
+            val simklDroppedCount = if (simklDroppedAnswered) {
+                simklDroppedResult!!.items.size.also { simklDroppedLastCount = it }
+            } else {
+                simklDroppedLastCount
+            }
+            val simklHoldRow = if (simklConnected && simklHoldCount != null) {
+                simklShelfLibraryList(LibrarySource.SIMKL_ON_HOLD, simklHoldCount)
+            } else {
+                null
+            }
+            val simklDroppedRow = if (simklConnected && simklDroppedCount != null) {
+                simklShelfLibraryList(LibrarySource.SIMKL_DROPPED, simklDroppedCount)
+            } else {
+                null
+            }
+
+            // Simkl custom lists (beta, PRO/VIP gate, F3): rows only while
+            // Simkl is connected. The premium verdict is cached with a TTL so
+            // free accounts never get repeat probing or an upsell dialog.
+            var simklListsAnswered = false
+            var simklCustomRows = emptyList<LibraryList>()
+            var simklPremiumRow: LibraryList? = null
+            if (simklConnected) {
+                val userId = runCatchingCancellable { simklRepository.customListsUserId() }
+                    .getOrNull()
+                if (!userId.isNullOrBlank()) {
+                    val customResult = runCatchingCancellable {
+                        simklRepository.getSimklCustomLists(userId)
+                    }.onFailure { Log.w(TAG, "Simkl custom lists failed: ${it.message}") }.getOrNull()
+                    if (customResult?.answered == true) {
+                        simklListsAnswered = true
+                        if (customResult.premiumOnly) {
+                            simklPremiumRow = LibraryList(
+                                id = simklListShelfId(SimklShelfReadRules.PREMIUM_REMOTE_ID),
+                                name = SimklShelfReadRules.PREMIUM_ROW_TITLE,
+                                itemCount = 0,
+                                source = LibrarySource.SIMKL_LIST,
+                                remoteId = SimklShelfReadRules.PREMIUM_REMOTE_ID
+                            )
+                        } else {
+                            simklCustomRows = customResult.lists.map { list ->
+                                LibraryList(
+                                    id = simklListShelfId(list.id),
+                                    name = list.name,
+                                    itemCount = list.itemCount,
+                                    source = LibrarySource.SIMKL_LIST,
+                                    remoteId = list.id
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (!simklConnected) {
+                SimklListsDiagnostics.clear()
+            }
+
             // BingeCat, read-only: its rows join the same watchlist merge the
             // trackers feed, and its lists become shelves beside theirs. The
             // repository answers null rather than an empty list when nothing
@@ -1551,9 +1871,21 @@ class LibraryViewModel @Inject constructor(
             // is filtered out of the liked read - but the same saved list can
             // still arrive twice (an overlapping page), so the rail's own data
             // is what guarantees each identity appears once.
-            val lists = (localLists + mdbLists + mdbLiked + traktLists + traktLiked +
-                bingecatLists + animeLists + watchlistLists)
-                .distinctBy { libraryListRowKey(it) }
+            // Collection and Favorites are pinned above every other list;
+            // watchlists stay last. Distinct by row identity keeps a user
+            // list literally named "Collection" as a separate row.
+            val systemLists = listOfNotNull(
+                traktCollectionRow,
+                traktFavoritesRow,
+                simklHoldRow,
+                simklDroppedRow
+            )
+            val simklPersonalRows = simklCustomRows + listOfNotNull(simklPremiumRow)
+            val lists = libraryListsWithSimklShelves(
+                shelves = systemLists,
+                lists = simklPersonalRows + localLists + mdbLists + mdbLiked + traktLists +
+                    traktLiked + bingecatLists + animeLists + watchlistLists
+            )
 
             // The list sources that ANSWERED this refresh, and the ids each of
             // them still has. A source that failed, is not configured or is not
@@ -1569,6 +1901,38 @@ class LibraryViewModel @Inject constructor(
                 // pin for it may carry (see libraryHomeRailLiveList): a pin
                 // written under an older spelling is re-pointed by the
                 // reconcile instead of being read as a deleted list.
+                // Trakt's system shelves: only an answered read may prune a
+                // pin, so an outage leaves any existing Home pin alone.
+                if (traktCollectionAnswered && traktCollectionRow != null) {
+                    put(
+                        LibrarySource.TRAKT_COLLECTION.name,
+                        listOf(libraryHomeRailLiveList(traktCollectionRow))
+                    )
+                }
+                if (traktFavoritesAnswered && traktFavoritesRow != null) {
+                    put(
+                        LibrarySource.TRAKT_FAVORITES.name,
+                        listOf(libraryHomeRailLiveList(traktFavoritesRow))
+                    )
+                }
+                if (simklHoldAnswered && simklHoldRow != null) {
+                    put(
+                        LibrarySource.SIMKL_ON_HOLD.name,
+                        listOf(libraryHomeRailLiveList(simklHoldRow))
+                    )
+                }
+                if (simklDroppedAnswered && simklDroppedRow != null) {
+                    put(
+                        LibrarySource.SIMKL_DROPPED.name,
+                        listOf(libraryHomeRailLiveList(simklDroppedRow))
+                    )
+                }
+                if (simklListsAnswered) {
+                    put(
+                        LibrarySource.SIMKL_LIST.name,
+                        simklPersonalRows.map { libraryHomeRailLiveList(it) }
+                    )
+                }
                 if (mdbListsAnswered && mdbLikedAnswered) {
                     put(
                         LibrarySource.MDBLIST_LIST.name,
@@ -1956,7 +2320,10 @@ class LibraryViewModel @Inject constructor(
             // reading. No match (the list vanished - a website deleted it) keeps
             // the selection as it was: a refresh must never kick the viewer out.
             val refreshed =
-                localLists + mdbLists + traktLists + bingecatLists + animeLists +
+                _uiState.value.lists.filter {
+                    it.source.isSystemShelf || it.source == LibrarySource.SIMKL_LIST
+                } +
+                    localLists + mdbLists + traktLists + bingecatLists + animeLists +
                     _uiState.value.lists.filter { it.source.isWatchlistSource }
             val openList = _uiState.value.selectedList
             val resolvedOpen = openList?.let { held ->
@@ -2129,6 +2496,68 @@ class LibraryViewModel @Inject constructor(
                     listName = list.name,
                     listRemoteId = remoteId
                 )
+            }
+        }
+
+        if (list.source.isTraktShelf) {
+            val read = runCatchingCancellable {
+                if (list.source == LibrarySource.TRAKT_COLLECTION) {
+                    traktRepository.collection()
+                } else {
+                    traktRepository.favorites()
+                }
+            }.onFailure {
+                Log.w(TAG, "Trakt shelf items fetch failed: ${it.message}")
+            }.getOrNull()
+            if (read == null || !read.answered) {
+                noteListReadFailed()
+                return emptyList()
+            }
+            return read.entries.mapNotNull { entry ->
+                traktLibraryItem(
+                    entry = entry,
+                    source = list.source,
+                    listId = list.id,
+                    listName = list.name,
+                    listRemoteId = list.remoteId
+                )
+            }
+        }
+
+        if (list.source.isSimklShelf) {
+            val status = if (list.source == LibrarySource.SIMKL_ON_HOLD) {
+                SimklStatusRules.HOLD
+            } else {
+                SimklStatusRules.DROPPED
+            }
+            val read = runCatchingCancellable {
+                simklRepository.getSimklStatusShelf(status)
+            }.onFailure {
+                Log.w(TAG, "Simkl shelf items fetch failed: ${it.message}")
+            }.getOrNull()
+            if (read == null || !read.answered) {
+                noteListReadFailed()
+                return emptyList()
+            }
+            return read.items.map { item ->
+                item.copy(listId = list.id, listName = list.name)
+            }
+        }
+
+        if (list.source == LibrarySource.SIMKL_LIST) {
+            val remoteId = list.remoteId ?: return emptyList()
+            if (remoteId == SimklShelfReadRules.PREMIUM_REMOTE_ID) return emptyList()
+            val items = runCatchingCancellable {
+                simklRepository.getSimklCustomListItems(remoteId, list.name)
+            }.onFailure {
+                Log.w(TAG, "Simkl custom list items fetch failed: ${it.message}")
+            }.getOrNull()
+            if (items == null) {
+                noteListReadFailed()
+                return emptyList()
+            }
+            return items.map { item ->
+                item.copy(listId = list.id, listName = list.name, listRemoteId = remoteId)
             }
         }
 

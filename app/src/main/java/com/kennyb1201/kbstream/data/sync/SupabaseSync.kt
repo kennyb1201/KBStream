@@ -7,7 +7,11 @@ import java.util.concurrent.ConcurrentHashMap
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.Google
+import io.github.jan.supabase.auth.providers.builtin.IDToken
+import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
@@ -37,6 +41,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -123,12 +128,59 @@ object SupabaseSync {
     sealed interface AuthState {
         data object SignedOut : AuthState
         data object SigningIn : AuthState
-        data class SignedIn(val email: String) : AuthState
+        data class SignedIn(
+            val email: String,
+            val method: String = SyncAuthRules.Method.EMAIL.word,
+            val hasPassword: Boolean = true,
+            val hasGoogle: Boolean = false,
+            val googleEmail: String? = null,
+            val emptyAccountNotice: Boolean = false
+        ) : AuthState
         data class Error(val message: String) : AuthState
+    }
+
+    /** The shared post-auth keyring gate for Google, OTP and pairing sign-ins. */
+    sealed interface PostAuthGate {
+        val email: String
+        val method: String
+
+        data class CreateSyncPassword(
+            override val email: String,
+            override val method: String,
+            val emptyAccountNotice: Boolean = false
+        ) : PostAuthGate
+
+        data class Unlock(
+            override val email: String,
+            override val method: String
+        ) : PostAuthGate
     }
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.SignedOut)
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
+
+    private val _postAuthGate = MutableStateFlow<PostAuthGate?>(null)
+    val postAuthGate: StateFlow<PostAuthGate?> = _postAuthGate.asStateFlow()
+
+    private val _postAuthGateError = MutableStateFlow<String?>(null)
+    val postAuthGateError: StateFlow<String?> = _postAuthGateError.asStateFlow()
+
+    private val _postAuthSkipped = MutableStateFlow(false)
+    val postAuthSkipped: StateFlow<Boolean> = _postAuthSkipped.asStateFlow()
+
+    @Volatile
+    private var lastAuthMethod = SyncAuthRules.Method.EMAIL
+
+    @Volatile
+    private var lastRingWord = "locked"
+
+    @Volatile
+    private var lastLinkWord = SyncAuthRules.Link.NONE
+
+    @Volatile
+    private var manualLinkActive = false
+
+    private val otpRequestedAt = ConcurrentHashMap<String, Long>()
 
     private val _syncEnabled = MutableStateFlow(false)
     val syncEnabled: StateFlow<Boolean> = _syncEnabled.asStateFlow()
@@ -482,7 +534,12 @@ object SupabaseSync {
                             context,
                             currentUserId().orEmpty()
                         )
-                        _authState.value = AuthState.SignedIn(email)
+                        _authState.value = signedInState(
+                            context = context,
+                            email = email,
+                            method = SyncAuthRules.Method.EMAIL
+                        )
+                        markLastAccountId(context)
                         _syncEnabled.value = true
                         rememberDeferredDeleteAccount(context, email)
                         startRealtime()
@@ -606,8 +663,15 @@ object SupabaseSync {
                 // ciphertext this very pull delivers can be read. A device that
                 // cannot unlock still signs in; it simply publishes no SECRET
                 // blob (see SyncSecretBlobs).
-                unlockSecretKeyRing(context, password)
-                _authState.value = AuthState.SignedIn(email.trim())
+                val unlocked = unlockSecretKeyRing(context, password)
+                if (unlocked) markPasswordKnown(context)
+                _authState.value = signedInState(
+                    context = context,
+                    email = email.trim(),
+                    method = SyncAuthRules.Method.EMAIL
+                )
+                lastRingWord = if (unlocked) "unlocked" else "locked"
+                markLastAccountId(context)
                 _syncEnabled.value = true
                 rememberDeferredDeleteAccount(context, email.trim())
                 startRealtime()
@@ -672,8 +736,15 @@ object SupabaseSync {
                 // that was just entered - there is nothing wrapped yet, and
                 // waiting for a second sign-in would let the first push carry
                 // plaintext rows.
-                unlockSecretKeyRing(context, password)
-                _authState.value = AuthState.SignedIn(email.trim())
+                val unlocked = unlockSecretKeyRing(context, password)
+                if (unlocked) markPasswordKnown(context)
+                _authState.value = signedInState(
+                    context = context,
+                    email = email.trim(),
+                    method = SyncAuthRules.Method.EMAIL
+                )
+                lastRingWord = if (unlocked) "unlocked" else "locked"
+                markLastAccountId(context)
                 _syncEnabled.value = true
                 rememberDeferredDeleteAccount(context, email.trim())
                 startRealtime()
@@ -697,6 +768,7 @@ object SupabaseSync {
         // [stageSignedOutDelete]). An upgraded install may sign out before the
         // id was ever recorded, which is why this reads the session email too.
         rememberDeferredDeleteAccount(context)
+        val previousAccountId = currentUserId()
         // Drop queued writes: they belong to the account being left, and a
         // later flush (or the OutboxFlushWorker) would push them under
         // whichever account signs in next.
@@ -727,6 +799,17 @@ object SupabaseSync {
         // the coroutine left a window where a queued write could be stamped
         // for the account being left and pushed under the next sign-in.
         syncPrefs(context).edit().clear().apply()
+        if (!previousAccountId.isNullOrBlank()) {
+            syncPrefs(context).edit()
+                .putString(KEY_LAST_ACCOUNT_ID, previousAccountId)
+                .apply()
+        }
+        _postAuthGate.value = null
+        _postAuthGateError.value = null
+        _postAuthSkipped.value = false
+        manualLinkActive = false
+        lastRingWord = "locked"
+        lastLinkWord = SyncAuthRules.Link.NONE
         _authState.value = AuthState.SignedOut
         _syncEnabled.value = false
         // Stop realtime here too, alongside the state flip, and NOT after the
@@ -739,6 +822,447 @@ object SupabaseSync {
         scope.launch {
             runCatching { c.auth.signOut() }
         }
+    }
+
+    // ── Google / email-OTP / TV-pairing sign-in (spec 2026-12-16) ────
+
+    fun isSyncConfigured(): Boolean =
+        BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
+
+    fun isGoogleConfigured(): Boolean =
+        SyncAuthRules.googleConfigured(BuildConfig.GOOGLE_WEB_CLIENT_ID) && isSyncConfigured()
+
+    fun isTvPairingConfigured(): Boolean =
+        SyncAuthRules.tvPairingConfigured(
+            webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID,
+            pairingFlag = BuildConfig.TV_PAIRING_ENABLED,
+            supabaseConfigured = isSyncConfigured()
+        )
+
+    fun isEmailOtpConfigured(): Boolean = SyncAuthRules.emailOtpConfigured(isSyncConfigured())
+
+    /** Diagnostics line: words only, never an email, token, code or secret. */
+    fun authDiagnosticsLine(): String =
+        SyncAuthRules.authLine(lastAuthMethod, lastRingWord, lastLinkWord)
+
+    fun currentAccessToken(): String? = runCatching {
+        client?.auth?.currentAccessTokenOrNull()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    fun dismissEmptyAccountNotice() {
+        val current = _authState.value as? AuthState.SignedIn ?: return
+        if (current.emptyAccountNotice) {
+            _authState.value = current.copy(emptyAccountNotice = false)
+        }
+    }
+
+    private fun signedInState(
+        context: Context,
+        email: String,
+        method: SyncAuthRules.Method,
+        emptyAccountNotice: Boolean = false
+    ): AuthState.SignedIn {
+        val c = client
+        val user = runCatching { c?.auth?.currentUserOrNull() }.getOrNull()
+        val identities = user?.identities.orEmpty()
+        val providers = identities.map { it.provider }.ifEmpty {
+            when (method) {
+                SyncAuthRules.Method.GOOGLE -> listOf("google")
+                SyncAuthRules.Method.EMAIL,
+                SyncAuthRules.Method.OTP -> listOf("email")
+                SyncAuthRules.Method.PAIRING -> emptyList()
+            }
+        }
+        val googleEmail = identities
+            .firstOrNull { it.provider.equals("google", ignoreCase = true) }
+            ?.identityData?.get("email")
+            ?.jsonPrimitive?.contentOrNull
+        val accountId = user?.id ?: currentUserId()
+        val passwordKnownLocally = accountId != null &&
+            syncPrefs(context).getString(KEY_SYNC_PASSWORD_UID, null) == accountId
+        val summary = SyncAuthRules.identitySummary(
+            providers = providers,
+            googleEmail = googleEmail,
+            passwordKnownLocally = passwordKnownLocally
+        )
+        val link = SyncAuthRules.linkWord(method, summary, manualLinkActive)
+        lastAuthMethod = method
+        lastLinkWord = link
+        return AuthState.SignedIn(
+            email = email.ifBlank { user?.email.orEmpty() },
+            method = method.word,
+            hasPassword = summary.hasPassword,
+            hasGoogle = summary.hasGoogle,
+            googleEmail = summary.googleEmail,
+            emptyAccountNotice = emptyAccountNotice
+        )
+    }
+
+    private fun refreshSignedInState(context: Context) {
+        val current = _authState.value as? AuthState.SignedIn ?: return
+        val method = SyncAuthRules.Method.entries
+            .firstOrNull { it.word == current.method }
+            ?: SyncAuthRules.Method.EMAIL
+        _authState.value = signedInState(
+            context = context,
+            email = current.email,
+            method = method,
+            emptyAccountNotice = current.emptyAccountNotice
+        )
+    }
+
+    private fun markLastAccountId(context: Context) {
+        val accountId = currentUserId() ?: return
+        syncPrefs(context).edit().putString(KEY_LAST_ACCOUNT_ID, accountId).apply()
+    }
+
+    private fun markPasswordKnown(context: Context) {
+        val accountId = currentUserId() ?: return
+        syncPrefs(context).edit().putString(KEY_SYNC_PASSWORD_UID, accountId).apply()
+    }
+
+    private data class KeyRingLookup(val readOk: Boolean, val row: JsonObject?)
+
+    private suspend fun lookupKeyRingRow(): KeyRingLookup {
+        if (client == null || currentUserId() == null) return KeyRingLookup(false, null)
+        return try {
+            val row = pullRows(TABLE_KEYS, "pref_key")
+                .firstOrNull { it.prefKey == KEYRING_ROW }
+                ?.payload
+            KeyRingLookup(true, row)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "key ring lookup failed: ${e.javaClass.simpleName}")
+            KeyRingLookup(false, null)
+        }
+    }
+
+    fun signInWithGoogleIdToken(context: Context, idToken: String, rawNonce: String) {
+        val c = client
+        if (c == null || !isGoogleConfigured()) {
+            _authState.value = AuthState.Error(SyncAuthRules.PROVIDER_DISABLED_COPY)
+            return
+        }
+        _authState.value = AuthState.SigningIn
+        scope.launch {
+            try {
+                c.auth.signInWith(IDToken) {
+                    this.idToken = idToken
+                    provider = Google
+                    nonce = rawNonce
+                }
+                finishExternalSignIn(context, SyncAuthRules.Method.GOOGLE)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "google sign-in failed: ${e.javaClass.simpleName}")
+                _authState.value = AuthState.Error(
+                    SyncAuthRules.googleSignInErrorCopy(e.message)
+                )
+            }
+        }
+    }
+
+    suspend fun linkGoogleWithIdToken(
+        context: Context,
+        idToken: String,
+        rawNonce: String
+    ): Result<String> {
+        val c = client ?: return Result.failure(
+            IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+        )
+        if (!isGoogleConfigured()) {
+            return Result.failure(IllegalStateException(SyncAuthRules.PROVIDER_DISABLED_COPY))
+        }
+        if (!isSignedIn()) {
+            return Result.failure(IllegalStateException("Sign in first."))
+        }
+        return try {
+            c.auth.linkIdentityWithIdToken(provider = Google, idToken = idToken) {
+                nonce = rawNonce
+            }
+            runCatching { c.auth.retrieveUserForCurrentSession(updateSession = true) }
+            manualLinkActive = true
+            refreshSignedInState(context)
+            Result.success("Google linked.")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "google link failed: ${e.javaClass.simpleName}")
+            Result.failure(IllegalStateException(SyncAuthRules.googleSignInErrorCopy(e.message)))
+        }
+    }
+
+    suspend fun unlinkGoogle(context: Context): Result<String> {
+        val c = client ?: return Result.failure(
+            IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+        )
+        val current = _authState.value as? AuthState.SignedIn
+            ?: return Result.failure(IllegalStateException("Sign in first."))
+        if (!current.hasPassword) {
+            return Result.failure(
+                IllegalStateException("Set a sync password before unlinking Google.")
+            )
+        }
+        val identity = runCatching {
+            c.auth.currentUserOrNull()?.identities
+                ?.firstOrNull { it.provider.equals("google", ignoreCase = true) }
+        }.getOrNull() ?: return Result.failure(
+            IllegalStateException("Google is not linked to this account.")
+        )
+        val identityId = identity.identityId ?: identity.id
+        return try {
+            c.auth.unlinkIdentity(identityId, updateLocalUser = true)
+            runCatching { c.auth.retrieveUserForCurrentSession(updateSession = true) }
+            manualLinkActive = false
+            refreshSignedInState(context)
+            Result.success("Google unlinked.")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "google unlink failed: ${e.javaClass.simpleName}")
+            Result.failure(IllegalStateException("Could not unlink Google. Try again."))
+        }
+    }
+
+    suspend fun sendEmailOtp(email: String): Result<String> {
+        val key = email.trim().lowercase()
+        if (key.isEmpty() || !key.contains('@')) {
+            return Result.failure(IllegalStateException("Enter your email first."))
+        }
+        val now = System.currentTimeMillis()
+        val wait = SyncAuthRules.otpCooldownRemainingMs(otpRequestedAt[key], now)
+        if (wait > 0L) {
+            val seconds = ((wait + 999L) / 1000L).coerceAtLeast(1L)
+            return Result.failure(
+                IllegalStateException("Please wait ${seconds}s before asking for another code.")
+            )
+        }
+        val c = client ?: return Result.failure(
+            IllegalStateException(SYNC_NOT_CONFIGURED_MESSAGE)
+        )
+        return try {
+            c.auth.signInWith(OTP) {
+                this.email = key
+                createUser = true
+            }
+            otpRequestedAt[key] = now
+            Result.success("If that email can sign in, a 6-digit code is on its way.")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "otp request failed: ${e.javaClass.simpleName}")
+            val text = e.message?.lowercase().orEmpty()
+            Result.failure(
+                IllegalStateException(
+                    if (text.contains("rate") || text.contains("too many")) {
+                        "Please wait a minute before asking for another code."
+                    } else {
+                        "Couldn't send a code. Check your connection and try again."
+                    }
+                )
+            )
+        }
+    }
+
+    fun verifyEmailOtp(context: Context, email: String, code: String) {
+        val normalised = SyncAuthRules.normalizeOtpCode(code)
+        if (normalised == null) {
+            _authState.value = AuthState.Error("Enter the 6-digit code from your email.")
+            return
+        }
+        val c = client
+        if (c == null || !isEmailOtpConfigured()) {
+            _authState.value = AuthState.Error(SYNC_NOT_CONFIGURED_MESSAGE)
+            return
+        }
+        _authState.value = AuthState.SigningIn
+        scope.launch {
+            try {
+                c.auth.verifyEmailOtp(
+                    type = OtpType.Email.EMAIL,
+                    email = email.trim().lowercase(),
+                    token = normalised
+                )
+                finishExternalSignIn(context, SyncAuthRules.Method.OTP)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "otp verify failed: ${e.javaClass.simpleName}")
+                _authState.value = AuthState.Error(
+                    "That code didn't work. Check it, or ask for a new one."
+                )
+            }
+        }
+    }
+
+    fun completeTvPairingSignIn(context: Context, tokenHash: String) {
+        val c = client
+        if (c == null || tokenHash.isBlank()) {
+            _authState.value = AuthState.Error("This TV sign-in didn't complete. Ask for a new code.")
+            return
+        }
+        _authState.value = AuthState.SigningIn
+        scope.launch {
+            try {
+                c.auth.verifyEmailOtp(
+                    type = OtpType.Email.MAGIC_LINK,
+                    tokenHash = tokenHash
+                )
+                finishExternalSignIn(context, SyncAuthRules.Method.PAIRING)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "pairing sign-in failed: ${e.javaClass.simpleName}")
+                _authState.value = AuthState.Error(
+                    "This TV sign-in didn't complete. Ask for a new QR code on the TV."
+                )
+            }
+        }
+    }
+
+    private suspend fun finishExternalSignIn(context: Context, method: SyncAuthRules.Method) {
+        val c = client ?: return
+        val user = runCatching { c.auth.currentUserOrNull() }.getOrNull()
+        val email = user?.email?.takeIf { it.isNotBlank() }
+            ?: syncPrefs(context).getString(KEY_EMAIL, null).orEmpty()
+        persistSession(context, email)
+        val account = currentUserId()
+        val ringUnlocked = account != null &&
+            com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.isUnlockedFor(account)
+        val lookup = if (ringUnlocked) KeyRingLookup(true, null) else lookupKeyRingRow()
+        val decision = SyncAuthRules.gateDecision(
+            hasKeyRow = if (lookup.readOk) lookup.row != null else null,
+            ringUnlocked = ringUnlocked
+        )
+        val createdAtMs = runCatching { user?.createdAt?.toEpochMilliseconds() }.getOrNull()
+        val previous = syncPrefs(context).getString(KEY_LAST_ACCOUNT_ID, null)
+        val hasKeyRow = lookup.readOk && lookup.row != null
+        val notice = SyncAuthRules.shouldNoticeEmptyAccount(
+            method = method,
+            createdAtMs = createdAtMs,
+            nowMs = System.currentTimeMillis(),
+            previousAccountId = previous,
+            currentAccountId = account,
+            hasKeyRow = hasKeyRow
+        )
+        _authState.value = signedInState(context, email, method, emptyAccountNotice = notice)
+        lastRingWord = if (ringUnlocked) "unlocked" else "locked"
+        markLastAccountId(context)
+        _syncEnabled.value = true
+        rememberDeferredDeleteAccount(context, email)
+        startRealtime()
+        startPeriodicFlush()
+        replayDeferredDeletes(context, email)
+        _postAuthGateError.value = null
+        _postAuthSkipped.value = false
+        _postAuthGate.value = when (decision) {
+            SyncAuthRules.GateDecision.DONE,
+            SyncAuthRules.GateDecision.KEEP_LOCKED -> null
+            SyncAuthRules.GateDecision.PROMPT_UNLOCK ->
+                PostAuthGate.Unlock(email, method.word)
+            SyncAuthRules.GateDecision.PROMPT_CREATE ->
+                PostAuthGate.CreateSyncPassword(email, method.word, notice)
+        }
+        pullAllNow(context)
+        pushAllNow(context)
+        ensureBackgroundPull(context)
+    }
+
+    /**
+     * Creates the sync password after Google/OTP/pairing sign-in. The Supabase
+     * account password is updated FIRST; the `sync_keys` row is written only
+     * after that succeeds, so a failure leaves no half-created key row and the
+     * gate can be retried.
+     */
+    suspend fun resolvePostAuthGateCreate(context: Context, password: String): Result<Unit> {
+        if (password.length < 6) {
+            return failGate("Use a sync password of 6+ characters.")
+        }
+        val c = client ?: return failGate(SYNC_NOT_CONFIGURED_MESSAGE)
+        val account = currentUserId() ?: return failGate("Sign in first.")
+        _postAuthGateError.value = null
+        val lookup = lookupKeyRingRow()
+        if (!lookup.readOk) {
+            return failGate("Couldn't check your sync key. Check your connection and try again.")
+        }
+        if (lookup.row != null) {
+            val opened = unlockSecretKeyRing(context, password)
+            if (!opened) {
+                return failGate(
+                    "That sync password did not open your keys. Nothing was changed in your account."
+                )
+            }
+            finishGate(context, "unlocked")
+            return Result.success(Unit)
+        }
+        val pendingPasswordSet =
+            syncPrefs(context).getString(KEY_SYNC_PASSWORD_PENDING_UID, null) == account
+        if (!pendingPasswordSet) {
+            val newPassword = password
+            val updated = try {
+                c.auth.updateUser { this.password = newPassword }
+                true
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "sync password update failed: ${e.javaClass.simpleName}")
+                false
+            }
+            if (!updated) {
+                return failGate("Could not set the sync password. Nothing was changed; try again.")
+            }
+            // Remember that the account password is already set, so a retry
+            // after a failed keyring POST does not try to set it a second time.
+            syncPrefs(context).edit()
+                .putString(KEY_SYNC_PASSWORD_PENDING_UID, account)
+                .apply()
+        }
+        val created = createFirstSecretKeyRing(context, password)
+        if (!created) {
+            return failGate("Could not create your sync key. Nothing was synced; try again.")
+        }
+        syncPrefs(context).edit().remove(KEY_SYNC_PASSWORD_PENDING_UID).apply()
+        finishGate(context, "created")
+        return Result.success(Unit)
+    }
+
+    suspend fun resolvePostAuthGateUnlock(context: Context, password: String): Result<Unit> {
+        if (password.isBlank()) return failGate("Enter your sync password.")
+        if (client == null) return failGate(SYNC_NOT_CONFIGURED_MESSAGE)
+        _postAuthGateError.value = null
+        val opened = unlockSecretKeyRing(context, password)
+        if (!opened) {
+            return failGate(
+                "That password did not open your sync keys. Nothing was changed on " +
+                    "this device or in your account."
+            )
+        }
+        finishGate(context, "unlocked")
+        return Result.success(Unit)
+    }
+
+    private suspend fun finishGate(context: Context, ringWord: String) {
+        syncPrefs(context).edit().remove(KEY_SYNC_PASSWORD_PENDING_UID).apply()
+        markPasswordKnown(context)
+        lastRingWord = ringWord
+        _postAuthGateError.value = null
+        _postAuthSkipped.value = false
+        _postAuthGate.value = null
+        refreshSignedInState(context)
+        runCatching {
+            pullAllNow(context)
+            pushAllNow(context)
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Log.w(TAG, "post-gate sync failed: ${Redaction.text(e.message)}")
+        }
+    }
+
+    private fun failGate(message: String): Result<Unit> {
+        _postAuthGateError.value = message
+        return Result.failure(IllegalStateException(message))
+    }
+
+    fun skipPostAuthGate() {
+        if (_postAuthGate.value == null) return
+        lastRingWord = "locked"
+        _postAuthGate.value = null
+        _postAuthGateError.value = null
+        _postAuthSkipped.value = true
     }
 
     // ── Account deletion (release blocker spec 2026-12-11, F6) ───────
@@ -4640,7 +5164,10 @@ object SupabaseSync {
                 if (local != null) dao.clear(local.tmdbId, local.type, local.screen)
             } else {
                 val entity = ImageOverrideRowRules.entity(key, remote) ?: return@withOwningProfileDb
-                if (local?.imagePath == entity.imagePath) return@withOwningProfileDb
+                if (local?.imagePath == entity.imagePath &&
+                    local?.source == entity.source &&
+                    local?.remoteUrl == entity.remoteUrl
+                ) return@withOwningProfileDb
                 dao.set(entity)
             }
             // Republish the in-memory mirror the surfaces read, so the choice
@@ -4858,6 +5385,21 @@ object SupabaseSync {
      *
      * Returns true only when the ring is unlocked.
      */
+    private suspend fun createFirstSecretKeyRing(context: Context, password: String): Boolean {
+        val c = client ?: return false
+        val account = currentUserId() ?: return false
+        val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
+        val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
+        val dek = crypto.newDek()
+        val salt = crypto.newSalt()
+        val kid = crypto.newKeyId()
+        val kek = withContext(Dispatchers.Default) { crypto.deriveKek(password, salt) }
+        val wrapped = crypto.wrapDek(kek, account, kid, dek, salt)
+        if (!postKeyRingRow(c, wrapped)) return false
+        ring.install(context, account, dek, kid)
+        return true
+    }
+
     private suspend fun unlockSecretKeyRing(context: Context, password: String): Boolean {
         // Every answer settles the ring for the launch-dialog rule (2026-12-13,
         // F1): a key-ring read that times out at sign-in returns false with the
@@ -4871,7 +5413,6 @@ object SupabaseSync {
     }
 
     private suspend fun unlockSecretKeyRingNow(context: Context, password: String): Boolean {
-        val c = client ?: return false
         val account = currentUserId() ?: return false
         val ring = com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
         val crypto = com.kennyb1201.kbstream.data.sync.secret.SyncSecretCrypto
@@ -4905,14 +5446,7 @@ object SupabaseSync {
             return true
         }
         if (row == null) {
-            val dek = crypto.newDek()
-            val salt = crypto.newSalt()
-            val kid = crypto.newKeyId()
-            val kek = withContext(Dispatchers.Default) { crypto.deriveKek(password, salt) }
-            val wrapped = crypto.wrapDek(kek, account, kid, dek, salt)
-            if (!postKeyRingRow(c, wrapped)) return false
-            ring.install(context, account, dek, kid)
-            return true
+            return createFirstSecretKeyRing(context, password)
         }
         val kek = try {
             withContext(Dispatchers.Default) {
@@ -5459,6 +5993,9 @@ object SupabaseSync {
     private const val SYNC_PREFS = "kbstream_sync"
     private const val KEY_REFRESH_TOKEN = "supabase_refresh_token"
     private const val KEY_EMAIL = "supabase_email"
+    private const val KEY_LAST_ACCOUNT_ID = "supabase_last_account_id"
+    private const val KEY_SYNC_PASSWORD_UID = "supabase_sync_password_uid"
+    private const val KEY_SYNC_PASSWORD_PENDING_UID = "supabase_sync_password_pending_uid"
 
     /**
      * The Supabase session store: the refresh token is a bearer credential,

@@ -1034,6 +1034,10 @@ private fun LibraryItemMenu(
                 LibrarySource.LOCAL_LIST,
                 LibrarySource.MDBLIST_LIST,
                 LibrarySource.TRAKT_LIST,
+                LibrarySource.TRAKT_COLLECTION,
+                LibrarySource.TRAKT_FAVORITES,
+                // A Simkl custom list row leaves that list via the list API.
+                LibrarySource.SIMKL_LIST,
                 // And a BingeCat user-list row leaves that list by its own ref.
                 LibrarySource.BINGECAT_LIST -> add(
                     PosterContextAction(
@@ -1065,7 +1069,25 @@ private fun LibraryItemMenu(
                     }
                 )
 
-                LibrarySource.SIMKL_LIST -> Unit
+                // Simkl's hold/dropped shelves revive through Watching; the
+                // suppression for this profile clears with the status write.
+                LibrarySource.SIMKL_ON_HOLD,
+                LibrarySource.SIMKL_DROPPED -> add(
+                    PosterContextAction(
+                        label = if (item.mediaType.equals("movie", ignoreCase = true)) {
+                            "Move to Watchlist"
+                        } else {
+                            "Resume watching"
+                        },
+                        description = if (item.mediaType.equals("movie", ignoreCase = true)) {
+                            "Return to your Simkl watchlist"
+                        } else {
+                            "Return to Continue Watching on Simkl"
+                        }
+                    ) {
+                        onRemove()
+                    }
+                )
 
                 // An anime list's rows are the service's: there is no
                 // remove-from-list write for AniList, Kitsu or MAL, so the menu
@@ -1082,7 +1104,8 @@ private fun LibraryItemMenu(
             // so this costs no request.
             if (
                 item.source == LibrarySource.SIMKL_WATCHLIST ||
-                item.source == LibrarySource.SIMKL_LIST
+                item.source == LibrarySource.SIMKL_LIST ||
+                item.source.isSimklShelf
             ) {
                 simklItemUrl(item.mediaType, item.simklId, item.simklSlug)?.let { url ->
                     add(
@@ -2222,8 +2245,17 @@ private fun ListsPane(
                 // narrower reason, so it names it rather than claiming an
                 // empty list.
                 typeEmptyText != null -> typeEmptyText
-                else -> "This list is empty. Long-press any poster app-wide " +
-                    "and choose \"Add to list…\" to fill it."
+                else -> when {
+                    selectedList?.source?.let {
+                        it.isTraktShelf || it.isSimklShelf ||
+                            it == com.kennyb1201.kbstream.data.library.LibrarySource.SIMKL_LIST
+                    } == true ->
+                        com.kennyb1201.kbstream.data.library.libraryListEmptyText(
+                            selectedList
+                        )
+                    else -> "This list is empty. Long-press any poster app-wide " +
+                        "and choose \"Add to list…\" to fill it."
+                }
             },
             // The wait the copy names is the list's own, so the status plate
             // draws the spinner for it.

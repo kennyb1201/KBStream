@@ -34,6 +34,11 @@ data class ImageOverrideEntity(
     val type: String,
     /** Which surface the choice was made for - see [ImageOverrides]. */
     val screen: String,
-    /** TMDB's `file_path` of the chosen image. */
-    val imagePath: String
+    /** TMDB's `file_path` of the chosen image (empty for a Fanart URL row). */
+    val imagePath: String,
+    /** Where the chosen art came from: [ImageOverrides.SOURCE_TMDB] or [ImageOverrides.SOURCE_FANART]. */
+    @androidx.room.ColumnInfo(defaultValue = "tmdb")
+    val source: String = ImageOverrides.SOURCE_TMDB,
+    /** The absolute Fanart URL for a Fanart row, null for a TMDB row. */
+    val remoteUrl: String? = null
 )

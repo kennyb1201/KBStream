@@ -71,7 +71,9 @@ data class FanartImage(
     val lang: String? = null,
     val likes: Int = 0,
     /** `seasonposter` only: the season this poster is for, or null. */
-    val season: String? = null
+    val season: String? = null,
+    /** True when this entry came from an HD-prefixed fanart list. */
+    val hd: Boolean = false
 )
 
 /**
@@ -93,14 +95,30 @@ data class FanartArt(
      * it is DISTINCT from [seasonPosters] - one is the show, the other is one of
      * its seasons.
      */
-    val posters: List<FanartImage> = emptyList()
+    val posters: List<FanartImage> = emptyList(),
+    val banners: List<FanartImage> = emptyList(),
+    val thumbs: List<FanartImage> = emptyList(),
+    val clearart: List<FanartImage> = emptyList(),
+    val characterArt: List<FanartImage> = emptyList(),
+    val discArt: List<FanartImage> = emptyList(),
+    val movieArt: List<FanartImage> = emptyList(),
+    val seasonBanners: List<FanartImage> = emptyList(),
+    val seasonThumbs: List<FanartImage> = emptyList()
 ) {
     val isEmpty: Boolean
         get() = logos.isEmpty() &&
             backgrounds.isEmpty() &&
             backgrounds4k.isEmpty() &&
             seasonPosters.isEmpty() &&
-            posters.isEmpty()
+            posters.isEmpty() &&
+            banners.isEmpty() &&
+            thumbs.isEmpty() &&
+            clearart.isEmpty() &&
+            characterArt.isEmpty() &&
+            discArt.isEmpty() &&
+            movieArt.isEmpty() &&
+            seasonBanners.isEmpty() &&
+            seasonThumbs.isEmpty()
 }
 
 /** The memory/disk key for one title's bundle. One spelling, one prefix. */
@@ -193,6 +211,21 @@ internal fun pickFanartImage(images: List<FanartImage>): FanartImage? =
         )
         .firstOrNull()
 
+/**
+ * The same English-first pick, with HD entries ahead of legacy ones for a type
+ * whose lists mix both. Only used where HD is a meaningful quality rung.
+ */
+internal fun pickFanartHdImage(images: List<FanartImage>): FanartImage? =
+    images
+        .sortedWith(
+            compareBy(
+                { languageRank(it.lang) },
+                { if (it.hd) 0 else 1 },
+                { -it.likes }
+            )
+        )
+        .firstOrNull()
+
 /** 0 = English, 1 = no language stated, 2 = anything else. */
 internal fun languageRank(lang: String?): Int = when {
     lang.isNullOrBlank() -> 1
@@ -264,3 +297,48 @@ internal fun fanartEncode(value: String): String {
 }
 
 private const val HEX = "0123456789ABCDEF"
+
+
+/**
+ * Counts-only diagnostics for the Fanart Media and landscape-card paths.
+ * Never stores URLs or keys: one COPY DIAGNOSTICS line reports the last
+ * parsed bundle's artwork counts and the most recent landscape resolve source.
+ */
+internal object FanartArtTelemetry {
+    @Volatile var bannerCount: Int = 0
+    @Volatile var thumbCount: Int = 0
+    @Volatile var clearartCount: Int = 0
+    @Volatile var characterCount: Int = 0
+    @Volatile var discCount: Int = 0
+    @Volatile var lastLandscapeSource: String = "none"
+
+    fun noteArt(art: FanartArt?) {
+        bannerCount = (art?.banners?.size ?: 0) + (art?.movieArt?.size ?: 0) +
+            (art?.seasonBanners?.size ?: 0)
+        thumbCount = (art?.thumbs?.size ?: 0) + (art?.seasonThumbs?.size ?: 0)
+        clearartCount = art?.clearart?.size ?: 0
+        characterCount = art?.characterArt?.size ?: 0
+        discCount = art?.discArt?.size ?: 0
+    }
+
+    fun noteLandscape(source: String) {
+        lastLandscapeSource = if (source in setOf("override", "banner", "thumb", "tmdb", "addon")) {
+            source
+        } else {
+            "tmdb"
+        }
+    }
+
+    fun line(): String =
+        "fanart art banner=$bannerCount thumb=$thumbCount clearart=$clearartCount " +
+            "character=$characterCount disc=$discCount landscape=$lastLandscapeSource"
+
+    fun resetForTest() {
+        bannerCount = 0
+        thumbCount = 0
+        clearartCount = 0
+        characterCount = 0
+        discCount = 0
+        lastLandscapeSource = "none"
+    }
+}

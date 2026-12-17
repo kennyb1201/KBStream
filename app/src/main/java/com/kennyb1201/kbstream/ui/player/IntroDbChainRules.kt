@@ -136,8 +136,12 @@ internal fun skipDbSegmentsUrl(
 /**
  * AniSkip's skip-times query.
  *
- * The three types KBStream can use, and nothing else. `episodeLength` is the
- * episode's duration in SECONDS and is omitted when unknown.
+ * The reader already maps `mixed-op`/`mixed-ed`; asking for them is what lets
+ * those rows arrive at all (spec 2026-12-16, F1.5). Plain `op`/`ed` are listed
+ * first so the cleaner segment wins when both shapes exist for a kind. The
+ * numbering stays MAL episode within the series: AniSkip is identity-based and
+ * does not use TVDB orders. `episodeLength` is the episode's duration in
+ * SECONDS and is omitted when unknown.
  */
 internal fun aniSkipTimesUrl(malId: Int, episode: Int, durationMs: Long?): String {
     val lengthSeconds = durationMs?.takeIf { it > 0L }?.let { it / 1_000L }
@@ -145,6 +149,8 @@ internal fun aniSkipTimesUrl(malId: Int, episode: Int, durationMs: Long?): Strin
         add("types[]=op")
         add("types[]=ed")
         add("types[]=recap")
+        add("types[]=mixed-op")
+        add("types[]=mixed-ed")
         if (lengthSeconds != null && lengthSeconds > 0L) add("episodeLength=$lengthSeconds")
     }
     return "https://api.aniskip.com/v2/skip-times/$malId/$episode?" + query.joinToString("&")
@@ -247,7 +253,7 @@ internal fun pairAnimeSkipTimestamps(
         .filter { it.atSeconds.isFinite() && it.atSeconds >= 0.0 }
         .sortedBy { it.atSeconds }
 
-    return sorted.mapIndexedNotNull { index, point ->
+    val paired = sorted.mapIndexedNotNull { index, point ->
         val startMs = (point.atSeconds * 1_000.0).roundToLong()
         if (durationMs != null && durationMs > 0L && startMs >= durationMs) return@mapIndexedNotNull null
 
@@ -268,6 +274,9 @@ internal fun pairAnimeSkipTimestamps(
             source = IntroDbSource.AnimeSkip
         )
     }
+    // F3: one row per kind before merge (AniSkip states no confidence, so
+    // earliest start wins).
+    return collapseIntroDbCandidates(paired.map { IntroDbCandidate(it) })
 }
 
 /** "5", "05" and " 5 " are all episode five. */

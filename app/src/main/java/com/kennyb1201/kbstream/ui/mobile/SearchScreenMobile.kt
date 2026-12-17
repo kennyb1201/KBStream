@@ -76,6 +76,7 @@ import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
 import com.kennyb1201.kbstream.ui.components.voiceSearchAvailable
+import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterCard
@@ -1016,6 +1017,9 @@ fun SearchScreenMobile(
                                     )
                                 }
                             }
+                        }
+                        if (results.any { it.fromTvdb }) {
+                            TvdbAttributionLine(Modifier.padding(top = 2.dp))
                         }
                     }
                 }

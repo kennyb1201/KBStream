@@ -1,5 +1,10 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import com.kennyb1201.kbstream.data.images.ImageOverrides
+import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
+import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
+import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,7 +88,11 @@ fun LandscapeCard(
      * place of the failed still. Same hook as the television twin's, so the
      * phone's pinned rail can make the same fallback the TV rail does.
      */
-    onBackdropError: ((Throwable?) -> Unit)? = null
+    onBackdropError: ((Throwable?) -> Unit)? = null,
+    /** True when the art already carries a baked-in title (Fanart banner/thumb). */
+    artHasBakedTitle: Boolean = false,
+    /** Raw title id for the user's logo override (corner clearlogo slot). */
+    logoOverrideId: String? = null
 ) {
     val context = LocalContext.current
     var hasError by remember(backdropUrl) { mutableStateOf(false) }
@@ -95,12 +104,22 @@ fun LandscapeCard(
     val showEyeBadge = isPartiallyWatched && eyeBadgeEnabled
 
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
-    val logo = logoUrl?.takeIf { it.isNotBlank() }
-    val showLogo = logo != null && !logoFailed
+    val overridePaths = rememberImageOverridePaths()
+    val bakedTitle = artHasBakedTitle || isFanartArtworkUrl(backdropUrl)
+    val logo = if (logoOverrideId != null) {
+        imageOverrideLogoUrl(
+            paths = overridePaths,
+            tmdbId = ImageOverrides.tmdbIdOf(logoOverrideId),
+            fallbackUrl = logoUrl?.takeIf { it.isNotBlank() }
+        )
+    } else {
+        logoUrl?.takeIf { it.isNotBlank() }
+    }
+    val showLogo = !bakedTitle && logo != null && !logoFailed
     var logoPainted by remember(logoUrl) { mutableStateOf(false) }
     // The title until the art paints, and the title alone when there is no
     // usable art at all - the same handover the TV card makes, without a fade.
-    val showTitle = !showLogo || !logoPainted
+    val showTitle = !bakedTitle && (!showLogo || !logoPainted)
 
     KBCard(
         onClick = onClick,
@@ -130,7 +149,7 @@ fun LandscapeCard(
                             .build()
                     },
                     contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (bakedTitle) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     onError = { state ->
                         hasError = true

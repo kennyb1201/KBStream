@@ -100,6 +100,56 @@ interface SimklApiService {
         @Query("extended") extended: String? = "full"
     ): Response<SimklCompletedMoviesResponse>
 
+    /** Hold/dropped/custom-list raw reads (spec 2026-12-16, F2 + F3). */
+    @GET("sync/all-items/shows/{status}")
+    suspend fun getStatusShowsRaw(
+        @Header("Authorization") authorization: String,
+        @Path("status") status: String,
+        @Query("extended") extended: String? = "full"
+    ): Response<ResponseBody>
+
+    @GET("sync/all-items/movies/{status}")
+    suspend fun getStatusMoviesRaw(
+        @Header("Authorization") authorization: String,
+        @Path("status") status: String,
+        @Query("extended") extended: String? = "full"
+    ): Response<ResponseBody>
+
+    @GET("sync/all-items/anime/{status}")
+    suspend fun getStatusAnimeRaw(
+        @Header("Authorization") authorization: String,
+        @Path("status") status: String,
+        @Query("extended") extended: String? = "full"
+    ): Response<ResponseBody>
+
+    @GET("lists/user/{userId}")
+    suspend fun getCustomListsRaw(
+        @Header("Authorization") authorization: String,
+        @Path("userId") userId: String
+    ): Response<ResponseBody>
+
+    @GET("lists/{id}")
+    suspend fun getCustomListItemsRaw(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: String,
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 500
+    ): Response<ResponseBody>
+
+    @POST("lists/{id}/items")
+    suspend fun addCustomListItems(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: String,
+        @Body body: SimklListItemsRequest
+    ): Response<ResponseBody>
+
+    @POST("lists/{id}/items/remove")
+    suspend fun removeCustomListItems(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: String,
+        @Body body: SimklListItemsRequest
+    ): Response<ResponseBody>
+
     @GET("sync/all-items/movies")
     suspend fun getAllMovieItems(
     @Header("Authorization") authorization: String,

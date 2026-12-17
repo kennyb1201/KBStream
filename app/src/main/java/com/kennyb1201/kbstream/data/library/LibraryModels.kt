@@ -40,6 +40,8 @@ enum class LibrarySource(val label: String) {
     MDBLIST_LIST("MDBList list"),
     TRAKT_WATCHLIST("Trakt"),
     TRAKT_LIST("Trakt list"),
+    TRAKT_COLLECTION("Trakt collection"),
+    TRAKT_FAVORITES("Trakt favorites"),
 
     /**
      * BingeCat's own rows.
@@ -79,7 +81,11 @@ enum class LibrarySource(val label: String) {
     ANILIST_LIST("AniList"),
     KITSU_LIST("Kitsu"),
     MAL_LIST("MyAnimeList"),
-    LOCAL_LIST("This device · list");
+    LOCAL_LIST("This device · list"),
+
+    /** Simkl's pinned, read-only hold/dropped status shelves (spec 2026-12-16, F2). */
+    SIMKL_ON_HOLD("Simkl on hold"),
+    SIMKL_DROPPED("Simkl dropped");
 
     /** True for a list this device owns and can rename/delete. */
     val isLocalList: Boolean get() = this == LOCAL_LIST
@@ -108,7 +114,7 @@ enum class LibrarySource(val label: String) {
     val deleteDestinationLabel: String
         get() = when (this) {
             LOCAL_LIST -> "this device"
-            TRAKT_LIST -> "Trakt"
+            TRAKT_LIST, TRAKT_COLLECTION, TRAKT_FAVORITES -> "Trakt"
             MDBLIST_LIST -> "MDBList"
             BINGECAT_LIST -> "BingeCat"
             else -> label
@@ -138,6 +144,18 @@ enum class LibrarySource(val label: String) {
      */
     val isAnimeList: Boolean
         get() = this == ANILIST_LIST || this == KITSU_LIST || this == MAL_LIST
+
+    /** True for Trakt's two pinned, read-only system lists. */
+    val isTraktShelf: Boolean
+        get() = this == TRAKT_COLLECTION || this == TRAKT_FAVORITES
+
+    /** True for Simkl's two pinned, read-only hold/dropped shelves. */
+    val isSimklShelf: Boolean
+        get() = this == SIMKL_ON_HOLD || this == SIMKL_DROPPED
+
+    /** True for either service's pinned read-only system shelves. */
+    val isSystemShelf: Boolean
+        get() = isTraktShelf || isSimklShelf
 
     /** The heading a watchlist row carries, so four of them can be told apart. */
     val watchlistTitle: String
@@ -202,6 +220,98 @@ fun likedListShelfId(vendorWire: String, ref: String): Int {
  * positive ids and the local store's negative ones.
  */
 fun watchlistShelfId(source: LibrarySource): Int = Int.MAX_VALUE - source.ordinal
+
+/**
+ * The rail id for a Trakt system shelf (Collection/Favorites): same stable
+ * top-of-range band as a watchlist row, keyed by the source so it can never
+ * collide with a user-list or watchlist shelf id.
+ */
+fun traktShelfId(source: LibrarySource): Int = Int.MAX_VALUE - source.ordinal
+
+/** The rail id for a Simkl system shelf (On Hold/Dropped): same stable band. */
+fun simklShelfId(source: LibrarySource): Int = Int.MAX_VALUE - source.ordinal
+
+/** Wire id of the On Hold system shelf. */
+const val SIMKL_ON_HOLD_REMOTE_ID = "hold"
+
+/** Wire id of the Dropped system shelf. */
+const val SIMKL_DROPPED_REMOTE_ID = "dropped"
+
+/** The rail row name for a Simkl system shelf. */
+val LibrarySource.simklShelfTitle: String
+    get() = when (this) {
+        LibrarySource.SIMKL_ON_HOLD -> "On Hold"
+        LibrarySource.SIMKL_DROPPED -> "Dropped"
+        else -> label
+    }
+
+/** The pin/remote identity for a Simkl system shelf. */
+val LibrarySource.simklShelfRemoteId: String
+    get() = when (this) {
+        LibrarySource.SIMKL_ON_HOLD -> SIMKL_ON_HOLD_REMOTE_ID
+        LibrarySource.SIMKL_DROPPED -> SIMKL_DROPPED_REMOTE_ID
+        else -> WATCHLIST_REMOTE_ID
+    }
+
+/** One Simkl system shelf as the rail row both surfaces draw. */
+fun simklShelfLibraryList(source: LibrarySource, itemCount: Int): LibraryList =
+    LibraryList(
+        id = simklShelfId(source),
+        name = source.simklShelfTitle,
+        itemCount = itemCount,
+        source = source,
+        remoteId = source.simklShelfRemoteId
+    )
+
+/**
+ * Puts the connected Simkl shelves above the other lists in their given order,
+ * one row per list identity (so a user list named "Dropped" stays separate).
+ */
+internal fun libraryListsWithSimklShelves(
+    shelves: List<LibraryList>,
+    lists: List<LibraryList>
+): List<LibraryList> = (shelves + lists).distinctBy { libraryListRowKey(it) }
+
+/** Wire id of the Collection system shelf. */
+const val TRAKT_COLLECTION_REMOTE_ID = "collection"
+
+/** Wire id of the Favorites system shelf. */
+const val TRAKT_FAVORITES_REMOTE_ID = "favorites"
+
+/** The rail row name for a Trakt system shelf. */
+val LibrarySource.traktShelfTitle: String
+    get() = when (this) {
+        LibrarySource.TRAKT_COLLECTION -> "Collection"
+        LibrarySource.TRAKT_FAVORITES -> "Favorites"
+        else -> watchlistTitle
+    }
+
+/** The pin/remote identity for a Trakt system shelf. */
+val LibrarySource.traktShelfRemoteId: String
+    get() = when (this) {
+        LibrarySource.TRAKT_COLLECTION -> TRAKT_COLLECTION_REMOTE_ID
+        LibrarySource.TRAKT_FAVORITES -> TRAKT_FAVORITES_REMOTE_ID
+        else -> WATCHLIST_REMOTE_ID
+    }
+
+/** One Trakt system shelf as the rail row both surfaces draw. */
+fun traktShelfLibraryList(source: LibrarySource, itemCount: Int): LibraryList =
+    LibraryList(
+        id = traktShelfId(source),
+        name = source.traktShelfTitle,
+        itemCount = itemCount,
+        source = source,
+        remoteId = source.traktShelfRemoteId
+    )
+
+/**
+ * Puts the connected Trakt shelves above the other lists in their given order,
+ * one row per list identity (so a user list named "Collection" stays separate).
+ */
+internal fun libraryListsWithTraktShelves(
+    shelves: List<LibraryList>,
+    lists: List<LibraryList>
+): List<LibraryList> = (shelves + lists).distinctBy { libraryListRowKey(it) }
 
 /**
  * The wire id of a watchlist row, used as the Home pin's identity.
@@ -325,11 +435,29 @@ data class LibraryList(
         get() = when (source) {
             LibrarySource.LOCAL_LIST -> "This device"
             LibrarySource.MDBLIST_LIST -> "MDBList"
-            LibrarySource.TRAKT_LIST -> "Trakt"
+            LibrarySource.TRAKT_LIST,
+            LibrarySource.TRAKT_COLLECTION,
+            LibrarySource.TRAKT_FAVORITES -> "Trakt"
             LibrarySource.BINGECAT_LIST -> "BingeCat"
             else -> source.label
         }
 }
+
+/** Empty copy for an opened personal list; Trakt shelves have their own line. */
+fun libraryListEmptyText(list: LibraryList?): String = when {
+    list?.source == LibrarySource.TRAKT_COLLECTION -> "Nothing in your Trakt collection yet."
+    list?.source == LibrarySource.TRAKT_FAVORITES -> "No Trakt favorites yet."
+    list?.source == LibrarySource.SIMKL_ON_HOLD -> "Nothing on hold on Simkl."
+    list?.source == LibrarySource.SIMKL_DROPPED -> "Nothing dropped on Simkl."
+    list?.source == LibrarySource.SIMKL_LIST &&
+        list.remoteId == com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_REMOTE_ID ->
+        com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_EMPTY_COPY
+    else -> "This list is empty. Long-press any poster app-wide " +
+        "and choose \"Add to list…\" to fill it."
+}
+
+/** The rail id for one Simkl custom list. */
+fun simklListShelfId(listId: String): Int = likedListShelfId("simkl-list", listId)
 
 /**
  * True when [other] is this list, across a refresh that renumbered the rail.

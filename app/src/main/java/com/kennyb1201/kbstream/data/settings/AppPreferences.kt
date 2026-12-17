@@ -64,6 +64,11 @@ object AppPreferences {
     // playhead with no press is opted into, never assumed.
     private const val KEY_AUTO_SKIP_INTRO = "auto_skip_intro"
     private const val KEY_AUTO_SKIP_CREDITS = "auto_skip_credits"
+    // Wrong-timing suppressions (spec 2026-12-16, F4): newline-separated
+    // (parentId|season|episode|kind|source) keys, per profile and synced.
+    private const val KEY_HIDDEN_SKIP_SEGMENTS = "hidden_skip_segments"
+    // Per-install anonymous UUID for AniSkip downvotes; device-local, never logged.
+    private const val KEY_ANISKIP_VOTE_INSTALL_ID = "aniskip_vote_install_id"
     private const val KEY_AUTO_SELECT_STREAM = "auto_select_stream"
     // Which add-ons autoplay may ask (spec 2026-12-14, F1). Per profile and
     // synced: a viewing choice, not a device capability. The value of the second
@@ -311,6 +316,10 @@ object AppPreferences {
     // (default), true = the horizontal episode rail. Screen geometry like the
     // two switches above it - see notifyDisplayPrefChanged.
     private const val KEY_DETAIL_EPISODE_RAIL = "detail_episode_rail"
+    // Where to Watch on Detail (spec 2026-12-16, F3). Per-profile and synced
+    // like the other display prefs. Default ON: absent means on, including for
+    // profiles created before this key existed.
+    private const val KEY_DETAIL_WATCH_PROVIDERS = "detail_watch_providers"
     // The Home billboard (see the billboard section below): the phone's hero and
     // the TV's Spotlight hero. Per-PROFILE since spec 2026-11-15 - the cycle, the
     // feeds and the trailer mode are one profile's arrangement of its own Home,
@@ -576,6 +585,53 @@ object AppPreferences {
     fun setAutoSkipCredits(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_SKIP_CREDITS, enabled).apply()
         syncDisplayPrefsBlob(context)
+    }
+
+    // ── Wrong-timing skip suppressions (spec 2026-12-16, F4) ──────────────
+    internal fun getHiddenSkipSegments(context: Context): Set<com.kennyb1201.kbstream.ui.player.IntroDbSuppression> =
+        com.kennyb1201.kbstream.ui.player.decodeIntroDbSuppressions(
+            prefs(context).getString(KEY_HIDDEN_SKIP_SEGMENTS, null)
+        )
+
+    fun getHiddenSkipSegmentCount(context: Context): Int =
+        getHiddenSkipSegments(context).size
+
+    internal fun hideSkipSegment(
+        context: Context,
+        suppression: com.kennyb1201.kbstream.ui.player.IntroDbSuppression
+    ) {
+        val next = getHiddenSkipSegments(context) + suppression
+        prefs(context).edit().putString(
+            KEY_HIDDEN_SKIP_SEGMENTS,
+            com.kennyb1201.kbstream.ui.player.encodeIntroDbSuppressions(next)
+        ).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun clearHiddenSkipSegments(context: Context) {
+        // Store the empty string rather than removing the key: an empty value
+        // is a display-pref change the sync snapshot can publish, so a clear
+        // reaches the sibling device too.
+        prefs(context).edit().putString(KEY_HIDDEN_SKIP_SEGMENTS, "").apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    /**
+     * The stable per-install UUID for AniSkip's anonymous wrong-timing votes.
+     * Device-local (not synced, never logged), generated once and reused.
+     */
+    fun getOrCreateAniSkipVoteInstallId(context: Context): String {
+        val store = devicePrefs(context)
+        val existing = runCatching { store.getString(KEY_ANISKIP_VOTE_INSTALL_ID, null) }
+            .getOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (existing != null) return existing
+        val created = java.util.UUID.randomUUID().toString()
+        runCatching {
+            store.edit().putString(KEY_ANISKIP_VOTE_INSTALL_ID, created).apply()
+        }
+        return created
     }
 
     /**
@@ -3226,6 +3282,17 @@ object AppPreferences {
     fun setDetailEpisodeRail(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_DETAIL_EPISODE_RAIL, enabled).apply()
         notifyDisplayPrefChanged()
+    }
+
+    // ── Detail: Where to Watch row ────────────────────────────────────────
+    // Per-profile and synced, default ON (absent = on). Off means Detail does
+    // not fetch providers and does not paint the row or its attribution.
+    fun getWatchProvidersEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DETAIL_WATCH_PROVIDERS, true)
+
+    fun setWatchProvidersEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DETAIL_WATCH_PROVIDERS, enabled).apply()
+        syncDisplayPrefsBlob(context)
     }
 
     // ── Poster eye badge: shows started-but-not-finished shows ────────

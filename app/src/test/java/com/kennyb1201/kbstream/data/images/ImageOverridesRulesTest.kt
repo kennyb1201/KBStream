@@ -52,10 +52,15 @@ class ImageOverridesRulesTest {
             listOf("poster"),
             ImageOverrides.screensFor(ImageOverrides.TYPE_POSTER)
         )
+        assertEquals(
+            "the logo slot is one surface; resetting it clears the header/hero/card logo",
+            listOf("logo"),
+            ImageOverrides.screensFor(ImageOverrides.TYPE_LOGO)
+        )
         assertTrue(
             "an unknown kind has no surfaces to write, so nothing can be " +
                 "cleared by a rule that does not name them",
-            ImageOverrides.screensFor("logo").isEmpty()
+            ImageOverrides.screensFor("not-a-kind").isEmpty()
         )
     }
 

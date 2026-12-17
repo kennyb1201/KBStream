@@ -96,7 +96,10 @@ data class SimklActivitiesResponse(
 data class SimklActivitySection(
     @Json(name = "all") val all: String? = null,
     @Json(name = "completed") val completed: String? = null,
-    @Json(name = "watching") val watching: String? = null
+    @Json(name = "watching") val watching: String? = null,
+    @Json(name = "hold") val hold: String? = null,
+    @Json(name = "dropped") val dropped: String? = null,
+    @Json(name = "plantowatch") val plantowatch: String? = null
 )
 
 /**
@@ -115,6 +118,8 @@ data class SimklUserSettingsResponse(
 
 @JsonClass(generateAdapter = true)
 data class SimklUser(
+    @Json(name = "id") val id: Long? = null,
+    @Json(name = "user_id") val userId: Long? = null,
     @Json(name = "name") val name: String?,
     @Json(name = "slug") val slug: String?,
     @Json(name = "avatar_url") val avatarUrl: String?,
@@ -416,6 +421,23 @@ data class SimklHistoryShow(
     @Json(name = "title") val title: String? = null,
     @Json(name = "ids") val ids: SimklPlaybackIdsRef? = null,
     @Json(name = "seasons") val seasons: List<SimklHistorySeason>? = null
+)
+
+/*
+ * Custom-list writes (beta, spec 2026-12-16, F3): same per-type array shape
+ * as the rest of Simkl's sync endpoints, with each item carrying ids.
+ */
+@JsonClass(generateAdapter = true)
+data class SimklListItemsRequest(
+    @Json(name = "movies") val movies: List<SimklListWriteEntry> = emptyList(),
+    @Json(name = "shows") val shows: List<SimklListWriteEntry> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class SimklListWriteEntry(
+    @Json(name = "title") val title: String? = null,
+    @Json(name = "year") val year: Int? = null,
+    @Json(name = "ids") val ids: SimklAddToListIds
 )
 
 /*

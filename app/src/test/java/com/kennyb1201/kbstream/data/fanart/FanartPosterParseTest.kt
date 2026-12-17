@@ -59,7 +59,7 @@ class FanartPosterParseTest {
     }
 
     @Test
-    fun `the types the bundle ignores stay ignored`() {
+    fun `the former ignored types are parsed while unknown keys stay ignored`() {
         val art = readFanartArt(
             body(
                 "characterart" to """[{"url":"https://assets.fanart.tv/fanart/character.jpg"}]""",
@@ -68,8 +68,16 @@ class FanartPosterParseTest {
                 "moviethumb" to """[{"url":"https://assets.fanart.tv/fanart/thumb.jpg"}]"""
             )
         )
+        assertFalse("art types with surfaces no longer count as an empty bundle", art.isEmpty)
+        assertEquals(1, art.characterArt.size)
+        assertEquals(1, art.discArt.size)
+        assertEquals(1, art.banners.size)
+        assertEquals(1, art.thumbs.size)
 
-        assertTrue("no surface consumes them, so the parser stays out of them", art.isEmpty)
+        val unknown = readFanartArt(
+            body("somethingnew" to """[{"url":"https://assets.fanart.tv/fanart/x.jpg"}]""")
+        )
+        assertTrue("a field the service adds later stays ignored", unknown.isEmpty)
     }
 
     @Test

@@ -802,17 +802,32 @@ class ExternalPlayerActivity : ComponentActivity() {
             // The Anime Skip client id goes too: that leg cannot ask anything
             // without it, and a blank one simply stops the chain after AniSkip.
             val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this@ExternalPlayerActivity)
-            val stamps = withTimeoutOrNull(SEGMENT_LOOKUP_TIMEOUT_MS) {
-                fetchIntroDbStamps(
-                    parentId,
-                    season,
-                    episode,
-                    durationMs.takeIf { it > 0L },
-                    itemName.takeIf { it.isNotBlank() },
-                    animeSkipClientId
-                )
+            val lookupDurationMs = durationMs.takeIf { it > 0L }
+            val showTitle = itemName.takeIf { it.isNotBlank() }
+            val identity = IntroDbIdentityResolver.resolve(
+                context = this@ExternalPlayerActivity,
+                parentId = parentId,
+                season = season,
+                episode = episode,
+                durationMs = lookupDurationMs,
+                episodeStreamId = episodeStreamId,
+                resolvedTmdbId = resolvedTmdbId
+            )
+            val fetched = withTimeoutOrNull(SEGMENT_LOOKUP_TIMEOUT_MS) {
+                runCatchingCancellable {
+                    IntroDbLookup.load(
+                        this@ExternalPlayerActivity,
+                        identity,
+                        showTitle,
+                        animeSkipClientId
+                    )
+                }.getOrElse { emptyList() }
             }.orEmpty()
             if (isFinishing || isDestroyed) return@launch
+            val hiddenSkipSegments = AppPreferences.getHiddenSkipSegments(this@ExternalPlayerActivity)
+            val stamps = filterSuppressedIntroDbStamps(
+                fetched, hiddenSkipSegments, parentId, season, episode
+            )
 
             val skipped = AutoSkipRules.handoffSkipTarget(
                 stamps,

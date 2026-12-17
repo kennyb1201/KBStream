@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -86,6 +89,7 @@ import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.remote.RemoteClientProvider
 import com.kennyb1201.kbstream.data.remote.RemotePhase
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.simkl.getKnownSimklStatus
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
@@ -103,7 +107,10 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
 import com.kennyb1201.kbstream.data.tmdb.list
+import com.kennyb1201.kbstream.data.tmdb.WatchProviders
+import com.kennyb1201.kbstream.data.tmdb.forKids
 import com.kennyb1201.kbstream.data.tmdb.tmdbImage
+import com.kennyb1201.kbstream.data.tmdb.watchProviderLogoGroup
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
@@ -118,6 +125,7 @@ import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
+import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
 import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.mobileRatingSources
@@ -186,6 +194,7 @@ import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
 import com.kennyb1201.kbstream.ui.theme.ArtworkTintGradient
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.rememberArtworkTintState
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -431,6 +440,7 @@ fun DetailScreenMobile(
         val resolvedPosterIds by
             viewModel.resolvedPosterIds.collectAsStateWithLifecycle()
         val collection by viewModel.collection.collectAsStateWithLifecycle()
+        val watchProviders by viewModel.watchProviders.collectAsStateWithLifecycle()
         val mdbListRatings by viewModel.mdbListRatings.collectAsStateWithLifecycle()
         // OMDB's awards text, the same flow the TV page reads. It is display-only
         // and arrives after the detail (a separate lookup), so it is a key of the
@@ -508,6 +518,24 @@ fun DetailScreenMobile(
         var libraryMenu by remember { mutableStateOf(false) }
         LaunchedEffect(libraryTarget, LibraryAdds.revision) {
             inLibrary = LibraryAdds.inMyList(context, libraryTarget)
+        }
+        var simklKnownStatus by remember(libraryMenu, id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(libraryMenu, id, tmdbDetail?.id) {
+            simklKnownStatus = if (
+                libraryMenu &&
+                com.kennyb1201.kbstream.data.library.LibraryMirror.simklConnected(context)
+            ) {
+                runCatchingCancellable {
+                    viewModel.simklRepository.getKnownSimklStatus(
+                        mediaType = normalizedType,
+                        imdbId = libraryTarget.imdbId,
+                        tmdbId = libraryTarget.tmdbId,
+                        simklId = null
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
         }
 
         // Taste, the pair of thumbs under this row (the row itself is full at
@@ -633,7 +661,12 @@ fun DetailScreenMobile(
                 )
         }
         // F16: TVDB clearlogo is the last rung, only when TMDB and Fanart miss.
-        val clearLogoUrl = tmdbLogoUrl ?: fanartLogoUrl ?: tvdbArt?.clearLogo?.takeIf { it.isNotBlank() }
+        // F4: a user-set logo (clearart/character art) wins over every automatic rung.
+        val clearLogoUrl = imageOverrideLogoUrl(
+            paths = overridePaths,
+            tmdbId = tmdbDetail?.id,
+            fallbackUrl = tmdbLogoUrl ?: fanartLogoUrl ?: tvdbArt?.clearLogo?.takeIf { it.isNotBlank() }
+        )
         LaunchedEffect(clearLogoUrl) {
             clearLogoUrl?.takeIf { it.isNotBlank() }?.let(onClearLogoResolved)
         }
@@ -1601,6 +1634,7 @@ fun DetailScreenMobile(
         var posterMenu by remember { mutableStateOf<PosterMenuTarget?>(null) }
         var mediaImageMenu by remember { mutableStateOf<MediaCardItem?>(null) }
         var selectedBackdrop by remember { mutableStateOf<String?>(null) }
+        var selectedBackdropTransparent by remember { mutableStateOf(false) }
         var selectedReview by remember { mutableStateOf<TmdbReview?>(null) }
         // The review composer, exactly as the TV page keeps it: the dialog owns
         // its text, this body owns open/in-flight/outcome, so a failed post
@@ -1673,6 +1707,11 @@ fun DetailScreenMobile(
                 tvdb = tvdbArt
             )
         }
+        val mediaBanners = remember(fanartMediaArt) { DetailMediaArt.banners(fanartMediaArt) }
+        val mediaThumbs = remember(fanartMediaArt) { DetailMediaArt.thumbs(fanartMediaArt) }
+        val mediaClearart = remember(fanartMediaArt) { DetailMediaArt.clearart(fanartMediaArt) }
+        val mediaCharacterArt = remember(fanartMediaArt) { DetailMediaArt.characterArt(fanartMediaArt) }
+        val mediaDiscArt = remember(fanartMediaArt) { DetailMediaArt.discArt(fanartMediaArt) }
         // The theme video has no still of its own, so its card draws the
         // title's backdrop - the same one the hero shows.
         val mediaThemeArt = remember(tmdbDetail?.backdropPath, initialBackdrop) {
@@ -1680,12 +1719,20 @@ fun DetailScreenMobile(
                 ?.let { path -> tmdbImage(path, "w780") }
                 ?: initialBackdrop
         }
-        val mediaTabs = remember(mediaVideos, mediaBackdrops, mediaPosters, animeThemes) {
+        val mediaTabs = remember(
+            mediaVideos, mediaBackdrops, mediaPosters, animeThemes,
+            mediaBanners, mediaThumbs, mediaClearart, mediaCharacterArt, mediaDiscArt
+        ) {
             DetailMediaRow.tabs(
                 mediaVideos.size,
                 mediaBackdrops.size,
                 mediaPosters.size,
-                animeThemes.size
+                animeThemes.size,
+                mediaBanners.size,
+                mediaThumbs.size,
+                mediaClearart.size,
+                mediaCharacterArt.size,
+                mediaDiscArt.size
             )
         }
         // The page shown survives the tab list being rebuilt (a late detail
@@ -1697,12 +1744,22 @@ fun DetailScreenMobile(
             mediaBackdrops,
             mediaPosters,
             animeThemes,
-            mediaThemeArt
+            mediaThemeArt,
+            mediaBanners,
+            mediaThumbs,
+            mediaClearart,
+            mediaCharacterArt,
+            mediaDiscArt
         ) {
             when (activeMediaTab) {
                 MediaTab.TRAILERS -> DetailMediaRow.trailers(mediaVideos)
                 MediaTab.BACKDROPS -> mediaBackdrops
                 MediaTab.POSTERS -> mediaPosters
+                MediaTab.BANNERS -> mediaBanners
+                MediaTab.THUMBS -> mediaThumbs
+                MediaTab.CLEARART -> mediaClearart
+                MediaTab.CHARACTER_ART -> mediaCharacterArt
+                MediaTab.DISC_ART -> mediaDiscArt
                 MediaTab.THEMES -> DetailMediaRow.themes(animeThemes, mediaThemeArt)
                 null -> emptyList()
             }
@@ -2248,6 +2305,24 @@ fun DetailScreenMobile(
             // for an approximate position, not a jump back to the top.
             val leftPaneState = rememberIdleLazyListState()
             val sectionListState = rememberIdleLazyListState()
+            // Where to Watch: kids profiles omit Rent/Buy; a late answer is
+            // only inserted while the list is at the top so it cannot move
+            // content the viewer is reading.
+            val visibleWatchProviders = remember(watchProviders, kidsCeiling) {
+                watchProviders
+                    ?.let { if (kidsCeiling != null) it.forKids() else it }
+                    ?.takeIf { it.hasProviders() }
+            }
+            var providersSettled by remember(type, id) { mutableStateOf(false) }
+            val providersListAtTop =
+                sectionListState.firstVisibleItemIndex == 0 &&
+                    sectionListState.firstVisibleItemScrollOffset == 0
+            LaunchedEffect(visibleWatchProviders, providersListAtTop) {
+                if (visibleWatchProviders != null && providersListAtTop) {
+                    providersSettled = true
+                }
+            }
+            val showWatchProviders = visibleWatchProviders != null && providersSettled
             Row(
                 modifier = Modifier.fillMaxSize(),
                 // The capped single column is centred by the row itself, which
@@ -2397,6 +2472,13 @@ fun DetailScreenMobile(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (showWatchProviders && visibleWatchProviders != null) {
+                    val providers = visibleWatchProviders
+                    item(key = "providers") {
+                        WatchProvidersSectionMobile(providers = providers)
                     }
                 }
 
@@ -3116,14 +3198,16 @@ fun DetailScreenMobile(
                                                             ).show()
                                                         }
                                                     )
-                                                else ->
+                                                else -> {
                                                     selectedBackdrop = card.fullImageUrl
+                                                    selectedBackdropTransparent = card.transparent
+                                                }
                                             }
                                         },
                                         onLongClick = {
-                                            // Only artwork offers a surface to
-                                            // stand in for (see overrideRows).
-                                            if (card.imagePath != null) {
+                                            if (card.video == null && !card.isThemeCard &&
+                                                (card.imagePath != null || card.remoteUrl != null)
+                                            ) {
                                                 mediaImageMenu = card
                                             }
                                         }
@@ -3143,6 +3227,7 @@ fun DetailScreenMobile(
                 ImageViewerDialog(
                     imageUrl = imageUrl,
                     contentDescription = displayName,
+                    transparent = selectedBackdropTransparent,
                     onDismiss = { selectedBackdrop = null }
                 )
             }
@@ -3199,7 +3284,20 @@ fun DetailScreenMobile(
             if (libraryMenu) {
                 PosterContextMenu(
                     title = displayName.ifBlank { UNKNOWN_SHOW_NAME },
-                    actions = emptyList(),
+                    actions = com.kennyb1201.kbstream.ui.components.simklStatusActions(
+                        context = context,
+                        target = libraryTarget,
+                        knownStatus = simklKnownStatus,
+                        onPicked = { picked ->
+                            simklKnownStatus = picked
+                            libraryMenu = false
+                        },
+                        onCompleted = {
+                            tmdbDetail?.id?.let { tmdbId ->
+                                viewModel.markPosterWatched(tmdbId, normalizedType)
+                            }
+                        }
+                    ),
                     onDismiss = { libraryMenu = false },
                     libraryTarget = libraryTarget
                 )
@@ -3208,10 +3306,10 @@ fun DetailScreenMobile(
             // The Media row's long press: which surface of this title the
             // pressed still becomes, one row per surface (see overrideRows).
             mediaImageMenu?.let { card ->
-                val menuType = if (activeMediaTab == MediaTab.POSTERS) {
-                    ImageOverrides.TYPE_POSTER
-                } else {
-                    ImageOverrides.TYPE_BACKDROP
+                val menuType = when (activeMediaTab) {
+                    MediaTab.POSTERS -> ImageOverrides.TYPE_POSTER
+                    MediaTab.CLEARART, MediaTab.CHARACTER_ART -> ImageOverrides.TYPE_LOGO
+                    else -> ImageOverrides.TYPE_BACKDROP
                 }
                 PosterContextMenu(
                     title = displayName.ifBlank { UNKNOWN_SHOW_NAME },
@@ -3223,29 +3321,37 @@ fun DetailScreenMobile(
                                 paths = overridePaths,
                                 tmdbId = overrideTmdbId,
                                 type = menuType
-                            )
+                            ),
+                            viewOnlyReason = card.viewOnlyReason
                         )
                         .map { row ->
                             PosterContextAction(
                                 label = row.label,
                                 description = row.description,
                                 isDestructive = row.isDestructive,
+                                isEnabled = row.isEnabled,
                                 onClick = {
                                     val path = card.imagePath
                                     val targetId = overrideTmdbId
-                                    if (path != null && targetId != null) {
+                                    if (row.isEnabled && targetId != null) {
                                         val surface = row.screen
                                         if (surface == null) {
-                                            // "Reset to default": every
-                                            // surface of the kind, since a
-                                            // viewer asking for TMDB's art
-                                            // back is asking about the title.
                                             ImageOverrides.reset(
                                                 context = context,
                                                 tmdbId = targetId,
                                                 type = menuType
                                             )
-                                        } else {
+                                        } else if (card.remoteUrl != null) {
+                                            ImageOverrides.choose(
+                                                context = context,
+                                                tmdbId = targetId,
+                                                type = menuType,
+                                                screen = surface,
+                                                imagePath = "",
+                                                source = ImageOverrides.SOURCE_FANART,
+                                                remoteUrl = card.remoteUrl
+                                            )
+                                        } else if (path != null) {
                                             ImageOverrides.choose(
                                                 context = context,
                                                 tmdbId = targetId,
@@ -4238,7 +4344,8 @@ private fun ReviewDialog(
 private fun ImageViewerDialog(
     imageUrl: String,
     contentDescription: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    transparent: Boolean = false
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -4247,7 +4354,8 @@ private fun ImageViewerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(KBVoid.copy(alpha = 0.96f))
+                // Neutral mid-grey for transparent art (see the TV overlay).
+                .background(if (transparent) Color(0xFF6B6B6B) else KBVoid.copy(alpha = 0.96f))
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center
         ) {
@@ -4300,13 +4408,14 @@ private fun MediaThumb(
             .width(width)
             .height(height)
             .clip(KBShapeCard)
-            .background(KBSurface)
+            // Neutral mid-grey for transparent PNGs (see the TV card's note).
+            .background(if (card.transparent) Color(0xFF6B6B6B) else KBSurface)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         AsyncImage(
             model = card.imageUrl,
             contentDescription = card.title,
-            contentScale = ContentScale.Crop,
+            contentScale = if (card.fitContained) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
         card.badge?.takeIf { it.isNotBlank() }?.let { label ->
@@ -4374,6 +4483,138 @@ private fun MediaThumb(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
+    }
+}
+
+
+
+/**
+ * Where to Watch (spec 2026-12-16, F2), phone surface.
+ *
+ * Logos are plain images with the provider name as their content description -
+ * not tappable. Tapping the attribution line opens the TMDB/JustWatch watch
+ * page for the region shown.
+ */
+@Composable
+private fun WatchProvidersSectionMobile(providers: WatchProviders) {
+    val context = LocalContext.current
+    val groups = listOf(
+        "Stream" to providers.stream,
+        "Rent" to providers.rent,
+        "Buy" to providers.buy
+    ).filter { it.second.isNotEmpty() }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        MobileSectionTitle("Where to Watch")
+        groups.forEach { (label, entries) ->
+            val group = watchProviderLogoGroup(entries)
+            Text(
+                text = label,
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(
+                    group.logos,
+                    key = { "provider:" + it.providerId },
+                    contentType = { "provider" }
+                ) { provider ->
+                    WatchProviderTileMobile(provider = provider)
+                }
+                if (group.more > 0) {
+                    item(key = "provider:more:$label") {
+                        Text(
+                            text = "+${group.more} more",
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(top = 14.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = "Streaming data provided by JustWatch · ${providers.region}",
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .clickable {
+                    val link = providers.link?.takeIf { it.isNotBlank() }
+                    val opened = link?.let { url ->
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            )
+                            true
+                        } catch (_: ActivityNotFoundException) {
+                            false
+                        } catch (_: Exception) {
+                            false
+                        }
+                    } ?: false
+                    if (!opened) {
+                        Toast.makeText(
+                            context,
+                            "No browser available",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+        )
+    }
+}
+
+/** Square provider tile + name; plain image on mobile, no tap target. */
+@Composable
+private fun WatchProviderTileMobile(
+    provider: com.kennyb1201.kbstream.data.tmdb.TmdbWatchProviderEntry
+) {
+    val name = provider.providerName.orEmpty()
+    val logoUrl = tmdbImage(provider.logoPath, "w92")
+    Column(
+        modifier = Modifier.width(64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .background(KBSurfaceRaised, KBShapeSmall),
+            contentAlignment = Alignment.Center
+        ) {
+            if (logoUrl != null) {
+                AsyncImage(
+                    model = logoUrl,
+                    contentDescription = name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(5.dp)
+                )
+            } else {
+                Text(
+                    text = name.take(1).uppercase(),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        Text(
+            text = name,
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

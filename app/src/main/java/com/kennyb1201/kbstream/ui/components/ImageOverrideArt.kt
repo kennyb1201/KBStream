@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 
@@ -61,7 +62,9 @@ internal fun imageOverrideBackdropUrl(
         tmdbId = tmdbId,
         screen = screen
     )
-    return chosen?.let { TmdbRepository.fullResBackdropUrl(it) } ?: fallbackUrl
+    return chosen?.let { value ->
+        ImageOverrides.fanartUrlOf(value) ?: TmdbRepository.fullResBackdropUrl(value)
+    } ?: fallbackUrl
 }
 
 /**
@@ -81,7 +84,13 @@ internal fun imageOverrideCardBackdropUrl(
         rawId = rawId,
         screen = ImageOverrides.SCREEN_LANDSCAPE_CARD
     )
-    return chosen?.let { TmdbRepository.BACKDROP_BASE + it } ?: fallbackUrl
+    if (chosen != null) {
+        com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.noteLandscape("override")
+    }
+    return chosen?.let { value ->
+        ImageOverrides.fanartUrlOf(value)?.let { fanartBigPreviewUrl(it) }
+            ?: (TmdbRepository.BACKDROP_BASE + value)
+    } ?: fallbackUrl
 }
 
 /**
@@ -99,5 +108,27 @@ internal fun imageOverridePosterUrl(
         type = ImageOverrides.TYPE_POSTER,
         screen = ImageOverrides.SCREEN_POSTER
     )
-    return chosen?.let { TmdbRepository.POSTER_BASE + it } ?: fallbackUrl
+    return chosen?.let { value ->
+        ImageOverrides.fanartUrlOf(value)?.let { fanartBigPreviewUrl(it) }
+            ?: (TmdbRepository.POSTER_BASE + value)
+    } ?: fallbackUrl
+}
+
+/**
+ * The chosen logo for the header/hero/landscape corner: a user-set clearart or
+ * character cutout, or null when no logo override exists. TMDB paths build the
+ * sized logo URL; Fanart rows use the original transparent PNG.
+ */
+internal fun imageOverrideLogoUrl(
+    paths: Map<String, String>,
+    tmdbId: Int?,
+    fallbackUrl: String?
+): String? {
+    val chosen = ImageOverrides.pathFor(
+        paths = paths,
+        tmdbId = tmdbId,
+        type = ImageOverrides.TYPE_LOGO,
+        screen = ImageOverrides.SCREEN_LOGO
+    ) ?: return fallbackUrl
+    return ImageOverrides.fanartUrlOf(chosen) ?: (TmdbRepository.LOGO_BASE + chosen)
 }

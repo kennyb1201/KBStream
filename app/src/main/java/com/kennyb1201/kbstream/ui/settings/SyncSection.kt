@@ -16,11 +16,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBSecretField
 import com.kennyb1201.kbstream.ui.components.KBTextField
+import com.kennyb1201.kbstream.ui.sync.EmailOtpControl
+import com.kennyb1201.kbstream.ui.sync.GOOGLE_SIGN_IN_NOTE
+import com.kennyb1201.kbstream.ui.sync.TvPairingSignInControl
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -68,6 +72,8 @@ fun SyncSection() {
     var deleteAlsoLocal by remember { mutableStateOf(false) }
     var deleteMessage by remember { mutableStateOf<String?>(null) }
     var deleteFailed by remember { mutableStateOf(false) }
+    var linkMessage by remember { mutableStateOf<String?>(null) }
+    var linkFailed by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(authState) {
@@ -140,6 +146,62 @@ fun SyncSection() {
             com.kennyb1201.kbstream.ui.sync.ChangePasswordControl(
                 modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
             )
+
+            if (!kidsProfile) {
+                Text(
+                    text = "SIGN-IN METHODS",
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 14.dp)
+                )
+                Text(
+                    text = "Email + password: " +
+                        if (state.hasPassword) "Set" else "Not set",
+                    color = KBTextLo,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                if (SupabaseSync.isGoogleConfigured()) {
+                    Text(
+                        text = "Google: " + (state.googleEmail
+                            ?: if (state.hasGoogle) "Linked" else "Not linked"),
+                        color = KBTextLo,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                    if (!state.hasGoogle) {
+                        Text(
+                            text = "To link Google, open KBStream on your phone: " +
+                                "Settings → Sync.",
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    if (state.hasGoogle && state.hasPassword) {
+                        KBButton(
+                            label = "UNLINK GOOGLE",
+                            modifier = Modifier.padding(top = 6.dp),
+                            onClick = {
+                                linkMessage = null
+                                linkFailed = false
+                                scope.launch {
+                                    val result = SupabaseSync.unlinkGoogle(context)
+                                    linkFailed = result.isFailure
+                                    linkMessage = result.getOrNull()
+                                        ?: result.exceptionOrNull()?.message
+                                }
+                            }
+                        )
+                    }
+                    linkMessage?.let { line ->
+                        Text(
+                            text = line,
+                            color = if (linkFailed) KBDanger else KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
 
             Text(
                 text = "Syncs watch history, resume positions, watched status, " +
@@ -273,6 +335,16 @@ fun SyncSection() {
                 )
             }
 
+            if (SupabaseSync.isTvPairingConfigured()) {
+                TvPairingSignInControl(modifier = Modifier.padding(bottom = 6.dp))
+                Text(
+                    text = GOOGLE_SIGN_IN_NOTE,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+
             KBTextField(
                 value = email,
                 onValueChange = { email = it },
@@ -326,6 +398,10 @@ fun SyncSection() {
             com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
                 email = email,
                 modifier = Modifier.padding(top = 10.dp).fillMaxWidth()
+            )
+            EmailOtpControl(
+                email = email,
+                modifier = Modifier.padding(top = 10.dp)
             )
 
             Text(

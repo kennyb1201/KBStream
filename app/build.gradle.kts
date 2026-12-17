@@ -216,6 +216,20 @@ val supabaseAnonKey = (localProps.getProperty("SUPABASE_ANON_KEY")
     ?: System.getenv("SUPABASE_PUBLISHABLE_KEY")
     ?: "").trim()
 
+// The WEB client ID from Google Cloud Console. A public identifier, not a
+// secret: it is the serverClientId Credential Manager uses and is baked into
+// the APK by design. Blank means the Google button is not drawn at all.
+val googleWebClientId = (localProps.getProperty("GOOGLE_WEB_CLIENT_ID")
+    ?: System.getenv("GOOGLE_WEB_CLIENT_ID")
+    ?: "").trim()
+
+// TV pairing is enabled only after the owner has deployed the tv-pairing Edge
+// Function and the tv_pairing table (release checks O6). Blank or any value
+// other than true keeps the TV pairing button hidden; email OTP still works.
+val tvPairingEnabled = (localProps.getProperty("TV_PAIRING_ENABLED")
+    ?: System.getenv("TV_PAIRING_ENABLED")
+    ?: "").trim().equals("true", ignoreCase = true)
+
 // Catch malformed keys at BUILD time instead of as a runtime 401: a key
 // that is blank, contains whitespace, or is implausibly short cannot be
 // accepted by Supabase, so surface it in the build log immediately.
@@ -372,6 +386,8 @@ android {
         buildConfigField("String", "INNERTUBE_API_KEY", "\"$innertubeApiKey\"")
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+        buildConfigField("Boolean", "TV_PAIRING_ENABLED", tvPairingEnabled.toString())
         buildConfigField("String", "GIT_SHA", "\"$ciGitSha\"")
     }
     buildFeatures {
@@ -905,6 +921,11 @@ dependencies {
     implementation(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
     implementation(libs.supabase.realtime)
+    // Native Google sign-in on phones: Credential Manager + Google ID helper.
+    // No browser/deep-link OAuth flow and no legacy play-services-auth API.
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
     // MUST be the OkHttp engine, not ktor-client-android. Realtime needs a
     // WebSocket-capable Ktor engine; the Android engine is HttpURLConnection
     // based and exposes NO WebSocketCapability, so every channel join dies

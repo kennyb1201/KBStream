@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.components
 
+import com.kennyb1201.kbstream.data.images.ImageOverrides
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -130,7 +132,16 @@ fun LandscapeCard(
      * rather than `Dp.Unspecified`: that value is NaN-backed, and a `!=` against
      * it is the kind of comparison that reads fine and answers false.
      */
-    cardWidth: Dp? = null
+    cardWidth: Dp? = null,
+    /**
+     * True when the artwork already carries its own title treatment (Fanart
+     * banner/thumb). The corner logo/title are suppressed so branding is not
+     * drawn twice, and the art is letterboxed rather than cropped through its
+     * baked title.
+     */
+    artHasBakedTitle: Boolean = false,
+    /** Raw title id for the user's logo override (corner clearlogo slot). */
+    logoOverrideId: String? = null
 ) {
     // Walk diagnostics: the landscape twin of PosterCard's count (see
     // ComposeChurn) - the rail's own card shape.
@@ -161,8 +172,18 @@ fun LandscapeCard(
     // cannot be drawn on this surface at all (see BrandMarkImage): fall back to
     // the plain title text instead of a silent blank corner.
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
-    val logo = logoUrl?.takeIf { it.isNotBlank() }
-    val showLogo = logo != null && !logoFailed
+    val overridePaths = rememberImageOverridePaths()
+    val bakedTitle = artHasBakedTitle || isFanartArtworkUrl(backdropUrl)
+    val logo = if (logoOverrideId != null) {
+        imageOverrideLogoUrl(
+            paths = overridePaths,
+            tmdbId = ImageOverrides.tmdbIdOf(logoOverrideId),
+            fallbackUrl = logoUrl?.takeIf { it.isNotBlank() }
+        )
+    } else {
+        logoUrl?.takeIf { it.isNotBlank() }
+    }
+    val showLogo = !bakedTitle && logo != null && !logoFailed
     // ...and a logo URL that exists but has not LOADED is not art on screen
     // either. The corner used to go blank for as long as the fetch took, which
     // on a rail of cards is the same blank corner the 404 above was fixed for -
@@ -173,7 +194,7 @@ fun LandscapeCard(
     // title alone when there is no usable art at all. No fade on the handover,
     // unlike the splash's - this composes once per card in a rail and the swap
     // lands in a single frame, because these requests do not crossfade.
-    val showTitle = !showLogo || !logoPainted
+    val showTitle = !bakedTitle && (!showLogo || !logoPainted)
 
     // Spotlight's card preview (spec 2026-11-12, F6a2).
     //
@@ -274,7 +295,10 @@ fun LandscapeCard(
                             .build()
                     },
                     contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
+                    // Banners are wide (~5.4:1) and carry baked-in titles:
+                    // fit the full width and letterbox over the card surface
+                    // instead of crop-filling through the title.
+                    contentScale = if (bakedTitle) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     onError = { state ->
                         hasError = true

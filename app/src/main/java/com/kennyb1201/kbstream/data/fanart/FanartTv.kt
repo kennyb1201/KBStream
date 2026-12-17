@@ -154,12 +154,27 @@ internal fun readFanartArt(root: JSONObject): FanartArt {
     fun images(vararg keys: String): List<FanartImage> =
         keys.flatMap { key -> readFanartImages(root.optJSONArray(key)) }
 
+    fun imagesHd(keys: List<String>): List<FanartImage> =
+        keys.flatMapIndexed { index, key ->
+            readFanartImages(root.optJSONArray(key)).map { image ->
+                if (index < 2) image.copy(hd = true) else image
+            }
+        }
+
     return FanartArt(
         logos = images("hdmovielogo", "movielogo", "hdtvlogo", "clearlogo"),
         backgrounds = images("moviebackground", "showbackground"),
         backgrounds4k = images("movie4kbackground", "show4kbackground"),
         seasonPosters = images("seasonposter"),
-        posters = images("movieposter", "tvposter")
+        posters = images("movieposter", "tvposter"),
+        banners = images("moviebanner", "tvbanner"),
+        thumbs = images("moviethumb", "tvthumb"),
+        clearart = imagesHd(listOf("hdmovieclearart", "hdclearart", "clearart")),
+        characterArt = images("characterart"),
+        discArt = images("moviedisc"),
+        movieArt = images("movieart"),
+        seasonBanners = images("seasonbanner"),
+        seasonThumbs = images("seasonthumb")
     )
 }
 
@@ -174,7 +189,8 @@ internal fun readFanartImages(array: JSONArray?): List<FanartImage> {
             url = url,
             lang = entry.optString("lang").takeIf { it.isNotBlank() },
             likes = entry.optInt("likes", 0),
-            season = entry.optString("season").takeIf { it.isNotBlank() }
+            season = entry.optString("season").takeIf { it.isNotBlank() },
+            hd = entry.optBoolean("hd", false)
         )
     }
 }
@@ -191,6 +207,14 @@ internal fun fanartArtToJson(art: FanartArt): String =
         put("backgrounds4k", fanartImagesToJson(art.backgrounds4k))
         put("seasonPosters", fanartImagesToJson(art.seasonPosters))
         put("posters", fanartImagesToJson(art.posters))
+        put("banners", fanartImagesToJson(art.banners))
+        put("thumbs", fanartImagesToJson(art.thumbs))
+        put("clearart", fanartImagesToJson(art.clearart))
+        put("characterArt", fanartImagesToJson(art.characterArt))
+        put("discArt", fanartImagesToJson(art.discArt))
+        put("movieArt", fanartImagesToJson(art.movieArt))
+        put("seasonBanners", fanartImagesToJson(art.seasonBanners))
+        put("seasonThumbs", fanartImagesToJson(art.seasonThumbs))
     }.toString()
 
 internal fun fanartArtFromJson(json: String): FanartArt? = runCatching {
@@ -203,7 +227,15 @@ internal fun fanartArtFromJson(json: String): FanartArt? = runCatching {
         // Absent on every row written before the poster list existed: an empty
         // bundle half is the right answer for those, not a reason to drop the
         // cached logos and backgrounds beside it.
-        posters = readFanartImages(root.optJSONArray("posters"))
+        posters = readFanartImages(root.optJSONArray("posters")),
+        banners = readFanartImages(root.optJSONArray("banners")),
+        thumbs = readFanartImages(root.optJSONArray("thumbs")),
+        clearart = readFanartImages(root.optJSONArray("clearart")),
+        characterArt = readFanartImages(root.optJSONArray("characterArt")),
+        discArt = readFanartImages(root.optJSONArray("discArt")),
+        movieArt = readFanartImages(root.optJSONArray("movieArt")),
+        seasonBanners = readFanartImages(root.optJSONArray("seasonBanners")),
+        seasonThumbs = readFanartImages(root.optJSONArray("seasonThumbs"))
     )
 }.getOrNull()
 
@@ -216,6 +248,7 @@ private fun fanartImagesToJson(images: List<FanartImage>): JSONArray =
                     image.lang?.let { put("lang", it) }
                     put("likes", image.likes)
                     image.season?.let { put("season", it) }
+                    if (image.hd) put("hd", true)
                 }
             )
         }

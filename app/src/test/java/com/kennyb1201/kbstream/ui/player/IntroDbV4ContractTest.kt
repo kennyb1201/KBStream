@@ -172,9 +172,9 @@ class IntroDbV4ContractTest {
         assertTrue(readIntroDbMedia(body).isNotEmpty())
     }
 
-    /** v4 serves a segment type as an array; every segment it lists is a marker. */
+    /** v4 serves a segment type as an array; F3 collapses it to one row per kind. */
     @Test
-    fun `every segment in a v4 array is kept`() {
+    fun `a v4 array collapses to one row per kind`() {
         val stamps = readIntroDbMedia(
             JSONObject(
                 """
@@ -185,8 +185,8 @@ class IntroDbV4ContractTest {
             )
         )
 
-        assertEquals(2, stamps.size)
-        assertEquals(listOf(30_000L, 120_000L), stamps.map { it.startMs })
+        assertEquals(1, stamps.size)
+        assertEquals(listOf(30_000L), stamps.map { it.startMs })
         assertTrue(stamps.all { it.type == IntroDbMarkerType.Intro })
     }
 

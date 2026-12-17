@@ -250,6 +250,13 @@ fun libraryRailTypeSuffix(mediaTypes: Collection<String>): String {
  */
 fun libraryHomeRailPinFor(list: LibraryList): LibraryHomeRailPin? {
     val name = list.name.trim().takeIf { it.isNotEmpty() } ?: return null
+    if (
+        list.source == LibrarySource.SIMKL_LIST &&
+        list.remoteId == com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_REMOTE_ID
+    ) {
+        // The PRO/VIP gate row is not a list; pinning it would draw an empty rail.
+        return null
+    }
     if (list.source == LibrarySource.BINGECAT_LIST && list.remoteId.isNullOrBlank()) {
         // A BingeCat rail is addressed by its list ref. Pinning `id:<shelf>`
         // would name whatever list sits at that index next week, so a row the

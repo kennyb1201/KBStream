@@ -1,7 +1,10 @@
 package com.kennyb1201.kbstream.ui.detail
 
 import com.kennyb1201.kbstream.data.fanart.FanartArt
+import com.kennyb1201.kbstream.data.fanart.FanartImage
 import com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl
+import com.kennyb1201.kbstream.data.fanart.languageRank
+import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.tvdb.TvdbArt
 import com.kennyb1201.kbstream.data.tmdb.TmdbImageAsset
 import com.kennyb1201.kbstream.data.tmdb.tmdbImage
@@ -31,11 +34,10 @@ import com.kennyb1201.kbstream.data.tmdb.tmdbImage
  * - **No badge, no label.** Fanart cards draw exactly like TMDB's: same card,
  *   same size, same tap. The rail has never labelled a source and this does not
  *   invent one.
- * - **Fanart cards carry no `imagePath`.** That field is TMDB's own
- *   `file_path`, and the long-press override menu stores it for the surfaces
- *   that build their own URLs from it. A fanart URL is not a path and cannot be
- *   one, so a fanart card simply offers no override rows - the menu row is
- *   drawn only when the card has a path (see the Media card's long press).
+ * - **Fanart cards carry a `remoteUrl` instead of `imagePath`.** TMDB's
+ *   `file_path` is not a URL, so Fanart cards store their original URL and
+ *   source (`fanart`); the long-press menu resolves it at card or full size
+ *   (see ImageOverrides).
  * - **Card and full-size URLs.** A fanart image is 1920x1080 or larger and the
  *   card is a few hundred wide, so the card draws fanart's `bigpreview` (400px)
  *   and the fullscreen view draws the original - the same split
@@ -130,6 +132,107 @@ internal object DetailMediaArt {
         )
     }
 
+
+    /**
+     * The Banners page: Fanart banners, movie art and season banners folded
+     * together, ranked English first and then likes. Season entries keep their
+     * season label on the card title.
+     */
+    fun banners(fanart: FanartArt?): List<MediaCardItem> {
+        val movieArtUrls = fanart?.movieArt.orEmpty().map { it.url }.toSet()
+        return fanartCards(
+            idPrefix = "banner",
+            title = "Banner",
+            images = ranked(
+                fanart?.banners.orEmpty() + fanart?.movieArt.orEmpty() + fanart?.seasonBanners.orEmpty()
+            ),
+            seasonAware = true,
+            fitContained = true,
+            transparent = false,
+            viewOnlyReasonFor = { image ->
+                if (image.url in movieArtUrls) "No surface uses movie art yet" else null
+            }
+        )
+    }
+
+    /** The Thumbs page: Fanart thumbs and season thumbs folded together. */
+    fun thumbs(fanart: FanartArt?): List<MediaCardItem> =
+        fanartCards(
+            idPrefix = "thumb",
+            title = "Thumb",
+            images = ranked(fanart?.thumbs.orEmpty() + fanart?.seasonThumbs.orEmpty()),
+            seasonAware = true,
+            fitContained = true,
+            transparent = false
+        )
+
+    fun clearart(fanart: FanartArt?): List<MediaCardItem> =
+        fanartCards(
+            idPrefix = "clearart",
+            title = "Clearart",
+            images = rankedHd(fanart?.clearart.orEmpty()),
+            seasonAware = false,
+            fitContained = true,
+            transparent = true
+        )
+
+    fun characterArt(fanart: FanartArt?): List<MediaCardItem> =
+        fanartCards(
+            idPrefix = "character",
+            title = "Character Art",
+            images = ranked(fanart?.characterArt.orEmpty()),
+            seasonAware = false,
+            fitContained = true,
+            transparent = true
+        )
+
+    fun discArt(fanart: FanartArt?): List<MediaCardItem> =
+        fanartCards(
+            idPrefix = "disc",
+            title = "Disc Art",
+            images = ranked(fanart?.discArt.orEmpty()),
+            seasonAware = false,
+            fitContained = true,
+            transparent = true,
+            viewOnlyReasonFor = { "No surface uses disc art yet" }
+        )
+
+    private fun ranked(images: List<FanartImage>): List<FanartImage> =
+        images.sortedWith(compareBy({ languageRank(it.lang) }, { -it.likes }))
+
+    private fun rankedHd(images: List<FanartImage>): List<FanartImage> =
+        images.sortedWith(compareBy({ languageRank(it.lang) }, { if (it.hd) 0 else 1 }, { -it.likes }))
+
+    private fun fanartCards(
+        idPrefix: String,
+        title: String,
+        images: List<FanartImage>,
+        seasonAware: Boolean,
+        fitContained: Boolean,
+        transparent: Boolean,
+        viewOnlyReasonFor: (FanartImage) -> String? = { null }
+    ): List<MediaCardItem> = images.map { image ->
+        val seasonLabel = if (seasonAware) {
+            image.season?.takeIf { it.isNotBlank() && it != "all" }?.let { " · Season $it" }.orEmpty()
+        } else {
+            ""
+        }
+        MediaCardItem(
+            id = "$idPrefix:${image.url}",
+            imageUrl = fanartBigPreviewUrl(image.url),
+            badge = null,
+            title = title + seasonLabel,
+            fullImageUrl = image.url,
+            portrait = false,
+            imagePath = null,
+            remoteUrl = image.url,
+            artSource = ImageOverrides.SOURCE_FANART,
+            transparent = transparent,
+            fitContained = fitContained,
+            viewOnlyReason = viewOnlyReasonFor(image)
+        )
+    }
+
     /**
      * The merge itself: TMDB's entries first, in their order, then the remote
      * ones, deduped by URL.
@@ -198,7 +301,13 @@ internal object DetailMediaArt {
             title = title,
             fullImageUrl = source.fullUrl,
             portrait = portrait,
-            imagePath = source.tmdbPath
+            imagePath = source.tmdbPath,
+            remoteUrl = source.remoteUrl,
+            artSource = if (source.remoteUrl != null) {
+                ImageOverrides.SOURCE_FANART
+            } else {
+                ImageOverrides.SOURCE_TMDB
+            }
         )
     }
 

@@ -1739,6 +1739,158 @@ class TraktRepository private constructor(private val context: Context?) {
     }
 
     /**
+     * One paged half of a collection/favorites read. The walk keeps the pages
+     * already in hand when the guard is spent or a later page fails; a clean
+     * page with zero rows is a genuine empty answer.
+     */
+    private suspend fun <T> readShelfHalf(
+        call: suspend (page: Int) -> Response<List<T>>,
+        toEntry: (T) -> TraktListEntry?
+    ): TraktShelfHalfRead {
+        val entries = mutableListOf<TraktListEntry>()
+        val seen = HashSet<String>()
+        var page = 1
+        var pageCount = 1
+        var answered = false
+        var status = TraktShelfReadStatus.OK
+        while (page <= pageCount) {
+            if (!guard.tryAcquire()) {
+                status = TraktShelfReadStatus.PARKED
+                break
+            }
+            val response = runCatchingCancellable { call(page) }.getOrNull()
+                ?: return TraktShelfHalfRead(
+                    emptyList(),
+                    answered = false,
+                    status = TraktShelfReadStatus.FAILED
+                )
+            noteRetryAfter(response)
+            if (response.code() == 429) {
+                status = TraktShelfReadStatus.PARKED
+                break
+            }
+            if (!response.isSuccessful) {
+                return TraktShelfHalfRead(
+                    emptyList(),
+                    answered = false,
+                    status = TraktShelfReadStatus.FAILED
+                )
+            }
+
+            val rows = response.body().orEmpty()
+            answered = true
+            var added = 0
+            rows.forEach { row ->
+                val entry = toEntry(row) ?: return@forEach
+                if (!seen.add(traktShelfEntryKey(entry))) return@forEach
+                entries += entry
+                added += 1
+            }
+            pageCount = response.headers()["X-Pagination-Page-Count"]
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 }
+                ?: if (rows.size >= TRAKT_PAGE_SIZE) page + 1 else page
+            if (rows.isEmpty() || added == 0) break
+            page += 1
+        }
+        return TraktShelfHalfRead(
+            entries = entries,
+            answered = answered || entries.isNotEmpty(),
+            status = status
+        )
+    }
+
+    /**
+     * The account's Collection: movie and show halves merged, one row per
+     * title, newest collected first. Both halves failed is a read failure, not
+     * an empty collection.
+     */
+    suspend fun collection(): TraktShelfReadResult {
+        if (!TraktConfig.isConfigured) {
+            return TraktShelfReadResult(
+                emptyList(),
+                TraktShelfReadStatus.FAILED,
+                answered = false
+            )
+        }
+        val token = validAccessToken() ?: return TraktShelfReadResult(
+            emptyList(),
+            TraktShelfReadStatus.FAILED,
+            answered = false
+        )
+        val movies = readShelfHalf(
+            call = { page -> api.collectionMovies("Bearer $token", page = page) },
+            toEntry = { row ->
+                row.movie?.let { media ->
+                    TraktListEntry(
+                        media = media,
+                        isMovie = true,
+                        collectedAt = row.collectedAt
+                    )
+                }
+            }
+        )
+        val shows = readShelfHalf(
+            call = { page -> api.collectionShows("Bearer $token", page = page) },
+            toEntry = { row ->
+                row.show?.let { media ->
+                    TraktListEntry(
+                        media = media,
+                        isMovie = false,
+                        collectedAt = row.lastCollectedAt
+                    )
+                }
+            }
+        )
+        return combineTraktShelfHalves(listOf(movies, shows)) { halves ->
+            mergeTraktCollectionEntries(*halves.toTypedArray())
+        }
+    }
+
+    /**
+     * The account's Favorites: both halves read in Trakt rank order and merged
+     * without re-sorting by timestamp.
+     */
+    suspend fun favorites(): TraktShelfReadResult {
+        if (!TraktConfig.isConfigured) {
+            return TraktShelfReadResult(
+                emptyList(),
+                TraktShelfReadStatus.FAILED,
+                answered = false
+            )
+        }
+        val token = validAccessToken() ?: return TraktShelfReadResult(
+            emptyList(),
+            TraktShelfReadStatus.FAILED,
+            answered = false
+        )
+        val movies = readShelfHalf(
+            call = { page ->
+                api.favoritesByRank("Bearer $token", "movies", page = page)
+            },
+            toEntry = { row -> row.toShelfEntry() }
+        )
+        val shows = readShelfHalf(
+            call = { page ->
+                api.favoritesByRank("Bearer $token", "shows", page = page)
+            },
+            toEntry = { row -> row.toShelfEntry() }
+        )
+        return combineTraktShelfHalves(listOf(movies, shows)) { halves ->
+            orderTraktFavoriteEntries(*halves.toTypedArray())
+        }
+    }
+
+    private fun TraktListItem.toShelfEntry(): TraktListEntry? {
+        val media = movie ?: show ?: return null
+        return TraktListEntry(
+            media = media,
+            isMovie = movie != null || type == "movie",
+            rank = rank
+        )
+    }
+
+    /**
      * The account's watchlist, as the Library tab reads it.
      *
      * The Library's other watchlist sources (Simkl's plan-to-watch, MDBList's
@@ -2211,6 +2363,70 @@ class TraktRepository private constructor(private val context: Context?) {
         if (!guard.tryAcquire()) return false
         val response = runCatchingCancellable {
             api.removeFromWatchlist("Bearer $token", body)
+        }.getOrNull() ?: return false
+        noteRetryAfter(response)
+        return response.isSuccessful
+    }
+
+    /** Adds one title to the account's collection, ids only. */
+    suspend fun addToCollection(
+        isMovie: Boolean,
+        imdbId: String?,
+        tmdbId: Int?
+    ): Boolean {
+        val body = traktShelfWriteBody(isMovie, imdbId, tmdbId) ?: return false
+        val token = validAccessToken() ?: return false
+        if (!guard.tryAcquire()) return false
+        val response = runCatchingCancellable {
+            api.addToCollection("Bearer $token", body)
+        }.getOrNull() ?: return false
+        noteRetryAfter(response)
+        return response.isSuccessful
+    }
+
+    /** Removes one title from the account's collection, ids only. */
+    suspend fun removeFromCollection(
+        isMovie: Boolean,
+        imdbId: String?,
+        tmdbId: Int?
+    ): Boolean {
+        val body = traktShelfWriteBody(isMovie, imdbId, tmdbId) ?: return false
+        val token = validAccessToken() ?: return false
+        if (!guard.tryAcquire()) return false
+        val response = runCatchingCancellable {
+            api.removeFromCollection("Bearer $token", body)
+        }.getOrNull() ?: return false
+        noteRetryAfter(response)
+        return response.isSuccessful
+    }
+
+    /** Adds one title to the account's favorites, ids only. */
+    suspend fun addToFavorites(
+        isMovie: Boolean,
+        imdbId: String?,
+        tmdbId: Int?
+    ): Boolean {
+        val body = traktShelfWriteBody(isMovie, imdbId, tmdbId) ?: return false
+        val token = validAccessToken() ?: return false
+        if (!guard.tryAcquire()) return false
+        val response = runCatchingCancellable {
+            api.addToFavorites("Bearer $token", body)
+        }.getOrNull() ?: return false
+        noteRetryAfter(response)
+        return response.isSuccessful
+    }
+
+    /** Removes one title from the account's favorites, ids only. */
+    suspend fun removeFromFavorites(
+        isMovie: Boolean,
+        imdbId: String?,
+        tmdbId: Int?
+    ): Boolean {
+        val body = traktShelfWriteBody(isMovie, imdbId, tmdbId) ?: return false
+        val token = validAccessToken() ?: return false
+        if (!guard.tryAcquire()) return false
+        val response = runCatchingCancellable {
+            api.removeFromFavorites("Bearer $token", body)
         }.getOrNull() ?: return false
         noteRetryAfter(response)
         return response.isSuccessful

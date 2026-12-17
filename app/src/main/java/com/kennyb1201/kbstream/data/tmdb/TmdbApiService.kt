@@ -15,10 +15,10 @@ import retrofit2.http.Query
  */
 internal object TmdbAppend {
     const val MOVIE_FULL =
-        "release_dates,credits,videos,recommendations,reviews,keywords,images,awards"
+        "release_dates,credits,videos,recommendations,reviews,keywords,images,awards,external_ids"
     const val MOVIE_SLIM = "release_dates,images"
     const val TV_FULL =
-        "content_ratings,credits,videos,recommendations,reviews,keywords,images,awards"
+        "content_ratings,credits,videos,recommendations,reviews,keywords,images,awards,external_ids"
     const val TV_SLIM = "content_ratings,images"
 }
 
@@ -65,6 +65,19 @@ interface TmdbApiService {
         @Query("append_to_response") append: String = TmdbAppend.TV_FULL,
         @Query("include_image_language") imageLanguage: String = "en,null"
     ): TmdbDetail
+
+    /** Per-title watch providers (all countries; the repository trims to one region). */
+    @GET("movie/{id}/watch/providers")
+    suspend fun getMovieWatchProviders(
+        @Path("id") id: Int,
+        @Query("api_key") apiKey: String
+    ): TmdbWatchProvidersResponse
+
+    @GET("tv/{id}/watch/providers")
+    suspend fun getTvWatchProviders(
+        @Path("id") id: Int,
+        @Query("api_key") apiKey: String
+    ): TmdbWatchProvidersResponse
 
     @GET("movie/{id}/reviews")
     suspend fun getMovieReviews(

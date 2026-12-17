@@ -197,7 +197,9 @@ class ImageOverrideSyncWiringContractTest {
         assertTrue(
             "an identical row is a no-op, which is what stops two devices " +
                 "echoing one choice forever",
-            apply.contains("if (local?.imagePath == entity.imagePath) return")
+            apply.contains("local?.imagePath == entity.imagePath") &&
+                apply.contains("local?.source == entity.source") &&
+                apply.contains("local?.remoteUrl == entity.remoteUrl")
         )
         assertTrue(
             "and the in-memory mirror the surfaces read is republished, so the " +

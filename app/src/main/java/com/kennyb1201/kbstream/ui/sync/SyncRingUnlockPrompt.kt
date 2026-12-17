@@ -61,11 +61,15 @@ internal object SyncRingDialogRules {
         profileCount: Int,
         skippedLocked: Int,
         dismissed: Boolean,
-        launchDialogHeld: Boolean
+        launchDialogHeld: Boolean,
+        postAuthGateActive: Boolean = false,
+        postAuthSkipped: Boolean = false
     ): Boolean =
         signedIn &&
             restoreSettled &&
             !launchDialogHeld &&
+            !postAuthGateActive &&
+            !postAuthSkipped &&
             !dismissed &&
             ringState == SyncKeyRing.State.LOCKED &&
             (profileCount == 0 || skippedLocked > 0)
@@ -76,11 +80,15 @@ internal object SyncRingDialogRules {
         restoreSettled: Boolean,
         ringState: SyncKeyRing.State,
         dismissed: Boolean,
-        launchDialogHeld: Boolean
+        launchDialogHeld: Boolean,
+        postAuthGateActive: Boolean = false,
+        postAuthSkipped: Boolean = false
     ): Boolean =
         signedIn &&
             restoreSettled &&
             !launchDialogHeld &&
+            !postAuthGateActive &&
+            !postAuthSkipped &&
             !dismissed &&
             ringState == SyncKeyRing.State.NEEDS_RECONNECT
 }
@@ -143,6 +151,8 @@ fun SyncRingUnlockPrompt() {
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
     val skippedLocked by SyncSecretTrace.skippedLockedFlow.collectAsStateWithLifecycle()
     val launchDialogHeld by LaunchDialogGate.updateDialogShowing.collectAsStateWithLifecycle()
+    val postAuthGateActive by SupabaseSync.postAuthGate.collectAsStateWithLifecycle()
+    val postAuthSkipped by SupabaseSync.postAuthSkipped.collectAsStateWithLifecycle()
 
     var dismissed by rememberSaveable { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -165,7 +175,9 @@ fun SyncRingUnlockPrompt() {
             profileCount = profiles.size,
             skippedLocked = skippedLocked,
             dismissed = dismissed,
-            launchDialogHeld = launchDialogHeld
+            launchDialogHeld = launchDialogHeld,
+            postAuthGateActive = postAuthGateActive != null,
+            postAuthSkipped = postAuthSkipped
         )
     if (!needsPassword) return
 
@@ -182,6 +194,14 @@ fun SyncRingUnlockPrompt() {
                         "here without it. Enter the account password to bring them back.",
                     color = KBTextLo
                 )
+                val signedInState = authState as? SupabaseSync.AuthState.SignedIn
+                if (signedInState != null && signedInState.method == "google") {
+                    Text(
+                        text = "This is your sync password, not your Google password.",
+                        color = KBTextLo,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
                 KBSecretField(
                     value = password,
                     onValueChange = {
@@ -250,6 +270,8 @@ fun SyncRingReconnectNotice() {
     val ringState by SyncKeyRing.stateFlow.collectAsStateWithLifecycle()
     val restoreSettled by SyncKeyRing.restoreSettledFlow.collectAsStateWithLifecycle()
     val launchDialogHeld by LaunchDialogGate.updateDialogShowing.collectAsStateWithLifecycle()
+    val postAuthGateActive by SupabaseSync.postAuthGate.collectAsStateWithLifecycle()
+    val postAuthSkipped by SupabaseSync.postAuthSkipped.collectAsStateWithLifecycle()
     var dismissed by rememberSaveable { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var confirmStart by remember { mutableStateOf(false) }
@@ -265,7 +287,9 @@ fun SyncRingReconnectNotice() {
             restoreSettled = restoreSettled,
             ringState = ringState,
             dismissed = dismissed,
-            launchDialogHeld = launchDialogHeld
+            launchDialogHeld = launchDialogHeld,
+            postAuthGateActive = postAuthGateActive != null,
+            postAuthSkipped = postAuthSkipped
         )
     if (!showing) return
 

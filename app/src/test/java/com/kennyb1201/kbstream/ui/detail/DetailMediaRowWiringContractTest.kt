@@ -267,7 +267,9 @@ class DetailMediaRowWiringContractTest {
                 "it is never offered",
             screen.contains(
                 "DetailMediaRow.tabs( mediaVideos.size, mediaBackdrops.size, " +
-                    "mediaPosters.size, animeThemes.size )"
+                    "mediaPosters.size, animeThemes.size, mediaBanners.size, " +
+                    "mediaThumbs.size, mediaClearart.size, mediaCharacterArt.size, " +
+                    "mediaDiscArt.size )"
             )
         )
         assertTrue(

@@ -56,6 +56,8 @@ class TraktWireFormatTest {
             TraktDeviceCodeResponse::class.java,
             TraktWatchedShow::class.java,
             TraktListItem::class.java,
+            TraktCollectionMovie::class.java,
+            TraktCollectionShow::class.java,
             TraktComment::class.java,
             // Request bodies too: reflective serialization carries the same R8 risk.
             TraktScrobbleRequest::class.java,
@@ -106,6 +108,73 @@ class TraktWireFormatTest {
         assertEquals(1_761_000_000L, body?.createdAtEpochSeconds)
         assertNull("the grant carries no OAuth error", body?.error)
         assertNull(body?.errorDescription)
+    }
+
+    @Test
+    fun `collection and favorites rows parse their timestamp, rank and nested media`() {
+        val movieJson = """
+            [
+              {
+                "collected_at": "2026-12-01T10:00:00.000Z",
+                "updated_at": "2026-12-02T10:00:00.000Z",
+                "type": "movie",
+                "movie": {
+                  "title": "Film",
+                  "year": 2020,
+                  "ids": {"trakt": 1, "imdb": "tt1", "tmdb": 10}
+                }
+              }
+            ]
+        """.trimIndent()
+        val movie = listAdapter(TraktCollectionMovie::class.java)
+            .fromJson(movieJson)?.single()
+        assertEquals("2026-12-01T10:00:00.000Z", movie?.collectedAt)
+        assertEquals("Film", movie?.movie?.title)
+        assertEquals("tt1", movie?.movie?.ids?.imdb)
+
+        val showJson = """
+            [
+              {
+                "last_collected_at": "2026-12-03T10:00:00.000Z",
+                "last_updated_at": "2026-12-04T10:00:00.000Z",
+                "type": "show",
+                "show": {
+                  "title": "Show",
+                  "year": 2021,
+                  "ids": {"trakt": 2, "imdb": "tt2", "tmdb": 20}
+                },
+                "seasons": [
+                  {"number": 1, "episodes": [
+                    {"number": 1, "collected_at": "2026-12-03T10:00:00.000Z"}
+                  ]}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val show = listAdapter(TraktCollectionShow::class.java)
+            .fromJson(showJson)?.single()
+        assertEquals("2026-12-03T10:00:00.000Z", show?.lastCollectedAt)
+        assertEquals("Show", show?.show?.title)
+
+        val favoriteJson = """
+            [
+              {
+                "rank": 3,
+                "id": 99,
+                "listed_at": "2026-12-05T10:00:00.000Z",
+                "type": "movie",
+                "movie": {
+                  "title": "Favorite",
+                  "year": 2022,
+                  "ids": {"trakt": 3, "imdb": "tt3", "tmdb": 30}
+                }
+              }
+            ]
+        """.trimIndent()
+        val favorite = listAdapter(TraktListItem::class.java)
+            .fromJson(favoriteJson)?.single()
+        assertEquals(3, favorite?.rank)
+        assertEquals("Favorite", favorite?.movie?.title)
     }
 
     @Test

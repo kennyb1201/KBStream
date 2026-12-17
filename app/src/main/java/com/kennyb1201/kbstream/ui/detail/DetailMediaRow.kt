@@ -25,6 +25,21 @@ internal enum class MediaTab(val label: String) {
     /** Every poster TMDB lists for the title, in TMDB's own order. */
     POSTERS("Posters"),
 
+    /** Fanart banners, movie art and season banners. */
+    BANNERS("Banners"),
+
+    /** Fanart thumbs and season thumbs. */
+    THUMBS("Thumbs"),
+
+    /** Fanart clearart (transparent character + wordmark art). */
+    CLEARART("Clearart"),
+
+    /** Fanart character cutouts. */
+    CHARACTER_ART("Character Art"),
+
+    /** Fanart disc art, view-only for now. */
+    DISC_ART("Disc Art"),
+
     /**
      * AnimeThemes' openings and endings for the title, OPs first, then EDs (see
      * [AnimeThemeRules.ordered]).
@@ -84,6 +99,16 @@ internal data class MediaCardItem(
      * want their own sizes, so the path is what travels.
      */
     val imagePath: String? = null,
+    /** The original remote URL for a Fanart card, null for a TMDB card. */
+    val remoteUrl: String? = null,
+    /** [ImageOverrides.SOURCE_TMDB] or [ImageOverrides.SOURCE_FANART]. */
+    val artSource: String = ImageOverrides.SOURCE_TMDB,
+    /** True for transparent PNG art (clearart, character, disc): neutral backing. */
+    val transparent: Boolean = false,
+    /** True when the art must be contained rather than crop-filled (banner etc.). */
+    val fitContained: Boolean = false,
+    /** Non-null for view-only art (disc/movie art): the menu's explainer label. */
+    val viewOnlyReason: String? = null,
     /**
      * What a Themes card plays: the direct video URL picked for it (see
      * [AnimeThemeRules.bestVideo]), or null when no video could be picked.
@@ -123,7 +148,9 @@ internal data class ImageOverrideMenuItem(
      * [com.kennyb1201.kbstream.data.images.ImageOverrides.reset]).
      */
     val screen: String?,
-    val isDestructive: Boolean = false
+    val isDestructive: Boolean = false,
+    /** False for an explainer row that is drawn but cannot be pressed. */
+    val isEnabled: Boolean = true
 )
 
 /**
@@ -156,11 +183,21 @@ internal object DetailMediaRow {
          * an anime AnimeThemes has nothing on, which is what keeps the page off
          * those titles entirely (an empty tab is a press that does nothing).
          */
-        themeCount: Int = 0
+        themeCount: Int = 0,
+        bannerCount: Int = 0,
+        thumbCount: Int = 0,
+        clearartCount: Int = 0,
+        characterCount: Int = 0,
+        discCount: Int = 0
     ): List<MediaTab> = buildList {
         if (videoCount > 0) add(MediaTab.TRAILERS)
         if (backdropCount > 0) add(MediaTab.BACKDROPS)
         if (posterCount > 0) add(MediaTab.POSTERS)
+        if (bannerCount > 0) add(MediaTab.BANNERS)
+        if (thumbCount > 0) add(MediaTab.THUMBS)
+        if (clearartCount > 0) add(MediaTab.CLEARART)
+        if (characterCount > 0) add(MediaTab.CHARACTER_ART)
+        if (discCount > 0) add(MediaTab.DISC_ART)
         if (themeCount > 0) add(MediaTab.THEMES)
     }
 
@@ -229,8 +266,22 @@ internal object DetailMediaRow {
      * something to reset - the same rule the rest of the app's menus use for
      * rows that would otherwise do nothing.
      */
-    fun overrideRows(tab: MediaTab?, hasOverride: Boolean): List<ImageOverrideMenuItem> =
-        when (tab) {
+    fun overrideRows(
+        tab: MediaTab?,
+        hasOverride: Boolean,
+        viewOnlyReason: String? = null
+    ): List<ImageOverrideMenuItem> {
+        if (viewOnlyReason != null) {
+            return listOf(
+                ImageOverrideMenuItem(
+                    label = viewOnlyReason,
+                    description = "This artwork is view-only for now. You can open it fullscreen.",
+                    screen = null,
+                    isEnabled = false
+                )
+            )
+        }
+        return when (tab) {
             MediaTab.BACKDROPS -> {
                 listOf(
                     ImageOverrideMenuItem(
@@ -280,10 +331,75 @@ internal object DetailMediaRow {
                     )
                 ) + resetRow(hasOverride)
             }
+            // Banners/thumbs are backdrop-shaped art: same surface menu as a
+            // Backdrops card, with Landscape card still the primary slot.
+            MediaTab.BANNERS, MediaTab.THUMBS -> backdropRows() + resetRow(hasOverride)
+            MediaTab.CLEARART -> {
+                listOf(
+                    ImageOverrideMenuItem(
+                        label = "Set as Logo",
+                        description = "Show this transparent art as the title's logo " +
+                            "on the detail header, landscape cards and hero",
+                        screen = ImageOverrides.SCREEN_LOGO
+                    )
+                ) + resetRow(hasOverride)
+            }
+            MediaTab.CHARACTER_ART -> {
+                listOf(
+                    ImageOverrideMenuItem(
+                        label = "Set as Logo",
+                        description = "Show this transparent character cutout as the title's " +
+                            "logo (not a backdrop: transparency would reveal the surface behind it)",
+                        screen = ImageOverrides.SCREEN_LOGO
+                    )
+                ) + resetRow(hasOverride)
+            }
+            MediaTab.DISC_ART -> listOf(
+                ImageOverrideMenuItem(
+                    label = "No surface uses disc art yet",
+                    description = "Disc art is view-only for now. You can open it fullscreen.",
+                    screen = null,
+                    isEnabled = false
+                )
+            )
             // A theme is a video too: there is no surface its still could stand
             // in for, and no row to offer.
             MediaTab.TRAILERS, MediaTab.THEMES, null -> emptyList()
         }
+    }
+
+    private fun backdropRows(): List<ImageOverrideMenuItem> = listOf(
+        ImageOverrideMenuItem(
+            label = "Set as Detail backdrop",
+            description = "Show this still on the title's detail page",
+            screen = ImageOverrides.SCREEN_DETAIL
+        ),
+        ImageOverrideMenuItem(
+            label = "Set as Streams backdrop",
+            description = "Show this still behind the source list",
+            screen = ImageOverrides.SCREEN_STREAMS
+        ),
+        ImageOverrideMenuItem(
+            label = "Set as Player splash",
+            description = "Show this still on the loading splash before playback",
+            screen = ImageOverrides.SCREEN_PLAYER_SPLASH
+        ),
+        ImageOverrideMenuItem(
+            label = "Set as Home hero backdrop",
+            description = "Show this still when the title is featured on Home",
+            screen = ImageOverrides.SCREEN_HOME_HERO
+        ),
+        ImageOverrideMenuItem(
+            label = "Set as Landscape card",
+            description = "Show this artwork on the title's landscape cards",
+            screen = ImageOverrides.SCREEN_LANDSCAPE_CARD
+        ),
+        ImageOverrideMenuItem(
+            label = "Set as backdrop (all screens)",
+            description = "Show this still everywhere the title's backdrop appears",
+            screen = ImageOverrides.SCREEN_ALL
+        )
+    )
 
     private fun resetRow(hasOverride: Boolean): List<ImageOverrideMenuItem> =
         if (!hasOverride) {

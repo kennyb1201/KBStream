@@ -2841,7 +2841,7 @@ class SimklRepository(
      * the "View on Simkl" link would point at a different title from the one the
      * watched ticks came from.
      */
-    private fun SimklAllShowsResponse.matchShow(
+    internal fun SimklAllShowsResponse.matchShow(
         imdbId: String,
         tmdbId: Int?
     ): SimklWatchingShowDetailedItem? = indexOf(this).find(imdbId, tmdbId)

@@ -196,6 +196,7 @@ import com.kennyb1201.kbstream.ui.components.heroSourceElement
 import com.kennyb1201.kbstream.ui.mobile.HomeScreenMobile
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.LandscapeCard
+import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.landscapeRank
 import com.kennyb1201.kbstream.ui.components.PosterCard
@@ -4191,6 +4192,8 @@ private fun LibraryListHomeRail(
                                         ?: resolvedPoster
                                 ),
                                 logoUrl = resolvedLandscapeArt.second,
+                                logoOverrideId = meta.id,
+                                artHasBakedTitle = isFanartArtworkUrl(resolvedLandscapeArt.first),
                                 onBackdropError = cardArtFailed,
                                 fallbackTitle = meta.name,
                                 contentDescription = meta.name,
@@ -4447,6 +4450,8 @@ private fun BuiltinTopPicksRail(
                                 // The pick carries no wordmark of its own, so
                                 // there is nothing else this could be.
                                 logoUrl = blendedArt?.second,
+                                logoOverrideId = meta.id,
+                                artHasBakedTitle = isFanartArtworkUrl(blendedArt?.first),
                                 fallbackTitle = meta.name,
                                 contentDescription = meta.name,
                                 spotlightId = meta.id,
@@ -8874,6 +8879,8 @@ fun HomeScreen(
                                                             // fallback, which is artwork, not a
                                                             // wordmark.
                                                             logoUrl = art?.second,
+                                                            logoOverrideId = meta.id,
+                                                            artHasBakedTitle = isFanartArtworkUrl(art?.first),
                                                             fallbackTitle = meta.name,
                                                             contentDescription = meta.name,
                                                             // The panel's pills act on the
@@ -9139,7 +9146,44 @@ fun HomeScreen(
                         // - a request against the deleted card lands nowhere.
                         continueWatchingLandOnHeadSignal++
                     }
-                ),
+                ) + if (
+                    com.kennyb1201.kbstream.data.library.LibraryMirror.simklConnected(context)
+                ) buildList {
+                    if (upNextMediaType(menuItem.parentType) != "movie") {
+                        add(
+                            PosterContextAction(
+                                label = "Put on hold",
+                                description = "Progress stays saved on Simkl"
+                            ) {
+                                val selectedItem = menuItem
+                                continueWatchingMenu = null
+                                viewModel.setContinueWatchingStatus(
+                                    selectedItem,
+                                    com.kennyb1201.kbstream.data.simkl.SimklStatusRules.HOLD
+                                )
+                                continueWatchingLandOnHeadSignal++
+                            }
+                        )
+                    }
+                    add(
+                        PosterContextAction(
+                            label = if (upNextMediaType(menuItem.parentType) == "movie") {
+                                "Drop movie"
+                            } else {
+                                "Drop show"
+                            },
+                            description = "Progress stays saved on Simkl"
+                        ) {
+                            val selectedItem = menuItem
+                            continueWatchingMenu = null
+                            viewModel.setContinueWatchingStatus(
+                                selectedItem,
+                                com.kennyb1201.kbstream.data.simkl.SimklStatusRules.DROPPED
+                            )
+                            continueWatchingLandOnHeadSignal++
+                        }
+                    )
+                } else emptyList(),
                 onDismiss = {
                     dismissContinueWatchingMenu()
                 }

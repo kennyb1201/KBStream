@@ -22,7 +22,14 @@ enum class SimklCompletionKind {
     PUSH_MOVIE,
     PUSH_SHOW,
     PUSH_EPISODE,
-    PUSH_SEASON;
+    PUSH_SEASON,
+
+    /** Explicit status write (`hold`/`dropped`/`watching`), spec 2026-12-16 F1. */
+    SET_STATUS,
+
+    /** Custom-list add/remove writes (beta API, F3). */
+    SIMKL_LIST_ADD,
+    SIMKL_LIST_REMOVE;
 
     companion object {
         /** The kind a stored entry names, or null for a value this build does not know. */
@@ -53,6 +60,15 @@ data class SimklCompletionEntry(
     val title: String? = null,
     val season: Int = 0,
     val episodes: List<Int> = emptyList(),
+    /** Destination status for [SimklCompletionKind.SET_STATUS]. */
+    val to: String? = null,
+    /** Media type, for status and custom-list writes. */
+    val mediaType: String? = null,
+    /** Simkl's own id when the surface knows it. */
+    val simklId: Int? = null,
+    /** Custom list id for list writes. */
+    val listId: String? = null,
+    val year: Int? = null,
     val profileId: String = "",
     val enqueuedAt: Long = 0L,
     val attempts: Int = 0,
@@ -81,7 +97,21 @@ data class SimklCompletionEntry(
      * A movie has no season or episodes, so its key is just its id.
      */
     val targetKey: String
-        get() = "$kind|$imdbId|$season|${episodes.sorted().joinToString(",")}"
+        get() = when (kindOrNull) {
+            SimklCompletionKind.SET_STATUS ->
+                "SET_STATUS|${mediaType.orEmpty()}|$imdbId|${tmdbId ?: 0}|${simklId ?: 0}"
+            SimklCompletionKind.SIMKL_LIST_ADD,
+            SimklCompletionKind.SIMKL_LIST_REMOVE ->
+                "SIMKL_LIST|${listId.orEmpty()}|${mediaType.orEmpty()}|" +
+                "$imdbId|${tmdbId ?: 0}|${simklId ?: 0}"
+            else -> "$kind|$imdbId|$season|${episodes.sorted().joinToString(",")}"
+        }
+
+    /** True for the status/list writes queued alongside history pushes. */
+    val isStatusOrListWrite: Boolean
+        get() = kindOrNull == SimklCompletionKind.SET_STATUS ||
+            kindOrNull == SimklCompletionKind.SIMKL_LIST_ADD ||
+            kindOrNull == SimklCompletionKind.SIMKL_LIST_REMOVE
 }
 
 /**
@@ -158,7 +188,13 @@ internal object SimklCompletionQueueRules {
         if (index < 0) return pending + incoming
         val previous = pending[index]
         return pending.toMutableList().apply {
-            this[index] = incoming.copy(attempts = previous.attempts)
+            // Latest-wins for status/list writes is a NEW intent: reset the
+            // failure bookkeeping so an older attempt count cannot drop it.
+            this[index] = if (incoming.isStatusOrListWrite) {
+                incoming.copy(attempts = 0, lastAttemptAt = 0L, lastError = null, holdUntil = 0L)
+            } else {
+                incoming.copy(attempts = previous.attempts)
+            }
         }
     }
 

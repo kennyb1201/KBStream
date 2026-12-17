@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -1045,20 +1046,28 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // Having the rows at all is what lets the panel open as the credits start
     // here just as it does in the main player.
     private var introDbStamps = emptyList<IntroDbStamp>()
+    private var hiddenSkipSegments: Set<IntroDbSuppression> = emptySet()
+    private var introDbPrefetchJob: Job? = null
 
     /**
      * The rows the prompt reads: the network chain's, plus one derived from any
      * chapter title that names a kind the chain left empty (spec 2026-12-08,
      * F4). Computed at read time because the chapter list and the chain answer
      * in either order; chapter rows are button-only and never override a real
-     * source's kind.
+     * source's kind. Wrong-timing suppressions filter before any offer (F4).
      */
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
-        if (chapterMarks.isEmpty()) return introDbStamps
-        val runtimeMs = durationMs.takeIf { it > 0L } ?: 0L
-        return introDbStamps.withChapterStamps(
-            chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
-            runtimeMs
+        val merged = if (chapterMarks.isEmpty()) {
+            introDbStamps
+        } else {
+            val runtimeMs = durationMs.takeIf { it > 0L } ?: 0L
+            introDbStamps.withChapterStamps(
+                chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
+                runtimeMs
+            )
+        }
+        return if (hiddenSkipSegments.isEmpty()) merged else filterSuppressedIntroDbStamps(
+            merged, hiddenSkipSegments, parentId, season, episode
         )
     }
 
@@ -1146,6 +1155,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** The segment the playhead is inside, as last offered by [updateSkipPrompt]. */
     private var activeSkipStamp: IntroDbStamp? = null
+    private var skipLongPressRunnable: Runnable? = null
+    private var skipLongPressFired = false
 
     /**
      * Segments already skipped with no press, so an automatic skip happens at
@@ -5894,6 +5905,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // passes `prewarm = false`.
             if (target != null && prewarm) {
                 prewarmNextSources(target.first, target.second)
+                prefetchIntroDbNextEpisode(target.first, target.second)
             }
             when {
                 target != null && AppPreferences.getNextEpisodePopup(this@MpvPlayerActivity) ->
@@ -6534,6 +6546,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * intent carried and nothing more.
      */
     private fun setupIntroDb() {
+        hiddenSkipSegments = AppPreferences.getHiddenSkipSegments(this)
+        introDbPrefetchJob?.cancel()
+        introDbPrefetchJob = null
         lifecycleScope.launch {
             // Duration and title are handed to the chain (spec 2026-11-13):
             // SkipDB only shifts a row onto this release when it knows the
@@ -6544,14 +6559,25 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // the body below runs on IO.
             val animeSkipClientId =
                 AppPreferences.getAnimeSkipClientId(this@MpvPlayerActivity)
+            val lookupDurationMs = durationMs.takeIf { it > 0L }
+            val showTitle = itemName.takeIf { it.isNotBlank() }
+            val streamId = episodeStreamId
+            val resolvedTmdb = resolvedTmdbId
             val stamps = withContext(Dispatchers.IO) {
                 runCatchingCancellable {
-                    fetchIntroDbStamps(
-                        parentId,
-                        season,
-                        episode,
-                        durationMs.takeIf { it > 0L },
-                        itemName.takeIf { it.isNotBlank() },
+                    val identity = IntroDbIdentityResolver.resolve(
+                        context = this@MpvPlayerActivity,
+                        parentId = parentId,
+                        season = season,
+                        episode = episode,
+                        durationMs = lookupDurationMs,
+                        episodeStreamId = streamId,
+                        resolvedTmdbId = resolvedTmdb
+                    )
+                    IntroDbLookup.load(
+                        this@MpvPlayerActivity,
+                        identity,
+                        showTitle,
                         animeSkipClientId
                     )
                 }
@@ -6563,6 +6589,36 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             introDbStamps = stamps
             if (stamps.isNotEmpty()) {
                 Log.i(TAG, "IntroDB: ${stamps.size} segments for ${itemTitle()}")
+            }
+        }
+    }
+
+    /** Fires one cancellable next-episode prefetch when the end panel arms (F2.4). */
+    private fun prefetchIntroDbNextEpisode(targetSeason: Int, targetEpisode: Int) {
+        val showTitle = itemName.takeIf { it.isNotBlank() }
+        val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this)
+        val streamId = episodeStreamId
+        val resolvedTmdb = resolvedTmdbId
+        introDbPrefetchJob?.cancel()
+        introDbPrefetchJob = lifecycleScope.launch {
+            val identity = withContext(Dispatchers.IO) {
+                IntroDbIdentityResolver.resolve(
+                    context = this@MpvPlayerActivity,
+                    parentId = parentId,
+                    season = targetSeason,
+                    episode = targetEpisode,
+                    durationMs = null,
+                    episodeStreamId = streamId,
+                    resolvedTmdbId = resolvedTmdb
+                )
+            }
+            runCatchingCancellable {
+                IntroDbLookup.prefetch(
+                    this@MpvPlayerActivity,
+                    identity,
+                    showTitle,
+                    animeSkipClientId
+                )
             }
         }
     }
@@ -6637,6 +6693,41 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val stamp = activeSkipStamp ?: return
         seekPastSegment(stamp, durationMs)
         hideSkipPrompt()
+    }
+
+    /** Long-press on the skip prompt: confirm hiding this wrong-timing segment (F4). */
+    private fun showWrongTimingConfirm() {
+        val stamp = activeSkipStamp ?: return
+        val capturedParent = parentId
+        val capturedSeason = season
+        val capturedEpisode = episode
+        AlertDialog.Builder(this)
+            .setTitle("Wrong timing — hide for this episode")
+            .setMessage("Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?")
+            .setPositiveButton("Hide") { _, _ ->
+                hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun hideWrongTimingSegment(
+        stamp: IntroDbStamp,
+        parent: String,
+        stampSeason: Int?,
+        stampEpisode: Int?
+    ) {
+        val suppression = IntroDbSuppression(parent, stampSeason, stampEpisode, stamp.type, stamp.source)
+        hiddenSkipSegments = hiddenSkipSegments + suppression
+        AppPreferences.hideSkipSegment(this, suppression)
+        if (activeSkipStamp?.type == stamp.type && activeSkipStamp?.source == stamp.source) {
+            activeSkipStamp = null
+            hideSkipPrompt()
+        }
+        if (stamp.source == IntroDbSource.AniSkip && !stamp.skipId.isNullOrBlank()) {
+            val skipId = stamp.skipId
+            lifecycleScope.launch { AniSkipVote.sendDownvote(this@MpvPlayerActivity, skipId) }
+        }
     }
 
     /**
@@ -9075,17 +9166,43 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // during an intro should skip it, not pause underneath the prompt (the
         // same rule the main player uses). With the overlay up the prompt is an
         // ordinary focusable, so OK reaches it through the focus system instead.
-        if (chrome?.isSkipIntroVisible == true && !controlsVisible &&
-            event.action == KeyEvent.ACTION_DOWN
-        ) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER,
-                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    // One press, one skip: autorepeat must not skip twice.
-                    if (event.repeatCount == 0) performSkip()
-                    return true
+        if (chrome?.isSkipIntroVisible == true && !controlsVisible) {
+            val confirmKey = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT
+            if (confirmKey) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        // Hold OK for the wrong-timing confirm; a short press
+                        // still skips once on release.
+                        if (event.repeatCount == 0) {
+                            skipLongPressFired = false
+                            skipLongPressRunnable?.let(handler::removeCallbacks)
+                            val runnable = Runnable {
+                                skipLongPressFired = true
+                                onChromeSkipIntroLongPress()
+                            }
+                            skipLongPressRunnable = runnable
+                            handler.postDelayed(
+                                runnable,
+                                android.view.ViewConfiguration.getLongPressTimeout().toLong()
+                            )
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        skipLongPressRunnable?.let(handler::removeCallbacks)
+                        skipLongPressRunnable = null
+                        if (!skipLongPressFired) performSkip()
+                        skipLongPressFired = false
+                    }
+                    KeyEvent.ACTION_CANCEL -> {
+                        skipLongPressRunnable?.let(handler::removeCallbacks)
+                        skipLongPressRunnable = null
+                        skipLongPressFired = false
+                    }
                 }
+                return true
             }
         }
         // The end-of-episode card owns the remote while it is up: OK is its
@@ -10149,6 +10266,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun onChromeOpenExternal() = switchToExternal()
 
     override fun onChromeSkipIntro() = performSkip()
+
+    override fun onChromeSkipIntroLongPress() = showWrongTimingConfirm()
 
     override fun chromeTitleInfo(): ChromeTitleInfo = ChromeTitleInfo(
         clearLogoUrl = clearLogoUrl,

@@ -507,6 +507,9 @@ fun SettingsScreen(
     var autoSkipCredits by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoSkipCredits(context))
     }
+    var hiddenSkipCount by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getHiddenSkipSegments(context).size)
+    }
     var matchFrameRate by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getMatchFrameRate(context))
     }
@@ -952,6 +955,9 @@ fun SettingsScreen(
     }
     var spoilerFree by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getSpoilerFree(context))
+    }
+    var watchProviders by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getWatchProvidersEnabled(context))
     }
     var torboxLibrarySync by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getTorboxLibrarySync(context))
@@ -4135,6 +4141,26 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // F4: per-profile wrong-timing suppressions; Clear restores
+                // every hidden segment on this profile (synced like the toggles).
+                NavigationRow(
+                    label = "Hidden skip segments: $hiddenSkipCount — Clear",
+                    description = if (hiddenSkipCount > 0) {
+                        "Restore segments hidden with Wrong timing."
+                    } else {
+                        "No skip segments are hidden for this profile."
+                    },
+                    searchKey = "playback.hidden-skip-segments",
+                    onClick = {
+                        if (hiddenSkipCount > 0) {
+                            AppPreferences.clearHiddenSkipSegments(context)
+                            hiddenSkipCount = 0
+                        }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 ToggleRow(
                     label = "Match Content Frame Rate",
                     description = "Match the TV's refresh rate to the title for smooth motion.",
@@ -4938,6 +4964,18 @@ fun SettingsScreen(
                 // carries no episode-layout row here - TV Detail does not read
                 // that key, and a row that changes nothing is worse than none.
                 SettingsSectionHeader("Detail, Episodes & Browse")
+
+                ToggleRow(
+                    label = "Where to Watch",
+                    description = "Show streaming, rent and buy services on Detail",
+                    checked = watchProviders,
+                    onToggle = {
+                        watchProviders = it
+                        AppPreferences.setWatchProvidersEnabled(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 ToggleRow(
                     label = "Spoiler-free Episodes",

@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
+import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
+
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -76,15 +78,18 @@ fun TouchGlobalPosterCard(
     )
     val overridePaths = rememberImageOverridePaths()
     if (useLandscape) {
+        val finalBackdrop = imageOverrideCardBackdropUrl(
+            paths = overridePaths,
+            // A collection's id is a different id space from a title's, so
+            // no "Set as ..." choice may be read for one; see
+            // [GlobalPosterCard].
+            rawId = artId.takeUnless { isCollectionArtType(artType) },
+            fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
+        )
         LandscapeCard(
-            backdropUrl = imageOverrideCardBackdropUrl(
-                paths = overridePaths,
-                // A collection's id is a different id space from a title's, so
-                // no "Set as ..." choice may be read for one; see
-                // [GlobalPosterCard].
-                rawId = artId.takeUnless { isCollectionArtType(artType) },
-                fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
-            ),
+            backdropUrl = finalBackdrop,
+            artHasBakedTitle = isFanartArtworkUrl(finalBackdrop),
+            logoOverrideId = artId.takeUnless { isCollectionArtType(artType) },
             logoUrl = art.second,
             // Same rule as GlobalPosterCard: a collection tile draws its
             // clearlogo or clean art, never its name on the art (spec
@@ -161,12 +166,15 @@ fun TouchGlobalPosterTile(
     // The caller's width, this tile's height.
     val shaped = modifier.aspectRatio(if (useLandscape) 16f / 9f else 2f / 3f)
     if (useLandscape) {
+        val finalBackdrop = imageOverrideCardBackdropUrl(
+            paths = overridePaths,
+            rawId = artId.takeUnless { isCollectionArtType(artType) },
+            fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
+        )
         LandscapeCard(
-            backdropUrl = imageOverrideCardBackdropUrl(
-                paths = overridePaths,
-                rawId = artId.takeUnless { isCollectionArtType(artType) },
-                fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
-            ),
+            backdropUrl = finalBackdrop,
+            artHasBakedTitle = isFanartArtworkUrl(finalBackdrop),
+            logoOverrideId = artId.takeUnless { isCollectionArtType(artType) },
             logoUrl = art.second,
             // Same rule as GlobalPosterCard: a collection tile draws its
             // clearlogo or clean art, never its name on the art (spec

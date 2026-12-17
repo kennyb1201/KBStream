@@ -50,6 +50,15 @@ object ImageOverrides {
     /** A poster: 2:3 portrait artwork, chosen once for every surface. */
     const val TYPE_POSTER = "poster"
 
+    /** A transparent logo/wordmark shown in the header and on landscape cards. */
+    const val TYPE_LOGO = "logo"
+
+    const val SOURCE_TMDB = "tmdb"
+    const val SOURCE_FANART = "fanart"
+
+    /** Marker in the in-memory mirror for a Fanart URL row. */
+    const val FANART_PREFIX = "fanart:"
+
     /** The detail screen's hero. */
     const val SCREEN_DETAIL = "detail"
 
@@ -86,6 +95,9 @@ object ImageOverrides {
     /** The title's poster, everywhere a poster is drawn. */
     const val SCREEN_POSTER = "poster"
 
+    /** The logo slot: Detail header, landscape corner logo, hero logo. */
+    const val SCREEN_LOGO = "logo"
+
     /** The table's primary key: the title, the kind of art, and the surface. */
     fun key(tmdbId: Int, type: String, screen: String): String = "$tmdbId:$type:$screen"
 
@@ -113,6 +125,7 @@ object ImageOverrides {
             SCREEN_ALL
         )
         TYPE_POSTER -> listOf(SCREEN_POSTER)
+        TYPE_LOGO -> listOf(SCREEN_LOGO)
         else -> emptyList()
     }
 
@@ -131,6 +144,17 @@ object ImageOverrides {
 
     /** `"${tmdbId}:${type}:${screen}"` -> the chosen `file_path`. */
     val paths: StateFlow<Map<String, String>> = _paths.asStateFlow()
+
+    private fun ImageOverrideEntity.mirrorValue(): String =
+        if (source == SOURCE_FANART) FANART_PREFIX + remoteUrl.orEmpty() else imagePath
+
+    /** Whether a mirror value names a Fanart URL rather than a TMDB path. */
+    fun isFanartValue(value: String?): Boolean =
+        value != null && value.startsWith(FANART_PREFIX)
+
+    /** The original Fanart URL a mirror value carries, or null. */
+    fun fanartUrlOf(value: String?): String? =
+        if (isFanartValue(value)) value?.removePrefix(FANART_PREFIX)?.takeIf { it.isNotBlank() } else null
 
     /** Bumped on every change, so a reader can re-read without the map. */
     private val _version = MutableStateFlow(0L)
@@ -216,7 +240,7 @@ object ImageOverrides {
             return
         }
         if (choiceGeneration.get() != generation) return
-        _paths.value = rows.associate { row -> row.key to row.imagePath }
+        _paths.value = rows.associate { row -> row.key to row.mirrorValue() }
         _version.value++
     }
 
@@ -245,17 +269,21 @@ object ImageOverrides {
         tmdbId: Int,
         type: String,
         screen: String,
-        imagePath: String
+        imagePath: String,
+        source: String = SOURCE_TMDB,
+        remoteUrl: String? = null
     ) {
         val row = ImageOverrideEntity(
             key = key(tmdbId, type, screen),
             tmdbId = tmdbId,
             type = type,
             screen = screen,
-            imagePath = imagePath
+            imagePath = imagePath,
+            source = source,
+            remoteUrl = remoteUrl
         )
         choiceGeneration.incrementAndGet()
-        _paths.value = _paths.value + (row.key to imagePath)
+        _paths.value = _paths.value + (row.key to row.mirrorValue())
         _version.value++
         val app = context.applicationContext
         // Pin BOTH the file and the profile the choice belongs to: persisting

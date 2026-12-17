@@ -202,6 +202,41 @@ object SimklCompletionSubmission {
                 queueWhenParked = false
             )
 
+            SimklCompletionKind.SET_STATUS -> repo.sendSimklStatusImpl(
+                mediaType = entry.mediaType.orEmpty(),
+                imdbId = entry.imdbId,
+                tmdbId = entry.tmdbId,
+                simklId = entry.simklId,
+                title = entry.title,
+                year = entry.year,
+                to = entry.to.orEmpty(),
+                queueWhenParked = false
+            )
+
+            SimklCompletionKind.SIMKL_LIST_ADD -> repo.mutateCustomListImpl(
+                listId = entry.listId.orEmpty(),
+                add = true,
+                mediaType = entry.mediaType.orEmpty(),
+                imdbId = entry.imdbId,
+                tmdbId = entry.tmdbId,
+                simklId = entry.simklId,
+                title = entry.title,
+                year = entry.year,
+                queueWhenParked = false
+            )
+
+            SimklCompletionKind.SIMKL_LIST_REMOVE -> repo.mutateCustomListImpl(
+                listId = entry.listId.orEmpty(),
+                add = false,
+                mediaType = entry.mediaType.orEmpty(),
+                imdbId = entry.imdbId,
+                tmdbId = entry.tmdbId,
+                simklId = entry.simklId,
+                title = entry.title,
+                year = entry.year,
+                queueWhenParked = false
+            )
+
             // A kind this build does not know: the blob outlived a rename, and
             // there is nothing to send. The drain skips those entries before it
             // gets here, so this arm is unreachable rather than a decision.

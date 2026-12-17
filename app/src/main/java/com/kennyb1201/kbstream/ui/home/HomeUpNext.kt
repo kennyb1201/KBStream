@@ -2067,6 +2067,23 @@ internal fun upNextDismissalKeys(item: UpNextItem): Set<String> =
     upNextStrongIdentityKeys(item).ifEmpty { setOf(upNextShowKey(item)) }
 
 /**
+ * The explicit hold/drop suppression word for [item], or null when not
+ * suppressed (spec 2026-12-16, §3). Matched under every id flavor the card
+ * carries, the same set a dismissal uses.
+ */
+internal fun upNextExplicitStatusReason(
+    item: UpNextItem,
+    suppressed: Map<String, String>
+): String? {
+    if (suppressed.isEmpty()) return null
+    upNextDismissalKeys(item).forEach { key ->
+        val word = suppressed[key]
+        if (word == "hold" || word == "dropped") return word
+    }
+    return null
+}
+
+/**
  * Every identity this card carries, for the duplicate-collapse pass.
  *
  * A show reaches the rail under more than one id at once: local history and

@@ -33,7 +33,7 @@ class LibraryMinorsContractTest {
     // ── F1: the phone's Simkl watchlist gets a real Remove row ─────────────
 
     @Test
-    fun `the phone's Simkl watchlist removes, and the Simkl list still cannot`() {
+    fun `the phone's and TV's Simkl watchlist and custom list rows remove`() {
         assertTrue(
             "F1: the watchlist is a real Remove row wired to the ViewModel's removal - " +
                 "the TV branch, mirrored",
@@ -43,7 +43,7 @@ class LibraryMinorsContractTest {
         )
         val remove = mobile
             .substringAfter("LibrarySource.SIMKL_WATCHLIST -> add(")
-            .substringBefore("LibrarySource.SIMKL_LIST -> Unit")
+            .substringBefore("// The list bucket")
         assertTrue(
             "F1: the row names what it does and it is destructive",
             remove.contains("\"Take it off your Simkl watchlist\"") &&
@@ -55,15 +55,16 @@ class LibraryMinorsContractTest {
                 mobile.contains("Remove it from your watchlist on simkl.com")
         )
         assertTrue(
-            "F1: the list bucket has no removal API, so it keeps no removal row",
-            mobile.contains("LibrarySource.SIMKL_LIST -> Unit") &&
-                !mobile.contains("LibrarySource.SIMKL_WATCHLIST,\n                            LibrarySource.SIMKL_LIST ->")
+            "F3: Simkl custom-list rows leave via the list write (spec 2026-12-16)",
+            mobile.contains("LibrarySource.SIMKL_LIST,\n") &&
+                screen.contains("LibrarySource.SIMKL_LIST,\n") &&
+                !mobile.contains("LibrarySource.SIMKL_LIST -> Unit") &&
+                !screen.contains("LibrarySource.SIMKL_LIST -> Unit")
         )
         assertTrue(
-            "F1: and the TV branch the phone mirrors is unchanged",
+            "F1: the TV watchlist remove row the phone mirrors is unchanged",
             screen.contains("LibrarySource.SIMKL_WATCHLIST -> add(") &&
-                screen.contains("label = \"Remove from Simkl\"") &&
-                screen.contains("LibrarySource.SIMKL_LIST -> Unit")
+                screen.contains("label = \"Remove from Simkl\"")
         )
         assertTrue(
             "F1: Simkl's attribution link survives on both surfaces",

@@ -66,6 +66,7 @@ import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.components.PosterCard
 import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
+import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
@@ -372,6 +373,8 @@ private fun FolderItemCard(
                         fallbackUrl = item.backdropUrl
                     ),
                     logoUrl = art?.logoUrl,
+                    logoOverrideId = artId,
+                    artHasBakedTitle = isFanartArtworkUrl(art?.backdropUrl),
                     fallbackTitle = item.title,
                     contentDescription = item.title,
                     isWatched = isWatched,

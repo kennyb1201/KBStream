@@ -1,12 +1,16 @@
 package com.kennyb1201.kbstream.ui.components
 
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
+import com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry
+import com.kennyb1201.kbstream.data.fanart.FanartKind
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
 import com.kennyb1201.kbstream.data.tmdb.cardBackdropPath
 import kotlinx.coroutines.async
+import com.kennyb1201.kbstream.data.runCatchingCancellable
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
@@ -104,6 +108,10 @@ internal fun isCollectionArtType(type: String?): Boolean =
 internal fun landscapeRank(ranked: Boolean, index: Int): Int? =
     if (ranked) index + 1 else null
 
+/** Whether an artwork URL is Fanart art with a baked-in title treatment. */
+internal fun isFanartArtworkUrl(url: String?): Boolean =
+    url != null && url.contains("fanart.tv/")
+
 /**
  * One item to resolve artwork for.
  *
@@ -162,7 +170,10 @@ internal fun TmdbDetail?.landscapeArtUrls(
     )
 
     val backdrop =
-        chosen?.let { TmdbRepository.BACKDROP_BASE + it }
+        chosen?.let { value ->
+            ImageOverrides.fanartUrlOf(value)?.let { com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl(it) }
+                ?: (TmdbRepository.BACKDROP_BASE + value)
+        }
             ?: this?.cardBackdropPath()
                 ?.takeIf { it.isNotBlank() }
                 ?.let { TmdbRepository.BACKDROP_BASE + it }
@@ -218,6 +229,53 @@ internal fun landscapeArtEntry(
     // pair's logo, so this rule carries it through untouched. Fanart's collection
     // clearlogos are the franchise wordmark itself, with no language variants.
     return (tmdbArt.first ?: addonBackdrop) to tmdbArt.second
+}
+
+
+/**
+ * F1/F2: the one Fanart landscape-card rung for the rail/folder resolvers.
+ *
+ * Chain order is user override -> Fanart banner -> Fanart thumb -> TMDB ->
+ * add-on. The caller has already resolved [tmdbArt] (which carries the user
+ * override and TMDB fallback); this adds the scoped Fanart exception above
+ * TMDB and below the viewer's explicit choice. A title with no TVDB id skips
+ * the Fanart leg silently; a failed/empty lookup returns [tmdbArt] unchanged.
+ */
+internal suspend fun resolveFanartLandscapeArt(
+    fanart: FanartArtRepository,
+    detail: TmdbDetail?,
+    request: LandscapeArtRequest,
+    tmdbArt: Pair<String?, String?>
+): Pair<String?, String?> {
+    if (isCollectionArtType(request.type)) return tmdbArt
+    // Resolvers cache the AUTOMATIC chain (Fanart -> TMDB -> add-on). The
+    // user's explicit landscape override is applied live by the card helper on
+    // top of this fallback, so setting or resetting it never leaves a stale
+    // override baked into a resolver memo.
+    val tmdbId = ImageOverrides.tmdbIdOf(request.id) ?: detail?.id
+    val fanartUrl = if (detail == null) {
+        null
+    } else {
+        runCatchingCancellable {
+            val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
+            val fanartId = if (movie) {
+                tmdbId ?: detail.id
+            } else {
+                detail.externalIds?.tvdbId?.takeIf { it > 0 }
+            }
+            if (fanartId != null && fanartId > 0) {
+                fanart.landscapeArt(
+                    kind = if (movie) FanartKind.Movie else FanartKind.Tv,
+                    id = fanartId
+                )?.url
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+    if (!fanartUrl.isNullOrBlank()) return fanartUrl to null
+    FanartArtTelemetry.noteLandscape(if (tmdbArt.first.isNullOrBlank()) "addon" else "tmdb")
+    return tmdbArt
 }
 
 /**

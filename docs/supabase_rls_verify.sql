@@ -126,6 +126,27 @@ realtime as (
            then 'published' else 'not published'
          end as actual
   from sync_tables t
+),
+-- 8. TV pairing table (spec 2026-12-16, F2): RLS on with ZERO policies, so
+--    only the tv-pairing Edge Function's service role can touch it.
+tv_pairing as (
+  select 'tv_pairing'::text as tbl,
+         'rls_enabled'::text as check_name,
+         'on'::text as expected,
+         coalesce(
+           (select case when c.relrowsecurity then 'on' else 'off' end
+              from pg_class c
+             where c.oid = to_regclass('public.tv_pairing')),
+           'table missing') as actual
+  union all
+  select 'tv_pairing'::text,
+         'no_policies'::text,
+         '0'::text,
+         case
+           when to_regclass('public.tv_pairing') is null then 'table missing'
+           else (select count(*)::text from pg_policies p
+                  where p.schemaname = 'public' and p.tablename = 'tv_pairing')
+         end
 )
 select check_name, tbl as table_name, expected, actual,
        case
@@ -151,5 +172,6 @@ from (
   union all select tbl, check_name, expected, actual from user_id_shape
   union all select tbl, check_name, expected, actual from pk_shape
   union all select tbl, check_name, expected, actual from realtime
+  union all select tbl, check_name, expected, actual from tv_pairing
 ) x
 order by table_name, check_name;

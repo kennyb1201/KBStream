@@ -165,3 +165,41 @@ fun bingeCatShowKey(media: BingeCatMedia): String? {
     val tmdb = media.ids?.tmdb?.takeIf { it > 0 }
     return tmdb?.let { "tmdb:$it" }
 }
+
+/**
+ * The calendar candidate ids of the BingeCat watchlist and saved rows.
+ *
+ * Only shows belong on the calendar: a movie has no episodes. Identity is
+ * IMDb first, else `tmdb:<n>` - the same parent-id form the watched fold uses,
+ * so the calendar fold can merge the two spellings of one show. Rows with no
+ * usable id are skipped, and duplicates are dropped in order before the leg
+ * hands them to the cross-source fold.
+ */
+fun bingeCatWatchlistShowIds(snapshot: BingeCatSnapshot?): List<String> {
+    if (snapshot == null) return emptyList()
+    val ids = LinkedHashSet<String>()
+    (snapshot.watchlist + snapshot.saved).forEach { row ->
+        if (row.isMovie) return@forEach
+        val imdb = row.imdbId?.trim()?.takeIf { it.isNotEmpty() }
+        val parentId = imdb ?: row.tmdbId?.takeIf { it > 0 }?.let { tmdb -> "tmdb:$tmdb" }
+            ?: return@forEach
+        canonicalBingeCatShowKey(parentId)?.let(ids::add)
+    }
+    return ids.toList()
+}
+
+/**
+ * The BingeCat calendar leg's candidate shows: watched shows plus the
+ * watchlist/saved shows, deduped within the leg before `foldCalendarSpellings`.
+ */
+fun bingeCatCalendarShowIds(
+    watched: BingeCatWatchedSnapshot?,
+    snapshot: BingeCatSnapshot?
+): List<String> {
+    val ids = LinkedHashSet<String>()
+    watched?.shows?.forEach { show ->
+        canonicalBingeCatShowKey(show.parentId)?.let(ids::add)
+    }
+    ids += bingeCatWatchlistShowIds(snapshot)
+    return ids.toList()
+}

@@ -17,6 +17,7 @@ import com.kennyb1201.kbstream.data.library.TastePlacement
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.library.placementOf
 import com.kennyb1201.kbstream.data.reporting.SearchRunTrace
+import com.kennyb1201.kbstream.data.reporting.TvdbSearchDiagnostics
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbTitlePage
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchCollectionResult
@@ -25,7 +26,11 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbSearchPersonResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
 import com.kennyb1201.kbstream.data.tvdb.TvdbAliasHit
+import com.kennyb1201.kbstream.data.tvdb.TvdbApiClient
+import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbExtrasRepository
+import com.kennyb1201.kbstream.data.tvdb.TvdbSearchHit
+import com.kennyb1201.kbstream.data.tvdb.TvdbSearchRead
 import com.kennyb1201.kbstream.data.watched.WatchStateBus
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
@@ -56,6 +61,13 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
+/** Where one Titles card came from; source rank breaks same-band ties. */
+enum class SearchTitleSource(val rank: Int) {
+    TMDB(0),
+    TVDB_ALIAS(1),
+    TVDB_SEARCH(2)
+}
+
 /**
  * A searchable title result. `meta` is the navigation payload the detail
  * screen consumes; year/rating are display extras resolved from the TMDB
@@ -68,8 +80,16 @@ data class SearchTitleResult(
     val poster: String?,
     val year: Int? = null,
     val rating: Double? = null,
-    val meta: MetaPreview
-)
+    val meta: MetaPreview,
+    val source: SearchTitleSource = SearchTitleSource.TMDB,
+    /** Precomputed band for TVDB alias matches; null keeps name scoring. */
+    val matchBand: Int? = null,
+    /** TVDB response order within one band; 0 everywhere else. */
+    val sourceOrder: Int = 0
+) {
+    /** True for cards sourced from TVDB (local alias or merged search). */
+    val fromTvdb: Boolean get() = source != SearchTitleSource.TMDB
+}
 
 /**
  * The identity of one add-on rail: its (add-on, rail label, catalog type) triple.
@@ -249,7 +269,8 @@ internal fun mergeTvdbAliasHits(
                 id = id,
                 type = hit.mediaType,
                 name = hit.canonicalName
-            )
+            ),
+            source = SearchTitleSource.TVDB_ALIAS
         )
     }
     return out
@@ -307,8 +328,10 @@ internal fun searchTitleOrder(
     val placements = IdentityHashMap<SearchTitleResult, TastePlacement>()
     val lowerNames = IdentityHashMap<SearchTitleResult, String>()
     return compareByDescending<SearchTitleResult> {
-        scores.getOrPut(it) { searchMatchScore(lowerQuery, it.name) }
+        scores.getOrPut(it) { it.matchBand ?: searchMatchScore(lowerQuery, it.name) }
     }
+        .thenBy { it.source.rank }
+        .thenBy { it.sourceOrder }
         .thenByDescending { it.year ?: 0 }
         .thenBy { placements.getOrPut(it) { searchTastePlacement(it, taste) } }
         .thenBy { lowerNames.getOrPut(it) { it.name.lowercase() } }
@@ -360,6 +383,33 @@ class SearchViewModel @Inject constructor(
      * which is already the NEXT query by the time the debounce is running.
      */
     private var titlesQuery: String? = null
+
+    /** TVDB merged-search leg state, isolated from the six TMDB waves. */
+    private var tvdbSearchJob: Job? = null
+    private var tvdbLateJob: Job? = null
+    private var tvdbAddedForWave = 0
+
+    private data class TvdbLegOutcome(
+        val read: TvdbSearchRead?,
+        val timedOut: Boolean,
+        val elapsedMs: Long
+    )
+
+    private data class TvdbMergeOutcome(
+        val cards: List<SearchTitleResult>,
+        val learned: TmdbDedupIndex,
+        val dup: Int,
+        val kids: Int,
+        val digital: Int,
+        val unresolved: Int
+    )
+
+    private fun cancelTvdbLeg() {
+        tvdbSearchJob?.cancel()
+        tvdbSearchJob = null
+        tvdbLateJob?.cancel()
+        tvdbLateJob = null
+    }
 
     /**
      * How many titles TMDB says the current query has, 0 while unknown.
@@ -885,6 +935,8 @@ class SearchViewModel @Inject constructor(
         _searchQuery.value = query
 
         searchJob?.cancel()
+        cancelTvdbLeg()
+        tvdbAddedForWave = 0
         // Titles paging belongs to the query that asked for it. A new query
         // starts at page 1 with no total, no next page and no stale page
         // error, and any page still in flight is cancelled and invalidated so
@@ -958,6 +1010,44 @@ class SearchViewModel @Inject constructor(
             // one screen disagreed about what a keystroke means.
             _addonResultGroups.value = emptyList()
             _isLoading.value = true
+            val searchGeneration = titlesGeneration
+            val tvdbStartedAt = SystemClock.elapsedRealtime()
+            val tvdbDeadlineAt = tvdbStartedAt + TVDB_SEARCH_DEADLINE_MS
+            val tvdbQlen = normalized.length
+            val tvdbDeferred: Deferred<TvdbLegOutcome>? = when {
+                tvdbQlen < TVDB_SEARCH_MIN_QUERY -> {
+                    TvdbSearchDiagnostics.record(tvdbQlen, "skipped")
+                    null
+                }
+                !TvdbConfig.isConfigured(app) -> {
+                    TvdbSearchDiagnostics.record(tvdbQlen, "skipped")
+                    null
+                }
+                TvdbApiClient.isParked() -> {
+                    // 429 park is honored: skip the leg, never retry in-window.
+                    TvdbSearchDiagnostics.record(tvdbQlen, "parked")
+                    null
+                }
+                else -> {
+                    val job = viewModelScope.async {
+                        val legStarted = SystemClock.elapsedRealtime()
+                        val timed = withTimeoutOrNull(TVDB_SEARCH_DEADLINE_MS) {
+                            runCatchingCancellable {
+                                TvdbApiClient.searchTitles(app, normalized)
+                            }
+                        }
+                        val read: TvdbSearchRead? = timed?.getOrNull()
+                            ?: if (timed != null) TvdbSearchRead.Failed else null
+                        TvdbLegOutcome(
+                            read = read,
+                            timedOut = timed == null,
+                            elapsedMs = SystemClock.elapsedRealtime() - legStarted
+                        )
+                    }
+                    tvdbSearchJob = job
+                    job
+                }
+            }
             try {
                 // One endpoint failing is not a failed search - the other four
                 // can still answer - but EVERY one failing is, and per-call
@@ -1112,6 +1202,8 @@ class SearchViewModel @Inject constructor(
                     _keywordResults.value = emptyList()
                     _searchError.value = SEARCH_UNAVAILABLE
                     resultsQuery = null
+                    cancelTvdbLeg()
+                    TvdbSearchDiagnostics.record(tvdbQlen, "skipped")
                     return@launch
                 }
 
@@ -1145,6 +1237,91 @@ class SearchViewModel @Inject constructor(
                     TvdbExtrasRepository.aliasHits(app, normalized)
                 }.getOrDefault(emptyList())
                 val mergedTitles = mergeTvdbAliasHits(mergedTitlesBase, aliasHits)
+                // TVDB leg (spec 2026-12-16, F2): if it answered before TMDB,
+                // merge before the profile filter and first absorb. It never
+                // gates the TMDB publish; when still running the rail publishes
+                // now and the leg late-appends at the tail below.
+                var tvdbEarlyCards: List<SearchTitleResult> = emptyList()
+                if (tvdbDeferred != null && tvdbDeferred.isCompleted) {
+                    val leg = runCatchingCancellable { tvdbDeferred.await() }.getOrNull()
+                    val read = leg?.read
+                    if (leg == null || leg.timedOut || read == null) {
+                        recordTvdbLegNotOk(leg, tvdbQlen, late = false, startedAt = tvdbStartedAt)
+                    } else if (SystemClock.elapsedRealtime() > tvdbDeadlineAt) {
+                        // A slow TMDB publish can land after the leg's 4 s deadline
+                        // even though the TVDB read finished in time; drop it.
+                        recordTvdbNotOk("timeout", tvdbQlen, late = false, startedAt = tvdbStartedAt)
+                    } else {
+                        when (read) {
+                            is TvdbSearchRead.Ok -> {
+                                val remaining = (tvdbDeadlineAt - SystemClock.elapsedRealtime())
+                                    .coerceAtLeast(1L)
+                                val outcome = try {
+                                    withTimeoutOrNull(remaining) {
+                                        prepareTvdbMerge(
+                                            read = read,
+                                            query = normalized,
+                                            existing = mergedTitles,
+                                            remainingCap = TVDB_SEARCH_MAX_ADDED - tvdbAddedForWave,
+                                            late = false
+                                        )
+                                    }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null
+                                }
+                                if (outcome == null) {
+                                    recordTvdbNotOk(
+                                        "timeout",
+                                        tvdbQlen,
+                                        late = false,
+                                        startedAt = tvdbStartedAt
+                                    )
+                                } else {
+                                    tvdbEarlyCards = outcome.cards
+                                    tvdbAddedForWave += outcome.cards.size
+                                    learnDedupKeys(
+                                        TmdbDedupIndex(
+                                            ids = outcome.learned.ids,
+                                            nameYears = outcome.learned.nameYears
+                                        )
+                                    )
+                                    recordTvdbOk(
+                                        read,
+                                        outcome,
+                                        tvdbQlen,
+                                        tvdbStartedAt,
+                                        late = false
+                                    )
+                                }
+                            }
+                            TvdbSearchRead.Failed -> recordTvdbNotOk(
+                                "failed",
+                                tvdbQlen,
+                                late = false,
+                                startedAt = tvdbStartedAt
+                            )
+                            TvdbSearchRead.Parked -> recordTvdbNotOk(
+                                "parked",
+                                tvdbQlen,
+                                late = false,
+                                startedAt = tvdbStartedAt
+                            )
+                            TvdbSearchRead.NotConfigured -> recordTvdbNotOk(
+                                "skipped",
+                                tvdbQlen,
+                                late = false,
+                                startedAt = tvdbStartedAt
+                            )
+                        }
+                    }
+                }
+                val mergedWithTvdb = if (tvdbEarlyCards.isEmpty()) {
+                    mergedTitles
+                } else {
+                    mergeTvdbCardsRanked(mergedTitles, tvdbEarlyCards, normalized.lowercase())
+                }
                 // Page 1 is simply the first absorb: the publish path every
                 // later page takes. Going through it here is what lets the
                 // rail keep its cards, its counters and its error in one
@@ -1153,7 +1330,7 @@ class SearchViewModel @Inject constructor(
                 // inside the pager: the pager cannot see the filter, and the
                 // hero line must stop promising hits this profile will never be
                 // shown (Browse M1).
-                val pageOne = titlesForProfile(mergedTitles)
+                val pageOne = titlesForProfile(mergedWithTvdb)
                 val dedupForPageOne = dedupIndexFor(
                     moviePage?.items.orEmpty(),
                     tvPage?.items.orEmpty()
@@ -1164,7 +1341,7 @@ class SearchViewModel @Inject constructor(
                         merged = pageOne,
                         totalPages = maxOf(moviePage?.totalPages ?: 0, tvPage?.totalPages ?: 0),
                         total = (moviePage?.totalResults ?: 0) + (tvPage?.totalResults ?: 0),
-                        profileDropped = mergedTitles.size - pageOne.size,
+                        profileDropped = mergedWithTvdb.size - pageOne.size,
                         dedupIds = dedupForPageOne.ids,
                         dedupNameYears = dedupForPageOne.nameYears
                     )
@@ -1193,7 +1370,7 @@ class SearchViewModel @Inject constructor(
                 // The titles leg closes at the publish, not at the last await:
                 // what the viewer waits for is the row, and the merge is part of
                 // that wait.
-                SearchRunTrace.onTitlesPublished(mergedTitles.size)
+                SearchRunTrace.onTitlesPublished(mergedWithTvdb.size)
                 // M10 (audit): the person CARD prints up to three known-for
                 // TITLE names under the name, and a search for an adult
                 // performer therefore put adult titles in plain text on a kids
@@ -1287,6 +1464,19 @@ class SearchViewModel @Inject constructor(
                 // Resolve the visible TMDB ids -> IMDB in the background so
                 // badges/marks can key off the IMDB id.
                 resolveTmdbTitles(_results.value)
+
+                // A TVDB leg still running after the TMDB publish appends at
+                // the tail only, inside the same 4 s deadline from wave start.
+                if (tvdbDeferred != null && !tvdbDeferred.isCompleted) {
+                    launchLateTvdbLeg(
+                        deferred = tvdbDeferred,
+                        deadlineAt = tvdbDeadlineAt,
+                        startedAt = tvdbStartedAt,
+                        query = normalized,
+                        generation = searchGeneration,
+                        queryLength = tvdbQlen
+                    )
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // A superseded search is canceled, not failed: rethrow rather
                 // than logging it and blanking the results the newer search is
@@ -1294,6 +1484,7 @@ class SearchViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.e("KBStream", "Search failed", e)
+                cancelTvdbLeg()
                 titlesPaging = TitlesPagingState()
                 // A new query (or a dead one) carries no identities: the add-on
                 // index is this search's own evidence and must start empty
@@ -1309,6 +1500,309 @@ class SearchViewModel @Inject constructor(
             } finally {
                 _isLoading.value = false
             }
+        }
+    }
+
+    /**
+     * F2/F3: resolves and vets the TVDB-only additions for one arrival case.
+     *
+     * Existing TMDB/F12 cards always win. Hits are deduped on positive evidence
+     * (remote TMDB id, known IMDb id, or name/alias + year); IMDb-only hits are
+     * resolved through the cached TMDB resolver, bounded to the remaining cap;
+     * unresolved hits drop. Kids and digital-release filters run before the
+     * caller can publish anything, so no unvetted card is ever shown briefly.
+     */
+    private suspend fun prepareTvdbMerge(
+        read: TvdbSearchRead.Ok,
+        query: String,
+        existing: List<SearchTitleResult>,
+        remainingCap: Int,
+        late: Boolean
+    ): TvdbMergeOutcome {
+        if (read.hits.isEmpty() || remainingCap <= 0) {
+            return TvdbMergeOutcome(
+                cards = emptyList(),
+                learned = TmdbDedupIndex(),
+                dup = 0,
+                kids = 0,
+                digital = 0,
+                unresolved = 0
+            )
+        }
+        val initialEvidence = buildTvdbDedupeEvidence(
+            existing = existing,
+            learned = addonDedupIndex,
+            resolvedIds = _resolvedIds.value
+        )
+        // Loop evidence also learns candidate cards so duplicates inside one
+        // TVDB response collapse; the outcome only teaches cards that survive
+        // the filters (plus every duplicate lesson).
+        var loopEvidence = initialEvidence
+        var learnedEvidence = initialEvidence
+        var dup = 0
+        var unresolved = 0
+        var resolveAttempts = 0
+        val resolved = ArrayList<Pair<TvdbSearchHit, Int>>(remainingCap)
+        val hitsByTarget = HashMap<String, TvdbSearchHit>(remainingCap)
+        for (hit in read.hits) {
+            if (resolved.size >= remainingCap) break
+            if (tvdbHitIsDuplicate(hit, hit.tmdbId, loopEvidence)) {
+                dup++
+                loopEvidence = loopEvidence.learningDuplicate(hit, hit.tmdbId)
+                learnedEvidence = learnedEvidence.learningDuplicate(hit, hit.tmdbId)
+                continue
+            }
+            val existingTarget = hit.tmdbId?.takeIf { it > 0 }
+            val imdb = hit.imdbId?.trim()?.takeIf { it.startsWith("tt") }
+            val target: Int = if (existingTarget != null) {
+                existingTarget
+            } else {
+                if (imdb == null) {
+                    unresolved++
+                    continue
+                }
+                if (resolveAttempts >= remainingCap) {
+                    unresolved++
+                    continue
+                }
+                resolveAttempts++
+                val resolvedTarget = runCatchingCancellable {
+                    tmdbRepository.resolveTmdbId(imdb, hit.type)
+                }.getOrNull()?.takeIf { it > 0 }
+                if (resolvedTarget == null) {
+                    unresolved++
+                    continue
+                }
+                resolvedTarget
+            }
+            if (imdb != null) {
+                runCatchingCancellable {
+                    tmdbRepository.recordResolution(imdb, target, hit.type)
+                }
+            }
+            if (tvdbHitIsDuplicate(hit, target, loopEvidence)) {
+                dup++
+                loopEvidence = loopEvidence.learningDuplicate(hit, target)
+                learnedEvidence = learnedEvidence.learningDuplicate(hit, target)
+                continue
+            }
+            val preview = tvdbSearchCard(
+                query = query,
+                hit = hit,
+                tmdbId = target,
+                order = resolved.size,
+                late = false
+            )
+            loopEvidence = loopEvidence.learningAddedCard(preview, hit)
+            resolved += hit to target
+            hitsByTarget["${hit.type}:$target"] = hit
+        }
+        val cards = resolved.mapIndexed { index, (hit, tmdbId) ->
+            tvdbSearchCard(
+                query = query,
+                hit = hit,
+                tmdbId = tmdbId,
+                order = index,
+                late = late
+            )
+        }
+        val kidsAllowed = if (cards.isEmpty()) cards else titlesForProfile(cards)
+        val kidsDropped = cards.size - kidsAllowed.size
+        val digitalAllowed = if (kidsAllowed.isEmpty()) {
+            kidsAllowed
+        } else {
+            tmdbRepository.filterByHomeAvailabilityById(
+                items = kidsAllowed,
+                id = { it.id },
+                type = { it.type },
+                releasedYear = { it.year }
+            )
+        }
+        val digitalDropped = kidsAllowed.size - digitalAllowed.size
+        val finalCards = digitalAllowed.take(remainingCap.coerceAtLeast(0))
+        var learned = learnedEvidence
+        finalCards.forEach { card ->
+            val tmdbId = card.id.removePrefix("tmdb:").toIntOrNull()
+            val hit = tmdbId?.let { hitsByTarget["${card.type}:$it"] }
+            if (hit != null) learned = learned.learningAddedCard(card, hit)
+        }
+        return TvdbMergeOutcome(
+            cards = finalCards,
+            learned = TmdbDedupIndex(
+                ids = learned.ids,
+                nameYears = learned.nameYears
+            ),
+            dup = dup,
+            kids = kidsDropped,
+            digital = digitalDropped,
+            unresolved = unresolved
+        )
+    }
+
+    private fun ownsTvdbLeg(query: String, generation: Int): Boolean =
+        generation == titlesGeneration && titlesQuery == query
+
+    private fun recordTvdbNotOk(
+        outcome: String,
+        qlen: Int,
+        late: Boolean,
+        startedAt: Long?
+    ) {
+        TvdbSearchDiagnostics.record(
+            qlen = qlen,
+            outcome = outcome,
+            late = late,
+            ms = startedAt?.let { SystemClock.elapsedRealtime() - it } ?: 0L
+        )
+    }
+
+    private fun recordTvdbLegNotOk(
+        leg: TvdbLegOutcome?,
+        qlen: Int,
+        late: Boolean,
+        startedAt: Long
+    ) {
+        val read = leg?.read
+        val outcome = when {
+            leg == null || leg.timedOut || read == null -> "timeout"
+            read is TvdbSearchRead.Failed -> "failed"
+            read is TvdbSearchRead.Parked -> "parked"
+            else -> "skipped"
+        }
+        TvdbSearchDiagnostics.record(
+            qlen = qlen,
+            outcome = outcome,
+            late = late,
+            ms = leg?.elapsedMs ?: (SystemClock.elapsedRealtime() - startedAt)
+        )
+    }
+
+    private fun recordTvdbOk(
+        read: TvdbSearchRead.Ok,
+        outcome: TvdbMergeOutcome,
+        qlen: Int,
+        startedAt: Long,
+        late: Boolean
+    ) {
+        TvdbSearchDiagnostics.record(
+            qlen = qlen,
+            outcome = if (read.cached) "cache" else "ok",
+            hits = read.hits.size,
+            dup = outcome.dup,
+            added = outcome.cards.size,
+            kids = outcome.kids,
+            digital = outcome.digital,
+            unresolved = outcome.unresolved,
+            late = late,
+            ms = SystemClock.elapsedRealtime() - startedAt
+        )
+    }
+
+    /**
+     * Late arrival (after the TMDB publish, before the 4 s deadline): append
+     * only at the tail, never reorder existing cards, and drop silently if the
+     * query or profile moved on.
+     */
+    private fun launchLateTvdbLeg(
+        deferred: Deferred<TvdbLegOutcome>,
+        deadlineAt: Long,
+        startedAt: Long,
+        query: String,
+        generation: Int,
+        queryLength: Int
+    ) {
+        tvdbLateJob?.cancel()
+        tvdbLateJob = viewModelScope.launch {
+            val waitMs = deadlineAt - SystemClock.elapsedRealtime()
+            val leg: TvdbLegOutcome? = if (waitMs <= 0L) {
+                null
+            } else {
+                try {
+                    withTimeoutOrNull(waitMs) { deferred.await() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (!ownsTvdbLeg(query, generation)) return@launch
+            val read = leg?.read
+            if (leg == null || leg.timedOut || read == null) {
+                recordTvdbLegNotOk(leg, queryLength, late = true, startedAt = startedAt)
+                return@launch
+            }
+            if (read !is TvdbSearchRead.Ok) {
+                recordTvdbLegNotOk(leg, queryLength, late = true, startedAt = startedAt)
+                return@launch
+            }
+            val mergeMs = (deadlineAt - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+            val outcome = try {
+                withTimeoutOrNull(mergeMs) {
+                    prepareTvdbMerge(
+                        read = read,
+                        query = query,
+                        existing = titlesPaging.results,
+                        remainingCap = TVDB_SEARCH_MAX_ADDED - tvdbAddedForWave,
+                        late = true
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (!ownsTvdbLeg(query, generation)) return@launch
+            if (outcome == null || SystemClock.elapsedRealtime() > deadlineAt) {
+                recordTvdbNotOk("timeout", queryLength, late = true, startedAt = startedAt)
+                return@launch
+            }
+            val seen = if (titlesPaging.seenKeys.isEmpty()) {
+                titlesPaging.results.mapTo(HashSet(titlesPaging.results.size)) { titleTileKey(it) }
+            } else {
+                HashSet(titlesPaging.seenKeys)
+            }
+            val added = outcome.cards.filter { seen.add(titleTileKey(it)) }
+            val learnedChanged = outcome.learned.ids.isNotEmpty() ||
+                outcome.learned.nameYears.isNotEmpty()
+            if (learnedChanged) {
+                learnDedupKeys(
+                    TmdbDedupIndex(
+                        ids = outcome.learned.ids,
+                        nameYears = outcome.learned.nameYears
+                    )
+                )
+            }
+            if (added.isNotEmpty()) {
+                titlesPaging = titlesPaging.copy(
+                    results = titlesPaging.results + added,
+                    seenKeys = seen
+                )
+                tvdbAddedForWave += added.size
+                publishTitles()
+                resolveTmdbTitles(added)
+            }
+            if ((added.isNotEmpty() || learnedChanged) && ownsTvdbLeg(query, generation)) {
+                searchCache.put(
+                    query,
+                    SearchSnapshot(
+                        titles = titlesPaging.results,
+                        titlesTotal = titlesPaging.shownTotal,
+                        titlesTotalPages = titlesPaging.totalPages,
+                        actors = _actorResults.value,
+                        studios = _studioResults.value,
+                        collections = _collectionResults.value,
+                        keywords = _keywordResults.value,
+                        tmdbDedup = addonDedupIndex
+                    )
+                )
+            }
+            recordTvdbOk(
+                read = read,
+                outcome = outcome.copy(cards = added),
+                qlen = queryLength,
+                startedAt = startedAt,
+                late = true
+            )
         }
     }
 
@@ -2705,6 +3199,8 @@ class SearchViewModel @Inject constructor(
         // Drop any in-flight results first: adult content from the previous
         // profile must not survive into the kids view (or vice versa).
         searchJob?.cancel()
+        cancelTvdbLeg()
+        tvdbAddedForWave = 0
         addonSearchJob?.cancel()
         // The rail's pages belong to the profile that searched for them.
         titlesGeneration++
@@ -3428,6 +3924,8 @@ class SearchViewModel @Inject constructor(
     fun resetSearchState() {
         searchJob?.cancel()
         searchJob = null
+        cancelTvdbLeg()
+        tvdbAddedForWave = 0
         addonSearchJob?.cancel()
         addonSearchJob = null
         titlesGeneration++
@@ -3667,6 +4165,15 @@ class SearchViewModel @Inject constructor(
         const val MAX_ADDON_CATALOG_RESULTS = 20
         const val MAX_SUGGESTIONS = 6
         const val SEARCH_DEBOUNCE_MS = 300L
+
+        /** TVDB merged search: hard leg deadline from wave start (F2). */
+        const val TVDB_SEARCH_DEADLINE_MS = 4_000L
+
+        /** TVDB search skips typos shorter than this (F1). */
+        const val TVDB_SEARCH_MIN_QUERY = 3
+
+        /** At most this many TVDB-only cards are added per search (F2). */
+        const val TVDB_SEARCH_MAX_ADDED = 10
 
         /** The TMDB endpoints one search probes (movies, TV, people, studios, collections). */
         const val TMDB_WAVE_COUNT = 6

@@ -76,7 +76,24 @@ data class TmdbWatchProviderList(
 data class TmdbWatchProviderEntry(
     @Json(name = "provider_id") val providerId: Int = 0,
     @Json(name = "provider_name") val providerName: String? = null,
-    @Json(name = "logo_path") val logoPath: String? = null
+    @Json(name = "logo_path") val logoPath: String? = null,
+    @Json(name = "display_priority") val displayPriority: Int = Int.MAX_VALUE
+)
+
+/** /{movie|tv}/{id}/watch/providers — a country map of that title's availability. */
+@JsonClass(generateAdapter = true)
+data class TmdbWatchProvidersResponse(
+    val results: Map<String, TmdbWatchProviderRegion?> = emptyMap()
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbWatchProviderRegion(
+    val link: String? = null,
+    val flatrate: List<TmdbWatchProviderEntry?>? = null,
+    val free: List<TmdbWatchProviderEntry?>? = null,
+    val ads: List<TmdbWatchProviderEntry?>? = null,
+    val rent: List<TmdbWatchProviderEntry?>? = null,
+    val buy: List<TmdbWatchProviderEntry?>? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -374,7 +391,11 @@ val seasons: List<TmdbSeasonSummary> = emptyList(),
     @Json(name = "content_ratings")
     val contentRatings: TmdbTvContentRatings? = null,
 
-    val status: String? = null
+    val status: String? = null,
+
+    /** Appended external ids: the TVDB twin for Fanart's TV id space. */
+    @Json(name = "external_ids")
+    val externalIds: TmdbExternalIds? = null
 )
 
 @JsonClass(generateAdapter = true)

@@ -367,8 +367,17 @@ fun LibraryScreenMobile(
                     "Reopen it to try again."
                 // F4: the list has rows, the type chips hid them all.
                 typeEmptyText != null -> typeEmptyText
-                else -> "This list is empty. Long-press any poster app-wide " +
-                    "and choose \"Add to list…\" to fill it."
+                else -> when {
+                    state.selectedList?.source?.let {
+                        it.isTraktShelf || it.isSimklShelf ||
+                            it == com.kennyb1201.kbstream.data.library.LibrarySource.SIMKL_LIST
+                    } == true ->
+                        com.kennyb1201.kbstream.data.library.libraryListEmptyText(
+                            state.selectedList
+                        )
+                    else -> "This list is empty. Long-press any poster app-wide " +
+                        "and choose \"Add to list…\" to fill it."
+                }
             }
 
             LibraryFilter.CALENDAR -> "The calendar loads itself."
@@ -868,6 +877,9 @@ fun LibraryScreenMobile(
                             LibrarySource.LOCAL_LIST,
                             LibrarySource.MDBLIST_LIST,
                             LibrarySource.TRAKT_LIST,
+                            LibrarySource.TRAKT_COLLECTION,
+                            LibrarySource.TRAKT_FAVORITES,
+                            LibrarySource.SIMKL_LIST,
                             LibrarySource.BINGECAT_LIST -> add(
                                 PosterContextAction(
                                     label = "Remove from this list",
@@ -908,7 +920,25 @@ fun LibraryScreenMobile(
                             // The list bucket has no removal API to call, so a
                             // Simkl list row keeps the explanatory copy (the
                             // sheet's attribution note) and no dead removal.
-                            LibrarySource.SIMKL_LIST -> Unit
+                            LibrarySource.SIMKL_ON_HOLD,
+                            LibrarySource.SIMKL_DROPPED -> add(
+                                PosterContextAction(
+                                    label = if (item.mediaType.equals("movie", ignoreCase = true)) {
+                                        "Move to Watchlist"
+                                    } else {
+                                        "Resume watching"
+                                    },
+                                    description = if (item.mediaType.equals("movie", ignoreCase = true)) {
+                                        "Return to your Simkl watchlist"
+                                    } else {
+                                        "Return to Continue Watching on Simkl"
+                                    }
+                                ) {
+                                    val selected = item
+                                    menuItem = null
+                                    viewModel.removeItem(selected)
+                                }
+                            )
 
                             // An anime list's rows are the service's: no
                             // remove-from-list write exists for AniList, Kitsu
@@ -926,8 +956,9 @@ fun LibraryScreenMobile(
                         // request. The TV adds it the same way, outside its own
                         // per-source branch.
                         if (
-                            item.source == LibrarySource.SIMKL_WATCHLIST ||
-                            item.source == LibrarySource.SIMKL_LIST
+                                                            item.source == LibrarySource.SIMKL_WATCHLIST ||
+                                item.source == LibrarySource.SIMKL_LIST ||
+                                item.source.isSimklShelf
                         ) {
                             simklItemUrl(
                                 item.mediaType,

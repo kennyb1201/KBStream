@@ -483,6 +483,12 @@ internal object SettingsSearchIndex {
             "skip credits outro ending automatically"
         ),
         SettingSearchEntry(
+            "playback.hidden-skip-segments",
+            SettingsPane.PLAYBACK,
+            "Hidden skip segments",
+            "wrong timing hidden skip segments clear restore"
+        ),
+        SettingSearchEntry(
             "playback.match-frame-rate",
             SettingsPane.PLAYBACK,
             "Match Content Frame Rate",
@@ -719,6 +725,12 @@ internal object SettingsSearchIndex {
             SettingsPane.INTERFACE,
             "Poster Star Ratings",
             "poster star rating ratings score caption card"
+        ),
+        SettingSearchEntry(
+            "interface.watch-providers",
+            SettingsPane.INTERFACE,
+            "Where to Watch",
+            "where to watch streaming stream rent buy providers justwatch availability"
         ),
         SettingSearchEntry(
             "interface.spoiler-free",

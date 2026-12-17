@@ -188,6 +188,62 @@ interface TraktApiService {
         @Body body: TraktSyncHistoryRequest
     ): Response<Unit>
 
+    /** `GET /sync/collection/movies` - paged, extended full,images. */
+    @GET("sync/collection/movies")
+    suspend fun collectionMovies(
+        @Header("Authorization") authorization: String,
+        @Query("extended") extended: String = "full,images",
+        @Query("limit") limit: Int = 100,
+        @Query("page") page: Int = 1
+    ): Response<List<TraktCollectionMovie>>
+
+    /** `GET /sync/collection/shows` - paged, extended full,images. */
+    @GET("sync/collection/shows")
+    suspend fun collectionShows(
+        @Header("Authorization") authorization: String,
+        @Query("extended") extended: String = "full,images",
+        @Query("limit") limit: Int = 100,
+        @Query("page") page: Int = 1
+    ): Response<List<TraktCollectionShow>>
+
+    /** `POST /sync/collection` - add one title to the collection. */
+    @POST("sync/collection")
+    suspend fun addToCollection(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktSyncHistoryRequest
+    ): Response<Unit>
+
+    /** `POST /sync/collection/remove` - remove one title from the collection. */
+    @POST("sync/collection/remove")
+    suspend fun removeFromCollection(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktSyncHistoryRequest
+    ): Response<Unit>
+
+    /** `GET /sync/favorites/{type}/rank/asc` - paged favorites half by rank. */
+    @GET("sync/favorites/{type}/rank/asc")
+    suspend fun favoritesByRank(
+        @Header("Authorization") authorization: String,
+        @Path("type") type: String,
+        @Query("extended") extended: String = "full,images",
+        @Query("limit") limit: Int = 100,
+        @Query("page") page: Int = 1
+    ): Response<List<TraktListItem>>
+
+    /** `POST /sync/favorites` - add one title to favorites. */
+    @POST("sync/favorites")
+    suspend fun addToFavorites(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktSyncHistoryRequest
+    ): Response<Unit>
+
+    /** `POST /sync/favorites/remove` - remove one title from favorites. */
+    @POST("sync/favorites/remove")
+    suspend fun removeFromFavorites(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktSyncHistoryRequest
+    ): Response<Unit>
+
     // -------------------------------------------------------------------
     // Ratings (the taste signals' outbound half)
     // -------------------------------------------------------------------

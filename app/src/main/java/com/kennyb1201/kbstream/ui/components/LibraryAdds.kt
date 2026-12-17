@@ -12,6 +12,7 @@ import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListEntry
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
+import com.kennyb1201.kbstream.data.simkl.mutateCustomList
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -221,7 +222,13 @@ internal object LibraryAdds {
 
         LibraryAddRoute.TraktWatchlist -> addToTraktWatchlist(context, target)
 
+        LibraryAddRoute.TraktCollection -> addToTraktCollection(context, target)
+
+        LibraryAddRoute.TraktFavorites -> addToTraktFavorites(context, target)
+
         LibraryAddRoute.SimklWatchlist -> addToSimklWatchlist(context, target)
+
+        is LibraryAddRoute.SimklList -> addToSimklList(context, route.listId, target)
 
         is LibraryAddRoute.TraktList -> addToTraktList(context, route.remoteId, target)
 
@@ -277,6 +284,81 @@ internal object LibraryAdds {
         }.getOrDefault(false)
     }
 
+    /**
+     * Removes [target] from a system shelf row (Collection/Favorites); other
+     * rows are add-only and answer false rather than guessing an inverse.
+     */
+    suspend fun removeFromRow(
+        context: Context,
+        row: LibraryPickerRow,
+        target: LibraryAddTarget
+    ): Boolean = when (val route = libraryAddRoute(row)) {
+        LibraryAddRoute.TraktCollection -> removeFromTraktCollection(context, target)
+        LibraryAddRoute.TraktFavorites -> removeFromTraktFavorites(context, target)
+        is LibraryAddRoute.SimklList -> removeFromSimklList(context, route.listId, target)
+        else -> false
+    }
+
+    /** The Trakt collection row: remote-only, reports the real POST. */
+    private suspend fun addToTraktCollection(
+        context: Context,
+        target: LibraryAddTarget
+    ): Boolean {
+        if (!LibraryMirror.traktConnected(context)) return false
+        return runCatchingCancellable {
+            TraktRepository.getInstance(context).addToCollection(
+                isMovie = LocalLibraryStore.normalizedType(target.mediaType) == "movie",
+                imdbId = target.imdbId,
+                tmdbId = target.tmdbId
+            )
+        }.getOrDefault(false)
+    }
+
+    /** The Trakt collection row's remove write. */
+    private suspend fun removeFromTraktCollection(
+        context: Context,
+        target: LibraryAddTarget
+    ): Boolean {
+        if (!LibraryMirror.traktConnected(context)) return false
+        return runCatchingCancellable {
+            TraktRepository.getInstance(context).removeFromCollection(
+                isMovie = LocalLibraryStore.normalizedType(target.mediaType) == "movie",
+                imdbId = target.imdbId,
+                tmdbId = target.tmdbId
+            )
+        }.getOrDefault(false)
+    }
+
+    /** The Trakt favorites row: remote-only, reports the real POST. */
+    private suspend fun addToTraktFavorites(
+        context: Context,
+        target: LibraryAddTarget
+    ): Boolean {
+        if (!LibraryMirror.traktConnected(context)) return false
+        return runCatchingCancellable {
+            TraktRepository.getInstance(context).addToFavorites(
+                isMovie = LocalLibraryStore.normalizedType(target.mediaType) == "movie",
+                imdbId = target.imdbId,
+                tmdbId = target.tmdbId
+            )
+        }.getOrDefault(false)
+    }
+
+    /** The Trakt favorites row's remove write. */
+    private suspend fun removeFromTraktFavorites(
+        context: Context,
+        target: LibraryAddTarget
+    ): Boolean {
+        if (!LibraryMirror.traktConnected(context)) return false
+        return runCatchingCancellable {
+            TraktRepository.getInstance(context).removeFromFavorites(
+                isMovie = LocalLibraryStore.normalizedType(target.mediaType) == "movie",
+                imdbId = target.imdbId,
+                tmdbId = target.tmdbId
+            )
+        }.getOrDefault(false)
+    }
+
     /** The Trakt watchlist row: remote-only, and reports the real POST. */
     private suspend fun addToTraktWatchlist(
         context: Context,
@@ -309,6 +391,48 @@ internal object LibraryAdds {
         if (!LibraryMirror.simklConnected(context)) return false
         return runCatchingCancellable {
             SimklRepository.getInstance(context).addToWatchlist(
+                mediaType = LocalLibraryStore.normalizedType(target.mediaType),
+                imdbId = target.imdbId,
+                tmdbId = target.tmdbId,
+                simklId = null,
+                title = target.title,
+                year = target.year
+            )
+        }.getOrDefault(false)
+    }
+
+    /** One Simkl PRO/VIP custom list: queued/parked write through the list API. */
+    private suspend fun addToSimklList(
+        context: Context,
+        listId: String,
+        target: LibraryAddTarget
+    ): Boolean {
+        if (!LibraryMirror.simklConnected(context)) return false
+        return runCatchingCancellable {
+            SimklRepository.getInstance(context).mutateCustomList(
+                listId = listId,
+                add = true,
+                mediaType = LocalLibraryStore.normalizedType(target.mediaType),
+                imdbId = target.imdbId,
+                tmdbId = target.tmdbId,
+                simklId = null,
+                title = target.title,
+                year = target.year
+            )
+        }.getOrDefault(false)
+    }
+
+    /** One Simkl custom-list removal; 403 premium_only reports failure so the tick reverts. */
+    private suspend fun removeFromSimklList(
+        context: Context,
+        listId: String,
+        target: LibraryAddTarget
+    ): Boolean {
+        if (!LibraryMirror.simklConnected(context)) return false
+        return runCatchingCancellable {
+            SimklRepository.getInstance(context).mutateCustomList(
+                listId = listId,
+                add = false,
                 mediaType = LocalLibraryStore.normalizedType(target.mediaType),
                 imdbId = target.imdbId,
                 tmdbId = target.tmdbId,
@@ -455,8 +579,17 @@ internal sealed interface LibraryAddRoute {
     /** The account's Trakt watchlist (remote only). */
     data object TraktWatchlist : LibraryAddRoute
 
+    /** The account's Trakt collection system shelf. */
+    data object TraktCollection : LibraryAddRoute
+
+    /** The account's Trakt favorites system shelf. */
+    data object TraktFavorites : LibraryAddRoute
+
     /** The account's Simkl watchlist: saved as `plantowatch` (remote only). */
     data object SimklWatchlist : LibraryAddRoute
+
+    /** One Simkl PRO/VIP custom list, addressed by its list id. */
+    data class SimklList(val listId: String) : LibraryAddRoute
 
     /** One MDBList personal list. */
     data class MdbListList(val id: Int) : LibraryAddRoute
@@ -493,6 +626,8 @@ internal fun libraryAddRoute(row: LibraryPickerRow): LibraryAddRoute {
         row.isTraktWatchlist -> LibraryAddRoute.TraktWatchlist
         row.isSimklWatchlist -> LibraryAddRoute.SimklWatchlist
         row.isBingeCatWatchlist -> LibraryAddRoute.BingeCatWatchlist
+        list?.source == LibrarySource.TRAKT_COLLECTION -> LibraryAddRoute.TraktCollection
+        list?.source == LibrarySource.TRAKT_FAVORITES -> LibraryAddRoute.TraktFavorites
         list == null || list.id == 0 -> LibraryAddRoute.Unroutable
         // A list's SOURCE decides where it lives, not its shelf id's sign:
         // Trakt's and BingeCat's shelf ids are negative like a local list's,
@@ -500,6 +635,14 @@ internal fun libraryAddRoute(row: LibraryPickerRow): LibraryAddRoute {
         list.source == LibrarySource.TRAKT_LIST -> list.remoteId
             ?.takeIf { it.isNotBlank() }
             ?.let { LibraryAddRoute.TraktList(it) }
+            ?: LibraryAddRoute.Unroutable
+        // Explicit Simkl route: never fall through to MDBList for a Simkl list.
+        list.source == LibrarySource.SIMKL_LIST -> list.remoteId
+            ?.takeIf {
+                it.isNotBlank() &&
+                    it != com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_REMOTE_ID
+            }
+            ?.let { LibraryAddRoute.SimklList(it) }
             ?: LibraryAddRoute.Unroutable
         // BingeCat lists are addressed by the typed ref their read returned
         // (`internal:12`), which is also what `/lists/{ref}/items` wants.

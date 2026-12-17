@@ -123,18 +123,21 @@ fun GlobalPosterCard(
     // cards on the next frame.
     val overridePaths = rememberImageOverridePaths()
     if (useLandscape) {
+        val finalBackdropUrl = imageOverrideCardBackdropUrl(
+            paths = overridePaths,
+            // A collection's id is a different id space from a title's
+            // (collection 55 is not film 55), and every choice the viewer
+            // makes is filed under a TITLE id - so none of them may be read
+            // for one. Without this, a film's chosen still would land on
+            // the tile of an unrelated franchise that happens to share its
+            // number.
+            rawId = artId.takeUnless { isCollectionArtType(artType) },
+            fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
+        )
         LandscapeCard(
-            backdropUrl = imageOverrideCardBackdropUrl(
-                paths = overridePaths,
-                // A collection's id is a different id space from a title's
-                // (collection 55 is not film 55), and every choice the viewer
-                // makes is filed under a TITLE id - so none of them may be read
-                // for one. Without this, a film's chosen still would land on
-                // the tile of an unrelated franchise that happens to share its
-                // number.
-                rawId = artId.takeUnless { isCollectionArtType(artType) },
-                fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
-            ),
+            backdropUrl = finalBackdropUrl,
+            artHasBakedTitle = isFanartArtworkUrl(finalBackdropUrl),
+            logoOverrideId = artId.takeUnless { isCollectionArtType(artType) },
             logoUrl = art.second,
             // A COLLECTION tile never draws its name on the art (spec
             // 2026-11-23): the backdrop already carries the franchise branding,

@@ -36,6 +36,7 @@ import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.landscapeArtFor
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.landscapeArtUrls
+import com.kennyb1201.kbstream.ui.components.resolveFanartLandscapeArt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -493,7 +494,14 @@ class KBFolderViewModel @Inject constructor(
             }
         }.getOrNull()
 
-        return detail.landscapeArtUrls()
+        val tmdbArt = detail.landscapeArtUrls(overrides = emptyMap())
+        return resolveFanartLandscapeArt(
+            fanart = com.kennyb1201.kbstream.data.fanart.FanartArtRepository
+                .getInstance(getApplication()),
+            detail = detail,
+            request = request,
+            tmdbArt = tmdbArt
+        )
     }
 
     // Only TMDB-backed rails (discover / list) paginate; addon sources render

@@ -3,7 +3,9 @@ package com.kennyb1201.kbstream.ui.player
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -93,6 +95,9 @@ interface PlayerChromeHost {
     fun onChromeSwitchPlayer()
     fun onChromeOpenExternal()
     fun onChromeSkipIntro()
+
+    /** Long-press the skip button: offer to hide this wrong-timing segment (F4). */
+    fun onChromeSkipIntroLongPress() {}
 
     // Info the overlay draws
     fun chromeTitleInfo(): ChromeTitleInfo
@@ -307,6 +312,8 @@ class PlayerChrome(
     private val castSection: View? = root.findViewById(R.id.chrome_cast_section)
     private val castRow: LinearLayout? = root.findViewById(R.id.chrome_cast_row)
     private val skipButton: TextView? = root.findViewById(R.id.chrome_skip_intro)
+    private var skipHoldRunnable: Runnable? = null
+    private var skipLongFired = false
     private val playPauseButton: ImageView? = root.findViewById(R.id.chrome_btn_play_pause)
     private val nextButton: ImageView? = root.findViewById(R.id.chrome_btn_next)
     private val sourceButton: View? = root.findViewById(R.id.chrome_btn_source)
@@ -771,6 +778,9 @@ class PlayerChrome(
     fun setSkipIntro(label: String?) {
         val button = skipButton ?: return
         if (label.isNullOrBlank()) {
+            skipHoldRunnable?.let(button::removeCallbacks)
+            skipHoldRunnable = null
+            skipLongFired = false
             // A hidden view cannot keep focus: without a new target the next
             // D-pad press would go nowhere, so hand it back to the bar.
             // The hand-back stays synchronous; only the disappearance fades.
@@ -914,6 +924,49 @@ class PlayerChrome(
             host.onChromeOpenSettings()
         }
         skipButton?.setOnClickListener { host.onChromeSkipIntro() }
+        // Touch long-press (and a focused TV button when the overlay is up).
+        // A long hold opens the wrong-timing confirm; a short press keeps the
+        // existing skip action, once per press.
+        skipButton?.setOnLongClickListener {
+            host.onChromeSkipIntroLongPress()
+            true
+        }
+        skipButton?.setOnKeyListener { view, keyCode, event ->
+            val confirm = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                keyCode == KeyEvent.KEYCODE_BUTTON_SELECT
+            if (!confirm) return@setOnKeyListener false
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        skipLongFired = false
+                        skipHoldRunnable?.let(view::removeCallbacks)
+                        val runnable = Runnable {
+                            skipLongFired = true
+                            host.onChromeSkipIntroLongPress()
+                        }
+                        skipHoldRunnable = runnable
+                        view.postDelayed(runnable, ViewConfiguration.getLongPressTimeout().toLong())
+                    }
+                    true
+                }
+                KeyEvent.ACTION_UP -> {
+                    skipHoldRunnable?.let(view::removeCallbacks)
+                    skipHoldRunnable = null
+                    if (!skipLongFired) view.performClick()
+                    skipLongFired = false
+                    true
+                }
+                KeyEvent.ACTION_CANCEL -> {
+                    skipHoldRunnable?.let(view::removeCallbacks)
+                    skipHoldRunnable = null
+                    skipLongFired = false
+                    true
+                }
+                else -> true
+            }
+        }
     }
 
     /**

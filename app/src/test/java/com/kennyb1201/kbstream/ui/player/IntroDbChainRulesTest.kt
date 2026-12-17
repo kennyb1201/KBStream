@@ -214,12 +214,13 @@ class IntroDbChainRulesTest {
     // ── F2: AniSkip's query ───────────────────────────────────────────────
 
     @Test
-    fun `AniSkip is asked for the three types it can supply`() {
+    fun `AniSkip is asked for the five types it can supply`() {
         val url = aniSkipTimesUrl(malId = 16498, episode = 3, durationMs = 1_423_000L)
 
         assertEquals(
             "https://api.aniskip.com/v2/skip-times/16498/3?" +
-                "types[]=op&types[]=ed&types[]=recap&episodeLength=1423",
+                "types[]=op&types[]=ed&types[]=recap&types[]=mixed-op&" +
+                "types[]=mixed-ed&episodeLength=1423",
             url
         )
     }

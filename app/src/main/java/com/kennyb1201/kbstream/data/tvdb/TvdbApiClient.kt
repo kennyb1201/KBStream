@@ -5,6 +5,8 @@ import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.reporting.TvdbTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -88,6 +90,9 @@ internal object TvdbApiClient {
         callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
 
+    /** Raw-hit LRU for merged search (spec 2026-12-16, F1). */
+    private val searchCache = TvdbSearchCache()
+
     /** TVDB's page size; a long-running show is a handful of pages. */
     private const val PAGE_SIZE_GUARD = 500
 
@@ -145,6 +150,7 @@ internal object TvdbApiClient {
         loginFailedUntilMs = 0L
         loginFailureClass = TVDB_ERR_NONE
         fallbackFingerprint = null
+        searchCache.clear()
     }
 
     /**
@@ -165,6 +171,7 @@ internal object TvdbApiClient {
         loginFailedUntilMs = 0L
         loginFailureClass = TVDB_ERR_NONE
         fallbackFingerprint = null
+        searchCache.clear()
         runCatching { TvdbTokenStore(context.applicationContext).clear() }
         // And every show's failure park (spec 2026-12-14, F0): a park recorded
         // while the old credentials were in force must not hide the picker from
@@ -173,6 +180,55 @@ internal object TvdbApiClient {
     }
 
     // ── Reads ─────────────────────────────────────────────────────────────
+
+    /**
+     * One TVDB search for the merged Titles rail (spec 2026-12-16, F1).
+     *
+     * One untyped GET `/search?query=...&limit=20` through the existing
+     * authorized read: lazy login, credential fallback, 401 retry, 429 park and
+     * the foreground gate are all inherited. TVDB's own `type` filter would
+     * need two calls; instead person/company/list rows are dropped here.
+     *
+     * Raw hits are cached per normalized query for six hours, including an
+     * empty answer. Failures and parks are never cached. A cached hit returns
+     * [TvdbSearchRead.Ok] with `cached = true` without a network call.
+     */
+    suspend fun searchTitles(
+        context: Context,
+        query: String,
+        limit: Int = 20
+    ): TvdbSearchRead {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return TvdbSearchRead.Failed
+        if (!TvdbConfig.isConfigured(context)) return TvdbSearchRead.NotConfigured
+        searchCache.get(trimmed)?.let { hits ->
+            return TvdbSearchRead.Ok(hits).also { it.cached = true }
+        }
+        if (isParked()) return TvdbSearchRead.Parked
+        val encoded = runCatching { URLEncoder.encode(trimmed, "UTF-8") }.getOrNull()
+            ?: return TvdbSearchRead.Failed
+        val safeLimit = limit.coerceIn(1, 20)
+        val url = if (safeLimit == 20) {
+            "${TvdbConfig.API_BASE}/search?query=$encoded&limit=20"
+        } else {
+            "${TvdbConfig.API_BASE}/search?query=$encoded&limit=$safeLimit"
+        }
+        return when (val got = authorizedGet(context, url, allowPark = true)) {
+            is Get.Ok -> {
+                val data = got.body.optJSONArray("data") ?: return TvdbSearchRead.Failed
+                val hits = ArrayList<TvdbSearchHit>(data.length())
+                for (index in 0 until data.length()) {
+                    parseSearchHit(data.optJSONObject(index))?.let { hits += it }
+                }
+                searchCache.put(trimmed, hits)
+                TvdbSearchRead.Ok(hits)
+            }
+            Get.Parked -> TvdbSearchRead.Parked
+            Get.Unauthorized, is Get.LoginFailed -> TvdbSearchRead.Failed
+            is Get.Http -> if (got.code == 429) TvdbSearchRead.Parked else TvdbSearchRead.Failed
+            Get.Yielded -> TvdbSearchRead.Failed
+        }
+    }
 
     /**
      * The series' own `seasonTypes`, or null when TVDB has nothing to say.
@@ -924,19 +980,96 @@ internal object TvdbApiClient {
     }
 
     /** Parses `data.remoteIds` from /series/{id}/extended (F3). */
-    private fun parseRemoteIds(data: JSONObject?): TvdbRemoteIds? {
-        val rows = data?.optJSONArray("remoteIds") ?: return TvdbRemoteIds()
+    private fun parseRemoteIds(data: JSONObject?): TvdbRemoteIds? =
+        collectRemoteIds(data?.optJSONArray("remoteIds"))
+
+    /**
+     * One `/search` row (spec 2026-12-16, F1). Non-title rows and malformed
+     * rows answer null so the leg skips them without throwing.
+     */
+    internal fun parseSearchHit(row: JSONObject?): TvdbSearchHit? {
+        val node = row ?: return null
+        val idRaw = node.opt("tvdb_id")
+        val tvdbId = when (idRaw) {
+            is Number -> idRaw.toInt()
+            is String -> idRaw.trim().toIntOrNull()
+            else -> null
+        }?.takeIf { it > 0 } ?: return null
+        val type = when (node.optString("type").trim().lowercase(Locale.ROOT)) {
+            "series", "tv" -> "series"
+            "movie" -> "movie"
+            else -> return null
+        }
+        val name = node.optString("name").trim().takeIf { it.isNotEmpty() } ?: return null
+        val aliases = buildList {
+            val rows = node.optJSONArray("aliases")
+            if (rows != null) {
+                for (index in 0 until rows.length()) {
+                    val alias = rows.opt(index) as? String ?: continue
+                    val cleaned = alias.trim()
+                    if (cleaned.isNotEmpty() && cleaned != name && cleaned !in this) {
+                        add(cleaned)
+                    }
+                }
+            }
+        }
+        val year = parseSearchYear(node.opt("year"))
+            ?: parseSearchYear(node.opt("first_air_time"))
+        val poster = node.optString("image_url").trim().takeIf { it.isNotEmpty() }
+            ?: node.optString("poster").trim().takeIf { it.isNotEmpty() }
+        val remote = collectRemoteIds(
+            node.optJSONArray("remote_ids") ?: node.optJSONArray("remoteIds")
+        )
+        return TvdbSearchHit(
+            tvdbId = tvdbId,
+            type = type,
+            name = name,
+            aliases = aliases,
+            year = year,
+            posterUrl = poster,
+            imdbId = remote.imdbId,
+            tmdbId = remote.tmdbId
+        )
+    }
+
+    private fun parseSearchYear(raw: Any?): Int? {
+        val year = when (raw) {
+            is Number -> raw.toInt()
+            is String -> raw.trim().take(4).toIntOrNull()
+            else -> null
+        }
+        return year?.takeIf { it in 1800..2200 }
+    }
+
+    /**
+     * The shared remote-id rules (F3 and the merged search, 2026-12-16):
+     * IMDB is a `tt...` under sourceName "IMDB"; TMDB is a positive numeric id
+     * under any sourceName containing "moviedb" (TheMovieDB.com) or "tmdb".
+     */
+    private fun collectRemoteIds(rows: org.json.JSONArray?): TvdbRemoteIds {
+        if (rows == null) return TvdbRemoteIds()
         var imdb: String? = null
         var tmdb: Int? = null
         for (index in 0 until rows.length()) {
             val row = rows.optJSONObject(index) ?: continue
             val source = row.optString("sourceName").trim()
-            val id = row.optString("id").trim()
+            val type = row.optInt("type", 0)
+            val idRaw = row.opt("id")
+            val id = when (idRaw) {
+                is Number -> idRaw.toString()
+                is String -> idRaw.trim()
+                else -> ""
+            }
             if (id.isEmpty()) continue
+            val isImdb = source.equals("imdb", ignoreCase = true) ||
+                (source.isEmpty() && type == 2)
+            val isTmdb = "moviedb" in source.lowercase(Locale.ROOT) ||
+                source.equals("tmdb", ignoreCase = true) ||
+                (source.isEmpty() && type == 12)
             when {
-                source.equals("imdb", ignoreCase = true) && id.startsWith("tt") ->
+                isImdb && id.startsWith("tt") ->
                     if (imdb == null) imdb = id
-                "moviedb" in source.lowercase() || source.equals("tmdb", ignoreCase = true) ->
+                isTmdb ->
                     if (tmdb == null) tmdb = id.toIntOrNull()?.takeIf { it > 0 }
             }
         }

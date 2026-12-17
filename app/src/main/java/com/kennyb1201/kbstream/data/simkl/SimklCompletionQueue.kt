@@ -92,8 +92,19 @@ object SimklCompletionQueue {
     @Synchronized
     fun enqueue(context: Context, entry: SimklCompletionEntry): Boolean {
         val app = context.applicationContext
-        if (entry.imdbId.isBlank()) return false
-        if (entry.kindOrNull == null) return false
+        val kind = entry.kindOrNull ?: return false
+        if (entry.imdbId.isBlank()) {
+            // History pushes still require an IMDb id; status and custom-list
+            // writes may address a title by TMDB/Simkl id alone (F1/F3).
+            val addressable = entry.isStatusOrListWrite &&
+                (entry.tmdbId != null || entry.simklId != null)
+            if (!addressable) return false
+        }
+        if (kind == SimklCompletionKind.SET_STATUS &&
+            !SimklStatusRules.isWritableStatus(entry.to)
+        ) {
+            return false
+        }
         val current = readOrNull(app) ?: return false
         val updated = SimklCompletionQueueRules.coalesce(current.pending, entry)
         write(app, current.copy(pending = updated))
@@ -239,7 +250,13 @@ object SimklCompletionQueue {
         val entryKind = entry.kindOrNull ?: return false
         return when (kind) {
             SimklCompletionKind.PUSH_MOVIE -> entryKind == SimklCompletionKind.PUSH_MOVIE
-            SimklCompletionKind.PUSH_SHOW -> true
+            SimklCompletionKind.PUSH_SHOW -> entryKind == SimklCompletionKind.PUSH_MOVIE ||
+                entryKind == SimklCompletionKind.PUSH_SHOW ||
+                entryKind == SimklCompletionKind.PUSH_EPISODE ||
+                entryKind == SimklCompletionKind.PUSH_SEASON
+            SimklCompletionKind.SET_STATUS,
+            SimklCompletionKind.SIMKL_LIST_ADD,
+            SimklCompletionKind.SIMKL_LIST_REMOVE -> false
             SimklCompletionKind.PUSH_SEASON ->
                 entry.season == season &&
                     (entryKind == SimklCompletionKind.PUSH_SEASON ||

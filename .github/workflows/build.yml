@@ -87,6 +87,12 @@ jobs:
       SENTRY_URL: https://sentry.io
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
+      # Google web client ID (public identifier, not a secret): blank hides
+      # the Google button. The client secret lives only in the Supabase dashboard.
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+      # Set the repository variable to true only after the tv-pairing Edge
+      # Function and table are deployed (release_checks O6).
+      TV_PAIRING_ENABLED: ${{ vars.TV_PAIRING_ENABLED }}
       # Every CI build gets a strictly increasing versionCode (the run number),
       # which is what installs compare and what a device bug report maps back to
       # a build. The versionName is NOT the build number: it is the release's

@@ -114,6 +114,7 @@ class FanartArtRepository private constructor(context: Context) {
         mutex.withLock {
             memory[key]?.let { (fetchedAt, cached) ->
                 if (now - fetchedAt < FANART_MEMORY_TTL_MS) {
+                    FanartArtTelemetry.noteArt(cached)
                     return Lookup(cached, answered = true)
                 }
                 memory.remove(key)
@@ -132,6 +133,7 @@ class FanartArtRepository private constructor(context: Context) {
                 if (parsed != null && !parsed.isEmpty) {
                     if (now - disk.updatedAt < FANART_DISK_TTL_MS) {
                         memory[key] = now to parsed
+                        FanartArtTelemetry.noteArt(parsed)
                         return Lookup(parsed, answered = true)
                     }
                 } else if (disk.json == FANART_DISK_MISS_JSON) {
@@ -184,6 +186,7 @@ class FanartArtRepository private constructor(context: Context) {
         }
         val answer: Lookup = when (result) {
             is FanartResult.Found -> {
+                FanartArtTelemetry.noteArt(result.art)
                 val at = System.currentTimeMillis()
                 memory[key] = at to result.art
                 trimOldest(memory, FANART_MEMORY_MAX_ENTRIES) { it.first }
@@ -201,6 +204,7 @@ class FanartArtRepository private constructor(context: Context) {
                 Lookup(result.art, answered = true)
             }
             FanartResult.NotFound -> {
+                FanartArtTelemetry.noteArt(null)
                 // A real answer, kept for a day: fanart has nothing for this
                 // title, and re-asking on every screen load is the cost this row
                 // exists to avoid.
@@ -394,9 +398,42 @@ class FanartArtRepository private constructor(context: Context) {
         return preferred?.url
     }
 
+    /**
+     * The best banner for a landscape card, or the best thumb when the title
+     * has no banner. Returned at card size (`bigpreview`).
+     */
+    suspend fun landscapeArt(kind: FanartKind, id: Int?): FanartLandscapeArt? {
+        val bundle = art(kind, id) ?: return null
+        val banner = pickFanartImage(bundle.banners)
+        if (banner != null) {
+            FanartArtTelemetry.noteLandscape("banner")
+            return FanartLandscapeArt(
+                url = fanartBigPreviewUrl(banner.url),
+                originalUrl = banner.url,
+                source = FanartLandscapeArt.Source.Banner
+            )
+        }
+        val thumb = pickFanartImage(bundle.thumbs) ?: return null
+        FanartArtTelemetry.noteLandscape("thumb")
+        return FanartLandscapeArt(
+            url = fanartBigPreviewUrl(thumb.url),
+            originalUrl = thumb.url,
+            source = FanartLandscapeArt.Source.Thumb
+        )
+    }
+
     /** Drops the session memo (memory pressure, same as the other caches). */
     fun releaseMemory() {
         memory.clear()
+    }
+
+    /** The Fanart landscape-card answer: a card-sized URL and which source it is. */
+    data class FanartLandscapeArt(
+        val url: String,
+        val originalUrl: String,
+        val source: Source
+    ) {
+        enum class Source { Banner, Thumb }
     }
 
     companion object {

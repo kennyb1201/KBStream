@@ -5,6 +5,9 @@ import android.os.SystemClock
 import com.kennyb1201.kbstream.data.anime.AnimeLists
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.data.bingecat.bingecatShelfId
+import com.kennyb1201.kbstream.data.simkl.customListsUserId
+import com.kennyb1201.kbstream.data.simkl.getSimklCustomLists
+import com.kennyb1201.kbstream.data.simkl.getSimklStatusShelf
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListUserList
 import com.kennyb1201.kbstream.data.publiclists.PublicListCard
@@ -87,6 +90,8 @@ object LibraryHomeRailReconcile {
     /** The sources a pin can name whose lists live at a service. */
     private val REMOTE_LIST_SOURCES = setOf(
         LibrarySource.TRAKT_LIST.name,
+        LibrarySource.TRAKT_COLLECTION.name,
+        LibrarySource.TRAKT_FAVORITES.name,
         LibrarySource.MDBLIST_LIST.name,
         LibrarySource.BINGECAT_LIST.name,
         // The anime trackers' lists live at their services too (spec F1): a list
@@ -94,7 +99,12 @@ object LibraryHomeRailReconcile {
         // anime rail has to be checked with the rest at launch.
         LibrarySource.ANILIST_LIST.name,
         LibrarySource.KITSU_LIST.name,
-        LibrarySource.MAL_LIST.name
+        LibrarySource.MAL_LIST.name,
+        // Simkl's hold/dropped shelves and PRO/VIP custom lists (spec
+        // 2026-12-16, F2 + F3): only an answered read may prune a pin.
+        LibrarySource.SIMKL_ON_HOLD.name,
+        LibrarySource.SIMKL_DROPPED.name,
+        LibrarySource.SIMKL_LIST.name
     )
 
     /**
@@ -279,11 +289,29 @@ object LibraryHomeRailReconcile {
         if (LibrarySource.TRAKT_LIST.name in wanted) {
             jobs += job(listOf(LibrarySource.TRAKT_LIST.name)) { readTraktLive(traktRepository) }
         }
+        if (LibrarySource.TRAKT_COLLECTION.name in wanted) {
+            jobs += job(listOf(LibrarySource.TRAKT_COLLECTION.name)) {
+                readTraktShelfLive(traktRepository, LibrarySource.TRAKT_COLLECTION)
+            }
+        }
+        if (LibrarySource.TRAKT_FAVORITES.name in wanted) {
+            jobs += job(listOf(LibrarySource.TRAKT_FAVORITES.name)) {
+                readTraktShelfLive(traktRepository, LibrarySource.TRAKT_FAVORITES)
+            }
+        }
         if (LibrarySource.MDBLIST_LIST.name in wanted) {
             jobs += job(listOf(LibrarySource.MDBLIST_LIST.name)) { readMdbListLive(context) }
         }
         if (LibrarySource.BINGECAT_LIST.name in wanted) {
             jobs += job(listOf(LibrarySource.BINGECAT_LIST.name)) { readBingeCatLive(bingecatRepository) }
+        }
+        val simklWanted = wanted.filter {
+            it == LibrarySource.SIMKL_ON_HOLD.name ||
+                it == LibrarySource.SIMKL_DROPPED.name ||
+                it == LibrarySource.SIMKL_LIST.name
+        }
+        if (simklWanted.isNotEmpty()) {
+            jobs += job(simklWanted) { readSimklLive(context, simklWanted) }
         }
         if (animeWanted.isNotEmpty()) {
             // One read answers every anime source this profile pinned, so its
@@ -392,6 +420,93 @@ object LibraryHomeRailReconcile {
                     (ownRows + likedRows).map { libraryHomeRailLiveList(it) }
             )
         }
+    }
+
+    /** One Trakt system shelf's live row, only when its read answered. */
+    private suspend fun readTraktShelfLive(
+        traktRepository: TraktRepository,
+        source: LibrarySource
+    ): Map<String, List<LibraryHomeRailLiveList>>? {
+        val trakt = traktRepository
+        if (!trakt.isConfigured() || !trakt.hasToken()) return null
+        val result = runCatchingCancellable {
+            if (source == LibrarySource.TRAKT_COLLECTION) {
+                trakt.collection()
+            } else {
+                trakt.favorites()
+            }
+        }.getOrNull()
+        if (result == null || !result.answered) return null
+        val row = traktShelfLibraryList(source, result.entries.size)
+        return mapOf(source.name to listOf(libraryHomeRailLiveList(row)))
+    }
+
+    /**
+     * Simkl's hold/dropped shelves and PRO/VIP custom lists (spec 2026-12-16).
+     * Only answered reads contribute; a failed/offline read leaves pins alone.
+     */
+    private suspend fun readSimklLive(
+        context: Context,
+        wanted: List<String>
+    ): Map<String, List<LibraryHomeRailLiveList>>? {
+        val repo = com.kennyb1201.kbstream.data.simkl.SimklRepository.getInstance(context)
+        if (!repo.isConfigured() || !repo.hasToken()) return null
+        val out = mutableMapOf<String, List<LibraryHomeRailLiveList>>()
+        if (wanted.contains(LibrarySource.SIMKL_ON_HOLD.name)) {
+            val read = runCatchingCancellable {
+                repo.getSimklStatusShelf(com.kennyb1201.kbstream.data.simkl.SimklStatusRules.HOLD)
+            }.getOrNull()
+            if (read?.answered == true) {
+                val row = simklShelfLibraryList(LibrarySource.SIMKL_ON_HOLD, read.items.size)
+                out[LibrarySource.SIMKL_ON_HOLD.name] = listOf(libraryHomeRailLiveList(row))
+            }
+        }
+        if (wanted.contains(LibrarySource.SIMKL_DROPPED.name)) {
+            val read = runCatchingCancellable {
+                repo.getSimklStatusShelf(com.kennyb1201.kbstream.data.simkl.SimklStatusRules.DROPPED)
+            }.getOrNull()
+            if (read?.answered == true) {
+                val row = simklShelfLibraryList(LibrarySource.SIMKL_DROPPED, read.items.size)
+                out[LibrarySource.SIMKL_DROPPED.name] = listOf(libraryHomeRailLiveList(row))
+            }
+        }
+        if (wanted.contains(LibrarySource.SIMKL_LIST.name)) {
+            val userId = runCatchingCancellable {
+                repo.customListsUserId()
+            }.getOrNull()
+            if (!userId.isNullOrBlank()) {
+                val read = runCatchingCancellable {
+                    repo.getSimklCustomLists(userId)
+                }.getOrNull()
+                if (read?.answered == true) {
+                    val rows = if (read.premiumOnly) {
+                        listOf(
+                            LibraryList(
+                                id = simklListShelfId(
+                                    com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_REMOTE_ID
+                                ),
+                                name = com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_ROW_TITLE,
+                                itemCount = 0,
+                                source = LibrarySource.SIMKL_LIST,
+                                remoteId = com.kennyb1201.kbstream.data.simkl.SimklShelfReadRules.PREMIUM_REMOTE_ID
+                            )
+                        )
+                    } else {
+                        read.lists.map { list ->
+                            LibraryList(
+                                id = simklListShelfId(list.id),
+                                name = list.name,
+                                itemCount = list.itemCount,
+                                source = LibrarySource.SIMKL_LIST,
+                                remoteId = list.id
+                            )
+                        }
+                    }
+                    out[LibrarySource.SIMKL_LIST.name] = rows.map { libraryHomeRailLiveList(it) }
+                }
+            }
+        }
+        return out.ifEmpty { null }
     }
 
     /** The MDBList leg: own and liked read together, both required to answer. */

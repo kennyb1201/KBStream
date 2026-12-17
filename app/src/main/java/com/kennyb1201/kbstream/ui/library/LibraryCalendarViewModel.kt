@@ -6,7 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.airdates.TvmazeAirDateRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
+import com.kennyb1201.kbstream.data.bingecat.BingeCatSnapshot
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
+import com.kennyb1201.kbstream.data.bingecat.bingeCatCalendarShowIds
+import com.kennyb1201.kbstream.data.bingecat.bingeCatWatchlistShowIds
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.library.HiddenTitles
@@ -14,11 +17,13 @@ import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListWatchedSnapshot
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
+import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.tmdb.episodeCountForSeason
 import com.kennyb1201.kbstream.data.trakt.TraktIdKeys
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -423,6 +428,11 @@ class LibraryCalendarViewModel @Inject constructor(
      */
     private var bingeCatSnapshot: BingeCatWatchedSnapshot? = null
 
+    /** Counts from the last BingeCat show-set leg, for the diagnostics line only. */
+    private var bingecatWatchedCount = 0
+    private var bingecatWatchlistCount = 0
+    private var bingecatAdmittedCount = 0
+
     /**
      * The shows Upcoming can advertise, which [showIds] always carries - see
      * [calendarPriorityIds]. Kept beside [showIds] for the diagnostics line,
@@ -809,7 +819,9 @@ class LibraryCalendarViewModel @Inject constructor(
         "calendar: months=${monthCache.size}/$MAX_CACHED_MONTHS" +
             " details=${details.size}/${MAX_CALENDAR_SHOWS + priorityIds.size}" +
             " priority=${priorityIds.size}" +
-            " progress=${progress.size}/$MAX_CACHED_MONTHS"
+            " progress=${progress.size}/$MAX_CACHED_MONTHS" +
+            " bingecat watched=$bingecatWatchedCount" +
+            " watchlist=$bingecatWatchlistCount admitted=$bingecatAdmittedCount"
 
     /** Drops every per-profile fact this session gathered. */
     private fun forgetEverything() {
@@ -819,6 +831,9 @@ class LibraryCalendarViewModel @Inject constructor(
         showIds = emptyList()
         priorityIds = emptyList()
         bingeCatSnapshot = null
+        bingecatWatchedCount = 0
+        bingecatWatchlistCount = 0
+        bingecatAdmittedCount = 0
         showsLoadedAt = 0L
         details.clear()
         monthCache.clear()
@@ -960,7 +975,15 @@ class LibraryCalendarViewModel @Inject constructor(
             val bingeCat = async {
                 if (!bingeCatRepository.isReady()) return@async null
                 calendarLeg("bingecat shows", legs) {
-                    bingeCatRepository.watchedHistorySnapshot()
+                    // The existing snapshot serves the watchlist/saved rows;
+                    // the history walk still serves watched shows and tinting.
+                    val lists = bingeCatRepository.snapshot()
+                    val watched = bingeCatRepository.watchedHistorySnapshot()
+                    if (lists == null && watched == null) {
+                        null
+                    } else {
+                        BingeCatCalendarRead(watched = watched, lists = lists)
+                    }
                 }
             }
 
@@ -998,15 +1021,15 @@ class LibraryCalendarViewModel @Inject constructor(
             ?.mapNotNull { row -> preferredId(row.idKeys) }
             .orEmpty()
 
-        val bingeCatSnapshot = reads.bingeCat
+        val bingeCatSnapshot = reads.bingeCat?.watched
+        val bingeCatLists = reads.bingeCat?.lists
 
         // A BingeCat parent id is ALREADY the id form this calendar speaks (IMDb
         // first, else `tmdb:<n>` - see bingeCatShowKey), so no mapping: the same
         // string the fold built indexes the show set and the detail lookup.
-        val bingecat = bingeCatSnapshot
-            ?.shows
-            ?.map { show -> show.parentId }
-            .orEmpty()
+        // The leg's tail is watched shows plus watchlist/saved shows, deduped
+        // here before the cross-source fold.
+        val bingecat = bingeCatCalendarShowIds(bingeCatSnapshot, bingeCatLists)
 
         // Upcoming's caught-up candidates, in the order Upcoming builds them:
         // Simkl first (uncapped at source, unaired-first), then the local /
@@ -1123,6 +1146,9 @@ class LibraryCalendarViewModel @Inject constructor(
             cap = MAX_CALENDAR_SHOWS,
             priority = priorityIds
         )
+        bingecatWatchedCount = bingeCatSnapshot?.shows?.size ?: 0
+        bingecatWatchlistCount = bingeCatWatchlistShowIds(bingeCatLists).size
+        bingecatAdmittedCount = folded.sources.last().count { id -> id in showIds }
         // Empty AND unanswered: the pane says it could not load the shows rather
         // than asking a connected viewer to connect a tracker. The local leg
         // counts like any other, so a profile whose own history read failed is
@@ -1224,7 +1250,13 @@ class LibraryCalendarViewModel @Inject constructor(
         val simklPriority: List<CalendarPriorityShow>,
         val mdbList: MdbListWatchedSnapshot?,
         val trakt: TraktWatchedSnapshot?,
-        val bingeCat: BingeCatWatchedSnapshot?
+        val bingeCat: BingeCatCalendarRead?
+    )
+
+    /** One bounded BingeCat leg's answer: the watched timeline and the saved lists snapshot. */
+    private data class BingeCatCalendarRead(
+        val watched: BingeCatWatchedSnapshot?,
+        val lists: BingeCatSnapshot?
     )
 
     /**
@@ -1518,6 +1550,17 @@ class LibraryCalendarViewModel @Inject constructor(
         val detail = detailFor(candidateId)
             .getOrElse { return Result.failure(it) }
             ?: return Result.success(null)
+
+        // The same ceiling every other search/rail row passes: an above-ceiling
+        // show never reaches the calendar through a kids profile's BingeCat
+        // watchlist or any other source.
+        val kidsCeiling = tmdbRepository.kidsMaxAge()
+        if (
+            kidsCeiling != null &&
+            !KidsMode.allowed(kidsCeiling, detail.certificationUsOnly(isMovie = false))
+        ) {
+            return Result.success(null)
+        }
 
         val imdbId = candidateId
             .takeIf { it.startsWith("tt", ignoreCase = true) }

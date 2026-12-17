@@ -76,7 +76,7 @@ class ImageOverrideSurfacesContractTest {
         )
         assertTrue(
             "only artwork opens the menu: a trailer card carries no path to store",
-            detail.contains("if (card.imagePath != null) {") &&
+            detail.contains("card.imagePath != null || card.remoteUrl != null") &&
                 detail.contains("mediaImageMenu = card")
         )
         assertTrue(

@@ -26,6 +26,9 @@ secret named in the table, and (locally) `local.properties`.
 | `ANILIST_CLIENT_SECRET` | *(none - the function's secret, not the build's)* | **Secret**, held by the `anilist-exchange` function | Every AniList connect fails until the function secret is updated. No app update is needed, and nothing to rotate in the build or in Actions. Set it in the Supabase dashboard (supabase/functions/anilist-exchange/README.md). |
 | `SENTRY_DSN` | `SENTRY_DSN` | Public ingest endpoint | Crash reports and traces stop arriving. Nothing user-facing changes. |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Public project endpoint and anon key | Sign-in and sync stop. Row level security, not the key, is what protects data (see `supabase_rls_verify.sql`). |
+| `GOOGLE_WEB_CLIENT_ID` | `GOOGLE_WEB_CLIENT_ID` | Public Google web client ID (`serverClientId`) | The Google button disappears (blank = inert). Rotation = create a new Web client, update the Supabase Google provider client IDs, update this GitHub secret, rebuild. No user data is lost. |
+| `GOOGLE_WEB_CLIENT_SECRET` | *(none - dashboard only)* | **Secret**, held by Supabase Auth's Google provider | Google sign-in fails; email/password and existing sessions are unaffected. Never put this in the repo, APK, BuildConfig, or chat. Rotation = new secret in Google Cloud Console + Supabase dashboard → Authentication → Sign In / Providers → Google. |
+| `TV_PAIRING_ENABLED` | *(repo variable)* | Feature flag, not a secret | TV pairing button is hidden unless true. Set it only after deploying `tv-pairing` and running `docs/supabase_tv_pairing.sql` (release_checks O6). |
 | `MDBLIST_API_KEY` | *(none - must ship blank)* | Billable API key | The app ships it blank on purpose; the viewer pastes their own. The CI gate fails a build that sets it. |
 | `INNERTUBE_API_KEY` | *(none - must ship blank)* | Scraped fallback key | Blank on purpose; the key is read from the watch page at runtime. |
 

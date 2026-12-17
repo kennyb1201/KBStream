@@ -392,9 +392,11 @@ object ShowCompletionRules {
                 ?.trim()
                 ?.lowercase()
 
-        // Deliberately off the user's list: never a rail card.
+        // Deliberately off the user's list: never a rail card. Hold is the
+        // same deliberate pause (spec 2026-12-16, F2).
         if (
-            normalizedStatus == "dropped"
+            normalizedStatus == "dropped" ||
+            normalizedStatus == "hold"
         ) {
             return false
         }

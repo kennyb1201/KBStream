@@ -48,12 +48,16 @@ import com.kennyb1201.kbstream.data.library.LibraryMirror
 import com.kennyb1201.kbstream.data.library.LibrarySource
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.library.traktListShelfId
+import com.kennyb1201.kbstream.data.library.traktShelfLibraryList
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListEntry
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.trakt.TraktListEntry
 import com.kennyb1201.kbstream.data.trakt.TraktListRef
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
+import com.kennyb1201.kbstream.data.simkl.customListsUserId
+import com.kennyb1201.kbstream.data.simkl.getSimklCustomListItems
+import com.kennyb1201.kbstream.data.simkl.getSimklCustomLists
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
@@ -113,6 +117,8 @@ data class LibraryPickerRow(
             isTraktWatchlist -> "Watchlist · Trakt"
             isSimklWatchlist -> "Watchlist · Simkl"
             isBingeCatWatchlist -> "Watchlist · BingeCat"
+            list?.source == LibrarySource.TRAKT_COLLECTION -> "Collection · Trakt"
+            list?.source == LibrarySource.TRAKT_FAVORITES -> "Favorites · Trakt"
             else -> list?.name ?: ""
         }
 
@@ -123,6 +129,8 @@ data class LibraryPickerRow(
             isTraktWatchlist -> "${list?.itemCount ?: 0} titles · remote"
             isSimklWatchlist -> "${list?.itemCount ?: 0} titles · remote"
             isBingeCatWatchlist -> "${list?.itemCount ?: 0} titles · remote"
+            list != null && list.source.isTraktShelf ->
+                "${list.itemCount} titles · remote"
             else -> "${list?.itemCount ?: 0} titles · ${list?.locationLabel ?: "MDBList"}"
         }
 }
@@ -150,12 +158,14 @@ fun LibraryAddToListDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedback = rememberKBFeedback()
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
 
     var rows by remember { mutableStateOf<List<LibraryPickerRow>>(emptyList()) }
     var memberships by remember { mutableStateOf<Set<String>>(emptySet()) }
     var doneLabels by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var removedLabels by remember { mutableStateOf<Set<String>>(emptySet()) }
     var failedLabels by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showCreateField by remember { mutableStateOf(false) }
     var newListName by remember { mutableStateOf("") }
@@ -270,6 +280,10 @@ fun LibraryAddToListDialog(
         // Trakt, beside MDBList: its watchlist and personal lists are the same
         // kind of remote destination, and the rows carry the same real ids so
         // a press reports the far end's answer rather than a local guess.
+        // The Collection/Favorites reads are kept for the membership ticks
+        // below so the picker never issues a second per-title call.
+        var traktCollectionEntries: List<TraktListEntry>? = null
+        var traktFavoriteEntries: List<TraktListEntry>? = null
         if (LibraryMirror.traktConnected(context)) {
             val trakt = TraktRepository.getInstance(context)
             val traktRows = withContext(Dispatchers.IO) {
@@ -279,6 +293,22 @@ fun LibraryAddToListDialog(
                 val lists = runCatchingCancellable {
                     trakt.userLists()
                 }.getOrDefault(emptyList())
+                val collectionResult = runCatchingCancellable {
+                    trakt.collection()
+                }.getOrNull()
+                val favoriteResult = runCatchingCancellable {
+                    trakt.favorites()
+                }.getOrNull()
+                if (collectionResult?.answered == true) {
+                    traktCollectionEntries = collectionResult.entries
+                }
+                if (favoriteResult?.answered == true) {
+                    traktFavoriteEntries = favoriteResult.entries
+                }
+                val collectionCount = collectionResult
+                    ?.takeIf { it.answered }?.entries?.size ?: 0
+                val favoriteCount = favoriteResult
+                    ?.takeIf { it.answered }?.entries?.size ?: 0
                 val rowsOut = mutableListOf<LibraryPickerRow>()
                 // Same rule as MDBList's row: offered while connected even at
                 // zero titles, because that is the watchlist someone is trying
@@ -290,6 +320,18 @@ fun LibraryAddToListDialog(
                         name = "Watchlist",
                         itemCount = watchlistCount,
                         source = LibrarySource.TRAKT_WATCHLIST
+                    )
+                )
+                rowsOut += LibraryPickerRow(
+                    list = traktShelfLibraryList(
+                        LibrarySource.TRAKT_COLLECTION,
+                        collectionCount
+                    )
+                )
+                rowsOut += LibraryPickerRow(
+                    list = traktShelfLibraryList(
+                        LibrarySource.TRAKT_FAVORITES,
+                        favoriteCount
                     )
                 )
                 rowsOut += lists.mapNotNull { user ->
@@ -313,11 +355,11 @@ fun LibraryAddToListDialog(
             remoteRows = remoteRows + traktRows
         }
 
-        // Simkl, beside Trakt and MDBList: its watchlist is the one list the
-        // API lets this app write (`sync/add-to-list`), so it is a destination
-        // row like the other watchlists - offered while connected even at zero
-        // titles. Simkl has no custom-list API, so there are no list rows
-        // beside it, and that is a gap in the API, not a missing row here.
+        // Simkl, beside Trakt and MDBList: its watchlist is a destination row
+        // like the other watchlists, and PRO/VIP accounts also get their
+        // existing custom lists as destinations (spec 2026-12-16, F3).
+        // Free accounts see no list rows and no upsell here.
+        var simklCustomLists: List<com.kennyb1201.kbstream.data.simkl.SimklCustomList> = emptyList()
         if (LibraryMirror.simklConnected(context)) {
             val simkl = SimklRepository.getInstance(context)
             val watchlistCount = withContext(Dispatchers.IO) {
@@ -332,6 +374,28 @@ fun LibraryAddToListDialog(
                     source = LibrarySource.SIMKL_WATCHLIST
                 )
             )
+            val userId = withContext(Dispatchers.IO) {
+                runCatchingCancellable { simkl.customListsUserId() }.getOrNull()
+            }
+            if (!userId.isNullOrBlank()) {
+                val result = withContext(Dispatchers.IO) {
+                    runCatchingCancellable { simkl.getSimklCustomLists(userId) }.getOrNull()
+                }
+                if (result?.answered == true && !result.premiumOnly) {
+                    simklCustomLists = result.lists
+                    remoteRows = remoteRows + result.lists.map { list ->
+                        LibraryPickerRow(
+                            list = LibraryList(
+                                id = com.kennyb1201.kbstream.data.library.simklListShelfId(list.id),
+                                name = list.name,
+                                itemCount = list.itemCount,
+                                source = LibrarySource.SIMKL_LIST,
+                                remoteId = list.id
+                            )
+                        )
+                    }
+                }
+            }
         }
 
         // BingeCat, beside Trakt: the mapped profile's watchlist and its user
@@ -444,6 +508,24 @@ fun LibraryAddToListDialog(
                         }.getOrDefault(false)
                         if (has) member += "trakt:$remoteId"
                     }
+                // Membership comes from the same Collection/Favorites reads
+                // that built the counts; a failed read leaves no tick.
+                traktCollectionEntries?.let { entries ->
+                    if (entries.any { entry ->
+                            matchesTraktEntry(entry, normalizedType, imdb, tmdb)
+                        }
+                    ) {
+                        member += "TRAKT_COLLECTION"
+                    }
+                }
+                traktFavoriteEntries?.let { entries ->
+                    if (entries.any { entry ->
+                            matchesTraktEntry(entry, normalizedType, imdb, tmdb)
+                        }
+                    ) {
+                        member += "TRAKT_FAVORITES"
+                    }
+                }
             }
         }
         // Simkl's tick: matched against its watchlist read, the same read the
@@ -462,6 +544,17 @@ fun LibraryAddToListDialog(
                         tmdb
                     )
                 }.let { if (it) member += "SIMKL_WATCHLIST" }
+                simklCustomLists.forEach { list ->
+                    val has = runCatchingCancellable {
+                        SimklRepository.getInstance(context)
+                            .getSimklCustomListItems(list.id, list.name)
+                            .orEmpty()
+                            .any { row ->
+                                LocalLibraryStore.matches(row, normalizedType, imdb, tmdb)
+                            }
+                    }.getOrDefault(false)
+                    if (has) member += "simkl-list:${list.id}"
+                }
             }
         }
 
@@ -517,15 +610,36 @@ fun LibraryAddToListDialog(
         row.isTraktWatchlist -> "TRAKT_WATCHLIST"
         row.isSimklWatchlist -> "SIMKL_WATCHLIST"
         row.isBingeCatWatchlist -> "BINGECAT_WATCHLIST"
+        row.list?.source == LibrarySource.TRAKT_COLLECTION -> "TRAKT_COLLECTION"
+        row.list?.source == LibrarySource.TRAKT_FAVORITES -> "TRAKT_FAVORITES"
         row.list?.source == LibrarySource.LOCAL_LIST -> "local:${row.list.id}"
         row.list?.source == LibrarySource.TRAKT_LIST -> "trakt:${row.list.remoteId}"
+        row.list?.source == LibrarySource.SIMKL_LIST -> "simkl-list:${row.list.remoteId}"
         row.list?.source == LibrarySource.BINGECAT_LIST -> "bingecat:${row.list.remoteId}"
         row.list != null -> "mdb:${row.list.id}"
         else -> ""
     }
 
+    fun adjustShelfCount(source: LibrarySource, delta: Int) {
+        rows = rows.map { candidate ->
+            val list = candidate.list
+            if (list != null && list.source == source) {
+                candidate.copy(
+                    list = list.copy(
+                        itemCount = (list.itemCount + delta).coerceAtLeast(0)
+                    )
+                )
+            } else {
+                candidate
+            }
+        }
+    }
+
     fun addRow(row: LibraryPickerRow) {
         val key = rowKey(row)
+        val source = row.list?.source
+        val system = source?.isTraktShelf == true || source == LibrarySource.SIMKL_LIST
+        val removing = system && key in memberships
         // Off the dialog's own scope, not on it: the row can be dismissed (or
         // the Back key pressed) while the add is still resolving an id, and an
         // add that dies with the dialog is the one failure this dialog cannot
@@ -539,19 +653,84 @@ fun LibraryAddToListDialog(
         LibraryAdds.runAdd(
             onResult = { ok ->
                 if (ok) {
-                    doneLabels = doneLabels + key
-                    memberships = memberships + key
+                    if (system) {
+                        if (removing) {
+                            memberships = memberships - key
+                            removedLabels = removedLabels + key
+                            doneLabels = doneLabels - key
+                            adjustShelfCount(source!!, -1)
+                        } else {
+                            memberships = memberships + key
+                            doneLabels = doneLabels + key
+                            removedLabels = removedLabels - key
+                            adjustShelfCount(source!!, 1)
+                        }
+                        feedback.show(
+                            when (source) {
+                                LibrarySource.TRAKT_COLLECTION -> if (removing) {
+                                    "Removed from Trakt collection"
+                                } else {
+                                    "Added to Trakt collection"
+                                }
+                                LibrarySource.TRAKT_FAVORITES -> if (removing) {
+                                    "Removed from Trakt favorites"
+                                } else {
+                                    "Added to Trakt favorites"
+                                }
+                                LibrarySource.SIMKL_LIST -> if (removing) {
+                                    "Removed from Simkl list"
+                                } else {
+                                    "Added to Simkl list"
+                                }
+                                else -> ""
+                            }
+                        )
+                    } else {
+                        doneLabels = doneLabels + key
+                        memberships = memberships + key
+                    }
                     failedLabels = failedLabels - key
                 } else {
                     failedLabels = failedLabels + key
+                    if (system) {
+                        feedback.show(
+                            when (source) {
+                                LibrarySource.TRAKT_COLLECTION -> if (removing) {
+                                    "Couldn't remove from Trakt collection"
+                                } else {
+                                    "Couldn't add to Trakt collection"
+                                }
+                                LibrarySource.TRAKT_FAVORITES -> if (removing) {
+                                    "Couldn't remove from Trakt favorites"
+                                } else {
+                                    "Couldn't add to Trakt favorites"
+                                }
+                                LibrarySource.SIMKL_LIST -> if (removing) {
+                                    "Couldn't remove from Simkl list"
+                                } else {
+                                    "Couldn't add to Simkl list"
+                                }
+                                else -> ""
+                            },
+                            isError = true
+                        )
+                    }
                 }
             }
         ) {
-            LibraryAdds.addToRow(
-                context = context,
-                row = row,
-                target = target
-            )
+            if (system && removing) {
+                LibraryAdds.removeFromRow(
+                    context = context,
+                    row = row,
+                    target = target
+                )
+            } else {
+                LibraryAdds.addToRow(
+                    context = context,
+                    row = row,
+                    target = target
+                )
+            }
         }
     }
 
@@ -657,9 +836,13 @@ fun LibraryAddToListDialog(
                     val key = rowKey(row)
                     val member = key in memberships
                     val justDone = key in doneLabels
+                    val justRemoved = key in removedLabels
                     val failed = key in failedLabels
+                    val systemRow = row.list?.source?.isTraktShelf == true ||
+                        row.list?.source == LibrarySource.SIMKL_LIST
                     val trailing = when {
-                        failed -> "COULDN'T ADD"
+                        failed -> if (systemRow && member) "COULDN'T REMOVE" else "COULDN'T ADD"
+                        justRemoved -> "REMOVED ✓"
                         justDone -> "ADDED ✓"
                         member -> "✓"
                         else -> null
@@ -671,7 +854,7 @@ fun LibraryAddToListDialog(
                             label = row.label,
                             sublabel = row.sublabel,
                             trailing = trailing,
-                            trailingAccent = justDone,
+                            trailingAccent = justDone || justRemoved,
                             trailingError = failed,
                             onClick = { addRow(row) }
                         )
@@ -680,7 +863,7 @@ fun LibraryAddToListDialog(
                             label = row.label,
                             sublabel = row.sublabel,
                             trailing = trailing,
-                            trailingAccent = justDone,
+                            trailingAccent = justDone || justRemoved,
                             trailingError = failed,
                             onClick = { addRow(row) },
                             modifier = if (rows.indexOf(row) == 0) {

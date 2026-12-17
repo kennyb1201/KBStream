@@ -123,6 +123,38 @@ class LibraryAddRouteTest {
     }
 
     @Test
+    fun `the Trakt collection and favorites rows route to their system shelves`() {
+        assertEquals(
+            LibraryAddRoute.TraktCollection,
+            libraryAddRoute(
+                row(
+                    list = LibraryList(
+                        id = -11,
+                        name = "Collection",
+                        itemCount = 0,
+                        source = LibrarySource.TRAKT_COLLECTION,
+                        remoteId = "collection"
+                    )
+                )
+            )
+        )
+        assertEquals(
+            LibraryAddRoute.TraktFavorites,
+            libraryAddRoute(
+                row(
+                    list = LibraryList(
+                        id = -12,
+                        name = "Favorites",
+                        itemCount = 0,
+                        source = LibrarySource.TRAKT_FAVORITES,
+                        remoteId = "favorites"
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
     fun `the Simkl watchlist row goes to the Simkl watchlist`() {
         // Simkl's only writable list is its watchlist, saved as plantowatch; it
         // has no custom-list endpoints at all, so there is no Simkl list row to

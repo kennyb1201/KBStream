@@ -1029,6 +1029,13 @@ internal enum class SimklBudgetLeg(
                 p.contains("ratings") -> RATINGS
                 p.contains("playback") && method.equals("DELETE", ignoreCase = true) -> DELETES
                 p.contains("playback") -> CW_CORE
+                // Hold/dropped shelves are WATCHLIST-class (first to go under
+                // read pressure, spec 2026-12-16 F2).
+                p.contains("/hold") || p.contains("/dropped") -> WATCHLIST
+                // Custom-list writes serialize under the completions write
+                // budget; custom-list reads share the watchlist read class.
+                p.contains("lists/") ->
+                    if (method.equals("POST", ignoreCase = true)) COMPLETIONS else WATCHLIST
                 p.contains("movies") -> MOVIES
                 p.contains("all-items") -> LIBRARY
                 p.contains("history") || p.contains("add-to-list") -> COMPLETIONS

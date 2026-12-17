@@ -1,6 +1,6 @@
 # KBStream Privacy Policy
 
-**Effective date:** 11 December 2026
+**Effective date:** 16 December 2026
 **Applies to:** the KBStream Android application (`com.kennyb1201.kbstream`) and
 its optional companion sync service (Supabase).
 
@@ -22,7 +22,9 @@ or open an issue at <https://github.com/kennyb1201/KBStream/issues>.
 - **Three things leave your device:** crash and performance reports (Sentry,
   which you can switch off), and — only if you sign in — your library, history,
   settings, and the credentials of the services you connected (Supabase sync).
-  Both are described in full below.
+  Sign-in can use email + password, Google (phone or TV pairing), or a 6-digit
+  email code; a sync password protects your encrypted keys. All are described in
+  full below.
 - **If you sign in, your tracker sessions and API keys are encrypted on this
   device before they sync.** We cannot read them, and neither can anyone who
   obtains a database copy. Your other synced data (history, settings, profiles)
@@ -79,9 +81,15 @@ settings (30 days by default). A build with no DSN baked in sends nothing.
 ### 2.3 Account and cross-device sync (Supabase) — only if you sign in
 
 Signing in is optional. When you create an account or sign in, the app uses
-**Supabase** (the project configured for this build) to authenticate you with an
-**email address and password** (Supabase Auth) and to store, per account and
-protected by row level security, the data your devices share.
+**Supabase** (the project configured for this build) to authenticate you. The
+available methods are a Supabase **email address and password**, **Google
+sign-in** (on a phone through the system Credential Manager sheet; on a TV by
+approving a short-lived pairing code on a signed-in phone), or a **6-digit email
+one-time code** (no magic link). Supabase stores, per account and protected by
+row level security, the data your devices share. With Google, Supabase receives
+your Google account email and profile as provided by Google, and this app
+receives your email address and provider identity id. The app never receives or
+stores your Google password.
 
 **Encrypted on your device before it is stored — we cannot read it:**
 
@@ -96,10 +104,13 @@ protected by row level security, the data your devices share.
 
 These are sealed with AES-256-GCM under a random key that belongs to the
 account. That key is stored on the server only in a form locked with a key
-derived from your password, so the operator of the database (and anyone holding
-a copy of it) cannot open your credentials without your password. Your password
-itself is only ever sent to Supabase Auth to sign you in; the app does not store
-it.
+derived from your **sync password**, so the operator of the database (and anyone
+holding a copy of it) cannot open your credentials without that password. A
+Google sign-in does not unlock them: the first time you use Google, email code,
+or TV pairing you choose a sync password (it is also set as your Supabase
+account password, which keeps password reset, password change and account
+deletion working). Your password itself is only ever sent to Supabase Auth; the
+app does not store it.
 
 **Not encrypted, protected from other users by row level security, and readable
 by the database operator:**
@@ -113,11 +124,22 @@ by the database operator:**
 This is the data that makes "continue watching" and setup follow you between
 devices.
 
-**If you reset your password, connected services must be reconnected.** The
-encryption key is locked with your password by design: a reset creates a new key
-and the old encrypted data cannot be recovered — by us or by anyone else. Your
-history, settings and lists are not affected; only the tracker sign-ins and API
-keys have to be entered again.
+**If you reset your password:** resetting through the app's recovery link sets a
+new password. If the device that completes the reset still holds your data key,
+the key is re-wrapped under the new password and your connected services keep
+working; other devices unlock with the new password. If no device holds the old
+key, the old encrypted data cannot be recovered — by us or by anyone else — and
+you start fresh, re-entering tracker sign-ins and API keys. Your history,
+settings and lists are not affected. Google sign-in cannot recover a forgotten
+sync password or the keys.
+
+**TV pairing and temporary rows:** TV sign-in creates a temporary pairing row in
+the `tv_pairing` table (the short code, a hash of a random secret kept on the TV,
+an optional device label, and an expiry of five minutes). It is deleted on the
+first claim, on denial, or at expiry. Only the `tv-pairing` server function can
+read it; row level security has no client policies. When a phone approves, the
+function creates a one-time Supabase token hash for the approving account, keeps
+it only until the TV claims it, and the TV receives its own separate session.
 
 The sync schema and its row-level-security policies are in
 `docs/supabase_sync_rls.sql`, `docs/supabase_realtime.sql` and
@@ -132,7 +154,8 @@ its own privacy policy.
 
 | Service | Used for | What is sent |
 | --- | --- | --- |
-| Supabase | Account, sign-in, sync (only if you sign in) | Email and password (auth only), the synced blobs above |
+| Supabase | Account, sign-in, sync, TV pairing (only if you sign in) | Email, password or email OTP code (auth only), Google ID token verified by Supabase, the synced blobs above, temporary TV pairing rows |
+| Google | Sign-in with Google (only if you choose it) | Your Google account email/profile and a one-time nonce through Credential Manager; Google's client secret lives only in the Supabase dashboard |
 | Sentry | Crash and performance reports (switchable off) | The report contents listed in 2.2 |
 | TMDB | Titles, artwork, metadata | Lookup queries, with the build's project key |
 | Fanart.tv | Extra artwork | Lookup queries, with the build's project key |
@@ -217,7 +240,8 @@ target-audience declarations that match how you actually ship the app.
   - **In the app:** Settings → Account → "Delete account & synced data". It asks
     for your password and for your email typed out, then deletes every synced
     row and the account itself, on the server, and signs this device out. Other
-    devices sign out on their next sync.
+    devices sign out on their next sync. Google-created accounts have a sync
+    password by design, so the same password works here.
   - **On the web, without the app:** the account deletion page linked from the
     Google Play listing and from this policy. Sign in with the same email and
     password, type the email to confirm, and the same deletion runs.

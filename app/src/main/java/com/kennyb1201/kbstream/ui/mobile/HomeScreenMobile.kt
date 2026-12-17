@@ -175,6 +175,7 @@ import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.rememberTitlePosterArt
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
+import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.touch.LandscapeCard
 import com.kennyb1201.kbstream.ui.components.touch.MobileSectionHeader
 import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
@@ -1123,6 +1124,8 @@ fun HomeScreenMobile(
                                                                         ?: meta.poster
                                                                 ),
                                                             logoUrl = art?.second,
+                                                            logoOverrideId = meta.id,
+                                                            artHasBakedTitle = isFanartArtworkUrl(art?.first),
                                                             fallbackTitle = meta.name,
                                                             contentDescription = meta.name,
                                                             isWatched = watched,
@@ -1486,6 +1489,8 @@ fun HomeScreenMobile(
                                                             ?: meta.poster
                                                     ),
                                                     logoUrl = art?.second,
+                                                    logoOverrideId = meta.id,
+                                                    artHasBakedTitle = isFanartArtworkUrl(art?.first),
                                                     fallbackTitle = meta.name,
                                                     contentDescription = meta.name,
                                                     isWatched = watched,
@@ -1779,7 +1784,40 @@ fun HomeScreenMobile(
                             continueWatchingMenu = null
                             viewModel.removeFromContinueWatching(item)
                         }
-                    ),
+                    ) + if (
+                        com.kennyb1201.kbstream.data.library.LibraryMirror.simklConnected(context)
+                    ) buildList {
+                        if (upNextMediaType(item.parentType) != "movie") {
+                            add(
+                                PosterContextAction(
+                                    label = "Put on hold",
+                                    description = "Progress stays saved on Simkl"
+                                ) {
+                                    continueWatchingMenu = null
+                                    viewModel.setContinueWatchingStatus(
+                                        item,
+                                        com.kennyb1201.kbstream.data.simkl.SimklStatusRules.HOLD
+                                    )
+                                }
+                            )
+                        }
+                        add(
+                            PosterContextAction(
+                                label = if (upNextMediaType(item.parentType) == "movie") {
+                                    "Drop movie"
+                                } else {
+                                    "Drop show"
+                                },
+                                description = "Progress stays saved on Simkl"
+                            ) {
+                                continueWatchingMenu = null
+                                viewModel.setContinueWatchingStatus(
+                                    item,
+                                    com.kennyb1201.kbstream.data.simkl.SimklStatusRules.DROPPED
+                                )
+                            }
+                        )
+                    } else emptyList(),
                     // The filter's own identity, both ways: the keys this hide
                     // stores are the keys the rail matches on the next frame
                     // (see upNextHiddenIdentity).
@@ -4455,6 +4493,8 @@ private fun MobileLibraryListRail(
                                 ?: resolvedPoster
                         ),
                         logoUrl = resolvedLandscapeArt.second,
+                        logoOverrideId = meta.id,
+                        artHasBakedTitle = isFanartArtworkUrl(resolvedLandscapeArt.first),
                         onBackdropError = cardArtFailed,
                         fallbackTitle = meta.name,
                         contentDescription = meta.name,

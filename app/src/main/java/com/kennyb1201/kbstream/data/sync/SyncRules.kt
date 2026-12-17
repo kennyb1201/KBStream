@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.sync
 import com.kennyb1201.kbstream.data.cache.WatchedStatusEntity
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.images.ImageOverrideEntity
+import com.kennyb1201.kbstream.data.images.ImageOverrides
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -943,7 +944,12 @@ internal object ImageOverrideRowRules {
             put("tmdbId", entity.tmdbId)
             put("type", entity.type)
             put("screen", entity.screen)
+            // Fanart rows leave imagePath empty: an older client rejects a
+            // blank path and skips the row instead of building a broken TMDB
+            // URL from a remote URL.
             put("imagePath", entity.imagePath)
+            put("source", entity.source)
+            entity.remoteUrl?.let { put("remoteUrl", it) }
             put(UPDATED_AT_FIELD, updatedAt)
         }
 
@@ -983,14 +989,25 @@ internal object ImageOverrideRowRules {
             ?: return null
         val screen = (payload["screen"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
             ?: return null
-        val imagePath = (payload["imagePath"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
-            ?: return null
+        val source = (payload["source"] as? JsonPrimitive)?.content
+            ?.takeIf { it.isNotBlank() } ?: ImageOverrides.SOURCE_TMDB
+        val imagePath = (payload["imagePath"] as? JsonPrimitive)?.content.orEmpty()
+        val remoteUrl = (payload["remoteUrl"] as? JsonPrimitive)?.content
+            ?.takeIf { it.isNotBlank() }
+        if (source != ImageOverrides.SOURCE_TMDB && source != ImageOverrides.SOURCE_FANART) return null
+        if (source == ImageOverrides.SOURCE_FANART) {
+            remoteUrl ?: return null
+        } else if (imagePath.isBlank()) {
+            return null
+        }
         return ImageOverrideEntity(
             key = rowKey,
             tmdbId = tmdbId,
             type = type,
             screen = screen,
-            imagePath = imagePath
+            imagePath = if (source == ImageOverrides.SOURCE_FANART) "" else imagePath,
+            source = source,
+            remoteUrl = if (source == ImageOverrides.SOURCE_FANART) remoteUrl else null
         )
     }
 }

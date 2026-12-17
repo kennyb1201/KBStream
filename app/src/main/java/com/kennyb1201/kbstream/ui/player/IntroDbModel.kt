@@ -88,5 +88,10 @@ internal data class IntroDbStamp(
      * Which service produced this row. Defaults to the chain's first source,
      * which is what every stamp was before the marker existed.
      */
-    val source: IntroDbSource = IntroDbSource.IntroDbApp
+    val source: IntroDbSource = IntroDbSource.IntroDbApp,
+    /**
+     * AniSkip's per-row id, when this row came from AniSkip. It is used only by
+     * the explicit wrong-timing downvote (F4); every other source leaves it null.
+     */
+    val skipId: String? = null
 )

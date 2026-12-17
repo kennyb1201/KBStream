@@ -532,6 +532,18 @@ private fun OnboardingAccountPanel(
                     )
                 }
 
+                if (SupabaseSync.isTvPairingConfigured()) {
+                    com.kennyb1201.kbstream.ui.sync.TvPairingSignInControl(
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                    Text(
+                        text = com.kennyb1201.kbstream.ui.sync.GOOGLE_SIGN_IN_NOTE,
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+
                 // Stacked, like Settings → Sync: two fields side by side in a
                 // column this narrow would put the password's own placeholder
                 // out of view.
@@ -598,6 +610,10 @@ private fun OnboardingAccountPanel(
                     }
                 }
                 com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
+                    email = email,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
+                com.kennyb1201.kbstream.ui.sync.EmailOtpControl(
                     email = email,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 )

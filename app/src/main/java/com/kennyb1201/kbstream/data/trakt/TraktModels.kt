@@ -368,6 +368,22 @@ data class TraktListWriteRequest(
     @Json(name = "allow_comments") val allowComments: Boolean? = null
 )
 
+/** One row of `GET /sync/collection/movies`. */
+@JsonClass(generateAdapter = true)
+data class TraktCollectionMovie(
+    @Json(name = "collected_at") val collectedAt: String? = null,
+    @Json(name = "updated_at") val updatedAt: String? = null,
+    @Json(name = "movie") val movie: TraktMediaEntry? = null
+)
+
+/** One row of `GET /sync/collection/shows`; nested seasons are ignored. */
+@JsonClass(generateAdapter = true)
+data class TraktCollectionShow(
+    @Json(name = "last_collected_at") val lastCollectedAt: String? = null,
+    @Json(name = "last_updated_at") val lastUpdatedAt: String? = null,
+    @Json(name = "show") val show: TraktMediaEntry? = null
+)
+
 /** One row of `GET /users/{user}/lists/{list}/items/{type}`. */
 @JsonClass(generateAdapter = true)
 data class TraktListItem(

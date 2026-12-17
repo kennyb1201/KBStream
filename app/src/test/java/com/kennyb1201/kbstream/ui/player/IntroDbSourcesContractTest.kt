@@ -192,14 +192,14 @@ class IntroDbSourcesContractTest {
 
     @Test
     fun `the five sources are asked in the documented order, with early exit`() {
-        val chain = helpers.substringAfter("internal suspend fun fetchIntroDbStamps(")
+        val chain = helpers.substringAfter("internal suspend fun fetchIntroDbChain(")
             .substringBefore("internal suspend fun fetchSkipDbStamps(")
 
         val introDbAppAt = chain.indexOf("https://api.introdb.app/segments?")
         val theIntroDbAt = chain.indexOf("INTRO_DB_MEDIA_URL")
-        val skipDbAt = chain.indexOf("fetchSkipDbStamps(")
-        val aniSkipAt = chain.indexOf("fetchAniSkipStamps(")
-        val animeSkipAt = chain.indexOf("fetchAnimeSkipStamps(")
+        val skipDbAt = chain.indexOf("fetchSkipDbLeg(")
+        val aniSkipAt = chain.indexOf("fetchAniSkipLeg(")
+        val animeSkipAt = chain.indexOf("fetchAnimeSkipLeg(")
 
         assertTrue(
             "IntroDB.app, TheIntroDB, SkipDB, AniSkip, then Anime Skip last",
@@ -211,16 +211,16 @@ class IntroDbSourcesContractTest {
         assertTrue(
             "Anime Skip is only asked while a core kind is still open, so a fully " +
                 "answered title never spends a rate-limited lookup",
-            chain.substringAfter("fetchAniSkipStamps(")
-                .substringBefore("fetchAnimeSkipStamps(")
+            chain.substringAfter("fetchAniSkipLeg(")
+                .substringBefore("fetchAnimeSkipLeg(")
                 .contains("if (introDbChainStillOpen(merged)) {")
         )
         assertEquals(
             "each answered leg checks whether anything is still missing before " +
                 "going on - the early exit, once per source",
             3,
-            chain.windowed("if (!introDbChainStillOpen(merged)) return@withContext merged".length)
-                .count { it == "if (!introDbChainStillOpen(merged)) return@withContext merged" }
+            chain.windowed("if (!introDbChainStillOpen(merged)) return@withContext result()".length)
+                .count { it == "if (!introDbChainStillOpen(merged)) return@withContext result()" }
         )
         assertTrue(
             "and a leg that answers is merged, never returned outright - a first " +
@@ -317,16 +317,19 @@ class IntroDbSourcesContractTest {
             MPV,
             NATIVE
         ).forEach { path ->
-            val call = callText(source(path), "fetchIntroDbStamps(")
-            // ExoPlayer's duration is read into its own local first (see the
-            // call site), so the argument is named for where it came from.
+            val activity = source(path)
+            val call = callText(activity, "IntroDbLookup.load(")
+            val lookupContext = activity.substringAfter("IntroDbIdentityResolver.resolve(")
+                .substringBefore("IntroDbLookup.load(")
             assertTrue(
-                "$path must pass the duration",
-                call.contains("durationMs") || call.contains("knownDurationMs")
+                "$path must resolve the identity bundle locally",
+                activity.contains("IntroDbIdentityResolver.resolve(") &&
+                    lookupContext.contains("durationMs")
             )
             assertTrue(
-                "$path must pass the title",
-                call.contains("itemName") || call.contains("showTitle")
+                "$path must pass the title/duration to the lookup",
+                call.contains("showTitle") || call.contains("itemName") ||
+                    activity.contains("itemName.takeIf")
             )
         }
         assertTrue(

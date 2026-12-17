@@ -2038,6 +2038,9 @@ private fun PlaybackPaneMobile() {
     var autoSkipCredits by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoSkipCredits(context))
     }
+    var hiddenSkipCount by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getHiddenSkipSegments(context).size)
+    }
     var autoSelectStream by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getAutoSelectStream(context))
     }
@@ -2672,6 +2675,23 @@ private fun PlaybackPaneMobile() {
                 AppPreferences.setAutoSkipCredits(context, it)
             }
         )
+        // F4: per-profile wrong-timing suppressions; Clear restores every
+        // hidden segment on this profile (synced like the toggles above).
+        SettingsNavRowMobile(
+            label = "Hidden skip segments: $hiddenSkipCount — Clear",
+            description = if (hiddenSkipCount > 0) {
+                "Restore segments hidden with Wrong timing."
+            } else {
+                "No skip segments are hidden for this profile."
+            },
+            searchKey = "playback.hidden-skip-segments",
+            onClick = {
+                if (hiddenSkipCount > 0) {
+                    AppPreferences.clearHiddenSkipSegments(context)
+                    hiddenSkipCount = 0
+                }
+            }
+        )
 
         // ── Stream badges ────────────────────────────────────────────────
         // Moved out of Integrations (settings reorg §4.5, Q2): stream badges
@@ -3282,6 +3302,9 @@ private fun InterfacePaneMobile() {
     var spoilerFree by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getSpoilerFree(context))
     }
+    var watchProviders by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getWatchProvidersEnabled(context))
+    }
     // O6 (settings reorg §11.3, §13.3): these four are DEVICE-LOCAL, so their
     // readers key on the profile, not on the sync revision. Keyed on the
     // revision they re-read only when a pushed blob arrived, so a profile
@@ -3647,6 +3670,15 @@ private fun InterfacePaneMobile() {
         // reorg §8.7): none of these rows describes a poster, and the eye badge
         // above closes Posters where it belongs - it decorates posters.
         SettingsSectionMobile("Detail, Episodes & Browse")
+        SettingsToggleMobile(
+            label = "Where to Watch",
+            description = "Show streaming, rent and buy services on Detail",
+            checked = watchProviders,
+            onChange = {
+                watchProviders = it
+                AppPreferences.setWatchProvidersEnabled(context, it)
+            }
+        )
         SettingsToggleMobile(
             label = "Spoiler-free mode",
             description = "Hide episode names and stills you have not started.",
@@ -4800,6 +4832,8 @@ private fun SyncPaneMobile() {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var signingIn by remember { mutableStateOf(false) }
+    var linkMessage by remember { mutableStateOf<String?>(null) }
+    var linkFailed by remember { mutableStateOf(false) }
     LaunchedEffect(authState) {
         signingIn = authState is SupabaseSync.AuthState.SigningIn
     }
@@ -4857,6 +4891,55 @@ private fun SyncPaneMobile() {
                     Spacer(modifier = Modifier.height(12.dp))
                     com.kennyb1201.kbstream.ui.sync.ChangePasswordControl(
                         modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "SIGN-IN METHODS",
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    SettingsCaptionMobile(
+                        "Email + password: " + if (state.hasPassword) "Set" else "Not set"
+                    )
+                    if (SupabaseSync.isGoogleConfigured()) {
+                        SettingsCaptionMobile(
+                            "Google: " + (state.googleEmail
+                                ?: if (state.hasGoogle) "Linked" else "Not linked")
+                        )
+                        if (!state.hasGoogle) {
+                            com.kennyb1201.kbstream.ui.sync.PhoneGoogleSignInControl(
+                                label = "LINK GOOGLE",
+                                showNote = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                        if (state.hasGoogle && state.hasPassword) {
+                            KBButton(
+                                label = "UNLINK GOOGLE",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    linkMessage = null
+                                    linkFailed = false
+                                    deleteScope.launch {
+                                        val result = SupabaseSync.unlinkGoogle(context)
+                                        linkFailed = result.isFailure
+                                        linkMessage = result.getOrNull()
+                                            ?: result.exceptionOrNull()?.message
+                                    }
+                                }
+                            )
+                        }
+                        linkMessage?.let { line ->
+                            Text(
+                                text = line,
+                                color = if (linkFailed) KBDanger else KBTextLo,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    com.kennyb1201.kbstream.ui.sync.TvPairCodeEntryControl(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     // Deletion, not disconnect. Offered where signing out is,
@@ -4963,6 +5046,12 @@ private fun SyncPaneMobile() {
                     if (state is SupabaseSync.AuthState.Error) {
                         SettingsCaptionMobile(state.message)
                     }
+                    com.kennyb1201.kbstream.ui.sync.PhoneGoogleSignInControl(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (SupabaseSync.isGoogleConfigured()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                     KBTextField(
                         value = email,
                         onValueChange = { email = it },
@@ -4995,6 +5084,11 @@ private fun SyncPaneMobile() {
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     com.kennyb1201.kbstream.ui.sync.ForgotPasswordControl(
+                        email = email,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    com.kennyb1201.kbstream.ui.sync.EmailOtpControl(
                         email = email,
                         modifier = Modifier.fillMaxWidth()
                     )
