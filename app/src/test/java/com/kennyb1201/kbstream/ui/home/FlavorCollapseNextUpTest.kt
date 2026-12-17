@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.history.CompletedSeriesRow
+import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,6 +38,27 @@ class FlavorCollapseNextUpTest {
         updatedAt = 1L
     )
 
+    private fun completedHistoryRow(
+        id: String,
+        parentId: String,
+        season: Int?,
+        episode: Int?
+    ) = WatchHistoryEntity(
+        id = id,
+        parentId = parentId,
+        type = "series",
+        name = "Show",
+        poster = null,
+        streamUrl = null,
+        season = season,
+        episode = episode,
+        positionMs = 0L,
+        durationMs = 0L,
+        updatedAt = 1L,
+        isCompleted = true,
+        completedAt = 1L
+    )
+
     /** A next-up card as `buildLocalNextUpItem` builds it: id keyed by parent. */
     private fun nextUpCard(parentId: String, tmdbId: Int?): UpNextItem =
         UpNextItem(
@@ -54,8 +76,8 @@ class FlavorCollapseNextUpTest {
     @Test
     fun `the same episode completed under two id flavors reads watched exactly once`() {
         val rows = listOf(
-            completedRow("tmdb:456:1:1", "tmdb:456", 1, 1),
-            completedRow("tt123:1:1", "tt123", 1, 1)
+            completedHistoryRow("tmdb:456:1:1", "tmdb:456", 1, 1),
+            completedHistoryRow("tt123:1:1", "tt123", 1, 1)
         )
 
         // Whichever flavor the screen is open under, S1E1 is watched once, so

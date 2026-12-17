@@ -68,7 +68,7 @@ class BaselineProfileSplitContractTest {
         val workflow = file(".github/workflows/baseline-profile.yml").readText()
         assertTrue(workflow.contains("baselineProfiles/startup-prof.txt"))
         assertTrue(workflow.contains("profile_metrics"))
-        assertTrue(workflow.contains("git add -- \"$BASELINE\" \"$STARTUP\""))
+        assertTrue(workflow.contains("git add -- \"\$BASELINE\" \"\$STARTUP\""))
     }
 
     private fun file(path: String): File {

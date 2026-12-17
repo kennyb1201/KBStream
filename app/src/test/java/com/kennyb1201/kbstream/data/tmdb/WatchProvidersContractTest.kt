@@ -29,7 +29,7 @@ class WatchProvidersContractTest {
         assertTrue(repo.contains("suspend fun watchProviders("))
         assertTrue(repo.contains("trimWatchProviders(response, requested)"))
         assertTrue(repo.contains("tmdbReadParked(now)"))
-        assertTrue(repo.contains("providers:$key"))
+        assertTrue(repo.contains("providers:\$key"))
         val rules = source("data/tmdb/WatchProvidersRules.kt")
         assertTrue(rules.contains("WATCH_PROVIDERS_TTL_MS = 7L * 24L"))
         assertTrue(rules.contains("WATCH_PROVIDERS_EMPTY_TTL_MS = 24L"))

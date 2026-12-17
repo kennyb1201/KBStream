@@ -51,7 +51,7 @@ class BuildWeightContractTest {
         )
         assertTrue(build.contains("\"minimal\" -> coreLibraryDesugaring(libs.desugar.jdk.libs)"))
         assertTrue(workflow.contains("buildweight universal:"))
-        assertTrue(workflow.contains("buildweight $abi:"))
+        assertTrue(workflow.contains("buildweight \$abi:"))
     }
 
     private fun root(): File {
