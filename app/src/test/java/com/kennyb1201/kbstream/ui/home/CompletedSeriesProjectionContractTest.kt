@@ -31,8 +31,12 @@ class CompletedSeriesProjectionContractTest {
         assertTrue("projection, not SELECT *", !annotation.contains("SELECT *"))
         listOf(
             "id", "parentId", "type", "name", "season", "episode",
-            "completedAt", "updatedAt", "poster", "backdropUrl", "clearLogo"
+            "completedAt", "updatedAt"
         ).forEach { assertTrue("projects $it", annotation.contains(it)) }
+        // F7.4 (smoothness round 2): art URLs are no longer projected.
+        listOf("poster", "backdropUrl", "clearLogo").forEach {
+            assertFalse("does not project $it", annotation.contains("$it,"))
+        }
         assertTrue("CASE art presence", annotation.contains("CASE WHEN"))
         assertTrue("hasArt alias", annotation.contains("AS hasArt"))
         assertTrue(

@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -62,6 +63,8 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -458,6 +461,9 @@ internal fun GuideGridView(
 
     val rowListState = rememberLazyListState()
     val timeScroll = rememberScrollState()
+    // F7.3 (smoothness round 2): rows read the clock through this state only
+    // where they need it, so a 30s tick does not recompose every row.
+    val nowMsState = rememberUpdatedState(nowMs)
     val sidebarState = rememberLazyListState()
     val cellRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val channelRequesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -2174,6 +2180,15 @@ internal fun GuideGridView(
                         val rowFocused by remember(row.channelKey, index) {
                             derivedStateOf { focusedRow == index }
                         }
+                        val currentOnPlay by rememberUpdatedState(onPlay)
+                        val onPlayRow = remember(row.channelKey) {
+                            { currentOnPlay(row.item) }
+                        }
+                        val focusedCellIdState = rememberUpdatedState(focusedCellId)
+                        val rowFocusedState = rememberUpdatedState(rowFocused)
+                        val focusedCellIdProvider = remember(row.channelKey) {
+                            { if (rowFocusedState.value) focusedCellIdState.value else null }
+                        }
                         Row(modifier = Modifier.fillMaxWidth().height(GRID_ROW_HEIGHT)) {
                             ChannelCell(
                                 row = row,
@@ -2187,7 +2202,7 @@ internal fun GuideGridView(
                                 requester = rowRequester,
                                 onKey = stableOnChannelKey,
                                 onFocus = stableOnRowFocus,
-                                onPlay = { onPlay(row.item) },
+                                onPlay = onPlayRow,
                             )
 
                             ProgramRow(
@@ -2195,12 +2210,12 @@ internal fun GuideGridView(
                                 row = row,
                                 rowIndex = index,
                                 window = window,
-                                nowMs = nowMs,
+                                nowMsState = nowMsState,
                                 isFocusedRow = rowFocused,
                                 // focusedCellId is read only inside the focused
                                 // row; an unfocused row's lambda returns null
                                 // without subscribing to it (F5, 2026-12-16).
-                                focusedCellIdProvider = { if (rowFocused) focusedCellId else null },
+                                focusedCellIdProvider = focusedCellIdProvider,
                                 reminderKeys = reminderKeys,
                                 scores = scores,
                                 channelId = row.item.channel.id,
@@ -2588,7 +2603,7 @@ private fun ProgramRow(
     row: GridRowModel,
     rowIndex: Int,
     window: GridWindow,
-    nowMs: Long,
+    nowMsState: State<Long>,
     isFocusedRow: Boolean,
     /** Reads the focused cell id only when this row is the focused row (F5). */
     focusedCellIdProvider: () -> String?,
@@ -2605,8 +2620,6 @@ private fun ProgramRow(
 ) {
     val focusedCellId = if (isFocusedRow) focusedCellIdProvider() else null
     val currentFocusedCellId = rememberUpdatedState(focusedCellId)
-    val nowOffsetDp = ((nowMs - window.startUtcMillis) / 60_000L * GRID_SCALE_DP_PER_MIN).toInt()
-    val nowInWindow = nowMs in window.startUtcMillis until window.endUtcMillis
     // A channel with no programmes in the window is one wide gap: its cell names
     // the channel instead of drawing a blank box (TiviMate parity, 2026-11-26).
     val gapOnlyRow = remember(row.cells) { isGapOnlyRow(row.cells) }
@@ -2653,6 +2666,20 @@ private fun ProgramRow(
                 modifier = Modifier
                     .width(gridContentWidthDp(window).dp)
                     .height(GRID_ROW_HEIGHT)
+                    // F7.3: the now-line is drawn from the clock state in the
+                    // draw phase, so a 30s tick does not recompose the row.
+                    .drawBehind {
+                        val now = nowMsState.value
+                        if (now in window.startUtcMillis until window.endUtcMillis) {
+                            val offsetDp = ((now - window.startUtcMillis) / 60_000L *
+                                GRID_SCALE_DP_PER_MIN).toInt()
+                            drawRect(
+                                color = KBAccent.copy(alpha = 0.9f),
+                                topLeft = Offset(offsetDp.dp.toPx(), 0f),
+                                size = Size(2.dp.toPx(), size.height)
+                            )
+                        }
+                    }
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     // The cells before the slice are their real width, as a
@@ -2675,42 +2702,24 @@ private fun ProgramRow(
                                 derivedStateOf { cell.id == currentFocusedCellId.value }
                             }
                             // F3b: ONE lookup for both surfaces - the phone cell
-                            // calls the same function.
-                            val score = scoreFor(channelId, cell, nowMs, scores)
-                            val cellLive = !cell.isGap &&
-                                nowMs >= cell.startUtcMillis && nowMs < cell.endUtcMillis
-                            val cellFill = if (cellLive) liveFillFraction(cell, nowMs) else 0f
+                            // calls the same function. F7.3: the clock is read
+                            // inside the cell's own derived state, not the row.
                             ProgramCell(
                                 cell = cell,
                                 channelName = row.item.channel.displayName,
                                 gapOnlyRow = gapOnlyRow,
                                 isFocused = cellFocused,
-                                isLive = cellLive,
-                                fillFraction = cellFill,
-                                score = score,
+                                nowMsState = nowMsState,
+                                channelId = channelId,
+                                scores = scores,
                                 windowStartUtcMillis = window.startUtcMillis,
-                                // The two lines share one slot: a live score wins
-                                // it while the game is on and the reminder marker
-                                // comes back after it goes final. The reminder
-                                // stays SET - only its indicator is suppressed.
-                                reminderSet = score == null && !cell.isGap && reminderKeys.contains(
-                                    ReminderRules.reminderKey(channelId, cell.startUtcMillis)
-                                ),
+                                reminderKeys = reminderKeys,
                                 requester = cellRequester,
                                 onKey = { key -> onKey(rowIndex, cell, key) },
                                 onFocus = { onCellFocus(rowIndex, cell) },
                             )
                         }
                     }
-                }
-                if (nowInWindow) {
-                    Box(
-                        modifier = Modifier
-                            .offset(x = nowOffsetDp.dp)
-                            .width(2.dp)
-                            .fillMaxHeight()
-                            .background(KBAccent.copy(alpha = 0.9f))
-                    )
                 }
             }
         }
@@ -2726,13 +2735,12 @@ private fun ProgramCell(
     /** True when this row has no programme at all in the window. */
     gapOnlyRow: Boolean,
     isFocused: Boolean,
-    isLive: Boolean,
-    fillFraction: Float,
+    nowMsState: State<Long>,
+    channelId: String,
+    scores: List<GuideScore>,
     /** The window's left edge, for the internal half-hour ticks (F2). */
     windowStartUtcMillis: Long,
-    /** The game this cell is carrying, if any (F3b); null draws the reminder line. */
-    score: GridCellScore? = null,
-    reminderSet: Boolean,
+    reminderKeys: Set<String>,
     requester: FocusRequester,
     onKey: (Key) -> Boolean,
     onFocus: () -> Unit,
@@ -2740,6 +2748,30 @@ private fun ProgramCell(
     var focused by remember(cell.id) { mutableStateOf(false) }
     val widthDp = cellWidthDp(cell.startUtcMillis, cell.endUtcMillis)
     val width = widthDp.dp
+    // F7.3: per-cell derived state - only a cell whose live/score status
+    // actually changes recomposes on a clock tick.
+    val isLive by remember(cell.id) {
+        derivedStateOf {
+            val now = nowMsState.value
+            !cell.isGap && now >= cell.startUtcMillis && now < cell.endUtcMillis
+        }
+    }
+    val score by remember(cell.id, channelId, scores) {
+        derivedStateOf { scoreFor(channelId, cell, nowMsState.value, scores) }
+    }
+    val fillFraction by remember(cell.id) {
+        derivedStateOf {
+            val now = nowMsState.value
+            if (!cell.isGap && now >= cell.startUtcMillis && now < cell.endUtcMillis) {
+                liveFillFraction(cell, now)
+            } else {
+                0f
+            }
+        }
+    }
+    val reminderSet = score == null && !cell.isGap && reminderKeys.contains(
+        ReminderRules.reminderKey(channelId, cell.startUtcMillis)
+    )
     val animatedFill by animateFloatAsState(
         targetValue = fillFraction,
         animationSpec = tween(durationMillis = 240),

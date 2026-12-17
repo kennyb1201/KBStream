@@ -12,10 +12,43 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
  * locally-finished verdicts read completed rows outside the parents flow, so a
  * parents-only fingerprint would miss a completion (Myths).
  */
+/**
+ * F7.2 (smoothness round 2): the fingerprint excludes position-only writes.
+ * A progress save updates positionMs and updatedAt; neither changes a card's
+ * identity, episode, or completion, so it must not trigger a merge.
+ */
+internal data class CwMergeRow(
+    val id: String,
+    val parentId: String,
+    val type: String,
+    val name: String,
+    val episodeTitle: String?,
+    val season: Int?,
+    val episode: Int?,
+    val episodeStreamId: String?,
+    val durationMs: Long,
+    val isCompleted: Boolean,
+    val completedAt: Long?
+)
+
+internal fun WatchHistoryEntity.toCwMergeRow(): CwMergeRow = CwMergeRow(
+    id = id,
+    parentId = parentId,
+    type = type,
+    name = name,
+    episodeTitle = episodeTitle,
+    season = season,
+    episode = episode,
+    episodeStreamId = episodeStreamId,
+    durationMs = durationMs,
+    isCompleted = isCompleted,
+    completedAt = completedAt
+)
+
 internal data class CwMergeFingerprint(
     val profileId: String?,
     val refreshTrigger: Long,
-    val rows: List<WatchHistoryEntity>,
+    val rows: List<CwMergeRow>,
     val completedCount: Int,
     val completedMaxAt: Long?
 )
@@ -28,7 +61,7 @@ internal fun cwMergeFingerprint(
 ): CwMergeFingerprint = CwMergeFingerprint(
     profileId = profileId,
     refreshTrigger = refreshTrigger,
-    rows = rows,
+    rows = rows.map { it.toCwMergeRow() },
     completedCount = stamp.completedCount,
     completedMaxAt = stamp.maxCompletedAt
 )

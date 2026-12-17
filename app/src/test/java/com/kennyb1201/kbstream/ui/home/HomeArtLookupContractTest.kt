@@ -38,12 +38,11 @@ class HomeArtLookupContractTest {
     fun `the semaphore queue is timed apart from the lookup behind it`() {
         assertFalse("the lookup must exist", art.isBlank())
         assertTrue(
-            "F1: the wait is the gap between starting and holding a permit. A " +
-                "rail of cards behind six permits is a different problem from a " +
-                "slow fetch, and the average in the paste could not tell them apart",
-            art.contains("var acquiredAtMs = startedAtMs") &&
-                art.contains("acquiredAtMs = android.os.SystemClock.elapsedRealtime()") &&
-                art.contains("PerfTrace.record(\"home.artWait\", acquiredAtMs - startedAtMs)")
+            "F1.1/F1.3 (smoothness round 2): Home goes through the one global " +
+                "art cache, which reports the permit wait separately from the lookup",
+            art.contains("GlobalLandscapeArtCache") &&
+                art.contains("resolveDetailed(") &&
+                art.contains("PerfTrace.record(\"home.artWait\", resolution?.waitMs ?: 0L)")
         )
         assertTrue(
             "and the lookup's own cost still lands under home.artLookup, so the " +
@@ -88,11 +87,11 @@ class HomeArtLookupContractTest {
     @Test
     fun `a remembered empty answer is answered before anything queues`() {
         val store = art.indexOf("loadLandscapeEmptyAnswers()")
-        val permit = art.indexOf("landscapeArtSemaphore.withPermit")
+        val lookup = art.indexOf("GlobalLandscapeArtCache")
         assertTrue(
-            "F5: the persisted check sits BEFORE the semaphore - the whole point " +
+            "F5: the persisted check sits BEFORE the lookup - the whole point " +
                 "is never to queue for a lookup that comes back empty",
-            store >= 0 && permit > store
+            store >= 0 && lookup > store
         )
         assertTrue(
             "and it is its own recorded answer, so a paste can tell a learned " +
@@ -118,7 +117,7 @@ class HomeArtLookupContractTest {
             "but only when the fetch ANSWERED: a network failure is not evidence " +
                 "that the title has no art, and remembering it for a fortnight would " +
                 "keep the backdrop off a card that has one",
-            art.contains("if (fetched.isSuccess) rememberLandscapeEmptyAnswer(key)")
+            art.contains("if (resolution?.answered == true) rememberLandscapeEmptyAnswer(key)")
         )
         assertTrue(
             "the store is profile-scoped, like every other small home pref: one " +
@@ -143,8 +142,11 @@ class HomeArtLookupContractTest {
             home.contains("LANDSCAPE_MEMO_MAX_KEYS = 2_000")
         )
         assertTrue(
-            "and the semaphore is still the backstop, at six permits",
-            home.contains("private val landscapeArtSemaphore = Semaphore(permits = 6)")
+            "F1.3: Home no longer runs a second permit pool; the one global " +
+                "cache owns the six permits",
+            !home.contains("private val landscapeArtSemaphore") &&
+                read("ui/components/GlobalLandscapeArt.kt")
+                    .contains("private val semaphore = Semaphore(permits = 6)")
         )
         assertTrue(
             "the repository's detail cap is NOT raised here: F3's own spec says do " +

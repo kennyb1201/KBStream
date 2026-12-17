@@ -397,7 +397,7 @@ class HomeColdStartPaintFirstContractTest {
     fun `the discover page cache stores raw pages, filtered per call`() {
         val tmdb = source(TMDB)
         val cache = tmdb.indexOf("cachedDiscoverPage(")
-        val ceiling = tmdb.indexOf("kidsFilterItems(", cache)
+        val ceiling = tmdb.indexOf("KidsMode.allowed(", cache)
         assertTrue("the discover cache must exist", cache > 0)
         assertTrue(
             "the ceiling filter must still run on every discover call, after the cache",

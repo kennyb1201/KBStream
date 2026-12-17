@@ -95,8 +95,7 @@ import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.landscapeArtFor
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
-import com.kennyb1201.kbstream.ui.components.landscapeArtUrls
-import com.kennyb1201.kbstream.ui.components.resolveFanartLandscapeArt
+import com.kennyb1201.kbstream.data.network.TmdbLane
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -210,9 +209,9 @@ class HomeViewModel @Inject constructor(
     private val watchedStatusRepository =
         WatchedStatusRepository(application)
 
-    private val tmdbLookupSemaphore =
-        Semaphore(
-            TMDB_MAX_CONCURRENT_LOOKUPS
+    private val tmdbLookupGate =
+        com.kennyb1201.kbstream.data.network.PriorityLaneGate(
+            permits = TMDB_MAX_CONCURRENT_LOOKUPS
         )
 
     private val watchedStateMutex =
@@ -320,8 +319,6 @@ class HomeViewModel @Inject constructor(
             PINNED_CATALOG_RESERVED_REQUESTS
         )
 
-    // Caps parallel TMDB artwork lookups for landscape cards.
-    private val landscapeArtSemaphore = Semaphore(permits = 6)
 
     /**
      * The landscape art the rails on screen already have, keyed by rail
@@ -707,6 +704,11 @@ class HomeViewModel @Inject constructor(
      * should recompose anything.
      */
     var railScrollIndex: Int = 0
+        set(value) {
+            val changed = field != value
+            field = value
+            if (changed) reprioritizeLandscapeWarm()
+        }
     var railScrollOffset: Int = 0
     var lastFocusedRailItemKey: String? = null
 
@@ -1126,6 +1128,9 @@ class HomeViewModel @Inject constructor(
     /** Season lookups one show may spend per repair pass (spec 2026-12-08, F6). */
     private val UPCOMING_REPAIR_PER_SHOW_BUDGET = 2
 
+    /** Shows repaired at once (smoothness round 2, F3.3). */
+    private val UPCOMING_REPAIR_CONCURRENCY = 4
+
     /** This pass's spend per show, cleared at the start of each real pass. */
     private val repairFetchesThisBuild =
         java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -1214,37 +1219,12 @@ class HomeViewModel @Inject constructor(
                             // repaired cards, then the Simkl leg, then the
                             // local/tracker leg - and the same union into the
                             // builder.
-                            val repairStartedAtMs = SystemClock.elapsedRealtime()
-                            upcomingRepairStats = stats
-                            val repaired =
-                                try {
-                                    repairCaughtUpAirDates(caughtUp)
-                                } finally {
-                                    // Leg (a)'s counters stop here: legs (b) and
-                                    // (c) reach the same helpers from their own
-                                    // card builders, and those fetches are not
-                                    // leg (a)'s.
-                                    upcomingRepairStats = null
-                                }
-                            stats.repairMs = SystemClock.elapsedRealtime() - repairStartedAtMs
-
-                            val simklStartedAtMs = SystemClock.elapsedRealtime()
-                            val simkl = loadCaughtUpUpcomingItems()
-                            stats.simklMs = SystemClock.elapsedRealtime() - simklStartedAtMs
-
-                            // F4 (2026-12-11): the early publish must not wait for
-                            // the local leg. The 6880 paste is the shape of the
-                            // bug - `local=15508ms` gating an `early=13 at=+15841ms`
-                            // of an 18856ms build, i.e. a two-phase publish whose
-                            // first phase ran after the slowest phase.
-                            //
-                            // What IS known before it runs: this process's own
-                            // caught-up cards from the last build (the TTL cache
-                            // answers in a frame), and this profile's persisted
-                            // set from the last launch. Dismissals and the kids
-                            // gate still apply, exactly as they do to the fresh
-                            // answer - a carried card is a paint-first seed, not a
-                            // verdict.
+                            // F3.3 (smoothness round 2): early publish BEFORE
+                            // the repair. The carried cards are already in hand
+                            // (this process's TTL cache or the last launch's
+                            // snapshot), so the rail paints at once; the repair,
+                            // Simkl and local legs then overlap and the settled
+                            // publish replaces the seed.
                             val upcomingProfileId =
                                 com.kennyb1201.kbstream.data.sync.ProfileManager
                                     .activeProfile.value?.id
@@ -1262,39 +1242,11 @@ class HomeViewModel @Inject constructor(
                                             },
                                     upcoming = true
                                 )
-
-                            // The builder is timed from outside so its own
-                            // final collapse is inside the measurement; it
-                            // reports the [loadSourceAirDates] phase itself.
-                            val candidates = repaired + simkl + carriedLocal
-
-                            // TWO-PHASE PUBLISH (2026-12-04). The second source
-                            // is the whole cost of this build: the 12:39 paste
-                            // reads `upcoming build total=28901ms build=25628ms
-                            // (sourceDates=25550ms titles=78ms)`, and 25.5s is not
-                            // our scheduling - the source allows about twenty
-                            // calls per ten seconds and ~50 shows on this rail want
-                            // one each, so that pass is already at its own
-                            // ceiling. Nothing the rail DRAWS needs it, though: the
-                            // cards on TMDB's dates are all there before it runs,
-                            // and the loop that builds them cost 78ms in that same
-                            // paste. So it builds and publishes those first, and
-                            // the pass below still runs, still corrects, and still
-                            // rescues what only it can - it just no longer stands
-                            // between the viewer and the rail. A rail that appears
-                            // 78ms in and gains its rescued shows a few seconds
-                            // later is the arrangement Continue Watching already
-                            // uses (instant seed, then the settled publish).
                             val early = buildUpcomingSchedule(
-                                candidates,
+                                carriedLocal,
                                 sourceDatesByParent = emptyMap(),
                                 diag = false
                             )
-                            // Same epoch guard as the late publish: a profile
-                            // switch that landed mid-build owns the rail now.
-                            // Empty is NOT published - Home hides the rail while
-                            // the list is empty, and the late pass is the one that
-                            // decides whether there is a rail at all.
                             if (epochAtStart == upcomingBuildEpoch && early.isNotEmpty()) {
                                 _upcomingSchedule.value = early
                                 stats.earlyCards = early.size
@@ -1309,34 +1261,53 @@ class HomeViewModel @Inject constructor(
                                 }
                             }
 
-                            // The local leg now runs BEHIND that publish (F4):
-                            // its answer replaces the carried cards a few seconds
-                            // later, which is the same best-known-first shape the
-                            // seed and the settled publish already use. It is
-                            // still inside this build, so a failed local leg
-                            // republishes the early list rather than dropping it.
-                            val localStartedAtMs = SystemClock.elapsedRealtime()
-                            val local = loadLocalCaughtUpUpcomingItems()
-                            stats.localMs = SystemClock.elapsedRealtime() - localStartedAtMs
-                            if (local.isNotEmpty() && upcomingProfileId.isNotBlank()) {
-                                // Next launch's early publish (F4). Written behind
-                                // the rail: a save can never hold a card, and an
-                                // empty answer clears the set (the store's own
-                                // rule) rather than repainting what the leg just
-                                // dropped.
-                                viewModelScope.launch {
-                                    LocalNextUpSnapshot.save(
-                                        getApplication(),
-                                        upcomingProfileId,
-                                        local,
-                                        kind = SnapshotScope.UPCOMING
-                                    )
+                            val schedule = coroutineScope {
+                                val repairStartedAtMs = SystemClock.elapsedRealtime()
+                                upcomingRepairStats = stats
+                                val repairedDeferred = async {
+                                    try {
+                                        repairCaughtUpAirDates(caughtUp)
+                                    } finally {
+                                        // Leg (a)'s counters stop here.
+                                        upcomingRepairStats = null
+                                    }
                                 }
+                                val simklDeferred = async {
+                                    val startedAtMs = SystemClock.elapsedRealtime()
+                                    val result = loadCaughtUpUpcomingItems()
+                                    stats.simklMs = SystemClock.elapsedRealtime() - startedAtMs
+                                    result
+                                }
+                                val localDeferred = async {
+                                    val startedAtMs = SystemClock.elapsedRealtime()
+                                    val result = loadLocalCaughtUpUpcomingItems()
+                                    stats.localMs = SystemClock.elapsedRealtime() - startedAtMs
+                                    result
+                                }
+                                val repaired = repairedDeferred.await()
+                                stats.repairMs = SystemClock.elapsedRealtime() - repairStartedAtMs
+                                val simkl = simklDeferred.await()
+                                val local = localDeferred.await()
+                                if (local.isNotEmpty() && upcomingProfileId.isNotBlank()) {
+                                    // Next launch's early publish (F4). Written behind
+                                    // the rail: a save can never hold a card, and an
+                                    // empty answer clears the set (the store's own
+                                    // rule) rather than repainting what the leg just
+                                    // dropped.
+                                    viewModelScope.launch {
+                                        LocalNextUpSnapshot.save(
+                                            getApplication(),
+                                            upcomingProfileId,
+                                            local,
+                                            kind = SnapshotScope.UPCOMING
+                                        )
+                                    }
+                                }
+                                val buildStartedAt = SystemClock.elapsedRealtime()
+                                val builtSchedule = buildUpcomingSchedule(repaired + simkl + local)
+                                stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt
+                                builtSchedule
                             }
-
-                            val buildStartedAt = SystemClock.elapsedRealtime()
-                            val schedule = buildUpcomingSchedule(repaired + simkl + local)
-                            stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt
                             schedule
                         }.getOrElse { error ->
                             // Not a completed build: the failure has its own
@@ -7254,37 +7225,49 @@ Log.d(
     /** One repair pass; see [repairCaughtUpAirDates] for the cache in front of it. */
     private suspend fun repairItems(
         items: List<UpNextItem>
-    ): List<UpNextItem> =
-        items.map { item ->
-            // Fail OPEN per card: this list feeds the whole rail, so one
-            // show's unreadable detail must not cost the others their entries.
-            // [safeSuspend] rethrows cancellation, so a superseding emission
-            // still cancels this build as intended.
-            val stats = upcomingRepairStats
-            val derivedBefore = stats?.repairDerived ?: 0
-            // The viewer's frames outrank a repaired air date (2026-12-10, F3).
-            // This pass reads a season list per caught-up show and its answer is
-            // one rail that is already published: a date landing a second later
-            // is invisible, a step's frame is not. Before the card's own timing
-            // starts, so a stand-aside is never charged to that show. The hero
-            // holds the same lane (F1, 2026-12-11): it is the one thing on
-            // screen while this runs.
-            awaitHeroIdle()
-            yieldToWalk()
-            val cardStartedAtMs = SystemClock.elapsedRealtime()
-            val repaired = safeSuspend { repairCaughtUpAirDate(item) } ?: item
-            // F0: `fast` is every card that ended without going to a season
-            // list - taken as-is, unrepairable, or failed open - so `n` always
-            // splits into `fast` + `derived` and the paste's numbers add up.
-            if (stats != null && stats.repairDerived == derivedBefore) stats.noteFast()
-            // And the slowest card keeps its name: a `maxShow` that dominates
-            // is one show's fetch, not the shape.
-            stats?.noteCard(
-                item.title,
-                SystemClock.elapsedRealtime() - cardStartedAtMs
-            )
-            repaired
+    ): List<UpNextItem> {
+        // F3.3 (smoothness round 2): repair 4 shows at a time, preserving the
+        // input order, instead of one after another.
+        val semaphore = Semaphore(UPCOMING_REPAIR_CONCURRENCY)
+        val results = arrayOfNulls<UpNextItem>(items.size)
+        coroutineScope {
+            items.mapIndexed { index, item ->
+                async {
+                    semaphore.withPermit {
+                        // Fail OPEN per card: this list feeds the whole rail, so one
+                        // show's unreadable detail must not cost the others their entries.
+                        // [safeSuspend] rethrows cancellation, so a superseding emission
+                        // still cancels this build as intended.
+                        val stats = upcomingRepairStats
+                        val derivedBefore = stats?.repairDerived ?: 0
+                        // The viewer's frames outrank a repaired air date (2026-12-10, F3).
+                        // This pass reads a season list per caught-up show and its answer is
+                        // one rail that is already published: a date landing a second later
+                        // is invisible, a step's frame is not. Before the card's own timing
+                        // starts, so a stand-aside is never charged to that show. The hero
+                        // holds the same lane (F1, 2026-12-11): it is the one thing on
+                        // screen while this runs.
+                        awaitHeroIdle()
+                        yieldToWalk()
+                        val cardStartedAtMs = SystemClock.elapsedRealtime()
+                        val repaired = safeSuspend { repairCaughtUpAirDate(item) } ?: item
+                        // F0: `fast` is every card that ended without going to a season
+                        // list - taken as-is, unrepairable, or failed open - so `n` always
+                        // splits into `fast` + `derived` and the paste's numbers add up.
+                        if (stats != null && stats.repairDerived == derivedBefore) stats.noteFast()
+                        // And the slowest card keeps its name: a `maxShow` that dominates
+                        // is one show's fetch, not the shape.
+                        stats?.noteCard(
+                            item.title,
+                            SystemClock.elapsedRealtime() - cardStartedAtMs
+                        )
+                        results[index] = repaired
+                    }
+                }
+            }.awaitAll()
         }
+        return results.mapIndexed { index, value -> value ?: items[index] }
+    }
 
     /** One card of [repairCaughtUpAirDates]; unchanged whenever it cannot help. */
     private suspend fun repairCaughtUpAirDate(item: UpNextItem): UpNextItem {
@@ -7403,7 +7386,7 @@ Log.d(
      * season only when the detail says it exists) and returns the first episode
      * [firstUnairedEpisode] accepts. Null when neither season has one.
      *
-     * The fetch is gated by [tmdbLookupSemaphore] like every other TMDB lookup
+     * The fetch is gated by [tmdbLookupGate] like every other TMDB lookup
      * on this path, so a cold derivation cannot burst the API, and it is served
      * from the season cache in the common case (Detail and the season browser
      * already warm it).
@@ -7428,7 +7411,7 @@ Log.d(
             upcomingRepairStats?.noteSeasonFetch()
             val episodes =
                 try {
-                    tmdbLookupSemaphore.withPermit {
+                    tmdbLookupGate.withPermit(TmdbLane.BACKGROUND) {
                         tmdbRepository.getSeasonEpisodes(
                             tvId = detail.id,
                             season = season,
@@ -7487,7 +7470,7 @@ Log.d(
         forceRefresh: Boolean = false
     ): TmdbDetail? =
         try {
-            tmdbLookupSemaphore.withPermit {
+            tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                 when {
                     parentId.startsWith("tmdb:", ignoreCase = true) ->
                         parentId
@@ -7535,7 +7518,7 @@ Log.d(
         forceRefresh: Boolean = false
     ): TmdbDetailLookup =
         try {
-            tmdbLookupSemaphore.withPermit {
+            tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                 tmdbRepository.lookupDetailForRawId(
                     parentId,
                     "series",
@@ -7640,7 +7623,9 @@ Log.d(
          * default is for a caller that has no build to be relative to.
          */
         clockMs: () -> Long = { SystemClock.elapsedRealtime() },
-        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null,
+        /** F6.1: called with the cards resolved so far, in batches. */
+        onPartial: suspend (List<UpNextItem>) -> Unit = {}
     ): List<UpNextItem>? {
 
         // S1 (spec 2026-11-28): the rows read. One query, and its row count is
@@ -7671,6 +7656,10 @@ Log.d(
                 }
             }
         val rowsMs = clockMs() - rowsStartedMs
+
+        // F2.5: size the season and detail caches from the account's show
+        // count so a large library does not evict entries the build needs.
+        sizeCachesForAccount(completedRows.size)
 
         if (completedRows.isEmpty()) {
             onWalk(
@@ -7724,14 +7713,25 @@ Log.d(
             } else if (rawId in knownUnresolved) {
                 flavorTmdbIds[rawId] = null
             } else {
-                unresolvedFlavorIds += rawId
+                // F6.2 (smoothness round 2): a `tmdb:<n>` id already carries
+                // its answer; parsing it avoids a full detail lookup.
+                val parsedTmdbId = rawId
+                    .takeIf { it.startsWith("tmdb:", ignoreCase = true) }
+                    ?.substringAfter(":")
+                    ?.toIntOrNull()
+                    ?.takeIf { it > 0 }
+                if (parsedTmdbId != null) {
+                    flavorTmdbIds[rawId] = parsedTmdbId
+                } else {
+                    unresolvedFlavorIds += rawId
+                }
             }
         }
         val flavorStartedMs = clockMs()
         // 2026-12-09 (round 6, F3): `flavorMs=17806` on the 11:34 paste is this
         // loop - 101 distinct ids, one detail lookup after another, all of it on
         // the walk's critical path. The build below already fans its candidates
-        // out behind [tmdbLookupSemaphore]; the flavor pass now does the same.
+        // out behind [tmdbLookupGate]; the flavor pass now does the same.
         // The semaphore still bounds the requests (seriesDetailFor takes its own
         // permit), the answer is the same because the map is filled by id, and an
         // unchanged input now costs the slowest lookup instead of their sum.
@@ -7754,11 +7754,13 @@ Log.d(
                 .forEach { (rawId, lookup) ->
                     val tmdbId = (lookup as? TmdbDetailLookup.Found)?.detail?.id
                     flavorTmdbIds[rawId] = tmdbId
-                    // F14a (2026-12-16): only a definitive "names no title"
-                    // verdict is remembered as a negative. A Transient failure
-                    // is an outage or timeout, not a fact about the id, and is
-                    // asked again next launch.
-                    if (lookup.namesNoTitle) resolvedUnresolvedIds += rawId
+                    // F14a (2026-12-16): a definitive "names no title" verdict
+                    // is remembered as a negative. F6.2 (smoothness round 2):
+                    // a transient failure is negative-cached too, with the
+                    // map's TTL, so it is not re-asked on every launch.
+                    if (lookup.namesNoTitle || lookup is TmdbDetailLookup.Transient) {
+                        resolvedUnresolvedIds += rawId
+                    }
                 }
         }
         val flavorMs = clockMs() - flavorStartedMs
@@ -7885,59 +7887,73 @@ Log.d(
         val freshRefetches =
             FinishedVerdictRefetches(RETURNING_FRESH_REFETCH_ATTEMPTS)
 
-        val built =
-            coroutineScope {
-                candidates
-                    .map { (parentId, row) ->
-                        async {
-                            semaphore.withPermit {
-                                // The viewer moving is the one thing this pass
-                                // yields to (2026-12-06): 2595 rows and ~35s of
-                                // work landed in the middle of a Home walk in
-                                // the 0.9.675 paste, and every frame of that walk
-                                // queued behind it. Inside the permit and before
-                                // the timing span, so the pass STANDS STILL (all
-                                // five workers waiting, no TMDB traffic) rather
-                                // than queueing behind one wait - and so a
-                                // stand-aside is never charged to a candidate's
-                                // build time.
-                                awaitHeroIdle()
-                                yieldToWalk()
-                                runCatchingCancellable {
-                                    val spans = LocalNextUpBuildSpans()
-                                    val startedMs = clockMs()
-                                    val item =
-                                        buildLocalNextUpItem(
-                                            parentId,
-                                            row,
-                                            caughtUpShows,
-                                            clockMs = clockMs,
-                                            spans = spans,
-                                            freshRefetches = freshRefetches,
-                                            furthestCompleted =
-                                                furthestCompletedByShow[
-                                                    flavorTmdbIds[parentId]
-                                                        ?.takeIf { id -> id > 0 }
-                                                        ?.let { id -> "tmdb:$id" }
-                                                        ?: "raw:$parentId"
-                                                ]
-                                        )
-                                    // Timed even when the build answers null: a
-                                    // candidate that resolves to no card still
-                                    // held a permit, so it is part of the wall.
-                                    buildTimings += spans.toTiming(
-                                        parentId = parentId,
-                                        totalMs = clockMs() - startedMs
+        val results = arrayOfNulls<UpNextItem>(candidates.size)
+        val resolvedSoFar = Collections.synchronizedList(mutableListOf<UpNextItem>())
+        val pendingPublish = Collections.synchronizedList(mutableListOf<UpNextItem>())
+        val publishMutex = Mutex()
+        coroutineScope {
+            candidates
+                .mapIndexed { index, (parentId, row) ->
+                    async {
+                        semaphore.withPermit {
+                            // The viewer moving is the one thing this pass
+                            // yields to (2026-12-06): 2595 rows and ~35s of
+                            // work landed in the middle of a Home walk in
+                            // the 0.9.675 paste, and every frame of that walk
+                            // queued behind it. Inside the permit and before
+                            // the timing span, so the pass STANDS STILL (all
+                            // five workers waiting, no TMDB traffic) rather
+                            // than queueing behind one wait - and so a
+                            // stand-aside is never charged to a candidate's
+                            // build time.
+                            awaitHeroIdle()
+                            yieldToWalk()
+                            val item = runCatchingCancellable {
+                                val spans = LocalNextUpBuildSpans()
+                                val startedMs = clockMs()
+                                val builtItem =
+                                    buildLocalNextUpItem(
+                                        parentId,
+                                        row,
+                                        caughtUpShows,
+                                        clockMs = clockMs,
+                                        spans = spans,
+                                        freshRefetches = freshRefetches,
+                                        furthestCompleted =
+                                            furthestCompletedByShow[
+                                                flavorTmdbIds[parentId]
+                                                    ?.takeIf { id -> id > 0 }
+                                                    ?.let { id -> "tmdb:$id" }
+                                                    ?: "raw:$parentId"
+                                            ]
                                     )
-                                    item
-                                }.getOrNull()
+                                // Timed even when the build answers null: a
+                                // candidate that resolves to no card still
+                                // held a permit, so it is part of the wall.
+                                buildTimings += spans.toTiming(
+                                    parentId = parentId,
+                                    totalMs = clockMs() - startedMs
+                                )
+                                builtItem
+                            }.getOrNull()
+                            results[index] = item
+                            if (item != null) {
+                                publishMutex.withLock {
+                                    resolvedSoFar.add(item)
+                                    pendingPublish.add(item)
+                                    if (pendingPublish.size >= CW_FEED_PUBLISH_BATCH) {
+                                        pendingPublish.clear()
+                                        onPartial(resolvedSoFar.toList())
+                                    }
+                                }
                             }
                         }
                     }
-                    .toList()
-                    .awaitAll()
-                    .filterNotNull()
-            }
+                }
+                .toList()
+                .awaitAll()
+        }
+        val built = results.filterNotNull()
 
         onWalk(
             LocalNextUpWalk(
@@ -8507,31 +8523,26 @@ Log.d(
             )
 
         spans.resolveStartedMs = clockMs()
+        // F6.1/F2.2 (smoothness round 2): resolve the continue point from the
+        // seasons near the viewer first. Only when that finds nothing does the
+        // full walk run, so a caught-up or far-gap show still gets the exact
+        // verdict the full resolve gave and no card is dropped.
         val resolved =
             resolveSeriesTargetFromSharedWatchedState(
                 parentId = parentId,
                 tmdbId = tmdbId,
                 simklSeason = null,
                 simklEpisode = null,
-                // F5e, the walk's build phase (2026-12-03): the seasons this
-                // show actually has, from the detail already in hand. This was
-                // the ONE season walk that still received none, so every
-                // candidate probed past the end of its own show - four 404s
-                // per batch, never cached - and the 14:48 paste on 0.9.640
-                // priced it: `tmdb ... season=4334`, `seasonSrc net:3811`,
-                // `evicted=season:4001` in a five-minute process, on a box
-                // whose Home walk then ran at a 33 ms median frame.
-                //
-                // The Continue Watching row has passed these since the F5e
-                // fix; the local next-up build was written a day later and
-                // inherited the null. Same shape, same helper, so the set of
-                // seasons asked for cannot drift between the two paths.
                 declaredSeasons = declaredSeasonsForShow,
-                // The resolver preloads again inside itself; without this it
-                // would load the very snapshot the preload above declined to
-                // wait for, on this candidate's clock. NOT nearPositionOnly:
-                // the build reads only season/episode/airDate/isResume, so the
-                // resolve semantics stay the full call's.
+                nearPositionOnly = true,
+                cacheOnlyTrackers = true
+            ) ?: resolveSeriesTargetFromSharedWatchedState(
+                parentId = parentId,
+                tmdbId = tmdbId,
+                simklSeason = null,
+                simklEpisode = null,
+                declaredSeasons = declaredSeasonsForShow,
+                nearPositionOnly = false,
                 cacheOnlyTrackers = true
             )
 
@@ -8844,11 +8855,12 @@ Log.d(
         tmdbId: Int?
     ): UpNextItem? {
 
+        // F7.4 (smoothness round 2): completed rows project hasArt only, not
+        // art URLs; the detail supplies the card's art.
         val poster =
-            row.poster?.takeIf { it.isNotBlank() }
-                ?: detail?.posterPath
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { TmdbRepository.POSTER_BASE + it }
+            detail?.posterPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { TmdbRepository.POSTER_BASE + it }
                 ?: return null
 
         // The Detail screen's order, on the rail (spec 2026-11-16): the row's own
@@ -8862,15 +8874,14 @@ Log.d(
                 sourceName = row.name,
                 detailName = detail?.name,
                 detailTitle = detail?.title,
-                sourceHasArtwork = !row.poster.isNullOrBlank()
+                sourceHasArtwork = row.hasArt
             )
                 ?: return null
 
         val backdrop =
-            row.backdropUrl?.takeIf { it.isNotBlank() }
-                ?: detail?.backdropPath
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { "https://image.tmdb.org/t/p/w780$it" }
+            detail?.backdropPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { "https://image.tmdb.org/t/p/w780$it" }
 
         // A recently aired episode is news - a premiere reads NEW SEASON (the
         // show is coming back, not one more episode), anything else NEW
@@ -8904,7 +8915,7 @@ Log.d(
             episodesRemaining = target.episodesRemaining,
             episodeThumbnail = target.episodeThumbnail,
             backdrop = backdrop,
-            clearLogo = row.clearLogo,
+            clearLogo = null,
             imdbRating = target.episodeRating,
             runtimeMinutes = advanceTimes.runtimeMinutes,
             remainingMinutes = advanceTimes.remainingMinutes,
@@ -9013,7 +9024,7 @@ Log.d(
 
             val episodes =
                 try {
-                    tmdbLookupSemaphore.withPermit {
+                    tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                         tmdbRepository.getSeasonEpisodes(
                             tmdbId,
                             season,
@@ -10157,13 +10168,43 @@ Log.d(
     private val showSeasonEpisodesCache =
         java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, Map<Int, List<ResolvedEpisode>>>>()
     private val showSeasonEpisodesTtlMs = 12L * 60L * 60L * 1000L
-    private val maxShowSeasonEpisodesShows = 128
+
+    /**
+     * Live cap for [showSeasonEpisodesCache], sized from the account's show
+     * count (smoothness round 2, F2.5). 128 was tuned for a small library; a
+     * 387-show account evicted entries the same build still needed.
+     */
+    @Volatile
+    private var maxShowSeasonEpisodesShows = 128
+
+    /**
+     * Sizes the season map and the repository's detail/season caps from the
+     * account's show count: the next power of two at or above the count, with
+     * a memory ceiling for low-RAM devices.
+     */
+    private fun sizeCachesForAccount(showCount: Int) {
+        if (showCount <= 0) return
+        var next = 1
+        while (next < showCount && next < 1 shl 20) next = next shl 1
+        val lowRam = runCatching {
+            val am = getApplication<Application>()
+                .getSystemService(android.content.Context.ACTIVITY_SERVICE)
+                as? android.app.ActivityManager
+            am?.isLowRamDevice == true
+        }.getOrDefault(false)
+        maxShowSeasonEpisodesShows = next.coerceIn(128, if (lowRam) 512 else 1024)
+        tmdbRepository.sizeCapsForAccount(showCount)
+    }
 
     /** Drops the oldest walked shows once the map is over its cap. */
     private fun pruneShowSeasonEpisodesCache() {
-        val over = showSeasonEpisodesCache.size - maxShowSeasonEpisodesShows
+        val cap = maxShowSeasonEpisodesShows
+        val over = showSeasonEpisodesCache.size - cap
         if (over <= 0) return
+        // Never evict an entry the in-flight build just touched (F2.5).
+        val cutoff = System.currentTimeMillis() - 30_000L
         showSeasonEpisodesCache.entries
+            .filter { it.value.first < cutoff }
             .sortedBy { it.value.first }
             .take(over)
             .forEach { showSeasonEpisodesCache.remove(it.key) }
@@ -11358,6 +11399,7 @@ Log.d(
             // creation. Re-subscribing picks up the active profile's DB -
             // including cloud rows pulled by SupabaseSync.onProfileSwitched.
             var lastAppliedFingerprint: CwMergeFingerprint? = null
+            var latestCwRows: List<WatchHistoryEntity> = emptyList()
             combine(
                 com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile,
                 _refreshTrigger
@@ -11372,6 +11414,7 @@ Log.d(
                         watchHistoryRepository.continueWatchingParentsFlow(),
                         watchHistoryRepository.completedStampFlow()
                     ) { rows, stamp ->
+                        latestCwRows = rows
                         cwMergeFingerprint(passProfileId, trigger, rows, stamp)
                     }
                 }
@@ -11381,7 +11424,7 @@ Log.d(
                 .debounce(UP_NEXT_DEBOUNCE_MS)
                 .collectLatest { fingerprint ->
                     val passProfileId = fingerprint.profileId
-                    val rawHistory = fingerprint.rows
+                    val rawHistory = latestCwRows
                     if (!cwHoldBypass(lastAppliedFingerprint, fingerprint)) {
                         val holdStartedMs =
                             android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
@@ -12057,7 +12100,10 @@ Log.d(
 
                     val resolveStartedAtMs = cwClockMs()
                     val target =
-                        if (cachedTotals == null || needsResolvedEpisode) {
+                        // F6.3 (smoothness round 2): cold totals no longer force
+                        // a resolve when the row already names the episode; the
+                        // deferred totals pass fills the counts in behind it.
+                        if (needsResolvedEpisode) {
                             resolveSeriesTargetFromSharedWatchedState(
                                 parentId = parentId,
                                 tmdbId = tmdbId,
@@ -12494,7 +12540,10 @@ Log.d(
                                     onCandidates = { localCandidateCount = it },
                                     onWalk = { walk = it },
                                     clockMs = cwClockMs,
-                                    completedRowsSnapshot = completedRowsSnapshot
+                                    completedRowsSnapshot = completedRowsSnapshot,
+                                    onPartial = { partial ->
+                                        arrivals.arriveLocalAdvance(partial)
+                                    }
                                 ).also { fresh ->
                                     if (fresh != null) {
                                         localNextUpCache =
@@ -12696,7 +12745,11 @@ Log.d(
                                             episodesTotal = resolved.episodesTotal,
                                             episodesRemaining =
                                                 resolved.episodesRemaining
-                                                    ?: card.episodesRemaining
+                                                    ?: card.episodesRemaining,
+                                            // F2.2: the full walk also settles the
+                                            // finale verdicts the near-only card held.
+                                            isSeasonFinale = resolved.isSeasonFinale,
+                                            isSeriesFinale = resolved.isSeriesFinale
                                         )
                                     }
                                 // Same two halves as the final local
@@ -12732,7 +12785,16 @@ Log.d(
 
                             launch {
 
-                                when (val simklResult = loadSimklUpNextItems()) {
+                                when (
+                                    val simklResult = loadSimklUpNextItems(
+                                        onPartial = { partial ->
+                                            arrivals.arrivePartial(
+                                                TrackerFeed.SIMKL,
+                                                partial
+                                            )
+                                        }
+                                    )
+                                ) {
 
                                     is SimklUpNextResult.Success ->
                                         arrivals.arrive(
@@ -12803,7 +12865,16 @@ Log.d(
                                 // included.
                                 if (paused == null) return@launch
 
-                                when (val next = loadTraktNextEpisodeUpNextItems()) {
+                                when (
+                                    val next = loadTraktNextEpisodeUpNextItems(
+                                        onPartial = { partial ->
+                                            arrivals.arrivePartial(
+                                                TrackerFeed.TRAKT,
+                                                paused + partial
+                                            )
+                                        }
+                                    )
+                                ) {
 
                                     is TraktNextUpResult.Success ->
                                         arrivals.arrive(
@@ -12842,7 +12913,16 @@ Log.d(
                             // precedence they had before this leg existed.
                             launch {
 
-                                when (val result = loadBingeCatUpNextItems()) {
+                                when (
+                                    val result = loadBingeCatUpNextItems(
+                                        onPartial = { partial ->
+                                            arrivals.arrivePartial(
+                                                TrackerFeed.BINGECAT,
+                                                partial
+                                            )
+                                        }
+                                    )
+                                ) {
 
                                     is BingeCatNextUpResult.Success ->
                                         arrivals.arrive(
@@ -13063,7 +13143,16 @@ Log.d(
                                 // cards stay on the rail.
                                 if (paused == null) return@launch
 
-                                when (val next = loadMdbListNextEpisodeUpNextItems()) {
+                                when (
+                                    val next = loadMdbListNextEpisodeUpNextItems(
+                                        onPartial = { partial ->
+                                            arrivals.arrivePartial(
+                                                TrackerFeed.MDBLIST,
+                                                paused + partial
+                                            )
+                                        }
+                                    )
+                                ) {
 
                                     is MdbListNextUpResult.Success ->
                                         arrivals.arrive(
@@ -13219,7 +13308,48 @@ Log.d(
         }
     }
 
-    private suspend fun loadSimklUpNextItems():
+    /**
+     * F2.3 (smoothness round 2): build [items] concurrently at [concurrency]
+     * and hand [onPartial] the accumulated cards every [batchSize] results, so
+     * a tracker leg publishes its first cards without waiting for the tail.
+     * The final returned list is the same set the old awaitAll produced.
+     */
+    private suspend fun <T, R> buildInRecencyBatches(
+        items: List<T>,
+        concurrency: Int,
+        batchSize: Int = CW_FEED_PUBLISH_BATCH,
+        build: suspend (T) -> R?,
+        onPartial: suspend (List<R>) -> Unit = {}
+    ): List<R> {
+        val semaphore = Semaphore(concurrency)
+        val all = Collections.synchronizedList(mutableListOf<R>())
+        val pending = Collections.synchronizedList(mutableListOf<R>())
+        val batchMutex = Mutex()
+        coroutineScope {
+            items.map { item ->
+                async {
+                    semaphore.withPermit {
+                        val result = runCatchingCancellable { build(item) }.getOrNull()
+                        if (result != null) {
+                            batchMutex.withLock {
+                                all.add(result)
+                                pending.add(result)
+                                if (pending.size >= batchSize) {
+                                    pending.clear()
+                                    onPartial(all.toList())
+                                }
+                            }
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        return all.toList()
+    }
+
+    private suspend fun loadSimklUpNextItems(
+        onPartial: suspend (List<UpNextItem>) -> Unit = {}
+    ):
         SimklUpNextResult {
 
         if (
@@ -13234,38 +13364,24 @@ Log.d(
                 simklRepository
                     .getContinueWatching()
 
-            val lookupSemaphore =
-                Semaphore(
-                    MAX_CONCURRENT_SIMKL_UP_NEXT_LOOKUPS
-                )
-
             val items =
-                coroutineScope {
-
-                    raw
-                        .filter { item ->
-                            !item.mediaType.trim().equals("movie", ignoreCase = true) ||
-                                (item.source == "playback" && (item.progress ?: 0f) > 0f)
-                        }
-                        .map { item ->
-
-                        async {
-
-                            lookupSemaphore.withPermit {
-
-                                buildSimklUpNextItem(
-                                    item,
-                                    // Continue Watching only: a show the
-                                    // resolver counts as finished is not a
-                                    // resume card (spec 2026-11-29, G8).
-                                    dropWhenCaughtUp = true
-                                )
-                            }
-                        }
-                    }
-                        .awaitAll()
-                        .filterNotNull()
-                }
+                buildInRecencyBatches(
+                    items = raw.filter { item ->
+                        !item.mediaType.trim().equals("movie", ignoreCase = true) ||
+                            (item.source == "playback" && (item.progress ?: 0f) > 0f)
+                    },
+                    concurrency = MAX_CONCURRENT_SIMKL_UP_NEXT_LOOKUPS,
+                    build = { item ->
+                        buildSimklUpNextItem(
+                            item,
+                            // Continue Watching only: a show the
+                            // resolver counts as finished is not a
+                            // resume card (spec 2026-11-29, G8).
+                            dropWhenCaughtUp = true
+                        )
+                    },
+                    onPartial = onPartial
+                )
 
             Log.d(
                 "HOME_UPNEXT",
@@ -13394,7 +13510,9 @@ Log.d(
      * memoized per-show index. No new network call, no new cache, no new
      * endpoint.
      */
-    private suspend fun loadMdbListNextEpisodeUpNextItems(): MdbListNextUpResult {
+    private suspend fun loadMdbListNextEpisodeUpNextItems(
+        onPartial: suspend (List<UpNextItem>) -> Unit = {}
+    ): MdbListNextUpResult {
         val appContext = getApplication<Application>()
 
         if (!MdbListClient.isConfigured(appContext)) {
@@ -13438,35 +13556,23 @@ Log.d(
 
             val showKeys = byShow.keys.toList()
 
-            val semaphore =
-                Semaphore(MDBLIST_UP_NEXT_CONCURRENCY)
-
             val built =
-                coroutineScope {
-                    showKeys
-                        .map { showKey ->
-
-                            async {
-
-                                semaphore.withPermit {
-
-                                    // One unresolvable show drops that row
-                                    // only, as every tracker builder does.
-                                    runCatchingCancellable {
-                                        buildTrackerNextEpisodeUpNextItem(
-                                            parentId = showKey,
-                                            watchedEpisodes = byShow.getValue(showKey),
-                                            idPrefix = "mdblist:next:",
-                                            resumeSource = ResumeSource.MDBLIST,
-                                            diagSource = "mdblist"
-                                        )
-                                    }.getOrNull()
-                                }
-                            }
-                        }
-                        .awaitAll()
-                        .filterNotNull()
-                }
+                buildInRecencyBatches(
+                    items = showKeys,
+                    concurrency = MDBLIST_UP_NEXT_CONCURRENCY,
+                    build = { showKey ->
+                        // One unresolvable show drops that row
+                        // only, as every tracker builder does.
+                        buildTrackerNextEpisodeUpNextItem(
+                            parentId = showKey,
+                            watchedEpisodes = byShow.getValue(showKey),
+                            idPrefix = "mdblist:next:",
+                            resumeSource = ResumeSource.MDBLIST,
+                            diagSource = "mdblist"
+                        )
+                    },
+                    onPartial = onPartial
+                )
 
             val items =
                 dedupeTrackerNextEpisodeCards(built)
@@ -13562,7 +13668,7 @@ Log.d(
         // The verdict, not just the detail: an MDBList session for an id that
         // names no title must not become a black card (see dropsZombieCard).
         val lookup = runCatchingCancellable {
-            tmdbLookupSemaphore.withPermit {
+            tmdbLookupGate.withPermit(TmdbLane.TRACKER_TAIL) {
                 tmdbRepository.lookupDetailForRawId(
                     navigationId,
                     if (session.isMovie) "movie" else "series"
@@ -13682,7 +13788,10 @@ Log.d(
                     parentId = navigationId,
                     tmdbId = tmdbShowId,
                     simklSeason = null,
-                    simklEpisode = null
+                    simklEpisode = null,
+                    // F2.1 (smoothness round 2): pass the seasons the detail
+                    // already declares so the walk does not probe past the end.
+                    declaredSeasons = declaredSeasonsOf(detail)
                 )
             } else {
                 null
@@ -13920,7 +14029,7 @@ Log.d(
         // The verdict, not just the detail: a Trakt session for an id that names
         // no title must not become a black card (see dropsZombieCard).
         val lookup = runCatchingCancellable {
-            tmdbLookupSemaphore.withPermit {
+            tmdbLookupGate.withPermit(TmdbLane.TRACKER_TAIL) {
                 tmdbRepository.lookupDetailForRawId(
                     navigationId,
                     if (session.isMovie) "movie" else "series"
@@ -14037,7 +14146,9 @@ Log.d(
      * snapshot's own order (most recently watched first) and trimmed like every
      * other leg; resolution runs under the paused leg's concurrency bound.
      */
-    private suspend fun loadTraktNextEpisodeUpNextItems(): TraktNextUpResult {
+    private suspend fun loadTraktNextEpisodeUpNextItems(
+        onPartial: suspend (List<UpNextItem>) -> Unit = {}
+    ): TraktNextUpResult {
         if (!traktRepository.isConfigured() || !traktRepository.hasToken()) {
             return TraktNextUpResult.NotConfigured
         }
@@ -14059,33 +14170,23 @@ Log.d(
                     }
                     .toList()
 
-            val semaphore = Semaphore(TRAKT_UP_NEXT_CONCURRENCY)
             val items =
-                coroutineScope {
-                    rows
-                        .map { (parentId, row) ->
-
-                            async {
-
-                                semaphore.withPermit {
-
-                                    // One unresolvable show drops that row
-                                    // only, as every tracker builder does.
-                                    runCatchingCancellable {
-                                        buildTrackerNextEpisodeUpNextItem(
-                                            parentId = parentId,
-                                            watchedEpisodes = row.episodes,
-                                            idPrefix = "trakt:next:",
-                                            resumeSource = ResumeSource.TRAKT,
-                                            diagSource = "trakt"
-                                        )
-                                    }.getOrNull()
-                                }
-                            }
-                        }
-                        .awaitAll()
-                        .filterNotNull()
-                }
+                buildInRecencyBatches(
+                    items = rows,
+                    concurrency = TRAKT_UP_NEXT_CONCURRENCY,
+                    build = { (parentId, row) ->
+                        // One unresolvable show drops that row
+                        // only, as every tracker builder does.
+                        buildTrackerNextEpisodeUpNextItem(
+                            parentId = parentId,
+                            watchedEpisodes = row.episodes,
+                            idPrefix = "trakt:next:",
+                            resumeSource = ResumeSource.TRAKT,
+                            diagSource = "trakt"
+                        )
+                    },
+                    onPartial = onPartial
+                )
 
             Log.d(
                 "HOME_UPNEXT",
@@ -14427,7 +14528,9 @@ Log.d(
      * card's preload so the watched-state union does not re-page the feed per
      * show (see [preloadWatchedEpisodeStateForShow]).
      */
-    private suspend fun loadBingeCatUpNextItems(): BingeCatNextUpResult {
+    private suspend fun loadBingeCatUpNextItems(
+        onPartial: suspend (List<UpNextItem>) -> Unit = {}
+    ): BingeCatNextUpResult {
         val repository = bingecatRepository
 
         if (!repository.isReady()) return BingeCatNextUpResult.NotConfigured
@@ -14466,10 +14569,9 @@ Log.d(
         // rather than paging the feed again (spec 2026-11-29, G5).
         suppressionBingeCatHistory = BingeCatHistoryRead.Read(snapshot)
 
-        val semaphore = Semaphore(BINGECAT_UP_NEXT_CONCURRENCY)
         val items =
-            coroutineScope {
-                snapshot.shows
+            buildInRecencyBatches(
+                items = snapshot.shows
                     .filter { show -> show.episodes.isNotEmpty() }
                     // The newest shows first, and only so many of them: the
                     // feed is newest-first, and the 19:55 TCL paste shows what
@@ -14477,30 +14579,20 @@ Log.d(
                     // launched=+724ms arrived=+113544ms cards=227`, 113 seconds
                     // for one leg on a 1.7GB box, while the rail had already
                     // painted its cards 110 seconds earlier.
-                    .take(MAX_BINGECAT_UP_NEXT_SHOWS)
-                    .map { show ->
-
-                        async {
-
-                            semaphore.withPermit {
-
-                                runCatchingCancellable {
-                                    buildTrackerNextEpisodeUpNextItem(
-                                        parentId = show.parentId,
-                                        watchedEpisodes = show.episodes,
-                                        idPrefix = "bingecat:next:",
-                                        resumeSource = ResumeSource.BINGECAT,
-                                        diagSource = "bingecat",
-                                        bingeCatHistory =
-                                            BingeCatHistoryRead.Read(snapshot)
-                                    )
-                                }.getOrNull()
-                            }
-                        }
-                    }
-                    .awaitAll()
-                    .filterNotNull()
-            }
+                    .take(MAX_BINGECAT_UP_NEXT_SHOWS),
+                concurrency = BINGECAT_UP_NEXT_CONCURRENCY,
+                build = { show ->
+                    buildTrackerNextEpisodeUpNextItem(
+                        parentId = show.parentId,
+                        watchedEpisodes = show.episodes,
+                        idPrefix = "bingecat:next:",
+                        resumeSource = ResumeSource.BINGECAT,
+                        diagSource = "bingecat",
+                        bingeCatHistory = BingeCatHistoryRead.Read(snapshot)
+                    )
+                },
+                onPartial = onPartial
+            )
 
         Log.d(
             "HOME_UPNEXT",
@@ -14551,7 +14643,7 @@ Log.d(
 
         val lookup =
             runCatchingCancellable {
-                tmdbLookupSemaphore.withPermit {
+                tmdbLookupGate.withPermit(TmdbLane.TRACKER_TAIL) {
                     tmdbRepository.lookupDetailForRawId(
                         parentId,
                         "series"
@@ -14621,7 +14713,9 @@ Log.d(
                 parentId = parentId,
                 tmdbId = numericTmdbId,
                 simklSeason = furthestWatched.first,
-                simklEpisode = furthestWatched.second
+                simklEpisode = furthestWatched.second,
+                // F2.1: the detail in hand names the seasons that exist.
+                declaredSeasons = declaredSeasonsOf(detail)
             ) ?: return null
 
         // The walk answered, but with nothing left to watch: a show whose
@@ -14873,8 +14967,8 @@ var episodesTotal: Int? = null
             val lookup =
                 try {
 
-                    tmdbLookupSemaphore
-                        .withPermit {
+                    tmdbLookupGate
+                        .withPermit(TmdbLane.TRACKER_TAIL) {
 
                             tmdbRepository
                                 .lookupDetailForRawId(
@@ -15014,7 +15108,10 @@ var episodesTotal: Int? = null
                             item.season,
 
                         simklEpisode =
-                            item.episode
+                            item.episode,
+
+                        // F2.1: the detail in hand names the seasons that exist.
+                        declaredSeasons = declaredSeasonsOf(detail)
                     )
 
                 if (
@@ -15556,127 +15653,97 @@ episodesTotal =
                     emptyList()
                 }
 
-            val simklCompletedEpisodes =
-                if (
-                    simklRepository.isConfigured() &&
-                    simklRepository.hasToken()
-                ) {
-
-                    try {
-
-                        (if (cacheOnlyTrackers) {
-                            simklRepository
-                                .getWatchedEpisodesForShowByImdbCachedOnly(
-                                    imdbId = parentId,
-                                    tmdbId = tmdbShowId
-                                )
-                        } else {
-                            simklRepository
-                                .getWatchedEpisodesForShowByImdb(
-                                    imdbId = parentId,
-                                    tmdbId = tmdbShowId
-                                )
-                        })
-                            // A null read did not answer (spec 2026-11-23, F1):
-                            // this merge takes it as no evidence, the same as a
-                            // failed read, rather than as an empty history.
-                            ?: run {
-                                trackerReadFailed = true
-                                if (cacheOnlyTrackers) coldTrackerLegs += "simkl"
-                                emptySet()
+            // F2.4 (smoothness round 2): the three tracker reads are independent
+            // snapshot lookups; run them together instead of one after another
+            // inside the preload permit.
+            val (simklCompletedEpisodes, mdbListCompletedEpisodes, traktCompletedEpisodes) =
+                coroutineScope {
+                    val simkl = async {
+                        if (simklRepository.isConfigured() && simklRepository.hasToken()) {
+                            try {
+                                val read = if (cacheOnlyTrackers) {
+                                    simklRepository.getWatchedEpisodesForShowByImdbCachedOnly(
+                                        imdbId = parentId,
+                                        tmdbId = tmdbShowId
+                                    )
+                                } else {
+                                    simklRepository.getWatchedEpisodesForShowByImdb(
+                                        imdbId = parentId,
+                                        tmdbId = tmdbShowId
+                                    )
+                                }
+                                if (read == null) {
+                                    Triple(emptySet<Pair<Int, Int>>(), true, "simkl")
+                                } else {
+                                    Triple(read, false, null)
+                                }
+                            } catch (_: Exception) {
+                                Triple(emptySet<Pair<Int, Int>>(), true, null)
                             }
-
-                    } catch (_: Exception) {
-                        trackerReadFailed = true
-                        emptySet()
-                    }
-
-                } else {
-                    emptySet()
-                }
-
-            /*
-             * MDBList's watched episodes for this show, so a viewer who runs
-             * MDBList but no Simkl gets the same watched-state treatment
-             * Simkl users already had. Guarded on isConfigured and read from
-             * the same cached snapshot the badges use, so it normally costs a
-             * map lookup; an unset key, an offline fetch or a spent request
-             * budget come back as NO ANSWER (null, spec 2026-11-23 F1), which
-             * the merge below reads as "no evidence" rather than "nothing
-             * watched" (the local rows and Simkl's set still answer).
-             */
-            val mdbListCompletedEpisodes =
-                if (MdbListClient.isConfigured(getApplication())) {
-
-                    try {
-
-                        (if (cacheOnlyTrackers) {
-                            MdbListClient
-                                .watchedEpisodesForShowCachedOnly(
-                                    context = getApplication(),
-                                    showKeys = showParentIds
-                                )
                         } else {
-                            MdbListClient
-                                .watchedEpisodesForShow(
-                                    context = getApplication(),
-                                    showKeys = showParentIds
-                                )
-                        })
-                            ?: run {
-                                trackerReadFailed = true
-                                if (cacheOnlyTrackers) coldTrackerLegs += "mdblist"
-                                emptySet()
-                            }
-
-                    } catch (_: Exception) {
-                        trackerReadFailed = true
-                        emptySet()
+                            Triple(emptySet<Pair<Int, Int>>(), false, null)
+                        }
                     }
-
-                } else {
-                    emptySet()
-                }
-
-            /*
-             * Trakt's watched episodes for this show. Guarded on its own
-             * client id and token, and read from its cached /sync/watched
-             * snapshot, so it normally costs a lookup. A failed read is
-             * "no evidence" - the same trackerReadFailed distinction Simkl and
-             * MDBList already make - rather than "nothing watched".
-             */
-            val traktCompletedEpisodes =
-                if (
-                    traktRepository.isConfigured() &&
-                    traktRepository.hasToken()
-                ) {
-
-                    try {
-
-                        (if (cacheOnlyTrackers) {
-                            traktRepository
-                                .watchedEpisodesForShowCachedOnly(
-                                    showKeys = showParentIds
-                                )
+                    val mdb = async {
+                        if (MdbListClient.isConfigured(getApplication())) {
+                            try {
+                                val read = if (cacheOnlyTrackers) {
+                                    MdbListClient.watchedEpisodesForShowCachedOnly(
+                                        context = getApplication(),
+                                        showKeys = showParentIds
+                                    )
+                                } else {
+                                    MdbListClient.watchedEpisodesForShow(
+                                        context = getApplication(),
+                                        showKeys = showParentIds
+                                    )
+                                }
+                                if (read == null) {
+                                    Triple(emptySet<Pair<Int, Int>>(), true, "mdblist")
+                                } else {
+                                    Triple(read, false, null)
+                                }
+                            } catch (_: Exception) {
+                                Triple(emptySet<Pair<Int, Int>>(), true, null)
+                            }
                         } else {
-                            traktRepository
-                                .watchedEpisodesForShow(
-                                    showKeys = showParentIds
-                                )
-                        })
-                            ?: run {
-                                trackerReadFailed = true
-                                if (cacheOnlyTrackers) coldTrackerLegs += "trakt"
-                                emptySet()
-                            }
-
-                    } catch (_: Exception) {
-                        trackerReadFailed = true
-                        emptySet()
+                            Triple(emptySet<Pair<Int, Int>>(), false, null)
+                        }
                     }
-
-                } else {
-                    emptySet()
+                    val trakt = async {
+                        if (traktRepository.isConfigured() && traktRepository.hasToken()) {
+                            try {
+                                val read = if (cacheOnlyTrackers) {
+                                    traktRepository.watchedEpisodesForShowCachedOnly(
+                                        showKeys = showParentIds
+                                    )
+                                } else {
+                                    traktRepository.watchedEpisodesForShow(
+                                        showKeys = showParentIds
+                                    )
+                                }
+                                if (read == null) {
+                                    Triple(emptySet<Pair<Int, Int>>(), true, "trakt")
+                                } else {
+                                    Triple(read, false, null)
+                                }
+                            } catch (_: Exception) {
+                                Triple(emptySet<Pair<Int, Int>>(), true, null)
+                            }
+                        } else {
+                            Triple(emptySet<Pair<Int, Int>>(), false, null)
+                        }
+                    }
+                    val s = simkl.await()
+                    val m = mdb.await()
+                    val t = trakt.await()
+                    trackerReadFailed = s.second || m.second || t.second
+                    if (cacheOnlyTrackers) {
+                        s.third?.let { coldTrackerLegs += it }
+                        m.third?.let { coldTrackerLegs += it }
+                        t.third?.let { coldTrackerLegs += it }
+                    }
+                    Triple(s.first, m.first, t.first)
                 }
 
             /*
@@ -15877,6 +15944,14 @@ private data class PendingShowTotals(
     val declaredSeasons: List<Int>?
 )
 
+private fun declaredSeasonsOf(detail: TmdbDetail?): List<Int>? =
+    cwSeasonsToWalk(
+        seasons = detail?.seasons?.map { season ->
+            CwSeasonDecl(season.seasonNumber, season.episodeCount)
+        },
+        nextEpisodeSeason = detail?.nextEpisodeToAir?.seasonNumber
+    )
+
 private suspend fun resolveSeriesTargetFromSharedWatchedState(
     parentId: String,
     tmdbId: Int,
@@ -16067,7 +16142,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
             probeThrough = 50
         ) { s ->
             try {
-                tmdbLookupSemaphore.withPermit {
+                tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                     tmdbRepository.getSeasonEpisodes(
                         tmdbId,
                         s,
@@ -16203,7 +16278,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
 
         val detail =
             try {
-                tmdbLookupSemaphore.withPermit {
+                tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                     tmdbRepository.getDetailByTmdbId(
                         tmdbId,
                         "tv"
@@ -16605,7 +16680,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
 
         val resumeEpisodes =
             try {
-                tmdbLookupSemaphore.withPermit {
+                tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                     tmdbRepository.getSeasonEpisodes(
                         tmdbId,
                         resume.season,
@@ -16696,15 +16771,19 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                         )
                     },
 
+                // F2.2: a near-only walk has not seen the whole show, so it
+                // holds the finale verdicts for the deferred totals pass.
                 isSeasonFinale =
-                    seasonFinaleFor(
-                        resume.season,
-                        matchedResumeEpisode
-                            .episodeNumber
-                    ),
+                    countingFromWalk &&
+                        seasonFinaleFor(
+                            resume.season,
+                            matchedResumeEpisode
+                                .episodeNumber
+                        ),
 
                 isSeriesFinale =
-                    isSeriesEnded(tmdbId) &&
+                    countingFromWalk &&
+                        isSeriesEnded(tmdbId) &&
                         seriesFinaleFor(
                             resume.season,
                             matchedResumeEpisode
@@ -16728,7 +16807,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
 
     val currentSeasonEpisodes =
         try {
-            tmdbLookupSemaphore.withPermit {
+            tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                 tmdbRepository.getSeasonEpisodes(
                     tmdbId,
                     startingSeason,
@@ -16848,14 +16927,16 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                 },
 
                 isSeasonFinale =
-                    seasonFinaleFor(
-                        startingSeason,
-                        nextUnwatchedInSeason
-                            .episodeNumber
-                    ),
+                    countingFromWalk &&
+                        seasonFinaleFor(
+                            startingSeason,
+                            nextUnwatchedInSeason
+                                .episodeNumber
+                        ),
 
                 isSeriesFinale =
-                    isSeriesEnded(tmdbId) &&
+                    countingFromWalk &&
+                        isSeriesEnded(tmdbId) &&
                         seriesFinaleFor(
                             startingSeason,
                             nextUnwatchedInSeason
@@ -16923,7 +17004,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
 
         val seasonEpisodes =
             try {
-                tmdbLookupSemaphore.withPermit {
+                tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                     tmdbRepository.getSeasonEpisodes(
                         tmdbId,
                         futureSeason,
@@ -17037,14 +17118,16 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                     },
 
                 isSeasonFinale =
-                    seasonFinaleFor(
-                        futureSeason,
-                        firstUnwatchedAired
-                            .episodeNumber
-                    ),
+                    countingFromWalk &&
+                        seasonFinaleFor(
+                            futureSeason,
+                            firstUnwatchedAired
+                                .episodeNumber
+                        ),
 
                 isSeriesFinale =
-                    isSeriesEnded(tmdbId) &&
+                    countingFromWalk &&
+                        isSeriesEnded(tmdbId) &&
                         seriesFinaleFor(
                             futureSeason,
                             firstUnwatchedAired
@@ -17206,7 +17289,7 @@ private suspend fun calculateEpisodesRemaining(
 
         val seasonEpisodes =
             try {
-                tmdbLookupSemaphore.withPermit {
+                tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                     tmdbRepository.getSeasonEpisodes(
                         tmdbId,
                         season,
@@ -17399,43 +17482,24 @@ private suspend fun calculateEpisodesRemaining(
         val startedAtMs =
             android.os.SystemClock.elapsedRealtime()
 
-        // F1 (spec 2026-11-15): the parts of the 493ms, timed apart. `startedAt`
-        // to `acquiredAt` is the SEMAPHORE QUEUE - a rail of cards behind six
-        // permits - and `acquiredAt` to the answer is the lookup itself. Those
-        // two want different fixes, and the average in the paste could not tell
-        // them apart.
-        var acquiredAtMs = startedAtMs
+        // F1.1/F1.3 (smoothness round 2): one art system. Home now goes
+        // through the global cache, so there is one six-permit pool and one
+        // disk row per art key. The cache checks memory and disk before the
+        // permit and wraps only the network leg.
         var lookupSource = "unknown"
+        val resolution = runCatchingCancellable {
+            com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
+                .resolveDetailed(
+                    context = getApplication(),
+                    request = request,
+                    onSource = { lookupSource = it }
+                )
+        }.getOrNull()
 
-        val fetched =
-            landscapeArtSemaphore.withPermit {
-                acquiredAtMs = android.os.SystemClock.elapsedRealtime()
+        val art = resolution?.raw ?: (null to null)
 
-                runCatchingCancellable {
-
-                    tmdbRepository.fetchEnrichedMetaCached(
-                        imdbId = request.id,
-                        type = request.type,
-                        // Where the answer came from - mem, disk, net, or another
-                        // card's fetch already in flight - counted at the one
-                        // place that knows (see the parameter's own note).
-                        onSource = { lookupSource = it }
-                    )
-                }
-            }
-
-        val detail = fetched.getOrNull()
-
-        PerfTrace.record("home.artWait", acquiredAtMs - startedAtMs)
+        PerfTrace.record("home.artWait", resolution?.waitMs ?: 0L)
         PerfTrace.recordCount("home.artSrc.$lookupSource", 1)
-
-        val art =
-            resolveFanartLandscapeArt(
-                fanart = fanartArtRepository,
-                detail = detail,
-                request = request,
-                tmdbArt = detail.landscapeArtUrls(overrides = emptyMap())
-            )
 
         val elapsedMs =
             android.os.SystemClock.elapsedRealtime() - startedAtMs
@@ -17452,7 +17516,7 @@ private suspend fun calculateEpisodesRemaining(
             // ANSWER is evidence. A fetch that failed says nothing about the
             // title's art, and remembering it for a fortnight would keep the
             // backdrop off a card that has one.
-            if (fetched.isSuccess) rememberLandscapeEmptyAnswer(key)
+            if (resolution?.answered == true) rememberLandscapeEmptyAnswer(key)
         }
 
         rememberLandscapeLookup(key, art)
@@ -17657,17 +17721,74 @@ private suspend fun calculateEpisodesRemaining(
      * has since been switched away from is left alone, for the same reason the
      * publish path refuses to repaint it.
      */
+    @Volatile
+    private var landscapeWarmGeneration = 0L
+
+    @Volatile
+    private var landscapeWarmEpoch = 0L
+
+    @Volatile
+    private var landscapeWarmRunning = false
+
+    /**
+     * F1.2 (smoothness round 2): warm the visible window first, off Main, and
+     * stand aside while the viewer walks. A rail change reprioritizes the warm
+     * by bumping the generation; the old pass stops at its next chunk boundary
+     * without cancelling the lookups already in flight.
+     */
     private fun warmLandscapeArt(rails: List<Rail>, buildEpoch: Long) {
         if (rails.isEmpty()) return
-        viewModelScope.launch {
-            for (rail in rails) {
-                applyLandscapeArt(
-                    railKey = railKeyOf(rail),
-                    items = rail.items,
-                    buildEpoch = buildEpoch
-                )
+        landscapeWarmEpoch = buildEpoch
+        val generation = ++landscapeWarmGeneration
+        landscapeWarmRunning = true
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                for (rail in orderRailsForWarm(rails)) {
+                    if (generation != landscapeWarmGeneration) return@launch
+                    if (buildEpoch != railBuildEpoch) return@launch
+                    yieldToWalk()
+                    if (generation != landscapeWarmGeneration) return@launch
+                    applyLandscapeArt(
+                        railKey = railKeyOf(rail),
+                        items = rail.items,
+                        buildEpoch = buildEpoch,
+                        chunked = true,
+                        generation = generation
+                    )
+                }
+            } finally {
+                if (generation == landscapeWarmGeneration) {
+                    landscapeWarmRunning = false
+                }
             }
         }
+    }
+
+    /** Visible window, then lookahead, then the rail tail. */
+    private fun orderRailsForWarm(rails: List<Rail>): List<Rail> {
+        if (rails.size <= 1) return rails
+        val visible = railScrollIndex.coerceIn(0, rails.size - 1)
+        val windowStart = (visible - 1).coerceAtLeast(0)
+        val windowEnd = (visible + 2).coerceAtMost(rails.size - 1)
+        val visibleWindow = rails.subList(windowStart, windowEnd + 1)
+        val lookaheadStart = windowEnd + 1
+        val lookaheadEnd = (lookaheadStart + 3).coerceAtMost(rails.size)
+        val lookahead = if (lookaheadStart < lookaheadEnd) {
+            rails.subList(lookaheadStart, lookaheadEnd)
+        } else {
+            emptyList()
+        }
+        val tail = rails.filterIndexed { index, _ ->
+            index < windowStart || index >= lookaheadEnd
+        }
+        return visibleWindow + lookahead + tail
+    }
+
+    private fun reprioritizeLandscapeWarm() {
+        if (!landscapeWarmRunning) return
+        val rails = _rails.value
+        if (rails.isEmpty()) return
+        warmLandscapeArt(rails, landscapeWarmEpoch)
     }
 
     /**
@@ -17688,7 +17809,9 @@ private suspend fun calculateEpisodesRemaining(
     private suspend fun applyLandscapeArt(
         railKey: String,
         items: List<MetaPreview>,
-        buildEpoch: Long
+        buildEpoch: Long,
+        chunked: Boolean = false,
+        generation: Long = 0L
     ) {
         // Both routes count as known: the art this build already resolved
         // ([_railArt]) and the art inherited from the screen it replaced
@@ -17713,18 +17836,35 @@ private suspend fun calculateEpisodesRemaining(
 
         if (missing.isEmpty()) return
 
-        val art =
-            resolveLandscapeArt(
-                metas = missing,
-                tmdbOnly = railInfo[railKey]?.pinned == true
-            )
+        val tmdbOnly = railInfo[railKey]?.pinned == true
 
-        if (art.isEmpty()) return
+        if (!chunked) {
+            val art = resolveLandscapeArt(metas = missing, tmdbOnly = tmdbOnly)
+            if (art.isEmpty()) return
+            if (buildEpoch != railBuildEpoch) return
+            mergeRailArt(railKey, art)
+            return
+        }
 
-        // The profile this belonged to has been switched away from, so its art
-        // must not land on the new profile's rail of the same key.
-        if (buildEpoch != railBuildEpoch) return
+        // F1.2: resolve the visible cards in small chunks, yielding between
+        // them, so a card entering the viewport never waits behind the whole
+        // rail's tail.
+        for (chunk in missing.chunked(LANDSCAPE_WARM_CHUNK)) {
+            if (generation != 0L && generation != landscapeWarmGeneration) return
+            if (buildEpoch != railBuildEpoch) return
+            yieldToWalk()
+            if (generation != 0L && generation != landscapeWarmGeneration) return
+            val art = resolveLandscapeArt(metas = chunk, tmdbOnly = tmdbOnly)
+            if (art.isEmpty()) continue
+            if (buildEpoch != railBuildEpoch) return
+            mergeRailArt(railKey, art)
+        }
+    }
 
+    private fun mergeRailArt(
+        railKey: String,
+        art: Map<String, Pair<String?, String?>>
+    ) {
         // Beside the rails, not inside them (item 3b): the list identity is what
         // every screen-side derivation is keyed on, and one rail's artwork
         // arriving must not re-run the hidden-titles and hide-watched passes.
@@ -18252,7 +18392,15 @@ private suspend fun calculateEpisodesRemaining(
                                     onRailReady = { rail ->
                                         val ordered =
                                             synchronized(streamedKidsRails) {
-                                                streamedKidsRails += rail
+                                                val key = railKeyOf(rail)
+                                                val index = streamedKidsRails.indexOfFirst { existing ->
+                                                    railKeyOf(existing) == key
+                                                }
+                                                if (index >= 0) {
+                                                    streamedKidsRails[index] = rail
+                                                } else {
+                                                    streamedKidsRails += rail
+                                                }
                                                 streamedKidsRails.toList()
                                             }
                                         publishPinnedInPlace(
@@ -19453,14 +19601,43 @@ private suspend fun calculateEpisodesRemaining(
         // The raw-row budget. Only the six kids rails raise it; every other
         // caller keeps the shared default.
         maxPage: Int = PINNED_RAIL_MAX_PAGE,
+        // F4.1 (smoothness round 2): fetch pages concurrently, publish early,
+        // then deepen behind the publish.
+        concurrentPages: Int = 1,
+        earlyTarget: Int = 0,
+        onPartial: suspend (List<MetaPreview>) -> Unit = {}
     ): List<MetaPreview> {
         val kept = LinkedHashMap<String, MetaPreview>()
         var page = 1
+        var earlyPublished = false
         while (page <= maxPage && kept.size < target) {
-            val items = runCatchingCancellable { fetchPage(page) }.getOrNull().orEmpty()
-            if (items.isEmpty()) break
-            filter(items.map(toMeta)).forEach { meta -> kept.putIfAbsent(meta.id, meta) }
-            page++
+            val batchSize = concurrentPages.coerceAtLeast(1)
+            val pages = (page until minOf(page + batchSize, maxPage + 1)).toList()
+            val fetched = coroutineScope {
+                pages.map { p ->
+                    async {
+                        runCatchingCancellable { fetchPage(p) }.getOrNull().orEmpty()
+                    }
+                }.awaitAll()
+            }
+            var stop = false
+            for (items in fetched) {
+                if (items.isEmpty()) {
+                    stop = true
+                    break
+                }
+                filter(items.map(toMeta)).forEach { meta -> kept.putIfAbsent(meta.id, meta) }
+                if (earlyTarget > 0 && !earlyPublished && kept.size >= earlyTarget) {
+                    earlyPublished = true
+                    onPartial(kept.values.toList())
+                }
+                if (kept.size >= target) break
+            }
+            if (stop) break
+            page += pages.size
+        }
+        if (earlyTarget > 0 && !earlyPublished && kept.isNotEmpty()) {
+            onPartial(kept.values.toList())
         }
         return kept.values.toList()
     }
@@ -19575,27 +19752,55 @@ private suspend fun calculateEpisodesRemaining(
             visibleQueries.map { query ->
                 async {
                     try {
-                        // Read pages until enough rows have SURVIVED the
-                        // filters - see [deepenPinnedRail]. A single page is
-                        // twenty raw rows, and the digital and ceiling passes
-                        // can cut that to a handful (or to nothing at all:
-                        // "New Kids Shows" came back empty).
+                        fun buildRail(items: List<MetaPreview>): Rail {
+                            val built = Rail(
+                                addonName = KIDS_ADDON_NAME,
+                                catalogName = query.catalogName,
+                                type = query.type,
+                                items = items,
+                                catalogId = query.catalogId,
+                                baseUrl = null,
+                                landscapeArt = previousLandscapeArt[
+                                    railKeyOf(
+                                        KIDS_ADDON_NAME,
+                                        query.catalogId,
+                                        query.type
+                                    )
+                                ] ?: emptyMap(),
+                                // "Top Kids Movies" is a standing, and its two new
+                                // siblings are the same kind of app-built row.
+                                ranked = true
+                            )
+                            railInfo[railKeyOf(built)] = RailInfo(
+                                addonName = KIDS_ADDON_NAME,
+                                catalogId = built.catalogId ?: "",
+                                catalogType = built.type,
+                                catalogRawName = built.catalogName,
+                                baseUrl = "",
+                                hideUpcoming = hideUpcoming,
+                                landscapeCards = landscapeCards,
+                                pinned = true
+                            )
+                            exhaustedRails.add(railKeyOf(built))
+                            return built
+                        }
+
+                        // F4.1 (smoothness round 2): pages 1-6 concurrent per
+                        // rail, publish at ~40 items, deepen to 120 behind the
+                        // publish. The ceiling stays inline in discoverKB.
                         val filtered = deepenPinnedRail(
                             target = PINNED_RAIL_TARGET_ITEMS,
-                            // Six kids rails only, and their own budget: the
-                            // English-original filter shrinks the raw pool, so
-                            // the kids path does not inherit the loop's default
-                            // silently. Since spec 2026-11-30 F2 that budget is
-                            // the shared eight pages (it was twelve), so one
-                            // cold kids build is at most 48 discover calls.
-                            // The loop still stops early when full.
                             maxPage = KIDS_RAIL_MAX_PAGE,
+                            concurrentPages = 6,
+                            earlyTarget = 40,
                             fetchPage = { page ->
                                 tmdbRepository.discoverKB(
                                     mediaType = query.mediaType,
                                     page = page,
                                     sortBy = query.sortBy,
-                                    filters = query.filters
+                                    filters = query.filters,
+                                    // The behind pass owns the digital filter.
+                                    applyDigitalFilter = false
                                 )
                             },
                             toMeta = { item ->
@@ -19620,66 +19825,19 @@ private suspend fun calculateEpisodesRemaining(
                                     tmdbRating = item.voteAverage?.takeIf { it > 0.0 }
                                 )
                             },
-                            // Upcoming only (spec 2026-11-29, F2b/F2c).
-                            //
-                            // The ceiling re-check that used to be here was
-                            // belt-and-braces over what [discoverKB] already
-                            // did: it runs `kidsFilterItems` over every page it
-                            // returns when kids mode is on, so every meta in
-                            // this list has passed the ceiling - and that is
-                            // still the inline gate, not a deferred one.
-                            // Re-running it resolved a US certification per
-                            // title under the shared six permits, twenty titles
-                            // a page, six rails deep: the paste's
-                            // `catalogFilter=2558ms` average was mostly this.
-                            //
-                            // The digital-release verdict is the one pass that
-                            // moves behind: it goes into [verdictsBehind] below
-                            // and is paid after the rows are on screen, through
-                            // the same ById/year-gated/memoised path every other
-                            // behind pass uses. Upcoming stays here because it
-                            // is a date compare on the item itself - a page
-                            // whose not-yet-released rows still counted would
-                            // just fetch pages for titles it then drops.
                             filter = { metas ->
                                 if (hideUpcoming) filterUpcoming(metas) else metas
+                            },
+                            onPartial = { partial ->
+                                if (partial.isNotEmpty()) {
+                                    onRailReady(buildRail(partial))
+                                }
                             }
                         )
 
                         if (filtered.isEmpty()) return@async null
 
-                        val rail = Rail(
-                            addonName = KIDS_ADDON_NAME,
-                            catalogName = query.catalogName,
-                            type = query.type,
-                            items = filtered,
-                            catalogId = query.catalogId,
-                            baseUrl = null,
-                            landscapeArt = previousLandscapeArt[
-                                railKeyOf(
-                                    KIDS_ADDON_NAME,
-                                    query.catalogId,
-                                    query.type
-                                )
-                            ] ?: emptyMap(),
-                            // "Top Kids Movies" is a standing, and its two new
-                            // siblings are the same kind of app-built row.
-                            ranked = true
-                        )
-
-                        railInfo[railKeyOf(rail)] = RailInfo(
-                            addonName = KIDS_ADDON_NAME,
-                            catalogId = rail.catalogId ?: "",
-                            catalogType = rail.type,
-                            catalogRawName = rail.catalogName,
-                            baseUrl = "",
-                            hideUpcoming = hideUpcoming,
-                            landscapeCards = landscapeCards,
-                            pinned = true
-                        )
-
-                        // The source is one fixed TMDB page — no pagination.
-                        exhaustedRails.add(railKeyOf(rail))
+                        val rail = buildRail(filtered)
 
                         // The verdicts this row owes (F2b): its own items, after
                         // the ceiling (inline in the fetch) and the upcoming
@@ -20615,6 +20773,19 @@ private suspend fun calculateEpisodesRemaining(
 
         observeUpcomingSchedule()
 
+        // F3.1/F5 (smoothness round 2): background revalidation republishes
+        // the rails once the fresh answer lands.
+        viewModelScope.launch {
+            airDateRepository.updates.collect {
+                refreshUpNext()
+            }
+        }
+        viewModelScope.launch {
+            bingecatRepository.watchedHistoryUpdates.collect {
+                refreshUpNext()
+            }
+        }
+
         // The personalized row, built beside the rails rather than inside
         // them: Home's first paint, hero and every other rail never wait for
         // it (see refreshTopPicks).
@@ -20808,6 +20979,9 @@ private suspend fun calculateEpisodesRemaining(
          * cost before the memo existed.
          */
         private const val LANDSCAPE_MEMO_MAX_KEYS = 2_000
+
+        /** Cards resolved per chunk while warming a rail (F1.2). */
+        private const val LANDSCAPE_WARM_CHUNK = 8
 
         /**
          * How often the Continue Watching suppression snapshot is revalidated
@@ -21286,6 +21460,9 @@ private suspend fun calculateEpisodesRemaining(
 
         private const val UP_NEXT_SEASON_BATCH =
             4
+
+        /** Cards per incremental tracker publish (smoothness round 2, F2.3). */
+        private const val CW_FEED_PUBLISH_BATCH = 25
 
         private const val TRAKT_UP_NEXT_CONCURRENCY =
             4

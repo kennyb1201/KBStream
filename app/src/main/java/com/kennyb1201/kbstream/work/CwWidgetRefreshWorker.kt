@@ -32,6 +32,15 @@ class CwWidgetRefreshWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
+        // F7.5 (smoothness round 2): defer a periodic round during playback.
+        when (WorkPolicies.playbackDeferDecision(
+            com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive,
+            runAttemptCount
+        )) {
+            WorkPolicies.PlaybackDeferDecision.DEFER -> return Result.retry()
+            WorkPolicies.PlaybackDeferDecision.SKIP -> return Result.success()
+            WorkPolicies.PlaybackDeferDecision.RUN -> Unit
+        }
         val context = applicationContext
         if (!CwWidgetUpdater.hasInstances(context)) {
             // The last widget went away while this round was in flight.

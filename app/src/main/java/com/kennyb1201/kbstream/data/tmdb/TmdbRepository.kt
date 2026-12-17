@@ -38,6 +38,7 @@ import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -1004,6 +1005,42 @@ class TmdbRepository private constructor(context: Context) :
     private val MAX_DETAIL_ENTRIES = 150
 
     /**
+     * The live detail cap, sized from the account's show count (smoothness
+     * round 2, F2.5). 150 was tuned for a small library; a 387-show account
+     * evicted entries the same build still needed. The cap is the next power of
+     * two at or above the show count, bounded by the default floor and a
+     * memory ceiling for low-RAM devices.
+     */
+    @Volatile
+    private var detailCap = MAX_DETAIL_ENTRIES
+
+    /** The live season cap, sized with [detailCap]. */
+    @Volatile
+    private var seasonCap = MAX_SEASON_ENTRIES
+
+    /**
+     * Sizes the detail and season caps from the account's show count.
+     *
+     * Called when a Continue Watching build knows the account size. The cap is
+     * the next power of two at or above the count, never below the old default
+     * and never above the memory ceiling (half the ceiling on a low-RAM box).
+     */
+    fun sizeCapsForAccount(showCount: Int) {
+        if (showCount <= 0) return
+        var next = 1
+        while (next < showCount && next < 1 shl 20) next = next shl 1
+        val lowRam = runCatching {
+            val am = appContext.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+                as? android.app.ActivityManager
+            am?.isLowRamDevice == true
+        }.getOrDefault(false)
+        val detailCeiling = if (lowRam) 256 else 512
+        detailCap = next.coerceIn(MAX_DETAIL_ENTRIES, detailCeiling)
+        val seasonCeiling = if (lowRam) 6_000 else 12_000
+        seasonCap = (next * 4).coerceIn(MAX_SEASON_ENTRIES, seasonCeiling)
+    }
+
+    /**
      * Season payloads, which are small (a list of episode stubs) and are the
      * busiest cache in the app: Detail's EPISODES section, Continue Watching's
      * finale walk and the Upcoming repair all resolve through it.
@@ -1129,9 +1166,10 @@ class TmdbRepository private constructor(context: Context) :
         // Every map here keeps its timestamp in Pair.first, which is the stamp
         // evictOldest orders by. The returns are the three in-scope caches'
         // eviction counts, for the diagnostics rate (spec 2026-11-15).
-        pruneCache(detailCache, MAX_DETAIL_ENTRIES) { it.first }
-        railEvictions.addAndGet(pruneCache(railDetailCache, MAX_DETAIL_ENTRIES) { it.first })
-        seasonEvictions.addAndGet(pruneCache(seasonEpisodesCache, MAX_SEASON_ENTRIES) { it.first })
+        val now = System.currentTimeMillis()
+        pruneCache(detailCache, detailCap, now) { it.first }
+        railEvictions.addAndGet(pruneCache(railDetailCache, detailCap, now) { it.first })
+        seasonEvictions.addAndGet(pruneCache(seasonEpisodesCache, seasonCap, now) { it.first })
         pruneCache(imdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
         pruneCache(tmdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
         pruneCache(tmdbFromTvdbMemoryCache, MAX_RESOLUTION_ENTRIES) { it.first }
@@ -1153,10 +1191,23 @@ class TmdbRepository private constructor(context: Context) :
     private fun <V> pruneCache(
         cache: ConcurrentHashMap<String, V>,
         cap: Int,
+        now: Long,
         stamp: (V) -> Long
     ): Int {
         if (cache.size <= cap) return 0
-        return evictOldest(cache, stamp, cap - cap / 8)
+        val target = cap - cap / 8
+        val over = cache.size - target
+        if (over <= 0) return 0
+        // Never evict an entry the in-flight build just touched: an entry
+        // stamped inside the grace window is still in use by the walk that
+        // asked for it (smoothness round 2, F2.5).
+        val cutoff = now - IN_FLIGHT_GRACE_MS
+        val candidates = cache.entries
+            .filter { stamp(it.value) < cutoff }
+            .sortedBy { stamp(it.value) }
+            .take(over)
+        candidates.forEach { cache.remove(it.key) }
+        return candidates.size
     }
 
     /**
@@ -1227,9 +1278,9 @@ class TmdbRepository private constructor(context: Context) :
      * if only the size is shown.
      */
     override fun cacheStats(): String =
-        "tmdb: detail=${detailCache.size}/$MAX_DETAIL_ENTRIES" +
-            " rail=${railDetailCache.size}/$MAX_DETAIL_ENTRIES" +
-            " season=${seasonEpisodesCache.size}/$MAX_SEASON_ENTRIES" +
+        "tmdb: detail=${detailCache.size}/$detailCap" +
+            " rail=${railDetailCache.size}/$detailCap" +
+            " season=${seasonEpisodesCache.size}/$seasonCap" +
             // Browse pages this session can re-enter without a reload (see
             // BrowseRailCache). Reported because it is a session-scoped cache
             // on the re-entry path, and "the page still felt slow" reads the
@@ -1605,7 +1656,13 @@ class TmdbRepository private constructor(context: Context) :
          * memory hit with a slow queue in front of it. Counted at the one place
          * that knows, rather than inferred from timings elsewhere.
          */
-        onSource: ((String) -> Unit)? = null
+        onSource: ((String) -> Unit)? = null,
+        /**
+         * Wraps ONLY the network leg (smoothness round 2, F1.1): the memory
+         * and disk checks above run before it, so a cached answer never waits
+         * behind the caller's art semaphore. Null means no gate.
+         */
+        networkGate: (suspend () -> TmdbDetail?) -> TmdbDetail? = null
     ): TmdbDetail? {
         val key = "${normalizeType(type)}:$imdbId"
         val now = System.currentTimeMillis()
@@ -1713,7 +1770,10 @@ class TmdbRepository private constructor(context: Context) :
 
         val result = try {
             runCatchingCancellable {
-                fetchEnrichedMetaProjection(imdbId, type, fallbackName, full)
+                val fetch: suspend () -> TmdbDetail? = {
+                    fetchEnrichedMetaProjection(imdbId, type, fallbackName, full)
+                }
+                if (networkGate != null) networkGate.invoke(fetch) else fetch()
             }.getOrNull()
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
             enrichedFetchInFlight.remove(fetchKey)
@@ -2578,6 +2638,9 @@ class TmdbRepository private constructor(context: Context) :
     /** Short: a discover page is a popularity ordering, not a fact. */
     private val discoverPageTtlMs = 10L * 60L * 1000L
 
+    /** Disk copy lives longer; stale rows serve while revalidating (F4.3). */
+    private val discoverPageDiskTtlMs = 30L * 60L * 1000L
+
     /** Bound, so a long browsing session cannot grow the map without end. */
     private val discoverPageCacheMaxEntries = 512
 
@@ -2586,11 +2649,31 @@ class TmdbRepository private constructor(context: Context) :
         val mediaType: String,
         val page: Int,
         val sortBy: String?,
-        val filters: com.kennyb1201.kbstream.data.kb.KBFilters?
+        val filters: com.kennyb1201.kbstream.data.kb.KBFilters?,
+        /** F4.3 (smoothness round 2): profile/kids-ceiling isolation. */
+        val profileId: String? = null,
+        val kidsCeiling: Int? = null
     )
+
+    private val discoverPageInFlight =
+        ConcurrentHashMap<DiscoverPageKey, CompletableDeferred<List<TmdbDiscoverItem>?>>()
+
+    private val discoverPageJsonAdapter: JsonAdapter<List<TmdbDiscoverItem>> by lazy {
+        moshi.adapter(
+            Types.newParameterizedType(List::class.java, TmdbDiscoverItem::class.java)
+        )
+    }
+
+    private fun discoverPageDiskKey(key: DiscoverPageKey): String =
+        "discover:${key.mediaType}:${key.page}:${key.sortBy}:${key.filters}:" +
+            "${key.profileId}:${key.kidsCeiling}"
 
     /**
      * One raw discover page, from [discoverPageCache] while it is fresh.
+     *
+     * F4.3 (smoothness round 2): memory + disk with stale-while-revalidate and
+     * single-flight per rail query. The key carries the profile and kids ceiling
+     * so a standard-profile page never serves a kids rail unfiltered.
      *
      * A failure is never cached - `null` means the request itself failed, and the
      * next attempt is entitled to a real answer - and neither is an empty page
@@ -2602,23 +2685,74 @@ class TmdbRepository private constructor(context: Context) :
         load: suspend () -> List<TmdbDiscoverItem>
     ): List<TmdbDiscoverItem>? {
         val now = System.currentTimeMillis()
-        // F1.2 (spec 2026-11-30): the kids rails read up to 12 discover pages a
-        // build, and during a park the stored page is the answer even past its
-        // ten-minute TTL. No stored row -> null, which is the failure a deepening
-        // loop already treats as the end of its walk.
         val parked = tmdbReadParked(now)
+        val diskKey = discoverPageDiskKey(key)
         discoverPageCache[key]?.let { (storedAt, items) ->
             if (parked || now - storedAt < discoverPageTtlMs) return items
+            if (!parked) {
+                scheduleDiscoverPageRevalidation(key, load)
+                return items
+            }
+        }
+        if (!parked) {
+            val diskRow = runCatchingCancellable {
+                tmdbJsonCacheDao.getByKey(diskKey)
+            }.getOrNull()
+            if (diskRow != null) {
+                val parsed = runCatching {
+                    discoverPageJsonAdapter.fromJson(diskRow.json)
+                }.getOrNull()
+                if (!parsed.isNullOrEmpty()) {
+                    discoverPageCache[key] = diskRow.updatedAt to parsed
+                    if (now - diskRow.updatedAt < discoverPageDiskTtlMs) return parsed
+                    scheduleDiscoverPageRevalidation(key, load)
+                    return parsed
+                }
+            }
         }
         if (parked) return null
-        val fresh = runCatchingCancellable { load() }.getOrNull() ?: return null
-        if (fresh.isNotEmpty()) {
-            if (discoverPageCache.size >= discoverPageCacheMaxEntries) {
-                discoverPageCache.clear()
+        return loadDiscoverPageSingleFlight(key, load, now)
+    }
+
+    private suspend fun loadDiscoverPageSingleFlight(
+        key: DiscoverPageKey,
+        load: suspend () -> List<TmdbDiscoverItem>,
+        now: Long
+    ): List<TmdbDiscoverItem>? {
+        val deferred = CompletableDeferred<List<TmdbDiscoverItem>?>()
+        val existing = discoverPageInFlight.putIfAbsent(key, deferred)
+        if (existing != null) return existing.await()
+        try {
+            val fresh = runCatchingCancellable { load() }.getOrNull()
+            if (fresh != null && fresh.isNotEmpty()) {
+                if (discoverPageCache.size >= discoverPageCacheMaxEntries) {
+                    discoverPageCache.clear()
+                }
+                discoverPageCache[key] = now to fresh
+                cacheJson(
+                    discoverPageDiskKey(key),
+                    serializeOffMain(discoverPageJsonAdapter, fresh),
+                    now
+                )
             }
-            discoverPageCache[key] = now to fresh
+            deferred.complete(fresh)
+            return fresh
+        } catch (e: Throwable) {
+            deferred.complete(null)
+            throw e
+        } finally {
+            discoverPageInFlight.remove(key, deferred)
         }
-        return fresh
+    }
+
+    private fun scheduleDiscoverPageRevalidation(
+        key: DiscoverPageKey,
+        load: suspend () -> List<TmdbDiscoverItem>
+    ) {
+        if (discoverPageInFlight.containsKey(key)) return
+        BackgroundWork.launch {
+            loadDiscoverPageSingleFlight(key, load, System.currentTimeMillis())
+        }
     }
 
     /** Generic /discover with the full KB filter-builder parameter set. */
@@ -2626,7 +2760,9 @@ class TmdbRepository private constructor(context: Context) :
         mediaType: String,
         page: Int = 1,
         sortBy: String? = null,
-        filters: com.kennyb1201.kbstream.data.kb.KBFilters? = null
+        filters: com.kennyb1201.kbstream.data.kb.KBFilters? = null,
+        /** F4.2 (smoothness round 2): the behind pass owns the digital filter. */
+        applyDigitalFilter: Boolean = true
     ): List<TmdbDiscoverItem>? {
         if (apiKey.isBlank()) return null
         val isTv = mediaType.lowercase() == "tv"
@@ -2647,7 +2783,9 @@ class TmdbRepository private constructor(context: Context) :
                 mediaType = mediaType.lowercase(),
                 page = page,
                 sortBy = sortBy,
-                filters = filters
+                filters = filters,
+                profileId = ProfileManager.activeProfile.value?.id,
+                kidsCeiling = kidsMaxAge()
             )
         ) {
             if (isTv) {
@@ -2716,28 +2854,76 @@ class TmdbRepository private constructor(context: Context) :
                 )
             }.results
         }
-        return raw
-            ?.let { items ->
-                // Kids Mode: this is the raw loader behind every KB
-                // folder rail, so the ceiling check runs here once and
-                // covers all folder screens (movies + series mixed).
-                val ceilingFiltered =
-                    if (kidsMaxAge() == null) items
-                    else kidsFilterItems(
-                        items.map { StudioItem(it, if (isTv) "series" else "movie") }
-                    ).map { it.item }
-
-                // The app-wide digital-release filter runs here too: this is
-                // the raw loader behind the kids Home rails and every KB
-                // folder's TMDB discover source, so one check covers them all.
-                if (!isDigitalFilterEnabled()) {
-                    ceilingFiltered
-                } else {
-                    filterByHomeAvailability(ceilingFiltered) {
-                        it.id to (if (isTv) "series" else "movie")
+        return raw?.let { items ->
+            val ceiling = kidsMaxAge()
+            val digital = applyDigitalFilter && isDigitalFilterEnabled()
+            if (ceiling == null && !digital) return@let items
+            val today = LocalDate.now()
+            val mediaType = if (isTv) "series" else "movie"
+            coroutineScope {
+                items.map { item ->
+                    async {
+                        val verdictId = "tmdb:${item.id}"
+                        val year = (item.firstAirDate ?: item.releaseDate)
+                            ?.take(4)
+                            ?.toIntOrNull()
+                        if (digital) {
+                            // A series dated later than this year has not started.
+                            if (isTv && year != null && year > today.year) return@async null
+                            if (ReleaseAgeGate.isDefinitelyReleased(year, today.year)) {
+                                // Past the availability window: only the ceiling
+                                // can still need a detail read.
+                                if (ceiling == null) return@async item
+                            }
+                        }
+                        val definitelyReleased =
+                            digital && ReleaseAgeGate.isDefinitelyReleased(year, today.year)
+                        val knownVerdict =
+                            if (digital && !definitelyReleased) {
+                                knownHomeAvailabilityVerdict(mediaType, verdictId, today)
+                            } else {
+                                null
+                            }
+                        val needsDetail =
+                            ceiling != null || (digital && !definitelyReleased && knownVerdict == null)
+                        val detail =
+                            if (needsDetail) {
+                                availabilitySemaphore.withPermit {
+                                    runCatchingCancellable {
+                                        fetchEnrichedMetaCached(
+                                            imdbId = verdictId,
+                                            type = mediaType
+                                        )
+                                    }.getOrNull()
+                                }
+                            } else {
+                                null
+                            }
+                        // Ceiling check stays inline: nothing publishes before
+                        // its cert verdict passes.
+                        if (ceiling != null) {
+                            val allowed = KidsMode.allowed(
+                                ceiling,
+                                gateCertification(verdictId, mediaType, isTv, detail)
+                            )
+                            if (!allowed) return@async null
+                        }
+                        if (digital && !definitelyReleased) {
+                            val verdict = knownVerdict ?: when {
+                                detail == null -> null
+                                !isTv -> detail.isAvailableAtHome(today)
+                                else -> detail.isSeriesReleased(today)
+                            }
+                            if (verdict != null) {
+                                rememberHomeAvailabilityVerdict(mediaType, verdictId, verdict)
+                            }
+                            if (verdict == false) return@async null
+                        }
+                        item
                     }
-                }
+                }.awaitAll().filterNotNull()
             }
+        }
     }
 
     /**
@@ -3337,7 +3523,11 @@ class TmdbRepository private constructor(context: Context) :
         // kept a transient failure on screen for a week.
         if (seasonEpisodesAreAnAnswer(episodes)) {
             seasonEpisodesCache[key] = now to episodes
-            cacheJson(diskKey, serializeOffMain(seasonEpisodesJsonAdapter, episodes), now)
+            // F3.3 (smoothness round 2): a completed fetch caches even if the
+            // collecting cycle was restarted while the write was pending.
+            withContext(NonCancellable) {
+                cacheJson(diskKey, serializeOffMain(seasonEpisodesJsonAdapter, episodes), now)
+            }
         } else {
             // An empty answer is still a MISS, as [seasonEpisodesAreAnAnswer]
             // says - it is never cached - but it is not re-asked inside the
@@ -3453,7 +3643,9 @@ class TmdbRepository private constructor(context: Context) :
          * 2026-11-26, CW load F5b). Diagnostic only: no cache rule reads it,
          * and a null callback costs one branch.
          */
-        onSource: ((String) -> Unit)? = null
+        onSource: ((String) -> Unit)? = null,
+        /** Wraps only the network leg; see [fetchEnrichedMetaCached]. */
+        networkGate: (suspend () -> TmdbDetailLookup) -> TmdbDetailLookup? = null
     ): TmdbDetailLookup {
         if (apiKey.isBlank()) return TmdbDetailLookup.Transient
 
@@ -3512,22 +3704,29 @@ class TmdbRepository private constructor(context: Context) :
         onSource?.invoke("net")
         val result =
             try {
-                runCatchingCancellable {
-                    if (normalizeType(type) == "series") {
-                        api.getTv(tmdbId, apiKey)
-                    } else {
-                        api.getMovie(tmdbId, apiKey)
-                    }
-                }.fold(
-                    onSuccess = { detail -> TmdbDetailLookup.Found(detail) },
-                    onFailure = { error ->
-                        if (isDefinitiveMiss(error)) {
-                            TmdbDetailLookup.NotFound
+                val fetch: suspend () -> TmdbDetailLookup = {
+                    runCatchingCancellable {
+                        if (normalizeType(type) == "series") {
+                            api.getTv(tmdbId, apiKey)
                         } else {
-                            TmdbDetailLookup.Transient
+                            api.getMovie(tmdbId, apiKey)
                         }
-                    }
-                )
+                    }.fold(
+                        onSuccess = { detail -> TmdbDetailLookup.Found(detail) },
+                        onFailure = { error ->
+                            if (isDefinitiveMiss(error)) {
+                                TmdbDetailLookup.NotFound
+                            } else {
+                                TmdbDetailLookup.Transient
+                            }
+                        }
+                    )
+                }
+                if (networkGate != null) {
+                    networkGate.invoke(fetch) ?: TmdbDetailLookup.Transient
+                } else {
+                    fetch()
+                }
             } catch (cancellation: kotlinx.coroutines.CancellationException) {
                 detailFetchInFlight.remove(key)
                 // Unblock anyone sharing this fetch with "no answer" rather than
@@ -6515,6 +6714,9 @@ class TmdbRepository private constructor(context: Context) :
         // took.
         const val LOGO_BASE = "https://image.tmdb.org/t/p/w780"
 
+        /** F7.7 (smoothness round 2): card-sized logo rung; hero/detail keep w780. */
+        const val LOGO_CARD_BASE = "https://image.tmdb.org/t/p/w300"
+
         /**
          * [url] at full resolution, for a backdrop slot that fills the screen.
          *
@@ -6632,6 +6834,8 @@ class TmdbRepository private constructor(context: Context) :
         /** Company pages the brand-name fallback will read before giving up. */
         private const val MAX_BRAND_NAME_CANDIDATES = 5
         private const val MAX_IMDB_DISK_AGE_MS = 90L * 24L * 60L * 60L * 1000L
+        private const val IN_FLIGHT_GRACE_MS = 30_000L
+
         private const val MAX_RESOLUTION_MISS_ENTRIES = 2_000
         private const val RESOLUTION_MISS_LOW_WATER = MAX_RESOLUTION_MISS_ENTRIES * 3 / 4
 

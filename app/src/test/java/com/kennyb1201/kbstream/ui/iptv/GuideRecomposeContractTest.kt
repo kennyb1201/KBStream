@@ -40,7 +40,8 @@ class GuideRecomposeContractTest {
         )
         assertTrue(
             "focusedCellId is provided lazily to the focused row only",
-            itemsLambda.contains("focusedCellIdProvider = { if (rowFocused) focusedCellId else null }")
+            itemsLambda.contains("focusedCellIdProvider = focusedCellIdProvider") &&
+                itemsLambda.contains("if (rowFocusedState.value) focusedCellIdState.value else null")
         )
         assertTrue(
             "root callbacks are remembered and take index/key parameters",
@@ -63,8 +64,8 @@ class GuideRecomposeContractTest {
             programCell.contains("nowMs: Long")
         )
         assertTrue(
-            "the live fill takes a fraction instead of nowMs",
-            programCell.contains("fillFraction: Float") &&
+            "the live fill derives its fraction from the clock state instead of nowMs",
+            programCell.contains("val fillFraction by remember(cell.id)") &&
                 programCell.contains("targetValue = fillFraction")
         )
         assertTrue(

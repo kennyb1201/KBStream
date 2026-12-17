@@ -17,9 +17,6 @@ data class CompletedSeriesRow(
     val episode: Int?,
     val completedAt: Long?,
     val updatedAt: Long,
-    val poster: String? = null,
-    val backdropUrl: String? = null,
-    val clearLogo: String? = null,
     val hasArt: Boolean = false
 )
 
@@ -34,8 +31,5 @@ fun WatchHistoryEntity.toCompletedSeriesRow(): CompletedSeriesRow =
         episode = episode,
         completedAt = completedAt,
         updatedAt = updatedAt,
-        poster = poster,
-        backdropUrl = backdropUrl,
-        clearLogo = clearLogo,
         hasArt = !poster.isNullOrBlank() || !backdropUrl.isNullOrBlank()
     )

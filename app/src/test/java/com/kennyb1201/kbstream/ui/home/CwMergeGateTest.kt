@@ -48,10 +48,10 @@ class CwMergeGateTest {
     }
 
     @Test
-    fun `a progress write changes the fingerprint but does not bypass the hold`() {
+    fun `a progress write is excluded from the fingerprint and does not bypass the hold`() {
         val a = fp(rows = listOf(row(positionMs = 1_000L)))
         val b = fp(rows = listOf(row(positionMs = 2_000L)))
-        assertNotEquals(a, b)
+        assertEquals("F7.2: position-only writes must not trigger a merge", a, b)
         assertFalse(cwHoldBypass(a, b))
     }
 

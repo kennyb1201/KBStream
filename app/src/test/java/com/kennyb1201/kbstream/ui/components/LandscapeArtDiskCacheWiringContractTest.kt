@@ -62,16 +62,21 @@ class LandscapeArtDiskCacheWiringContractTest {
     @Test
     fun `the memo answers first, then the disk row, then the lookup`() {
         val resolve = resolve()
-        val memoRecheck = resolve.indexOf("memo[request.key]?.let { return@withPermit it }")
+        val memo = resolve.indexOf("memo[request.key]?.let")
         val diskRead = resolve.indexOf("readDiskArt(repository, request)")
         val lookup = resolve.indexOf("fetchEnrichedMetaCached(")
+        val permit = resolve.indexOf("semaphore.withPermit")
 
-        assertTrue("the memo is re-checked under the permit", memoRecheck >= 0)
-        assertTrue("the disk layer is consulted after it", diskRead > memoRecheck)
+        assertTrue("the memo is checked first", memo >= 0)
+        assertTrue("the disk layer is consulted after it", diskRead > memo)
         assertTrue("and only a disk miss reaches the lookup", lookup > diskRead)
         assertTrue(
-            "the disk layer runs under the existing permit, not outside it",
-            resolve.indexOf("semaphore.withPermit {") < diskRead
+            "F1.1 (smoothness round 2): the disk layer runs BEFORE any permit",
+            permit > diskRead
+        )
+        assertTrue(
+            "and the permit wraps only the network leg",
+            resolve.contains("networkGate = { fetch -> gated(fetch) }")
         )
     }
 
@@ -91,7 +96,7 @@ class LandscapeArtDiskCacheWiringContractTest {
         assertTrue(
             "a disk hit goes through the one merge rule, with this request",
             resolve.contains(
-                "return@withPermit landscapeArtEntry(tmdbArt = cached, request = request)"
+                "val art = landscapeArtEntry(tmdbArt = cached, request = request)"
             )
         )
         assertTrue(

@@ -143,7 +143,7 @@ class LandscapeArtTest {
         )
 
         assertEquals(
-            TmdbRepository.LOGO_BASE + "/logo.png",
+            TmdbRepository.LOGO_CARD_BASE + "/logo.png",
             detail.landscapeArtUrls().second
         )
     }

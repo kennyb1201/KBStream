@@ -251,6 +251,21 @@ internal class ContinueWatchingArrivals(
     }
 
     /**
+     * A feed's partial answer (smoothness round 2, F2.3): the cards resolved
+     * so far, published at once without waiting for the rest of the leg. The
+     * final [arrive] replaces the slot with the complete answer.
+     */
+    suspend fun arrivePartial(
+        feed: TrackerFeed,
+        items: List<UpNextItem>
+    ) {
+        arrivals.withLock {
+            feeds[feed] = items
+            publishNow("feed:${feed.name}")
+        }
+    }
+
+    /**
      * One feed answered, or answered with nothing (an unconfigured tracker).
      *
      * On FAILURE the caller does not call this at all: no answer is not an empty

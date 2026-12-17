@@ -243,7 +243,7 @@ class KidsRailsEnglishOnlyContractTest {
         )
         assertTrue(
             "the ceiling is still applied to every kids page, in the fetch",
-            squash(source(TMDB_REPO)).contains("kidsFilterItems(")
+            squash(source(TMDB_REPO)).contains("KidsMode.allowed(")
         )
         assertFalse(
             "and the redundant re-check over already-filtered metas is gone",

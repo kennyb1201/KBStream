@@ -155,7 +155,7 @@ class HomeKidsColdStartContractTest {
             source(TMDB)
                 .substringAfter("suspend fun discoverKB(")
                 .substringBefore("suspend fun onTheAir(")
-                .contains("kidsFilterItems(")
+                .contains("KidsMode.allowed(")
         )
         assertTrue(
             "the caller hands the leg the batch's owed list",

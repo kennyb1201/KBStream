@@ -10,6 +10,7 @@ import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
 import com.kennyb1201.kbstream.data.fanart.FanartKind
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -42,6 +43,15 @@ import kotlinx.coroutines.sync.withPermit
  * A caller only reaches this in landscape mode - [GlobalPosterCard] gates it -
  * so the lookups never run for a portrait grid.
  */
+/** One resolve's answer, with the pre-merge pair and diagnostics kept. */
+internal data class LandscapeArtResolution(
+    val art: Pair<String?, String?>,
+    val raw: Pair<String?, String?>,
+    val answered: Boolean,
+    val source: String,
+    val waitMs: Long
+)
+
 internal object GlobalLandscapeArtCache {
 
     /**
@@ -107,136 +117,187 @@ internal object GlobalLandscapeArtCache {
     suspend fun resolve(
         context: Context,
         request: LandscapeArtRequest
-    ): Pair<String?, String?> {
-        memo[request.key]?.let { return it }
+    ): Pair<String?, String?> = resolveDetailed(context, request).art
 
-        val art = semaphore.withPermit {
-            memo[request.key]?.let { return@withPermit it }
-
-            val repository = TmdbRepository.getInstance(context.applicationContext)
-
-            // The disk layer, consulted before the lookup so a title resolved in
-            // an earlier session costs no TMDB call at all. It is merged with
-            // the CURRENT request because only the pre-merge pair is stored.
-            readDiskArt(repository, request)?.let { cached ->
-                return@withPermit landscapeArtEntry(tmdbArt = cached, request = request)
-            }
-
-            var answered = false
-            val tmdbArt =
-                if (isCollectionArtType(request.type)) {
-                    // A collection's art comes from its own endpoint: there is no
-                    // detail response to append `images` to (see
-                    // TmdbApiService.getCollectionImages), so the title lookup
-                    // below could only answer for whatever TITLE happens to
-                    // share the collection's number.
-                    //
-                    // TMDB publishes no logos for a collection, so its half is
-                    // the ranked text-free backdrop alone; the wordmark comes
-                    // from fanart, which does carry collection clearlogos
-                    // (spec 2026-11-23, collection tiles). The fanart id is the
-                    // COLLECTION id and the request declares that id space (see
-                    // fanartCollectionUrl): a bare numeric id there would answer
-                    // for the film that shares the number.
-                    val collectionId = request.id.trim().toIntOrNull()
-                    if (collectionId == null) {
-                        null to null
-                    } else {
-                        val backdrop = runCatchingCancellable {
-                            repository.fetchCollectionBackdropCached(
-                                collectionId = collectionId,
-                                primaryBackdropPath =
-                                    TmdbRepository.tmdbImagePath(request.addonBackdrop)
-                            )
-                        }
-                        val logo = runCatchingCancellable {
-                            FanartArtRepository.getInstance(context.applicationContext)
-                                .clearlogoAnswer(FanartKind.Collection, collectionId)
-                        }
-                        // File only a complete answer: the disk row keeps a
-                        // backdrop-without-logo for a MONTH, so a fanart call
-                        // that failed must not be written down as "fanart has
-                        // no wordmark for this collection". `answered` here is
-                        // the pair's - a failed backdrop also leaves the row
-                        // unwritten, exactly as before.
-                        answered = backdrop.isSuccess &&
-                            logo.isSuccess &&
-                            logo.getOrNull()?.answered == true
-                        backdrop.getOrNull() to logo.getOrNull()?.url
-                    }
-                } else {
-                    // The row's id is the address, and a "tmdb:<n>" one is a
-                    // TMDB id already: it takes the numeric-id detail call, not
-                    // the IMDb /find lookup that a BingeCat row (TMDB identity,
-                    // no IMDb id) can never satisfy. Both calls file their
-                    // answer under the same cache key, so the two doors share
-                    // every entry. A row with an IMDb id resolves as before.
-                    val tmdbId = ImageOverrides.tmdbIdOf(request.id)
-                    val detail = runCatchingCancellable {
-                        if (tmdbId != null) {
-                            repository.getDetailByTmdbId(tmdbId, request.type)
-                        } else {
-                            repository.fetchEnrichedMetaCached(
-                                imdbId = request.id,
-                                type = request.type
-                            )
-                        }
-                    }
-                    answered = detail.isSuccess
-                    val resolvedDetail = detail.getOrNull()
-                    // Resolve the AUTOMATIC chain only; the live user override
-                    // is applied by the card helper on top, so Reset restores
-                    // this fallback instead of a stale memoized override.
-                    val tmdbUrls = resolvedDetail.landscapeArtUrls(overrides = emptyMap())
-                    // F1/F2: a Fanart banner (or thumb when no banner exists)
-                    // is purpose-built for the landscape shape, so it is the one
-                    // approved rung above TMDB's alternate backdrop, BELOW the
-                    // user's own override. Pinned `tmdbOnly` rails allow it
-                    // too: it is not add-on promo art.
-                    val fanartUrl = runCatchingCancellable {
-                        val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
-                        // Movies use their TMDB id; TV uses the TVDB id already
-                        // carried by the detail response. No tvdb id = skip the
-                        // Fanart leg silently, never a separate guess lookup.
-                        val fanartId = when {
-                            movie -> tmdbId ?: resolvedDetail?.id
-                            else -> resolvedDetail?.externalIds?.tvdbId?.takeIf { it > 0 }
-                        }
-                        if (fanartId != null && fanartId > 0) {
-                            FanartArtRepository.getInstance(context.applicationContext)
-                                .landscapeArt(
-                                    kind = if (movie) FanartKind.Movie else FanartKind.Tv,
-                                    id = fanartId
-                                )?.url
-                        } else {
-                            null
-                        }
-                    }.getOrNull()
-                    if (fanartUrl.isNullOrBlank()) {
-                        com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.noteLandscape(
-                            if (tmdbUrls.first.isNullOrBlank()) "addon" else "tmdb"
-                        )
-                        tmdbUrls
-                    } else {
-                        fanartUrl to null
-                    }
-                }
-
-            // Write-through, and only for an answer the lookup actually
-            // produced: a failed or cancelled fetch must never be filed as
-            // "TMDB has nothing" (that is the MobLand trap, a day long).
-            if (answered) writeDiskArt(repository, request, tmdbArt)
-
-            landscapeArtEntry(
-                tmdbArt = tmdbArt,
-                request = request
-            )
+    /**
+     * [resolve] with the pre-merge answer, the source and the permit wait kept
+     * for Home's diagnostics (smoothness round 2, F1.1/F1.3).
+     *
+     * The memo and disk layers are consulted before any permit; the six-permit
+     * semaphore wraps only the network leg, so a cached answer never queues
+     * behind a screenful of fetches.
+     */
+    internal suspend fun resolveDetailed(
+        context: Context,
+        request: LandscapeArtRequest,
+        onSource: ((String) -> Unit)? = null
+    ): LandscapeArtResolution {
+        memo[request.key]?.let {
+            return LandscapeArtResolution(it, it, true, "mem", 0L)
         }
 
+        val repository = TmdbRepository.getInstance(context.applicationContext)
+
+        // The disk layer, consulted before the lookup so a title resolved in
+        // an earlier session costs no TMDB call at all. It is merged with the
+        // CURRENT request because only the pre-merge pair is stored.
+        readDiskArt(repository, request)?.let { cached ->
+            val art = landscapeArtEntry(tmdbArt = cached, request = request)
+            synchronized(memo) {
+                putLandscapeArtMemo(memo, request.key, art, MAX_KEYS)
+            }
+            onSource?.invoke("disk")
+            return LandscapeArtResolution(art, cached, true, "disk", 0L)
+        }
+
+        var waitMs = 0L
+        var source = "unknown"
+        var answered = false
+        var tmdbArt: Pair<String?, String?> = null to null
+
+        suspend fun <T> gated(fetch: suspend () -> T): T {
+            val before = android.os.SystemClock.elapsedRealtime()
+            return semaphore.withPermit {
+                waitMs += android.os.SystemClock.elapsedRealtime() - before
+                fetch()
+            }
+        }
+
+        if (isCollectionArtType(request.type)) {
+            // A collection's art comes from its own endpoint: there is no
+            // detail response to append `images` to (see
+            // TmdbApiService.getCollectionImages), so the title lookup
+            // below could only answer for whatever TITLE happens to
+            // share the collection's number.
+            //
+            // TMDB publishes no logos for a collection, so its half is
+            // the ranked text-free backdrop alone; the wordmark comes
+            // from fanart, which does carry collection clearlogos
+            // (spec 2026-11-23, collection tiles). The fanart id is the
+            // COLLECTION id and the request declares that id space (see
+            // fanartCollectionUrl): a bare numeric id there would answer
+            // for the film that shares the number.
+            val collectionId = request.id.trim().toIntOrNull()
+            if (collectionId != null) {
+                val backdrop = runCatchingCancellable {
+                    gated {
+                        repository.fetchCollectionBackdropCached(
+                            collectionId = collectionId,
+                            primaryBackdropPath =
+                                TmdbRepository.tmdbImagePath(request.addonBackdrop)
+                        )
+                    }
+                }
+                val logo = runCatchingCancellable {
+                    gated {
+                        FanartArtRepository.getInstance(context.applicationContext)
+                            .clearlogoAnswer(FanartKind.Collection, collectionId)
+                    }
+                }
+                // File only a complete answer: the disk row keeps a
+                // backdrop-without-logo for a MONTH, so a fanart call
+                // that failed must not be written down as "fanart has
+                // no wordmark for this collection". `answered` here is
+                // the pair's - a failed backdrop also leaves the row
+                // unwritten, exactly as before.
+                answered = backdrop.isSuccess &&
+                    logo.isSuccess &&
+                    logo.getOrNull()?.answered == true
+                tmdbArt = backdrop.getOrNull() to logo.getOrNull()?.url
+                source = if (answered) "net" else "unknown"
+            }
+        } else {
+            // The row's id is the address, and a "tmdb:<n>" one is a
+            // TMDB id already: it takes the numeric-id detail call, not
+            // the IMDb /find lookup that a BingeCat row (TMDB identity,
+            // no IMDb id) can never satisfy. Both calls file their
+            // answer under the same cache key, so the two doors share
+            // every entry. A row with an IMDb id resolves as before.
+            val tmdbId = ImageOverrides.tmdbIdOf(request.id)
+            val resolvedDetail: TmdbDetail? =
+                if (tmdbId != null) {
+                    val detail = runCatchingCancellable {
+                        repository.lookupDetailByTmdbId(
+                            tmdbId = tmdbId,
+                            type = request.type,
+                            onSource = { value ->
+                                source = value
+                                onSource?.invoke(value)
+                            },
+                            networkGate = { fetch -> gated(fetch) }
+                        )
+                    }
+                    answered = detail.isSuccess
+                    (detail.getOrNull() as? com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup.Found)
+                        ?.detail
+                } else {
+                    val detail = runCatchingCancellable {
+                        repository.fetchEnrichedMetaCached(
+                            imdbId = request.id,
+                            type = request.type,
+                            onSource = { value ->
+                                source = value
+                                onSource?.invoke(value)
+                            },
+                            networkGate = { fetch -> gated(fetch) }
+                        )
+                    }
+                    answered = detail.isSuccess
+                    detail.getOrNull()
+                }
+            // Resolve the AUTOMATIC chain only; the live user override
+            // is applied by the card helper on top, so Reset restores
+            // this fallback instead of a stale memoized override.
+            val tmdbUrls = resolvedDetail.landscapeArtUrls(overrides = emptyMap())
+            // F1/F2: a Fanart banner (or thumb when no banner exists)
+            // is purpose-built for the landscape shape, so it is the one
+            // approved rung above TMDB's alternate backdrop, BELOW the
+            // user's own override. Pinned `tmdbOnly` rails allow it
+            // too: it is not add-on promo art.
+            val fanartUrl = runCatchingCancellable {
+                val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
+                // Movies use their TMDB id; TV uses the TVDB id already
+                // carried by the detail response. No tvdb id = skip the
+                // Fanart leg silently, never a separate guess lookup.
+                val fanartId = when {
+                    movie -> tmdbId ?: resolvedDetail?.id
+                    else -> resolvedDetail?.externalIds?.tvdbId?.takeIf { it > 0 }
+                }
+                if (fanartId != null && fanartId > 0) {
+                    gated {
+                        FanartArtRepository.getInstance(context.applicationContext)
+                            .landscapeArt(
+                                kind = if (movie) FanartKind.Movie else FanartKind.Tv,
+                                id = fanartId
+                            )?.url
+                    }
+                } else {
+                    null
+                }
+            }.getOrNull()
+            tmdbArt = if (fanartUrl.isNullOrBlank()) {
+                com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.noteLandscape(
+                    if (tmdbUrls.first.isNullOrBlank()) "addon" else "tmdb"
+                )
+                tmdbUrls
+            } else {
+                fanartUrl to null
+            }
+        }
+
+        // Write-through, and only for an answer the lookup actually
+        // produced: a failed or cancelled fetch must never be filed as
+        // "TMDB has nothing" (that is the MobLand trap, a day long).
+        if (answered) writeDiskArt(repository, request, tmdbArt)
+
+        val art = landscapeArtEntry(
+            tmdbArt = tmdbArt,
+            request = request
+        )
         synchronized(memo) {
             putLandscapeArtMemo(memo, request.key, art, MAX_KEYS)
         }
-        return art
+        return LandscapeArtResolution(art, tmdbArt, answered, source, waitMs)
     }
 
     /**

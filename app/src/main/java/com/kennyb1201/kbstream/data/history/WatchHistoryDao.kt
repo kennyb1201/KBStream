@@ -388,7 +388,6 @@ interface WatchHistoryDao {
     @Query(
         """
         SELECT id, parentId, type, name, season, episode, completedAt, updatedAt,
-               poster, backdropUrl, clearLogo,
                CASE WHEN (poster IS NOT NULL AND TRIM(poster) <> '')
                        OR (backdropUrl IS NOT NULL AND TRIM(backdropUrl) <> '')
                     THEN 1 ELSE 0 END AS hasArt

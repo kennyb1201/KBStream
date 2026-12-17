@@ -11,9 +11,12 @@ import com.kennyb1201.kbstream.data.library.LibraryListRename
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -435,6 +438,18 @@ class BingeCatRepository private constructor(private val context: Context?) {
     @Volatile
     private var cachedWatchedHistory: BingeCatCache.CachedWatchedHistory? = null
 
+    /** F5 (smoothness round 2): stale-while-revalidate single-flight guards. */
+    private val snapshotRevalidating = AtomicBoolean(false)
+    private val watchedHistoryRevalidating = AtomicBoolean(false)
+
+    /** Bumped by a landed local write so an in-flight walk cannot overwrite it. */
+    private val watchedHistoryGeneration = AtomicLong(0L)
+
+    private val _watchedHistoryUpdates = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Emits after a background revalidation completes; Home republishes on it. */
+    val watchedHistoryUpdates = _watchedHistoryUpdates.asSharedFlow()
+
     /**
      * A viewer's explicit refresh, waiting for the next read of each kind (F1.5).
      *
@@ -490,6 +505,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * the snapshot and the list rows stay, because a play changes neither.
      */
     private fun forgetWatchedHistory() {
+        watchedHistoryGeneration.incrementAndGet()
         // The partial walk is the same account's timeline, so a landed write
         // invalidates its place for the same reason it invalidates the completed
         // one: the resumed walk must re-read the pages the write moved. All three
@@ -2252,10 +2268,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
             !forced &&
             fresh != null &&
             fresh.mappedId == mapped &&
-            fresh.profileId == activeProfile &&
-            nowMs - fresh.refreshedAtMs < CACHE_TTL_MS
+            fresh.profileId == activeProfile
         ) {
-            return fresh
+            if (nowMs - fresh.refreshedAtMs < CACHE_TTL_MS) return fresh
+            // F5 (smoothness round 2): past the TTL the stale snapshot is served
+            // immediately and revalidated behind it, instead of blocking the
+            // caller on the four-leg refresh.
+            if (bingeCatReadParkMs() <= 0L && !failedRecently(nowMs)) {
+                scheduleSnapshotRevalidation(mapped, activeProfile)
+                return fresh
+            }
         }
         // R2 (spec 2026-11-20): while the read leg is parked, a stale snapshot is
         // the answer. This is the half of the gap that made a 429 repeat: a failed
@@ -2265,57 +2287,83 @@ class BingeCatRepository private constructor(private val context: Context?) {
         if (!forced && (bingeCatReadParkMs() > 0L || failedRecently(nowMs))) {
             return fresh?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
         }
-        return cacheMutex.withLock {
-            // Re-checked inside the lock: a 429 from another caller can land
-            // while this one queues, and the fan-out it already stopped must not
-            // be started again here. A forced read is still gated by the park -
-            // the explicit-refresh door never outranks the server's instruction -
-            // and by the backoff only when it is not forced.
-            if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs))) {
-                return@withLock (cached ?: restoreFromDisk(mapped, activeProfile))
-                    ?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
-            }
-            val current = cached ?: restoreFromDisk(mapped, activeProfile)
-            if (
-                !forced &&
-                current != null &&
-                current.mappedId == mapped &&
-                current.profileId == activeProfile &&
-                nowMs - current.refreshedAtMs < CACHE_TTL_MS
-            ) {
-                return@withLock current
-            }
-            BingeCatLegMeter.record(BingeCatLegMeter.SNAPSHOT)
-            val refreshed = refresh(mapped, activeProfile, nowMs, current)
-            if (refreshed != null) {
-                cached = refreshed
-                // The lists leg just answered, so a pinned rail the loader read
-                // before this landed has new evidence (spec 2026-12-10, F4).
-                // Only a completed lists leg is a change the rails wait for;
-                // the other legs say nothing about which lists exist.
-                if (refreshed.listsComplete) {
-                    com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
-                }
-                // Rule 1: the read that just answered is the next launch's
-                // first paint, and rule 3's clock starts over with it.
-                cacheToken()?.let { diskCache.writeSnapshot(it, refreshed) }
-                diskCache.writeFailureAtMs(0L)
-                BingeCatTrace.recordRefresh(
-                    watchlist = refreshed.watchlist.size,
-                    saved = refreshed.saved.size,
-                    lists = refreshed.lists.size,
-                    watched = refreshed.watched.size,
-                    atMs = refreshed.refreshedAtMs
+        return refreshSnapshotLocked(mapped, activeProfile, nowMs, forced)
+    }
+
+    /** Single-flight background snapshot revalidation (F5). */
+    private fun scheduleSnapshotRevalidation(mapped: Long, activeProfile: String?) {
+        if (!snapshotRevalidating.compareAndSet(false, true)) return
+        BackgroundWork.launch {
+            try {
+                refreshSnapshotLocked(
+                    mapped = mapped,
+                    activeProfile = activeProfile,
+                    nowMs = System.currentTimeMillis(),
+                    forced = false
                 )
-                return@withLock refreshed
+            } catch (_: Exception) {
+                // The failure clock is written by the refresh itself.
+            } finally {
+                snapshotRevalidating.set(false)
             }
-            // Rule 3: every leg failed, so the next caller does not get to spend
-            // the same four legs to learn the same thing. The stale read below
-            // is still the answer - the clamp is only on the next ATTEMPT.
-            diskCache.writeFailureAtMs(nowMs)
-            // Keep whatever this device already had - for THIS mapping only.
-            current?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
         }
+    }
+
+    private suspend fun refreshSnapshotLocked(
+        mapped: Long,
+        activeProfile: String?,
+        nowMs: Long,
+        forced: Boolean
+    ): BingeCatSnapshot? = cacheMutex.withLock {
+        // Re-checked inside the lock: a 429 from another caller can land
+        // while this one queues, and the fan-out it already stopped must not
+        // be started again here. A forced read is still gated by the park -
+        // the explicit-refresh door never outranks the server's instruction -
+        // and by the backoff only when it is not forced.
+        if (bingeCatReadParkMs() > 0L || (!forced && failedRecently(nowMs))) {
+            return@withLock (cached ?: restoreFromDisk(mapped, activeProfile))
+                ?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
+        }
+        val current = cached ?: restoreFromDisk(mapped, activeProfile)
+        if (
+            !forced &&
+            current != null &&
+            current.mappedId == mapped &&
+            current.profileId == activeProfile &&
+            nowMs - current.refreshedAtMs < CACHE_TTL_MS
+        ) {
+            return@withLock current
+        }
+        BingeCatLegMeter.record(BingeCatLegMeter.SNAPSHOT)
+        val refreshed = refresh(mapped, activeProfile, nowMs, current)
+        if (refreshed != null) {
+            cached = refreshed
+            // The lists leg just answered, so a pinned rail the loader read
+            // before this landed has new evidence (spec 2026-12-10, F4).
+            // Only a completed lists leg is a change the rails wait for;
+            // the other legs say nothing about which lists exist.
+            if (refreshed.listsComplete) {
+                com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
+            }
+            // Rule 1: the read that just answered is the next launch's
+            // first paint, and rule 3's clock starts over with it.
+            cacheToken()?.let { diskCache.writeSnapshot(it, refreshed) }
+            diskCache.writeFailureAtMs(0L)
+            BingeCatTrace.recordRefresh(
+                watchlist = refreshed.watchlist.size,
+                saved = refreshed.saved.size,
+                lists = refreshed.lists.size,
+                watched = refreshed.watched.size,
+                atMs = refreshed.refreshedAtMs
+            )
+            return@withLock refreshed
+        }
+        // Rule 3: every leg failed, so the next caller does not get to spend
+        // the same four legs to learn the same thing. The stale read below
+        // is still the answer - the clamp is only on the next ATTEMPT.
+        diskCache.writeFailureAtMs(nowMs)
+        // Keep whatever this device already had - for THIS mapping only.
+        current?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
     }
 
     /**
@@ -2797,6 +2845,25 @@ class BingeCatRepository private constructor(private val context: Context?) {
             BingeCatWalkTrace.noteServeCached(nowMs - (fresh?.fetchedAtMs ?: nowMs))
             return fresh?.snapshot
         }
+        // F5 (smoothness round 2): past the TTL the stale walk is served
+        // immediately and revalidated behind it, instead of making Home wait
+        // for the whole paged timeline.
+        val stale = fresh?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
+        if (!forced && stale != null) {
+            val token = cacheToken()
+            val resumable = resumableHeldPlace(mapped, activeProfile, token)
+            val canRevalidate =
+                bingeCatReadParkMs() <= 0L &&
+                    (resumable != null || !failedRecently(nowMs)) &&
+                    bingeCatWalkParkMs(walkParkTag(token)) <= 0L &&
+                    !trackerRemovesDue(nowMs)
+            if (canRevalidate) {
+                scheduleWatchedHistoryRevalidation(mapped, activeProfile)
+                BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
+                BingeCatWalkTrace.noteServeStale(nowMs - stale.fetchedAtMs)
+                return stale.snapshot
+            }
+        }
         // F1.3: while the leg is parked, or a walk failed within the backoff, the
         // last good walk is the answer. Before this, a failed walk was re-walked
         // by the very next caller, because this read had no failure clock at all.
@@ -2805,11 +2872,38 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // F4): see [resumableHeldPlace]. The park stays absolute.
         val resumable = resumableHeldPlace(mapped, activeProfile, cacheToken())
         if (!forced && (bingeCatReadParkMs() > 0L || (resumable == null && failedRecently(nowMs)))) {
-            val stale = fresh?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
             if (stale != null) BingeCatLegMeter.record(BingeCatLegMeter.HISTORY_CACHED)
             return serveKept(stale, nowMs)
         }
-        return watchedHistoryMutex.withLock {
+        return walkWatchedHistoryLocked(mapped, activeProfile, nowMs, forced)
+    }
+
+    /** Single-flight background watched-history revalidation (F5). */
+    private fun scheduleWatchedHistoryRevalidation(mapped: Long, activeProfile: String?) {
+        if (!watchedHistoryRevalidating.compareAndSet(false, true)) return
+        BackgroundWork.launch {
+            try {
+                walkWatchedHistoryLocked(
+                    mapped = mapped,
+                    activeProfile = activeProfile,
+                    nowMs = System.currentTimeMillis(),
+                    forced = false
+                )
+                _watchedHistoryUpdates.tryEmit(Unit)
+            } catch (_: Exception) {
+                // The failure clock is written by the walk itself.
+            } finally {
+                watchedHistoryRevalidating.set(false)
+            }
+        }
+    }
+
+    private suspend fun walkWatchedHistoryLocked(
+        mapped: Long,
+        activeProfile: String?,
+        nowMs: Long,
+        forced: Boolean
+    ): BingeCatWatchedSnapshot? = watchedHistoryMutex.withLock {
             // Re-checked inside the lock: the Home build's other leg (or another
             // screen) can have walked while this one queued, and that walk is this
             // caller's answer - one walk per window, not one per caller.
@@ -2820,6 +2914,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 return@withLock current?.snapshot
             }
             val kept = current?.takeIf { it.mappedId == mapped && it.profileId == activeProfile }
+            val generationAtStart = watchedHistoryGeneration.get()
             // The paging loop, its per-page retry and its in-memory resume live
             // in [BingeCatHistoryWalk] (spec 2026-11-30, F1-F3): a failed page no
             // longer voids the pages already landed, and the next attempt starts
@@ -2877,6 +2972,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 profileId = activeProfile,
                 tokenFingerprint = token,
                 nowMs = nowMs,
+                // F5 (smoothness round 2): delta-walk from the head and stop
+                // when reaching entries already in the kept snapshot.
+                knownSnapshot = kept?.snapshot,
                 fetchPage = { pageCursor ->
                     authorizedBody { auth ->
                         service.history(
@@ -2908,11 +3006,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
                         profileId = activeProfile,
                         fetchedAtMs = nowMs
                     )
-                    cachedWatchedHistory = walked
-                    // Rule 1: the walk that just answered is the next launch's first
-                    // paint, and the failure clock starts over with it.
-                    token?.let { diskCache.writeWatchedHistory(it, walked) }
-                    diskCache.writeFailureAtMs(0L)
+                    // A landed local write during the walk invalidates its
+                    // answer: never overwrite the viewer's own state with a
+                    // pre-write timeline.
+                    if (watchedHistoryGeneration.get() == generationAtStart) {
+                        cachedWatchedHistory = walked
+                        // Rule 1: the walk that just answered is the next launch's first
+                        // paint, and the failure clock starts over with it.
+                        token?.let { diskCache.writeWatchedHistory(it, walked) }
+                        diskCache.writeFailureAtMs(0L)
+                    }
                     // F3 (2026-12-13): a completed walk puts this account back on
                     // the ladder's first rung, so a limit that clears is not
                     // punished by the waits earned before it.
@@ -2995,7 +3098,6 @@ class BingeCatRepository private constructor(private val context: Context?) {
             )
             answer
         }
-    }
 
     /**
      * The last good walk, named as what it is before it is served.

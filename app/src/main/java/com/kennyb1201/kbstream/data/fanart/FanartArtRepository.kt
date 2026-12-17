@@ -111,6 +111,10 @@ class FanartArtRepository private constructor(context: Context) {
         var shared: CompletableDeferred<Lookup>? = null
         var own: CompletableDeferred<Lookup>? = null
 
+        // F1.4 (smoothness round 2): the mutex guards only the in-memory map
+        // swap. The disk read and its JSON parse run off Main, outside the
+        // mutex, so lookups for different titles proceed in parallel; the
+        // in-flight slot still gives same-title single-flight.
         mutex.withLock {
             memory[key]?.let { (fetchedAt, cached) ->
                 if (now - fetchedAt < FANART_MEMORY_TTL_MS) {
@@ -127,33 +131,16 @@ class FanartArtRepository private constructor(context: Context) {
                 misses.remove(key)
             }
 
-            val disk = runCatching { dao.getByKey(key) }.getOrNull()
-            if (disk != null) {
-                val parsed = fanartArtFromJson(disk.json)
-                if (parsed != null && !parsed.isEmpty) {
-                    if (now - disk.updatedAt < FANART_DISK_TTL_MS) {
-                        memory[key] = now to parsed
-                        FanartArtTelemetry.noteArt(parsed)
-                        return Lookup(parsed, answered = true)
-                    }
-                } else if (disk.json == FANART_DISK_MISS_JSON) {
-                    if (now - disk.updatedAt < FANART_MISS_TTL_MS) {
-                        misses[key] = disk.updatedAt
-                        return Lookup(null, answered = true)
-                    }
-                }
-            }
-
-            inFlight[key]?.let { pending ->
-                shared = pending
-                return@withLock
-            }
-
             failures[key]?.let { failedAt ->
                 if (now - failedAt < FANART_FAILURE_TTL_MS) {
                     return Lookup(null, answered = false)
                 }
                 failures.remove(key)
+            }
+
+            inFlight[key]?.let { pending ->
+                shared = pending
+                return@withLock
             }
 
             val registered = CompletableDeferred<Lookup>()
@@ -163,6 +150,40 @@ class FanartArtRepository private constructor(context: Context) {
 
         shared?.let { return it.await() }
         val deferred = own ?: return Lookup(null, answered = false)
+
+        // Disk layer, read and parsed off Main and outside the mutex.
+        val diskAnswer: Lookup? = try {
+            withContext(Dispatchers.IO) {
+                val disk = runCatching { dao.getByKey(key) }.getOrNull()
+                if (disk == null) {
+                    null
+                } else {
+                    val parsed = fanartArtFromJson(disk.json)
+                    val at = System.currentTimeMillis()
+                    when {
+                        parsed != null && !parsed.isEmpty &&
+                            at - disk.updatedAt < FANART_DISK_TTL_MS -> {
+                            mutex.withLock { memory[key] = at to parsed }
+                            FanartArtTelemetry.noteArt(parsed)
+                            Lookup(parsed, answered = true)
+                        }
+                        disk.json == FANART_DISK_MISS_JSON &&
+                            at - disk.updatedAt < FANART_MISS_TTL_MS -> {
+                            mutex.withLock { misses[key] = disk.updatedAt }
+                            Lookup(null, answered = true)
+                        }
+                        else -> null
+                    }
+                }
+            }
+        } catch (failure: Throwable) {
+            releaseLookup(key, deferred, answer = null)
+            throw failure
+        }
+        if (diskAnswer != null) {
+            releaseLookup(key, deferred, diskAnswer)
+            return diskAnswer
+        }
 
         // The fetch is the ONE cancellable step, and the release below has to
         // survive a cancellation of it (spec 2026-11-30, season posters). It

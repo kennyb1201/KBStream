@@ -181,7 +181,7 @@ internal fun TmdbDetail?.landscapeArtUrls(
     val logo =
         this?.bestLogoPath()
             ?.takeIf { it.isNotBlank() }
-            ?.let { TmdbRepository.LOGO_BASE + it }
+            ?.let { TmdbRepository.LOGO_CARD_BASE + it }
 
     return backdrop to logo
 }

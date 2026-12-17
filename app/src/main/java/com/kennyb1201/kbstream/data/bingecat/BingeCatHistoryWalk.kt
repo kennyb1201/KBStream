@@ -170,6 +170,8 @@ internal class BingeCatHistoryWalk(
         profileId: String?,
         tokenFingerprint: String?,
         nowMs: Long,
+        /** F5 (smoothness round 2): stop when reaching entries already in this snapshot. */
+        knownSnapshot: BingeCatWatchedSnapshot? = null,
         fetchPage: suspend (cursor: String?) -> BingeCatHistoryFeed?,
         isParked: () -> Boolean,
         delayFor: suspend (Long) -> Unit,
@@ -267,6 +269,18 @@ internal class BingeCatHistoryWalk(
             items += body.items
             pages += 1
 
+            // F5 (smoothness round 2): delta-walk from the head. Once a page
+            // reaches entries the kept snapshot already holds, the rest of the
+            // timeline is already known - merge the kept shows and stop.
+            if (
+                knownSnapshot != null &&
+                body.items.any { item -> isKnownHistoryItem(item, knownSnapshot) }
+            ) {
+                items += bingeCatHistoryItems(knownSnapshot)
+                truncated = false
+                break
+            }
+
             val next = body.nextCursor?.takeIf { it.isNotBlank() }
             if (next == null) {
                 truncated = false
@@ -295,6 +309,28 @@ internal class BingeCatHistoryWalk(
         resume = null
         lastRunPages = pages
         return Outcome.Complete(items)
+    }
+
+    /** Whether [item]'s show and episodes are already in [known]. */
+    private fun isKnownHistoryItem(
+        item: BingeCatHistoryItem,
+        known: BingeCatWatchedSnapshot
+    ): Boolean {
+        if (item.type == "movie" || item.kind == "movie") return false
+        val media = item.show ?: return false
+        val parentId = bingeCatShowKey(media) ?: return false
+        val episodes = item.episodes.mapNotNull { play ->
+            val season = play.season
+            val number = play.number
+            if (season != null && season > 0 && number != null && number > 0) {
+                season to number
+            } else {
+                null
+            }
+        }
+        if (episodes.isEmpty()) return false
+        val knownShow = known.shows.firstOrNull { show -> show.parentId == parentId } ?: return false
+        return episodes.all { pair -> pair in knownShow.episodes }
     }
 
     /**

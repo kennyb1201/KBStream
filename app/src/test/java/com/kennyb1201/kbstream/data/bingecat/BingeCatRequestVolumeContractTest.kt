@@ -237,7 +237,7 @@ class BingeCatRequestVolumeContractTest {
     fun `concurrent callers share one walk`() {
         assertTrue(
             "F1.2: the walk runs under a working lock, the shape snapshot() uses",
-            walk.contains("return watchedHistoryMutex.withLock {")
+            walk.contains("= watchedHistoryMutex.withLock {")
         )
         assertTrue(
             "and the winner's walk is the loser's answer: the cache is re-read " +

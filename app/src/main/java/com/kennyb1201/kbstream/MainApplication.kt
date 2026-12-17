@@ -258,6 +258,38 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // is timed into PerfTrace so the cost stays visible (see Diagnostics)
         // rather than assumed.
         startupScope.launch {
+            // F7.8 (smoothness round 2): the two first-rail warms start at once;
+            // the bookkeeping chain below waits past the first frame.
+            startupScope.launch {
+                runCatchingCancellable {
+                    PerfTrace.timedSuspend("startup.catalogWarm") {
+                        addonManager
+                            .warmHomeCatalogCache()
+                    }
+                }.onFailure { error ->
+                    CrashReporter.recordNonFatal(
+                        error,
+                        mapOf("source" to "app_create_catalog_warm")
+                    )
+                }
+            }
+            startupScope.launch {
+                runCatchingCancellable {
+                    PerfTrace.timedSuspend("startup.pinnedWarm") {
+                        com.kennyb1201.kbstream.data.home.HomePinnedWarm.warm(
+                            this@MainApplication,
+                            tmdbRepository,
+                            addonRepository
+                        )
+                    }
+                }.onFailure { error ->
+                    CrashReporter.recordNonFatal(
+                        error,
+                        mapOf("source" to "app_create_pinned_warm")
+                    )
+                }
+            }
+            kotlinx.coroutines.delay(STARTUP_DEFER_MS)
             // The queues a dead process left behind (spec 2026-12-02). All six
             // used to run in the SYNCHRONOUS body above, which is the one place
             // a launch must not spend time: each is a preferences read per queue
@@ -517,52 +549,6 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 addonManager
                     .refreshInstalledAddonsSoon()
             }
-            // Home catalog warm: start the Home catalogs' first pages fetching
-            // while the launcher is still putting Home together, so the rail
-            // build inherits the head start instead of issuing every request
-            // itself (see AddonManager.warmHomeCatalogCache). A nested launch of
-            // its own rather than one more step in the chain: it lasts as long
-            // as the add-on hosts take, and the steps after it are disk work
-            // that must not queue up behind a catalog fetch.
-            startupScope.launch {
-                runCatchingCancellable {
-                    PerfTrace.timedSuspend("startup.catalogWarm") {
-                        addonManager
-                            .warmHomeCatalogCache()
-                    }
-                }.onFailure { error ->
-                    CrashReporter.recordNonFatal(
-                        error,
-                        mapOf("source" to "app_create_catalog_warm")
-                    )
-                }
-            }
-            // Pinned rail warm: the catalog warm above covers the add-on
-            // catalogs, but Home's PINNED rows are the ones a cold start really
-            // waits on - 35.5s of a 37.7s rail build in the 0.9.329 report. This
-            // asks for their first pages through the same cached fetches the rail
-            // build reads (AddonRepository.getCatalog for the Top Today feed,
-            // TmdbRepository.discoverKB for the viewer's own catalogs), bounded to
-            // page 1, TMDB and the feed only. Nested launch for the same reason as
-            // the catalog warm: the steps after it are disk work that must not
-            // queue behind a fetch, and the paint itself never waits for this - the
-            // cached publish uses the cache as it stands.
-            startupScope.launch {
-                runCatchingCancellable {
-                    PerfTrace.timedSuspend("startup.pinnedWarm") {
-                        com.kennyb1201.kbstream.data.home.HomePinnedWarm.warm(
-                            this@MainApplication,
-                            tmdbRepository,
-                            addonRepository
-                        )
-                    }
-                }.onFailure { error ->
-                    CrashReporter.recordNonFatal(
-                        error,
-                        mapOf("source" to "app_create_pinned_warm")
-                    )
-                }
-            }
             // Open the stream disk cache once here, off the first playback's
             // path. SimpleCache construction reads its SQLite metadata; doing it
             // from createPlayer() put that on the first play's TTFF frame (perf
@@ -695,6 +681,9 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
      */
     private val startupScope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** F7.8: non-essential startup bookkeeping waits past the first frame. */
+    private val STARTUP_DEFER_MS = 1_500L
 
     /**
      * One launch step: isolated, and timed into PerfTrace.
@@ -1158,19 +1147,39 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         runCatching {
             releaseImageMemoryCache(this)
             MemoryPressure.releaseBrowsingCaches(ReleaseTier.LOW_MEMORY)
+            if (com.kennyb1201.kbstream.data.update.AppPresence.isForeground) {
+                scheduleGuideRewarmIfNeeded()
+            }
         }
+    }
+
+    /** Whether the process has enough headroom to re-warm the guide (F7.6). */
+    private fun hasGuideRewarmHeadroom(): Boolean {
+        val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return true
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        return !info.lowMemory && info.availMem > 64L * 1024L * 1024L
     }
 
     /**
      * Re-warms the guide snapshot after a low-memory release, off the guide
-     * entry path (spec 2026-12-16, F2). Never runs during playback.
+     * entry path (spec 2026-12-16, F2; F7.6 smoothness round 2). Never runs
+     * during playback or a walk, waits for idle, and abandons if pressure
+     * returns before the warm starts.
      */
     private fun scheduleGuideRewarmIfNeeded() {
         if (com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive) return
+        if (UiFrameTrace.inWalkWindow()) return
+        if (!hasGuideRewarmHeadroom()) return
         val repository = com.kennyb1201.kbstream.data.iptv.IptvRepository.shared(this)
         if (!repository.guideSnapshotDropped()) return
         startupScope.launch {
+            kotlinx.coroutines.delay(5_000L)
             if (com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive) return@launch
+            if (UiFrameTrace.inWalkWindow()) return@launch
+            if (!hasGuideRewarmHeadroom()) return@launch
+            if (!repository.guideSnapshotDropped()) return@launch
             runCatchingCancellable { repository.warmConfiguredGuideSnapshots() }
         }
     }
@@ -1283,6 +1292,10 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                     ReleaseTier.CRITICAL
                 }
                 MemoryPressure.releaseBrowsingCaches(tier)
+                // F7.6: a foreground low-memory drop re-warms once idle.
+                if (com.kennyb1201.kbstream.data.update.AppPresence.isForeground) {
+                    scheduleGuideRewarmIfNeeded()
+                }
             }
         }
     }

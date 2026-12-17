@@ -11,7 +11,13 @@ import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -89,6 +95,26 @@ class TvmazeAirDateRepository(context: Context) {
      */
     private val limiter = Semaphore(permits = MAX_CONCURRENT_REQUESTS)
 
+    /** Background revalidation scope (F3.1, smoothness round 2). */
+    private val revalidateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Shows whose stale answer is being revalidated right now. */
+    private val revalidating = ConcurrentHashMap.newKeySet<String>()
+
+    /** IMDb id -> TVmaze show id, persisted so a cold start skips /lookup. */
+    private val showIdMemory = ConcurrentHashMap<String, Int>()
+
+    /** IMDb id -> negative verdict (no match / ended null-air) with its stamp. */
+    private val negativeMemory = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** Single-flight per IMDb id: tt/tmdb twins share one fetch. */
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Map<String, String>>>()
+
+    private val _updates = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /** Emits an IMDB id when a background revalidation changed its dates. */
+    val updates = _updates.asSharedFlow()
+
     /**
      * When the last fetch failed, or 0 (2026-11-21, rule 3).
      *
@@ -124,6 +150,7 @@ class TvmazeAirDateRepository(context: Context) {
             // episodes with no corrections at all while the answer it had read
             // an hour earlier sat in the same cache.
             var lastKnown: Map<String, String>? = null
+            var staleToServe: Map<String, String>? = null
 
             memoryCache[id]?.let { (fetchedAt, dates) ->
                 lastKnown = dates
@@ -132,6 +159,7 @@ class TvmazeAirDateRepository(context: Context) {
                 // is only there to stop a stuck screen retrying in a loop.
                 val ttl = if (dates.isEmpty()) MISS_TTL_MS else TTL_MS
                 if (now - fetchedAt < ttl) return@withContext dates
+                staleToServe = dates
             }
 
             val diskKey = DISK_KEY_PREFIX + id
@@ -140,13 +168,38 @@ class TvmazeAirDateRepository(context: Context) {
                     .getOrNull()
                     ?.let { dates ->
                         if (lastKnown == null) lastKnown = dates
-                        if (now - row.updatedAt < DISK_TTL_MS) {
+                        if (now - row.updatedAt < diskTtlFor(id)) {
                             memoryCache[id] = now to dates
                             evictOldest(memoryCache, { it.first }, MAX_MEMORY_ENTRIES)
                             return@withContext dates
                         }
+                        if (staleToServe == null) staleToServe = dates
                     }
             }
+
+            // F3.1 (smoothness round 2): a stale answer is served at once and
+            // revalidated in the background, paced by the limiter. The next
+            // caller sees the fresh answer; [updates] tells a screen to repaint.
+            staleToServe?.let { stale ->
+                scheduleRevalidation(id)
+                return@withContext stale
+            }
+
+            // F3.2 (smoothness round 2): a persisted negative verdict skips the
+            // network until its TTL expires.
+            negativeMemory[id]?.let { (at, kind) ->
+                if (now - at < negativeTtlFor(kind)) return@withContext emptyMap()
+                negativeMemory.remove(id)
+            }
+            runCatchingCancellable { cacheDao.getByKey(NEGATIVE_KEY_PREFIX + id) }
+                .getOrNull()
+                ?.let { row ->
+                    val kind = row.json.trim()
+                    if (now - row.updatedAt < negativeTtlFor(kind)) {
+                        negativeMemory[id] = row.updatedAt to kind
+                        return@withContext emptyMap()
+                    }
+                }
 
             // Rule 3: a failed read backs off (minutes), so a screen that keeps
             // asking does not re-fire the same fan-out. The park is TVmaze's own
@@ -157,19 +210,35 @@ class TvmazeAirDateRepository(context: Context) {
                 return@withContext lastKnown ?: emptyMap()
             }
 
-            val outcome = runCatchingCancellable { limiter.withPermit { fetch(id) } }
-                .onFailure { error ->
-                    Log.i(
-                        "KBStream",
-                        "tvmaze air dates unavailable for $id: ${error.message}"
-                    )
-                }
+            // Single-flight by IMDb id: concurrent callers (including tt/tmdb
+            // twins that resolved to the same id) share one fetch.
+            inFlight[id]?.let { pending -> return@withContext pending.await() }
+            val deferred = CompletableDeferred<Map<String, String>>()
+            inFlight.putIfAbsent(id, deferred)?.let { pending ->
+                return@withContext pending.await()
+            }
+
+            val outcome = try {
+                runCatchingCancellable { limiter.withPermit { fetch(id) } }
+                    .onFailure { error ->
+                        Log.i(
+                            "KBStream",
+                            "tvmaze air dates unavailable for $id: ${error.message}"
+                        )
+                    }
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                inFlight.remove(id)
+                deferred.complete(emptyMap())
+                throw cancellation
+            }
             // Memory follows the same rule the DISK half below already spells
             // out: a FAILED fetch is not a show with no air dates, and caching it
             // as one cost that show its date corrections for the full miss TTL.
             // Only an ANSWERED empty map is a genuine miss.
             if (outcome.isFailure) {
                 lastFailureAtMs = now
+                inFlight.remove(id)
+                deferred.complete(lastKnown ?: emptyMap())
                 return@withContext lastKnown ?: emptyMap()
             }
             lastFailureAtMs = 0L
@@ -193,22 +262,122 @@ class TvmazeAirDateRepository(context: Context) {
                 }
             }
 
+            inFlight.remove(id)
+            deferred.complete(fetched)
             fetched
         }
 
-    private suspend fun fetch(imdbId: String): Map<String, String> {
-        val showId = api.lookupShow(imdbId).id ?: return emptyMap()
+    /**
+     * Revalidates one stale show in the background. Single-flight per show;
+     * the shared limiter paces the requests and a per-row jittered expiry
+     * spreads the herd across days.
+     */
+    private fun scheduleRevalidation(id: String) {
+        if (!revalidating.add(id)) return
+        revalidateScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val failedAgo = now - lastFailureAtMs
+                if (lastFailureAtMs > 0L && failedAgo < FAILURE_BACKOFF_MS) return@launch
+                val outcome = runCatchingCancellable { limiter.withPermit { fetch(id) } }
+                if (outcome.isFailure) {
+                    lastFailureAtMs = System.currentTimeMillis()
+                    return@launch
+                }
+                lastFailureAtMs = 0L
+                val fetched = outcome.getOrDefault(emptyMap())
+                val previous = memoryCache[id]?.second
+                val at = System.currentTimeMillis()
+                memoryCache[id] = at to fetched
+                evictOldest(memoryCache, { it.first }, MAX_MEMORY_ENTRIES)
+                if (fetched.isNotEmpty()) {
+                    runCatchingCancellable {
+                        cacheDao.upsert(
+                            TmdbJsonCacheEntity(
+                                key = DISK_KEY_PREFIX + id,
+                                json = datesJsonAdapter.toJson(fetched),
+                                updatedAt = at
+                            )
+                        )
+                    }
+                }
+                if (fetched != previous) _updates.tryEmit(id)
+            } finally {
+                revalidating.remove(id)
+            }
+        }
+    }
 
+    /** Per-row jittered disk expiry so revalidation does not thunder-herd. */
+    private fun diskTtlFor(id: String): Long {
+        val hash = id.hashCode().toLong() and 0x7fffffffL
+        return DISK_TTL_MS + (hash % DISK_TTL_JITTER_MS)
+    }
+
+    private suspend fun fetch(imdbId: String): Map<String, String> {
+        val showId = resolveShowId(imdbId)
+        if (showId == null) {
+            recordNegative(imdbId, NEGATIVE_NO_MATCH)
+            return emptyMap()
+        }
+
+        val episodes = api.episodes(showId)
         val dates = HashMap<String, String>()
-        for (episode in api.episodes(showId)) {
+        for (episode in episodes) {
             val season = episode.season ?: continue
             val number = episode.number ?: continue
             val airDate = episode.airDate?.trim().orEmpty()
             if (airDate.isEmpty()) continue
             dates[AirDateCorrection.episodeKey(season, number)] = airDate
         }
+        if (dates.isEmpty()) {
+            // Ended / null-air show: skip it until the TTL or a new signal.
+            recordNegative(imdbId, NEGATIVE_ENDED_NULL_AIR)
+        }
         return dates
     }
+
+    /** Persisted IMDb -> TVmaze show id, with a lookup only on a miss. */
+    private suspend fun resolveShowId(imdbId: String): Int? {
+        showIdMemory[imdbId]?.let { return it }
+        val key = SHOW_ID_KEY_PREFIX + imdbId
+        runCatchingCancellable { cacheDao.getByKey(key) }.getOrNull()?.let { row ->
+            val cached = row.json.trim().toIntOrNull()
+            if (cached != null && cached > 0) {
+                showIdMemory[imdbId] = cached
+                return cached
+            }
+        }
+        val lookedUp = api.lookupShow(imdbId).id ?: return null
+        showIdMemory[imdbId] = lookedUp
+        runCatchingCancellable {
+            cacheDao.upsert(
+                TmdbJsonCacheEntity(
+                    key = key,
+                    json = lookedUp.toString(),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+        return lookedUp
+    }
+
+    private suspend fun recordNegative(imdbId: String, kind: String) {
+        val at = System.currentTimeMillis()
+        negativeMemory[imdbId] = at to kind
+        runCatchingCancellable {
+            cacheDao.upsert(
+                TmdbJsonCacheEntity(
+                    key = NEGATIVE_KEY_PREFIX + imdbId,
+                    json = kind,
+                    updatedAt = at
+                )
+            )
+        }
+    }
+
+    private fun negativeTtlFor(kind: String): Long =
+        if (kind == NEGATIVE_ENDED_NULL_AIR) ENDED_NULL_AIR_TTL_MS else NO_MATCH_TTL_MS
 
     companion object {
 
@@ -216,6 +385,12 @@ class TvmazeAirDateRepository(context: Context) {
         private const val BASE_URL = "https://api.tvmaze.com/"
 
         private const val DISK_KEY_PREFIX = "tvmaze:eps:"
+        private const val SHOW_ID_KEY_PREFIX = "tvmaze:showid:"
+        private const val NEGATIVE_KEY_PREFIX = "tvmaze:neg:"
+        private const val NEGATIVE_NO_MATCH = "no-match"
+        private const val NEGATIVE_ENDED_NULL_AIR = "ended-null-air"
+        private const val NO_MATCH_TTL_MS = 24L * 60L * 60L * 1000L
+        private const val ENDED_NULL_AIR_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 
         /** In-flight request cap (each show costs two calls). */
         private const val MAX_CONCURRENT_REQUESTS = 3
@@ -236,6 +411,9 @@ class TvmazeAirDateRepository(context: Context) {
         private const val TTL_MS = 6L * 60L * 60L * 1000L
 
         private const val DISK_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+
+        /** Extra per-row expiry spread (F3.1): up to two days of jitter. */
+        private const val DISK_TTL_JITTER_MS = 2L * 24L * 60L * 60L * 1000L
 
         private const val MISS_TTL_MS = 30L * 60L * 1000L
 
