@@ -1422,6 +1422,11 @@ class TmdbRepository private constructor(context: Context) :
         cacheJson(key, json, now)
     }
 
+    /** Rows currently filed under [prefix], for the diagnostics counters. */
+    internal suspend fun countJsonCacheRowsByPrefix(prefix: String): Int =
+        runCatchingCancellable { tmdbJsonCacheDao.countByPattern("$prefix%") }
+            .getOrDefault(0)
+
     /**
      * Resolves raw Stremio-style ids to a full TMDB detail record.
      *

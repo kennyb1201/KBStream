@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -1205,6 +1206,70 @@ class IptvViewModel @Inject constructor(
         return built
     }
 
+    /**
+     * F1.1 (spec 2026-12-17): the guide's head request starts at intent,
+     * before the grid composable builds rows and calls back. The ViewModel
+     * computes the now-anchored entry window, entry-group channels and the
+     * eight-channel head, then asks for the cache-only head read immediately.
+     * Existing gridWindowReads keys dedupe the grid's later request.
+     */
+    fun onGuideEntryIntent(entryGroup: String? = null) {
+        if (guideEntryIntentStarted) return
+        guideEntryIntentStarted = true
+        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markIntent()
+        val current = _playlist.value
+        if (current != null) {
+            requestGuideEntryWindowFor(current, entryGroup)
+            return
+        }
+        viewModelScope.launch {
+            val playlist = _playlist.first { it != null } ?: return@launch
+            requestGuideEntryWindowFor(playlist, entryGroup)
+        }
+    }
+
+    private var guideEntryIntentStarted = false
+
+    private fun readGuideEntryGroup(): String? {
+        val app = getApplication<Application>()
+        val file = Prefs.file(
+            app,
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(
+                app,
+                "iptv_guide_preferences"
+            )
+        )
+        return file.getString("last_group", null)
+    }
+
+    private fun requestGuideEntryWindowFor(
+        playlist: IptvPlaylist,
+        entryGroup: String?
+    ) {
+        val window = GridWindow.opening(System.currentTimeMillis())
+        val hidden = _hiddenChannelIds.value
+        val group = entryGroup?.trim()?.takeIf { it.isNotEmpty() } ?: readGuideEntryGroup()
+        val groupFilter = group?.takeIf { it != GRID_GROUP_ALL && it !in GRID_PINNED_GROUPS }
+        val channels = playlist.channels.asSequence()
+            .filter { it.id !in hidden }
+            .filter { channel ->
+                groupFilter == null || channel.groupTitle?.trim() == groupFilter
+            }
+            .distinctBy { it.id }
+            .take(MAX_GUIDE_CHANNELS_PER_REQUEST)
+            .map { it.id }
+            .toList()
+        val headIds = GuideEntryFirstPaint.split(channels).first
+        if (headIds.isEmpty()) return
+        requestGuideGridWindow(
+            channelIds = headIds,
+            windowStart = window.startUtcMillis,
+            windowEnd = window.endUtcMillis,
+            perChannelLimit = GuideGrid.PER_CHANNEL_LIMIT,
+            headOnly = true
+        )
+    }
+
     fun requestGuideGridWindow(
         channelIds: List<String>,
         windowStart: Long,
@@ -1214,7 +1279,9 @@ class IptvViewModel @Inject constructor(
          * `GuideGrid.programsPerWindow` so a wider window asks for what its
          * span holds; the default is the fixed six-hour span's own cap.
          */
-        perChannelLimit: Int = GuideGrid.PER_CHANNEL_LIMIT
+        perChannelLimit: Int = GuideGrid.PER_CHANNEL_LIMIT,
+        /** F1.1: intent head read - cached-only half, no fill/tail. */
+        headOnly: Boolean = false
     ) {
         val playlist = _playlist.value ?: return
         if (channelIds.isEmpty() || windowEnd <= windowStart) return
@@ -1241,6 +1308,7 @@ class IptvViewModel @Inject constructor(
         // Compose -> the request going out: this is where the grid's own row
         // build sits, and on the 0.9.694 paste it was the half of the entry the
         // window read could not account for (see GuideEntryTrace).
+        com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markIntentElapsed()
         com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markRequestElapsed()
         _gridLoadingChannelIds.value = _gridLoadingChannelIds.value + missingIds
 
@@ -1307,14 +1375,7 @@ class IptvViewModel @Inject constructor(
                 // not speak for a tail that failed, so the tail is read again on
                 // the next request exactly as an all-in-one read was.
                 result.onSuccess { loaded ->
-                    // The entry leg (spec 2026-11-15, guide grid entry F1): the first
-                    // answer that carries programs is the first row on screen. A
-                    // failed read never reaches here, so a dead read cannot be
-                    // reported as a fast entry.
-                    com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.onFirstRows(
-                        channels = loaded.size,
-                        programs = loaded.values.sumOf { it.size }
-                    )
+                    val answeredAt = android.os.SystemClock.elapsedRealtime()
                     // F2: a cache-only head read ANSWERS only the channels the
                     // match table already matched. The rest were not read at
                     // all, so they must not be marked read - the fill behind
@@ -1343,6 +1404,21 @@ class IptvViewModel @Inject constructor(
                             requestedIds = publishedIds,
                             loaded = loaded,
                         )
+                    )
+                    // F1.2 (spec 2026-12-17): answer -> StateFlow publish.
+                    com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markStage(
+                        "publish",
+                        android.os.SystemClock.elapsedRealtime() - answeredAt,
+                        chunk = chunkName
+                    )
+                    // The entry leg (spec 2026-11-15, guide grid entry F1): the first
+                    // answer that carries programs is the first row on screen. A
+                    // failed read never reaches here, so a dead read cannot be
+                    // reported as a fast entry. Closed after publish so publish's
+                    // stage is on the entry line (F1.2).
+                    com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.onFirstRows(
+                        channels = loaded.size,
+                        programs = loaded.values.sumOf { it.size }
                     )
 
                     Log.d(
@@ -1399,6 +1475,10 @@ class IptvViewModel @Inject constructor(
             // pass. Those were 2.1 s and 11.8 s of Kenny's 30 s entry, spent
             // before a single row could be drawn.
             val answeredByCachedHead = readChunk(headIds, cachedOnly = true, chunkName = "head")
+            // F1.1: the intent head request is cache-only and stops here; the
+            // grid's own request (now a scroll/paging path) fills the rest and
+            // reads the tail.
+            if (headOnly) return@launch
             // Whatever the table could not answer is filled in right behind the
             // first paint by the full read, then the tail follows. A failed head
             // read answers nothing, so the fill covers all of it.

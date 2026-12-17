@@ -84,6 +84,7 @@ internal object GuideEntryTrace {
             val span = ms.coerceAtLeast(0L)
             stages.append(name).append('=').append(span).append("ms ")
             lastMark = name
+            if (name == "publish") publishAtMs = clockMs()
             noteSpanLocked(name, span)
             noteInteractivePendingLocked()
             noteStalledEntryLocked()
@@ -150,7 +151,20 @@ internal object GuideEntryTrace {
             if (entryAtMs <= 0L || focusLandedAtMs > 0L) return
             focusLandedAtMs = atMs
             focusLanding = landing
+            focusSpanMs = (atMs - entryAtMs).coerceAtLeast(0L)
             noteInteractiveLocked()
+        }
+        // F1.2 (spec 2026-12-17): focus is a span of its own when it lands
+        // before the entry line closes (the sidebar-first path usually does).
+        if (focusSpanForStage() >= 0L) {
+            markStage("focus", focusSpanForStage())
+        }
+    }
+
+    private fun focusSpanForStage(): Long {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return -1L
+            return focusSpanMs
         }
     }
 
@@ -160,6 +174,13 @@ internal object GuideEntryTrace {
     private var rowsPaintedAtMs = 0L
     private var focusLandedAtMs = 0L
     private var focusLanding = "none"
+    private var focusSpanMs = -1L
+
+    /** When the head request was issued from guide intent, for the intent span. */
+    private var intentAtMs = 0L
+
+    /** When the head answer was published, for the composeRows span. */
+    private var publishAtMs = 0L
     private var interactiveNoted = false
     private var interactivePendingNoted = false
 
@@ -177,7 +198,8 @@ internal object GuideEntryTrace {
         val leg = (atMs - entryAtMs).coerceAtLeast(0L)
         PerfTrace.record("guide.entry.interactive", leg)
         GuideTrace.note(
-            "guide.entry interactive=${leg}ms focus=$focusLanding rows=painted"
+            "guide.entry interactive=${leg}ms focus=$focusLanding rows=painted" +
+                if (focusSpanMs >= 0L) " focusMs=${focusSpanMs}" else ""
         )
     }
 
@@ -281,7 +303,7 @@ internal object GuideEntryTrace {
         synchronized(lock) {
             if (entryAtMs <= 0L || reported) return
             if (!marks.add(name)) return
-            val span = (SystemClock.elapsedRealtime() - entryAtMs).coerceAtLeast(0L)
+            val span = (clockMs() - entryAtMs).coerceAtLeast(0L)
             stages.append(name).append('=').append(span).append("ms ")
             lastMark = name
             noteSpanLocked(name, span)
@@ -311,6 +333,46 @@ internal object GuideEntryTrace {
      */
     fun markRequestElapsed() = markElapsed("request")
 
+    /** Stamps guide intent (navigation/entry) for the F1.2 intent span. */
+    fun markIntent(atMs: Long = SystemClock.elapsedRealtime()) {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return
+            if (intentAtMs <= 0L) intentAtMs = atMs
+        }
+    }
+
+    /**
+     * F1.2 (spec 2026-12-17): intent -> the head request going out. A span,
+     * unlike the elapsed marks above; recorded once per entry on the head path.
+     */
+    fun markIntentElapsed() {
+        synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return
+            if (intentAtMs <= 0L) intentAtMs = entryAtMs
+            if (!marks.add("intent")) return
+            val span = (clockMs() - intentAtMs).coerceAtLeast(0L)
+            stages.append("intent").append('=').append(span).append("ms ")
+            lastMark = "intent"
+            noteSpanLocked("intent", span)
+            noteInteractivePendingLocked()
+            noteStalledEntryLocked()
+        }
+    }
+
+    /**
+     * F1.2 (spec 2026-12-17): publish -> the grid's first row composed. The
+     * ViewModel's `publish` stage stamps [publishAtMs]; the grid calls this
+     * when its rows are first built.
+     */
+    fun markComposeRows(atMs: Long = SystemClock.elapsedRealtime()) {
+        val span = synchronized(lock) {
+            if (entryAtMs <= 0L || reported) return
+            val start = if (publishAtMs > 0L) publishAtMs else entryAtMs
+            (atMs - start).coerceAtLeast(0L)
+        }
+        markStage("composeRows", span)
+    }
+
     /** Stamps the entry, once per guide open. */
     fun markEntry(atMs: Long = SystemClock.elapsedRealtime()) {
         synchronized(lock) {
@@ -323,6 +385,9 @@ internal object GuideEntryTrace {
             interactiveNoted = false
             interactivePendingNoted = false
             lastMark = ""
+            intentAtMs = atMs
+            publishAtMs = 0L
+            focusSpanMs = -1L
             marks.clear()
             stages.setLength(0)
             // A new entry's top cost is its own: an 18k-lineup entry must not

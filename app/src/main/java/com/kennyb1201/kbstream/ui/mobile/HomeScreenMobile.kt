@@ -247,6 +247,7 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -340,6 +341,13 @@ fun HomeScreenMobile(
             .collectAsStateWithLifecycle()
         val syncRevision by PrefsPayloadApplier.revision
             .collectAsStateWithLifecycle()
+        // F3.4 (spec 2026-12-17): a local edit in the Home manager must apply
+        // on return even when this composition survives; resume re-keys the
+        // billboard pref reads below.
+        var homeResumeRevision by remember { mutableStateOf(0) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            homeResumeRevision += 1
+        }
         // The rail subtitle switches are SYNCED prefs: keyed on the profile and
         // the revision, exactly as the TV screen reads them, so a rename or
         // toggle made on another device lands here.
@@ -616,28 +624,30 @@ fun HomeScreenMobile(
         // still land without a relaunch because the place that edits them - the
         // Home manager - is a different destination: coming back to Home
         // re-enters this composable and these reads run again.
-        val billboardEnabled = remember(activeProfileId?.id) {
+        val billboardEnabled = remember(activeProfileId?.id, syncRevision, homeResumeRevision) {
             AppPreferences.getHomeBillboardEnabled(context)
         }
-        val billboardFeeds = remember(activeProfileId?.id) {
+        val billboardFeeds = remember(activeProfileId?.id, syncRevision, homeResumeRevision) {
             AppPreferences.getHomeBillboardFeeds(context)
         }
-        val billboardCycleMs = remember(activeProfileId?.id) {
+        val billboardCycleMs = remember(activeProfileId?.id, syncRevision, homeResumeRevision) {
             AppPreferences.getHomeBillboardCycleMs(context)
         }
-        val billboardTrailerMode = remember(activeProfileId?.id) {
+        val billboardTrailerMode = remember(activeProfileId?.id, syncRevision, homeResumeRevision) {
             AppPreferences.getHomeBillboardTrailerMode(context)
         }
         // The billboard's own delay and mute (spec 2026-12-17): edited in the
         // Home manager beside the mode, never borrowed from the TV hero or the
         // phone Detail page. Phone billboard values do not sync (TV-scoped
         // keys), so these follow the profile only, like the other billboard prefs.
-        val billboardTrailerDelayMs = remember(activeProfileId?.id) {
-            AppPreferences.getHomeBillboardTrailerDelayMs(context)
-        }
-        val billboardTrailerMuted = remember(activeProfileId?.id) {
-            AppPreferences.getHomeBillboardTrailerMuted(context)
-        }
+        val billboardTrailerDelayMs =
+            remember(activeProfileId?.id, syncRevision, homeResumeRevision) {
+                AppPreferences.getHomeBillboardTrailerDelayMs(context)
+            }
+        val billboardTrailerMuted =
+            remember(activeProfileId?.id, syncRevision, homeResumeRevision) {
+                AppPreferences.getHomeBillboardTrailerMuted(context)
+            }
 
         // Every rail the billboard may be fed from, keyed the way the Home
         // manager keys a rail - so a chip's key and this lookup cannot
@@ -857,6 +867,7 @@ fun HomeScreenMobile(
                             heroHeight = billboardHeightDp.takeIf { it > 0 }?.dp,
                             pages = billboardPages,
                             cycleMs = billboardCycleMs,
+                            onPrioritizePage = viewModel::prioritizeBillboardPage,
                             trailerMode = billboardTrailerMode,
                             trailerDelayMs = billboardTrailerDelayMs,
                             trailerMuted = billboardTrailerMuted,
@@ -2292,6 +2303,8 @@ private fun MobileHero(
     /** Resolved year/range and status from the page's TMDB detail (F1/F2). */
     yearRange: String? = null,
     statusLabel: String? = null,
+    /** False until the page's resolve lands: art/title only, no copy that will replace itself. */
+    settled: Boolean = true,
     backdropUrl: String?,
     logoUrl: String?,
     /**
@@ -2603,7 +2616,7 @@ private fun MobileHero(
                 },
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (logo != null && !logoFailed) {
+            if (settled && logo != null && !logoFailed) {
                 // The wordmark is sized for the SURFACE, not for the phone
                 // (2026-11-17, F1). 40dp was right on the phone's 358dp frame -
                 // the mark can span most of its width - but the same box sat on
@@ -2642,16 +2655,18 @@ private fun MobileHero(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = heroMetaLine(meta, yearRange, statusLabel),
-                // Near-white rather than the secondary gray: with the plot block
-                // gone this line is the only copy left on the art, so it carries
-                // the hero's identity instead of annotating it.
-                color = KBTextHi.copy(alpha = 0.90f),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (settled) {
+                Text(
+                    text = heroMetaLine(meta, yearRange, statusLabel),
+                    // Near-white rather than the secondary gray: with the plot block
+                    // gone this line is the only copy left on the art, so it carries
+                    // the hero's identity instead of annotating it.
+                    color = KBTextHi.copy(alpha = 0.90f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             // The two-line description is GONE (spec 2.7): Details is one tap
             // away, and a gray block of plot above the pills was the densest,
             // most dated thing on the page.
@@ -2838,13 +2853,16 @@ internal fun MobileBillboard(
      * both surfaces, and the TV one already carries its own view model - the
      * same shape every other side effect on this surface takes.
      */
-    onWarmNextPageArt: (String?) -> Unit = {}
+    onWarmNextPageArt: (String?) -> Unit = {},
+    /** Asks the ViewModel to resolve this page next (spec 2026-12-17, F3.2). */
+    onPrioritizePage: (String) -> Unit = {}
 ) {
     // Walk diagnostics: counted before the empty return, so a billboard with no
     // pages is still a billboard that ran (see ComposeChurn).
     ComposeChurn.note("billboard")
     if (pages.isEmpty()) return
 
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // A fresh composition opens on a random page.
     //
@@ -2859,6 +2877,18 @@ internal fun MobileBillboard(
         initialPage = billboardStartPage,
         pageCount = { pages.size }
     )
+
+    // The pager tells the resolve which page matters now (F3.2): the page in
+    // front if it is still resolving, else the next unsettled page around the
+    // ring, so it pre-resolves during the current dwell.
+    LaunchedEffect(pages, pagerState.currentPage) {
+        val current = pagerState.currentPage.coerceIn(0, pages.lastIndex)
+        val target = pages.getOrNull(current)?.takeIf { !it.settled }
+            ?: (1 until pages.size)
+                .map { step -> pages.getOrNull((current + step) % pages.size) }
+                .firstOrNull { page -> page != null && !page.settled }
+        if (target != null) onPrioritizePage(target.key)
+    }
 
     // ── A page at rest fills the frame (spec 2026-11-17) ──────────────────
     //
@@ -2985,6 +3015,15 @@ internal fun MobileBillboard(
                 url = currentHeroArt
             )
         }
+        val nextPage = pages.getOrNull((pagerState.currentPage + 1) % pages.size)
+        SpotlightDiagTrace.billboardCycle(
+            storedMs = AppPreferences.getHomeBillboardCycleMs(context),
+            heldMs = cycleMs,
+            page = pagerState.currentPage,
+            total = pages.size,
+            settled = pages.count { it.settled },
+            nextSettled = nextPage?.settled == true
+        )
     }
 
     // "Remove animations" (system animator duration scale 0): the house helper,
@@ -3551,7 +3590,28 @@ internal fun MobileBillboard(
             .collectLatest { (page, scrolling, _) ->
                 if (scrolling) return@collectLatest
                 delay(cycleMs)
-                val next = (page + 1) % pages.size
+                val nowPages = pagesNow.value
+                if (nowPages.size <= 1) return@collectLatest
+                var next = (page + 1) % nowPages.size
+                if (nowPages.getOrNull(next)?.settled != true) {
+                    // Hold on the current page; if the next page settles inside
+                    // one extra cycle, advance there; otherwise skip past the
+                    // never-settling page to the next settled one (F3.1).
+                    val settledInTime = withTimeoutOrNull(cycleMs) {
+                        snapshotFlow {
+                            pagesNow.value.getOrNull(next)?.settled == true
+                        }.first { it }
+                    } ?: false
+                    if (!settledInTime) {
+                        val skipTo = (1 until nowPages.size)
+                            .map { step -> (page + step) % nowPages.size }
+                            .firstOrNull { index ->
+                                pagesNow.value.getOrNull(index)?.settled == true
+                            }
+                            ?: return@collectLatest
+                        next = skipTo
+                    }
+                }
                 // Launched on the composition's scope rather than awaited here:
                 // the animation makes `isScrollInProgress` true, and awaiting it
                 // would let this collector cancel the very scroll it started.
@@ -3867,6 +3927,7 @@ internal fun MobileBillboard(
                     meta = page.meta,
                     yearRange = page.yearRange,
                     statusLabel = page.statusLabel,
+                    settled = page.settled,
                     // The page's own art, or - when it has none at all - the art
                     // it was first dealt, so the hero is never a black frame
                     // (spec 2026-11-12, B4) and never changes under the viewer

@@ -602,6 +602,11 @@ object Diagnostics {
         // landscape art has resolved.
         val artLegs = PerfTrace.latestByPrefix("home.art")
         if (artLegs.isNotEmpty()) {
+            val diskRows = com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+                .getInstance(context.applicationContext)
+                .countJsonCacheRowsByPrefix(
+                    com.kennyb1201.kbstream.ui.components.LANDSCAPE_ART_DISK_PREFIX
+                )
             report.appendLine(
                 "homeart: " + artLegs.joinToString(" ") { (label, ms) ->
                     "${label.removePrefix("home.art")}=${ms}ms"
@@ -609,7 +614,10 @@ object Diagnostics {
                     " src mem=${PerfTrace.count("home.artSrc.mem")}" +
                     " disk=${PerfTrace.count("home.artSrc.disk")}" +
                     " net=${PerfTrace.count("home.artSrc.net")}" +
-                    " shared=${PerfTrace.count("home.artSrc.shared")}"
+                    " shared=${PerfTrace.count("home.artSrc.shared")}" +
+                    " diskWrites=${PerfTrace.count("home.artDiskWrites")}" +
+                    " diskWriteFail=${PerfTrace.count("home.artDiskWriteFail")}" +
+                    " diskRows=$diskRows"
             )
         }
         // The season poster's own runs, right beside the Detail state it belongs

@@ -801,6 +801,7 @@ class SimklViewModel @Inject constructor(
                     appContext,
                     TasteRatingTracker.SIMKL
                 )
+                com.kennyb1201.kbstream.ui.home.CwCardSnapshotStore.invalidateAll(appContext)
             }
 
             _uiState.value = when {

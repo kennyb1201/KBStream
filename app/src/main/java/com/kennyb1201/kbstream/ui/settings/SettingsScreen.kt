@@ -7760,6 +7760,12 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
                 .searchAnchor(SettingsSearchIndex.entryForLabel("Billboard hold"))
                 .padding(bottom = 4.dp)
         )
+        Text(
+            text = "Syncs between TVs",
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppPreferences.BILLBOARD_CYCLE_OPTIONS_MS.forEach { option ->
                 KBCard(

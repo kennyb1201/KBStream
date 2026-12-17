@@ -53,7 +53,9 @@ internal object SpotlightDiagTrace {
 
     /** Summary slots in print order, so two pastes of one state read alike. */
     private val BILLBOARD_ORDER =
-        listOf("gate", "render", "art", "rest", "feed", "walk", "pages", "resolve", "clear")
+        listOf(
+            "gate", "render", "art", "rest", "feed", "walk", "pages", "resolve", "clear", "cycle"
+        )
     private val SPOTLIGHT_ORDER = listOf("tracker", "dwell", "panel")
 
     private val lock = Any()
@@ -464,6 +466,26 @@ internal object SpotlightDiagTrace {
     fun billboardDealSkipped(pages: Int, settledNow: Int) {
         putBillboard("pages", "pages dealt=$pages settled=$settledNow (no re-deal: same pool)")
         note(BILLBOARD + "deal skipped (same pool) pages=$pages settled=$settledNow")
+    }
+
+    /**
+     * One line for the cycle timer (spec 2026-12-17, F3.5): the stored pref,
+     * the value the timer actually holds, the page in front and the next page's
+     * settle flag. `stored` and `held` disagreeing makes a stale read visible.
+     */
+    fun billboardCycle(
+        storedMs: Long,
+        heldMs: Long,
+        page: Int,
+        total: Int,
+        settled: Int,
+        nextSettled: Boolean
+    ) {
+        putBillboard(
+            "cycle",
+            "cycle stored=$storedMs held=$heldMs page=${page + 1}/$total " +
+                "settled=$settled/$total nextSettled=$nextSettled"
+        )
     }
 
     /** One page came back with art. */

@@ -369,7 +369,7 @@ class ContinueWatchingTrackerLegsTest {
             "the paused leg's concurrency, and no count cap (spec 2026-11-29): " +
                 "the batch helper bounds parallelism, never how many shows the " +
                 "leg may contribute",
-            loader.contains("concurrency = TRAKT_UP_NEXT_CONCURRENCY") &&
+            loader.contains("concurrency = traktUpNextConcurrency(rows.size)") &&
                 !loader.contains(".take(")
         )
         assertTrue(

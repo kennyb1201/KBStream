@@ -275,6 +275,7 @@ fun GuideScreenMobile(
         // screen makes, so the phone's entry is measurable too.
         LaunchedEffect(Unit) {
             com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry()
+            viewModel.onGuideEntryIntent(selectedGroup)
         }
         // F4a: the grid's span is fixed at `GRID_SPAN_HOURS` now, so the old
         // per-profile zoom key is cleared once on open rather than left in the

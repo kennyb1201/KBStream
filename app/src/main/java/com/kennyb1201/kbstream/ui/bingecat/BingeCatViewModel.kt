@@ -483,6 +483,7 @@ class BingeCatViewModel @Inject constructor(
         val generation = profileGeneration
         disconnectJob = viewModelScope.launch {
             val revoked = repository.disconnect()
+            com.kennyb1201.kbstream.ui.home.CwCardSnapshotStore.invalidateAll(appContext)
             // The switch this disconnect was abandoned for: its own state was
             // reset by the observer, and a result for the profile left behind
             // must not be announced on the incoming one.

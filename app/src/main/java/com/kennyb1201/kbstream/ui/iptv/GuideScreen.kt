@@ -251,6 +251,10 @@ fun GuideScreen(
         com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry()
         true
     }
+    // F1.1 (spec 2026-12-17): intent is known here, before the grid body or
+    // its row build; the ViewModel fires the cache-only head request now and
+    // the grid's later request dedupes through gridWindowReads.
+    viewModel.onGuideEntryIntent()
 
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()

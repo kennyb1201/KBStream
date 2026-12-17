@@ -1308,6 +1308,7 @@ class IptvRepository(
         guideGridWindowCache[windowKey]?.let { cached ->
             if (cached.revision == revisionNow) {
                 GuideEntryTrace.markFlag("window=cached")
+                GuideEntryTrace.markStage("query", 0L, chunk = chunk)
                 return@withContext cached.answers
             }
             guideGridWindowCache.remove(windowKey)
@@ -1363,6 +1364,9 @@ class IptvRepository(
         // between the press and the first rows, and the table has already
         // answered every channel it can.
         val skipResolve = cachedOnly && unresolved.isNotEmpty()
+        // F1.5 (spec 2026-12-17): the head path NEVER builds a snapshot, even
+        // when every channel is unresolved: `skipResolve` is true whenever
+        // cachedOnly has anything left to resolve.
         val snapshots = if (unresolved.isEmpty() || skipResolve) {
             emptyList()
         } else {
@@ -1372,6 +1376,7 @@ class IptvRepository(
             }
         }
         if (!skipResolve && unresolved.isNotEmpty() && snapshots.isEmpty()) {
+            GuideEntryTrace.markStage("query", 0L, chunk = chunk)
             return@withContext emptyMap()
         }
         if (skipResolve) {
@@ -1445,7 +1450,10 @@ class IptvRepository(
         guideChannelIdByPlaylistId.forEach { (playlistChannelId, rawId) ->
             playlistIdByProgramKey.putIfAbsent(epgProgramChannelKey(rawId), playlistChannelId)
         }
-        if (playlistIdByProgramKey.isEmpty()) return@withContext emptyMap()
+        if (playlistIdByProgramKey.isEmpty()) {
+            GuideEntryTrace.markStage("query", 0L, chunk = chunk)
+            return@withContext emptyMap()
+        }
 
         val out = LinkedHashMap<String, MutableList<EpgProgramRow>>(playlistIdByProgramKey.size)
         playlistIdByProgramKey.values.forEach { playlistChannelId ->
@@ -1631,19 +1639,22 @@ class IptvRepository(
     ): Map<String, PlaylistEpgMatchEntity> {
         if (playlistChannelIds.isEmpty()) return emptyMap()
 
-        return playlistChannelIds
-            .distinct()
-            .chunked(CHANNEL_QUERY_BATCH_SIZE)
-            .flatMap { batch ->
-                withContext(Dispatchers.IO) {
+        // F1.3 (spec 2026-12-17): one IO hop for the whole call, chunks
+        // sequential inside it. The DAO query is backed by the composite
+        // (playlistUrl, epgUrl, playlistChannelId) index (v10 migration).
+        return withContext(Dispatchers.IO) {
+            playlistChannelIds
+                .distinct()
+                .chunked(CHANNEL_QUERY_BATCH_SIZE)
+                .flatMap { batch ->
                     dao.getPlaylistEpgMatches(
                         playlistUrl = playlistUrl,
                         epgUrl = epgUrl,
                         playlistChannelIds = batch
                     )
                 }
-            }
-            .associateBy { it.playlistChannelId }
+                .associateBy { it.playlistChannelId }
+        }
     }
 
     /**

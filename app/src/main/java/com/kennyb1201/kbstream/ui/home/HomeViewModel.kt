@@ -125,6 +125,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.cancel
@@ -578,6 +579,58 @@ class HomeViewModel @Inject constructor(
 
     @Volatile
     private var cwFirstPaintNoted = false
+
+    /** F2.3/F2.5 (spec 2026-12-17): the stale-served snapshot's size and clock. */
+    @Volatile
+    private var cwSnapshotServedCount = 0
+
+    @Volatile
+    private var cwSnapshotAgeSec = 0L
+
+    @Volatile
+    private var cwSnapshotServedAtMs = 0L
+
+    private val cwSnapshotWriteMutex = Mutex()
+
+    private fun activeCwProfileId(): String? =
+        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
+
+    /** Write-through of the settled CW card list, per profile. */
+    private suspend fun persistCwCardSnapshot(profileId: String?, items: List<UpNextItem>) {
+        val pid = profileId ?: activeCwProfileId() ?: return
+        runCatchingCancellable {
+            cwSnapshotWriteMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    CwCardSnapshotStore.write(getApplication(), pid, items)
+                }
+            }
+        }
+    }
+
+    /** Own-write invalidation: mirror the rail to disk before a relaunch can see it. */
+    private fun persistCurrentCwCardSnapshot(profileId: String? = activeCwProfileId()) {
+        val pid = profileId ?: return
+        val items = _upNext.value
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatchingCancellable {
+                cwSnapshotWriteMutex.withLock {
+                    CwCardSnapshotStore.write(getApplication(), pid, items)
+                }
+            }
+        }
+    }
+
+    private fun dropCwCardAndPersist(
+        profileId: String? = activeCwProfileId(),
+        predicate: (UpNextItem) -> Boolean
+    ) {
+        val current = _upNext.value
+        val next = current.filterNot(predicate)
+        if (next.size != current.size) {
+            _upNext.value = next
+        }
+        persistCurrentCwCardSnapshot(profileId)
+    }
 
     /**
      * Whether this load's rail has entered COMPOSITION, before its first paint.
@@ -3062,6 +3115,41 @@ Log.d(
     private val billboardResolveSemaphore = Semaphore(permits = 3)
 
     /**
+     * The page the pager is opening on / just moved to (spec 2026-12-17, F3.2).
+     * Resolve starts at this key and walks forward, so the pages the viewer is
+     * about to see are not tail-staggered behind the rest of the deal.
+     */
+    private var billboardResolvePriorityKey: String? = null
+    private var billboardLastDealPages: List<BillboardPage> = emptyList()
+    private var billboardLastDealPoolSize = 0
+    private var billboardLastDealHeld = false
+    private var billboardLastDealTmdbOnlyIds: Set<String> = emptySet()
+
+    /**
+     * The pager calls this for the page in front, and for the next unsettled
+     * page during the dwell. Reorders pending stagger delays from that key; an
+     * already-settled page or a repeat call is a no-op.
+     */
+    fun prioritizeBillboardPage(key: String) {
+        if (key.isBlank() || billboardResolvePriorityKey == key) return
+        val pages = billboardLastDealPages
+        val target = pages.firstOrNull { it.key == key } ?: return
+        if (target.settled) return
+        billboardResolvePriorityKey = key
+        val job = billboardResolveJob
+        if (job != null && job.isActive) {
+            job.cancel()
+            resolveDealPages(
+                pages = pages,
+                poolSize = billboardLastDealPoolSize,
+                tmdbOnlyIds = billboardLastDealTmdbOnlyIds,
+                held = billboardLastDealHeld,
+                priorityKey = key
+            )
+        }
+    }
+
+    /**
      * Empties the billboard - what a hidden slot (the toggle off) asks for, so a
      * resolve in flight cannot publish pages over a Home that hides them.
      */
@@ -3077,6 +3165,8 @@ Log.d(
         billboardPendingPages.value = null
         billboardPendingFor = null
         billboardHeldPublished = false
+        billboardResolvePriorityKey = null
+        billboardLastDealPages = emptyList()
         _billboardPages.value = emptyList()
         // A cleared billboard is an ANSWER for the entry hold (F1): nothing is
         // coming, so the list must not keep sitting at the hero for it.
@@ -3353,6 +3443,7 @@ Log.d(
             return
         }
 
+        billboardResolvePriorityKey = null
         resolveDealPages(
             pages = plan.pages,
             poolSize = feed.size,
@@ -3372,20 +3463,24 @@ Log.d(
         pages: List<BillboardPage>,
         poolSize: Int,
         tmdbOnlyIds: Set<String>,
-        held: Boolean
+        held: Boolean,
+        priorityKey: String? = billboardResolvePriorityKey
     ) {
         val epoch = billboardResolveEpoch
+        billboardLastDealPages = pages
+        billboardLastDealPoolSize = poolSize
+        billboardLastDealHeld = held
+        billboardLastDealTmdbOnlyIds = tmdbOnlyIds
+        billboardResolvePriorityKey = priorityKey
+        val orderedPages = billboardResolveOrder(pages, priorityKey)
         billboardResolveJob = viewModelScope.launch {
             try {
                 coroutineScope {
-                    pages.forEachIndexed { index, page ->
+                    orderedPages.forEachIndexed { index, page ->
                         launch {
-                            // The page under the viewer resolves first; the
-                            // next two follow at the fast cadence, and the tail
-                            // spreads out so a cold Home does not put the whole
-                            // 20-page hero pool on the network while the rails
-                            // are still filling (perf audit, home #4). Page
-                            // order and which pages resolve are unchanged.
+                            // The pager's opening page resolves first; the next
+                            // pages follow by pager distance at the eager/tail
+                            // cadence, behind the 3-permit semaphore (F3.2).
                             val stagger = if (index < BILLBOARD_RESOLVE_EAGER_PAGES) {
                                 index * BILLBOARD_RESOLVE_STAGGER_MS
                             } else {
@@ -5261,6 +5356,12 @@ Log.d(
                 ?.takeIf { it.isNotBlank() }
             ?: return
 
+        dropCwCardAndPersist { card ->
+            card.id == item.id ||
+                (item.parentId != null && card.parentId == item.parentId) ||
+                (item.historyRowId != null && card.historyRowId == item.historyRowId)
+        }
+
         viewModelScope.launch {
 
             try {
@@ -5374,7 +5475,7 @@ Log.d(
             // Optimistic local truth first: the card leaves before the network.
             SimklStatusSuppression.suppress(app, keys, normalized)
             explicitStatusSuppression = SimklStatusSuppression.load(app)
-            _upNext.value = _upNext.value.filterNot { card ->
+            dropCwCardAndPersist { card ->
                 upNextDismissalKeys(card).any { it in keys }
             }
             _refreshTrigger.value += 1
@@ -5414,6 +5515,11 @@ Log.d(
         val target =
             upNextWatchedTarget(item)
                 ?: return
+
+        dropCwCardAndPersist { card ->
+            card.id == item.id ||
+                upNextDismissalKeys(card).any { key -> key in upNextDismissalKeys(item) }
+        }
 
         viewModelScope.launch {
 
@@ -9175,6 +9281,10 @@ Log.d(
                     meta.type
                 )
 
+                dropCwCardAndPersist { card ->
+                    card.parentId == id || card.id == id || card.title == meta.name
+                }
+
             }.onFailure { e ->
 
                 Log.e(
@@ -9208,6 +9318,8 @@ Log.d(
                     id,
                     meta.type
                 )
+
+                persistCurrentCwCardSnapshot()
 
             }.onFailure { e ->
 
@@ -10842,6 +10954,34 @@ Log.d(
         // The init seed is a load of its own for the trace: on a device that
         // never gets as far as the enriched pass, this line is the whole story.
         beginCwBuild()
+        // F2.3 (spec 2026-12-17): paint the last fresh card list immediately
+        // (under 1 s on a cold launch), marked provisional where the existing
+        // advance-card evidence gate applies. The revalidation behind replaces
+        // the slot wholesale as today.
+        val snapshotProfile = activeCwProfileId()
+        if (snapshotProfile != null && _upNext.value.isEmpty()) {
+            val snapshot = runCatchingCancellable {
+                withContext(Dispatchers.IO) {
+                    CwCardSnapshotStore.read(getApplication(), snapshotProfile)
+                }
+            }.getOrNull()
+            if (snapshot != null && snapshot.items.isNotEmpty()) {
+                val cards = snapshot.items.map { card ->
+                    if (isLocalAdvanceCard(card)) card.copy(advanceProvisional = true) else card
+                }
+                _upNext.value = cards
+                upNextTrackerProfileId = snapshotProfile
+                cwSnapshotServedCount = cards.size
+                cwSnapshotAgeSec = snapshot.ageMs / 1000L
+                cwSnapshotServedAtMs = android.os.SystemClock.elapsedRealtime()
+                CwLoadTrace.note(
+                    cwBuildId,
+                    android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+                    "snapshot served=${cards.size} age=${cwSnapshotAgeSec}s revalidate=0ms"
+                )
+                return
+            }
+        }
         val history = try {
             watchHistoryRepository.getContinueWatchingParentsSnapshot()
         } catch (e: Exception) {
@@ -11288,6 +11428,20 @@ Log.d(
         noteCwPublishRemovals(previousItems, items, source)
 
         _upNext.value = items
+
+        // F2.5: first fresh publish after a snapshot served reports how long
+        // revalidation took, on the existing cwload line family.
+        if (cwSnapshotServedCount > 0) {
+            val revalidateMs = (android.os.SystemClock.elapsedRealtime() - cwSnapshotServedAtMs)
+                .coerceAtLeast(0L)
+            CwLoadTrace.note(
+                cwBuildId,
+                android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+                "snapshot served=$cwSnapshotServedCount age=${cwSnapshotAgeSec}s " +
+                    "revalidate=${revalidateMs}ms"
+            )
+            cwSnapshotServedCount = 0
+        }
 
         // Which profile the tracker cards now on the rail were built for (spec
         // 2026-11-29, F2). Stamped on every actual assignment, so the next
@@ -13189,8 +13343,12 @@ Log.d(
                                         )
                                     }
                                 }
-                            }
-                        }
+                                                    }
+                    }
+
+                        // Every leg has answered or parked: persist the settled
+                        // list per profile for the next cold start's stale-serve.
+                        persistCwCardSnapshot(passProfileId, _upNext.value)
 
                     } catch (e: kotlinx.coroutines.CancellationException) {
 
@@ -13330,26 +13488,39 @@ Log.d(
         val all = Collections.synchronizedList(mutableListOf<R>())
         val pending = Collections.synchronizedList(mutableListOf<R>())
         val batchMutex = Mutex()
-        coroutineScope {
+        return coroutineScope {
+            // F2.1 (spec 2026-12-17): publish outside the mutex AND outside the
+            // semaphore permit. The build slot is released before the ordered
+            // publisher coroutine runs onPartial; ordering stays completion
+            // order, and the final list is unchanged.
+            val publishChannel = Channel<List<R>>(Channel.UNLIMITED)
+            val publisher = launch {
+                for (batch in publishChannel) onPartial(batch)
+            }
             items.map { item ->
                 async {
                     semaphore.withPermit {
                         val result = runCatchingCancellable { build(item) }.getOrNull()
                         if (result != null) {
-                            batchMutex.withLock {
+                            val batch = batchMutex.withLock {
                                 all.add(result)
                                 pending.add(result)
                                 if (pending.size >= batchSize) {
                                     pending.clear()
-                                    onPartial(all.toList())
+                                    all.toList()
+                                } else {
+                                    null
                                 }
                             }
+                            if (batch != null) publishChannel.send(batch)
                         }
                     }
                 }
             }.awaitAll()
+            publishChannel.close()
+            publisher.join()
+            all.toList()
         }
-        return all.toList()
     }
 
     private suspend fun loadSimklUpNextItems(
@@ -14178,7 +14349,7 @@ Log.d(
             val items =
                 buildInRecencyBatches(
                     items = rows,
-                    concurrency = TRAKT_UP_NEXT_CONCURRENCY,
+                    concurrency = traktUpNextConcurrency(rows.size),
                     build = { (parentId, row) ->
                         // One unresolvable show drops that row
                         // only, as every tracker builder does.
@@ -20774,6 +20945,12 @@ private suspend fun calculateEpisodesRemaining(
 
         loadRails()
 
+        // Instant Continue Watching (spec 2026-12-17 F2.3): paint the persisted
+        // snapshot first, before the enriched pass can publish its seed.
+        viewModelScope.launch {
+            publishInstantUpNextSnapshot()
+        }
+
         observeUpNext()
 
         observeUpcomingSchedule()
@@ -20822,6 +20999,7 @@ private suspend fun calculateEpisodesRemaining(
                     dropJustCompletedTrackerCards(
                         _upNext.value
                     )
+                persistCurrentCwCardSnapshot()
 
                 refreshUpNext()
 
@@ -20866,14 +21044,6 @@ private suspend fun calculateEpisodesRemaining(
         }
 
         observeProfileSwitches()
-
-        // Instant Continue Watching: seed the rail from the warm watch
-        // history right away so the UI has cards the moment Home renders;
-        // the full enriched pipeline in observeUpNext replaces this
-        // snapshot when it finishes (TMDB enrichments + Simkl merge).
-        viewModelScope.launch {
-            publishInstantUpNextSnapshot()
-        }
 
         startPeriodicSimklRefresh()
 

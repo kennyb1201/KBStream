@@ -101,7 +101,7 @@ class SpotlightRedealFocusContractTest {
         assertTrue(
             "the stagger is still per PAGE INDEX, so the cadence of the pages " +
                 "that do resolve is unchanged",
-            resolve.contains("pages.forEachIndexed { index, page ->") &&
+            resolve.contains("orderedPages.forEachIndexed { index, page ->") &&
                 resolve.contains("index * BILLBOARD_RESOLVE_STAGGER_MS")
         )
     }

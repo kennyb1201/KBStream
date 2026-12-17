@@ -5743,6 +5743,12 @@ fun HomeScreen(
     // waiting for the next entry into Home.
     val syncRevision by com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
         .revision.collectAsStateWithLifecycle()
+    // F3.4 (spec 2026-12-17): TV Settings edits must apply on return without a
+    // relaunch, even if this composition survived the settings round-trip.
+    var homeResumeRevision by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        homeResumeRevision += 1
+    }
     val showRailType by remember(activeProfileId, syncRevision) {
         mutableStateOf(AppPreferences.getHomeRailShowCatalogType(context))
     }
@@ -5784,7 +5790,7 @@ fun HomeScreen(
     // Home with no billboard and could not say which input was false.
     // Reported from HERE rather than from the hero, because the hero is exactly
     // what is missing when the layout is what went wrong.
-    val billboardEnabledForDiag by remember(activeProfileId) {
+    val billboardEnabledForDiag by remember(activeProfileId, syncRevision, homeResumeRevision) {
         mutableStateOf(AppPreferences.getHomeBillboardEnabled(context))
     }
     LaunchedEffect(spotlightActive, homeLayout, billboardEnabledForDiag) {
@@ -5843,17 +5849,20 @@ fun HomeScreen(
     // so it is read on the profile only even though it does sync: a value from
     // the other TV lands on the next Home entry, never under a viewer's hands
     // (and the other TV's answer is for ITS profile-1, not this box's).
-    val spotlightTrailerPrefMode = remember(activeProfileId) {
-        AppPreferences.getHomeBillboardTrailerMode(context)
-    }
+    val spotlightTrailerPrefMode =
+        remember(activeProfileId, syncRevision, homeResumeRevision) {
+            AppPreferences.getHomeBillboardTrailerMode(context)
+        }
     // The Spotlight billboard's own delay and mute (spec 2026-12-17): synced
     // TV to TV, so they follow the account's revision.
-    val spotlightBillboardTrailerMuted = remember(activeProfileId, syncRevision) {
-        AppPreferences.getHomeBillboardTrailerMuted(context)
-    }
-    val spotlightBillboardTrailerDelayMs = remember(activeProfileId, syncRevision) {
-        AppPreferences.getHomeBillboardTrailerDelayMs(context)
-    }
+    val spotlightBillboardTrailerMuted =
+        remember(activeProfileId, syncRevision, homeResumeRevision) {
+            AppPreferences.getHomeBillboardTrailerMuted(context)
+        }
+    val spotlightBillboardTrailerDelayMs =
+        remember(activeProfileId, syncRevision, homeResumeRevision) {
+            AppPreferences.getHomeBillboardTrailerDelayMs(context)
+        }
     // The expanded-card preview is a hero surface, not the billboard page: it
     // keeps the hero delay, mute and autoplay.
     val spotlightTrailerMuted = remember(activeProfileId, syncRevision) {

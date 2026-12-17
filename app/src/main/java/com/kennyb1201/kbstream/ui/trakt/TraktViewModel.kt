@@ -519,6 +519,7 @@ class TraktViewModel @Inject constructor(
                 appContext,
                 TasteRatingTracker.TRAKT
             )
+            com.kennyb1201.kbstream.ui.home.CwCardSnapshotStore.invalidateAll(appContext)
 
             _uiState.value = TraktUiState(
                 isConfigured = repository.isConfigured(),

@@ -500,6 +500,12 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
         }
 
         RowLabelMobile("HOLD — how long each page stays up")
+        Text(
+            text = "This phone only",
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)

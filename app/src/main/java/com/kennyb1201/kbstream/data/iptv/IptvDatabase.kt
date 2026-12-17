@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicLong
         CachedPlaylistChannelEntity::class,
         PlaylistEpgMatchEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class IptvDatabase : RoomDatabase() {
@@ -102,12 +102,24 @@ abstract class IptvDatabase : RoomDatabase() {
             }
         }
 
+        /** v9→v10: composite cached-match index (spec 2026-12-17, F1.3). */
+        internal val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "`index_playlist_epg_matches_playlistUrl_epgUrl_playlistChannelId` " +
+                        "ON `playlist_epg_matches` " +
+                        "(`playlistUrl`, `epgUrl`, `playlistChannelId`)"
+                )
+            }
+        }
+
         private fun build(context: Context, dbName: String): IptvDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 IptvDatabase::class.java,
                 dbName
-            ).addMigrations(MIGRATION_8_9)
+            ).addMigrations(MIGRATION_8_9, MIGRATION_9_10)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .addCallback(RoomBusyTimeout)

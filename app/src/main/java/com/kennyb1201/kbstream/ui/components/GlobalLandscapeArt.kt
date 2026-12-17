@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
 import com.kennyb1201.kbstream.data.fanart.FanartKind
 import com.kennyb1201.kbstream.data.images.ImageOverrides
+import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -329,13 +330,17 @@ internal object GlobalLandscapeArtCache {
         request: LandscapeArtRequest,
         tmdbArt: Pair<String?, String?>
     ) {
-        runCatchingCancellable {
+        val wrote = runCatchingCancellable {
             repository.writeJsonCacheRow(
                 key = landscapeArtDiskKey(request.key),
                 json = encodeLandscapeArtDiskEntry(LandscapeArtDiskEntry.of(tmdbArt)),
                 now = System.currentTimeMillis()
             )
-        }
+        }.isSuccess
+        PerfTrace.recordCount(
+            if (wrote) "home.artDiskWrites" else "home.artDiskWriteFail",
+            1
+        )
     }
 }
 

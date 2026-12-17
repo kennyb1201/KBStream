@@ -184,12 +184,28 @@ internal fun SpotlightHeroSection(
     // already flipped - a split-profile hero. Every sibling read on this screen
     // keys the same way (the layout at HomeScreen, the phone's hero at
     // HomeScreenMobile, and the trending-day load just below).
+    val syncRevision by com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
+        .revision.collectAsStateWithLifecycle()
+    var homeResumeRevision by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(0)
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(
+        androidx.lifecycle.Lifecycle.Event.ON_RESUME
+    ) {
+        homeResumeRevision += 1
+    }
     val billboardEnabled =
-        remember(activeProfileId) { AppPreferences.getHomeBillboardEnabled(context) }
+        remember(activeProfileId, syncRevision, homeResumeRevision) {
+            AppPreferences.getHomeBillboardEnabled(context)
+        }
     val billboardFeeds =
-        remember(activeProfileId) { AppPreferences.getHomeBillboardFeeds(context) }
+        remember(activeProfileId, syncRevision, homeResumeRevision) {
+            AppPreferences.getHomeBillboardFeeds(context)
+        }
     val billboardCycleMs =
-        remember(activeProfileId) { AppPreferences.getHomeBillboardCycleMs(context) }
+        remember(activeProfileId, syncRevision, homeResumeRevision) {
+            AppPreferences.getHomeBillboardCycleMs(context)
+        }
 
     // The feeds the TV can offer: the same keys the phone's picker stores, built
     // from this Home's own rails (see billboardFeedKey).
@@ -350,6 +366,7 @@ internal fun SpotlightHeroSection(
         firstPillFocusRequester = firstPillFocus,
         pages = pages,
         cycleMs = billboardCycleMs,
+        onPrioritizePage = viewModel::prioritizeBillboardPage,
         // 2026-11-30 (Kenny): the TV cycles under its pills, as the phone has
         // since 2026-11-17. F5 held the page still under focus because a page
         // change replaced the node being stepped onto - but the hero is only on

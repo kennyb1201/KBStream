@@ -349,7 +349,7 @@ class BillboardKidsSafePoolContractTest {
             "the trace keeps one line per walk, replaced as it goes",
             trace.contains(
                 "listOf(\"gate\", \"render\", \"art\", \"rest\", \"feed\", " +
-                    "\"walk\", \"pages\", \"resolve\", \"clear\")"
+                    "\"walk\", \"pages\", \"resolve\", \"clear\", \"cycle\")"
             )
         )
         assertTrue(

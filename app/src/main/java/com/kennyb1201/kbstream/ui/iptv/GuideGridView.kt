@@ -573,6 +573,10 @@ internal fun GuideGridView(
     // every node files and withdraws its own requester through
     // [RegisterGridRequester].
     LaunchedEffect(rows) {
+        // F1.2 (spec 2026-12-17): publish -> first row composed span.
+        if (rows.isNotEmpty()) {
+            com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markComposeRows()
+        }
         // Only a row whose cells were BUILT can hold a cell node, so only those
         // contribute live ids - and asking every row for its cells here would
         // have forced the whole lineup to build them on every window slide,
@@ -1246,6 +1250,50 @@ internal fun GuideGridView(
      */
     var pendingGridEntry by remember { mutableStateOf(false) }
 
+    // F1.4 (spec 2026-12-17): entry focus lands on the group sidebar as soon
+    // as the sidebar composes, independent of program rows. This effect only
+    // runs while rows are still empty; the original grab below keeps owning
+    // the rows-present and cell/channel fallback cases.
+    LaunchedEffect(entryFocusArmed, rows, sidebarVisible) {
+        if (!entryFocusArmed || rows.isNotEmpty()) return@LaunchedEffect
+        if (overlayMode || !sidebarVisible || groups.isEmpty()) return@LaunchedEffect
+        val groupKey = groups.getOrNull(groups.indexOf(selectedGroup).coerceAtLeast(0))
+            ?: return@LaunchedEffect
+        if (pendingFocus != null || pendingSidebarFocus || returnFocusSignal > 0 ||
+            pressOwnsLanding
+        ) {
+            return@LaunchedEffect
+        }
+        var attempts = 0
+        var landed = false
+        while (attempts < ENTRY_FOCUS_ATTEMPTS) {
+            val requester = sidebarRequesters[groupKey]
+            if (requester != null &&
+                runCatching { requester.requestFocus() }.getOrDefault(false)
+            ) {
+                landed = true
+                break
+            }
+            awaitFrame()
+            attempts++
+        }
+        if (landed) {
+            focusHome = GridFocusHome.SIDEBAR
+            focusedRow = 0
+            focusedCellId = null
+            pendingSidebarFocus = false
+            GuideTrace.note(
+                "grid entry-focus landed=sidebar group=$groupKey attempts=$attempts rows=0"
+            )
+            GuideEntryTrace.markFocusLanded("sidebar")
+            onEntryFocusDone()
+        } else {
+            GuideTrace.note(
+                "grid entry-focus sidebar-wait rows=0 group=$groupKey attempts=$attempts"
+            )
+        }
+    }
+
     // ENTRY-FOCUS F1b/F1c: the grab itself - the list's entry loop, for the
     // grid. Keyed on (armed, rows) because the rows do not exist when the grid
     // first composes on a straight entry: the window request fills them a
@@ -1918,8 +1966,12 @@ internal fun GuideGridView(
                 // else could take it and the sidebar stayed exactly as it was. The
                 // press is the viewer's answer to "go into the grid": remember it
                 // and honour it on the first rows that arrive, instead of dropping
-                // it. The deferred entry is what collapses the sidebar, so nothing
-                // hides under a grid that has no content yet.
+                // it.
+                //
+                // F1.4 (spec 2026-12-17): the collapse does not wait for rows.
+                // Right from the sidebar hides the groups bar immediately; the
+                // deferred entry lands focus in the grid when rows paint.
+                collapseSidebarForGrid("sidebar-right-early")
                 pendingGridEntry = true
                 GuideTrace.note("grid sidebar-right deferred rows=0")
                 true

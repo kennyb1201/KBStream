@@ -8,7 +8,10 @@ import androidx.room.Index
     primaryKeys = ["playlistUrl", "playlistChannelId", "epgUrl"],
     indices = [
         Index(value = ["playlistUrl"]),
-        Index(value = ["epgUrl", "epgChannelId"])
+        Index(value = ["epgUrl", "epgChannelId"]),
+        // F1.3 (spec 2026-12-17): the cached-match lookup filters on all three
+        // leading columns; without this index 8 ids scanned the whole table.
+        Index(value = ["playlistUrl", "epgUrl", "playlistChannelId"])
     ]
 )
 data class PlaylistEpgMatchEntity(
