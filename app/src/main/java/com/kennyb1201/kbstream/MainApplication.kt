@@ -22,6 +22,7 @@ import com.kennyb1201.kbstream.data.memory.ImageCacheBudget
 import com.kennyb1201.kbstream.data.memory.ImageCacheRelease
 import com.kennyb1201.kbstream.data.memory.ImageCacheTrim
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
+import com.kennyb1201.kbstream.data.memory.ReleaseTier
 import com.kennyb1201.kbstream.data.memory.releaseImageMemoryCache
 import com.kennyb1201.kbstream.data.memory.trimImageMemoryCache
 import com.kennyb1201.kbstream.data.addon.AddonManager
@@ -131,7 +132,10 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             registerActivityLifecycleCallbacks(
                 object : Application.ActivityLifecycleCallbacks {
                     override fun onActivityStarted(activity: android.app.Activity) {
+                        val wasForeground =
+                            com.kennyb1201.kbstream.data.update.AppPresence.isForeground
                         com.kennyb1201.kbstream.data.update.AppPresence.enter()
+                        if (!wasForeground) scheduleGuideRewarmIfNeeded()
                         com.kennyb1201.kbstream.data.update.AppUpdater.noteForeground(this@MainApplication)
                     }
 
@@ -1142,7 +1146,21 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         super.onLowMemory()
         runCatching {
             releaseImageMemoryCache(this)
-            MemoryPressure.releaseBrowsingCaches()
+            MemoryPressure.releaseBrowsingCaches(ReleaseTier.LOW_MEMORY)
+        }
+    }
+
+    /**
+     * Re-warms the guide snapshot after a low-memory release, off the guide
+     * entry path (spec 2026-12-16, F2). Never runs during playback.
+     */
+    private fun scheduleGuideRewarmIfNeeded() {
+        if (com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive) return
+        val repository = com.kennyb1201.kbstream.data.iptv.IptvRepository.shared(this)
+        if (!repository.guideSnapshotDropped()) return
+        startupScope.launch {
+            if (com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive) return@launch
+            runCatchingCancellable { repository.warmConfiguredGuideSnapshots() }
         }
     }
 
@@ -1245,7 +1263,15 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 }
             }
             if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-                MemoryPressure.releaseBrowsingCaches()
+                // F2 (spec 2026-12-16): RUNNING_CRITICAL drops only the cheap
+                // guide windows/queries; the channel snapshot waits for
+                // COMPLETE-level pressure or onLowMemory.
+                val tier = if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+                    ReleaseTier.LOW_MEMORY
+                } else {
+                    ReleaseTier.CRITICAL
+                }
+                MemoryPressure.releaseBrowsingCaches(tier)
             }
         }
     }

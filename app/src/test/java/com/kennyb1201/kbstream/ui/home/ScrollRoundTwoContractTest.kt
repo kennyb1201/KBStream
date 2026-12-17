@@ -237,7 +237,7 @@ class ScrollRoundTwoContractTest {
             "the browsing caches are still released in the same branch",
             app.substringAfter("override fun onTrimMemory(level: Int) {")
                 .substringBefore("private fun trimLevelName")
-                .contains("MemoryPressure.releaseBrowsingCaches()")
+                .contains("MemoryPressure.releaseBrowsingCaches(")
         )
     }
 

@@ -7,6 +7,19 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
+ * How much of the browsing caches a pressure event may take (spec 2026-12-16,
+ * F2).
+ *
+ * [CRITICAL] is the foreground trim: the guide's grid windows and query cache
+ * are cheap to rebuild, so they go first. [LOW_MEMORY] is the process-dying
+ * path: the channel snapshot (the ~3 s rebuild) goes too.
+ */
+enum class ReleaseTier {
+    CRITICAL,
+    LOW_MEMORY
+}
+
+/**
  * What the app holds onto while browsing, and how it gives it back.
  *
  * A field crash pinned the Java heap at its growth limit (192 MB) and died on
@@ -55,6 +68,12 @@ object MemoryPressure {
      */
     interface Releasable : CacheOwner {
         fun releaseCaches()
+
+        /**
+         * Tiered release (spec 2026-12-16, F2). Owners that have not split
+         * their caches keep the old full release for both tiers.
+         */
+        fun releaseCaches(tier: ReleaseTier) = releaseCaches()
     }
 
     // Weak by design. Holding these strongly would mean the registry keeps a
@@ -91,7 +110,14 @@ object MemoryPressure {
      * any thread, including when nothing has registered: the caches it clears
      * are all rebuilt on next use rather than assumed to be present.
      */
-    fun releaseBrowsingCaches() {
+    fun releaseBrowsingCaches() = releaseBrowsingCaches(ReleaseTier.LOW_MEMORY)
+
+    /**
+     * Drops every registered releasable cache at [tier]. Safe to call at any
+     * time from any thread, including when nothing has registered: the caches
+     * it clears are all rebuilt on next use rather than assumed to be present.
+     */
+    fun releaseBrowsingCaches(tier: ReleaseTier) {
         browsingReleases.incrementAndGet()
         // Iterating a CopyOnWriteArrayList walks a snapshot, so removing dead
         // references mid-loop is safe.
@@ -102,7 +128,7 @@ object MemoryPressure {
             } else {
                 // Owners that are only observed have nothing to give back. One
                 // bad actor must not leave the rest of the caches resident.
-                (owner as? Releasable)?.let { runCatching { it.releaseCaches() } }
+                (owner as? Releasable)?.let { runCatching { it.releaseCaches(tier) } }
             }
         }
     }

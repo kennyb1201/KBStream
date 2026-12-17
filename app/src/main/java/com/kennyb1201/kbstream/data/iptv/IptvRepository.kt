@@ -13,6 +13,7 @@ import com.kennyb1201.kbstream.data.iptv.db.EpgSearchIndex
 import com.kennyb1201.kbstream.data.iptv.db.IptvDatabase
 import com.kennyb1201.kbstream.data.iptv.db.PlaylistEpgMatchEntity
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
+import com.kennyb1201.kbstream.data.memory.ReleaseTier
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import java.util.Locale
@@ -218,6 +219,20 @@ class IptvRepository(
     @Volatile
     private var lastWarmNote = "none"
 
+    /**
+     * The last tier that released the guide caches, for the `iptv:` line
+     * (spec 2026-12-16, F2): `critical:windows`, `lowmem:all` or `none`.
+     */
+    @Volatile
+    private var lastReleaseNote = "none"
+
+    /**
+     * True after a low-memory release dropped the channel snapshot. The app
+     * re-warms it on the next foreground return, off the guide entry path.
+     */
+    @Volatile
+    private var snapshotDroppedByLowMemory = false
+
     // Memoized lineup results. The guide flow is re-subscribed on every screen
     // recomposition and refresh tick, and each pass re-runs the entire
     // pipeline: match resolution plus a program query per 8 channels. The
@@ -261,15 +276,55 @@ class IptvRepository(
     }
 
     /**
-     * Drops the memoized guide state: the per-EPG-source channel snapshot
-     * (every channel plus its two lookup maps) and the recent lineup windows.
-     * Both are rebuilt from the database on the next guide query, so the only
-     * cost is that query.
+     * Drops the memoized guide state at the full tier, for callers that do not
+     * distinguish pressure levels.
      */
     override fun releaseCaches() {
-        guideSnapshots.clear()
-        guideQueryCache.clear()
-        guideGridWindowCache.clear()
+        releaseCaches(ReleaseTier.LOW_MEMORY)
+    }
+
+    /**
+     * Drops the memoized guide state by rebuild cost (spec 2026-12-16, F2).
+     *
+     * [ReleaseTier.CRITICAL] keeps the per-EPG-source channel snapshot (every
+     * channel plus its two lookup maps, the ~3 s rebuild) and drops only the
+     * grid windows and query cache. [ReleaseTier.LOW_MEMORY] drops all three.
+     */
+    override fun releaseCaches(tier: ReleaseTier) {
+        when (tier) {
+            ReleaseTier.CRITICAL -> {
+                guideQueryCache.clear()
+                guideGridWindowCache.clear()
+                lastReleaseNote = "critical:windows"
+            }
+            ReleaseTier.LOW_MEMORY -> {
+                guideSnapshots.clear()
+                guideQueryCache.clear()
+                guideGridWindowCache.clear()
+                snapshotDroppedByLowMemory = true
+                lastReleaseNote = "lowmem:all"
+            }
+        }
+    }
+
+    /** Whether a low-memory release dropped the channel snapshot. */
+    fun guideSnapshotDropped(): Boolean = snapshotDroppedByLowMemory
+
+    /**
+     * Re-warms every configured guide source's snapshot off the entry path
+     * (spec 2026-12-16, F2). Called on foreground return after a low-memory
+     * drop; the caller checks that playback is not active.
+     */
+    suspend fun warmConfiguredGuideSnapshots() {
+        val urls = GuideFiles.guideUrls(appContext).toMutableList()
+        if (iptvPrefs().getBoolean(FreeLineup.XUMO_EPG_APPLIED_KEY, false)) {
+            urls += XumoGuide.SOURCE_KEY
+        }
+        val distinctUrls = urls.distinct()
+        distinctUrls.forEach { url ->
+            runCatchingCancellable { warmGuideSnapshot(url) }
+        }
+        snapshotDroppedByLowMemory = distinctUrls.any { url -> guideSnapshots[url.trim()] == null }
     }
 
     /**
@@ -284,7 +339,8 @@ class IptvRepository(
         "iptv: guideSnapshots=${guideSnapshots.size}" +
             " guideQueries=${guideQueryCache.size}/$MAX_CACHED_GUIDE_QUERIES" +
             " guideWindows=${guideGridWindowCache.size}/$MAX_CACHED_GUIDE_GRID_WINDOWS" +
-            " warm=$lastWarmNote"
+            " warm=$lastWarmNote" +
+            " guideRelease=$lastReleaseNote"
 
     /**
      * Forgets one playlist's own storage: its cached channel list and every

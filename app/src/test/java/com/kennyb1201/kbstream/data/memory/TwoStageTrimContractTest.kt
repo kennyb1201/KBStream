@@ -83,8 +83,10 @@ class TwoStageTrimContractTest {
     fun `the shared releases still run for every level above critical`() {
         val block = trimBlock()
         assertTrue(
-            "browsing caches: cheap to rebuild and never on screen",
-            block.contains("MemoryPressure.releaseBrowsingCaches()")
+            "browsing caches: tiered by rebuild cost (spec 2026-12-16, F2)",
+            block.contains("MemoryPressure.releaseBrowsingCaches(tier)") &&
+                block.contains("ReleaseTier.CRITICAL") &&
+                block.contains("ReleaseTier.LOW_MEMORY")
         )
         assertTrue(
             "the warm WebView: a renderer, not a token",
@@ -106,8 +108,8 @@ class TwoStageTrimContractTest {
                 "threshold is the gate, so there is no lower branch to find",
             trimBlock().contains(
                 "if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {\n" +
-                    "                MemoryPressure.releaseBrowsingCaches()"
-            )
+                    "                // F2 (spec 2026-12-16): RUNNING_CRITICAL drops only the cheap"
+            ) && trimBlock().contains("MemoryPressure.releaseBrowsingCaches(tier)")
         )
     }
 
