@@ -286,6 +286,10 @@ object PrefsPayloadBuilder {
         "hero_trailer_autoplay",
         "hero_trailer_muted",
         "hero_trailer_delay_ms",            // hero trailer dwell: a viewing preference
+        // Phone Detail trailer controls (spec 2026-12-17): phone-scoped, so
+        // only a phone publishes or adopts them.
+        "detail_trailer_autoplay",
+        "detail_trailer_delay_ms",
         // What "continue watching" means to this account: every device should
         // agree which tracker's resume point wins (all still scrobble).
         "resume_authority",
@@ -317,6 +321,8 @@ object PrefsPayloadBuilder {
         "home_billboard_feeds",
         "home_billboard_cycle_ms",
         "home_billboard_trailer_mode",
+        "home_billboard_trailer_delay_ms",
+        "home_billboard_trailer_muted",
         "home_card_expand_ms",
         "poster_caption_title",
         "poster_caption_year",
@@ -537,7 +543,22 @@ object PrefsPayloadBuilder {
         "home_billboard_feeds",
         "home_billboard_cycle_ms",
         "home_billboard_trailer_mode",
-        "home_card_expand_ms"
+        "home_billboard_trailer_delay_ms",
+        "home_billboard_trailer_muted",
+        "home_card_expand_ms",
+        // Spec 2026-12-17: the hero pair is TV-only now; phone Detail reads
+        // its own pair and the billboard reads its own delay/mute.
+        "hero_trailer_autoplay",
+        "hero_trailer_delay_ms"
+    )
+
+    /**
+     * The exact inverse of [TV_SCOPED_SYNC_KEYS] for the phone Detail trailer
+     * controls (spec 2026-12-17): only a phone publishes or adopts them.
+     */
+    internal val PHONE_SCOPED_SYNC_KEYS = setOf(
+        "detail_trailer_autoplay",
+        "detail_trailer_delay_ms"
     )
 
     const val KEY_DISPLAY_PREFS = "display_prefs"
@@ -1291,6 +1312,10 @@ object PrefsPayloadBuilder {
                     .syncedChoicesJson(context)
             } else if (key in TV_SCOPED_SYNC_KEYS &&
                 !com.kennyb1201.kbstream.FormFactor.isTv
+            ) {
+                null
+            } else if (key in PHONE_SCOPED_SYNC_KEYS &&
+                com.kennyb1201.kbstream.FormFactor.isTv
             ) {
                 null
             } else {
@@ -3211,6 +3236,11 @@ object PrefsPayloadApplier {
             // Modern reaches profile 1 and nobody else's Home changes.
             if (key in PrefsPayloadBuilder.TV_SCOPED_SYNC_KEYS &&
                 !com.kennyb1201.kbstream.FormFactor.isTv
+            ) {
+                return@forEach
+            }
+            if (key in PrefsPayloadBuilder.PHONE_SCOPED_SYNC_KEYS &&
+                com.kennyb1201.kbstream.FormFactor.isTv
             ) {
                 return@forEach
             }

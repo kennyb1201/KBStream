@@ -626,20 +626,15 @@ fun HomeScreenMobile(
         val billboardTrailerMode = remember(activeProfileId?.id) {
             AppPreferences.getHomeBillboardTrailerMode(context)
         }
-        // The delay and the mute are NOT billboard prefs: they are the existing
-        // hero-trailer settings, already pickable in Settings, and the
-        // billboard's trailer modes reuse them rather than growing a second
-        // pair that could disagree with the TV's hero.
-        val heroTrailerDelayMs = remember(activeProfileId?.id, syncRevision) {
-            AppPreferences.getHeroTrailerDelayMs(context)
+        // The billboard's own delay and mute (spec 2026-12-17): edited in the
+        // Home manager beside the mode, never borrowed from the TV hero or the
+        // phone Detail page. Phone billboard values do not sync (TV-scoped
+        // keys), so these follow the profile only, like the other billboard prefs.
+        val billboardTrailerDelayMs = remember(activeProfileId?.id) {
+            AppPreferences.getHomeBillboardTrailerDelayMs(context)
         }
-        val heroTrailerMuted = remember(activeProfileId?.id, syncRevision) {
-            AppPreferences.getHeroTrailerMuted(context)
-        }
-        // The switch that turns hero trailers off, honoured here as it is on the
-        // TV hero and the phone's Detail header.
-        val heroTrailerAutoplay = remember(activeProfileId?.id, syncRevision) {
-            AppPreferences.getHeroTrailerAutoplay(context)
+        val billboardTrailerMuted = remember(activeProfileId?.id) {
+            AppPreferences.getHomeBillboardTrailerMuted(context)
         }
 
         // Every rail the billboard may be fed from, keyed the way the Home
@@ -861,9 +856,8 @@ fun HomeScreenMobile(
                             pages = billboardPages,
                             cycleMs = billboardCycleMs,
                             trailerMode = billboardTrailerMode,
-                            trailerDelayMs = heroTrailerDelayMs,
-                            trailerMuted = heroTrailerMuted,
-                            trailerAutoplay = heroTrailerAutoplay,
+                            trailerDelayMs = billboardTrailerDelayMs,
+                            trailerMuted = billboardTrailerMuted,
                             // F4: a list scroll holds the Ken Burns sweep. The
                             // lambda keeps the read inside the billboard, so
                             // the Home is not recomposed per scroll.
@@ -2710,16 +2704,12 @@ private fun billboardArtSource(page: BillboardPage?, heroArt: String?): String =
  * "restart" anywhere.
  *
  * The trailer is the app's one hero-trailer stack (see [HeroInlineTrailerPlayer]
- * and TrailerPlayerLauncher), honouring the existing hero-trailer delay, mute
- * AND autoplay prefs; this composable only decides WHEN a page may play one (its
+ * and TrailerPlayerLauncher), honouring the billboard's own delay and mute prefs
+ * (spec 2026-12-17); this composable only decides WHEN a page may play one (its
  * trailer mode). Off by default, because a page that swaps itself every few
- * seconds is a bad place to start video nobody asked for.
- *
- * [trailerAutoplay] is the Settings switch (`hero_trailer_autoplay`), which the
- * TV hero and the phone's Detail header both honour: a viewer who turned hero
- * trailers off still got them here, in AUTO mode, because this surface read only
- * the delay and the mute. Manual mode's Trailer pill is unaffected - that press
- * is the ask.
+ * seconds is a bad place to start video nobody asked for. AUTO is the whole
+ * autoplay decision: no hero or Detail autoplay switch gates it. Manual mode's
+ * Trailer pill is unaffected - that press is the ask.
  */
 @Composable
 internal fun MobileBillboard(
@@ -2728,7 +2718,6 @@ internal fun MobileBillboard(
     trailerMode: BillboardTrailerMode,
     trailerDelayMs: Long,
     trailerMuted: Boolean,
-    trailerAutoplay: Boolean = true,
     /**
      * Whether a SCROLL is in flight over the surface the hero sits in (spec
      * 2026-11-14, F4).
@@ -3457,16 +3446,15 @@ internal fun MobileBillboard(
         onDispose { TrailerPlayerPool.releaseForReuse() }
     }
 
-    // Auto-play, on the existing hero-trailer delay rather than a second pref.
-    // The pending start is cancelled by this effect's keys: a page change, a
-    // drag, backgrounding, or the trailer ending all restart it, and nothing
-    // awaits a delay that outlived the page it was armed for.
+    // Auto-play, on the billboard's own delay. The pending start is cancelled
+    // by this effect's keys: a page change, a drag, backgrounding, or the
+    // trailer ending all restart it, and nothing awaits a delay that outlived
+    // the page it was armed for. AUTO is the whole autoplay decision.
     LaunchedEffect(
         pagerState.currentPage,
         pagerState.isScrollInProgress,
         trailerMode,
         trailerDelayMs,
-        trailerAutoplay,
         playback,
         playbackPageKey,
         backgrounded,
@@ -3475,7 +3463,6 @@ internal fun MobileBillboard(
         currentPage?.trailerKey
     ) {
         if (trailerMode != BillboardTrailerMode.AUTO) return@LaunchedEffect
-        if (!trailerAutoplay) return@LaunchedEffect
         if (trailerSuppressed) return@LaunchedEffect
         if (backgrounded || pagerState.isScrollInProgress) return@LaunchedEffect
         if (playbackPageKey != null) return@LaunchedEffect

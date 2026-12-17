@@ -154,6 +154,8 @@ object AppPreferences {
     private const val KEY_HERO_TRAILER_AUTOPLAY = "hero_trailer_autoplay"
     private const val KEY_HERO_TRAILER_MUTED = "hero_trailer_muted"
     private const val KEY_HERO_TRAILER_DELAY_MS = "hero_trailer_delay_ms"
+    private const val KEY_DETAIL_TRAILER_AUTOPLAY = "detail_trailer_autoplay"
+    private const val KEY_DETAIL_TRAILER_DELAY_MS = "detail_trailer_delay_ms"
 
     /**
      * YouTube PO token minting for trailers (see data/youtube/PoTokenProvider).
@@ -328,6 +330,8 @@ object AppPreferences {
     private const val KEY_BILLBOARD_FEEDS = "home_billboard_feeds"
     private const val KEY_BILLBOARD_CYCLE_MS = "home_billboard_cycle_ms"
     private const val KEY_BILLBOARD_TRAILER_MODE = "home_billboard_trailer_mode"
+    private const val KEY_BILLBOARD_TRAILER_DELAY_MS = "home_billboard_trailer_delay_ms"
+    private const val KEY_BILLBOARD_TRAILER_MUTED = "home_billboard_trailer_muted"
     private const val KEY_POSTER_PARTIAL_WATCH_BADGE = "poster_partial_watch_badge"
     private const val KEY_POSTER_BORDER_STRENGTH = "poster_border_strength" // 0=off, 1=subtle (default), 2=medium, 3=strong
     private const val KEY_POSTER_EDGE = "poster_edge" // 0=straight, 1=rounded (default), 2=pill
@@ -1987,6 +1991,7 @@ object AppPreferences {
      *
      * "Now" is a real option rather than a hidden one: it arms the trailer for
      * every title the focus touches, which the settings row says out loud.
+     * Shared by the hero, Detail and billboard dwell rows (spec 2026-12-17).
      */
     val HERO_TRAILER_DELAY_OPTIONS_MS = listOf(0L, 2_000L, 4_000L, 6_000L, 8_000L)
 
@@ -2001,6 +2006,42 @@ object AppPreferences {
     fun setHeroTrailerDelayMs(context: Context, ms: Long) {
         prefs(context).edit()
             .putLong(KEY_HERO_TRAILER_DELAY_MS, heroTrailerDelayFromStored(ms))
+            .apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    // ── Detail trailer autoplay/delay (phone Detail page) ─────────────
+    // Absent keys inherit the locally stored hero value at read time and
+    // write nothing: the inherited value is a starting seed only, and the
+    // first explicit Detail pick pins that field on its own.
+    fun getDetailTrailerAutoplay(context: Context): Boolean {
+        val p = prefs(context)
+        return if (p.contains(KEY_DETAIL_TRAILER_AUTOPLAY)) {
+            p.getBoolean(KEY_DETAIL_TRAILER_AUTOPLAY, true)
+        } else {
+            getHeroTrailerAutoplay(context)
+        }
+    }
+
+    fun setDetailTrailerAutoplay(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DETAIL_TRAILER_AUTOPLAY, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getDetailTrailerDelayMs(context: Context): Long {
+        val p = prefs(context)
+        return if (p.contains(KEY_DETAIL_TRAILER_DELAY_MS)) {
+            heroTrailerDelayFromStored(
+                p.getLong(KEY_DETAIL_TRAILER_DELAY_MS, DEFAULT_HERO_TRAILER_DELAY_MS)
+            )
+        } else {
+            getHeroTrailerDelayMs(context)
+        }
+    }
+
+    fun setDetailTrailerDelayMs(context: Context, ms: Long) {
+        prefs(context).edit()
+            .putLong(KEY_DETAIL_TRAILER_DELAY_MS, heroTrailerDelayFromStored(ms))
             .apply()
         syncDisplayPrefsBlob(context)
     }
@@ -2027,10 +2068,11 @@ object AppPreferences {
     // ── Home billboard (the phone's hero and the TV's Spotlight hero) ────
     //
     // The cycling hero at the top of Home on both surfaces: which feed it
-    // shows, how long each page holds, and whether a page offers a trailer -
-    // plus the on/off switch. All four are PER-PROFILE (spec 2026-11-15): they
-    // travel with the layout they belong to, so profile 2's billboard and 2s dwell
-    // stay with profile 2. They sync TV to TV only (spec 2026-11-12): the
+    // shows, how long each page holds, whether a page offers a trailer, and the
+    // billboard's own trailer delay and mute - plus the on/off switch. All of
+    // them are PER-PROFILE (spec 2026-11-15): they travel with the layout they
+    // belong to, so profile 2's billboard and 2s dwell stay with profile 2.
+    // They sync TV to TV only (spec 2026-11-12): the
     // television's Spotlight hero is the same billboard the phone draws, so one
     // TV's answers are the other TV's, while a phone neither publishes nor adopts
     // them (see
@@ -2103,6 +2145,38 @@ object AppPreferences {
         prefs(context).edit()
             .putInt(KEY_BILLBOARD_TRAILER_MODE, mode.storageValue)
             .apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getHomeBillboardTrailerDelayMs(context: Context): Long {
+        val p = prefs(context)
+        return if (p.contains(KEY_BILLBOARD_TRAILER_DELAY_MS)) {
+            heroTrailerDelayFromStored(
+                p.getLong(KEY_BILLBOARD_TRAILER_DELAY_MS, DEFAULT_HERO_TRAILER_DELAY_MS)
+            )
+        } else {
+            getHeroTrailerDelayMs(context)
+        }
+    }
+
+    fun setHomeBillboardTrailerDelayMs(context: Context, ms: Long) {
+        prefs(context).edit()
+            .putLong(KEY_BILLBOARD_TRAILER_DELAY_MS, heroTrailerDelayFromStored(ms))
+            .apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getHomeBillboardTrailerMuted(context: Context): Boolean {
+        val p = prefs(context)
+        return if (p.contains(KEY_BILLBOARD_TRAILER_MUTED)) {
+            p.getBoolean(KEY_BILLBOARD_TRAILER_MUTED, false)
+        } else {
+            getHeroTrailerMuted(context)
+        }
+    }
+
+    fun setHomeBillboardTrailerMuted(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_BILLBOARD_TRAILER_MUTED, enabled).apply()
         syncDisplayPrefsBlob(context)
     }
 

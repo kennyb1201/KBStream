@@ -432,7 +432,7 @@ class SpotlightEntryPanelContractTest {
         assertTrue(
             "the hero passes the viewer's billboard delay itself: Home hands the " +
                 "hero section its own trailerDelayMs, untouched by this cap",
-            home.contains("trailerDelayMs = spotlightTrailerDelayMs")
+            home.contains("trailerDelayMs = spotlightBillboardTrailerDelayMs")
         )
     }
 

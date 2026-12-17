@@ -3266,14 +3266,14 @@ private fun InterfacePaneMobile() {
     var pureBlack by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPureBlackSurface(context))
     }
-    var heroAutoplay by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHeroTrailerAutoplay(context))
+    var detailAutoplay by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getDetailTrailerAutoplay(context))
     }
     var heroMuted by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHeroTrailerMuted(context))
     }
-    var heroDelay by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHeroTrailerDelayMs(context))
+    var detailDelay by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getDetailTrailerDelayMs(context))
     }
     var use24h by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getUse24HourClock(context))
@@ -3458,27 +3458,27 @@ private fun InterfacePaneMobile() {
         // No source row (spec 2026-11-12): every trailer resolves IMDb's own MP4
         // first and falls back to YouTube, unconditionally - there is no switch
         // on this surface either.
-        SettingsSectionMobile("Hero Trailers")
+        SettingsSectionMobile("Detail Trailers")
         SettingsToggleMobile(
-            label = "Hero trailer autoplay",
-            description = "Play a trailer in the Home hero after a pause.",
-            checked = heroAutoplay,
+            label = "Detail trailer autoplay",
+            description = "Play a trailer in a title's page after a pause.",
+            checked = detailAutoplay,
             onChange = {
-                heroAutoplay = it
-                AppPreferences.setHeroTrailerAutoplay(context, it)
+                detailAutoplay = it
+                AppPreferences.setDetailTrailerAutoplay(context, it)
             }
         )
-        HeroTrailerDelayMobile(
-            selectedMs = heroDelay,
-            enabled = heroAutoplay,
+        DetailTrailerDelayMobile(
+            selectedMs = detailDelay,
+            enabled = detailAutoplay,
             onPick = { ms ->
-                heroDelay = ms
-                AppPreferences.setHeroTrailerDelayMs(context, ms)
+                detailDelay = ms
+                AppPreferences.setDetailTrailerDelayMs(context, ms)
             }
         )
         SettingsToggleMobile(
-            label = "Mute hero trailers",
-            description = "Play the Home hero trailer without sound.",
+            label = "Mute Detail trailers",
+            description = "Play Detail trailers without sound.",
             checked = heroMuted,
             onChange = {
                 heroMuted = it
@@ -4689,19 +4689,19 @@ private fun EndPanelPointMobile(
 }
 
 /**
- * The touch twin of `ui/settings/HeroTrailerDelayRow.kt`: the same option list
- * and labels from [AppPreferences], greyed out while hero autoplay is off.
+ * The phone Detail trailer dwell chips: the shared option list and labels from
+ * [AppPreferences], greyed out while Detail autoplay is off.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeroTrailerDelayMobile(
+private fun DetailTrailerDelayMobile(
     selectedMs: Long,
     enabled: Boolean,
     onPick: (Long) -> Unit
 ) {
     val dim = if (enabled) 1f else 0.35f
     Text(
-        text = "Hero trailer delay",
+        text = "Detail trailer delay",
         color = if (enabled) KBTextHi else KBTextLo,
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
@@ -4720,9 +4720,8 @@ private fun HeroTrailerDelayMobile(
         }
     }
     SettingsCaptionMobile(
-        "How long focus must rest on a title before the hero starts its trailer. A " +
-            "longer wait means scrolling a rail never starts one by accident; \"Now\" " +
-            "starts it the moment a title is focused."
+        "How long a title's page settles before its trailer starts. \"Now\" starts it " +
+            "as soon as the page opens."
     )
 }
 

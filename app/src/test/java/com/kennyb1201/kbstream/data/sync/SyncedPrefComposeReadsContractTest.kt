@@ -189,7 +189,11 @@ class SyncedPrefComposeReadsContractTest {
         "getHomeBillboardEnabled",
         "getHomeBillboardFeeds",
         "getHomeBillboardCycleMs",
-        "getHomeBillboardTrailerMode"
+        "getHomeBillboardTrailerMode",
+        // Spec 2026-12-17: the billboard's own delay/mute join the same
+        // TV-scoped family; the phone's Home and manager read them per entry.
+        "getHomeBillboardTrailerDelayMs",
+        "getHomeBillboardTrailerMuted"
     )
 
     // ── The teeth: device-local prefs stay device-local ─────────────────────

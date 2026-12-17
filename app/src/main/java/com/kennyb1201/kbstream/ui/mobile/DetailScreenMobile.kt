@@ -1203,21 +1203,19 @@ fun DetailScreenMobile(
         // ---- the hero trailer ----
         // The trailer plays IN this page's hero, through the same pooled
         // ExoPlayer the TV Home hero draws with (HeroInlineTrailerPlayer),
-        // instead of the fullscreen player a Media-row card still opens. The
-        // trailer settings govern it exactly as they govern Home's hero:
-        // autoplay decides whether it starts on its own, the dwell decides how
-        // long the page settles first, and the mute switch decides whether it
-        // is heard. All three are synced prefs, so the revision is the read -
-        // a toggle on another device lands here, and the TRAILER button works
-        // either way.
+        // instead of the fullscreen player a Media-row card still opens.
+        // Autoplay and delay are Detail's own prefs (spec 2026-12-17), synced
+        // phone to phone; only mute is shared with the TV hero. The revision is
+        // the read, so a toggle on another phone lands here, and the TRAILER
+        // button works either way.
         val trailerMuted = remember(displayRevision) {
             AppPreferences.getHeroTrailerMuted(context)
         }
         val trailerAutoplay = remember(displayRevision) {
-            AppPreferences.getHeroTrailerAutoplay(context)
+            AppPreferences.getDetailTrailerAutoplay(context)
         }
         val trailerDelayMs = remember(displayRevision) {
-            AppPreferences.getHeroTrailerDelayMs(context)
+            AppPreferences.getDetailTrailerDelayMs(context)
         }
         val trailerKey = remember(trailerVideo) {
             trailerVideo?.key?.takeIf { it.isNotBlank() }

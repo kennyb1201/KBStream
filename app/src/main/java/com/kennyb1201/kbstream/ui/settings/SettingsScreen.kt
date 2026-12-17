@@ -7611,6 +7611,12 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
     var trailerMode by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHomeBillboardTrailerMode(context))
     }
+    var trailerDelayMs by remember(syncedRevision) {
+        mutableLongStateOf(AppPreferences.getHomeBillboardTrailerDelayMs(context))
+    }
+    var trailerMuted by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getHomeBillboardTrailerMuted(context))
+    }
 
     fun writeFeeds(next: List<String>) {
         // The shared rule, so this row and the phone's dialog write the same
@@ -7784,7 +7790,7 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
                 .padding(bottom = 4.dp)
         )
         Text(
-            text = "Auto-play waits the hero-trailer delay; mute is in Settings. " +
+            text = "Auto-play waits the billboard trailer delay. " +
                 "The expanded card's trailer follows the same mode.",
             color = KBTextLo,
             style = MaterialTheme.typography.labelSmall,
@@ -7808,6 +7814,57 @@ private fun BillboardSettingsSection(syncedRevision: Long) {
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        val delayEnabled = billboardOn &&
+            trailerMode == com.kennyb1201.kbstream.data.settings.BillboardTrailerMode.AUTO
+        Text(
+            text = "Billboard trailer delay",
+            color = if (delayEnabled) KBTextHi else KBTextLo,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier
+                .searchAnchor(SettingsSearchIndex.entryForLabel("Billboard trailer delay"))
+                .padding(bottom = 4.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.alpha(if (delayEnabled) 1f else 0.35f)
+        ) {
+            AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach { ms ->
+                KBCard(
+                    onClick = {
+                        if (delayEnabled) {
+                            trailerDelayMs = ms
+                            AppPreferences.setHomeBillboardTrailerDelayMs(context, ms)
+                        }
+                    },
+                    modifier = Modifier.focusProperties {
+                        if (!delayEnabled) canFocus = false
+                    }
+                ) {
+                    PillChip(
+                        AppPreferences.heroTrailerDelayLabel(ms),
+                        delayEnabled && trailerDelayMs == ms
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        ToggleRow(
+            label = "Mute billboard trailer",
+            description = "Play billboard trailers without sound.",
+            checked = trailerMuted,
+            enabled = billboardOn,
+            onToggle = {
+                if (billboardOn) {
+                    trailerMuted = it
+                    AppPreferences.setHomeBillboardTrailerMuted(context, it)
+                }
+            }
+        )
     }
 }
 

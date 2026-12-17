@@ -234,8 +234,8 @@ class SettingsScreenMobileContractTest {
             "AppPreferences.setBecauseYouWatchedPointTenths",
             "AppPreferences.getStillThereEpisodes",
             "AppPreferences.setStillThereEpisodes",
-            "AppPreferences.getHeroTrailerDelayMs",
-            "AppPreferences.setHeroTrailerDelayMs",
+            "AppPreferences.getDetailTrailerDelayMs",
+            "AppPreferences.setDetailTrailerDelayMs",
             "AppPreferences.END_PANEL_PERCENT_OPTIONS",
             "AppPreferences.endPanelPointLabel",
             "AppPreferences.stepEndPanelPoint",
@@ -491,7 +491,7 @@ class SettingsScreenMobileContractTest {
             "AppPreferences.setLiveReminderNotifications",
             "AppPreferences.setAmoledBlack",
             "AppPreferences.setPureBlackSurface",
-            "AppPreferences.setHeroTrailerAutoplay",
+            "AppPreferences.setDetailTrailerAutoplay",
             "AppPreferences.setHeroTrailerMuted",
             "AppPreferences.setUse24HourClock",
             "AppPreferences.setHomeRailShowCatalogType",
@@ -669,6 +669,33 @@ class SettingsScreenMobileContractTest {
                 options.contains("AutoPlayQuality.CAP_1080") &&
                 options.contains("AutoPlayQuality.CAP_720")
         )
+    }
+
+    @Test
+    fun `phone Settings shows Detail trailer rows instead of hero rows`() {
+        val mobile = mobileSettings()
+        listOf(
+            "Detail Trailers",
+            "Detail trailer autoplay",
+            "Detail trailer delay",
+            "Mute Detail trailers",
+            "AppPreferences.getDetailTrailerAutoplay",
+            "AppPreferences.setDetailTrailerAutoplay",
+            "AppPreferences.getDetailTrailerDelayMs",
+            "AppPreferences.setDetailTrailerDelayMs"
+        ).forEach { text ->
+            assertTrue("phone Settings must contain $text", mobile.contains(text))
+        }
+        listOf(
+            "Hero Trailers",
+            "Hero trailer autoplay",
+            "Hero trailer delay",
+            "Mute hero trailers",
+            "AppPreferences.setHeroTrailerAutoplay",
+            "AppPreferences.setHeroTrailerDelayMs"
+        ).forEach { text ->
+            assertFalse("phone Settings must not contain $text", mobile.contains(text))
+        }
     }
 
     @Test

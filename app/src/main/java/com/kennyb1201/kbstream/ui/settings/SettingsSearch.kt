@@ -64,6 +64,8 @@ internal val TV_ONLY_SEARCH_KEYS: Set<String> = setOf(
     "interface.billboard-catalogs",
     "interface.billboard-hold",
     "interface.billboard-trailer",
+    "interface.billboard-trailer-delay",
+    "interface.billboard-trailer-muted",
     // Tunneled playback keeps A/V in sync over an HDMI link into an AVR, which
     // a phone does not have - so the phone draws no row for it (the stored pref
     // is left alone for the TV that shares the profile).
@@ -773,6 +775,18 @@ internal object SettingsSearchIndex {
             SettingsPane.INTERFACE,
             "Billboard trailer",
             "billboard hero trailer auto manual off spotlight preview"
+        ),
+        SettingSearchEntry(
+            "interface.billboard-trailer-delay",
+            SettingsPane.INTERFACE,
+            "Billboard trailer delay",
+            "billboard hero trailer delay auto settle wait seconds spotlight"
+        ),
+        SettingSearchEntry(
+            "interface.billboard-trailer-muted",
+            SettingsPane.INTERFACE,
+            "Mute billboard trailer",
+            "billboard trailer mute muted silent audio spotlight"
         ),
         SettingSearchEntry(
             "interface.hide-unreleased",

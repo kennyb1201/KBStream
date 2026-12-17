@@ -5904,7 +5904,16 @@ fun HomeScreen(
     val spotlightTrailerPrefMode = remember(activeProfileId) {
         AppPreferences.getHomeBillboardTrailerMode(context)
     }
-    // These two ARE synced, so they follow the account's revision.
+    // The Spotlight billboard's own delay and mute (spec 2026-12-17): synced
+    // TV to TV, so they follow the account's revision.
+    val spotlightBillboardTrailerMuted = remember(activeProfileId, syncRevision) {
+        AppPreferences.getHomeBillboardTrailerMuted(context)
+    }
+    val spotlightBillboardTrailerDelayMs = remember(activeProfileId, syncRevision) {
+        AppPreferences.getHomeBillboardTrailerDelayMs(context)
+    }
+    // The expanded-card preview is a hero surface, not the billboard page: it
+    // keeps the hero delay, mute and autoplay.
     val spotlightTrailerMuted = remember(activeProfileId, syncRevision) {
         AppPreferences.getHeroTrailerMuted(context)
     }
@@ -8046,9 +8055,8 @@ fun HomeScreen(
                                     viewModel = viewModel,
                                     rails = rails,
                                     trailerMode = spotlightTrailerPrefMode,
-                                    trailerDelayMs = spotlightTrailerDelayMs,
-                                    trailerMuted = spotlightTrailerMuted,
-                                    trailerAutoplay = spotlightTrailerAutoplay,
+                                    trailerDelayMs = spotlightBillboardTrailerDelayMs,
+                                    trailerMuted = spotlightBillboardTrailerMuted,
                                     heroHeight = spotlightHeroItemHeight,
                                     pillFocusRequester = spotlightHeroPillRequester,
                                     // The profile the hero's default-feed load must

@@ -54,7 +54,7 @@ class ImdbTrailerNoToggleContractTest {
             "the section still exists and still names its remaining rows",
             settingsTv.contains("SettingsSectionHeader(\"Hero Trailers\")") &&
                 settingsTv.contains("\"Hero Trailer Autoplay\"") &&
-                settingsPhone.contains("SettingsSectionMobile(\"Hero Trailers\")")
+                settingsPhone.contains("SettingsSectionMobile(\"Detail Trailers\")")
         )
     }
 

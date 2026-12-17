@@ -491,9 +491,11 @@ class MobileBillboardContractTest {
     fun `trailer modes reuse the hero-trailer stack and its settings`() {
         val home = mobileHome()
 
-        // Auto-play waits the EXISTING delay, not a second pref.
-        assertTrue(home.contains("AppPreferences.getHeroTrailerDelayMs(context)"))
-        assertTrue(home.contains("AppPreferences.getHeroTrailerMuted(context)"))
+        // Auto-play waits the billboard's own delay and mute (spec 2026-12-17).
+        assertTrue(home.contains("AppPreferences.getHomeBillboardTrailerDelayMs(context)"))
+        assertTrue(home.contains("AppPreferences.getHomeBillboardTrailerMuted(context)"))
+        assertFalse(home.contains("AppPreferences.getHeroTrailerDelayMs(context)"))
+        assertFalse(home.contains("AppPreferences.getHeroTrailerMuted(context)"))
         assertTrue(home.contains("delay(trailerDelayMs)"))
         assertTrue(home.contains("startTrailer(pagerState.currentPage)"))
         // Manual is the only mode that draws a Trailer affordance.
@@ -732,7 +734,9 @@ class MobileBillboardContractTest {
             "\"home_billboard_enabled\"",
             "\"home_billboard_feeds\"",
             "\"home_billboard_cycle_ms\"",
-            "\"home_billboard_trailer_mode\""
+            "\"home_billboard_trailer_mode\"",
+            "\"home_billboard_trailer_delay_ms\"",
+            "\"home_billboard_trailer_muted\""
         ).forEach { key -> assertTrue("$key is a synced key", synced.contains(key)) }
         val excluded = payload.substringAfter("internal val EXCLUDED_PREF_KEYS = setOf(")
             .substringBefore("internal val TV_SCOPED_SYNC_KEYS")
@@ -740,7 +744,9 @@ class MobileBillboardContractTest {
             "\"home_billboard_enabled\"",
             "\"home_billboard_feeds\"",
             "\"home_billboard_cycle_ms\"",
-            "\"home_billboard_trailer_mode\""
+            "\"home_billboard_trailer_mode\"",
+            "\"home_billboard_trailer_delay_ms\"",
+            "\"home_billboard_trailer_muted\""
         ).forEach { key -> assertFalse("$key is no longer excluded", excluded.contains(key)) }
     }
 
@@ -769,9 +775,14 @@ class MobileBillboardContractTest {
         assertTrue(dialog.contains("AppPreferences.setHomeBillboardCycleMs(context, option)"))
         assertTrue(dialog.contains("BillboardTrailerMode.entries.forEach"))
         assertTrue(dialog.contains("AppPreferences.setHomeBillboardTrailerMode(context, mode)"))
-        // No second delay/mute control: those live in Settings.
+        // The billboard's own delay and mute live beside its mode (spec 2026-12-17).
+        assertTrue(dialog.contains("AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach"))
+        assertTrue(dialog.contains("AppPreferences.setHomeBillboardTrailerDelayMs(context, ms)"))
+        assertTrue(dialog.contains("AppPreferences.setHomeBillboardTrailerMuted(context, it)"))
+        assertTrue(dialog.contains("label = \"Mute billboard trailer\""))
         assertFalse(dialog.contains("setHeroTrailerDelayMs"))
         assertFalse(dialog.contains("setHeroTrailerMuted"))
+        assertFalse(dialog.contains("auto-play waits the hero-trailer delay; mute is in Settings"))
     }
 
     /**
@@ -831,23 +842,28 @@ class MobileBillboardContractTest {
     }
 
     @Test
-    fun `the billboard honours the hero trailer autoplay switch`() {
+    fun `the billboard AUTO mode is the whole autoplay decision`() {
         val home = mobileHome()
-        assertTrue(
-            "the prefs read exists on this surface at all",
+        assertFalse(
+            "the billboard must not read the hero autoplay switch",
             home.contains("AppPreferences.getHeroTrailerAutoplay(context)")
         )
-        assertTrue(
-            "and is handed to the billboard",
-            home.contains("trailerAutoplay = heroTrailerAutoplay,")
+        assertFalse(
+            "nor the Detail autoplay switch",
+            home.contains("AppPreferences.getDetailTrailerAutoplay(context)")
         )
-        assertTrue(
-            "the AUTO arming holds back when the viewer turned hero trailers off",
+        assertFalse(
+            "and MobileBillboard has no trailerAutoplay parameter",
+            home.contains("trailerAutoplay: Boolean")
+        )
+        assertFalse(
+            "nor an autoplay gate in the arming effect",
             home.contains("if (!trailerAutoplay) return@LaunchedEffect")
         )
         assertTrue(
-            "and it is a key of the arming effect, so toggling it re-arms",
-            home.contains("trailerDelayMs, trailerAutoplay, playback,")
+            "AUTO arms on its own delay and mute",
+            home.contains("trailerDelayMs = billboardTrailerDelayMs,") &&
+                home.contains("trailerMuted = billboardTrailerMuted,")
         )
     }
 

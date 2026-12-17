@@ -59,10 +59,11 @@ internal const val SPOTLIGHT_CLAIM_RETRY_FRAMES = 12
  * showed the focused title would put the same meta and trailer in two places at
  * once. The billboard cycles its own feed instead.
  *
- * The prefs are the phone's, read straight from AppPreferences: one billboard,
- * one set of controls. A TV that picked catalogs, a hold or a trailer mode sees
- * them here, and the TV's own controls (Settings → Interface) write the same
- * values.
+ * The prefs are the billboard's own, read straight from AppPreferences: one
+ * billboard, one set of controls. A TV that picked catalogs, a hold or a trailer
+ * mode sees them here, and the TV's own controls (Settings → Interface) write
+ * the same values. Its trailer delay and mute are the billboard's own prefs
+ * (spec 2026-12-17), never the hero's.
  */
 @Composable
 internal fun SpotlightHeroSection(
@@ -70,16 +71,15 @@ internal fun SpotlightHeroSection(
     rails: List<Rail>,
     trailerMode: BillboardTrailerMode,
     /**
-     * The hero-trailer delay, mute and autoplay, handed in from the Home.
+     * The billboard trailer delay and mute, handed in from the Home.
      *
      * They are read there, where their SYNCED revision key lives (see
      * PrefsPayloadApplier.revision): a bare remember here would keep the value
-     * the screen opened with, so a change made on another device would never
-     * reach this hero.
+     * the screen opened with, so a change made on another TV would never reach
+     * this billboard.
      */
     trailerDelayMs: Long,
     trailerMuted: Boolean,
-    trailerAutoplay: Boolean,
     /**
      * The item's height, resolved by the Home (F1, F3).
      *
@@ -369,7 +369,6 @@ internal fun SpotlightHeroSection(
         },
         trailerDelayMs = trailerDelayMs,
         trailerMuted = trailerMuted,
-        trailerAutoplay = trailerAutoplay,
         // The single-surface rule, enforced rather than assumed: while a card is
         // expanded the billboard STOPS its own trailer through its own stop path
         // (a deliberate cut, not a death) and renders its still - the mode flip

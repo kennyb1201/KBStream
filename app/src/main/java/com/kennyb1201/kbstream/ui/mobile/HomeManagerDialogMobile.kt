@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -333,15 +334,16 @@ internal fun HomeManagerDialogMobile(
 /**
  * The billboard's own controls, at the top of the Home manager.
  *
- * The billboard is a phone-only surface, so its four prefs are DEVICE-LOCAL
- * (see AppPreferences' billboard section and PrefsPayloadBuilder's exclusion
- * list) and are written straight from here rather than through the manager's
- * rail callbacks - none of them arranges a rail. Every write ticks the display
+ * The billboard is a phone-only surface, so its prefs are DEVICE-LOCAL (see
+ * AppPreferences' billboard section and PrefsPayloadBuilder's exclusion list)
+ * and are written straight from here rather than through the manager's rail
+ * callbacks - none of them arranges a rail. Every write ticks the display
  * revision, which is how the open Home behind this dialog repaints.
  *
- * Deliberately no delay and no mute control: those are the existing hero-trailer
- * settings in Settings, and the trailer modes below reuse them rather than
- * growing a second pair that could disagree.
+ * The trailer delay and mute live here beside the mode (spec 2026-12-17): the
+ * billboard borrows nothing from the hero or Detail prefs. There is no separate
+ * autoplay pref - AUTO is the autoplay decision, OFF and MANUAL are the off
+ * switches.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -354,6 +356,12 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
     }
     var trailerMode by remember {
         mutableStateOf(AppPreferences.getHomeBillboardTrailerMode(context))
+    }
+    var trailerDelayMs by remember {
+        mutableLongStateOf(AppPreferences.getHomeBillboardTrailerDelayMs(context))
+    }
+    var trailerMuted by remember {
+        mutableStateOf(AppPreferences.getHomeBillboardTrailerMuted(context))
     }
 
     // Collapsed on open, every time, first run included - the rule the IMPORT
@@ -508,9 +516,7 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
             }
         }
 
-        RowLabelMobile(
-            "TRAILER — auto-play waits the hero-trailer delay; mute is in Settings"
-        )
+        RowLabelMobile("TRAILER")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -526,6 +532,37 @@ private fun BillboardSectionMobile(rows: List<HomeRailManagerRow>) {
                 )
             }
         }
+
+        val delayEnabled = trailerMode == BillboardTrailerMode.AUTO
+        val delayDim = if (delayEnabled) 1f else 0.35f
+        RowLabelMobile("TRAILER DELAY — how long a page settles before its trailer starts")
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.alpha(delayDim)
+        ) {
+            AppPreferences.HERO_TRAILER_DELAY_OPTIONS_MS.forEach { ms ->
+                TouchChoiceChip(
+                    label = AppPreferences.heroTrailerDelayLabel(ms),
+                    selected = delayEnabled && trailerDelayMs == ms,
+                    onClick = {
+                        if (delayEnabled) {
+                            trailerDelayMs = ms
+                            AppPreferences.setHomeBillboardTrailerDelayMs(context, ms)
+                        }
+                    }
+                )
+            }
+        }
+        SettingsToggleMobile(
+            label = "Mute billboard trailer",
+            description = "Play billboard trailers without sound.",
+            checked = trailerMuted,
+            onChange = {
+                trailerMuted = it
+                AppPreferences.setHomeBillboardTrailerMuted(context, it)
+            }
+        )
     }
 }
 

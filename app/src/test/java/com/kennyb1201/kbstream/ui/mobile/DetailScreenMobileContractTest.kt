@@ -582,13 +582,20 @@ class DetailScreenMobileContractTest {
                 header.contains("muted = trailerMuted")
         )
 
-        // The trailer settings, the same three that govern Home's hero.
+        // Detail autoplay and delay are its own prefs; mute is the one shared
+        // hero mute (spec 2026-12-17).
         listOf(
-            "AppPreferences.getHeroTrailerAutoplay(context)",
-            "AppPreferences.getHeroTrailerDelayMs(context)",
+            "AppPreferences.getDetailTrailerAutoplay(context)",
+            "AppPreferences.getDetailTrailerDelayMs(context)",
             "AppPreferences.getHeroTrailerMuted(context)"
         ).forEach { pref ->
-            assertTrue("the hero trailer must follow $pref", mobile.contains(pref))
+            assertTrue("the Detail trailer must follow $pref", mobile.contains(pref))
+        }
+        listOf(
+            "AppPreferences.getHeroTrailerAutoplay(context)",
+            "AppPreferences.getHeroTrailerDelayMs(context)"
+        ).forEach { pref ->
+            assertFalse("the Detail trailer must not read $pref", mobile.contains(pref))
         }
         // One effect does the dwell AND the resolve, keyed on a request
         // COUNTER. The version this replaced had two: one that set a
