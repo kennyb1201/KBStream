@@ -125,10 +125,16 @@ internal class HeroLaneGate(
  * lane into minutes: after this the pass proceeds, because a bulk pass that
  * never runs is a worse failure than a hero that shared a frame.
  */
-internal const val HERO_LANE_MAX_WAIT_MS = 1_800L
+/**
+ * E1 (spec 2026-12-18): bulk-pause lane. Chosen over a priority dispatcher
+ * queue: bulk passes pause while any hero resolve is active for the whole
+ * wait, and resume the moment the hero settles. Aging applies within bulk.
+ */
+internal const val BULK_PAUSE_WHILE_HERO_ACTIVE = true
+internal const val HERO_LANE_MAX_WAIT_MS = 6_000L
 
-/** A pending resolve older than this no longer holds the lane. */
-internal const val HERO_LANE_STALE_MS = 4_000L
+/** A pending resolve older than this no longer holds the lane (no starvation). */
+internal const val HERO_LANE_STALE_MS = 15_000L
 
 /** How often the wait re-reads the lane. */
 internal const val HERO_LANE_STEP_MS = 8L

@@ -2536,7 +2536,10 @@ class HomeViewModel @Inject constructor(
                                         .substringAfter(":")
                                         .toIntOrNull()
                                         ?.let {
-                                            tmdbRepository.getDetailByTmdbId(
+                                            // E4: hero projection asks only for the
+                                            // appends the hero reads, and never
+                                            // fills the full detail cache.
+                                            tmdbRepository.getHeroProjectionByTmdbId(
                                                 it,
                                                 requestedType
                                             )
@@ -2558,7 +2561,7 @@ class HomeViewModel @Inject constructor(
                                     // Bare numeric id, no "tmdb:"/"tt" prefix — some
                                     // catalog-only addons (e.g. Top Today) emit these.
                                     requestedId.trim().toIntOrNull()?.let {
-                                        tmdbRepository.getDetailByTmdbId(
+                                        tmdbRepository.getHeroProjectionByTmdbId(
                                             it,
                                             requestedType
                                         )

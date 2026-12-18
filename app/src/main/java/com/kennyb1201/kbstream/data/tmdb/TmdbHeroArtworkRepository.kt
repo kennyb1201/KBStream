@@ -545,6 +545,10 @@ class TmdbHeroArtworkRepository @Inject constructor(
             images: com.kennyb1201.kbstream.data.tmdb.TmdbImagesResponse?
         ) {
             if (tmdbId <= 0 || images == null) return
+            com.kennyb1201.kbstream.data.reporting.PerfTrace.recordCount(
+                "home.heroImagesAvoided",
+                1
+            )
             val nested = TmdbImagesResponse(
                 backdrops = images.backdrops.map(::toHeroImage),
                 logos = images.logos.map(::toHeroImage)

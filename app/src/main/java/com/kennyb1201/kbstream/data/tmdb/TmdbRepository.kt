@@ -3902,6 +3902,28 @@ class TmdbRepository private constructor(context: Context) :
         (lookupDetailByTmdbId(tmdbId, type, forceRefresh) as? TmdbDetailLookup.Found)?.detail
 
     /**
+     * E4 (spec 2026-12-18): hero append projection. Fetches only the appends
+     * the hero reads (images, videos, credits, content ratings). It seeds the
+     * hero artwork cache but never writes the full detail cache, so a later
+     * Detail open still fetches the complete record (reviews, recommendations,
+     * keywords, awards).
+     */
+    suspend fun getHeroProjectionByTmdbId(tmdbId: Int, type: String): TmdbDetail? {
+        if (apiKey.isBlank() || tmdbId <= 0) return null
+        val normalized = normalizeType(type)
+        val append = if (normalized == "series") TmdbAppend.TV_HERO else TmdbAppend.MOVIE_HERO
+        val detail = runCatchingCancellable {
+            if (normalized == "series") {
+                api.getTv(tmdbId, apiKey, append)
+            } else {
+                api.getMovie(tmdbId, apiKey, append)
+            }
+        }.getOrNull() ?: return null
+        TmdbHeroArtworkRepository.seedFromDetail(normalized, tmdbId, detail.images)
+        return detail
+    }
+
+    /**
      * [getDetailByTmdbId], with the MISS KIND kept (see [TmdbDetailLookup]).
      *
      * Same caches, same in-flight sharing, same "a miss is not cached" rule -
@@ -4055,6 +4077,7 @@ class TmdbRepository private constructor(context: Context) :
         val detail = (result as? TmdbDetailLookup.Found)?.detail
         if (detail != null) {
             detailCache[key] = now to detail
+            TmdbHeroArtworkRepository.seedFromDetail(normalizeType(type), tmdbId, detail.images)
             slimSeedCache.remove(key)
             cacheJson(diskKey, serializeDetailJson(detail), now)
         }
