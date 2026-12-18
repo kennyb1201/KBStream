@@ -596,6 +596,17 @@ class TmdbRepository private constructor(context: Context) :
         }
 
     /**
+     * Parses any cache payload off the caller's thread (spec 2026-12-18, A1).
+     *
+     * Home's coroutines start on Main, so an inline Moshi decode puts the JSON
+     * walk in the same frame window as the screen that asked for the title.
+     */
+    private suspend fun <T> parseJsonOffMain(adapter: JsonAdapter<T>, json: String): T? =
+        withContext(Dispatchers.Default) {
+            runCatching { adapter.fromJson(json) }.getOrNull()
+        }
+
+    /**
      * Disk key for the rail/resume projection of the same response.
      *
      * Versioned for the same reason as [detailDiskKey]: the projection is a
@@ -949,8 +960,24 @@ class TmdbRepository private constructor(context: Context) :
     private val cachePruned = AtomicBoolean(false)
     private val jsonCachePruned = AtomicBoolean(false)
 
+    /** A4: last time [pruneMemoryCaches] actually ran a sweep. */
+    @Volatile
+    private var lastPruneAtMs = 0L
+
     /** Writes since the last JSON-cache budget check (see [cacheJson]). */
     private val jsonCacheWrites = AtomicInteger(0)
+
+    /**
+     * A3 (spec 2026-12-18, fourth round): JSON cache writes are fire-and-forget
+     * and batched instead of awaited one SQLite round-trip per write. Callers
+     * do not read their own write back synchronously (the object they just
+     * fetched is already in memory); playback start and profile switch call
+     * [flushJsonCacheWrites] on those process-death-sensitive boundaries.
+     */
+    private val pendingJsonWrites =
+        java.util.concurrent.ConcurrentLinkedQueue<TmdbJsonCacheEntity>()
+    private val jsonWriteDrainScheduled = AtomicBoolean(false)
+    private val jsonWriteMutex = Mutex()
 
     init {
         pruneImdbCacheOnce()
@@ -1167,10 +1194,25 @@ class TmdbRepository private constructor(context: Context) :
      * written once.
      */
     private fun pruneMemoryCaches() {
+        // A4 (spec 2026-12-18, fourth round): at most once per
+        // PRUNE_MIN_INTERVAL_MS, and only when some cache is actually over its
+        // cap. Per-lookup pruning sorted full maps every time a cap sat full.
+        val overCap =
+            detailCache.size > detailCap ||
+                railDetailCache.size > detailCap ||
+                seasonEpisodesCache.size > seasonCap ||
+                imdbResolutionMemoryCache.size > MAX_RESOLUTION_ENTRIES ||
+                tmdbResolutionMemoryCache.size > MAX_RESOLUTION_ENTRIES ||
+                tmdbFromTvdbMemoryCache.size > MAX_RESOLUTION_ENTRIES ||
+                externalIdsMemoryCache.size > MAX_RESOLUTION_ENTRIES ||
+                reviewsCache.size > MAX_REVIEW_ENTRIES
+        if (!overCap) return
+        val now = System.currentTimeMillis()
+        if (now - lastPruneAtMs < PRUNE_MIN_INTERVAL_MS) return
+        lastPruneAtMs = now
         // Every map here keeps its timestamp in Pair.first, which is the stamp
         // evictOldest orders by. The returns are the three in-scope caches'
         // eviction counts, for the diagnostics rate (spec 2026-11-15).
-        val now = System.currentTimeMillis()
         pruneCache(detailCache, detailCap, now) { it.first }
         railEvictions.addAndGet(pruneCache(railDetailCache, detailCap, now) { it.first })
         seasonEvictions.addAndGet(pruneCache(seasonEpisodesCache, seasonCap, now) { it.first })
@@ -1384,17 +1426,54 @@ class TmdbRepository private constructor(context: Context) :
      * object that was just fetched.
      */
     private suspend fun cacheJson(key: String, json: String, now: Long) {
-        runCatchingCancellable {
-            tmdbJsonCacheDao.upsert(
-                TmdbJsonCacheEntity(key = key, json = json, updatedAt = now)
-            )
-        }
+        pendingJsonWrites.add(
+            TmdbJsonCacheEntity(key = key, json = json, updatedAt = now)
+        )
+        scheduleJsonWriteDrain()
         if (jsonCacheWrites.incrementAndGet() >= JSON_CACHE_TRIM_EVERY_WRITES) {
             jsonCacheWrites.set(0)
             BackgroundWork.launch {
                 runCatchingCancellable { TmdbJsonCacheMaintenance.trim(tmdbJsonCacheDao) }
             }
         }
+    }
+
+    /** Schedules one background drain; never awaited by the caller. */
+    private fun scheduleJsonWriteDrain() {
+        if (!jsonWriteDrainScheduled.compareAndSet(false, true)) return
+        BackgroundWork.launch {
+            try {
+                drainPendingJsonWrites()
+            } finally {
+                jsonWriteDrainScheduled.set(false)
+                if (pendingJsonWrites.isNotEmpty()) scheduleJsonWriteDrain()
+            }
+        }
+    }
+
+    /** Writes every queued row in chunks; one Room transaction per chunk. */
+    private suspend fun drainPendingJsonWrites() {
+        jsonWriteMutex.withLock { drainPendingJsonWritesLocked() }
+    }
+
+    private suspend fun drainPendingJsonWritesLocked() {
+        while (true) {
+            val batch = ArrayList<TmdbJsonCacheEntity>(JSON_CACHE_WRITE_BATCH)
+            while (batch.size < JSON_CACHE_WRITE_BATCH) {
+                val next = pendingJsonWrites.poll() ?: break
+                batch.add(next)
+            }
+            if (batch.isEmpty()) return
+            runCatchingCancellable { tmdbJsonCacheDao.upsertAll(batch) }
+        }
+    }
+
+    /**
+     * A3 boundary flush: lands every pending JSON-cache write before playback
+     * start or a profile switch, where process death would otherwise lose it.
+     */
+    suspend fun flushJsonCacheWrites() {
+        drainPendingJsonWrites()
     }
 
     /**
@@ -2019,7 +2098,7 @@ class TmdbRepository private constructor(context: Context) :
         val (json, updatedAt) = readJsonCacheRow("extids:$key") ?: return null
         if (now - updatedAt >= imdbResolutionTtlMs) return null
 
-        val parsed = runCatching { externalIdsJsonAdapter.fromJson(json) }.getOrNull()
+        val parsed = parseJsonOffMain(externalIdsJsonAdapter, json)
             ?: return null
 
         externalIdsMemoryCache[key] = updatedAt to parsed
@@ -2708,9 +2787,7 @@ class TmdbRepository private constructor(context: Context) :
                 tmdbJsonCacheDao.getByKey(diskKey)
             }.getOrNull()
             if (diskRow != null) {
-                val parsed = runCatching {
-                    discoverPageJsonAdapter.fromJson(diskRow.json)
-                }.getOrNull()
+                val parsed = parseJsonOffMain(discoverPageJsonAdapter, diskRow.json)
                 if (!parsed.isNullOrEmpty()) {
                     discoverPageCache[key] = diskRow.updatedAt to parsed
                     if (now - diskRow.updatedAt < discoverPageDiskTtlMs) return parsed
@@ -3150,9 +3227,7 @@ class TmdbRepository private constructor(context: Context) :
         val diskRow = runCatchingCancellable { tmdbJsonCacheDao.getByKey(diskKey) }
             .getOrNull()
         if (diskRow != null) {
-            val parsed = runCatching {
-                watchProvidersJsonAdapter.fromJson(diskRow.json)
-            }.getOrNull()
+            val parsed = parseJsonOffMain(watchProvidersJsonAdapter, diskRow.json)
             if (parsed != null) {
                 val empty = parsed.isEmpty()
                 if (isWatchProvidersCacheFresh(diskRow.updatedAt, now, empty, parked)) {
@@ -3227,7 +3302,7 @@ class TmdbRepository private constructor(context: Context) :
         val diskKey = "reviews:$key"
         val diskCached = runCatchingCancellable { tmdbJsonCacheDao.getByKey(diskKey) }.getOrNull()
         if (diskCached != null && now - diskCached.updatedAt < reviewsCacheDiskTtlMs) {
-            val parsed = runCatching { reviewsJsonAdapter.fromJson(diskCached.json) }.getOrNull()
+            val parsed = parseJsonOffMain(reviewsJsonAdapter, diskCached.json)
             if (parsed != null) {
                 reviewsCache[key] = now to parsed
                 pruneMemoryCaches()
@@ -3458,9 +3533,7 @@ class TmdbRepository private constructor(context: Context) :
             tmdbJsonCacheDao.getByKey(diskKey)
         }.getOrNull()
         if (diskCached != null && (parked || now - diskCached.updatedAt < seasonEpisodesDiskTtlMs)) {
-            val parsed = runCatching {
-                seasonEpisodesJsonAdapter.fromJson(diskCached.json)
-            }.getOrNull()
+            val parsed = parseJsonOffMain(seasonEpisodesJsonAdapter, diskCached.json)
             val parsedNamed = parsed?.namedEpisodesOnly()
             if (parsedNamed != null && seasonEpisodesAreAnAnswer(parsedNamed)) {
                 var named = parsedNamed
@@ -5996,9 +6069,7 @@ class TmdbRepository private constructor(context: Context) :
                 tmdbJsonCacheDao.getByKey(key)
             }.getOrNull()
             if (diskCached != null) {
-                val parsed = runCatching {
-                    entityLogoJsonAdapter.fromJson(diskCached.json)
-                }.getOrNull()
+                val parsed = parseJsonOffMain(entityLogoJsonAdapter, diskCached.json)
                 if (
                     parsed != null &&
                     entityLogoDiskEntryIsFresh(now - diskCached.updatedAt, parsed)
@@ -6845,6 +6916,10 @@ class TmdbRepository private constructor(context: Context) :
         private const val MAX_IMDB_DISK_AGE_MS = 90L * 24L * 60L * 60L * 1000L
         private const val IN_FLIGHT_GRACE_MS = 30_000L
 
+        private const val JSON_CACHE_WRITE_BATCH = 32
+
+        /** A4: minimum spacing between memory-cache prune sweeps. */
+        internal const val PRUNE_MIN_INTERVAL_MS = 5_000L
         private const val MAX_RESOLUTION_MISS_ENTRIES = 2_000
         private const val RESOLUTION_MISS_LOW_WATER = MAX_RESOLUTION_MISS_ENTRIES * 3 / 4
 

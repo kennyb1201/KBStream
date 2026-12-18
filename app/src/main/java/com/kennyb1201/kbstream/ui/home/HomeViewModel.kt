@@ -410,17 +410,21 @@ class HomeViewModel @Inject constructor(
         )
 
     /** Reads the stored empties once per process, dropping what has expired. */
-    private fun loadLandscapeEmptyAnswers() {
+    private suspend fun loadLandscapeEmptyAnswers() {
         if (landscapeEmptyAnswersLoaded) return
         landscapeEmptyAnswersLoaded = true
-        val kept = runCatching {
-            com.kennyb1201.kbstream.data.memory.LandscapeArtEmptyStore.prune(
-                com.kennyb1201.kbstream.data.memory.LandscapeArtEmptyStore.parse(
-                    landscapeEmptyPrefs.getString(PREFS_LANDSCAPE_EMPTY_ROWS, null)
-                ),
-                System.currentTimeMillis()
-            )
-        }.getOrDefault(emptyMap())
+        // A1: the stored blob's parse is off Main; state publication stays
+        // here on the caller's dispatcher.
+        val kept = withContext(Dispatchers.Default) {
+            runCatching {
+                com.kennyb1201.kbstream.data.memory.LandscapeArtEmptyStore.prune(
+                    com.kennyb1201.kbstream.data.memory.LandscapeArtEmptyStore.parse(
+                        landscapeEmptyPrefs.getString(PREFS_LANDSCAPE_EMPTY_ROWS, null)
+                    ),
+                    System.currentTimeMillis()
+                )
+            }.getOrDefault(emptyMap())
+        }
         landscapeEmptyAnswers.putAll(kept)
     }
 
@@ -796,6 +800,8 @@ class HomeViewModel @Inject constructor(
     fun recordHomeEntry(): Boolean {
         val fresh = !homeEntered
         homeEntered = true
+        // A5: the 15s main-looper watchdog window opens on the fresh Home entry.
+        if (fresh) PerfTrace.markHomeEntered()
         return fresh
     }
 
@@ -5039,6 +5045,9 @@ Log.d(
                     // resolve to the legacy namespace, which is the correct
                     // post-switch target.
                     Log.d("HOME_VM", "profile switched -> ${profile?.id ?: "legacy"}")
+                    // A3 boundary flush: land queued TMDB cache writes before
+                    // the profile's stores and caches are swapped out.
+                    tmdbRepository.flushJsonCacheWrites()
 
                     // Bump the rail-build epoch FIRST: any rail build still
                     // streaming from the profile we just left is now stale
@@ -10294,6 +10303,9 @@ Log.d(
     @Volatile
     private var maxShowSeasonEpisodesShows = 128
 
+    @Volatile
+    private var lastShowSeasonPruneAtMs = 0L
+
     /**
      * Sizes the season map and the repository's detail/season caps from the
      * account's show count: the next power of two at or above the count, with
@@ -10318,6 +10330,11 @@ Log.d(
         val cap = maxShowSeasonEpisodesShows
         val over = showSeasonEpisodesCache.size - cap
         if (over <= 0) return
+        // A4: only sweep when over cap, and at most once per interval so a
+        // saturated map does not sort on every walked show.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastShowSeasonPruneAtMs < SHOW_SEASON_PRUNE_INTERVAL_MS) return
+        lastShowSeasonPruneAtMs = nowMs
         // Never evict an entry the in-flight build just touched (F2.5).
         val cutoff = System.currentTimeMillis() - 30_000L
         showSeasonEpisodesCache.entries
@@ -18231,10 +18248,12 @@ private suspend fun calculateEpisodesRemaining(
                     kidsCeiling = tmdbRepository.kidsMaxAge() != null
                 )
             val cachedPinnedRails =
-                HomePinnedSnapshot.load(
-                    getApplication<Application>(),
-                    pinnedSnapshotScope
-                )
+                withContext(Dispatchers.Default) {
+                    HomePinnedSnapshot.load(
+                        getApplication<Application>(),
+                        pinnedSnapshotScope
+                    )
+                }
             // The keys the snapshot owns, so the refine can replace exactly
             // those rails (a rail that no longer exists disappears with
             // them) and never touch a catalog rail.
@@ -21365,6 +21384,7 @@ private suspend fun calculateEpisodesRemaining(
         private const val BILLBOARD_LOOKAHEAD_BITMAP_WIDTH = 1280
         private const val BILLBOARD_LOOKAHEAD_BITMAP_HEIGHT = 800
 
+        private const val SHOW_SEASON_PRUNE_INTERVAL_MS = 5_000L
         private const val TMDB_MAX_CONCURRENT_LOOKUPS =
             5
 

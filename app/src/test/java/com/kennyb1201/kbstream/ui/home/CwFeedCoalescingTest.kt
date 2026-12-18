@@ -97,17 +97,27 @@ class CwFeedCoalescingTest {
     }
 
     @Test
-    fun `the local paint is never delayed by the window`() = runBlocking {
+    fun `local enrich publishes coalesce on one window and the trailing edge fires`() = runBlocking {
         val published = mutableListOf<List<UpNextItem>>()
         val sources = mutableListOf<String>()
         val saved = mutableMapOf<TrackerFeed, List<UpNextItem>>()
-        // A window far longer than the assertions below would tolerate.
-        val publisher = arrivals(published, sources, saved, windowMs = 5_000L)
+        val publisher = arrivals(published, sources, saved, windowMs = 80L)
 
-        publisher.publishLocalCards(listOf(card(ResumeSource.LOCAL, "y")))
+        val first = launch { publisher.publishLocalCards(listOf(card(ResumeSource.LOCAL, "a"))) }
+        val second = launch {
+            kotlinx.coroutines.delay(10L)
+            publisher.publishLocalCards(listOf(card(ResumeSource.LOCAL, "b")))
+        }
+        first.join()
+        second.join()
 
-        assertEquals("the local-first publish does not wait for a feed window", 1, published.size)
+        assertEquals("a burst of local enriched rows is one publish", 1, published.size)
         assertEquals(listOf("local"), sources)
+        assertEquals(
+            "the trailing edge publishes the newest card set - never dropped",
+            listOf("Show b"),
+            published.single().map { it.title }
+        )
     }
 
     @Test

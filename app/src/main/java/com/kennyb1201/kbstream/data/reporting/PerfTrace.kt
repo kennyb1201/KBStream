@@ -63,6 +63,61 @@ internal object PerfTrace {
     private val lock = Any()
     private val samples = ArrayDeque<Sample>()
 
+    /** A5: first 15s after a fresh Home entry, >50ms main-looper blocks. */
+    private const val MAIN_LOOP_WINDOW_MS = 15_000L
+    private const val MAIN_BLOCK_THRESHOLD_MS = 50L
+    @Volatile
+    private var homeEnteredAtMs = -1L
+    private var mainBlockCount = 0
+    private var mainBlockWorstMs = 0L
+    private val mainLooperWatchdogInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Opens the A5 watchdog window on a fresh Home entry. */
+    fun markHomeEntered() {
+        homeEnteredAtMs = SystemClock.elapsedRealtime()
+    }
+
+    /** Records a main-thread block, counting only the 15s Home-entry window. */
+    fun recordMainLooperBlock(durationMs: Long) {
+        val entered = homeEnteredAtMs
+        if (entered < 0L || durationMs < MAIN_BLOCK_THRESHOLD_MS) return
+        if (SystemClock.elapsedRealtime() - entered > MAIN_LOOP_WINDOW_MS) return
+        synchronized(lock) {
+            mainBlockCount += 1
+            if (durationMs > mainBlockWorstMs) mainBlockWorstMs = durationMs
+        }
+    }
+
+    /** Installs the main-looper printer once per process. */
+    fun installMainLooperWatchdog() {
+        if (!mainLooperWatchdogInstalled.compareAndSet(false, true)) return
+        runCatching {
+            android.os.Looper.getMainLooper().setMessageLogging(
+                object : android.util.Printer {
+                    private var dispatchStartedAtMs = 0L
+                    override fun println(x: String?) {
+                        if (x == null) return
+                        if (x.startsWith(">>>>")) {
+                            dispatchStartedAtMs = SystemClock.elapsedRealtime()
+                        } else if (x.startsWith("<<<<") && dispatchStartedAtMs > 0L) {
+                            val took = SystemClock.elapsedRealtime() - dispatchStartedAtMs
+                            dispatchStartedAtMs = 0L
+                            recordMainLooperBlock(took)
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    /** Diagnostics line for A5; null until Home has been entered. */
+    fun mainLooperLine(): String? {
+        if (homeEnteredAtMs < 0L) return null
+        return synchronized(lock) {
+            "mainLooper: blocks50=$mainBlockCount worst=${mainBlockWorstMs}ms window=${MAIN_LOOP_WINDOW_MS}ms"
+        }
+    }
+
     /**
      * The launch phases, kept beside the ring so they survive it filling
      * (spec 2026-11-15).
@@ -324,6 +379,8 @@ internal object PerfTrace {
         synchronized(lock) {
             samples.clear()
             hostsByLabel.clear()
+            mainBlockCount = 0
+            mainBlockWorstMs = 0L
         }
     }
 

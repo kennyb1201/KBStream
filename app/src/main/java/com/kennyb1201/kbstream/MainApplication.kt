@@ -84,6 +84,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // Start the clock the diagnostics perf block measures startup against.
         // Must stay first: everything below is part of the launch cost.
         com.kennyb1201.kbstream.data.reporting.PerfTrace.markAppStart()
+        PerfTrace.installMainLooperWatchdog()
         // Attach the application context BEFORE anything lazy can build the
         // shared addon HTTP client: its 20MB disk cache resolves cacheDir here.
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext =

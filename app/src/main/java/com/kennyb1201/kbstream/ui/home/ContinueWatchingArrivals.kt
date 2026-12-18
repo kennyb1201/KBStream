@@ -224,8 +224,17 @@ internal class ContinueWatchingArrivals(
      * the last - is gated and filtered.
      */
     suspend fun publishLocalCards(cards: List<UpNextItem>) {
+        // A2 (spec 2026-12-18, fourth round): per-row local enrich publishes
+        // share the SAME arrival window as the tracker feeds. The slot is taken
+        // immediately and the newest arrival inside the window owns the publish,
+        // so a burst of enriched rows is one O(n) publish, not one per row.
+        // The trailing edge always fires: if a feed arrival supersedes this
+        // sequence, that publish already carries these local cards.
+        val seq = arrivalSeq.incrementAndGet()
+        arrivals.withLock { localCards = cards }
+        if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
         arrivals.withLock {
-            localCards = cards
+            if (seq != arrivalSeq.get()) return@withLock
             publishNow("local")
         }
     }

@@ -29,6 +29,10 @@ interface TmdbJsonCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: TmdbJsonCacheEntity)
 
+    /** Batched write used by the async cache queue (spec 2026-12-18, A3). */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<TmdbJsonCacheEntity>)
+
     /** Returns the number of rows deleted; the maintenance pass reports it. */
     @Query("DELETE FROM tmdb_json_cache WHERE updatedAt < :minUpdatedAt")
     suspend fun deleteOlderThan(minUpdatedAt: Long): Int

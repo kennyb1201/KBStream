@@ -743,6 +743,7 @@ object Diagnostics {
         PerfTrace.summary().takeIf { it.isNotEmpty() }?.let { perf ->
             perf.lineSequence().forEach { report.appendLine(it) }
         }
+        PerfTrace.mainLooperLine()?.let { report.appendLine(it) }
         // What the scroll itself cost, per surface, for its most recent gesture:
         // frame deltas p50/p95/max and how many frames missed 16 ms and 33 ms.
         // Empty until something scrolls, so a short report stays as short as it

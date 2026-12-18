@@ -5288,6 +5288,9 @@ fun AppRoot(
             }
 
             LaunchedEffect(current.url) {
+                // A3 boundary flush: land queued TMDB cache writes before
+                // playback starts (process death must not lose them).
+                TmdbRepository.getInstance(context).flushJsonCacheWrites()
                 // Settings → Playback engine. "MPV" opens the backup player
                 // directly; the default keeps ExoPlayer here and lets it fall
                 // over to MPV by itself when a stream is unplayable (see
