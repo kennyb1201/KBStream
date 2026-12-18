@@ -790,7 +790,7 @@ internal fun PersonResultCard(
         ),
         glow = CardDefaults.glow(
             focusedGlow = rememberSettledGlow(
-                focused = focused,
+                focused = true,
                 elevation = KBFocusGlow
             )
         ),
@@ -863,7 +863,7 @@ internal fun StudioResultCard(
         ),
         glow = CardDefaults.glow(
             focusedGlow = rememberSettledGlow(
-                focused = focused,
+                focused = true,
                 elevation = KBFocusGlow
             )
         ),
