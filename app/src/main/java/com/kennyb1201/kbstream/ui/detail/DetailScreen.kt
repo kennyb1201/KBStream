@@ -2351,6 +2351,9 @@ fun DetailScreen(
     // The active profile's kids ceiling, or null (spec 2026-11-18, F2): the
     // keywords row below is dropped while it is set.
     val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
+    LaunchedEffect(type, id, activeTab, kidsCeiling) {
+        viewModel.noteDetailTab(activeTab.name.lowercase())
+    }
     // Watch providers (spec 2026-12-16 / 2026-12-17): lazy, separate from
     // the Detail payload.
     val watchProviders by viewModel.watchProviders.collectAsStateWithLifecycle()

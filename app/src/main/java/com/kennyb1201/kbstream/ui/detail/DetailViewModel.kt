@@ -24,6 +24,8 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDao
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.reporting.DetailTagsDiagnostics
+import com.kennyb1201.kbstream.data.reporting.DetailTagsSnapshot
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
 import com.kennyb1201.kbstream.data.reporting.ReviewsTrace
 import com.kennyb1201.kbstream.data.reporting.TvdbTrace
@@ -38,8 +40,10 @@ import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
+import com.kennyb1201.kbstream.data.tmdb.DetailCompleteness
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
+import com.kennyb1201.kbstream.data.tmdb.tmdbReadParked
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.WatchProviders
 import com.kennyb1201.kbstream.data.tmdb.WatchProvidersTelemetry
@@ -405,6 +409,9 @@ class DetailViewModel @Inject constructor(
     val genreSource: StateFlow<String> = _genreSource.asStateFlow()
     private var genreResolveGeneration = 0L
     private var genreResolveJob: Job? = null
+    private var lastDetailSource = "none"
+    private var lastDetailCompleteness: DetailCompleteness? = null
+    private var lastDetailTab = "details"
 
     /**
      * "More Like This", on its own flow (perf spec 2026-11-22, item 7a).
@@ -2437,6 +2444,9 @@ class DetailViewModel @Inject constructor(
         _recommendations.value = null
         _screensaverSimilar.value = emptyList()
         _isSyntheticDetail.value = false
+        lastDetailSource = "none"
+        lastDetailCompleteness = null
+        recordDetailTagsDiagnostics()
         _airDateCorrections.value = AirDateCorrections.NONE
         _episodes.value = emptyList()
         _tvdbBingeLabel.value = null
@@ -2625,6 +2635,8 @@ class DetailViewModel @Inject constructor(
                 // before the spinner could come down. The freshness gate only
                 // ever spared a reopen inside its own minute; the cache is what
                 // makes later revisits instant too.
+                var tmdbAnswerSource = "none"
+                var tmdbAnswerCompleteness: DetailCompleteness? = null
                 val tmdbDeferred = async {
                     val fetchStartedAt = SystemClock.elapsedRealtime()
                     val fetched = runCatchingCancellable {
@@ -2645,7 +2657,11 @@ class DetailViewModel @Inject constructor(
                             normalizedType,
                             full = true,
                             fallbackName = initialMeta?.name
-                                ?.takeIf { it.isNotBlank() && it.trim() != id.trim() }
+                                ?.takeIf { it.isNotBlank() && it.trim() != id.trim() },
+                            onSource = { source -> tmdbAnswerSource = source },
+                            onCompleteness = { completeness ->
+                                tmdbAnswerCompleteness = completeness
+                            }
                         )
                     }
                     val tmdbFetchMs = SystemClock.elapsedRealtime() - fetchStartedAt
@@ -2663,6 +2679,14 @@ class DetailViewModel @Inject constructor(
 
                 // 1. Await structural and history components first so watched data is guaranteed ready
                 val tmdbDetailResult = tmdbDeferred.await()
+                lastDetailSource =
+                    if (tmdbDetailResult.getOrNull() != null) tmdbAnswerSource else "none"
+                lastDetailCompleteness =
+                    if (tmdbDetailResult.getOrNull() != null) {
+                        tmdbAnswerCompleteness
+                    } else {
+                        null
+                    }
 
                 // Paint first, refine second: publish the TMDB detail the
                 // moment it lands so the hero/poster/overview render
@@ -2675,6 +2699,7 @@ class DetailViewModel @Inject constructor(
                         _tmdbDetail.value = earlyDetail
                     }
                 }
+                recordDetailTagsDiagnostics()
 
                 // The id this title's stream requests will be named by. Fired
                 // BESIDE the early paint, never in front of it: the lookup is
@@ -2750,6 +2775,9 @@ class DetailViewModel @Inject constructor(
                     if (!KidsMode.allowed(ceiling, effectiveCert)) {
                         _meta.value = null
                         _tmdbDetail.value = null
+                        lastDetailSource = "none"
+                        lastDetailCompleteness = null
+                        recordDetailTagsDiagnostics()
                         _recommendations.value = null
                         _screensaverSimilar.value = emptyList()
                         _error.value =
@@ -3219,6 +3247,9 @@ for ((metaAddon, response, error) in probeResults) {
                 }
             )
             _isSyntheticDetail.value = true
+            lastDetailSource = "none"
+            lastDetailCompleteness = null
+            recordDetailTagsDiagnostics()
             Log.e(
                 "KBStream",
                 "detail meta: synthesized seasons from addon videos " +
@@ -3232,6 +3263,7 @@ for ((metaAddon, response, error) in probeResults) {
                         // A synthetic addon-videos detail is already in place
                         // (TMDB had no match); never clobber it with a null.
                         refreshGenreTags(_tmdbDetail.value, _meta.value)
+                        recordDetailTagsDiagnostics()
                         return@onSuccess
                     }
 
@@ -3269,6 +3301,7 @@ for ((metaAddon, response, error) in probeResults) {
                     // a change to one rail.
                     _tmdbDetail.value = detail
                     refreshGenreTags(detail, _meta.value)
+                    recordDetailTagsDiagnostics()
                     _recommendations.value = shownRecommendations
                     // Watch providers ride their own lazy per-title request
                     // after the page paints. Add-on-only/synthetic details have
@@ -3903,6 +3936,7 @@ for ((metaAddon, response, error) in probeResults) {
             genreResolveJob?.cancel()
             _genreTags.value = emptyList()
             _genreSource.value = "none"
+            recordDetailTagsDiagnostics()
             return
         }
         val generation = ++genreResolveGeneration
@@ -3914,7 +3948,49 @@ for ((metaAddon, response, error) in probeResults) {
             if (generation != genreResolveGeneration) return@launch
             _genreTags.value = resolved.tags
             _genreSource.value = resolved.source
+            recordDetailTagsDiagnostics()
         }
+    }
+
+    /** Batch D: the Detail screen names its active tab for the diagnostics line. */
+    fun noteDetailTab(tab: String) {
+        lastDetailTab = tab.trim().lowercase()
+        recordDetailTagsDiagnostics()
+    }
+
+    /** Batch D: re-record after a kids/profile or page-state change. */
+    fun refreshDetailTagsDiagnostics() {
+        recordDetailTagsDiagnostics()
+    }
+
+    private fun recordDetailTagsDiagnostics() {
+        val tags = _genreTags.value
+        val kids = kidsCeiling.value != null
+        val keywords = if (kids) {
+            0
+        } else {
+            _tmdbDetail.value?.keywords?.list().orEmpty().distinctBy { it.id }.size
+        }
+        val synthetic = _isSyntheticDetail.value
+        DetailTagsDiagnostics.record(
+            DetailTagsSnapshot(
+                genres = tags.size,
+                resolved = tags.count { it.navigable },
+                unresolved = tags.count { !it.navigable },
+                keywords = keywords,
+                source = if (synthetic) "none" else lastDetailSource,
+                completeness = if (synthetic) {
+                    "none"
+                } else {
+                    lastDetailCompleteness?.label ?: "none"
+                },
+                tab = lastDetailTab,
+                kids = kids,
+                parked = tmdbReadParked(),
+                synthetic = synthetic,
+                genreSrc = _genreSource.value
+            )
+        )
     }
 
     private fun loadTvdbExtras(detail: TmdbDetail, mediaType: String) {
@@ -3953,6 +4029,7 @@ for ((metaAddon, response, error) in probeResults) {
             )
             if (filled != current) _tmdbDetail.value = filled
             if (filled != current) refreshGenreTags(filled, _meta.value)
+            if (filled != current) recordDetailTagsDiagnostics()
             if (filled != current || tvdbDetailScore(extras) != null || extras.seasonImages.isNotEmpty()) {
                 _tvdbAttribution.value = true
             }

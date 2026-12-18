@@ -524,6 +524,10 @@ object Diagnostics {
         // [DetailTrace]). Absent until something on Detail has been moved on,
         // so the rest of a report is unchanged.
         DetailTrace.lines().forEach { report.appendLine("detail: $it") }
+        // Batch D (spec 2026-12-18): one bounded `detail.tags:` line for the
+        // last Detail open - counts, source/completeness and flags only, never
+        // keyword names. Absent until a Detail page has opened.
+        DetailTagsDiagnostics.line()?.let { report.appendLine(it) }
         // The TVDB episode-order picker's own lines (spec 2026-12-14, F0;
         // printed in the paste 2026-12-15): one `tvdb.orders configured=...
         // reason=...` per Detail open and one `tvdb key=... fallback=...

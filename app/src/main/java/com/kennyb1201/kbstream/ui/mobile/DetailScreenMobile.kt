@@ -374,6 +374,9 @@ fun DetailScreenMobile(
         // keyword chips below are dropped while it is set, exactly as on the TV
         // page.
         val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
+        LaunchedEffect(type, id, kidsCeiling) {
+            viewModel.noteDetailTab("details")
+        }
         // PLAY ON TV exists only while a TV is connected (spec 2026-11-16, F2):
         // the button used to render on every title and answer a tap with "connect
         // first", which is a promise the screen had no business making. The same
