@@ -253,6 +253,7 @@ import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.detail.StreamsTarget
+import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
 import com.kennyb1201.kbstream.ui.theme.ArtworkTintGradient
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
@@ -5749,6 +5750,11 @@ fun HomeScreen(
     // ComposeChurn). Home recomposing is the thing every previous pass in this
     // file removed; the count is what proves it stayed away.
     ComposeChurn.note("home")
+    // D3 (2026-12-18): construct the activity-scoped IPTV ViewModel on Home so
+    // the cached playlist and guide snapshot/index warm before the viewer opens
+    // the guide (playlistWait and warm=miss(none) are no longer reachable on a
+    // normal entry). The Guide screen resolves the same activity-scoped store.
+    hiltViewModel<IptvViewModel>()
     // Re-warm after a pressure event (dig four, 2026-11-16, §3f). Every warm in
     // the ViewModel is driven by a resolve, and a resolve by a focus change - so
     // a trim taken while Home was away left the hero and the tiles on disk until

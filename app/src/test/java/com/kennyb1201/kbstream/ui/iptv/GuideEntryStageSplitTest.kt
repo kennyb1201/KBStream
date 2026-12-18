@@ -168,9 +168,9 @@ class GuideEntryStageSplitTest {
                 )
         )
         assertTrue(
-            "the warm is held back so the queue of startup IO gets the disk first",
+            "D3: the warm begins at app start (Home/startup constructs the VM), not first entry",
             viewModel.contains("delay(GUIDE_SNAPSHOT_WARM_DELAY_MS)") &&
-                viewModel.contains("const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 12_000L")
+                viewModel.contains("const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 0L")
         )
         assertTrue(
             "a pass in flight is WAITED OUT, not skipped: the warm runs once per " +

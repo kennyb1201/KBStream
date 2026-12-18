@@ -19,7 +19,10 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -197,6 +200,13 @@ class IptvRepository(
         )
         return keys
     }
+
+    /**
+     * D2 (2026-12-18): match-record persistence runs off the guide-entry path.
+     * The resolved map is authoritative for this entry; persisted rows are a
+     * cache for the next one, so the insert may finish after publish.
+     */
+    private val matchWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val guideSnapshotMutex = Mutex()
 
@@ -1424,6 +1434,7 @@ class IptvRepository(
             // a new record for a channel it would have re-derived.
             emptyMap()
         } else {
+            GuideEntryTrace.markResolveStart(chunk, entryRequestId)
             resolveMatchesMulti(
                 playlistUrl = playlistUrl,
                 epgUrls = guideUrls,
@@ -1431,10 +1442,21 @@ class IptvRepository(
                 playlistChannels = playlist.channels,
                 cachedMatches = cachedMatches,
                 cachedNegative = cachedNegative,
-                negativeKey = negativeKey
+                negativeKey = negativeKey,
+                traceChunk = chunk,
+                entryRequestId = entryRequestId
             )
         }
+        if (!skipResolve) {
+            val resolveMs = SystemClock.elapsedRealtime() - stageAtMs
+            GuideEntryTrace.markStage("resolve", resolveMs, chunk, entryRequestId)
+            if (chunk == "fill") {
+                GuideEntryTrace.markStage("deferredResolve", resolveMs, chunk, entryRequestId)
+            }
+            stageAtMs = SystemClock.elapsedRealtime()
+        }
         if (!skipResolve && unresolved.isNotEmpty() && resolvedMatches.isEmpty()) {
+            GuideEntryTrace.markStage("query", 0L, chunk, entryRequestId)
             return@withContext emptyMap()
         }
 
@@ -1459,15 +1481,6 @@ class IptvRepository(
                 }
             }
         }
-        if (!skipResolve) {
-            val resolveMs = SystemClock.elapsedRealtime() - stageAtMs
-            GuideEntryTrace.markStage("resolve", resolveMs, chunk, entryRequestId)
-            if (chunk == "fill") {
-                GuideEntryTrace.markStage("deferredResolve", resolveMs, chunk, entryRequestId)
-            }
-        }
-        stageAtMs = SystemClock.elapsedRealtime()
-
         // Row channel id -> playlist channel id. Programs are stored under the
         // importer's key (epgProgramChannelKey), which is what both sides of
         // this map are normalized to.
@@ -1555,6 +1568,7 @@ class IptvRepository(
     private fun warmMissReason(guideUrls: List<String>): String {
         val note = lastWarmNote
         if (note == "none") return "none"
+        if (note == "running") return "running"
         if (note.endsWith("(lost)")) return "lost"
         val held = guideUrls.any { url -> guideSnapshots[url.trim()] != null }
         return if (held) "stale" else "dropped"
@@ -1647,14 +1661,92 @@ class IptvRepository(
         val normalizedGuideUrl = epgUrl.trim()
         if (normalizedGuideUrl.isEmpty()) return
         val startedAtMs = SystemClock.elapsedRealtime()
+        lastWarmNote = "running"
         withContext(Dispatchers.IO) {
-            runCatchingCancellable { getOrCreateGuideSnapshot(normalizedGuideUrl) }
+            runCatchingCancellable {
+                // D3: the display-name index joins the warm. It is a pure
+                // function of the snapshot; leaving it lazy moved its build
+                // into the worst moment (fill resolve on entry).
+                getOrCreateGuideSnapshot(normalizedGuideUrl).guideByDisplayName
+            }
         }
         // `(lost)` is the one that matters: the warm completed and did NOT leave
         // a snapshot behind (an empty read, or a cancelled one), which is the
         // only way the entry can still pay the full stage after a warm.
         lastWarmNote = "${SystemClock.elapsedRealtime() - startedAtMs}ms" +
             if (guideSnapshots.containsKey(normalizedGuideUrl)) "" else "(lost)"
+    }
+
+    /**
+     * D3 (2026-12-18): pre-resolve the entry group's head channels off the
+     * entry path so a cold match table cannot answer 0/8 on a normal entry.
+     *
+     * Bounded work: the caller passes only the head (at most
+     * [GuideEntryFirstPaint.HEAD_CHANNELS]). The snapshot and its display-name
+     * index are warmed too, and the writes are awaited here because this is
+     * import/startup work, not a publish path.
+     */
+    suspend fun prewarmGuideEntryMatches(
+        playlist: IptvPlaylist,
+        epgUrls: List<String>,
+        channelIds: List<String>
+    ) = withContext(Dispatchers.IO) {
+        val guideUrls = epgUrls.map(String::trim).filter(String::isNotEmpty)
+        val playlistUrl = playlist.sourceUrl.orEmpty().trim()
+        if (guideUrls.isEmpty() || playlistUrl.isBlank() || channelIds.isEmpty()) {
+            return@withContext
+        }
+        val wanted = channelIds.toSet()
+        val byId = HashMap<String, IptvChannel>(wanted.size * 2)
+        playlist.channels.forEach { channel ->
+            if (channel.id in wanted) byId.putIfAbsent(channel.id, channel)
+        }
+        val channels = channelIds.mapNotNull { id -> byId[id] }
+        if (channels.isEmpty()) return@withContext
+        val ids = channels.map { it.id }
+        val playlistIdentity = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id })
+        val cachedMatches = HashMap<String, PlaylistEpgMatchEntity>(ids.size)
+        for (guideUrl in guideUrls) {
+            val perSource = loadCachedMatches(
+                playlistUrl = playlistUrl,
+                epgUrl = guideUrl,
+                playlistChannelIds = ids.filterNot { it in cachedMatches }
+            )
+            perSource.forEach { (channelId, match) -> cachedMatches.putIfAbsent(channelId, match) }
+        }
+        val negativeKey = GuideMatchKey.negative(
+            playlistUrl = playlistUrl,
+            playlistFingerprint = playlistIdentity,
+            guideUrls = guideUrls,
+            guideStamp = { url -> GuideImportStamp.of(appContext, url) }
+        )
+        val cachedNegative = loadCachedMatches(
+            playlistUrl = playlistUrl,
+            epgUrl = negativeKey,
+            playlistChannelIds = ids.filterNot { it in cachedMatches }
+        )
+        val snapshots = guideUrls.mapNotNull { url ->
+            getOrCreateGuideSnapshot(url).takeIf { it.guideChannels.isNotEmpty() }
+        }
+        val unresolved = channels.filterNot { channel ->
+            cachedMatches.containsKey(channel.id) || cachedNegative.containsKey(channel.id)
+        }
+        if (unresolved.isNotEmpty() && snapshots.isNotEmpty()) {
+            resolveMatchesMulti(
+                playlistUrl = playlistUrl,
+                epgUrls = guideUrls,
+                snapshots = snapshots,
+                playlistChannels = unresolved,
+                cachedMatches = cachedMatches,
+                cachedNegative = cachedNegative,
+                negativeKey = negativeKey,
+                traceChunk = "prewarm",
+                entryRequestId = null,
+                writeSynchronously = true
+            )
+        }
+        // Even when every head verdict was cached, the index joins the warm.
+        snapshots.forEach { snapshot -> snapshot.guideByDisplayName }
     }
 
     private suspend fun invalidateGuideSnapshot(epgUrl: String) {
@@ -1709,12 +1801,27 @@ class IptvRepository(
         playlistChannels: List<IptvChannel>,
         cachedMatches: Map<String, PlaylistEpgMatchEntity>,
         cachedNegative: Map<String, PlaylistEpgMatchEntity> = emptyMap(),
-        negativeKey: String? = null
+        negativeKey: String? = null,
+        traceChunk: String = "lineup",
+        entryRequestId: String? = null,
+        writeSynchronously: Boolean = false
     ): Map<String, ResolvedEpgMatch> {
         val resolved = LinkedHashMap<String, ResolvedEpgMatch>(playlistChannels.size)
         val recordsToSave = ArrayList<PlaylistEpgMatchEntity>()
         val updatedAt = System.currentTimeMillis()
         val snapshotByUrl = snapshots.associateBy { it.sourceUrl }
+        // D1: force the lazy display-name index inside a named stage so a cold
+        // index can never silently absorb seconds between snapshot and publish.
+        // The warm (D3) has already built it on the steady path, making this ~0.
+        val byNameStartedAt = SystemClock.elapsedRealtime()
+        snapshots.forEach { snapshot -> snapshot.guideByDisplayName }
+        val byNameMs = SystemClock.elapsedRealtime() - byNameStartedAt
+        GuideEntryTrace.markStage(
+            if (traceChunk == "fill") "fillByNameIndex" else "byNameIndex",
+            byNameMs,
+            traceChunk,
+            entryRequestId
+        )
 
         playlistChannels.forEach { channel ->
             val cached = cachedMatches[channel.id]
@@ -1780,21 +1887,66 @@ class IptvRepository(
         }
 
         if (recordsToSave.isNotEmpty()) {
-            withContext(Dispatchers.IO) {
-                // The lineup flow re-runs behind the player (the guide screen
-                // stays started under it), and each pass writes a row for
-                // every newly-matched channel. Those writes are small but land
-                // exactly while the decoder is configuring, so let them wait
-                // for playback to end instead.
-                EpgWriteGate.holdWhilePlaying()
-                if (negativeKey != null) {
-                    dao.deleteStalePlaylistEpgNegativeMatches(playlistUrl, negativeKey)
+            if (writeSynchronously) {
+                writeMatchRecords(
+                    playlistUrl = playlistUrl,
+                    recordsToSave = recordsToSave,
+                    negativeKey = negativeKey,
+                    traceChunk = traceChunk,
+                    entryRequestId = entryRequestId
+                )
+            } else {
+                // D2: publish is never held by the match write. The write gate
+                // and insert run on their own IO after resolve returns; a
+                // crash before they land costs one re-resolve, not a row.
+                matchWriteScope.launch {
+                    writeMatchRecords(
+                        playlistUrl = playlistUrl,
+                        recordsToSave = recordsToSave,
+                        negativeKey = negativeKey,
+                        traceChunk = traceChunk,
+                        entryRequestId = entryRequestId
+                    )
                 }
-                dao.insertPlaylistEpgMatches(recordsToSave)
             }
         }
 
         return resolved
+    }
+
+    private suspend fun writeMatchRecords(
+        playlistUrl: String,
+        recordsToSave: List<PlaylistEpgMatchEntity>,
+        negativeKey: String?,
+        traceChunk: String,
+        entryRequestId: String?
+    ) = withContext(Dispatchers.IO) {
+        val prefix = if (traceChunk == "fill") "fill" else ""
+        val gateStartedAt = SystemClock.elapsedRealtime()
+        // The lineup flow re-runs behind the player (the guide screen stays
+        // started under it), and each pass writes a row for every newly-matched
+        // channel. Those writes are small but land exactly while the decoder is
+        // configuring, so let them wait for playback to end instead.
+        EpgWriteGate.holdWhilePlaying()
+        val gateMs = SystemClock.elapsedRealtime() - gateStartedAt
+        GuideEntryTrace.markStage(
+            "${prefix}WriteGate",
+            gateMs,
+            traceChunk,
+            entryRequestId
+        )
+        val insertStartedAt = SystemClock.elapsedRealtime()
+        if (negativeKey != null) {
+            dao.deleteStalePlaylistEpgNegativeMatches(playlistUrl, negativeKey)
+        }
+        dao.insertPlaylistEpgMatches(recordsToSave)
+        val insertMs = SystemClock.elapsedRealtime() - insertStartedAt
+        GuideEntryTrace.markStage(
+            "${prefix}MatchInsert",
+            insertMs,
+            traceChunk,
+            entryRequestId
+        )
     }
 
     private fun findBestMatchMulti(

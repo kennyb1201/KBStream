@@ -111,6 +111,52 @@ class GuideDeferredLegsTest {
         )
     }
 
+    @Test
+    fun `D1 and D2 stamp resolve sub-stages and publish before the match write`() {
+        val trace = source("com/kennyb1201/kbstream/data/iptv/GuideEntryTrace.kt")
+        val repo = source("com/kennyb1201/kbstream/data/iptv/IptvRepository.kt")
+        val vm = source("com/kennyb1201/kbstream/ui/iptv/IptvViewModel.kt")
+        val home = source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt")
+        assertTrue(
+            "fill matchCache is renamed in the stage map",
+            trace.contains("chunk == \"fill\" && name == \"matchCache\" -> \"fillMatchCache\"")
+        )
+        assertTrue(
+            "resolve start boundary exists",
+            trace.contains("fun markResolveStart(") && trace.contains("fillResolveStart")
+        )
+        assertTrue(
+            "resolve sub-stages are named",
+            repo.contains("fillByNameIndex") &&
+                repo.contains("\"\${prefix}WriteGate\"") &&
+                repo.contains("\"\${prefix}MatchInsert\"") &&
+                repo.contains("writeSynchronously")
+        )
+        assertTrue(
+            "the match write runs off the publish path",
+            repo.contains("matchWriteScope.launch {") &&
+                repo.contains("EpgWriteGate.holdWhilePlaying()") &&
+                repo.indexOf("matchWriteScope.launch {") < repo.indexOf("return resolved", repo.indexOf("matchWriteScope.launch {"))
+        )
+        assertTrue(
+            "D3: warm begins at app start, head channels pre-resolve, and Home creates the VM before guide intent",
+            vm.contains("const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 0L") &&
+                vm.contains("scheduleEntryHeadPrewarm()") &&
+                vm.contains("prewarmGuideEntryMatches(") &&
+                repo.contains("suspend fun prewarmGuideEntryMatches(") &&
+                repo.contains("getOrCreateGuideSnapshot(normalizedGuideUrl).guideByDisplayName") &&
+                home.contains("hiltViewModel<IptvViewModel>()")
+        )
+        assertTrue(
+            "D4: onFirstRows receives chunk + entry identity and names closedBy",
+            trace.contains("chunk: String? = null") &&
+                trace.contains("entryRequestId: String? = null") &&
+                trace.contains("closedBy=\$closedBy") &&
+                vm.contains("chunk = chunkName,") &&
+                vm.contains("entryRequestId = if (chunkName == \"tail\") null else entryRequestId")
+        )
+    }
+
     private fun source(relative: String): String {
         val prefixes = listOf("", "app/")
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile

@@ -96,6 +96,19 @@ internal object GuideEntryTrace {
     }
 
     /**
+     * D4 (2026-12-18): the boundary where resolve starts. Together with the
+     * `fillResolve` completion mark and the sub-stage stamps inside resolve,
+     * a leg can no longer absorb a solve silently into `unaccounted`.
+     */
+    fun markResolveStart(chunk: String, entryRequestId: String?) {
+        synchronized(lock) {
+            if (!acceptsLocked(chunk, entryRequestId)) return
+            val name = if (chunk == "fill") "fillResolveStart" else "resolveStart"
+            stampBoundaryLocked(name)
+        }
+    }
+
+    /**
      * What the first window read spent its time in, in the order it spent it
      * (2026-12-07, the 0.9.692 paste).
      *
@@ -123,6 +136,7 @@ internal object GuideEntryTrace {
             if (!acceptsLocked(chunk, entryRequestId)) return
             val displayName = when {
                 chunk == "fill" && name == "snapshot" -> "fillSnapshot"
+                chunk == "fill" && name == "matchCache" -> "fillMatchCache"
                 chunk == "fill" && name == "resolve" -> "fillResolve"
                 chunk == "fill" && name == "query" -> "fillQuery"
                 chunk == "fill" && name == "publish" -> "fillPublish"
@@ -481,19 +495,43 @@ internal object GuideEntryTrace {
     fun onFirstRows(
         channels: Int,
         programs: Int,
-        atMs: Long = SystemClock.elapsedRealtime()
+        atMs: Long = SystemClock.elapsedRealtime(),
+        chunk: String? = null,
+        entryRequestId: String? = null
     ) {
         if (programs <= 0) return
         synchronized(lock) {
-            if (entryAtMs <= 0L) return
+            if (entryAtMs <= 0L || reported) return
+            // D4: an explicit foreign entry identity cannot close this entry.
+            if (
+                entryRequestId != null &&
+                activeRequestId != null &&
+                entryRequestId != activeRequestId
+            ) {
+                return
+            }
             if (rowsPaintedAtMs <= 0L) rowsPaintedAtMs = atMs
             noteInteractiveLocked()
         }
         val leg = synchronized(lock) {
             val startedAt = entryAtMs
             if (startedAt <= 0L || reported) return
+            if (
+                entryRequestId != null &&
+                activeRequestId != null &&
+                entryRequestId != activeRequestId
+            ) {
+                return
+            }
             reported = true
             (atMs - startedAt).coerceAtLeast(0L)
+        }
+        val closedBy = when {
+            entryRequestId != null && activeRequestId != entryRequestId -> "grid"
+            entryRequestId == null && chunk == null -> "head"
+            entryRequestId == null -> "grid"
+            chunk == "head" || chunk == "fill" -> chunk
+            else -> "grid"
         }
         val (stageText, topText, boundaryText, unaccounted) = synchronized(lock) {
             val text = stages.toString().trim().also { stages.setLength(0) }
@@ -508,7 +546,7 @@ internal object GuideEntryTrace {
         PerfTrace.record("guide.entry", leg)
         GuideTrace.note(
             "guide.entry first-row=${leg}ms channels=$channels programs=$programs " +
-                "scope=window match=entry-cached" +
+                "scope=window match=entry-cached closedBy=$closedBy" +
                 (if (stageText.isEmpty()) "" else " stages[$stageText]") +
                 (if (boundaryText.isEmpty()) "" else " accounts[$boundaryText]") +
                 " unaccounted=${unaccounted}ms" +

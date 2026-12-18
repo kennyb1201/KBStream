@@ -165,6 +165,100 @@ class GuideEntryTraceTest {
     }
 
     @Test
+    fun `D4 an explicit foreign entry identity cannot close the open line`() {
+        GuideTrace.reset()
+        PerfTrace.reset()
+        GuideEntryTrace.markEntry(atMs = 1_000L)
+        GuideEntryTrace.attachRequest("entry-a")
+        GuideEntryTrace.onFirstRows(
+            channels = 8,
+            programs = 20,
+            atMs = 1_500L,
+            chunk = "fill",
+            entryRequestId = "entry-b"
+        )
+        assertTrue("a foreign request cannot close this entry", GuideTrace.lines().isEmpty())
+
+        GuideEntryTrace.onFirstRows(
+            channels = 8,
+            programs = 20,
+            atMs = 1_600L,
+            chunk = "fill",
+            entryRequestId = "entry-a"
+        )
+        val line = GuideTrace.lines().single()
+        assertTrue("the identity read names its closer", line.contains("closedBy=fill"))
+        assertTrue(line.contains("first-row=600ms"))
+        GuideEntryTrace.markEntry(atMs = 0L)
+    }
+
+    @Test
+    fun `D4 a non-entry read that paints first names itself as grid`() {
+        GuideTrace.reset()
+        PerfTrace.reset()
+        GuideEntryTrace.markEntry(atMs = 1_000L)
+        GuideEntryTrace.attachRequest("entry-a")
+        GuideEntryTrace.onFirstRows(
+            channels = 8,
+            programs = 12,
+            atMs = 1_700L,
+            chunk = "head",
+            entryRequestId = null
+        )
+        val line = GuideTrace.lines().single()
+        assertTrue("a non-entry read is named rather than silently closing as head", line.contains("closedBy=grid"))
+        GuideEntryTrace.markEntry(atMs = 0L)
+    }
+
+    @Test
+    fun `D1 fill stage names are renamed and resolve boundaries cover the leg`() {
+        GuideTrace.reset()
+        PerfTrace.reset()
+        GuideEntryTrace.markEntry(atMs = 1_000L)
+        GuideEntryTrace.attachRequest("entry-1")
+        GuideEntryTrace.clockMs = { 1_500L }
+        GuideEntryTrace.markHeadAnswered(0, 8)
+        GuideEntryTrace.clockMs = { 1_700L }
+        GuideEntryTrace.markStage("matchCache", 100L, "fill", "entry-1")
+        GuideEntryTrace.markFlag("snapshot=deferred", "fill", "entry-1")
+        GuideEntryTrace.clockMs = { 2_000L }
+        GuideEntryTrace.markStage("deferredSnapshot", 300L, "fill", "entry-1")
+        GuideEntryTrace.markResolveStart("fill", "entry-1")
+        GuideEntryTrace.clockMs = { 2_500L }
+        GuideEntryTrace.markStage("fillByNameIndex", 100L, "fill", "entry-1")
+        GuideEntryTrace.clockMs = { 2_600L }
+        GuideEntryTrace.markStage("resolve", 600L, "fill", "entry-1")
+        GuideEntryTrace.markStage("deferredResolve", 600L, "fill", "entry-1")
+        GuideEntryTrace.clockMs = { 2_650L }
+        GuideEntryTrace.markStage("fillWriteGate", 0L, "fill", "entry-1")
+        GuideEntryTrace.markStage("fillMatchInsert", 5L, "fill", "entry-1")
+        GuideEntryTrace.markStage("query", 50L, "fill", "entry-1")
+        GuideEntryTrace.clockMs = { 2_700L }
+        GuideEntryTrace.markStage("publish", 10L, "fill", "entry-1")
+        GuideEntryTrace.onFirstRows(
+            channels = 8,
+            programs = 70,
+            atMs = 2_700L,
+            chunk = "fill",
+            entryRequestId = "entry-1"
+        )
+
+        val line = GuideTrace.lines().single()
+        assertTrue("fill matchCache is renamed so it cannot dedupe against head", line.contains("fillMatchCache="))
+        assertFalse("the bare head stage name is not used by fill", line.contains(" matchCache="))
+        assertTrue(line.contains("fillByNameIndex="))
+        assertTrue(line.contains("fillWriteGate="))
+        assertTrue(line.contains("fillMatchInsert="))
+        assertTrue(line.contains("accounts[") && line.contains("fillResolveStart@t=1000ms"))
+        assertTrue(line.contains("fillResolve@t=1600ms"))
+        assertTrue(line.contains("fillPublish@t=1700ms"))
+        assertTrue("boundaries cover the leg: publish closes it at 1700ms", line.contains("unaccounted=0ms"))
+        assertTrue(line.contains("closedBy=fill"))
+        GuideEntryTrace.clockMs = { android.os.SystemClock.elapsedRealtime() }
+        GuideEntryTrace.markEntry(atMs = 0L)
+    }
+
+    @Test
     fun `nothing is recorded before the guide is opened`() {
         GuideTrace.reset()
         PerfTrace.reset()

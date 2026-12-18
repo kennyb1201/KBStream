@@ -1445,7 +1445,9 @@ class IptvViewModel @Inject constructor(
                     // stage is on the entry line (F1.2).
                     com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.onFirstRows(
                         channels = loaded.size,
-                        programs = loaded.values.sumOf { it.size }
+                        programs = loaded.values.sumOf { it.size },
+                        chunk = chunkName,
+                        entryRequestId = if (chunkName == "tail") null else entryRequestId
                     )
 
                     Log.d(
@@ -1733,6 +1735,44 @@ class IptvViewModel @Inject constructor(
         restoreCachedPlaylist()
         observeProfileSwitches()
         warmGuideSnapshots()
+        // D3: resolve the entry group's head channels off the entry path once
+        // the lineup is in hand, so a cold match table cannot answer 0/8.
+        scheduleEntryHeadPrewarm()
+    }
+
+    /**
+     * D3 (2026-12-18): bounded import/startup pre-resolve of the entry group's
+     * head channels (the eight the entry asks first). Off the entry path; the
+     * snapshot, its display-name index and the match-table writes all land
+     * before the viewer opens the guide in the steady state.
+     */
+    private fun scheduleEntryHeadPrewarm() {
+        viewModelScope.launch {
+            val playlist = _playlist.first { it != null } ?: return@launch
+            runCatchingCancellable {
+                val hidden = _hiddenChannelIds.value
+                val group = readGuideEntryGroup()
+                val groupFilter =
+                    group?.takeIf { it != GRID_GROUP_ALL && it !in GRID_PINNED_GROUPS }
+                val channels = playlist.channels.asSequence()
+                    .filter { it.id !in hidden }
+                    .filter { channel ->
+                        groupFilter == null || channel.groupTitle?.trim() == groupFilter
+                    }
+                    .distinctBy { it.id }
+                    .take(MAX_GUIDE_CHANNELS_PER_REQUEST)
+                    .map { it.id }
+                    .toList()
+                val headIds = GuideEntryFirstPaint.split(channels).first
+                if (headIds.isNotEmpty()) {
+                    repository.prewarmGuideEntryMatches(
+                        playlist = playlist,
+                        epgUrls = allEpgUrls(),
+                        channelIds = headIds
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -2880,6 +2920,9 @@ class IptvViewModel @Inject constructor(
             )
             _guideRefreshTick.value += 1
             requestInitialGuideWindow()
+            // D3: after an import lands, pre-resolve the entry group's head
+            // channels (and warm snapshot + display-name index) off entry.
+            scheduleEntryHeadPrewarm()
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             reportFailure(_guideError, t)
@@ -3378,12 +3421,11 @@ class IptvViewModel @Inject constructor(
 
         /**
          * How long after this ViewModel is built the guide's channel snapshot is
-         * built ahead of the first entry. Long enough to be behind app startup
-         * (the paste that motivated it had the caught-up walk still publishing at
-         * +77 s), short enough that a viewer who opens the guide a minute in finds
-         * it cached - which is when the TV in that capture opened it.
+         * built ahead of the first entry. D3 (2026-12-18): zero - Home/startup
+         * constructs this ViewModel, so the snapshot, display-name index and
+         * head-channel pre-resolve begin at app start rather than first entry.
          */
-        const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 12_000L
+        const val GUIDE_SNAPSHOT_WARM_DELAY_MS = 0L
 
         /**
          * How often the warm looks again while a guide import is open (spec
