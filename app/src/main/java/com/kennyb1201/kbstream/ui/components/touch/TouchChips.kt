@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -170,6 +172,7 @@ fun TouchChoiceChip(
         modifier = modifier
             .height(44.dp)
             .clip(KBShapePill)
+            .semantics { this.selected = selected }
             .combinedClickable(
                 onClick = {
                     tick()
