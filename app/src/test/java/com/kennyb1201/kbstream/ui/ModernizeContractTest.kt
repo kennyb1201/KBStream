@@ -139,7 +139,7 @@ class ModernizeContractTest {
         val tvField = source("com/kennyb1201/kbstream/ui/components/KBTextField.kt")
         val touchField = source("com/kennyb1201/kbstream/ui/components/touch/TouchTextField.kt")
         assertTrue(tvField.contains("private val KBFieldShape = KBShapePill"))
-        assertTrue(touchField.contains("shape = KBShapePill"))
+        assertTrue(touchField.contains("else KBShapePill"))
         val cluster = File(sourceRoot, "../res/layout/player_chrome.xml").normalize()
         assertTrue(cluster.readText().contains("@drawable/player_cluster_bg"))
         val clusterBg = File(sourceRoot, "../res/drawable/player_cluster_bg.xml").normalize()

@@ -206,7 +206,8 @@ class LibraryTypeFilterContractTest {
         )
         assertTrue(
             "phone: same hidden-on-CALENDAR rule",
-            phone.contains("if (state.filter != LibraryFilter.CALENDAR) { items( TitleTypeFilter.entries")
+            phone.contains("if (state.filter != LibraryFilter.CALENDAR) { Box(") &&
+                phone.contains("items( TitleTypeFilter.entries, key = { \"type_\${it.name.lowercase()}\" } )")
         )
     }
 

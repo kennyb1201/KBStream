@@ -107,7 +107,8 @@ class UiUniformityBatchAContractTest {
         assertTrue(
             "the unfocused selected state is unchanged: accent label on the wash, " +
                 "so the row still says which filter is on while focus is elsewhere",
-            chips.contains("contentColor = when { selected -> KBAccent")
+            chips.contains("contentColor = when {") &&
+                chips.contains("selected -> KBAccent")
         )
     }
 

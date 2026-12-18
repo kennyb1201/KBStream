@@ -324,8 +324,8 @@ class GuideScreenMobileContractTest {
             "the toggle must stay in the row's own order: after the groups button, " +
                 "before sports",
             header.indexOf("contentDescription = \"Groups\"") <
-                header.indexOf("IconButton(onClick = onToggleView)") &&
-                header.indexOf("IconButton(onClick = onToggleView)") <
+                header.indexOf("GuideIconPlate(onClick = onToggleView)") &&
+                header.indexOf("GuideIconPlate(onClick = onToggleView)") <
                 header.indexOf("contentDescription = \"Sports hub\"")
         )
         assertTrue(
