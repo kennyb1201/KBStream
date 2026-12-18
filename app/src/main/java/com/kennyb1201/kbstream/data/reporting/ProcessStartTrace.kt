@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.reporting
 
 import android.content.Context
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -76,7 +77,7 @@ object ProcessStartTrace {
         val app = context.applicationContext
         synchronized(lock) {
             if (wakeDay != today) {
-                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val prefs = Prefs.file(app, PREFS)
                 val storedDay = prefs.getLong(KEY_DAY, 0L)
                 wakeCounts.clear()
                 wakeDay = today
@@ -90,7 +91,7 @@ object ProcessStartTrace {
             }
             wakeCounts[name] = (wakeCounts[name] ?: 0) + 1
             val encoded = wakeCounts.entries.joinToString(";") { "${it.key}=${it.value}" }
-            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            Prefs.file(app, PREFS).edit()
                 .putLong(KEY_DAY, today)
                 .putString(KEY_WAKES, encoded)
                 .apply()
@@ -104,7 +105,7 @@ object ProcessStartTrace {
             val wakes = if (wakeDay == today && wakeCounts.isNotEmpty()) {
                 wakeCounts.entries.joinToString(",") { "${it.key}=${it.value}" }
             } else {
-                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val prefs = Prefs.file(app, PREFS)
                 if (prefs.getLong(KEY_DAY, 0L) == today) {
                     prefs.getString(KEY_WAKES, "").orEmpty().ifBlank { "none" }
                 } else {

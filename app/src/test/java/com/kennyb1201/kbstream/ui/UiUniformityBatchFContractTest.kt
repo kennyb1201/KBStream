@@ -261,7 +261,8 @@ class UiUniformityBatchFContractTest {
         assertTrue(
             "and it glows: the biggest targets on the screen were the only " +
                 "focusable surface in the app with no glow at all",
-            picker.contains("focusedGlow = Glow(elevationColor = KBAccent, elevation = KBFocusGlowSmall)")
+            picker.contains("focusedGlow = rememberSettledGlow(") &&
+                picker.contains("elevation = KBFocusGlowSmall")
         )
         assertTrue(
             "the tile's initial is Inter through the type scale",
@@ -290,7 +291,7 @@ class UiUniformityBatchFContractTest {
         // rounded rectangle. The two have to agree, and the surface is the one
         // that was left unset.
         val glowAt = picker.indexOf(
-            "focusedGlow = Glow(elevationColor = KBAccent, elevation = KBFocusGlowSmall)"
+            "focusedGlow = rememberSettledGlow("
         )
         assertTrue("the tile's glow is still declared", glowAt >= 0)
 

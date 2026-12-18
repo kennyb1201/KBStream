@@ -71,7 +71,7 @@ class RailSeasonCacheContractTest {
                 repository.contains("disk:\${railDiskHits.get()}") &&
                 repository.contains("seasonSrc=mem:\${seasonMemoryHits.get()}") &&
                 repository.contains("net:\${seasonFetches.get()}") &&
-                repository.contains("evicted=rail:\${railEvictions.get()}") &&
+                repository.contains(" rail:\${railEvictions.get()}") &&
                 repository.contains("season:\${seasonEvictions.get()}")
         )
     }

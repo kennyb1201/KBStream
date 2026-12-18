@@ -35,7 +35,7 @@ class PoTokenMintWaitTest {
         assertEquals(
             "the gvs line can say minted at 7241 ms while this one says the " +
                 "resolve stopped at 6 s - that pair is the whole diagnosis",
-            "pot.mint: resolve waited 6001ms budget=6000ms gvs=none",
+            "pot.mint: resolve waited 6001ms budget=6000ms gvs=none gvsMs=-1 playerMs=-1 remintMs=-1",
             line("pot.mint:")
         )
     }
@@ -47,7 +47,7 @@ class PoTokenMintWaitTest {
         assertEquals(
             "the in-budget case is the one where the 7.2 s is NOT a lie about " +
                 "the wait, so the two cases must not read alike",
-            "pot.mint: resolve waited 1200ms budget=6000ms gvs=in-budget",
+            "pot.mint: resolve waited 1200ms budget=6000ms gvs=in-budget gvsMs=-1 playerMs=-1 remintMs=-1",
             line("pot.mint:")
         )
     }

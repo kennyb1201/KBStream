@@ -197,7 +197,7 @@ class GuideCatchUpContractTest {
         assertTrue(catchUp.contains("OneTimeWorkRequestBuilder<EpgRefreshWorker>()"))
         assertTrue("one pending catch-up is enough", catchUp.contains("ExistingWorkPolicy.KEEP"))
         assertTrue("the pass has to be able to say it was one", catchUp.contains("INPUT_CATCH_UP"))
-        assertTrue("same constraints as the periodic run", catchUp.contains("guideConstraints()"))
+        assertTrue("same constraints as the periodic run", catchUp.contains("guideConstraints(context)"))
 
         // S4: the 6h schedule is what it was.
         val periodic = scheduler.substringAfter("fun schedule(").substringBefore("\n    }\n")

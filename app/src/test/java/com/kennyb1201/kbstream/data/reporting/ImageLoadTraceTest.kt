@@ -71,7 +71,10 @@ class ImageLoadTraceTest {
         ImageLoadTrace.noteImage(ImageLoadTrace.Source.DISK, 0, 0)
         assertEquals(
             "one load, no sizes - never a 0x0 entry",
-            listOf("loads: memory=0 disk=1 network=0 other=0"),
+            listOf(
+                "loads: memory=0 disk=1 network=0 other=0",
+                "imageRate: diskHit=100%"
+            ),
             ImageLoadTrace.lines()
         )
     }

@@ -183,7 +183,9 @@ private const val NO_TRAILER_TOAST = "No trailer for this title"
  * never resolve. This one outlives any screen, which is what a press that hands
  * off to the fullscreen player needs.
  */
-private val trailerMenuScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+private val trailerMenuScope by lazy {
+    CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+}
 
 /**
  * The "Play trailer" row for the browse screens' long-press menus.

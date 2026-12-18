@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.library
 
 import android.content.Context
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
  * When a launch reconcile may skip, and when a source may answer from this
@@ -115,8 +116,7 @@ object RailReconcileCache {
      */
     fun shouldSkip(context: Context, pinsKey: String, nowMs: Long): Boolean {
         if (shouldSkip(pinsKey, nowMs)) return true
-        val prefs = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = Prefs.file(context, PREFS)
         val key = prefs.getString(KEY_CLEAN_SIG, null) ?: return false
         val at = prefs.getLong(KEY_CLEAN_AT, 0L)
         return shouldSkipRailReconcile(pinsKey, key, at, adoptedAtMs, nowMs)
@@ -124,8 +124,7 @@ object RailReconcileCache {
 
     fun markClean(context: Context, pinsKey: String, nowMs: Long) {
         markClean(pinsKey, nowMs)
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        Prefs.file(context, PREFS)
             .edit()
             .putString(KEY_CLEAN_SIG, pinsKey)
             .putLong(KEY_CLEAN_AT, nowMs)
