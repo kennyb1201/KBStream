@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -186,6 +187,17 @@ val LocalMarqueeSettled = compositionLocalOf { true }
  */
 @Composable
 fun LazyItemScope.kbAnimateItem(): Modifier {
+    if (rememberReducedMotion()) return Modifier
+    return Modifier.animateItem(
+        fadeInSpec = tween(durationMillis = KB_ALPHA_FADE_MS, easing = KB_EASE),
+        fadeOutSpec = tween(durationMillis = KB_ALPHA_FADE_MS, easing = KB_EASE),
+        placementSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
+    )
+}
+
+/** Grid twin of [kbAnimateItem] for `LazyVerticalGrid` cells. */
+@Composable
+fun LazyGridItemScope.kbAnimateItem(): Modifier {
     if (rememberReducedMotion()) return Modifier
     return Modifier.animateItem(
         fadeInSpec = tween(durationMillis = KB_ALPHA_FADE_MS, easing = KB_EASE),
