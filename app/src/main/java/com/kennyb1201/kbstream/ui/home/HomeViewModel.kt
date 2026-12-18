@@ -117,6 +117,7 @@ import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -8647,6 +8648,12 @@ Log.d(
                 seasons = declaredSeasonDecls,
                 nextEpisodeSeason = detail?.nextEpisodeToAir?.seasonNumber
             )
+        val declaredSeasonCountsForShow =
+            detail?.seasons
+                ?.associate { season -> season.seasonNumber to season.episodeCount }
+                .orEmpty()
+        val declaredShowEndedForShow =
+            detail?.status == "Ended" || detail?.status == "Canceled"
 
         spans.resolveStartedMs = clockMs()
         // F6.1/F2.2 (smoothness round 2): resolve the continue point from the
@@ -8660,6 +8667,8 @@ Log.d(
                 simklSeason = null,
                 simklEpisode = null,
                 declaredSeasons = declaredSeasonsForShow,
+                declaredEpisodeCounts = declaredSeasonCountsForShow,
+                declaredShowEnded = declaredShowEndedForShow,
                 nearPositionOnly = true,
                 cacheOnlyTrackers = true
             ) ?: resolveSeriesTargetFromSharedWatchedState(
@@ -8668,6 +8677,8 @@ Log.d(
                 simklSeason = null,
                 simklEpisode = null,
                 declaredSeasons = declaredSeasonsForShow,
+                declaredEpisodeCounts = declaredSeasonCountsForShow,
+                declaredShowEnded = declaredShowEndedForShow,
                 nearPositionOnly = false,
                 cacheOnlyTrackers = true
             )
@@ -11580,7 +11591,8 @@ Log.d(
             // profile's closed database after a switch / first-profile
             // creation. Re-subscribing picks up the active profile's DB -
             // including cloud rows pulled by SupabaseSync.onProfileSwitched.
-            var lastAppliedFingerprint: CwMergeFingerprint? = null
+                                var lastAppliedFingerprint: CwMergeFingerprint? = null
+            var trackerLegsStarted = false
             var latestCwRows: List<WatchHistoryEntity> = emptyList()
             combine(
                 com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile,
@@ -11785,6 +11797,10 @@ Log.d(
                     // the offset each `cwFeed:` line reports.
                     val trackerLaunchedAtMs =
                         android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
+                    // C1: tracker publishes wait until the local suppression
+                    // sets are loaded (dismissals are already in memory; the
+                    // cached caught-up set is restored below).
+                    val localSuppressionReady = CompletableDeferred<Unit>()
                     val arrivals =
                         ContinueWatchingArrivals(
                             localCards = emptyList(),
@@ -11803,6 +11819,7 @@ Log.d(
                                 }
                             },
                             feedSeeds = feedSeeds,
+                            awaitSuppressionReady = { localSuppressionReady.await() },
                             launchedAtMs = trackerLaunchedAtMs.let { at ->
                                 TrackerFeed.entries.associateWith { at }
                             },
@@ -11834,6 +11851,15 @@ Log.d(
                     // and a non-zero count on a switched pass is F2 not taking
                     // effect.
                     noteCwSeed(seedCards + snapshotAdvance, passProfileId)
+
+                    // C1: trackers start NOW, beside the local enrich and walk,
+                    // instead of after the walk. Their arrivals are held by the
+                    // suppression gate until the sets are loaded.
+                    trackerLegsStarted = true
+                    val trackerLegsJob =
+                        CoroutineScope(coroutineContext).launch {
+                            runTrackerUpNextLegs(arrivals)
+                        }
 
                     // F5 (spec 2026-11-26): the local slice starts as the seed
                     // - every history row's instant card, in history order - and
@@ -12245,6 +12271,12 @@ Log.d(
                             },
                         nextEpisodeSeason = tmdbDetail?.nextEpisodeToAir?.seasonNumber
                     )
+                val declaredSeasonCounts =
+                    tmdbDetail?.seasons
+                        ?.associate { season -> season.seasonNumber to season.episodeCount }
+                        .orEmpty()
+                val declaredShowEnded =
+                    tmdbDetail?.status == "Ended" || tmdbDetail?.status == "Canceled"
 
                 if (tmdbId != null && tmdbId > 0) {
                     // Count watched/total/remaining through the SAME shared-watched-state
@@ -12292,6 +12324,8 @@ Log.d(
                                 simklSeason = entry.season,
                                 simklEpisode = entry.episode,
                                 declaredSeasons = declaredSeasons,
+                                declaredEpisodeCounts = declaredSeasonCounts,
+                                declaredShowEnded = declaredShowEnded,
                                 // F5f: the continue point only, from the
                                 // seasons around this row's position. The
                                 // counts walk used to hold this card for ~1.9s
@@ -12336,7 +12370,9 @@ Log.d(
                         deferredTotals[tmdbId] =
                             PendingShowTotals(
                                 parentId = parentId,
-                                declaredSeasons = declaredSeasons
+                                declaredSeasons = declaredSeasons,
+                                declaredEpisodeCounts = declaredSeasonCounts,
+                                declaredShowEnded = declaredShowEnded
                             )
                     }
                 }
@@ -12709,6 +12745,7 @@ Log.d(
                         val freshNextUp =
                             if (cachedWalk != null) {
                                 locallyFinishedShows.putAll(cachedWalk.caughtUp)
+                                localSuppressionReady.complete(Unit)
                                 CwLoadTrace.note(
                                     cwBuildId,
                                     cwClockMs(),
@@ -12716,6 +12753,9 @@ Log.d(
                                 )
                                 cachedWalk.cards
                             } else {
+                                // C1 fence: suppression sets are loaded before any
+                                // tracker arrival can publish.
+                                localSuppressionReady.complete(Unit)
                                 loadLocalNextUpItems(
                                     localItems,
                                     locallyFinishedShows,
@@ -12738,6 +12778,12 @@ Log.d(
                                 }
                             }
                         val walkMs = cwClockMs() - walkStartedMs
+                        // C3: tracker legs launched at the top of the pass; this
+                        // is how long before walk end they started.
+                        PerfTrace.record(
+                            "home.cwTrackerLegLeadMs",
+                            (cwClockMs() - trackerLaunchedAtMs).coerceAtLeast(0L)
+                        )
 
                         // The answer becomes the NEXT launch's first paint
                         // (spec 2026-12-02). Written only when the walk
@@ -12890,7 +12936,9 @@ Log.d(
                                                 tmdbId = showId,
                                                 simklSeason = null,
                                                 simklEpisode = null,
-                                                declaredSeasons = pending.declaredSeasons
+                                                declaredSeasons = pending.declaredSeasons,
+                                                declaredEpisodeCounts = pending.declaredEpisodeCounts,
+                                                declaredShowEnded = pending.declaredShowEnded
                                             )
                                         } catch (_: Exception) {
                                             null
@@ -12963,7 +13011,8 @@ Log.d(
                         // default LOCAL setting - which is the fallback the
                         // authority rule promises, not a reason to skip the
                         // read.
-                        coroutineScope {
+                        trackerLegsJob.join()
+                        if (!trackerLegsStarted) coroutineScope {
 
                             launch {
 
@@ -13543,6 +13592,161 @@ Log.d(
             publishChannel.close()
             publisher.join()
             all.toList()
+        }
+    }
+
+    /**
+     * C1: all tracker legs, launched beside the local walk instead of after it.
+     * Publish order is held by ContinueWatchingArrivals' suppression gate.
+     */
+    private suspend fun runTrackerUpNextLegs(arrivals: ContinueWatchingArrivals) {
+        coroutineScope {
+            launch {
+                when (val result = loadSimklUpNextItems(
+                    onPartial = { partial ->
+                        arrivals.arrivePartial(TrackerFeed.SIMKL, partial)
+                    }
+                )) {
+                    is SimklUpNextResult.Success ->
+                        arrivals.arrive(TrackerFeed.SIMKL, result.items)
+                    SimklUpNextResult.NotConfigured ->
+                        arrivals.arrive(TrackerFeed.SIMKL, emptyList())
+                    is SimklUpNextResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "SIMKL failed; preserving existing Up Next data", result.error)
+                        arrivals.noteNotAnswered(TrackerFeed.SIMKL, result.error)
+                    }
+                }
+            }
+            launch {
+                val paused = when (val answer = loadTraktUpNextItems()) {
+                    is TraktPausedUpNextResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "TRAKT paused next-up failed; preserving existing Up Next data", answer.error)
+                        arrivals.noteNotAnswered(TrackerFeed.TRAKT, answer.error)
+                        null
+                    }
+                    TraktPausedUpNextResult.NotConfigured -> emptyList()
+                    is TraktPausedUpNextResult.Success -> answer.items
+                }
+                if (paused == null) return@launch
+                when (val next = loadTraktNextEpisodeUpNextItems(
+                    onPartial = { partial ->
+                        arrivals.arrivePartial(TrackerFeed.TRAKT, paused + partial)
+                    }
+                )) {
+                    is TraktNextUpResult.Success ->
+                        arrivals.arrive(TrackerFeed.TRAKT, paused + next.items)
+                    TraktNextUpResult.NotConfigured ->
+                        arrivals.arrive(TrackerFeed.TRAKT, paused)
+                    is TraktNextUpResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "TRAKT next-up failed; preserving existing Up Next data", next.error)
+                        arrivals.noteNotAnswered(TrackerFeed.TRAKT, next.error)
+                    }
+                }
+            }
+            launch {
+                when (val result = loadBingeCatUpNextItems(
+                    onPartial = { partial ->
+                        arrivals.arrivePartial(TrackerFeed.BINGECAT, partial)
+                    }
+                )) {
+                    is BingeCatNextUpResult.Success ->
+                        arrivals.arrive(TrackerFeed.BINGECAT, result.items)
+                    BingeCatNextUpResult.NotConfigured ->
+                        arrivals.arrive(TrackerFeed.BINGECAT, emptyList())
+                    is BingeCatNextUpResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "BINGECAT next-up failed; preserving existing Up Next data", result.error)
+                        arrivals.noteNotAnswered(TrackerFeed.BINGECAT, result.error)
+                    }
+                }
+            }
+            launch {
+                val result = loadAnimeUpNextItems(
+                    read = {
+                        AnimeTrackerLegs.readAniList(
+                            AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                            getApplication()
+                        )
+                    },
+                    idPrefix = "anilist:next:",
+                    resumeSource = ResumeSource.ANILIST,
+                    diagSource = "anilist"
+                )
+                when (result) {
+                    is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.ANILIST, result.items)
+                    AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.ANILIST, emptyList())
+                    is AnimeNextUpResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "ANILIST next-up failed; preserving existing Up Next data", result.error)
+                        arrivals.noteNotAnswered(TrackerFeed.ANILIST, result.error)
+                    }
+                }
+            }
+            launch {
+                val kitsuUsername = AnimeAccountResolver.ensureKitsuUsername(getApplication())
+                val result = loadKitsuNextUpItems(kitsuUsername, KitsuSliceRules.FAST_MAX_PAGES)
+                when (result) {
+                    is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.KITSU, result.items)
+                    AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.KITSU, emptyList())
+                    is AnimeNextUpResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "KITSU next-up failed; preserving existing Up Next data", result.error)
+                        arrivals.noteNotAnswered(TrackerFeed.KITSU, result.error)
+                    }
+                }
+                if (result is AnimeNextUpResult.Success && !result.complete &&
+                    AnimeTrackerLegs.claimKitsuCompletion(kitsuUsername, KitsuSlice.CURRENT)
+                ) {
+                    val completed = loadKitsuNextUpItems(kitsuUsername, KitsuSliceRules.COMPLETE_MAX_PAGES)
+                    when (completed) {
+                        is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.KITSU, completed.items)
+                        AnimeNextUpResult.NotConfigured -> Unit
+                        is AnimeNextUpResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "KITSU next-up completion failed; preserving the fast-path cards", completed.error)
+                            arrivals.noteNotAnswered(TrackerFeed.KITSU, completed.error)
+                        }
+                    }
+                }
+            }
+            launch {
+                val result = loadAnimeUpNextItems(
+                    read = { com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication()) },
+                    idPrefix = "mal:next:",
+                    resumeSource = ResumeSource.MAL,
+                    diagSource = "mal"
+                )
+                when (result) {
+                    is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.MAL, result.items)
+                    AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.MAL, emptyList())
+                    is AnimeNextUpResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "MAL next-up failed; preserving existing Up Next data", result.error)
+                        arrivals.noteNotAnswered(TrackerFeed.MAL, result.error)
+                    }
+                }
+            }
+            launch {
+                val paused = when (val answer = loadMdbListUpNextItems()) {
+                    is MdbListPausedUpNextResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "MDBLIST paused next-up failed; preserving existing Up Next data", answer.error)
+                        arrivals.noteNotAnswered(TrackerFeed.MDBLIST, answer.error)
+                        null
+                    }
+                    MdbListPausedUpNextResult.NotConfigured -> emptyList()
+                    is MdbListPausedUpNextResult.Success -> answer.items
+                }
+                if (paused == null) return@launch
+                when (val next = loadMdbListNextEpisodeUpNextItems(
+                    onPartial = { partial ->
+                        arrivals.arrivePartial(TrackerFeed.MDBLIST, paused + partial)
+                    }
+                )) {
+                    is MdbListNextUpResult.Success ->
+                        arrivals.arrive(TrackerFeed.MDBLIST, paused + next.items)
+                    MdbListNextUpResult.NotConfigured ->
+                        arrivals.arrive(TrackerFeed.MDBLIST, paused)
+                    is MdbListNextUpResult.Failed -> {
+                        Log.w("HOME_UPNEXT", "MDBLIST next-up failed; preserving existing Up Next data", next.error)
+                        arrivals.noteNotAnswered(TrackerFeed.MDBLIST, next.error)
+                    }
+                }
+            }
         }
     }
 
@@ -16140,7 +16344,9 @@ episodesTotal =
  */
 private data class PendingShowTotals(
     val parentId: String,
-    val declaredSeasons: List<Int>?
+    val declaredSeasons: List<Int>?,
+    val declaredEpisodeCounts: Map<Int, Int?> = emptyMap(),
+    val declaredShowEnded: Boolean = false
 )
 
 private fun declaredSeasonsOf(detail: TmdbDetail?): List<Int>? =
@@ -16161,6 +16367,9 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // Continue Watching row passes the detail it already holds, which is what
     // turned the walk's ~8 season requests per show into the seasons that exist.
     declaredSeasons: List<Int>? = null,
+    // C2: declared episode counts for the positive-evidence season skip.
+    declaredEpisodeCounts: Map<Int, Int?> = emptyMap(),
+    declaredShowEnded: Boolean = false,
     // F5f (spec 2026-11-27): resolve ONLY the continue point, from the seasons
     // near where the viewer is. The full call walks every declared season to
     // build the hero's "X of Y" counts, and that walk held the row's card for
@@ -16295,7 +16504,7 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // the detail did not declare has no episode list to fetch anyway. A cached
     // map is already the whole show, so the counts below can still be counted
     // from it at no cost (the row then needs no deferred totals pass).
-    val seasonsToWalk =
+    val requestedSeasons =
         if (nearPositionOnly) {
             cwNearSeasons(
                 from = simklSeason ?: nearPosition?.first ?: 1,
@@ -16304,6 +16513,34 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         } else {
             declaredSeasons
         }
+    val watchedByDeclaredSeason =
+        requestedSeasons?.associateWith { season ->
+            WatchedEpisodeState.effectiveWatchedEpisodesForSeason(
+                parentId = parentId,
+                season = season,
+                simklWatchedEpisodes = simklWatchedEpisodes,
+                watchedEpisodeKeys = watchedEpisodeKeys
+            )
+        }.orEmpty()
+    val seasonSkipPlan =
+        requestedSeasons?.let { seasons ->
+            cwSeasonSkipPlan(
+                seasons = seasons,
+                episodeCountBySeason = declaredEpisodeCounts,
+                watchedEpisodesBySeason = watchedByDeclaredSeason,
+                watchedStateUnknown = watchedStateIsIncomplete,
+                seriesEnded = declaredShowEnded
+            )
+        }
+    val seasonsToWalk = seasonSkipPlan?.fetch ?: requestedSeasons
+    val skippedFullyWatchedSeasons = seasonSkipPlan?.fullyWatchedCounts.orEmpty()
+    val skippedSeasonReasons = seasonSkipPlan?.skipped.orEmpty()
+    if (seasonSkipPlan != null) {
+        PerfTrace.recordCount("home.cwSeasonFetched", seasonsToWalk.orEmpty().size.toLong())
+        skippedSeasonReasons.values.groupingBy { it.label }.eachCount().forEach { (reason, count) ->
+            PerfTrace.recordCount("home.cwSeasonSkipped.$reason", count.toLong())
+        }
+    }
 
     val countingFromWalk = !nearPositionOnly || cachedSeasonEpisodesBySeason != null
 
@@ -16335,7 +16572,11 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // walk (nothing beyond it can be judged either) and it keeps the walk
     // out of the cache below.
     val walk: CwSeasonWalk<ResolvedEpisode> =
-        cwWalkSeasons(
+        if (seasonsToWalk != null && seasonsToWalk.isEmpty()) {
+            // C2: every declared season is positively fully watched. No walk,
+            // and crucially no fallback probe past the declared end.
+            CwSeasonWalk(episodesBySeason = emptyMap(), failed = false, requests = 0)
+        } else cwWalkSeasons(
             declaredSeasons = seasonsToWalk,
             batchSize = UP_NEXT_SEASON_BATCH,
             probeThrough = 50
@@ -16443,6 +16684,23 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                     furthestWatchedEpisode = episode.episodeNumber
                 }
             }
+        }
+    }
+
+    // C2: skipped seasons are positively fully watched. Count them from the
+    // detail's declared counts so totals and caught-up stay identical without
+    // a season request.
+    for ((season, count) in skippedFullyWatchedSeasons) {
+        totalAiredEpisodes += count
+        watchedAiredEpisodes += count
+        val reachedSeason = furthestWatchedSeason
+        if (
+            reachedSeason == null ||
+            season > reachedSeason ||
+            (season == reachedSeason && count > furthestWatchedEpisode)
+        ) {
+            furthestWatchedSeason = season
+            furthestWatchedEpisode = count
         }
     }
 
@@ -16966,7 +17224,10 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                                 resume.season,
                             startingEpisode =
                                 resumeEpisode,
-                            lastDeclaredSeason = lastDeclaredSeason
+                            lastDeclaredSeason = lastDeclaredSeason,
+                            declaredEpisodeCounts = declaredEpisodeCounts,
+                            seasonEpisodesBySeason = seasonEpisodesBySeason,
+                            skippedFullyWatchedSeasons = skippedFullyWatchedSeasons
                         )
                     },
 
@@ -17005,17 +17266,23 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         knownEpisode ?: 1
 
     val currentSeasonEpisodes =
-        try {
-            tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
-                tmdbRepository.getSeasonEpisodes(
-                    tmdbId,
-                    startingSeason,
-                    parentId
-                )
-            }
-        } catch (_: Exception) {
-            seasonReadFailed = true
+        if (skippedSeasonReasons.containsKey(startingSeason)) {
+            // C2: positive evidence says this whole season is watched; no
+            // fetch, and the future-season scan continues from the next one.
             emptyList()
+        } else {
+            seasonEpisodesBySeason[startingSeason]?.takeIf { it.isNotEmpty() } ?: try {
+                tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
+                    tmdbRepository.getSeasonEpisodes(
+                        tmdbId,
+                        startingSeason,
+                        parentId
+                    )
+                }
+            } catch (_: Exception) {
+                seasonReadFailed = true
+                emptyList()
+            }
         }
 
     val watchedEpisodesForCurrentSeason =
@@ -17121,7 +17388,10 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                         startingEpisode =
                             nextUnwatchedInSeason
                                 .episodeNumber,
-                        lastDeclaredSeason = lastDeclaredSeason
+                        lastDeclaredSeason = lastDeclaredSeason,
+                            declaredEpisodeCounts = declaredEpisodeCounts,
+                            seasonEpisodesBySeason = seasonEpisodesBySeason,
+                            skippedFullyWatchedSeasons = skippedFullyWatchedSeasons
                     )
                 },
 
@@ -17200,9 +17470,13 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         futureSeason in
         (startingSeason + 1)..lastSeasonToCheck
     ) {
+        // C2: a fully-watched season is proven to have no next unwatched
+        // episode, so skip it entirely (hold-don't-drop: only positive proof
+        // skips; unknown/partial/unaired is fetched).
+        if (skippedSeasonReasons.containsKey(futureSeason)) continue
 
         val seasonEpisodes =
-            try {
+            seasonEpisodesBySeason[futureSeason]?.takeIf { it.isNotEmpty() } ?: try {
                 tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                     tmdbRepository.getSeasonEpisodes(
                         tmdbId,
@@ -17312,7 +17586,10 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
                             startingEpisode =
                                 firstUnwatchedAired
                                     .episodeNumber,
-                            lastDeclaredSeason = lastDeclaredSeason
+                            lastDeclaredSeason = lastDeclaredSeason,
+                            declaredEpisodeCounts = declaredEpisodeCounts,
+                            seasonEpisodesBySeason = seasonEpisodesBySeason,
+                            skippedFullyWatchedSeasons = skippedFullyWatchedSeasons
                         )
                     },
 
@@ -17397,6 +17674,8 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         // counts if the full walk disagrees. A window with a hole in it is not
         // evidence, so a failed season keeps the known pair below.
         if (!seasonWalkFailed) return null
+        // C3: hold-don't-drop - the walk had a hole, so the show stays.
+        PerfTrace.recordCount("home.cwShowHeld", 1)
     } else if (
         !seasonReadFailed &&
         hasNothingLeftToWatch(
@@ -17452,7 +17731,12 @@ private suspend fun calculateEpisodesRemaining(
     // F5e: the last season the show's detail declares, when known. Without it
     // this count probed up to MAX_FORWARD_SEASON_LOOKAHEAD seasons past the
     // end of every show - a 404 each, on the row's own clock.
-    lastDeclaredSeason: Int? = null
+    lastDeclaredSeason: Int? = null,
+    // C2: never a second sequential re-walk - reuse the seasons the caller
+    // already walked and skip positively fully-watched seasons.
+    declaredEpisodeCounts: Map<Int, Int?> = emptyMap(),
+    seasonEpisodesBySeason: Map<Int, List<ResolvedEpisode>> = emptyMap(),
+    skippedFullyWatchedSeasons: Map<Int, Int> = emptyMap()
 ): Int? {
 
     if (tmdbId <= 0) {
@@ -17485,9 +17769,12 @@ private suspend fun calculateEpisodesRemaining(
         season in
         startingSeason..lastSeasonToCheck
     ) {
+        // C2: a positively fully-watched season has zero remaining; never ask
+        // TMDB for it again.
+        if (skippedFullyWatchedSeasons.containsKey(season)) continue
 
         val seasonEpisodes =
-            try {
+            seasonEpisodesBySeason[season]?.takeIf { it.isNotEmpty() } ?: try {
                 tmdbLookupGate.withPermit(TmdbLane.ON_SCREEN) {
                     tmdbRepository.getSeasonEpisodes(
                         tmdbId,

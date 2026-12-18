@@ -91,6 +91,8 @@ internal class ContinueWatchingArrivals(
     private val saveFeed: suspend (TrackerFeed, List<UpNextItem>) -> Unit = { _, _ -> },
     /** How long arrivals are gathered before one publish. */
     private val coalesceMs: Long = CW_FEED_COALESCE_MS,
+    /** C1: holds tracker publishes until local suppression sets are loaded. */
+    private val awaitSuppressionReady: suspend () -> Unit = {},
     private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) {
 
@@ -316,8 +318,11 @@ internal class ContinueWatchingArrivals(
             freshById.values.forEach { card -> merged += card }
             feeds[feed] = merged
             if (held > 0) trace("feed:${feed.name} held=$held")
-            publishNow("feed:${feed.name}")
         }
+        // C1: a tracker card never paints before the local suppression
+        // state that could hide it has been loaded.
+        awaitSuppressionReady()
+        arrivals.withLock { publishNow("feed:${feed.name}") }
     }
 
     /**
@@ -336,6 +341,7 @@ internal class ContinueWatchingArrivals(
         // dropped, only folded into the publish that carries it.
         val seq = arrivalSeq.incrementAndGet()
         arrivals.withLock { feeds[feed] = items }
+        awaitSuppressionReady()
         if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
         arrivals.withLock {
             // A newer arrival inside the window owns the publish that follows.

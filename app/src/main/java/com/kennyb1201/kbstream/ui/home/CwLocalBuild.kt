@@ -129,6 +129,61 @@ internal fun cwSeasonsToWalk(
 }
 
 /**
+ * C2 (spec 2026-12-18): why a season was skipped by the walk.
+ */
+internal enum class CwSeasonSkipReason(val label: String) {
+    FULLY_WATCHED("fully-watched"),
+    UNAIRED("unaired"),
+    ENDED_COMPLETE("ended-complete")
+}
+
+internal data class CwSeasonSkipPlan(
+    val fetch: List<Int>,
+    val skipped: Map<Int, CwSeasonSkipReason>,
+    val fullyWatchedCounts: Map<Int, Int>
+)
+
+/**
+ * C2: a season is skipped only on POSITIVE evidence that every episode in it
+ * is already watched, using the detail's declared count and the current watched
+ * sets. Unknown state, unknown/zero counts, and partial seasons are fetched.
+ * An unmark changes the watched sets, so the season becomes fetch-eligible on
+ * the next walk with no cached "season done" flag.
+ */
+internal fun cwSeasonSkipPlan(
+    seasons: List<Int>,
+    episodeCountBySeason: Map<Int, Int?>,
+    watchedEpisodesBySeason: Map<Int, Set<Int>>,
+    watchedStateUnknown: Boolean,
+    seriesEnded: Boolean = false
+): CwSeasonSkipPlan {
+    if (seasons.isEmpty() || watchedStateUnknown) {
+        return CwSeasonSkipPlan(fetch = seasons, skipped = emptyMap(), fullyWatchedCounts = emptyMap())
+    }
+    val skipped = LinkedHashMap<Int, CwSeasonSkipReason>()
+    val counts = LinkedHashMap<Int, Int>()
+    for (season in seasons) {
+        val count = episodeCountBySeason[season]?.takeIf { it > 0 } ?: continue
+        val watched = watchedEpisodesBySeason[season].orEmpty()
+        if ((1..count).all { episode -> episode in watched }) {
+            skipped[season] = CwSeasonSkipReason.FULLY_WATCHED
+            counts[season] = count
+        }
+    }
+    val allSkipped = seasons.isNotEmpty() && skipped.size == seasons.size
+    val finalSkipped = if (seriesEnded && allSkipped) {
+        skipped.mapValues { CwSeasonSkipReason.ENDED_COMPLETE }
+    } else {
+        skipped
+    }
+    return CwSeasonSkipPlan(
+        fetch = seasons.filterNot { it in finalSkipped },
+        skipped = finalSkipped,
+        fullyWatchedCounts = counts
+    )
+}
+
+/**
  * How many seasons past the viewer's position the near-position resolve walks
  * (spec 2026-11-27, CW load F5f).
  *
