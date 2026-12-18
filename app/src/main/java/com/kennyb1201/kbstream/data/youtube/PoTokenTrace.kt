@@ -201,10 +201,54 @@ object PoTokenTrace {
      * at a latency above this budget arrived after the resolve had already gone
      * on, so it decorated nothing.
      */
+    private var mintWaitMs: Long = -1L
+    private var mintBudgetMs: Long = 0L
+    private var mintGvsInBudget: Boolean = false
+    private var mintGvsMs: Long = -1L
+    private var mintPlayerMs: Long = -1L
+    private var mintRemintMs: Long = -1L
+    private val mintClientTimings = StringBuilder()
+
+    private fun rebuildMintLine() {
+        if (mintWaitMs < 0L) return
+        mintLine = buildString {
+            append("pot.mint: resolve waited ").append(mintWaitMs).append("ms")
+            append(" budget=").append(mintBudgetMs).append("ms")
+            append(" gvs=").append(if (mintGvsInBudget) "in-budget" else "none")
+            append(" gvsMs=").append(mintGvsMs)
+            append(" playerMs=").append(mintPlayerMs)
+            append(" remintMs=").append(mintRemintMs)
+            if (mintClientTimings.isNotEmpty()) append(" clients=").append(mintClientTimings)
+        }
+    }
+
     @Synchronized
-    fun recordMintWait(waitedMs: Long, budgetMs: Long, gvsInBudget: Boolean) {
-        mintLine = "pot.mint: resolve waited ${waitedMs}ms budget=${budgetMs}ms " +
-            "gvs=${if (gvsInBudget) "in-budget" else "none"}"
+    fun recordMintWait(
+        waitedMs: Long,
+        budgetMs: Long,
+        gvsInBudget: Boolean,
+        gvsMs: Long = -1L,
+        playerMs: Long = -1L
+    ) {
+        mintWaitMs = waitedMs
+        mintBudgetMs = budgetMs
+        mintGvsInBudget = gvsInBudget
+        mintGvsMs = gvsMs
+        mintPlayerMs = playerMs
+        rebuildMintLine()
+    }
+
+    @Synchronized
+    fun recordRemintWait(remintMs: Long) {
+        mintRemintMs = remintMs
+        rebuildMintLine()
+    }
+
+    @Synchronized
+    fun recordClientTiming(client: String, ms: Long) {
+        if (mintClientTimings.isNotEmpty()) mintClientTimings.append(',')
+        mintClientTimings.append(client).append('=').append(ms).append("ms")
+        rebuildMintLine()
     }
 
     /**

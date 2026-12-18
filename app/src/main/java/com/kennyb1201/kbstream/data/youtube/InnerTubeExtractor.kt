@@ -419,6 +419,7 @@ object InnerTubeExtractor {
 
         for (client in YouTubeClients.all) {
             kotlinx.coroutines.yield()
+            val clientStartedNs = System.nanoTime()
             try {
                 val playerResponse = fetchPlayerResponse(
                     apiKey = config.apiKey,
@@ -426,6 +427,10 @@ object InnerTubeExtractor {
                     client = client,
                     visitorData = visitor,
                     playerToken = tokens.player
+                )
+                PoTokenTrace.recordClientTiming(
+                    client.key,
+                    (System.nanoTime() - clientStartedNs) / 1_000_000L
                 )
 
                 val harvest = harvestPlayerResponse(client, playerResponse)
@@ -444,7 +449,15 @@ object InnerTubeExtractor {
                 progressive += harvest.progressive
                 adaptiveVideo += harvest.video
                 adaptiveAudio += harvest.audio
+                // D1: the first playable client in priority order is the
+                // preferred source. Stop asking the fallback clients now; they
+                // are only a fallback if the chosen source fails to play.
+                break
             } catch (error: Exception) {
+                PoTokenTrace.recordClientTiming(
+                    client.key,
+                    (System.nanoTime() - clientStartedNs) / 1_000_000L
+                )
                 Log.w(TAG, "Client ${client.key} failed: ${error.message}")
             }
         }
@@ -658,12 +671,16 @@ object InnerTubeExtractor {
         if (visitorData.isNullOrBlank()) return ResolveTokens(null, null)
         val provider = PoTokens.provider()
         val mintStartedAtNs = System.nanoTime()
+        val gvsStartedNs = System.nanoTime()
         val gvs = tokenWithinBudget(GVS_TOKEN_BUDGET_MS) {
             provider.gvsToken(videoId, visitorData)
         }
+        val gvsMs = (System.nanoTime() - gvsStartedNs) / 1_000_000L
+        val playerStartedNs = System.nanoTime()
         val player = tokenWithinBudget(TOKEN_BUDGET_MS) {
             provider.playerToken(visitorData)
         }
+        val playerMs = (System.nanoTime() - playerStartedNs) / 1_000_000L
         // The wait, recorded where it is paid (0.9.408). The 14:29 paste carried
         // `pot.gvs: state=minted latency=7241ms` with the budgets at 6 s + 4 s and
         // no way to tell a resolve that waited 7.2 s from one that cut off at
@@ -672,7 +689,9 @@ object InnerTubeExtractor {
         PoTokenTrace.recordMintWait(
             waitedMs = (System.nanoTime() - mintStartedAtNs) / 1_000_000L,
             budgetMs = GVS_TOKEN_BUDGET_MS,
-            gvsInBudget = gvs != null
+            gvsInBudget = gvs != null,
+            gvsMs = gvsMs,
+            playerMs = playerMs
         )
         // Asked AFTER the mint: the page's identity is only known once the mint
         // has observed it. With minting off (or no adoption) this is the request
@@ -755,8 +774,10 @@ object InnerTubeExtractor {
                 "(budget=${budgetMs}ms of ${EXTRACTOR_TIMEOUT_MS}ms left)"
         )
         val visitor = visitorData ?: return tokens
+        val remintStartedNs = System.nanoTime()
         val gvs = tokenWithinBudget(budgetMs) { provider.gvsToken(videoId, visitor) }
-            ?: return tokens
+        PoTokenTrace.recordRemintWait((System.nanoTime() - remintStartedNs) / 1_000_000L)
+        if (gvs == null) return tokens
         Log.w(TAG, "Re-mint produced a GVS token for $videoId; resolving with it")
         // The page's identity is only known once a mint has observed it, and it
         // is what the player request must present (see presentedVisitor), so it

@@ -1073,6 +1073,9 @@ class StreamsViewModel @Inject constructor(
             // a 1080p English source in hand, and a hand without one still waits
             // exactly as long as the setting says.
             var fastOpenedAtMs = 0L
+            // D5: premint starts as soon as a hash head can be preminted,
+            // overlapping the rest of collection instead of waiting for fastNow.
+            var premintStarted = false
             // F3: the class of the row that opened that window, in the report's
             // own words (see [AutoPlayQuality.fastClass]). `none` = it never
             // opened, which is also the pure rule's word for it.
@@ -1099,7 +1102,9 @@ class StreamsViewModel @Inject constructor(
             var probeFamilyWord = "none"
             var demotedByMemory = 0
             var probeInFlight = false
-            val probeClient = okhttp3.OkHttpClient()
+            // D3: share the app OkHttp pool/TLS sessions; never a fresh client
+            // per press.
+            val probeClient = com.kennyb1201.kbstream.data.network.BaseHttpClient.get()
             try {
             while (collected.size < streamAddons.size) {
                 // The wait-all case (the picker) keeps waiting for every
@@ -1190,6 +1195,14 @@ class StreamsViewModel @Inject constructor(
                         }
                     }
                 }
+                // D5: the may-create veto is inside TorBoxInstantRules.shouldPremint
+                // and is preserved exactly; only the timing moves earlier.
+                if (goodHead != null && onPremintHead != null && !premintStarted &&
+                    TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)
+                ) {
+                    premintStarted = true
+                    onPremintHead(goodHead)
+                }
                 val headProbeResult = headUrl?.let { probeResults[it] }
                 val headLive = headUrl == null || headProbeResult == true
                 val fastNow = headReleases && headLive &&
@@ -1213,9 +1226,10 @@ class StreamsViewModel @Inject constructor(
                         // never happen. The caller owns the scope, so the walk
                         // that follows joins this run and a Back press takes it
                         // with the screen.
-                        if (onPremintHead != null &&
+                        if (!premintStarted && onPremintHead != null &&
                             TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)
                         ) {
+                            premintStarted = true
                             onPremintHead(goodHead)
                         }
                     }

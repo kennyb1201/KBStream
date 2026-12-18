@@ -5,10 +5,11 @@ import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -262,49 +263,78 @@ internal class SourcePlaybackProbe(
         if (candidates.size < 2) return candidates.first()
 
         return withContext(Dispatchers.IO) {
-            // Index 0 is the source this session is about to open - the
-            // viewer's explicit choice when they made one, since
-            // [probeCandidates] pins it to the head - so it is the one
-            // candidate probed with the larger ceiling (see
-            // [probeTimeoutMsFor]). Without that, a slow-but-alive tapped
-            // source answered just past the ranked ceiling, was read as dead,
-            // and the session opened a DIFFERENT source than the one the viewer
-            // tapped: the bug the pinning was added to fix, arriving through
-            // the timeout instead of through rank order.
+            // D4: switch on the first live verdict, in rank order. A lower-rank
+            // live verdict waits at most LIVE_VERDICT_GRACE_MS for a higher-rank
+            // probe still pending, then wins without waiting the full ceiling.
             val probed = candidates.indices
                 .filter { !candidates[it].url.isNullOrBlank() }
                 .take(SourceAddonSession.MAX_PROBES)
+            if (probed.isEmpty()) return@withContext candidates.first()
 
-            val outcomes = coroutineScope {
-                probed.map { index ->
+            coroutineScope {
+                val results = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
+                val verdicts = Channel<Pair<Int, Boolean>>(Channel.UNLIMITED)
+                val jobs = probed.map { index ->
                     val candidate = candidates[index]
                     val url = candidate.url.orEmpty()
                     val timeoutMs = probeTimeoutMsFor(isPinned = index == 0)
-                    async {
-                        index to runCatching {
+                    launch {
+                        val live = runCatching {
                             isServable(url, headersFor(candidate), timeoutMs)
                         }.getOrDefault(false)
+                        results[index] = live
+                        verdicts.trySend(index to live)
                     }
-                }.awaitAll()
+                }
+                var picked: Int? = null
+                var received = 0
+                while (received < probed.size && picked == null) {
+                    val next = withTimeoutOrNull(
+                        probeTimeoutMsFor(isPinned = false) + LIVE_VERDICT_GRACE_MS
+                    ) { verdicts.receive() } ?: break
+                    received++
+                    val (index, live) = next
+                    if (!live) {
+                        SourceAddonSession.markDead(dead, addons.getOrNull(index))
+                    } else {
+                        val higherPending = probed.any { it < index && !results.containsKey(it) }
+                        if (!higherPending) {
+                            picked = index
+                            break
+                        }
+                        val deadlineNs = System.nanoTime() + LIVE_VERDICT_GRACE_MS * 1_000_000L
+                        while (picked == null) {
+                            val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
+                            if (remainingMs <= 0L) break
+                            val more = withTimeoutOrNull(remainingMs) { verdicts.receive() } ?: break
+                            received++
+                            if (!more.second) {
+                                SourceAddonSession.markDead(dead, addons.getOrNull(more.first))
+                            } else if (more.first < index) {
+                                picked = more.first
+                            }
+                        }
+                        if (picked == null) {
+                            picked = probed.filter { results[it] == true }.minOrNull() ?: index
+                        }
+                        break
+                    }
+                }
+                if (picked == null) {
+                    picked = probed.filter { results[it] == true }.minOrNull()
+                }
+                jobs.forEach { it.cancel() }
+                picked?.let { candidates[it] } ?: candidates.first()
             }
-
-            // Every candidate that was probed and did not answer is dead for the
-            // session, exactly as the sequential walk marked each one it passed.
-            outcomes.forEach { (index, servable) ->
-                if (!servable) SourceAddonSession.markDead(dead, addons.getOrNull(index))
-            }
-            // Rank order decides the winner, not completion order: the first
-            // index that answered wins over a lower-ranked faster answer.
-            outcomes.firstOrNull { it.second }?.let { (index, _) ->
-                return@withContext candidates[index]
-            }
-            candidates.first()
         }
     }
 
     companion object {
         /** Per-probe ceiling, so one hanging host cannot stall the launch. */
         const val TIMEOUT_MS = 2500L
+
+        /** D4: how long a lower-rank live verdict waits for a higher-rank probe. */
+        const val LIVE_VERDICT_GRACE_MS = 500L
 
         /**
          * The ceiling for the PINNED candidate - the source the viewer chose.
