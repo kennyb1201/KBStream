@@ -25,6 +25,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2964,13 +2966,17 @@ object SupabaseSync {
         // ACTIVE profile - running them before the profile exists would drop
         // every scoped row (the fresh-device sign-in transferred nothing, even
         // when the pull itself succeeded).
-        val ran =
-            listOf(
-                pullPrefs(context, profileId),
-                pullHistory(context, profileId),
-                pullWatched(context, profileId),
-                pullOverrides(context, profileId)
-            )
+        // Batch F (fifth sweep): prefs first (it creates/activates the account
+        // profile on a fresh device), then history/watched/overrides in
+        // parallel - each table scopes its own rows and applies independently.
+        val prefsRan = pullPrefs(context, profileId)
+        val (historyRan, watchedRan, overridesRan) = coroutineScope {
+            val history = async { pullHistory(context, profileId) }
+            val watched = async { pullWatched(context, profileId) }
+            val overrides = async { pullOverrides(context, profileId) }
+            Triple(history.await(), watched.await(), overrides.await())
+        }
+        val ran = listOf(prefsRan, historyRan, watchedRan, overridesRan)
         // All four false is not a slow sync, it is no sync: the client is gone
         // (signed out, or the session died under it), the tables are
         // unreachable, or every read threw. Stamping the timestamps there made
@@ -3020,13 +3026,15 @@ object SupabaseSync {
         // to decide whether the screen can be trusted, so it may only move when
         // something was actually attempted. A run with nothing to publish still
         // stamps: the tables really were consulted.
-        val ran =
-            listOf(
-                pushHistory(context),
-                pushWatched(context),
-                pushOverrides(context),
-                pushPrefsBlobs(context)
-            )
+        // Batch F (fifth sweep): all four pushes are independent; run them in
+        // parallel and still stamp/record only after all have answered.
+        val ran = coroutineScope {
+            val history = async { pushHistory(context) }
+            val watched = async { pushWatched(context) }
+            val overrides = async { pushOverrides(context) }
+            val prefBlobs = async { pushPrefsBlobs(context) }
+            listOf(history.await(), watched.await(), overrides.await(), prefBlobs.await())
+        }
         flushOutbox()
         if (ran.none { it }) return
         val pushedAt = System.currentTimeMillis()
@@ -4652,6 +4660,14 @@ object SupabaseSync {
      */
     private fun startRealtime(force: Boolean = false) {
         val c = client ?: return
+        // Batch F: a signed-out process never opens realtime channels. The
+        // initial realtime.connect() ordering remains untouched for the
+        // SUPPORTED crash path (auth fan-out on an unconnected socket).
+        if (!isSignedIn()) {
+            _realtimeStatus.value = "stopped"
+            _realtimeChannelCount.value = 0
+            return
+        }
         val epoch = realtimeStopEpoch
 
         scope.launch {
