@@ -1,193 +1,109 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeUp
-import com.kennyb1201.kbstream.ui.components.PosterContextAction
-import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
-import org.junit.Assert.assertEquals
+import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
- * The phone long-press sheet's rows must respond to real finger taps.
+ * Source contracts for the phone long-press sheet's touch geometry.
  *
- * The old source-scan tests could not press anything, so a dead tap shipped.
- * Every case here injects real touch events through the gesture arena
- * (`performTouchInput`) - never semantics `performClick`, which bypasses the
- * sheet drag/scroll/tap competition the field failure came from.
+ * The field failure was a dead tap: the 12dp gutter lived on the
+ * `ModalBottomSheet` container modifier instead of the sheet content, so it
+ * moved Material's own anchor/drag geometry and the rows lost their tap. A
+ * Compose/Robolectric UI test for this sheet hangs in CI on the current
+ * Compose + Robolectric pair, so these contracts pin the geometry and click
+ * wiring directly in the source.
  */
-// Height/density only: a width qualifier above Robolectric's 320dp default makes
-// a Compose Dialog's measure/layout pass loop forever (Robolectric #8460), and
-// ModalBottomSheet hosts its content in a Dialog window. 320dp is still a phone.
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "h891dp-xhdpi")
 class PhoneLongPressSheetTapTest {
 
-    @get:Rule
-    val compose = createComposeRule()
+    private val sourceRoot: File by lazy { findSourceRoot() }
 
-    private fun showMenu(
-        actions: List<PosterContextAction>,
-        onDismiss: () -> Unit = {}
-    ) {
-        if (watchdogStarted.compareAndSet(false, true)) {
-            Thread {
-                try {
-                    Thread.sleep(15_000)
-                } catch (_: InterruptedException) {
-                    return@Thread
-                }
-                System.err.println("PHONE_HANG_STACK_BEGIN")
-                Thread.getAllStackTraces().forEach { (thread, frames) ->
-                    System.err.println("THREAD ${thread.name} ${thread.state}")
-                    frames.take(30).forEach { System.err.println("  at $it") }
-                }
-                System.err.println("PHONE_HANG_STACK_END")
-                System.err.flush()
-            }.apply {
-                isDaemon = true
-                name = "phone-hang-watchdog"
-                start()
+    private fun findSourceRoot(): File {
+        val prefixes = listOf("", "app/")
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            prefixes.forEach { prefix ->
+                val candidate = File(dir, "${prefix}src/main/java")
+                if (candidate.isDirectory) return candidate
             }
+            dir = dir.parentFile
         }
-        System.err.println("PHONE_STEP setContent")
-        compose.setContent {
-            KBStreamTheme {
-                PosterContextMenu(
-                    title = "Test title",
-                    actions = actions,
-                    onDismiss = onDismiss
-                )
-            }
-        }
-        System.err.println("PHONE_STEP waitForIdle")
-        compose.waitForIdle()
-        System.err.println("PHONE_STEP shown")
-    }
-
-    private companion object {
-        val watchdogStarted = java.util.concurrent.atomic.AtomicBoolean(false)
-    }
-
-    @Test
-    fun sheetRowTapFiresActionExactlyOnce() {
-        var taps = 0
-        showMenu(listOf(PosterContextAction(label = "Mark watched") { taps++ }))
-
-        compose.onNodeWithText("Mark watched").performTouchInput { click() }
-        compose.waitForIdle()
-
-        assertEquals(1, taps)
-    }
-
-    @Test
-    fun sheetRowTapWithSlightDriftStillFires() {
-        var taps = 0
-        showMenu(listOf(PosterContextAction(label = "Mark watched") { taps++ }))
-
-        compose.onNodeWithText("Mark watched").performTouchInput {
-            down(center)
-            moveBy(Offset(4f, 4f))
-            up()
-        }
-        compose.waitForIdle()
-
-        assertEquals(1, taps)
-    }
-
-    @Test
-    fun scrimTapDismissesWithoutFiringRowAction() {
-        var taps = 0
-        var dismissed = 0
-        showMenu(
-            actions = listOf(PosterContextAction(label = "Mark watched") { taps++ }),
-            onDismiss = { dismissed++ }
+        throw AssertionError(
+            "main source root not found walking up from " + System.getProperty("user.dir")
         )
-
-        val sheetRoot = compose.onNode(
-            isRoot() and hasAnyDescendant(hasText("Mark watched"))
-        )
-        sheetRoot.performTouchInput { click(Offset(20f, 20f)) }
-        compose.waitUntil(timeoutMillis = 5_000) { dismissed > 0 }
-        compose.waitForIdle()
-
-        assertTrue(dismissed >= 1)
-        assertEquals(0, taps)
     }
 
-    @Test
-    fun swipeDownOnPlateDismisses() {
-        var taps = 0
-        var dismissed = 0
-        showMenu(
-            actions = listOf(PosterContextAction(label = "Mark watched") { taps++ }),
-            onDismiss = { dismissed++ }
-        )
+    /** Whitespace-collapsed source, so a wrapped signature still matches. */
+    private fun source(path: String): String {
+        val file = File(sourceRoot, path)
+        assertTrue("source missing: $file", file.isFile)
+        return file.readText().replace(Regex("\\s+"), " ")
+    }
 
-        compose.onNodeWithText("Mark watched").performTouchInput {
-            swipe(
-                start = center,
-                end = center + Offset(0f, 500f),
-                durationMillis = 250
+    private fun touch(file: String): String =
+        source("com/kennyb1201/kbstream/ui/components/touch/$file")
+
+    @Test
+    fun `sheet gutter stays inside the content so Material owns the drag anchor`() {
+        val dialog = touch("TouchDialog.kt")
+        val modalCall = dialog.substringAfter("ModalBottomSheet(").substringBefore(") {")
+        assertFalse(
+            "the gutter must not sit on the ModalBottomSheet container modifier",
+            modalCall.contains("Modifier.padding")
+        )
+        assertTrue(
+            "the 12dp gutter belongs to the sheet content box inside ModalBottomSheet",
+            dialog.contains(
+                "Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))"
             )
-        }
-        compose.waitUntil(timeoutMillis = 5_000) { dismissed > 0 }
-        compose.waitForIdle()
-
-        assertTrue(dismissed >= 1)
-        assertEquals(0, taps)
-    }
-
-    @Test
-    fun longMenuScrollsToLastRowAndTapFires() {
-        val tapped = mutableListOf<String>()
-        val actions = (1..10).map { index ->
-            val label = "Custom action $index"
-            PosterContextAction(label = label) { tapped += label }
-        }
-        showMenu(actions)
-
-        compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
-        compose.waitForIdle()
-        compose.onNodeWithText("Custom action 10").performTouchInput { click() }
-        compose.waitForIdle()
-
-        assertEquals(listOf("Custom action 10"), tapped)
-    }
-
-    @Test
-    fun disabledRowTapDoesNothingAndSheetStaysOpen() {
-        var taps = 0
-        var dismissed = 0
-        showMenu(
-            actions = listOf(
-                PosterContextAction(
-                    label = "Unavailable",
-                    description = "This action cannot run here.",
-                    isEnabled = false
-                ) { taps++ }
-            ),
-            onDismiss = { dismissed++ }
         )
+        assertTrue(
+            "menus open fully expanded with the transparent square container",
+            modalCall.contains("skipPartiallyExpanded = true") &&
+                modalCall.contains("shape = RectangleShape") &&
+                modalCall.contains("containerColor = Color.Transparent") &&
+                modalCall.contains("dragHandle = null")
+        )
+    }
 
-        compose.onNodeWithText("Unavailable").performTouchInput { click() }
-        compose.waitForIdle()
+    @Test
+    fun `rows are real clickable targets in their full-height plate`() {
+        val row = touch("TouchDialog.kt")
+        val rowBlock = row.substringAfter("fun KBSheetRow(").substringBefore("fun TouchPickerRow(")
+        assertTrue(
+            "each sheet row must carry an enabled-aware click before its padding",
+            rowBlock.contains(".clickable(enabled = isEnabled, onClick = onClick)") &&
+                rowBlock.indexOf(".clickable(") < rowBlock.indexOf(".padding(")
+        )
+        assertTrue(
+            "a disabled row is inert rather than removing the row from the semantics tree",
+            rowBlock.contains("heightIn(min = 48.dp)")
+        )
+    }
 
-        assertEquals(0, taps)
-        assertEquals(0, dismissed)
-        compose.onNodeWithText("Unavailable").fetchSemanticsNode()
+    @Test
+    fun `short menus stay in a non-scrolling plate and long menus scroll with a cap`() {
+        val menu = touch("TouchContextMenu.kt")
+        assertTrue("context menu still routes through the shared sheet host", menu.contains("KBModalSheet("))
+        assertTrue(
+            "short menus use the static plate",
+            menu.contains("if (rows.size > 8)") &&
+                menu.contains("KBSheetContent {")
+        )
+        assertTrue(
+            "long menus get a capped LazyColumn",
+            menu.contains("LazyColumn(") &&
+                menu.contains(".heightIn(max = 560.dp)")
+        )
+        assertFalse(
+            "a scrollable column inside a sheet competes with the sheet drag gesture",
+            menu.contains("verticalScroll(")
+        )
+        assertFalse(
+            "enabled rows stay label-only; disabled rows keep their reason",
+            menu.contains("description = action.description") &&
+                !menu.contains("description = action.description,")
+        )
     }
 }

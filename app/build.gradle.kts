@@ -1128,16 +1128,6 @@ dependencies {
     // real type-safe route string, so the route carriage itself is exercised
     // rather than only the JSON codec's two halves.
     testImplementation(libs.androidx.navigation.testing)
-    // Real touch-injection Compose tests for the phone bottom sheet run under
-    // Robolectric in `test` (both debug and release unit-test variants).
-    // `ui-test-manifest` supplies the empty ComponentActivity host; keeping it
-    // in debugImplementation as well matches the Compose testing setup for
-    // device builds without shipping it in release.
-    testImplementation(platform(libs.androidx.compose.bom))
-    testImplementation(libs.androidx.compose.ui.test.junit4)
-    testImplementation(libs.androidx.compose.ui.test.manifest)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
-
     debugImplementation(libs.androidx.compose.ui.tooling.debug)
 
     // LeakCanary, debug builds only. The two player activities are 3k-10k lines
@@ -1274,6 +1264,5 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 tasks.withType<Test>().configureEach {
     testLogging {
         events("started", "passed", "failed")
-        showStandardStreams = true
     }
 }

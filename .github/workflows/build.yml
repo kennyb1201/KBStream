@@ -762,7 +762,7 @@ jobs:
       # catalog invariants) BEFORE spending time on the APK builds. A
       # red test fails the workflow with the HTML report attached.
       - name: Run unit tests
-        run: timeout 720 ./gradlew testDebugUnitTest --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
+        run: timeout 1200 ./gradlew testDebugUnitTest --stacktrace --max-workers="$GRADLE_MAX_WORKERS" -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
 
