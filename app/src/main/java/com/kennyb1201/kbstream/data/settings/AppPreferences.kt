@@ -63,6 +63,7 @@ object AppPreferences {
     // Automatic skipping of IntroDB segments. Both default OFF: moving the
     // playhead with no press is opted into, never assumed.
     private const val KEY_AUTO_SKIP_INTRO = "auto_skip_intro"
+    private const val KEY_ALLOW_METERED_UPDATES = "allow_metered_updates"
     private const val KEY_AUTO_SKIP_CREDITS = "auto_skip_credits"
     // Wrong-timing suppressions (spec 2026-12-16, F4): newline-separated
     // (parentId|season|episode|kind|source) keys, per profile and synced.
@@ -581,6 +582,14 @@ object AppPreferences {
     fun setAutoSkipIntro(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_SKIP_INTRO, enabled).apply()
         syncDisplayPrefsBlob(context)
+    }
+
+    /** Batch C (fifth sweep): user override for metered EPG/update downloads. */
+    fun getAllowMeteredUpdates(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ALLOW_METERED_UPDATES, false)
+
+    fun setAllowMeteredUpdates(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ALLOW_METERED_UPDATES, enabled).apply()
     }
 
     fun getAutoSkipCredits(context: Context): Boolean =

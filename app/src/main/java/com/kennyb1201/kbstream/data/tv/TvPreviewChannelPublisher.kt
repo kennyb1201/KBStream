@@ -63,6 +63,7 @@ object TvPreviewChannelPublisher {
     private const val PREFS = "kbstream_tv_preview_channel"
     private const val KEY_CHANNEL_ID = "channel_id"
     private const val KEY_ROWS = "program_rows_json"
+    private const val KEY_FINGERPRINT = "program_rows_fingerprint"
 
     /** The round's unique work name; owned here because only this object arms it. */
     internal const val PERIODIC_WORK_NAME = "tv_preview_channel_refresh"
@@ -163,6 +164,12 @@ object TvPreviewChannelPublisher {
         armRound(context)
 
         val old = parseRows(prefs.getString(KEY_ROWS, null))
+        // Batch C: an unchanged payload skips every delete/insert and the
+        // launcher notify. Empty still runs so prune/clear is never skipped.
+        val fingerprint = programs.joinToString("|") {
+            it.toContentValues(context, channelId).toString()
+        }.hashCode()
+        if (programs.isNotEmpty() && prefs.getInt(KEY_FINGERPRINT, 0) == fingerprint) return
         val next = JSONObject()
         val wantedKeys = programs.mapTo(mutableSetOf()) { it.rowKey }
 
@@ -197,6 +204,7 @@ object TvPreviewChannelPublisher {
         prefs.edit()
             .putLong(KEY_CHANNEL_ID, channelId)
             .putString(KEY_ROWS, next.toString())
+            .putInt(KEY_FINGERPRINT, fingerprint)
             .apply()
     }
 

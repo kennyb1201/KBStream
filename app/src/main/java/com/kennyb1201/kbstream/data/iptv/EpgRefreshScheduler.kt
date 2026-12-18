@@ -113,7 +113,7 @@ object EpgRefreshScheduler {
             1,
             TimeUnit.HOURS
         )
-            .setConstraints(guideConstraints())
+            .setConstraints(guideConstraints(context))
             .build()
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
@@ -132,7 +132,7 @@ object EpgRefreshScheduler {
      */
     fun enqueueCatchUp(context: Context) {
         val request = OneTimeWorkRequestBuilder<EpgRefreshWorker>()
-            .setConstraints(guideConstraints())
+            .setConstraints(guideConstraints(context))
             .setInputData(workDataOf(INPUT_CATCH_UP to true))
             .build()
 
@@ -155,7 +155,7 @@ object EpgRefreshScheduler {
      */
     fun enqueueStopRetry(context: Context) {
         val request = OneTimeWorkRequestBuilder<EpgRefreshWorker>()
-            .setConstraints(guideConstraints())
+            .setConstraints(guideConstraints(context))
             .setInputData(workDataOf(INPUT_STOP_RETRY to true))
             .build()
 
@@ -174,9 +174,17 @@ object EpgRefreshScheduler {
      * Both gates DEFER the run (WorkManager retries) rather than failing it - see
      * the worker's own note on why failure is never the answer here.
      */
-    private fun guideConstraints(): Constraints = Constraints.Builder()
-        .setRequiredNetworkType(NetworkType.CONNECTED)
-        .setRequiresBatteryNotLow(true)
+    private fun guideConstraints(context: Context): Constraints = Constraints.Builder()
+        .setRequiredNetworkType(
+            if (com.kennyb1201.kbstream.data.settings.AppPreferences
+                    .getAllowMeteredUpdates(context)
+            ) {
+                NetworkType.CONNECTED
+            } else {
+                NetworkType.UNMETERED
+            }
+        )
+        .setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)
         .setRequiresStorageNotLow(true)
         .build()
 

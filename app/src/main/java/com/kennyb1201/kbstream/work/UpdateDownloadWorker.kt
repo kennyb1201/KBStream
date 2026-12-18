@@ -68,7 +68,15 @@ class UpdateDownloadWorker(
             val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
                 .setConstraints(
                     Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiredNetworkType(
+                            if (com.kennyb1201.kbstream.data.settings.AppPreferences
+                                    .getAllowMeteredUpdates(context)
+                            ) {
+                                NetworkType.CONNECTED
+                            } else {
+                                NetworkType.UNMETERED
+                            }
+                        )
                         .build()
                 )
                 .addTag(TAG)
