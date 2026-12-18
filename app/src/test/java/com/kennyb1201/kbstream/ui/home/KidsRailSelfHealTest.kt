@@ -128,7 +128,7 @@ class KidsRailSelfHealTest {
 
     @Test
     fun `hidden is its own outcome and not a failure`() {
-        val hidden = KidsRailOutcome.Hidden("top_kids_movies")
+        val hidden: KidsRailOutcome = KidsRailOutcome.Hidden("top_kids_movies")
         assertEquals("hidden", hidden.outcome)
         assertTrue(hidden !is KidsRailOutcome.FetchFailed)
     }
