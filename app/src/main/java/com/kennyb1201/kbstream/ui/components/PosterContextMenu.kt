@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
@@ -101,6 +103,30 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+
+/**
+ * Shared "a poster context menu is open" state (Batch A4, 2026-12-18).
+ *
+ * The menu is modal: while it is up nothing behind the scrim may take a press
+ * or focus. The shell's dead-press top-bar summon, Home's top-bar drive and
+ * hold-to-glide used to act on background presses during the menu's entry
+ * window (before a row held focus and the overlay's own key handler could see
+ * the event), which stole focus out of the menu. They read this one gate.
+ */
+object PosterMenuModal {
+    var openCount by mutableIntStateOf(0)
+        private set
+
+    val isOpen: Boolean get() = openCount > 0
+
+    internal fun opened() {
+        openCount++
+    }
+
+    internal fun closed() {
+        openCount = (openCount - 1).coerceAtLeast(0)
+    }
+}
 
 /**
  * Label for the long-press watched toggle on a poster / title tile. On a
@@ -735,6 +761,16 @@ fun PosterContextMenu(
 ) {
     val context = LocalContext.current
 
+    // Tell the shell/Home/glide that a modal menu is up for as long as this
+    // menu is composed (Batch A4). Released on dispose so normal summon and
+    // glide resume immediately when the menu dismisses.
+    DisposableEffect(Unit) {
+        PosterMenuModal.opened()
+        onDispose {
+            PosterMenuModal.closed()
+        }
+    }
+
     // Every screen's poster menu shares this one channel, so the confirmation
     // for a destructive action lands in the same place app-wide.
     val feedback = rememberKBFeedback()
@@ -1032,17 +1068,29 @@ fun PosterContextMenu(
     }.sortedBy { contextMenuSectionRank(it) }
 
     // One requester per row, indexed exactly like the rows loop below (spec
-    // 2026-11-19, F1). The menu used to move focus by SEARCH
-    // (`FocusManager.moveFocus`) and trust the focusGroup to bound it; at the
-    // first and last rows there is no next row inside the group, so the search
-    // landed on the background card below the panel (and above it) - the
-    // field's "long press menu on detail page loses focus to the background".
-    // Consuming the press afterwards cannot undo a move that already happened,
-    // so the handler addresses a row directly. Rebuilt when the row count
-    // changes, so element N is always the requester attached to row N; the
-    // Phase 2 take lands on row 0's.
-    val rowFocusRequesters = remember(rows.size) {
-        List(rows.size) { FocusRequester() }
+    // 2026-11-19, F1; identity-keyed 2026-12-18, A5). The menu used to move
+    // focus by SEARCH (`FocusManager.moveFocus`) and trust the focusGroup to
+    // bound it; at the first and last rows there is no next row inside the
+    // group, so the search landed on the background card below the panel (and
+    // above it) - the field's "long press menu on detail page loses focus to
+    // the background". Consuming the press afterwards cannot undo a move that
+    // already happened, so the handler addresses a row directly. Requesters
+    // are keyed by stable row identity (label + occurrence index), so a row
+    // count change mid-take keeps the SAME requester attached to the same
+    // logical row instead of stranding focus on a detached requester.
+    val rowRequesterByIdentity = remember { mutableMapOf<String, FocusRequester>() }
+    val rowKeys = buildList {
+        val seen = mutableMapOf<String, Int>()
+        rows.forEach { action ->
+            val occurrence = seen.getOrDefault(action.label, 0)
+            seen[action.label] = occurrence + 1
+            add("${action.label}#$occurrence")
+        }
+    }
+    val rowFocusRequesters = remember(rowKeys) {
+        rowKeys.map { key ->
+            rowRequesterByIdentity.getOrPut(key) { FocusRequester() }
+        }
     }
 
     // Which row last reported focus. -1 means none yet: focus is on the anchor
@@ -1050,6 +1098,12 @@ fun PosterContextMenu(
     // edge, and the target is clamped - so a report that lags a fast key repeat
     // costs at most a duplicate press (see [menuMoveTarget]).
     var focusedActionIndex by remember {
+        mutableIntStateOf(-1)
+    }
+
+    // Row that currently holds focus (-1 = none). The watchdog below uses it
+    // to notice a focused row leaving composition and recover inside the menu.
+    var focusedRowIndex by remember {
         mutableIntStateOf(-1)
     }
 
@@ -1073,33 +1127,25 @@ fun PosterContextMenu(
         dismiss()
     }
 
-    LaunchedEffect(Unit) {
-        if (rows.isEmpty()) {
+    LaunchedEffect(rowKeys) {
+        if (rowKeys.isEmpty() || firstActionFocused) {
             return@LaunchedEffect
         }
 
-        // Phase 1: land focus inside the overlay immediately. The anchor
-        // spacer is a plain focusable already attached to the composition,
-        // so this reliably steals focus from the poster behind the scrim
-        // within a frame or two (unlike the rows, whose focus tree attach
-        // can race the first request).
-        for (attempt in 1..10) {
-            runCatching {
-                overlayFocusRequester.requestFocus()
-            }
-            if (overlayAnchorFocused) {
-                break
-            }
-            kotlinx.coroutines.delay(16L)
-        }
-
-        // Phase 2: move focus onto the first action row. The rows were just
-        // added to the composition; if the request fires before the focus
-        // tree has attached them it can silently no-op and leave focus on
-        // the anchor (still safely inside the group). Retry until the first
-        // row really is focused (or the menu is gone), so a D-pad press
-        // right after opening can never escape the overlay.
+        // A2: request row 0 IMMEDIATELY, with the anchor taken concurrently as
+        // the safety net instead of a 160ms gate in front of the row. The
+        // anchor is a real focusable attached in the same frame, so whichever
+        // lands first puts focus inside the menu; row 0 is still the
+        // destination and the observed-focus retry is the backstop.
         repeat(40) {
+            if (firstActionFocused) {
+                return@LaunchedEffect
+            }
+            if (!overlayAnchorFocused) {
+                runCatching {
+                    overlayFocusRequester.requestFocus()
+                }
+            }
             runCatching {
                 // Row 0's own requester, the same one its row is attached to,
                 // so the take and the key handler cannot address different
@@ -1110,6 +1156,34 @@ fun PosterContextMenu(
                 return@LaunchedEffect
             }
             kotlinx.coroutines.delay(50L)
+        }
+    }
+
+    // A3: in-menu focus watchdog. While the menu is open (not dismissing and
+    // no second-stage dialog up), if neither the anchor nor any row holds
+    // focus, re-request the last focused row (clamped; row 0 if none yet).
+    // Covers a focused row leaving composition under the menu and any future
+    // steal, so the take effect's "trust forever" exit cannot strand focus.
+    LaunchedEffect(rowKeys, dismissing, libraryPickTarget, ratingTarget) {
+        if (
+            rowKeys.isEmpty() ||
+            dismissing ||
+            libraryPickTarget != null ||
+            ratingTarget != null
+        ) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            kotlinx.coroutines.delay(50L)
+            if (dismissing || libraryPickTarget != null || ratingTarget != null) {
+                return@LaunchedEffect
+            }
+            if (!overlayAnchorFocused && focusedRowIndex < 0) {
+                val target = focusedActionIndex.takeIf { it in rowKeys.indices } ?: 0
+                runCatching {
+                    rowFocusRequesters.getOrNull(target)?.requestFocus()
+                }
+            }
         }
     }
 
@@ -1235,6 +1309,7 @@ fun PosterContextMenu(
                     canFocus = !firstActionFocused
                 }
                 .focusRequester(overlayFocusRequester)
+                .focusable()
                 .onFocusChanged { focusState ->
                     overlayAnchorFocused =
                         focusState.isFocused
@@ -1367,8 +1442,14 @@ fun PosterContextMenu(
                             // Only REPORTED, never trusted as an edge decision:
                             // the handler clamps whatever this says.
                             focusedActionIndex = index
+                            focusedRowIndex = index
                             if (index == 0) {
                                 firstActionFocused = true
+                            }
+                        },
+                        onBlur = {
+                            if (focusedRowIndex == index) {
+                                focusedRowIndex = -1
                             }
                         },
                         onClick = {
@@ -1498,7 +1579,8 @@ private fun ContextMenuActionRow(
     submenu: Boolean = false,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
-    onFocused: (() -> Unit)? = null
+    onFocused: (() -> Unit)? = null,
+    onBlur: (() -> Unit)? = null
 ) {
     var focused by remember {
         mutableStateOf(false)
@@ -1507,7 +1589,11 @@ private fun ContextMenuActionRow(
     val rowShape = KBShapeRow
 
     Surface(
-        onClick = onClick,
+        // A7: disabled rows stay focusable (inert) so the trap and row
+        // addressing stay uniform and a single-disabled-row menu still traps.
+        // Never pass enabled=false to the Surface - that removes the row from
+        // the focus tree and reopens the background escape.
+        onClick = { if (isEnabled) onClick() },
         shape = ClickableSurfaceDefaults.shape(
             shape = rowShape
         ),
@@ -1557,6 +1643,8 @@ private fun ContextMenuActionRow(
 
                 if (focusState.isFocused) {
                     onFocused?.invoke()
+                } else {
+                    onBlur?.invoke()
                 }
             }
     ) {
@@ -1607,17 +1695,19 @@ private fun ContextMenuActionRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!isEnabled || focused) {
-                        description?.takeIf { it.isNotBlank() }?.let { line ->
-                            Text(
-                                text = line,
-                                color = KBTextLo,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
+                    // A6: reserve the description height whether focused or
+                    // not, so focus moves never resize rows or re-scroll the
+                    // panel under the viewer (K-R widened the jump to 66-82dp
+                    // per focused row).
+                    description?.takeIf { it.isNotBlank() }?.let { line ->
+                        Text(
+                            text = line,
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
                     }
                 }
                 if (selected) {

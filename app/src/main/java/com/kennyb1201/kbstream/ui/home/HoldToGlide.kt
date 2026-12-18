@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import com.kennyb1201.kbstream.ui.components.PosterMenuModal
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import java.util.concurrent.atomic.AtomicIntegerArray
 import kotlinx.coroutines.Job
@@ -529,6 +530,12 @@ private fun holdToGlide(
     return Modifier
         .onFocusChanged { listHasFocus = it.hasFocus }
         .onPreviewKeyEvent { event ->
+        // A4: a modal poster menu is up - background presses must not arm or
+        // land a glide behind its scrim. Cancel one already running.
+        if (PosterMenuModal.isOpen) {
+            stopGlide(land = false)
+            return@onPreviewKeyEvent false
+        }
         // Off is exactly today's hold: the key reaches the focus system and the
         // walk bounces card to card, as it always did.
         GlideProbe.sawEvent(surface, axis)

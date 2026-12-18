@@ -127,6 +127,7 @@ import com.kennyb1201.kbstream.ui.components.KBHeroTransition
 import com.kennyb1201.kbstream.ui.components.LocalKBHeroTransition
 import com.kennyb1201.kbstream.ui.components.LocalKBFeedback
 import com.kennyb1201.kbstream.ui.components.LocalTopBarSummon
+import com.kennyb1201.kbstream.ui.components.PosterMenuModal
 import com.kennyb1201.kbstream.ui.components.PosterTileHost
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedbackState
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
@@ -3316,7 +3317,10 @@ fun AppRoot(
     // Not over the kids-time lock: the veil swallows every press, and a bar
     // summoned before the lock engaged has nothing it should still be offering.
     val appTopBarArmed =
-        FormFactor.isTv && !timeLocked.locked && screen.hostsAppTopBar()
+        FormFactor.isTv &&
+            !timeLocked.locked &&
+            !PosterMenuModal.isOpen &&
+            screen.hostsAppTopBar()
 
     // A bar that was up when the screen underneath changed has nothing left to
     // belong to. Only the bar's own chips navigate, and they close it first -

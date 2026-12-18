@@ -112,8 +112,10 @@ class PosterContextMenuKeyOwnershipContractTest {
         )
         assertTrue(
             "every row carries a requester, indexed by position, so a clamped " +
-                "target always has a node to land on",
-            menu.contains("List(rows.size) { FocusRequester() }") &&
+                "target always has a node to land on (A5: requesters keyed by " +
+                "stable row identity, not row count)",
+            menu.contains("val rowRequesterByIdentity = remember") &&
+                menu.contains("rowRequesterByIdentity.getOrPut(key) { FocusRequester() }") &&
                 menu.contains("focusRequester = rowFocusRequesters[index]") &&
                 menu.contains("rowFocusRequesters.getOrNull(index)")
         )
@@ -169,6 +171,55 @@ class PosterContextMenuKeyOwnershipContractTest {
             menu.contains(
                 ".alpha(if (libraryPickTarget == null && ratingTarget == null) 1f else 0f)"
             )
+        )
+    }
+
+    @Test
+    fun `A6 and A7 - rows reserve description height and disabled rows stay focusable-but-inert`() {
+        assertFalse(
+            "A7: never pass enabled=false on a menu row Surface (removes it from the focus tree)",
+            menu.contains("enabled = isEnabled") || menu.contains("enabled = false")
+        )
+        assertTrue(
+            "A7: OK on a disabled row is gated, not routed to the action/dismiss",
+            menu.contains("onClick = { if (isEnabled) onClick() }")
+        )
+        assertFalse(
+            "A6: description must not appear only when focused (rows must not resize on focus move)",
+            menu.contains("if (!isEnabled || focused)")
+        )
+        assertTrue(
+            "A6: description is drawn whenever present, focused or not",
+            menu.contains("description?.takeIf { it.isNotBlank() }?.let { line ->")
+        )
+        assertTrue(
+            "A1: the overlay anchor must be a real focusable after its requester",
+            menu.contains(".focusRequester(overlayFocusRequester)\n                .focusable()\n                .onFocusChanged")
+        )
+    }
+
+    @Test
+    fun `A4 - the shared modal gate is wired into shell, Home drive and glide`() {
+        assertTrue(
+            "the menu opens/closes the shared modal counter",
+            menu.contains("PosterMenuModal.opened()") && menu.contains("PosterMenuModal.closed()")
+        )
+        val shell = readSource("../../MainActivity.kt")
+        assertTrue(
+            "shell top-bar summon is disarmed while a poster menu is open",
+            shell.contains("!PosterMenuModal.isOpen") && shell.contains("appTopBarArmed")
+        )
+        val home = readSource("ui/home/HomeScreen.kt")
+        assertTrue(
+            "Home's top-bar open and drive stand down while a poster menu is open",
+            home.contains("if (PosterMenuModal.isOpen) return") &&
+                home.contains("if (PosterMenuModal.isOpen) {")
+        )
+        val glide = readSource("ui/home/HoldToGlide.kt")
+        assertTrue(
+            "hold-to-glide does not arm or land behind a poster menu",
+            glide.contains("if (PosterMenuModal.isOpen) {") &&
+                glide.contains("stopGlide(land = false)")
         )
     }
 

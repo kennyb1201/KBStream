@@ -242,6 +242,7 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterMenuModal
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberTitlePosterArt
@@ -6889,6 +6890,9 @@ fun HomeScreen(
     fun openTopBar(
         requester: FocusRequester
     ) {
+        // A4: a poster menu is modal; nothing behind its scrim may summon the
+        // top bar over it.
+        if (PosterMenuModal.isOpen) return
         lastPosterFocusRequester = requester
         showTopBar = true
         // Re-arm the hand-off even when the bar is already up (see
@@ -7273,7 +7277,7 @@ fun HomeScreen(
     // 2. The drive is re-armed by every summon (see [topBarSummons]), so the Up
     //    press the viewer makes on a stranded bar arrives here instead of being
     //    swallowed by an unchanged Boolean.
-    LaunchedEffect(showTopBar, topBarSummons) {
+    LaunchedEffect(showTopBar, topBarSummons, PosterMenuModal.isOpen) {
         if (!showTopBar) {
             // The bar is gone, so whatever it last reported is stale. Reset here
             // rather than in dismissTopBar: a focus node being disposed by the
@@ -7282,10 +7286,23 @@ fun HomeScreen(
             topBarHasFocus = false
             return@LaunchedEffect
         }
+        if (PosterMenuModal.isOpen) {
+            // A4: a modal poster menu opened over Home; drop the bar drive so
+            // its repeated focus request cannot outlast the menu's entry take
+            // and steal focus out of the menu.
+            showTopBar = false
+            topBarHasFocus = false
+            return@LaunchedEffect
+        }
         var frames = 0
         while (!topBarHasFocus && frames < HOME_TOP_BAR_DRIVE_MAX_FRAMES) {
             awaitFrame()
             if (!showTopBar) return@LaunchedEffect
+            if (PosterMenuModal.isOpen) {
+                showTopBar = false
+                topBarHasFocus = false
+                return@LaunchedEffect
+            }
             if (topBarHasFocus) break
             runCatching { topBarFocusRequester.requestFocus() }
             frames++
