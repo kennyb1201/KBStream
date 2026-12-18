@@ -46,7 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Border
-import androidx.tv.material3.Glow
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchCollectionResult
@@ -665,8 +665,8 @@ internal fun SearchChip(
             pressedScale = KBFocusPressed
         ),
         glow = CardDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
+            focusedGlow = rememberSettledGlow(
+                focused = focused,
                 elevation = KBFocusGlowSmall
             )
         ),
@@ -789,8 +789,8 @@ internal fun PersonResultCard(
             pressedScale = KBFocusPressed
         ),
         glow = CardDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
+            focusedGlow = rememberSettledGlow(
+                focused = focused,
                 elevation = KBFocusGlow
             )
         ),
@@ -862,8 +862,8 @@ internal fun StudioResultCard(
             pressedScale = KBFocusPressed
         ),
         glow = CardDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
+            focusedGlow = rememberSettledGlow(
+                focused = focused,
                 elevation = KBFocusGlow
             )
         ),

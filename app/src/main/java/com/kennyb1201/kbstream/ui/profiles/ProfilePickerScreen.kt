@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -741,7 +741,10 @@ private fun ProfileAvatarTile(
             // so crossing them lit a ring and nothing else. 8dp: a tile's glow
             // is the chip's, not the card's 12dp - see KBFocusGlowSmall.
             glow = ClickableSurfaceDefaults.glow(
-                focusedGlow = Glow(elevationColor = KBAccent, elevation = KBFocusGlowSmall)
+                focusedGlow = rememberSettledGlow(
+                    focused = focused,
+                    elevation = KBFocusGlowSmall
+                )
             ),
             scale = ClickableSurfaceDefaults.scale(
                 focusedScale = KBFocusTile,

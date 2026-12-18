@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
@@ -30,6 +31,7 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.PinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
@@ -74,6 +76,40 @@ private const val LONG_PRESS_THRESHOLD_MS = 450L
  * stopped focus keeps today's look, one fifth of a second late.
  */
 private const val FOCUS_GLOW_SETTLE_MS = 220L
+
+/**
+ * Batch B (fifth sweep): the same 220ms settle gate KBCard uses, for direct
+ * tv-material3 Glow sites (Search, Library, Detail, chips, profile picker).
+ * The glow keeps the exact settled color/alpha/radius; only its arming waits
+ * for focus to stop moving. Reduced motion arms without delay.
+ */
+@Composable
+fun rememberSettledGlow(
+    focused: Boolean,
+    elevation: Dp = KBFocusGlow,
+    color: Color = KBAccent
+): Glow {
+    val reducedMotion = rememberReducedMotion()
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, reducedMotion) {
+        if (!focused) {
+            armed = false
+            return@LaunchedEffect
+        }
+        if (reducedMotion) {
+            armed = true
+            return@LaunchedEffect
+        }
+        delay(FOCUS_GLOW_SETTLE_MS)
+        armed = true
+    }
+    return remember(armed, elevation, color) {
+        Glow(
+            elevationColor = color,
+            elevation = if (armed) elevation else 0.dp
+        )
+    }
+}
 
 /**
  * Whether the viewer is HOLDING a direction to glide a list rather than stepping

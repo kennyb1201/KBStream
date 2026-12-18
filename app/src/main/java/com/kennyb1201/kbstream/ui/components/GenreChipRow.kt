@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -183,8 +182,8 @@ private fun DiscoverFilterChip(
             focusedBorder = focusedBorder
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
+            focusedGlow = rememberSettledGlow(
+                focused = focused,
                 elevation = KBFocusGlowSmall
             )
         ),

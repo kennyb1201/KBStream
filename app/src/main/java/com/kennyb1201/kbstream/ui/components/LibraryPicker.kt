@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
-import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
@@ -967,14 +966,12 @@ private fun PickerRow(
             shape = shape
         )
     }
-    val rowGlow = remember(KBAccent) {
-        androidx.tv.material3.ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
-                elevation = KBFocusGlowSmall
-            )
+    val rowGlow = androidx.tv.material3.ClickableSurfaceDefaults.glow(
+        focusedGlow = rememberSettledGlow(
+            focused = focused,
+            elevation = KBFocusGlowSmall
         )
-    }
+    )
 
     // One TV clickable Surface, not `.focusable().clickable()`: that stack is
     // two focus targets, so the first D-pad press only landed focus and the

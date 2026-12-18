@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
+import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -780,8 +780,8 @@ private fun BrowseChipPlate(
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
+            focusedGlow = rememberSettledGlow(
+                focused = focused,
                 elevation = KBFocusGlowSmall
             )
         ),
@@ -886,8 +886,8 @@ private fun BrowseActionChip(
             )
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
+            focusedGlow = rememberSettledGlow(
+                focused = focused,
                 elevation = KBFocusGlowSmall
             )
         ),
