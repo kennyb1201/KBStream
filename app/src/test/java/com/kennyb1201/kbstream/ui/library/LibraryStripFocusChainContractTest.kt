@@ -46,7 +46,7 @@ class LibraryStripFocusChainContractTest {
             assertTrue(
                 "$name must sit on its RailRow before focusGroup + focusRestorer",
                 Regex(
-                    "\\.focusRequester\($name\\)\\s*\\.focusGroup\\(\\)\\s*\\.focusRestorer\\(\\)"
+                    """\.focusRequester\($name\)\s*\.focusGroup\(\)\s*\.focusRestorer\(\)"""
                 ).containsMatchIn(source)
             )
         }
