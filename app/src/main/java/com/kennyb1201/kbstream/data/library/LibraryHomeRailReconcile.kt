@@ -137,6 +137,7 @@ object LibraryHomeRailReconcile {
         // F5). Skipped before the settle, so it costs no delay either - the
         // thing it is compared against is the pin set the last pass checked.
         if (RailReconcileCache.shouldSkip(
+                appContext,
                 railPinsSignature(pinsBefore),
                 System.currentTimeMillis()
             )
@@ -164,6 +165,7 @@ object LibraryHomeRailReconcile {
         // pass that PRUNED is a change and must be re-read next time.
         if (!pruned) {
             RailReconcileCache.markClean(
+                appContext,
                 railPinsSignature(LibraryHomeRails.pins(appContext)),
                 System.currentTimeMillis()
             )

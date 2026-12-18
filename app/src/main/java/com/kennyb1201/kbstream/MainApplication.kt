@@ -243,12 +243,16 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 it, mapOf("source" to "app_create_remote_start")
             )
         }
-        runCatching { com.kennyb1201.kbstream.data.sync.SupabaseSync.init(this) }
-            .onFailure {
-                com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
-                    it, mapOf("source" to "app_create_supabase_init")
-                )
-            }
+        // F3 (spec 2026-12-18): session restore is I/O and nothing on the
+        // first frame needs it; keep it off the launch path.
+        startupScope.launch {
+            runCatching { com.kennyb1201.kbstream.data.sync.SupabaseSync.init(this@MainApplication) }
+                .onFailure {
+                    com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
+                        it, mapOf("source" to "app_create_supabase_init")
+                    )
+                }
+        }
         // Everything below this point is scheduling and bookkeeping:
         // WorkManager enqueues (each a write into WorkManager's own database),
         // four SharedPreferences files read for their throttles, and two

@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.data.library
 
+import android.content.Context
+
 /**
  * When a launch reconcile may skip, and when a source may answer from this
  * process's own read instead of the network (spec 2026-12-11, F5).
@@ -107,6 +109,30 @@ object RailReconcileCache {
     }
 
     /**
+     * F1 (spec 2026-12-18): the clean signature + timestamp survive process
+     * death, so a second cold launch inside the 10 min TTL skips reconcile.
+     * Any pin/source change changes [pinsKey] and invalidates immediately.
+     */
+    fun shouldSkip(context: Context, pinsKey: String, nowMs: Long): Boolean {
+        if (shouldSkip(pinsKey, nowMs)) return true
+        val prefs = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = prefs.getString(KEY_CLEAN_SIG, null) ?: return false
+        val at = prefs.getLong(KEY_CLEAN_AT, 0L)
+        return shouldSkipRailReconcile(pinsKey, key, at, adoptedAtMs, nowMs)
+    }
+
+    fun markClean(context: Context, pinsKey: String, nowMs: Long) {
+        markClean(pinsKey, nowMs)
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CLEAN_SIG, pinsKey)
+            .putLong(KEY_CLEAN_AT, nowMs)
+            .apply()
+    }
+
+    /**
      * Records a pass that finished with nothing to do.
      *
      * Only a pass that PRUNED NOTHING may call this: a pruned set is a change,
@@ -136,4 +162,8 @@ object RailReconcileCache {
             adoptedAtMs = 0L
         }
     }
+
+    private const val PREFS = "rail_reconcile_cache"
+    private const val KEY_CLEAN_SIG = "clean_sig"
+    private const val KEY_CLEAN_AT = "clean_at"
 }

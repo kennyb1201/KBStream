@@ -78,6 +78,7 @@ internal object ImageLoadTrace {
 
     /** Trim levels kept, newest last. Levels repeat, so this counts. */
     private const val MAX_TRIMS = 4
+    private const val MAX_DECODE_SAMPLES = 256
 
     /** One 60 Hz frame budget in ms: a decode at or over it lost a frame. */
     private const val FRAME_BUDGET_MS = 16
@@ -91,6 +92,9 @@ internal object ImageLoadTrace {
     private var diskDecodes = 0
     private var networkDecodes = 0
     private var otherDecodes = 0
+
+    /** F4 (spec 2026-12-18): decode latency samples by source, capped. */
+    private val decodeSamplesBySource = HashMap<Source, ArrayList<Int>>()
 
     // F1 of the scrolling round-two spec: two counts the size list could not
     // carry. A hero decode is the 1280x720 re-decode a rail walk pays per card;
@@ -286,6 +290,9 @@ internal object ImageLoadTrace {
             // number a fix is supposed to bring down.
             if (source != Source.MEMORY && decodeMs > 0) {
                 timedDecodes++
+                decodeSamplesBySource.getOrPut(source) { ArrayList() }.let { samples ->
+                    if (samples.size < MAX_DECODE_SAMPLES) samples += decodeMs
+                }
                 if (decodeMs >= FRAME_BUDGET_MS) decodesOverBudget++
                 if (decodeMs >= TWO_FRAME_BUDGET_MS) decodesOverTwoBudgets++
                 if (decodeMs > slowestDecodeMs) {
@@ -447,6 +454,18 @@ internal object ImageLoadTrace {
         if (loads > 0) {
             out += "loads: memory=$memoryHits disk=$diskDecodes " +
                 "network=$networkDecodes other=$otherDecodes"
+            val nonMemory = loads - memoryHits
+            if (nonMemory > 0) {
+                out += "imageRate: diskHit=${diskDecodes * 100 / nonMemory}%"
+            }
+        }
+        if (decodeSamplesBySource.isNotEmpty()) {
+            out += "decodePcts: " + decodeSamplesBySource.entries.joinToString(" ") { (src, samples) ->
+                val sorted = samples.sorted()
+                val p50 = sorted[(sorted.size - 1) / 2]
+                val p95 = sorted[((sorted.size - 1) * 95) / 100]
+                "${src.name.lowercase()}=n${sorted.size}:p50=${p50}ms:p95=${p95}ms"
+            }
         }
         // The scroll session's two counts (spec 2026-11-15, F1): how many hero
         // decodes the walk paid, and how many rail cards had to be decoded off
@@ -561,6 +580,7 @@ internal object ImageLoadTrace {
         synchronized(lock) {
             memoryHits = 0
             diskDecodes = 0
+            decodeSamplesBySource.clear()
             networkDecodes = 0
             otherDecodes = 0
             heroDecodes = 0

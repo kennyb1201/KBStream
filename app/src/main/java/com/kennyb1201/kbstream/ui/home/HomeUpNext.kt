@@ -190,6 +190,7 @@ enum class ResumeSource {
     MAL
 }
 
+@Immutable
 data class UpNextItem(
     val id: String,
     val title: String,
