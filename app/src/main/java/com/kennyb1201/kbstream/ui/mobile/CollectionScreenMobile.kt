@@ -398,7 +398,7 @@ fun CollectionScreenMobile(
                             // The parts land together but not in one frame -
                             // watched marks resolve against history, so a cell
                             // can arrive late. It fades in where it belongs.
-                            modifier = Modifier.kbAnimateItem(),
+                            modifier = Modifier.then(kbAnimateItem()),
                             sequence = index + 1,
                             part = part,
                             isWatched = isWatched(part),

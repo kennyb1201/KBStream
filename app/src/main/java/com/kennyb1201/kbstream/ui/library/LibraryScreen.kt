@@ -49,7 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusGroup
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
@@ -1962,11 +1962,13 @@ private fun ItemGrid(
             // card is the same cell for as long as the item, its requester and
             // whether it is the return target are, and a chain rebuilt per pass
             // is a changed parameter even with the lambdas above stable.
+            val cardEntryMotion = kbAnimateItem()
             val cardModifier = remember(
                 cardKey,
                 cardRequester,
                 isReturnItem,
-                returnFocusRequester
+                returnFocusRequester,
+                cardEntryMotion
             ) {
                 Modifier
                     // A removal or a sort no longer teleports the grid: the
@@ -1974,7 +1976,7 @@ private fun ItemGrid(
                     // gap by placement. The focus requester stays OUTSIDE this
                     // - the hand-back asks a node by key, and an item that is
                     // mid-placement is still the same node.
-                    .kbAnimateItem()
+                    .then(cardEntryMotion)
                     .focusRequester(cardRequester)
                     // The walk's trigger: the key of the poster the D-pad just
                     // landed on (see [TrackFocusSteps]). Read inside a

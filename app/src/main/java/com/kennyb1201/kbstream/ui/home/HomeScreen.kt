@@ -5021,12 +5021,13 @@ private fun BuiltinContinueWatchingRail(
                                 }
                             }
                         }
-                    val cardModifier = remember(index, requester, headLeftHook) {
+                    val cardEntryMotion = kbAnimateItem()
+                    val cardModifier = remember(index, requester, headLeftHook, cardEntryMotion) {
                         Modifier
                             // A card that leaves this rail (marked watched, or
                             // removed) fades where it was and the rest close the
                             // gap instead of the rail teleporting under the D-pad.
-                            .kbAnimateItem()
+                            .then(cardEntryMotion)
                             // Left from the rail's first card is nowhere, not a
                             // step down to the Upcoming header below it (see
                             // [homeRailHeadLeftEdgeStop]).
@@ -5272,7 +5273,7 @@ private fun BuiltinUpcomingRail(
                             // watched flags land; a card that moves now takes
                             // its neighbours with it instead of the row
                             // jumping.
-                            .kbAnimateItem()
+                            .then(kbAnimateItem())
                             .width(224.dp)
                             .height(146.dp + PosterFocusHeadroom)
                             .padding(end = HomeRailGap),

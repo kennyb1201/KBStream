@@ -2325,10 +2325,10 @@ private fun LazyGridScope.gameItems(
                     // card's own scale animation is still pinned for LIVE
                     // games, and this must not restart it (see the poll-stable
                     // note on the card's focusedScale).
-                    .kbAnimateItem()
+                    .then(kbAnimateItem())
                     .focusRequester(focusRequester)
             } else {
-                Modifier.fillMaxWidth().kbAnimateItem()
+                Modifier.fillMaxWidth().then(kbAnimateItem())
             }
         )
     }

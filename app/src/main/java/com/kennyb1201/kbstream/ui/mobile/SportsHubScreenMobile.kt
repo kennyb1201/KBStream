@@ -1219,7 +1219,7 @@ private fun LeagueBodyMobile(
                 key = { it.id },
                 contentType = { "tournament-card" }
             ) { event ->
-                Box(modifier = Modifier.kbAnimateItem()) {
+                Box(modifier = Modifier.then(kbAnimateItem())) {
                     TournamentCardMobile(
                         event = event,
                         channels = matches[event.id].orEmpty(),
@@ -1311,7 +1311,7 @@ private fun LazyListScope.gameItemsMobile(
         // The card keeps its identity, so it now leaves one section and
         // arrives in another as motion instead of the list re-flowing under
         // the thumb.
-        Box(modifier = Modifier.kbAnimateItem()) {
+        Box(modifier = Modifier.then(kbAnimateItem())) {
             GameCardMobile(
                 game = game,
                 channel = matches[game.id]?.firstOrNull(),
@@ -1929,7 +1929,7 @@ private fun StandingsBodyMobile(
                         ) { _, entry ->
                             val team = standingsTeam(league.path, entry)
                             val followed = team.favoriteKey in favoriteKeys
-                            Box(modifier = Modifier.kbAnimateItem()) {
+                            Box(modifier = Modifier.then(kbAnimateItem())) {
                                 StandingRowMobile(
                                     entry = entry,
                                     points = league.pointsTable,

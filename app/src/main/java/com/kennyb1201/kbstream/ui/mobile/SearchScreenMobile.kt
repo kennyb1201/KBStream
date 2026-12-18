@@ -768,7 +768,7 @@ fun SearchScreenMobile(
                                             // Filtering as you type removes
                                             // rows; the survivors step up
                                             // instead of jumping.
-                                            .kbAnimateItem()
+                                            .then(kbAnimateItem())
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -816,7 +816,7 @@ fun SearchScreenMobile(
                             // loading -> results a crossfade rather than two
                             // structural changes in consecutive frames (the TV
                             // screen's rule; typing is live here too).
-                            modifier = Modifier.kbAnimateItem()
+                            modifier = Modifier.then(kbAnimateItem())
                         )
                     }
                 }
@@ -828,7 +828,7 @@ fun SearchScreenMobile(
                             message = error,
                             actionLabel = "TRY AGAIN",
                             onAction = { viewModel.search(query) },
-                            modifier = Modifier.kbAnimateItem()
+                            modifier = Modifier.then(kbAnimateItem())
                         )
                     }
                 }
@@ -837,7 +837,7 @@ fun SearchScreenMobile(
                     item(key = "no_results") {
                         MobileStatus(
                             message = "No matches found.",
-                            modifier = Modifier.kbAnimateItem()
+                            modifier = Modifier.then(kbAnimateItem())
                         )
                     }
                 }
@@ -963,13 +963,14 @@ fun SearchScreenMobile(
                                 }
                                 val heroModifier =
                                     Modifier.heroSourceOnPress(result.type, result.id)
-                                val tileModifier = remember(heroModifier) {
+                                val tileEntryMotion = kbAnimateItem()
+                                val tileModifier = remember(heroModifier, tileEntryMotion) {
                                     Modifier
                                         // Results land one rail at a time; a
                                         // tile that arrives or leaves fades
                                         // where it was and the rail closes the
                                         // gap.
-                                        .kbAnimateItem()
+                                        .then(tileEntryMotion)
                                         // The phone's poster -> Detail flight:
                                         // a press IS the source signal here (a
                                         // touch has no D-pad focus), the same
@@ -1064,7 +1065,7 @@ fun SearchScreenMobile(
                                     contentType = { "addon-title" }
                                 ) { result ->
                                     SearchTile(
-                                        modifier = Modifier.kbAnimateItem(),
+                                        modifier = Modifier.then(kbAnimateItem()),
                                         result = result,
                                         watched = watchedTile(
                                             result = result,
@@ -1114,7 +1115,7 @@ fun SearchScreenMobile(
                                 contentType = { "collection" }
                             ) { collection ->
                                 CollectionTile(
-                                    modifier = Modifier.kbAnimateItem(),
+                                    modifier = Modifier.then(kbAnimateItem()),
                                     collection = collection,
                                     onClick = {
                                         viewModel.onCollectionOpened(collection)
@@ -1137,7 +1138,7 @@ fun SearchScreenMobile(
                                 contentType = { "keyword" }
                             ) { keyword ->
                                 KeywordTile(
-                                    modifier = Modifier.kbAnimateItem(),
+                                    modifier = Modifier.then(kbAnimateItem()),
                                     keyword = keyword,
                                     onClick = { viewModel.onKeywordOpened(keyword) }
                                 )

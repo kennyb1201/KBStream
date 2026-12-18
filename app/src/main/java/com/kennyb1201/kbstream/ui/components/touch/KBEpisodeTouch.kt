@@ -87,7 +87,7 @@ fun KBEpisodeRailTouch(
         // where their slot is instead of the row cutting to a new set of
         // stills; the card itself is unchanged, this is only its cell.
         items(episodes, key = key) { episode ->
-            Box(modifier = Modifier.kbAnimateItem()) {
+            Box(modifier = Modifier.then(kbAnimateItem())) {
                 card(episode)
             }
         }

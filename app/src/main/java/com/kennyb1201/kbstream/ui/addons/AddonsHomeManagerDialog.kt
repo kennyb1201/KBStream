@@ -608,7 +608,7 @@ internal fun CatalogManagerDialog(
                         // which matters here because a move also restores focus
                         // onto the row - a jump cut made it look like the press
                         // had done nothing.
-                        modifier = Modifier.kbAnimateItem()
+                        modifier = Modifier.then(kbAnimateItem())
                     )
                 }
 
@@ -645,7 +645,7 @@ internal fun CatalogManagerDialog(
                             // A SHOW/HIDE press moves the row between the two
                             // lists; animating both ends makes the rail
                             // visibly leave one and arrive in the other.
-                            modifier = Modifier.kbAnimateItem()
+                            modifier = Modifier.then(kbAnimateItem())
                         )
                     }
                 }

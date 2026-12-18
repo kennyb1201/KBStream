@@ -709,7 +709,7 @@ fun SearchScreen(
                         // structural changes in consecutive frames. Search is
                         // typed live: every keystroke restructured this screen.
                         modifier = Modifier
-                            .kbAnimateItem()
+                            .then(kbAnimateItem())
                             .padding(vertical = 8.dp),
                         railCount = 2,
                         horizontalPadding = 0.dp,
@@ -726,7 +726,7 @@ fun SearchScreen(
                         onRetry = { viewModel.search(query) },
                         actionLabel = "TRY AGAIN",
                         modifier = Modifier
-                            .kbAnimateItem()
+                            .then(kbAnimateItem())
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
                     )
@@ -742,7 +742,7 @@ fun SearchScreen(
                         // here.", "All rails are hidden.").
                         message = "No matches found.",
                         modifier = Modifier
-                            .kbAnimateItem()
+                            .then(kbAnimateItem())
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
                     )
@@ -759,7 +759,7 @@ fun SearchScreen(
             // loaded count has already been reset by then.
             if (!isLoading && (results.isNotEmpty() || titlesAvailable > 0)) {
                 item(key = "titles_section") {
-                    Column(modifier = Modifier.kbAnimateItem()) {
+                    Column(modifier = Modifier.then(kbAnimateItem())) {
                         KBSectionHeader(title = "Titles")
                         // The rail's own controls, directly above it: type
                         // filter and order. Both are views of the results

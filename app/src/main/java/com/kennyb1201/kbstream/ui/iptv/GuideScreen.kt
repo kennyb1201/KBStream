@@ -2239,7 +2239,7 @@ Spacer(modifier = Modifier.height(14.dp))
     // vanishing and reappearing in one frame. Focus handling below is
     // untouched, and the focus requesters sit inside the modifier, so the
     // node a hand-back asks for is still the same node.
-    .kbAnimateItem()
+    .then(kbAnimateItem())
     .onPreviewKeyEvent { event ->
     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 

@@ -399,7 +399,7 @@ fun AddonsScreenMobile(
                             // re-forms this list; a row now leaves and the rest
                             // close the gap instead of re-rendering in one
                             // frame.
-                            Box(modifier = Modifier.kbAnimateItem()) {
+                            Box(modifier = Modifier.then(kbAnimateItem())) {
                                 AddonRowMobile(
                                     addon = addon,
                                     health = health[addon.id],

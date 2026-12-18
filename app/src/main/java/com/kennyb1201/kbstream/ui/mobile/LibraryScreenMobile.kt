@@ -815,13 +815,14 @@ fun LibraryScreenMobile(
                             item.mediaType,
                             item.navigationId.orEmpty()
                         )
-                        val tileModifier = remember(heroModifier) {
+                        val tileEntryMotion = kbAnimateItem()
+                        val tileModifier = remember(heroModifier, tileEntryMotion) {
                             Modifier
                                 // Removals and filter/sort changes stop
                                 // teleporting the grid: a tile fading out and
                                 // its neighbours closing the gap is the phone's
                                 // whole point here.
-                                .kbAnimateItem()
+                                .then(tileEntryMotion)
                                 // The phone's poster -> Detail flight: a press
                                 // is the source signal (a touch has no focus),
                                 // the same hand-off Home's cards make.

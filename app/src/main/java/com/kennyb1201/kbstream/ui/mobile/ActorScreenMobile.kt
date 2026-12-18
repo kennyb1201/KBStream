@@ -380,7 +380,7 @@ fun ActorScreenMobile(
                                     // The two credit sections fill in as the
                                     // person loads; each cell fades into its
                                     // slot rather than the grid appearing.
-                                    modifier = Modifier.kbAnimateItem(),
+                                    modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
                                     isWatched = creditWatched(credit, "movie"),
                                     isPartiallyWatched =
@@ -431,7 +431,7 @@ fun ActorScreenMobile(
                                     }
                                 }
                                 CreditTile(
-                                    modifier = Modifier.kbAnimateItem(),
+                                    modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
                                     isWatched = creditWatched(credit, "series"),
                                     isPartiallyWatched =
@@ -487,7 +487,7 @@ fun ActorScreenMobile(
                                     }
                                 }
                                 CreditTile(
-                                    modifier = Modifier.kbAnimateItem(),
+                                    modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
                                     isWatched = creditWatched(credit, creditType),
                                     isPartiallyWatched =

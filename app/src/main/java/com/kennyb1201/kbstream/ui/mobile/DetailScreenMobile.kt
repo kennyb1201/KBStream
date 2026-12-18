@@ -2970,7 +2970,7 @@ fun DetailScreenMobile(
                                     contentType = { "recommendation" }
                                 ) { item ->
                                     RecommendationTile(
-                                        modifier = Modifier.kbAnimateItem(),
+                                        modifier = Modifier.then(kbAnimateItem()),
                                         item = item,
                                         mediaType = normalizedType,
                                         isWatched = isPosterWatched(item.id, normalizedType),

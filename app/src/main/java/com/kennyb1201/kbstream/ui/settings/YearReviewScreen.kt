@@ -256,7 +256,7 @@ private fun ReviewBody(
             Surface(
                 shape = KBShapePanel,
                 colors = SurfaceDefaults.colors(containerColor = KBPlateSurface),
-                border = Border(BorderStroke(1.dp, KBHairline), KBShapePanel)
+                border = Border(border = BorderStroke(1.dp, KBHairline), shape = KBShapePanel)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
@@ -389,7 +389,7 @@ private fun ReviewTile(label: String, value: String, modifier: Modifier = Modifi
     Surface(
         shape = KBShapePanel,
         colors = SurfaceDefaults.colors(containerColor = KBPlateSurface),
-        border = Border(BorderStroke(1.dp, KBHairline), KBShapePanel),
+        border = Border(border = BorderStroke(1.dp, KBHairline), shape = KBShapePanel),
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

@@ -4441,7 +4441,7 @@ private fun MobileSection(
                     )
                 }
             }
-        } else {
+        } else if (onClick != null) {
             // The word itself is the target - no chip or pill around it. The
             // heading's own edge padding is restated here (the default one is
             // replaced, not added to) so the clickable title still lines up

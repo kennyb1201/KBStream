@@ -1011,7 +1011,7 @@ fun StreamsScreen(
                                 // instead of the list teleporting under the
                                 // D-pad hand-back.
                                 modifier = Modifier
-                                    .kbAnimateItem()
+                                    .then(kbAnimateItem())
                                     .then(
                                         // The way back up belongs to the row,
                                         // not the column: UP from anywhere else
