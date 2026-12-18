@@ -25,9 +25,9 @@ fun showPillToast(
 ) {
     val density = context.resources.displayMetrics.density
     fun dp(value: Int): Int = (value * density).toInt()
-    val view = TextView(context).apply {
+    val toastView = TextView(context).apply {
         this.text = text
-        setTextColor(KBTextHi)
+        setTextColor(KBTextHi.toArgb())
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
         runCatching { typeface = ResourcesCompat.getFont(context, R.font.inter_medium) }
         gravity = Gravity.CENTER
@@ -41,7 +41,7 @@ fun showPillToast(
     }
     Toast(context.applicationContext).apply {
         duration = if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-        view = view
+        view = toastView
         setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(64))
     }.show()
 }
