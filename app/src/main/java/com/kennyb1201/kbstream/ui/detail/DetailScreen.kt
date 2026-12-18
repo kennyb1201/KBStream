@@ -240,6 +240,7 @@ import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBFocusButton
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -12925,7 +12926,7 @@ private fun MediaThumbCard(
                 ) {
                     Text(
                         text = "UNAVAILABLE",
-                        color = KBDanger,
+                        color = KBDangerHi,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1

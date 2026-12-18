@@ -64,7 +64,7 @@ import com.kennyb1201.kbstream.ui.mobile.ProfilePickerScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
-import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusTile
@@ -339,7 +339,7 @@ fun ProfilePickerScreen(
                 text = "Profiles couldn't be read on this device. Nothing has been " +
                     "deleted - sign in on another device to restore them, then open " +
                     "this screen again.",
-                color = KBDanger,
+                color = KBDangerHi,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -487,7 +487,7 @@ fun ProfilePickerScreen(
                 if (pinError) {
                     Text(
                         text = "Wrong PIN — try again",
-                        color = KBDanger,
+                        color = KBDangerHi,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -595,7 +595,7 @@ fun ProfilePickerScreen(
                     exitGateCreateError?.let { message ->
                         Text(
                             text = message,
-                            color = KBDanger,
+                            color = KBDangerHi,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -639,7 +639,7 @@ fun ProfilePickerScreen(
                     if (exitGateError) {
                         Text(
                             text = "Wrong PIN — try again",
-                            color = KBDanger,
+                            color = KBDangerHi,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

@@ -62,7 +62,7 @@ import com.kennyb1201.kbstream.ui.components.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
-import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBFocusTile
@@ -1305,7 +1305,7 @@ fun ProfileEditScreen(
                 parentPinError?.let { message ->
                     Text(
                         text = message,
-                        color = KBDanger,
+                        color = KBDangerHi,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
