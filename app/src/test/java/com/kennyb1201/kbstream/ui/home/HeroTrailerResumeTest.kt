@@ -263,10 +263,12 @@ class HeroTrailerResumeTest {
 
     @Test
     fun `the resume point is consumed with the resolve that uses it`() {
+        // Batch B of the hero row-lag fix (2026-12-18): the resolve keys on the
+        // guarded active trailer key so a previous title's trailer cannot arm.
         val resolve = between(
             rawScreen(),
-            "LaunchedEffect(trailerPlaying, trailerKey, trailerResumeSeq, resumeEpoch) {",
-            "if (trailerPlaying && !trailerKey.isNullOrBlank()) {"
+            "LaunchedEffect(trailerPlaying, activeTrailerKey, trailerResumeSeq, resumeEpoch) {",
+            "if (trailerPlaying && !activeTrailerKey.isNullOrBlank()) {"
         )
         assertTrue(
             "the retry's resolve must read the handoff - the record every death " +

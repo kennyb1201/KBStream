@@ -392,8 +392,10 @@ class TrailerImdbWiringContractTest {
         assertTrue(
             "the hero host's own meta state names the id",
             flat(homeTv).contains(
+                // Batch B of the hero row-lag fix (2026-12-18): the pre-warm
+                // reads only meta matched to the focused preview's settled key.
                 "val heroImdbId = com.kennyb1201.kbstream.data.imdb.ImdbTrailerData " +
-                    ".imdbIdOf(heroMeta.value?.id)"
+                    ".imdbIdOf(activeHeroMeta?.id)"
             )
         )
         assertTrue(
@@ -402,7 +404,7 @@ class TrailerImdbWiringContractTest {
             homeTv.countOf("imdbId = heroImdbId") >= 1 &&
                 homeTv.countOf("TrailerPlayerLauncher.prefetchImdbTrailer(") >= 1 &&
                 flat(homeTv).contains(
-                    "imdbId = heroImdbId, tmdbId = tmdbDetail?.id, type = preview.type )"
+                    "imdbId = heroImdbId, tmdbId = activeTmdbDetail?.id, type = preview.type )"
                 )
         )
         assertTrue(
@@ -431,7 +433,8 @@ class TrailerImdbWiringContractTest {
                 "excludeClients = pending?.excludedClients ?: emptySet(),"
             ) &&
                 flat(homeTv).contains("imdbId = heroImdbId,") &&
-                flat(homeTv).contains("tmdbId = tmdbDetail?.id,")
+                // Batch B (2026-12-18): the resolve leg uses the guarded detail.
+                flat(homeTv).contains("tmdbId = activeTmdbDetail?.id,")
         )
         assertTrue(
             "and so are the phone's billboard and Detail hero",

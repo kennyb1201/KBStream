@@ -431,7 +431,10 @@ class TrailerBoundaryResumeContractTest {
 
     @Test
     fun `the resolve effect is keyed on the request, not on retry state`() {
-        val key = "LaunchedEffect(trailerPlaying, trailerKey, trailerResumeSeq, resumeEpoch) {"
+        // Batch B of the hero row-lag fix (2026-12-18): the effect reads the
+        // guard-filtered trailer key for the focused preview.
+        val key =
+            "LaunchedEffect(trailerPlaying, activeTrailerKey, trailerResumeSeq, resumeEpoch) {"
         assertTrue("the effect keys must include the request counter", home.contains(key))
         assertFalse(
             "a key the effect's own callers mutate is how a resume got cancelled",
@@ -717,7 +720,7 @@ class TrailerBoundaryResumeContractTest {
     /** The whole resolve effect: from its keys to the line that follows it. */
     private fun heroEffect(): String = home
         .substringAfter(
-            "LaunchedEffect(trailerPlaying, trailerKey, trailerResumeSeq, resumeEpoch) {"
+            "LaunchedEffect(trailerPlaying, activeTrailerKey, trailerResumeSeq, resumeEpoch) {"
         )
         .substringBefore("val year = if (preview.type == \"movie\")")
 

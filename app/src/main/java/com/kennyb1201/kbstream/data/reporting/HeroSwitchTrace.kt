@@ -84,6 +84,14 @@ object HeroSwitchTrace {
 
     private var missed = 0
 
+    // Batch C diagnostics for the hero row-lag fix: the answering layer, the
+    // key-match verdict at publish, and the count of dropped stale publishes.
+    private var pendingSource: String? = null
+    private var lastSource: String? = null
+    private var keyMismatch = 0
+    private var staleSuppressedCount = 0
+    private var diagnosticsSeen = false
+
     /** Focus stopped on [key] and its resolve began. */
     @Synchronized
     fun settled(key: String?, nowNs: Long = System.nanoTime()) {
@@ -93,6 +101,30 @@ object HeroSwitchTrace {
         pendingNs = nowNs
         resolvedNs = 0L
         readyNs = 0L
+        pendingSource = null
+    }
+
+    /** The cache or network layer that answered the pending switch. */
+    @Synchronized
+    fun source(key: String?, layer: String) {
+        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (trimmed != pendingKey) return
+        pendingSource = layer
+        diagnosticsSeen = true
+    }
+
+    /** A resolved publish was checked against the focused key at paint. */
+    @Synchronized
+    fun keyVerdict(key: String?, focusedKey: String?) {
+        diagnosticsSeen = true
+        if (key != focusedKey) keyMismatch++
+    }
+
+    /** A stale publish was dropped before it could paint. */
+    @Synchronized
+    fun noteStaleSuppressed() {
+        staleSuppressedCount++
+        diagnosticsSeen = true
     }
 
     /** The hero's art URL for [key] was published. Ignored unless it is the pending title. */
@@ -120,10 +152,12 @@ object HeroSwitchTrace {
         if (trimmed != pendingKey) return
         val started = pendingNs
         val readyAt = readyNs
+        pendingSource?.let { lastSource = it }
         pendingKey = null
         pendingNs = 0L
         resolvedNs = 0L
         readyNs = 0L
+        pendingSource = null
         if (started == 0L) return
         val ms = ((nowNs - started) / 1_000_000L).toInt()
         // Negative or absurd deltas are a clock the sample cannot trust (a warm
@@ -156,10 +190,12 @@ object HeroSwitchTrace {
         if (cachedCount > 0) {
             out += "hero.switch n=$cachedCount cached=$cachedCount ${shape(cached, cachedCount)}" +
                 " missed=$missed" +
-                stageSuffix()
+                stageSuffix() +
+                diagnosticsSuffix()
         }
         if (uncachedCount > 0) {
-            out += "hero.switch uncached n=$uncachedCount ${shape(uncached, uncachedCount)}"
+            out += "hero.switch uncached n=$uncachedCount ${shape(uncached, uncachedCount)}" +
+                diagnosticsSuffix()
         }
         return out
     }
@@ -215,6 +251,17 @@ object HeroSwitchTrace {
         if (drawCount > 0) append(" drawP50=${p50(drawMs, drawCount)}ms")
     }
 
+    /**
+     * Batch C fields, printed once the real resolve path records them so older
+     * hand-driven samples keep their original line shape.
+     */
+    private fun diagnosticsSuffix(): String = if (!diagnosticsSeen) {
+        ""
+    } else {
+        " src=${lastSource ?: pendingSource ?: "full"}" +
+            " keyMatch=${keyMismatch == 0} staleSuppressed=$staleSuppressedCount"
+    }
+
     /** Test hook: forget every sample. */
     @Synchronized
     fun reset() {
@@ -233,5 +280,10 @@ object HeroSwitchTrace {
         resolvedNs = 0L
         readyNs = 0L
         missed = 0
+        pendingSource = null
+        lastSource = null
+        keyMismatch = 0
+        staleSuppressedCount = 0
+        diagnosticsSeen = false
     }
 }

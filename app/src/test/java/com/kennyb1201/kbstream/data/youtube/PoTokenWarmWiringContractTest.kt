@@ -53,7 +53,9 @@ class PoTokenWarmWiringContractTest {
     @Test
     fun `the hero warms its token before it resolves the trailer`() {
         val home = read("com/kennyb1201/kbstream/ui/home/HomeScreen.kt")
-        val effect = slice(home, "LaunchedEffect(heroTrailerKey.value)", "var heroTrailerReady")
+        // Batch B of the hero row-lag fix (2026-12-18): the hero pre-warm reads
+        // only the trailer key matched to the focused preview.
+        val effect = slice(home, "LaunchedEffect(activeHeroTrailerKey)", "var heroTrailerReady")
 
         val warm = effect.indexOf("InnerTubeExtractor.prewarmPoTokens(key)")
         val resolve = effect.indexOf("TrailerPlayerLauncher.resolvePlayableUrl(")

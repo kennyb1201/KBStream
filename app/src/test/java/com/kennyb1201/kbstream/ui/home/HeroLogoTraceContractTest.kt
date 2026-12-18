@@ -201,8 +201,11 @@ class HeroLogoTraceContractTest {
             "the hero passes its own id: TMDB's detail answer first, else the " +
                 "meta's own namespace resolved to a TMDB id (an add-on id that " +
                 "names no TMDB title answers none rather than being invented)",
-            screen.contains("tmdbId = tmdbDetail?.id") &&
-                screen.contains(": ImageOverrides.tmdbIdOf(meta?.id ?: preview.id),")
+            // Batch B of the hero row-lag fix (2026-12-18): the logo trace
+            // reads the guarded active detail/meta (null while the settled key
+            // does not match the focused preview).
+            screen.contains("tmdbId = activeTmdbDetail?.id") &&
+                screen.contains(": ImageOverrides.tmdbIdOf(activeMeta?.id ?: preview.id),")
         )
         assertTrue(
             "and the Spotlight panel passes its own, so both land in one trace",

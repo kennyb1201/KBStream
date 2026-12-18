@@ -2036,6 +2036,9 @@ class HomeViewModel @Inject constructor(
 
     private var heroResolveJob: Job? = null
 
+    /** Batch C: every publish stage checks this generation and focused key. */
+    private val heroRequestGuard = HeroRequestGuard()
+
     /**
      * The first genre of every title Home has resolved this session, keyed
      * `"<id>:<type>"` - the same spelling as [heroSettledKey].
@@ -2401,6 +2404,7 @@ class HomeViewModel @Inject constructor(
         _heroMetaFailed.value = false
 
         if (item == null) {
+            heroRequestGuard.clear()
             _heroMeta.value = null
             _heroBackdropUrl.value = null
             _heroBackdropPicture.value = null
@@ -2442,6 +2446,7 @@ class HomeViewModel @Inject constructor(
         // The hero-identity key every stage of this switch is measured by, so
         // the trace cannot count one title's URL against another's settle.
         val switchKey = "$requestedId:$requestedType"
+        val request = heroRequestGuard.begin(switchKey)
 
         heroResolveJob = viewModelScope.launch {
             // F1 (6880 report, 2026-12-11): the bulk TMDB passes stand aside
@@ -2500,8 +2505,16 @@ class HomeViewModel @Inject constructor(
                     cardBackground = item.background
                 )
                 val knownLogo = heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
-                knownBackdrop?.let { _heroBackdropUrl.value = it }
-                knownLogo?.let { _heroLogoUrl.value = it }
+                knownBackdrop?.let { value ->
+                    heroRequestGuard.publish(request, switchKey) {
+                        _heroBackdropUrl.value = value
+                    }
+                }
+                knownLogo?.let { value ->
+                    heroRequestGuard.publish(request, switchKey) {
+                        _heroLogoUrl.value = value
+                    }
+                }
                 if (knownBackdrop != null) HeroSwitchTrace.resolved(switchKey)
 
                 // The near-field warms are NOT here any more (spec 2026-11-17,
@@ -2542,7 +2555,9 @@ class HomeViewModel @Inject constructor(
                                             tmdbRepository.getHeroProjectionByTmdbId(
                                                 it,
                                                 requestedType
-                                            )
+                                            ) { layer ->
+                                                HeroSwitchTrace.source(switchKey, layer)
+                                            }
                                         }
                                 }
 
@@ -2553,7 +2568,16 @@ class HomeViewModel @Inject constructor(
                                     tmdbRepository.fetchEnrichedMetaCached(
                                         requestedId.trim(),
                                         requestedType,
-                                        full = true
+                                        full = true,
+                                        onSource = { source ->
+                                            val layer = when (source) {
+                                                "mem" -> "full"
+                                                "disk" -> "disk"
+                                                "shared", "net" -> "network"
+                                                else -> "full"
+                                            }
+                                            HeroSwitchTrace.source(switchKey, layer)
+                                        }
                                     )
                                 }
 
@@ -2564,7 +2588,9 @@ class HomeViewModel @Inject constructor(
                                         tmdbRepository.getHeroProjectionByTmdbId(
                                             it,
                                             requestedType
-                                        )
+                                        ) { layer ->
+                                            HeroSwitchTrace.source(switchKey, layer)
+                                        }
                                     }
                                 }
 
@@ -2629,7 +2655,9 @@ class HomeViewModel @Inject constructor(
                     val readyLegs = java.util.concurrent.atomic.AtomicInteger(0)
                     fun markHeroLegReady() {
                         if (readyLegs.incrementAndGet() != 2) return
-                        _heroSettledKey.value = "$requestedId:$requestedType"
+                        heroRequestGuard.publish(request, switchKey) {
+                            _heroSettledKey.value = "$requestedId:$requestedType"
+                        }
                     }
 
                     launch {
@@ -2649,13 +2677,15 @@ class HomeViewModel @Inject constructor(
                         // the trace's numbers cover the same work the viewer
                         // waited for.
                         HeroSwitchTrace.ready(switchKey)
-                        earlyArt?.backdropUrl
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { _heroBackdropUrl.value = it }
-                        HeroSwitchTrace.resolved(switchKey)
-                        earlyArt?.logoUrl
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { _heroLogoUrl.value = it }
+                        heroRequestGuard.publish(request, switchKey) {
+                            earlyArt?.backdropUrl
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { _heroBackdropUrl.value = it }
+                            HeroSwitchTrace.resolved(switchKey)
+                            earlyArt?.logoUrl
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { _heroLogoUrl.value = it }
+                        }
                         // The resolved answer is filed for the next visit, with
                         // the tmdb id it came from: that id is what lets a `tt`
                         // card's next switch start art without the detail.
@@ -2700,36 +2730,38 @@ class HomeViewModel @Inject constructor(
 
                     launch {
                         val earlyDetail = tmdbDetailDeferred.await()
-                        if (earlyDetail != null) {
-                            _heroTmdbDetail.value = earlyDetail
-                            _heroTrailerKey.value = heroTrailerKeyOf(earlyDetail)
+                        heroRequestGuard.publish(request, switchKey) {
+                            if (earlyDetail != null) {
+                                _heroTmdbDetail.value = earlyDetail
+                                _heroTrailerKey.value = heroTrailerKeyOf(earlyDetail)
+                            }
+                            // F2 (spec 2026-11-16, scrolling round three): the hero's
+                            // TEXT is published HERE, from the TMDB leg, instead of
+                            // being held until the add-on answered.
+                            //
+                            // The add-on's meta is a network round trip to whatever
+                            // add-on owns the row, and it used to gate the composite
+                            // Meta: year, rating, synopsis and cast waited for it even
+                            // though this exact object has just supplied them. The
+                            // add-on leg below now REFINES this Meta in place when it
+                            // lands, so the hero's text never sits on placeholders
+                            // waiting on a remote catalog.
+                            _heroMeta.value = buildHeroMeta(
+                                item = item,
+                                requestedId = requestedId,
+                                requestedType = requestedType,
+                                addonMeta = null,
+                                tmdb = earlyDetail,
+                                // No artwork leg yet: the art tier publishes on its
+                                // own readiness path, so this is only the Meta's own
+                                // fallback chain (the card's own backdrop today).
+                                backdrop = earlyDetail?.backdropPath
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { TmdbRepository.BACKDROP_BASE + it }
+                                    ?: item.background,
+                                logo = null
+                            )
                         }
-                        // F2 (spec 2026-11-16, scrolling round three): the hero's
-                        // TEXT is published HERE, from the TMDB leg, instead of
-                        // being held until the add-on answered.
-                        //
-                        // The add-on's meta is a network round trip to whatever
-                        // add-on owns the row, and it used to gate the composite
-                        // Meta: year, rating, synopsis and cast waited for it even
-                        // though this exact object has just supplied them. The
-                        // add-on leg below now REFINES this Meta in place when it
-                        // lands, so the hero's text never sits on placeholders
-                        // waiting on a remote catalog.
-                        _heroMeta.value = buildHeroMeta(
-                            item = item,
-                            requestedId = requestedId,
-                            requestedType = requestedType,
-                            addonMeta = null,
-                            tmdb = earlyDetail,
-                            // No artwork leg yet: the art tier publishes on its
-                            // own readiness path, so this is only the Meta's own
-                            // fallback chain (the card's own backdrop today).
-                            backdrop = earlyDetail?.backdropPath
-                                ?.takeIf { it.isNotBlank() }
-                                ?.let { TmdbRepository.BACKDROP_BASE + it }
-                                ?: item.background,
-                            logo = null
-                        )
                         // Text is the marker's other leg (see markHeroLegReady).
                         markHeroLegReady()
                     }
@@ -2813,7 +2845,9 @@ Log.d(
                         backdrop = resolvedBackdrop,
                         logo = resolvedLogo
                     )
-                    _heroMeta.value = finalMeta
+                    heroRequestGuard.publish(request, switchKey) {
+                        _heroMeta.value = finalMeta
+                    }
                     // NOTE: finalMeta is null whenever resolvedAddonMeta is null (addon has
                     // no "meta" resource — true for catalog-only addons like Top Today).
                     // resolvedLogo/resolvedBackdrop are resolved independently above (TMDB
@@ -2825,15 +2859,17 @@ Log.d(
                     // so it costs about a frame and the published set is
                     // byte-identical to yesterday's.
                     awaitHeroArtReady(heroArtwork)
-                    _heroBackdropUrl.value = resolvedBackdrop
-                    _heroBackdropPicture.value = resolvedBackdropPicture
-                    _heroLogoUrl.value = resolvedLogo
-                    _heroTmdbDetail.value = resolvedTmdbDetail
-                    _heroTrailerKey.value = heroTrailerKeyOf(resolvedTmdbDetail)
-                    // Last: the marker says the whole set above is published, so
-                    // a screen that reads it can never animate over a half-set
-                    // hero (see [heroSettledKey]).
-                    _heroSettledKey.value = "$requestedId:$requestedType"
+                    heroRequestGuard.publish(request, switchKey) {
+                        _heroBackdropUrl.value = resolvedBackdrop
+                        _heroBackdropPicture.value = resolvedBackdropPicture
+                        _heroLogoUrl.value = resolvedLogo
+                        _heroTmdbDetail.value = resolvedTmdbDetail
+                        _heroTrailerKey.value = heroTrailerKeyOf(resolvedTmdbDetail)
+                        // Last: the marker says the whole set above is published, so
+                        // a screen that reads it can never animate over a half-set
+                        // hero (see [heroSettledKey]).
+                        _heroSettledKey.value = "$requestedId:$requestedType"
+                    }
 
                     // ...and the same answer, remembered for the screensaver's
                     // corner label (see resolvedHeroGenres). The rule for
@@ -2865,17 +2901,19 @@ Log.d(
                     "Hero enrichment failed for ${item.name}: ${e.message}",
                     e
                 )
-                _heroMeta.value = null
-                _heroBackdropUrl.value = null
-                _heroBackdropPicture.value = null
-                _heroLogoUrl.value = null
-                _heroTrailerKey.value = null
-                _heroTmdbDetail.value = null
-                _heroMetaFailed.value = true
-                // A failed resolve never settles: without this the previous
-                // item's marker would still name the item the hero is showing,
-                // and its copy would animate as though the art had arrived.
-                _heroSettledKey.value = null
+                if (heroRequestGuard.isCurrent(request, switchKey)) {
+                    _heroMeta.value = null
+                    _heroBackdropUrl.value = null
+                    _heroBackdropPicture.value = null
+                    _heroLogoUrl.value = null
+                    _heroTrailerKey.value = null
+                    _heroTmdbDetail.value = null
+                    _heroMetaFailed.value = true
+                    // A failed resolve never settles: without this the previous
+                    // item's marker would still name the item the hero is showing,
+                    // and its copy would animate as though the art had arrived.
+                    _heroSettledKey.value = null
+                }
             } finally {
                 // Every exit path, cancellation included: a focused-then-passed
                 // card must not leave the bulk passes parked behind a lane
@@ -5225,12 +5263,15 @@ Log.d(
                     _heroMeta.value = null
                     _heroTmdbDetail.value = null
                     _heroBackdropUrl.value = null
+                    _heroBackdropPicture.value = null
                     _heroLogoUrl.value = null
                     _heroTrailerKey.value = null
+                    _heroMetaFailed.value = false
                     // The marker too: the items those states described belong
                     // to the profile being left, so nothing about them may read
                     // as settled for the one that replaces it.
                     _heroSettledKey.value = null
+                    heroRequestGuard.clear()
                     heroResolveJob?.cancel()
 
                     // Hard-drop the watched-state caches, including the

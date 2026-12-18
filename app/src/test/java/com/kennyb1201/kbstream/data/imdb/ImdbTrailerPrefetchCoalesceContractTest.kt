@@ -28,9 +28,11 @@ class ImdbTrailerPrefetchCoalesceContractTest {
 
     @Test
     fun `the hero's IMDb pre-warm is gated like the YouTube one`() {
+        // Batch B of the hero row-lag fix (2026-12-18): the effect reads the
+        // guarded active trailer key for the focused preview.
         val effect = home
             .substringAfter("// The IMDb pre-resolve, on its own effect")
-            .substringBefore("LaunchedEffect(heroTrailerKey.value)")
+            .substringBefore("LaunchedEffect(activeHeroTrailerKey)")
         assertTrue(
             "autoplay and suppression are both checked before the resolve runs",
             effect.contains("if (!heroTrailerAutoplay || trailerSuppressed) return@LaunchedEffect")
@@ -50,10 +52,10 @@ class ImdbTrailerPrefetchCoalesceContractTest {
     fun `the pre-warm is keyed on ONE settled identity, not on each publish`() {
         val effect = home
             .substringAfter("// ONE identity, not three keys (round four F2b).")
-            .substringBefore("LaunchedEffect(heroTrailerKey.value)")
+            .substringBefore("LaunchedEffect(activeHeroTrailerKey)")
         assertTrue(
             "the address is whichever id the hero has, as a single value: $effect",
-            effect.contains("val heroPrefetchKey = heroImdbId ?: heroTmdbDetail.value?.id") &&
+            effect.contains("val heroPrefetchKey = heroImdbId ?: activeHeroTmdbDetail?.id") &&
                 effect.contains("LaunchedEffect(\n        heroPrefetchKey,")
         )
         assertTrue(

@@ -1944,7 +1944,23 @@ private fun HomeHero(
     onTrailerPlayingChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val title = meta?.name ?: preview.name
+    // Batch B: resolved meta/logo/trailer are painted only when they belong to
+    // the focused preview. Otherwise the preview name is painted immediately
+    // and every resolved field is suppressed; the backdrop is the only hold.
+    val paint = heroPaintForPreview(
+        matched = copySettled,
+        previewName = preview.name,
+        previewBackground = preview.background,
+        resolvedMeta = meta,
+        resolvedDetail = tmdbDetail,
+        resolvedBackdropUrl = heroBackdropUrl,
+        resolvedLogoUrl = heroLogoUrl,
+        resolvedTrailerKey = trailerKey
+    )
+    val title = paint.title
+    val activeMeta = paint.meta
+    val activeTmdbDetail = paint.tmdbDetail
+    val activeTrailerKey = paint.trailerKey
 
     // The hero decodes at 1280x720, so it asks TMDB for the w1280 rung - HERE,
     // at the display site, and not where the URL is resolved: the same resolved
@@ -1961,14 +1977,14 @@ private fun HomeHero(
     val overridePaths = rememberImageOverridePaths()
     val backdropArt = imageOverrideBackdropUrl(
         paths = overridePaths,
-        tmdbId = tmdbDetail?.id,
+        tmdbId = activeTmdbDetail?.id,
         screen = ImageOverrides.SCREEN_HOME_HERO,
         fallbackUrl = TmdbRepository.backdropAtWidth(
-            heroBackdropUrl ?: meta?.background ?: preview.background
+            paint.backdropUrl
         )
     )
     val backdrop = backdropArt
-        ?: meta?.poster
+        ?: activeMeta?.poster
         ?: preview.poster
 
     // What the `hero.switch` sample is filed under (2026-12-10, F1) - the same
@@ -1982,7 +1998,7 @@ private fun HomeHero(
     // no English TMDB mark existed - and an add-on's logo is a bare URL with no
     // language on it, so a localized catalog put its locale's wordmark in the
     // hero. With no English mark the hero shows its plain title instead.
-    val clearLogo = heroLogoUrl
+    val clearLogo = paint.logoUrl
 
     // Whether the browse brand mark was rejected in full: the hero then shows
     // the shortcut's name, mirroring the tile's own fallback.
@@ -1992,10 +2008,10 @@ private fun HomeHero(
     // page's add-on meta already is one (Cinemeta's "tt…"). Otherwise the
     // launcher maps the hero's TMDB id. Null keeps the hero on YouTube, exactly
     // as it was.
-    val heroImdbId = com.kennyb1201.kbstream.data.imdb.ImdbTrailerData.imdbIdOf(meta?.id)
+    val heroImdbId = com.kennyb1201.kbstream.data.imdb.ImdbTrailerData.imdbIdOf(activeMeta?.id)
 
     val trailerPlaying =
-        !trailerKey.isNullOrBlank() && autoPlayTrailer
+        !activeTrailerKey.isNullOrBlank() && autoPlayTrailer
 
     // Inline ExoPlayer is the only hero trailer path. The YouTube web
     // embed was tried but renders a gray screen with audio + subtitles on
@@ -2007,7 +2023,7 @@ private fun HomeHero(
     // value (see HeroTrailerPlayback): the resume point travels with the source
     // it belongs to, so a re-arm for any other reason cannot pick up a stale
     // position from a previous session.
-    var resolvedTrailer by remember(trailerKey) {
+    var resolvedTrailer by remember(activeTrailerKey) {
         mutableStateOf<HeroTrailerPlayback?>(null)
     }
 
@@ -2044,18 +2060,18 @@ private fun HomeHero(
     // from the phone's Detail hero. It plans through heroTrailerRetryPlan now,
     // which spends its budget on CLASS CHANGES and allows one identical replay,
     // resumed past the failure. This counter is that allowance.
-    var trailerIdenticalReplays by remember(trailerKey) { mutableStateOf(0) }
+    var trailerIdenticalReplays by remember(activeTrailerKey) { mutableStateOf(0) }
 
     // The clip's own length, from the player: an identical replay's skip needs
     // it to convert the transport's chunk into media time, and the ordinary
     // failure callback carries only a position.
-    var trailerDurationMs by remember(trailerKey) { mutableLongStateOf(0L) }
+    var trailerDurationMs by remember(activeTrailerKey) { mutableLongStateOf(0L) }
 
     // The source that is mounted, kept past its own teardown: onEnded() runs
     // BEFORE onFailed / onIdentityBlocked, so by the time a death is planned
     // the playback that died is gone from state - and its shape (adaptive or
     // muxed, the signed URL's `clen`) is what the plan needs.
-    var trailerMountedSource by remember(trailerKey) {
+    var trailerMountedSource by remember(activeTrailerKey) {
         mutableStateOf<PlayableSource?>(null)
     }
 
@@ -2063,14 +2079,14 @@ private fun HomeHero(
     // class has already been refused for this trailer, growing by one per
     // resumed death (see HeroTrailerResumeLadder). Reset with the key, like
     // every other trailer state here, so the next title starts clean.
-    var trailerExcludedClients by remember(trailerKey) {
+    var trailerExcludedClients by remember(activeTrailerKey) {
         mutableStateOf<Set<String>>(emptySet())
     }
 
     // Identity resumes spent on this trailer, against
     // MAX_HERO_TRAILER_RESUMES. Its own counter: the ordinary retry above and
     // this one never consume each other.
-    var trailerResumeAttempts by remember(trailerKey) { mutableStateOf(0) }
+    var trailerResumeAttempts by remember(activeTrailerKey) { mutableStateOf(0) }
 
     // The resolve-request counter: bumped by an identity resume AND by the
     // ordinary retry, and the resolve effect's key. It exists so the effect is
@@ -2078,28 +2094,28 @@ private fun HomeHero(
     // the old shape keyed on a retry counter, which the effect's own callers
     // mutated, and a key the effect participates in is how a requested resume
     // got cancelled before it could record an outcome.
-    var trailerResumeSeq by remember(trailerKey) { mutableLongStateOf(0L) }
+    var trailerResumeSeq by remember(activeTrailerKey) { mutableLongStateOf(0L) }
 
     // The resume this owner currently OWES the effect. Written only when the
     // refusal handler takes a resume; cleared only by the resolve's own
     // outcome callbacks. A run that is cancelled therefore leaves it in place,
     // and the next run re-issues the same resolve (same exclusion set, same
     // position) instead of starting over.
-    var trailerPendingResume by remember(trailerKey) {
+    var trailerPendingResume by remember(activeTrailerKey) {
         mutableStateOf<HeroTrailerResume?>(null)
     }
 
     // The last resume this raise took, kept past its completion so a replacement
     // that later dies in a shape the identity classifier does not catch can name
     // it on the death line (`replacement ended` / `replacement failed`).
-    var trailerLastResume by remember(trailerKey) {
+    var trailerLastResume by remember(activeTrailerKey) {
         mutableStateOf<HeroTrailerResume?>(null)
     }
 
     // True while the mounted source is one a resume produced. What makes those
     // two values reachable: the pending record itself is gone once the resolve
     // completes, so the flag carries "this player is a replacement".
-    var trailerReplacementMounted by remember(trailerKey) { mutableStateOf(false) }
+    var trailerReplacementMounted by remember(activeTrailerKey) { mutableStateOf(false) }
 
     // Re-arm the trailer when the app returns to the foreground: ON_PAUSE
     // silenced the player (audio-leak fix), so bump the epoch to drop the
@@ -2139,7 +2155,7 @@ private fun HomeHero(
     // written by the effect's own callers, and a key the effect participates in
     // is how a requested resume used to be cancelled before it could record an
     // outcome. Nothing in this body mutates a key.
-    LaunchedEffect(trailerPlaying, trailerKey, trailerResumeSeq, resumeEpoch) {
+    LaunchedEffect(trailerPlaying, activeTrailerKey, trailerResumeSeq, resumeEpoch) {
         resolvedTrailer = null
         trailerReplacementMounted = false
         // SNAPSHOT the resume this run owes; do NOT consume it here. It is
@@ -2151,17 +2167,17 @@ private fun HomeHero(
         // hand over through this one record now. No record is a first play.
         val resumeFrom = pending?.positionMs ?: 0L
 
-        if (trailerPlaying && !trailerKey.isNullOrBlank()) {
+        if (trailerPlaying && !activeTrailerKey.isNullOrBlank()) {
             // Non-null from the guard above, and captured by the lambdas below:
             // naming it once keeps the death line and the resolve on the same
             // id without a smart cast crossing a lambda boundary.
-            val key = trailerKey
+            val key = activeTrailerKey
             // A video YouTube already refused on a fresh identity is not
             // resolved again this session: the retry below would invalidate
             // (which lifts the block) and then pay a watch-page fetch + full
             // resolve on every foreground return, for a URL that will 403.
             // Checked BEFORE the retry's invalidate for exactly that reason.
-            if (TrailerPlayerLauncher.isIdentityBlocked(trailerKey)) {
+            if (TrailerPlayerLauncher.isIdentityBlocked(activeTrailerKey)) {
                 if (pending != null) {
                     // A resume was owed and the video is already blocked. That is
                     // a bug state (poison is only written with no resume owed),
@@ -2186,7 +2202,7 @@ private fun HomeHero(
                 }
                 Log.w(
                     TAG,
-                    "Hero trailer key=$trailerKey is blocked by YouTube this " +
+                    "Hero trailer key=$activeTrailerKey is blocked by YouTube this " +
                         "session; keeping the backdrop"
                 )
                 return@LaunchedEffect
@@ -2205,20 +2221,20 @@ private fun HomeHero(
             }
             Log.w(
                 TAG,
-                "Resolving hero trailer key=$trailerKey"
+                "Resolving hero trailer key=$activeTrailerKey"
             )
 
             var outcomeRecorded = false
             try {
                 TrailerPlayerLauncher
                     .resolvePlayableUrl(
-                        trailerKey,
+                        activeTrailerKey,
                         excludeClients = pending?.excludedClients ?: emptySet(),
                         // IMDb's own MP4 is tried before this YouTube key; the
                         // id comes from the hero's own detail (a tt-id meta)
                         // or the TMDB mapping the launcher resolves.
                         imdbId = heroImdbId,
-                        tmdbId = tmdbDetail?.id,
+                        tmdbId = activeTmdbDetail?.id,
                         type = preview.type
                     )
                     .onSuccess { source ->
@@ -2247,7 +2263,7 @@ private fun HomeHero(
                                 positionMs = pending.positionMs,
                                 durationMs = pending.durationMs,
                                 resume = "client " +
-                                    (TrailerPlayerLauncher.signingClient(trailerKey)
+                                    (TrailerPlayerLauncher.signingClient(activeTrailerKey)
                                         ?: "unknown") + " ok",
                                 itag = pending.deadItag,
                                 chunkOffsetBytes = pending.deadChunkOffsetBytes,
@@ -2338,7 +2354,7 @@ private fun HomeHero(
         } else {
             Log.w(
                 TAG,
-                "Hero trailer skipped (trailerPlaying=$trailerPlaying key=$trailerKey)"
+                                    "Hero trailer skipped (trailerPlaying=$trailerPlaying key=$activeTrailerKey)"
             )
         }
     }
@@ -2364,7 +2380,7 @@ private fun HomeHero(
      * resolve. Returning false is "leave the backdrop up".
      */
     fun requestTrailerRetry(positionMs: Long, durationMs: Long): Boolean {
-        val key = trailerKey ?: return false
+        val key = activeTrailerKey ?: return false
         // The refusal path knows the duration; the ordinary one and the watchdog
         // are told it by the player's own clock (see onProgress).
         val length = if (durationMs > 0L) durationMs else trailerDurationMs
@@ -2468,22 +2484,22 @@ private fun HomeHero(
     // F1/F3 (spec 2026-12-17): one shared formatter; before TMDB detail lands,
     // fall back to a sanitized four-digit year from the add-on's releaseInfo.
     val year = if (preview.type.equals("movie", ignoreCase = true)) {
-        tmdbDetail?.movieYear() ?: sanitizedYear(meta?.releaseInfo)
+        activeTmdbDetail?.movieYear() ?: sanitizedYear(activeMeta?.releaseInfo)
     } else {
-        tmdbDetail?.seriesYearRange()
-            ?: sanitizedYear(meta?.releaseInfo)
-            ?: tmdbDetail?.releaseYear()
+        activeTmdbDetail?.seriesYearRange()
+            ?: sanitizedYear(activeMeta?.releaseInfo)
+            ?: activeTmdbDetail?.releaseYear()
     }
 
     val rating =
-        tmdbDetail
+        activeTmdbDetail
             ?.certification(
                 preview.type == "movie"
             )
             ?.takeIf {
                 it.isNotBlank()
             }
-            ?: meta?.releaseInfo
+            ?: activeMeta?.releaseInfo
                 ?.let {
                     Regex(
                         """\b(?:PG-13|NC-17|TV-Y7|TV-Y|TV-G|TV-PG|TV-14|TV-MA|PG|G|R)\b"""
@@ -2500,22 +2516,22 @@ private fun HomeHero(
     // (In Theaters / Streaming / Coming Soon / ...).
     val statusTag =
         if (preview.type.equals("movie", ignoreCase = true)) {
-            tmdbDetail?.movieStatusTag()
+            activeTmdbDetail?.movieStatusTag()
         } else {
-            tmdbDetail?.seriesStatusLabel()
+            activeTmdbDetail?.seriesStatusLabel()
         }
 
     val imdbRatingRaw =
         if (continueWatchingItem != null) {
             continueWatchingItem.imdbRating
                 ?.let { String.format(java.util.Locale.US, "%.1f", it) }
-                ?: meta?.imdbRating
+                ?: activeMeta?.imdbRating
                     ?.trim()
                     ?.takeIf {
                         it.isNotBlank()
                     }
         } else {
-            meta?.imdbRating
+            activeMeta?.imdbRating
                 ?.trim()
                 ?.takeIf {
                     it.isNotBlank()
@@ -2523,14 +2539,14 @@ private fun HomeHero(
         }
 
     val runtime =
-        meta?.runtime
+        activeMeta?.runtime
             ?.trim()
             ?.takeIf {
                 it.isNotBlank()
             }
 
         val genre =
-        meta?.genres
+        activeMeta?.genres
             ?.firstOrNull()
             ?.trim()
             ?.takeIf {
@@ -2539,7 +2555,7 @@ private fun HomeHero(
 
     val seasonEpisodeCount =
         if (preview.type != "movie") {
-            tmdbDetail?.displaySeasonEpisodeCount()
+            activeTmdbDetail?.displaySeasonEpisodeCount()
         } else {
             null
         }
@@ -2569,16 +2585,19 @@ private fun HomeHero(
 
     // Regular hero description.
     // Prefer TMDB's overview, then addon metadata, then preview metadata.
-    val heroDescription =
-    tmdbDetail?.displayDescription()
-        ?.trim()
-        ?.takeIf { it.isNotBlank() }
-        ?: meta?.description
+    val heroDescription = if (!paint.matched) {
+        null
+    } else {
+        activeTmdbDetail?.displayDescription()
             ?.trim()
             ?.takeIf { it.isNotBlank() }
-        ?: preview.description
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
+            ?: activeMeta?.description
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+            ?: preview.description
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+    }
         
     val continueEpisodeLabel =
         continueWatchingItem?.let { item ->
@@ -2700,7 +2719,7 @@ private fun HomeHero(
                                 modifier = Modifier.fillMaxSize(),
                                 // The same key the trailer.death line records, so
                                 // the watchdog's fire line joins to it.
-                                videoId = trailerKey,
+                                videoId = activeTrailerKey,
                                 onFirstFrame = {
                                     firstFrameRendered = true
                                     trailerFrameShown = true
@@ -2733,7 +2752,7 @@ private fun HomeHero(
                                     // request's own `pending`/`ok` standing.
                                     val resume = trailerLastResume
                                     if (trailerReplacementMounted && resume != null) {
-                                        trailerKey?.let { key ->
+                                        activeTrailerKey?.let { key ->
                                             PoTokenTrace.recordTrailerDeath(
                                                 videoId = key,
                                                 client = resume.deadClient,
@@ -2763,7 +2782,7 @@ private fun HomeHero(
                                     // shows immediately either way.
                                     val resume = trailerLastResume
                                     if (trailerReplacementMounted && resume != null) {
-                                        trailerKey?.let { key ->
+                                        activeTrailerKey?.let { key ->
                                             PoTokenTrace.recordTrailerDeath(
                                                 videoId = key,
                                                 client = resume.deadClient,
@@ -2796,7 +2815,7 @@ private fun HomeHero(
                                     // TOO - a cumulative set, bounded by the
                                     // client table and by the attempt cap
                                     // (HeroTrailerResumeLadder).
-                                    val key = trailerKey
+                                    val key = activeTrailerKey
                                     if (key == null) {
                                         false
                                     } else {
@@ -3022,7 +3041,7 @@ private fun HomeHero(
         // the fade and shove the buttons beneath it. One copy, fading up where
         // it sits, is the same read with no layout consequence - and it cannot
         // duplicate a focus target.
-        val heroCopyKey = "${tmdbDetail?.id ?: meta?.id ?: preview.id}:${preview.type}"
+        val heroCopyKey = "${activeTmdbDetail?.id ?: activeMeta?.id ?: preview.id}:${preview.type}"
         val heroCopyReducedMotion = rememberReducedMotion()
         val heroCopyProgress = remember { Animatable(1f) }
         // The key whose words have already been on screen.
@@ -3109,8 +3128,8 @@ private fun HomeHero(
                         // the catalog meta or the preview id spells. A meta id
                         // that names an add-on id rather than a TMDB one
                         // answers null, and the trace says `tmdb=none`.
-                        tmdbId = tmdbDetail?.id
-                            ?: ImageOverrides.tmdbIdOf(meta?.id ?: preview.id),
+                        tmdbId = activeTmdbDetail?.id
+                            ?: ImageOverrides.tmdbIdOf(activeMeta?.id ?: preview.id),
                         // Fixed size, coerced by the parent column's constraints
                         // on narrow screens; Collection manifests get the larger
                         // box so their wordmark logos carry the hero. The request
@@ -3685,6 +3704,16 @@ private fun HomeHeroHost(
 ) {
     val context = LocalContext.current
 
+    // Batch B: resolved meta/detail/trailer belong to the focused preview only
+    // once its settled key matches. Everything below reads these active values,
+    // so a previous title's trailer can never pre-warm, arm or play against the
+    // newly focused card.
+    val heroFocusedKey = focusedItem.value?.let { "${it.id}:${it.type}" }
+    val heroResolvedForFocus = heroFocusedKey != null && heroSettledKey.value == heroFocusedKey
+    val activeHeroMeta = if (heroResolvedForFocus) heroMeta.value else null
+    val activeHeroTmdbDetail = if (heroResolvedForFocus) heroTmdbDetail.value else null
+    val activeHeroTrailerKey = if (heroResolvedForFocus) heroTrailerKey.value else null
+
     // Pre-warm the hero trailer resolve: on a cold start the source cache is
     // empty, so the first post-dwell resolve otherwise starts the full
     // InnerTube -> NewPipe chain only AFTER the 4s dwell elapses. Kicking the
@@ -3696,7 +3725,7 @@ private fun HomeHeroHost(
     // takes the detail and the meta as State, and both are composition-time
     // reads that belong in this scope.
     val heroImdbId = com.kennyb1201.kbstream.data.imdb.ImdbTrailerData
-        .imdbIdOf(heroMeta.value?.id)
+        .imdbIdOf(activeHeroMeta?.id)
 
     // The IMDb pre-resolve, on its own effect so its title-page fallback (~8 s,
     // 18 s worst case) can never delay the YouTube pre-warm below: the two are
@@ -3717,7 +3746,7 @@ private fun HomeHeroHost(
     // whichever id the hero actually has: an IMDb id when the add-on gave one,
     // otherwise the TMDB id the mapping resolves. That single value settles
     // once, and a stage that only fills in the OTHER id does not restart it.
-    val heroPrefetchKey = heroImdbId ?: heroTmdbDetail.value?.id
+    val heroPrefetchKey = heroImdbId ?: activeHeroTmdbDetail?.id
     LaunchedEffect(
         heroPrefetchKey,
         heroTrailerAutoplay,
@@ -3727,14 +3756,14 @@ private fun HomeHeroHost(
         runCatchingCancellable {
             TrailerPlayerLauncher.prefetchImdbTrailer(
                 imdbId = heroImdbId,
-                tmdbId = heroTmdbDetail.value?.id,
+                tmdbId = activeHeroTmdbDetail?.id,
                 type = focusedItem.value?.type
             )
         }
     }
 
-    LaunchedEffect(heroTrailerKey.value) {
-        val key = heroTrailerKey.value
+    LaunchedEffect(activeHeroTrailerKey) {
+        val key = activeHeroTrailerKey
         if (
             !key.isNullOrBlank() &&
             AppPreferences.getHeroTrailerAutoplay(context)
@@ -3750,7 +3779,7 @@ private fun HomeHeroHost(
                     key,
                     recordFailure = false,
                     imdbId = heroImdbId,
-                    tmdbId = heroTmdbDetail.value?.id,
+                    tmdbId = activeHeroTmdbDetail?.id,
                     type = focusedItem.value?.type
                 )
                     // Silent in the UI (the hero keeps its backdrop), but not in
@@ -3873,7 +3902,7 @@ private fun HomeHeroHost(
                 heroBrowse != null -> browseLogo
                 else -> heroLogoUrl.value
             },
-            trailerKey = if (heroOverridden) null else heroTrailerKey.value,
+            trailerKey = if (heroOverridden) null else activeHeroTrailerKey,
             autoPlayTrailer =
                 !heroOverridden &&
                     heroTrailerReady &&

@@ -38,8 +38,11 @@ class HeroInputFrameContractTest {
             scope > firstPublish
         )
         assertTrue(
-            "the known URL is a publish, and it stops the resolve clock",
-            vm.contains("knownBackdrop?.let { _heroBackdropUrl.value = it }") &&
+            "the known URL is a guarded publish, and it stops the resolve clock",
+            // Batch C of the hero row-lag fix (2026-12-18): every publish stage
+            // now checks the hero request generation and focused key first.
+            vm.contains("heroRequestGuard.publish(request, switchKey) {") &&
+                vm.contains("_heroBackdropUrl.value = value") &&
                 vm.contains("if (knownBackdrop != null) HeroSwitchTrace.resolved(switchKey)")
         )
     }

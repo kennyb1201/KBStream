@@ -596,6 +596,14 @@ class TmdbRepository private constructor(context: Context) :
     private val railDetailCache = ConcurrentHashMap<String, Pair<Long, TmdbDetail?>>()
 
     /**
+     * Hero row-lag fix (spec 2026-12-18, Batch A): bounded hero-projection
+     * entries, keyed like [detailCache] and profile-independent. A projection
+     * is never written into [detailCache] or the disk detail rows.
+     */
+    private val heroProjectionCache =
+        ConcurrentHashMap<String, Pair<Long, TmdbDetail>>()
+
+    /**
      * Disk key for a cached detail response.
      *
      * Versioned (`_en`) because the detail request now restricts its appended
@@ -657,6 +665,9 @@ class TmdbRepository private constructor(context: Context) :
      */
     private fun railDetailKey(key: String): String = "railenrich_en:$key"
 
+    /** Disk key for a bounded hero-projection row (never the full detail key). */
+    private fun heroProjectionDiskKey(key: String): String = "heroproj_en:$key"
+
     /**
      * Drops one title's cached enriched detail - memory and disk, parked or not
      * (spec 2026-11-30, F1).
@@ -677,10 +688,13 @@ class TmdbRepository private constructor(context: Context) :
         val key = "${normalizeType(type)}:tmdb:$tmdbId"
         detailCache.remove(key)
         railDetailCache.remove(key)
+        heroProjectionCache.remove(key)
         // Disk both shapes: a full row in one and a slim one in the other are
         // both answers the next read could land on.
         runCatchingCancellable {
-            tmdbJsonCacheDao.deleteByKeys(listOf(detailDiskKey(key), railDetailKey(key)))
+            tmdbJsonCacheDao.deleteByKeys(
+                listOf(detailDiskKey(key), railDetailKey(key), heroProjectionDiskKey(key))
+            )
         }
     }
 
@@ -1264,6 +1278,7 @@ class TmdbRepository private constructor(context: Context) :
         val overCap =
             detailCache.size > detailCap ||
                 railDetailCache.size > detailCap ||
+                heroProjectionCache.size > detailCap ||
                 seasonEpisodesCache.size > seasonCap ||
                 imdbResolutionMemoryCache.size > MAX_RESOLUTION_ENTRIES ||
                 tmdbResolutionMemoryCache.size > MAX_RESOLUTION_ENTRIES ||
@@ -1279,6 +1294,7 @@ class TmdbRepository private constructor(context: Context) :
         // eviction counts, for the diagnostics rate (spec 2026-11-15).
         detailEvictions.addAndGet(pruneCache(detailCache, detailCap, now) { it.first })
         railEvictions.addAndGet(pruneCache(railDetailCache, detailCap, now) { it.first })
+        pruneCache(heroProjectionCache, detailCap, now) { it.first }
         seasonEvictions.addAndGet(pruneCache(seasonEpisodesCache, seasonCap, now) { it.first })
         pruneCache(imdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES, now) { it.first }
         pruneCache(tmdbResolutionMemoryCache, MAX_RESOLUTION_ENTRIES, now) { it.first }
@@ -1358,6 +1374,7 @@ class TmdbRepository private constructor(context: Context) :
             ReleaseTier.CRITICAL -> {
                 detailCache.clear()
                 railDetailCache.clear()
+                heroProjectionCache.clear()
                 reviewsCache.clear()
                 watchProvidersCache.clear()
                 personCache.clear()
@@ -1365,6 +1382,7 @@ class TmdbRepository private constructor(context: Context) :
             ReleaseTier.LOW_MEMORY -> {
                 detailCache.clear()
                                     railDetailCache.clear()
+                    heroProjectionCache.clear()
                     slimSeedCache.clear()
                     imdbResolutionMemoryCache.clear()
                 tmdbResolutionMemoryCache.clear()
@@ -1391,6 +1409,7 @@ class TmdbRepository private constructor(context: Context) :
     override fun cacheStats(): String =
         "tmdb: detail=${detailCache.size}/$detailCap" +
             " rail=${railDetailCache.size}/$detailCap" +
+            " heroProj=${heroProjectionCache.size}/$detailCap" +
             " season=${seasonEpisodesCache.size}/$seasonCap" +
             // Browse pages this session can re-enter without a reload (see
             // BrowseRailCache). Reported because it is a session-scoped cache
@@ -3903,25 +3922,124 @@ class TmdbRepository private constructor(context: Context) :
         (lookupDetailByTmdbId(tmdbId, type, forceRefresh) as? TmdbDetailLookup.Found)?.detail
 
     /**
-     * E4 (spec 2026-12-18): hero append projection. Fetches only the appends
-     * the hero reads (images, videos, credits, content ratings). It seeds the
-     * hero artwork cache but never writes the full detail cache, so a later
-     * Detail open still fetches the complete record (reviews, recommendations,
-     * keywords, awards).
+     * Hero row-lag fix (spec 2026-12-18, Batch A): cache-first projection.
+     *
+     * One entry point for TMDB-id and bare-numeric hero ids. It reads the full
+     * detail memory cache, a complete slim seed, the bounded projection cache,
+     * disk detail, disk projection, and coalesced in-flight fetches before it
+     * reaches the network. A parked bucket makes no network call. Network and
+     * disk answers write only the bounded hero-projection cache, never the full
+     * detail cache, so Detail is not poisoned with partial data.
      */
-    suspend fun getHeroProjectionByTmdbId(tmdbId: Int, type: String): TmdbDetail? {
+    suspend fun getHeroProjectionByTmdbId(
+        tmdbId: Int,
+        type: String,
+        onSource: ((String) -> Unit)? = null
+    ): TmdbDetail? {
         if (apiKey.isBlank() || tmdbId <= 0) return null
         val normalized = normalizeType(type)
         val append = if (normalized == "series") TmdbAppend.TV_HERO else TmdbAppend.MOVIE_HERO
-        val detail = runCatchingCancellable {
-            if (normalized == "series") {
+        val key = "$normalized:tmdb:$tmdbId"
+        val now = System.currentTimeMillis()
+        pruneMemoryCaches()
+        val parked = tmdbReadParked(now)
+
+        val answer = resolveHeroProjection(
+            fullMemory = {
+                detailCache[key]
+                    ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                    ?.second
+            },
+            slimSeed = {
+                railDetailCache[key]
+                    ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                    ?.second
+                    ?: slimSeedCache[key]
+                        ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                        ?.second
+            },
+            projectionMemory = {
+                heroProjectionCache[key]
+                    ?.takeIf { parked || now - it.first < detailCacheTtlMs }
+                    ?.second
+            },
+            diskDetail = {
+                val row = runCatchingCancellable {
+                    tmdbJsonCacheDao.getByKey(detailDiskKey(key))
+                }.getOrNull()
+                if (row != null && (parked || now - row.updatedAt < detailCacheDiskTtlMs)) {
+                    parseDetailJson(row.json)
+                } else {
+                    null
+                }
+            },
+            diskProjection = {
+                val row = runCatchingCancellable {
+                    tmdbJsonCacheDao.getByKey(heroProjectionDiskKey(key))
+                }.getOrNull()
+                if (row != null && (parked || now - row.updatedAt < detailCacheDiskTtlMs)) {
+                    parseDetailJson(row.json)
+                } else {
+                    null
+                }
+            },
+            joinFullInFlight = {
+                detailFetchInFlight[key]?.let { pending ->
+                    (pending.await() as? TmdbDetailLookup.Found)?.detail
+                } ?: canonicalDetailInFlight["$key|full"]?.await()
+                    ?: enrichedFetchInFlight["$key|full"]?.await()
+            },
+            joinSlimInFlight = {
+                canonicalDetailInFlight["$key|slim"]?.await()
+                    ?: enrichedFetchInFlight["$key|slim"]?.await()
+            },
+            parked = parked,
+            network = {
+                fetchHeroProjectionNetwork(tmdbId, normalized, append)
+            }
+        )
+
+        answer.detail?.let { detail ->
+            TmdbHeroArtworkRepository.seedFromDetail(normalized, tmdbId, detail.images)
+            if (
+                answer.source == HERO_PROJECTION_SOURCE_DISK ||
+                answer.source == HERO_PROJECTION_SOURCE_NETWORK ||
+                answer.source == HERO_PROJECTION_SOURCE_PROJECTION
+            ) {
+                val projection = detail.heroProjection()
+                heroProjectionCache[key] = now to projection
+                pruneMemoryCaches()
+                if (answer.source == HERO_PROJECTION_SOURCE_NETWORK) {
+                    cacheJson(
+                        heroProjectionDiskKey(key),
+                        serializeDetailJson(projection),
+                        now
+                    )
+                }
+            }
+        }
+        onSource?.invoke(answer.source)
+        return answer.detail
+    }
+
+    /**
+     * The only network call reachable from [getHeroProjectionByTmdbId]: a
+     * true-miss leg, behind the TMDB read gate (the call factory also refuses
+     * a parked request). Its answer is filed only as a hero projection.
+     */
+    private suspend fun fetchHeroProjectionNetwork(
+        tmdbId: Int,
+        normalizedType: String,
+        append: String
+    ): TmdbDetail? {
+        if (tmdbReadParked()) return null
+        return runCatchingCancellable {
+            if (normalizedType == "series") {
                 api.getTv(tmdbId, apiKey, append)
             } else {
                 api.getMovie(tmdbId, apiKey, append)
             }
-        }.getOrNull() ?: return null
-        TmdbHeroArtworkRepository.seedFromDetail(normalized, tmdbId, detail.images)
-        return detail
+        }.getOrNull()
     }
 
     /**

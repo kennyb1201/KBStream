@@ -52,7 +52,13 @@ class BatchEFourthRoundContractTest {
         val body = repo.substringAfter("suspend fun getHeroProjectionByTmdbId(")
             .substringBefore("/**\n     * [getDetailByTmdbId], with the MISS KIND kept")
         assertTrue(body.contains("TmdbAppend.TV_HERO"))
-        assertTrue(!body.contains("detailCache["))
-        assertTrue(!body.contains("cacheJson("))
+        // Batch A of the hero row-lag fix (2026-12-18): the projection may
+        // READ the full detail cache and write its own bounded projection
+        // cache (memory + disk), but it must never write the full cache or the
+        // full detail disk row.
+        assertTrue(!body.contains("detailCache[key] ="))
+        assertTrue(!body.contains("detailDiskKey(key),"))
+        assertTrue(body.contains("heroProjectionCache[key] ="))
+        assertTrue(body.contains("heroProjectionDiskKey(key)"))
     }
 }
