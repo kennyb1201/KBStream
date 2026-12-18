@@ -2,8 +2,6 @@ package com.kennyb1201.kbstream.ui.search
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,10 +34,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -59,9 +54,12 @@ import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.library.LibraryViewModel
-import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBShapePill
-import com.kennyb1201.kbstream.ui.theme.KBSurface
+import com.kennyb1201.kbstream.ui.components.KBChoiceChip
+import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
+import com.kennyb1201.kbstream.ui.theme.KBTextHi
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -219,7 +217,7 @@ internal fun PickerScreen(
                 downRow = listOf(shuffleFocus)
             )
             Row(
-                modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = KBScreenEdge, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PickerChip(
@@ -392,14 +390,14 @@ private fun PickerHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 4.dp),
+            .padding(start = KBScreenEdge, end = KBScreenEdge, top = 24.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "Pick something",
-                color = Color.White,
-                fontSize = 26.sp,
+                color = KBTextHi,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
@@ -451,7 +449,7 @@ private fun <T> PickerChipRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 4.dp),
+            .padding(horizontal = KBScreenEdge, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         options.forEachIndexed { index, option ->
@@ -477,7 +475,7 @@ private fun PickerSourceRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 4.dp),
+            .padding(horizontal = KBScreenEdge, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PickerSource.entries.forEachIndexed { index, source ->
@@ -543,31 +541,12 @@ private fun PickerChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = KBShapePill
-    Box(
-        modifier = modifier
-            .onFocusChanged { focused = it.hasFocus }
-            .background(if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface, shape)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = when {
-                    focused -> KBAccent
-                    selected -> KBAccent.copy(alpha = 0.35f)
-                    else -> KBSurfaceRaised
-                },
-                shape = shape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (selected || focused) Color.White else KBTextLo,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-        )
-    }
+    KBChoiceChip(
+        label = label,
+        selected = selected,
+        modifier = modifier,
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -575,19 +554,10 @@ private fun PickerEmpty(hint: String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp, vertical = 48.dp),
-        contentAlignment = Alignment.TopStart
+            .padding(horizontal = KBScreenEdge, vertical = 48.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column {
-            Text(
-                text = "Nothing matches",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(text = hint, color = KBTextLo, fontSize = 14.sp)
-        }
+        KBStatusMessage(title = "Nothing matches", message = hint)
     }
 }
 
@@ -633,7 +603,12 @@ private fun PickerGrid(
         columns = GridCells.Adaptive(minSize = tileWidth),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(
+            start = KBScreenEdge,
+            end = KBScreenEdge,
+            top = 12.dp,
+            bottom = KBScreenEdge
+        ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -791,7 +766,7 @@ private fun PickerShuffleOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xE60A0E14)),
+                    .background(KBVoid.copy(alpha = 0.90f)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -800,14 +775,15 @@ private fun PickerShuffleOverlay(
                         // The panel is a focus group, so a direction this file
                         // did not name is still bounded by the popup.
                         .focusGroup()
-                        .background(KBSurfaceRaised, RoundedCornerShape(18.dp))
+                        .kbDialogPlate(KBShapeDialog)
+                        .background(KBSurfaceRaised, KBShapeDialog)
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = "Tonight's pick",
                         color = KBTextLo,
-                        fontSize = 12.sp
+                        style = MaterialTheme.typography.labelSmall
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     GlobalPosterCard(
@@ -847,8 +823,8 @@ private fun PickerShuffleOverlay(
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = candidate.name,
-                        color = Color.White,
-                        fontSize = 18.sp,
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     val facts = listOfNotNull(
@@ -857,7 +833,11 @@ private fun PickerShuffleOverlay(
                         candidate.genres.firstOrNull()?.takeIf { it.isNotBlank() }
                     ).joinToString(" · ")
                     if (facts.isNotEmpty()) {
-                        Text(text = facts, color = KBTextLo, fontSize = 12.sp)
+                        Text(
+                            text = facts,
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

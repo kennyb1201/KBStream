@@ -18,10 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,7 +55,9 @@ import com.kennyb1201.kbstream.data.remote.RemoteClientState
 import com.kennyb1201.kbstream.data.remote.RemoteDevice
 import com.kennyb1201.kbstream.data.remote.RemotePhase
 import com.kennyb1201.kbstream.data.remote.RemoteRules
+import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
+import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -106,18 +116,7 @@ internal fun RemoteScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
-            Box(
-                modifier = Modifier
-                    .clickable(onClick = onBack)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "DONE",
-                    color = KBAccent,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            KBButton(label = "DONE", onClick = onBack)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -254,15 +253,14 @@ private fun PinPanel(
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
-        OutlinedTextField(
+        KBTextField(
             value = pin,
             onValueChange = { typed ->
                 pin = typed.filter { it.isDigit() }.take(RemoteRules.PIN_DIGITS)
             },
-            singleLine = true,
+            placeholder = "PIN",
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            label = { Text("PIN") },
+            keyboardType = KeyboardType.NumberPassword,
             modifier = Modifier.fillMaxWidth()
         )
         if (rejected) {
@@ -276,15 +274,11 @@ private fun PinPanel(
             label = "PAIR",
             modifier = Modifier.fillMaxWidth()
         ) { onSubmit(pin) }
-        Text(
-            text = "Forget this TV",
-            color = KBTextLo,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onForget)
-                .padding(vertical = 6.dp),
-            textAlign = TextAlign.Center
+        KBButton(
+            label = "Forget this TV",
+            danger = true,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onForget
         )
     }
 }
@@ -312,20 +306,20 @@ private fun KeysPanel(onKey: (String) -> Unit) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.size(KEY_SIZE))
-            RemoteKey("▲", "Up") { press("UP") }
+            RemoteKey("", "Up", icon = Icons.Filled.KeyboardArrowUp) { press("UP") }
             Spacer(Modifier.size(KEY_SIZE))
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RemoteKey("◀", "Left") { press("LEFT") }
+            RemoteKey("", "Left", icon = Icons.Filled.KeyboardArrowLeft) { press("LEFT") }
             RemoteKey("OK", "OK", accent = true) { press("OK") }
-            RemoteKey("▶", "Right") { press("RIGHT") }
+            RemoteKey("", "Right", icon = Icons.Filled.KeyboardArrowRight) { press("RIGHT") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.size(KEY_SIZE))
-            RemoteKey("▼", "Down") { press("DOWN") }
+            RemoteKey("", "Down", icon = Icons.Filled.KeyboardArrowDown) { press("DOWN") }
             Spacer(Modifier.size(KEY_SIZE))
         }
 
@@ -339,9 +333,24 @@ private fun KeysPanel(onKey: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RemoteKey("⏪ 10s", "Back 10 seconds", wide = true) { press("SEEK_BACK") }
-            RemoteKey("⏯", "Play or pause", wide = true) { press("PLAY_PAUSE") }
-            RemoteKey("10s ⏩", "Forward 10 seconds", wide = true) { press("SEEK_FORWARD") }
+            RemoteKey(
+                "10s",
+                "Back 10 seconds",
+                icon = Icons.Filled.FastRewind,
+                wide = true
+            ) { press("SEEK_BACK") }
+            RemoteKey(
+                "",
+                "Play or pause",
+                icon = Icons.Filled.PlayArrow,
+                wide = true
+            ) { press("PLAY_PAUSE") }
+            RemoteKey(
+                "10s",
+                "Forward 10 seconds",
+                icon = Icons.Filled.FastForward,
+                wide = true
+            ) { press("SEEK_FORWARD") }
         }
 
         Spacer(Modifier.height(4.dp))
@@ -368,6 +377,7 @@ private fun KeysPanel(onKey: (String) -> Unit) {
 private fun RemoteKey(
     label: String,
     description: String,
+    icon: ImageVector? = null,
     accent: Boolean = false,
     wide: Boolean = false,
     onClick: () -> Unit
@@ -391,13 +401,28 @@ private fun RemoteKey(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = if (accent) KBAccent else KBTextHi,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center
-        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = if (accent) KBAccent else KBTextHi
+            )
+            if (label.isNotEmpty()) {
+                Text(
+                    text = label,
+                    color = if (accent) KBAccent else KBTextHi,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        } else {
+            Text(
+                text = label,
+                color = if (accent) KBAccent else KBTextHi,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -429,12 +454,7 @@ private fun DeviceRow(device: RemoteDevice, onClick: () -> Unit) {
 
 @Composable
 private fun MobileStatus(text: String) {
-    Text(
-        text = text,
-        color = KBTextLo,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(vertical = 8.dp)
-    )
+    KBStatusMessage(message = text, modifier = Modifier.padding(vertical = 8.dp))
 }
 
 private fun statusLine(state: RemoteClientState): String = when (state.phase) {
