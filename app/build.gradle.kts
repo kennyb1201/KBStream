@@ -1269,3 +1269,10 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
         }
     }
 }
+
+// TEMP diagnose unit-test hang: show each test as it starts.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("started", "passed", "failed")
+    }
+}
