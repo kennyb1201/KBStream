@@ -3521,7 +3521,7 @@ private fun UpcomingEpisodeCard(
                 Text(
                     text = "NEW SEASON",
                     color = KBTextHi,
-                    fontSize = 9.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier
@@ -3541,7 +3541,7 @@ private fun UpcomingEpisodeCard(
                 Text(
                     text = upcoming.airDateLabel.uppercase(),
                     color = Color.Black,
-                    fontSize = 9.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier
@@ -5536,7 +5536,7 @@ private fun CompactUpNextCard(
             Text(
                 text = displayBadge,
                 color = KBTextHi,
-                fontSize = 9.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

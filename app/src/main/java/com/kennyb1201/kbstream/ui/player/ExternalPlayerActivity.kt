@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.SubtitleEntry
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.ui.components.clipToPosterEdge
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import com.kennyb1201.kbstream.ui.home.looksLikeRawMediaId
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
@@ -1581,9 +1582,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         // The same sentence the in-app engines show, and the only visible timer
         // signal here: this activity builds no PlayerChrome, so there is no
         // clock line for the countdown to ride on.
-        android.widget.Toast
-            .makeText(this, "Sleep timer - playback stopped", android.widget.Toast.LENGTH_SHORT)
-            .show()
+        showPillToast(this, "Sleep timer - playback stopped")
         finish()
     }
 

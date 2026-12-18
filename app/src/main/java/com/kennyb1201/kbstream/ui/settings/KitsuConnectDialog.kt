@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.kitsu.KitsuConnectionState
@@ -229,8 +228,7 @@ internal fun KitsuConnectDialog(
             Text(
                 text = "Or read a PUBLIC Kitsu profile - no account needed.",
                 color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 11.sp
+                style = MaterialTheme.typography.labelSmall
             )
             Spacer(modifier = Modifier.height(6.dp))
             AnimeDialogField(

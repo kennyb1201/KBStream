@@ -356,6 +356,8 @@ fun customAccentHexText(argb: Int): String {
 }
 val KBTextHi = Color(0xFFF3EFE4)
 val KBTextLo = Color(0xFF8891A0)
+// Neutral plate under transparent logo/art cutouts (K4, batch K).
+val KBLogoPlate = Color(0xFF6B6B6B)
 val KBDanger = Color(0xFFB0453C)
 // A destructive label that stays legible on the RAISED surface under focus.
 // KBDanger is a plate tint: at 16px on KBTextHi's plate it reads, but a focused

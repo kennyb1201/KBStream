@@ -1282,7 +1282,7 @@ private fun PartialSlateNoteMobile() {
     Text(
         text = PARTIAL_SLATE_NOTE,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = KBTextLo,
         modifier = Modifier.fillMaxWidth()
     )
 }

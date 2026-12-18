@@ -253,6 +253,7 @@ import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBLogoPlate
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -12822,7 +12823,7 @@ private fun MediaThumbCard(
                 // Neutral mid-grey for transparent PNGs: a checkerboard reads
                 // as a broken image on TV, while a theme background makes white
                 // art vanish on light themes and black art vanish on AMOLED.
-                .background(if (transparent) Color(0xFF6B6B6B) else KBSurface)
+                .background(if (transparent) KBLogoPlate else KBSurface)
         ) {
             if (imageUrl != null) {
                 AsyncImage(
@@ -13178,7 +13179,7 @@ private fun BackdropOverlay(
             .fillMaxSize()
             // Same neutral mid-grey as the transparent Media cards in the
             // fullscreen viewer, so cutouts stay visible on every theme.
-            .background(if (transparent) Color(0xFF6B6B6B) else KBVoid.copy(alpha = 0.94f))
+            .background(if (transparent) KBLogoPlate else KBVoid.copy(alpha = 0.94f))
             .focusRequester(dismissFocusRequester)
             .onKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) {

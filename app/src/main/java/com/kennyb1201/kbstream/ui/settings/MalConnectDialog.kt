@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
@@ -88,8 +87,7 @@ internal fun MalConnectDialog(
                             "back here. Nothing is typed on this screen."
                     },
                     color = KBTextHi,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontSize = 12.sp
+                    style = MaterialTheme.typography.labelMedium
                 )
             }
 
@@ -106,8 +104,7 @@ internal fun MalConnectDialog(
                             "MAL there. The connected session reaches this device " +
                             "through your profile.",
                         color = KBTextLo,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 11.sp
+                        style = MaterialTheme.typography.labelSmall
                     )
                     // spec 2026-11-14, F2a: the one thing this device cannot see.
                     // A phone build without the app id opens from the scan and can
@@ -118,8 +115,7 @@ internal fun MalConnectDialog(
                         text = "The phone needs KBStream built with the MAL app id - " +
                             "a build without one can only say it is not configured.",
                         color = KBTextLo,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 11.sp
+                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }

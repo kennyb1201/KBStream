@@ -200,6 +200,7 @@ import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
+import com.kennyb1201.kbstream.ui.theme.KBLogoPlate
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -4363,7 +4364,7 @@ private fun ImageViewerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 // Neutral mid-grey for transparent art (see the TV overlay).
-                .background(if (transparent) Color(0xFF6B6B6B) else KBVoid.copy(alpha = 0.96f))
+                .background(if (transparent) KBLogoPlate else KBVoid.copy(alpha = 0.96f))
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center
         ) {
@@ -4429,7 +4430,7 @@ private fun MediaThumb(
             .height(height)
             .clip(KBShapeCard)
             // Neutral mid-grey for transparent PNGs (see the TV card's note).
-            .background(if (card.transparent) Color(0xFF6B6B6B) else KBSurface)
+            .background(if (card.transparent) KBLogoPlate else KBSurface)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         AsyncImage(

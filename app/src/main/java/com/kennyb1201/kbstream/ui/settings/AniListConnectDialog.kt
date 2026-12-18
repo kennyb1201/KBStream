@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.data.anime.AniListAuth
@@ -152,8 +151,7 @@ internal fun AniListConnectDialog(
                                         "straight back here. Nothing has to be typed."
                                 },
                                 color = KBTextHi,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
                         if (!phone || browserUnavailable) {
@@ -180,7 +178,6 @@ internal fun AniListConnectDialog(
                                         "below.",
                                     color = KBTextHi,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontSize = 12.sp,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (!phone) {
@@ -229,7 +226,6 @@ internal fun AniListConnectDialog(
                                         "the phone finishes it and this pulls the session over.",
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 11.sp,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -377,7 +373,6 @@ internal fun AniListConnectDialog(
                 text = "Or read a PUBLIC AniList profile - no account needed.",
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
-                fontSize = 11.sp
             )
             Spacer(modifier = Modifier.height(6.dp))
             AnimeDialogField(

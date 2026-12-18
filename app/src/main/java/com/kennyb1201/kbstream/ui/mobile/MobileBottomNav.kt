@@ -11,12 +11,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,9 +38,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -417,46 +415,61 @@ fun MobileNavRail(
                     .background(KBSurface),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                NavigationRail(
-                    modifier = Modifier.weight(1f),
-                    containerColor = KBSurface,
-                    contentColor = KBTextLo,
-                    // The shell's root box already pads the system bars on a
-                    // phone, exactly as it does for the bar above.
-                    windowInsets = WindowInsets(0, 0, 0, 0)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 16.dp, horizontal = 6.dp)
+                        .clip(KBShapePill)
+                        .background(KBSurfaceRaised.copy(alpha = 0.82f))
+                        .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapePill)
+                        .padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MobileNavDestination.entries.forEach { destination ->
-                        NavigationRailItem(
-                            selected = destination == selected,
-                            onClick = { onSelect(destination) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (destination == selected) {
-                                        destination.selectedIcon
-                                    } else {
-                                        destination.unselectedIcon
-                                    },
-                                    // The label is the item's accessible name;
-                                    // a description here would read it twice.
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
+                        val isSelected = destination == selected
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(KBShapePill)
+                                .background(
+                                    if (isSelected) KBAccent.copy(alpha = 0.18f)
+                                    else androidx.compose.ui.graphics.Color.Transparent,
+                                    KBShapePill
                                 )
-                            },
-                            label = {
+                                .border(
+                                    1.dp,
+                                    if (isSelected) KBAccent.copy(alpha = 0.35f)
+                                    else androidx.compose.ui.graphics.Color.Transparent,
+                                    KBShapePill
+                                )
+                                .selectable(
+                                    selected = isSelected,
+                                    onClick = { onSelect(destination) },
+                                    role = Role.Tab
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) {
+                                    destination.selectedIcon
+                                } else {
+                                    destination.unselectedIcon
+                                },
+                                contentDescription = null,
+                                tint = if (isSelected) KBAccent else KBTextLo,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            if (isSelected) {
                                 Text(
                                     text = destination.label,
+                                    color = KBAccent,
+                                    style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                            },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = KBAccent,
-                                selectedTextColor = KBAccent,
-                                indicatorColor = KBAccent.copy(alpha = 0.16f),
-                                unselectedIconColor = KBTextLo,
-                                unselectedTextColor = KBTextLo
-                            )
-                        )
+                            }
+                        }
                     }
                 }
                 MobileProfileButton(onClick = onSwitchProfile)

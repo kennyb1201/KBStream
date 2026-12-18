@@ -18634,9 +18634,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (savePartialProgress) saveProgress(reason = "sleep_timer")
         mediaSession?.release()
         mediaSession = null
-        android.widget.Toast
-            .makeText(this, "Sleep timer - playback stopped", android.widget.Toast.LENGTH_SHORT)
-            .show()
+        showPillToast(this, "Sleep timer - playback stopped")
         finish()
     }
 

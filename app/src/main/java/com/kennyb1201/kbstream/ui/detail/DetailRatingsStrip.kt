@@ -110,7 +110,7 @@ internal fun TvdbScoreChip(
         )
         Text(
             text = String.format(java.util.Locale.US, "%.1f", score),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = com.kennyb1201.kbstream.ui.theme.KBTextHi,
             style = if (compact) {
                 MaterialTheme.typography.titleSmall
             } else {
